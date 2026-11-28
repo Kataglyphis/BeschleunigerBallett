@@ -99,13 +99,21 @@ Loader:
   is about 30-50 s per renderer: read the next weekly riscv64 `raster-*` shards and Windows lavapipe times. If it
   matters, either cache the bake per process (results unchanged, but test-only readback code in the engine) or
   cut the irradiance taps in the shared `ibl.slang` (changes Rust too); spherical harmonics are the third way.
-- [ ] `C++` **Remove the stalls on the C++ frame path** (L, plan C7). Move the PNG/JPEG decode from the
-  device thread onto the `AsyncModelParse` worker and batch texture uploads through a staging ring; route
-  the editor reload through the worker and keep the old scene until the new one lands (a failed reload
-  empties the scene today; a library pick still joins a running parse on the frame thread, where a drop waits
-  as `beginModelReplaceAsync` does since C9); keep the TLAS with `eAllowUpdate` and update it in the frame's command buffer
-  instead of `waitIdle` plus a rebuild on every transform change, resetting the path-traced mean
-  explicitly. `addModel` stays synchronous for its 33 golden callers.
+- [ ] `C++` **The last load stalls on the C++ frame path** (S, follows C7). Mesh vertex and index buffers still take a
+  staging buffer and a fence-waited submit each (`Model::add_new_mesh` through `VulkanBufferManager`); stage them
+  through C7's `TextureUploadBatch` ring (or a buffer twin) so a model pays one submit per fill. A finished replace still
+  drains the device before it frees the old models (`pollModelLoad`, `finishModelLoad`); retire them a frame in flight
+  later instead. A transform change that changes the light count, reallocates the punctual shadow cubes or finds no
+  TLAS still takes the drain and the TLAS build; `addModel` stays synchronous for its golden callers. A renderer-level
+  test of a library pick that fails to load needs a way to list a broken row (the model scan is cached per process).
+- [b] `C++` **Restart on another adapter from the editor on a two-adapter host** (S; **waits for a host run**). CI
+  has llvmpipe alone, so no Use button was ever pressed. On a host with an integrated and a discrete GPU, or lavapipe
+  beside a GPU, the Renderer tab must list both, Use must close the window and the new process start on the other
+  device (`Selected Vulkan physical device:`) with the scene argument kept, on Windows (`CreateProcessW`) and Linux
+  (`posix_spawnp` of argv[0], also from the .deb's launcher); the status bar's Integrated GPU hint shows on the
+  integrated one.
+- [ ] `C++` **Switch the adapter in-process** (M). Use restarts the program; rebuilding the device, swapchain and
+  every GPU resource on another adapter would keep the scene and the editor's state, as neither renderer does yet.
 - [ ] `C++` **Name every Vulkan object** (M, plan X8's remainder). Since Phase 5 `VK_EXT_debug_utils` is on
   wherever the loader lists it and the per-pass targets, the graphics, compute and ray-tracing pipelines carry
   names (`nameObject`, `PipelineBuilder::setDebugName`); buffers, descriptor sets, samplers, acceleration
@@ -115,15 +123,6 @@ Loader:
   `current_path().string()` abort the engine when a file under `Resources/Models`, or the working directory, has a
   name the ANSI code page cannot hold. Route them through `Shared::narrowPath` and skip with a warning, as the drop
   and the command line do since C9.
-- [ ] `C++` **Choose the adapter in the editor, a CPU device included** (M, owner request). Rust's Renderer tab
-  lists every adapter with its class, marks the one in use, and Use restarts the viewer on another (`adapter.rs`,
-  with `--adapter` and `KATAGLYPHIS_ADAPTER` matching a name substring). C++ only shows the device it picked (status
-  bar, About), and `--gpu auto|dedicated|integrated` cannot pick a CPU device. List every physical device in the
-  Renderer tab with its type (discrete, integrated, CPU such as llvmpipe or lavapipe) and, for one the renderer
-  cannot use, why (no `dynamicRendering`, no `synchronization2`, ...). Take `--adapter` and `KATAGLYPHIS_ADAPTER`
-  with Rust's matching, and restart on a pick as Rust does, the argument replaced; switching the device in-process
-  can come later. Tests: the matching against Rust's cases, the list on llvmpipe (one CPU device, in use), the
-  restart's arguments. The web demo keeps its hint, since a browser picks the adapter itself.
 - [b] `C++` **See the device-loss breadcrumbs on a marker GPU** (S, follows C10; **waits for a host run**). No CI
   device lists `VK_AMD_buffer_marker`, `VK_NV_device_diagnostic_checkpoints` or `VK_EXT_device_fault`, so the
   marker writes, their readback, the bottom-marker analysis and the fault query never ran. On the RX 9070 XT the
@@ -133,7 +132,8 @@ Loader:
   recorded. An env-gated endless loop in a compute pass would show a real `first unfinished` and the fault info.
 - [ ] `Shared` **Why the Rust frame of Dinosaurs is 1.9 times brighter** (M, owner 2026-11-28: find the cause). X1's
   comparison on llvmpipe: mean luminance 218 (Rust) against 117 (C++), within the comparison's tolerance. Find which
-  renderer is off (exposure and its buffer, the Sun, ambient and IBL, the tonemapper, the sRGB encode), fix that one,
+  renderer is off (exposure and its buffer, the Sun, ambient and IBL, the sRGB encode; the tonemappers are one shared
+  `tonemappers.slang` since N2), fix that one,
   and tighten the comparison's luminance tolerance to what the fixed pair holds.
 - [ ] `C++` **Apply the decided cross-renderer rules** (L, plan C11). The shared `cascade_visibility` with
   the coarser-cascade retry (C++ counts a missed cascade as lit), then each rule the owner decided on
@@ -145,10 +145,6 @@ Loader:
 
 New in both:
 
-- [ ] `Shared` **A tonemapper choice and dither** (M, plan N2, in both renderers; the HDR sky is in since
-  Phase 3). Narkowicz ACES, Khronos PBR Neutral and AgX selected by a uniform; dither in the encoded domain.
-  Both renderers invert ACES for the LDR cube today, and AgX has no closed-form inverse. Each tonemapper reads
-  Phase 26's exposure buffer (`[adapted EV, target EV]`) as ACES does now.
 - [b] `Shared` **Path-traced reference mode, firefly clamp and .hdr export** (L, plan N7; after the
   shared integrator). A target sample count with a resolve-only path in C++, `clamp_sample` off by default,
   a Radiance `.hdr` encoder in a wgpu-free crate returning bytes, EXR natively.
@@ -225,6 +221,10 @@ New in both:
   1200x768 path-traced frame is 15 dispatches with a global barrier between each, far below 4 M segments. Against
   develop's run before it on llvmpipe, the cheap lone-card path-traced goldens took 1.15-1.33x their time (the
   raster goldens 1.09x, the heavy ones unchanged). Rust's `plan()` tiles the same way: change both or neither.
+- [ ] `Rust` **The relaunch keeps a `--`, and two identical adapters stay apart** (S). `adapter.rs`'s `relaunch_args`
+  appends `--adapter` after a `--`, where it reads as positionals; BB's `relaunchArguments` puts it before
+  (`AdapterChoices.hpp`). Two adapters with the same entry label map back to the first listed in both renderers; an
+  index suffix in the entry would tell them apart.
 - [ ] `Rust` **Seed each path sample from its index in the mean** (S, OxidANT). Since C8 the C++ kernel seeds
   `path_rng_seed(pixel, accumulated + i)` per sample, so a split frame matches the whole one within a half-float
   step (`GoldenRender.PathTracingSplitsAFrameWithoutChangingItsMean`). `traced.slang` seeds a dispatch from its
@@ -296,7 +296,7 @@ New in both:
   first); sampling with a constant index or one texture per draw, such as a descriptor set per draw, instead of
   a dynamic index; and at most 16 sampled images per stage on such a device. Then a run of the forward path on
   a Pi 5 under the validation layer.
-- [b] `Shared` **HDR output and a grading LUT** (L, plan N2; after the tonemapper choice).
+- [ ] `Shared` **HDR output and a grading LUT** (L, plan N2; the tonemapper choice is in).
 - [b] `Shared` **PCSS with an angular sun, cascade blending, contact shadows** (plan N3; after one shared
   cascade selection; contact shadows need a forward depth prepass).
 - [b] `C++` **glTF instancing** (L, plan N4). A BLAS per instanced range, TLAS instances, instanced draws.
@@ -434,6 +434,8 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
   profile is the aarch64 WSL llvmpipe one; record five `RendersNonBlankFrame` dumps from the
   `clangcl-profile` suite on the host and add an entry by the rule the existing one records, its `build` named.
 
+- **[P3] A photo-sky inversion per tonemapper.** The photo cube stays ACES-inverted under every pick (owner
+  2026-11-28); PBR Neutral's closed form holds below 0.76 and would re-bake the IBL on every switch, AgX has none.
 - **[P3] A render-scale step without an idle wait.** `applyRenderScale` drains the GPU as a swapchain recreation
   does, and Auto changes the scale at most once a second, so each step stalls a frame. Rust reallocates its
   transient targets without one; the scene targets could retire through a frame-delayed free list instead.
