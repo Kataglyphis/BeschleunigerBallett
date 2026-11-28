@@ -131,6 +131,10 @@ Loader:
   `Integration.SimulatedDeviceLossLogsTheBreadcrumbsOfEachImagesLastFrameOnce` must log `from VK_AMD_buffer_marker`
   with `completed` frames, and `Invoke-SyncValidation.ps1` must stay free of SYNC-HAZARD and VUID with the markers
   recorded. An env-gated endless loop in a compute pass would show a real `first unfinished` and the fault info.
+- [ ] `Shared` **Why the Rust frame of Dinosaurs is 1.9 times brighter** (M, owner 2026-11-28: find the cause). X1's
+  comparison on llvmpipe: mean luminance 218 (Rust) against 117 (C++), within the comparison's tolerance. Find which
+  renderer is off (exposure and its buffer, the Sun, ambient and IBL, the tonemapper, the sRGB encode), fix that one,
+  and tighten the comparison's luminance tolerance to what the fixed pair holds.
 - [ ] `C++` **Apply the decided cross-renderer rules** (L, plan C11). The shared `cascade_visibility` with
   the coarser-cascade retry (C++ counts a missed cascade as lit), then each rule the owner decided on
   2026-11-19 in both renderers, with a golden on each side: BLEND materials cast opaque shadows in every
@@ -154,7 +158,7 @@ New in both:
 - [b] `Shared` **Cloud shadows** (M-L, plan N3; after the shared shadow Slang and integrator). Bake
   T = exp(-light_optical_depth) into a light-space map covering the cloud box's projection; raster, RT and
   both path tracers read the same map.
-- [b] `Assets` **Republish Colosseum-web through gltfpack** (S; **an AssetANT release: owner decision**). Both
+- [ ] `Assets` **Republish Colosseum-web through gltfpack** (S; owner 2026-11-28: prepare the package, show it, publish only after the okay). Both
   loaders read `EXT_meshopt_compression` since N4, so `gltfpack -kv -c` (or `-cc`) can shrink the 61 MB demo GLB.
   A new AssetANT release, its lock line in `docs-build-web.sh`'s fetch, then the demo's load checked in OxidANT's
   web-browser lane.
