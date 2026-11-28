@@ -88,11 +88,21 @@ Each fetched scene carries its credit in `ATTRIBUTION.txt`; AssetANT's
 ## Running the engine
 
 ```text
-BeschleunigerBallett [model] [--gpu=auto|dedicated|integrated] [--check_resources] [--version] [--help]
+BeschleunigerBallett [model] [--adapter=<name>] [--gpu=auto|dedicated|integrated] [--check_resources] [--version] [--help]
 ```
 
 - `model`: a `.gltf`, `.glb` or `.obj` to start with, ahead of `KATAGLYPHIS_MODEL_OVERRIDE` and the
   build's default scene. A missing or unusable file is logged and the start goes on without it.
+- `--adapter=<name>`: the Vulkan device whose Renderer-tab entry (`llvmpipe (LLVM 21.1.8, 256 bits) (Vulkan)`)
+  contains `<name>`, ignoring case; `KATAGLYPHIS_ADAPTER=<name>` does the same, and the flag wins. A name
+  no usable device matches is logged and the choice goes on as without it.
+- `--gpu`: without `--adapter`, or when it matches nothing, the best usable device of that type, else
+  the best usable one. Automatically a CPU device such as llvmpipe or lavapipe comes last; `--adapter`
+  can still pick it.
+- The Renderer tab's ADAPTER section lists every device with its type and, for one the renderer cannot
+  use, what it lacks. **Use** closes the program and starts it again with the same arguments and
+  `--adapter <entry>` (before a `--`), as the Rust viewer does, but after the old one has written its
+  pipeline cache: a start that fails therefore ends the program with an error, where Rust's stays open.
 - Dropping a `.gltf`, `.glb` or `.obj` on the window replaces the scene; it loads in the background,
   after a load still running.
 - A source build runs from the repository root, which holds `Resources/`; an installed one finds its

@@ -12,12 +12,20 @@ struct AppOptions
     std::string startupModel;
 };
 
+/// How a run ended.
+struct AppOutcome
+{
+    int exitCode = 0;
+    /// The Renderer tab's Use: the entry label of the adapter to start again on; empty for none.
+    std::string restartAdapter{};
+};
+
 class App
 {
   public:
     App();
 
-    static int run(const AppOptions &options = {});
+    static AppOutcome run(const AppOptions &options = {});
 
     ~App();
 };

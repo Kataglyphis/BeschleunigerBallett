@@ -7,9 +7,12 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <span>
+#include <string_view>
 #include <system_error>
 #include <tuple>
 #include <vector>
@@ -26,7 +29,19 @@
 #include "spdlog/sinks/basic_file_sink.h"
 #include "spdlog/sinks/stdout_color_sinks.h"
 #include "spdlog/spdlog.h"
+#include "vulkan_base/AdapterChoices.hpp"
 #include <string>
+
+#if defined(_WIN32)
+#include <shellapi.h>
+#pragma comment(lib, "shell32.lib")
+#else
+#include <cstring>
+#include <spawn.h>
+#include <sys/types.h>
+#include <unistd.h>
+extern char **environ;
+#endif
 
 // After the includes: GCC 16 redefines the standard library when a textual include follows an import that has it.
 import kataglyphis.vulkan.app;
@@ -41,7 +56,12 @@ import kataglyphis.vulkan.oxidant_diagnostics;
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wc2y-extensions"
 #endif
-ABSL_FLAG(std::string, gpu, "", "GPU selection mode (auto, dedicated, integrated)");
+ABSL_FLAG(std::string, gpu, "", "GPU selection mode (auto, dedicated, integrated); --adapter goes first");
+ABSL_FLAG(std::string,
+  adapter,
+  "",
+  "The usable adapter whose Renderer-tab entry contains this, ignoring case, as \"llvmpipe\"; over "
+  "KATAGLYPHIS_ADAPTER, and --gpu decides when none matches");
 ABSL_FLAG(bool,
   check_resources,
   false,
@@ -51,6 +71,15 @@ ABSL_FLAG(bool,
 #endif
 
 namespace {
+void setEnvironmentVariable(const char *name, const std::string &value)
+{
+#if defined(_WIN32)
+    _putenv_s(name, value.c_str());
+#else
+    setenv(name, value.c_str(), 1);
+#endif
+}
+
 auto normalize_gpu_mode(std::string value) -> std::string
 {
     for (auto &character : value) {
@@ -190,6 +219,80 @@ void onAbort(int /*signal*/)
 void showFatalMessage() {}
 #endif
 
+#if defined(_WIN32)
+auto narrow(std::wstring_view wide) -> std::string
+{
+    const int length =
+      WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), nullptr, 0, nullptr, nullptr);
+    if (length <= 0) { return {}; }
+    std::string utf8(static_cast<std::size_t>(length), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), utf8.data(), length, nullptr, nullptr);
+    return utf8;
+}
+#endif
+
+// The program and its arguments as given, in UTF-8: Windows' narrow argv is in the ANSI code page.
+auto commandLineArguments(int argc, char **argv) -> std::vector<std::string>
+{
+#if defined(_WIN32)
+    std::ignore = argc;
+    std::ignore = argv;
+    int count = 0;
+    LPWSTR *const wide = CommandLineToArgvW(GetCommandLineW(), &count);
+    std::vector<std::string> arguments;
+    for (int index = 0; wide != nullptr && index < count; ++index) { arguments.push_back(narrow(wide[index])); }
+    LocalFree(static_cast<HLOCAL>(wide));
+    return arguments;
+#else
+    return { argv, std::next(argv, argc) };
+#endif
+}
+
+// Rust's viewer relaunches the same way: the original arguments with their --adapter replaced, then this one exits.
+auto restartOnAdapter(const std::vector<std::string> &arguments, const std::string &entry) -> bool
+{
+    if (arguments.empty()) { return false; }
+    const std::vector<std::string> rest = Kataglyphis::relaunchArguments(std::span(arguments).subspan(1), entry);
+#if defined(_WIN32)
+    std::wstring executable(32768, L'\0');
+    const DWORD length = GetModuleFileNameW(nullptr, executable.data(), static_cast<DWORD>(executable.size()));
+    if (length == 0 || length >= executable.size()) {
+        spdlog::error("Could not restart on {}: the program's path is unknown", entry);
+        return false;
+    }
+    executable.resize(length);
+    std::vector<std::string> command{ narrow(executable) };
+    command.insert(command.end(), rest.begin(), rest.end());
+    std::wstring line = widen(Kataglyphis::windowsCommandLine(command));
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    PROCESS_INFORMATION process{};
+    if (CreateProcessW(
+          executable.c_str(), line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process)
+        == 0) {
+        spdlog::error("Could not restart on {}: CreateProcessW failed with error {}", entry, GetLastError());
+        return false;
+    }
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+#else
+    // argv[0], not /proc/self/exe: a Linux package's launcher runs the program through its bundled loader.
+    std::vector<std::string> command{ arguments.front() };
+    command.insert(command.end(), rest.begin(), rest.end());
+    std::vector<char *> pointers;
+    for (std::string &argument : command) { pointers.push_back(argument.data()); }
+    pointers.push_back(nullptr);
+    pid_t child = 0;
+    if (const int error = posix_spawnp(&child, pointers.front(), nullptr, nullptr, pointers.data(), environ);
+      error != 0) {
+        spdlog::error("Could not restart on {}: {}", entry, std::strerror(error));
+        return false;
+    }
+#endif
+    spdlog::info("Restarting on {}", entry);
+    return true;
+}
+
 }// namespace
 
 auto main(int argc, char **argv) -> int
@@ -212,6 +315,7 @@ auto main(int argc, char **argv) -> int
     usage_config.contains_helpshort_flags = in_main;
     usage_config.contains_help_flags = in_main;
     absl::SetFlagsUsageConfig(usage_config);
+    const std::vector<std::string> arguments = commandLineArguments(argc, argv);
     const std::vector<char *> positional = absl::ParseCommandLine(argc, argv);
 
     if (absl::GetFlag(FLAGS_check_resources)) { return Kataglyphis::checkInstalledResources(std::cout); }
@@ -233,20 +337,28 @@ auto main(int argc, char **argv) -> int
         if (normalized_mode.empty()) {
             spdlog::warn("Invalid value for --gpu. Valid values are: auto, dedicated, integrated.");
         } else {
-#if defined(_WIN32)
-            _putenv_s("KATAGLYPHIS_VK_GPU", normalized_mode.c_str());
-#else
-            setenv("KATAGLYPHIS_VK_GPU", normalized_mode.c_str(), 1);
-#endif
+            setEnvironmentVariable("KATAGLYPHIS_VK_GPU", normalized_mode);
             spdlog::default_logger_raw()->log(
               spdlog::level::info, std::string("GPU selection mode set via CLI: ") + normalized_mode);
         }
     }
 
+    // The device reads the variable, so the command line's name reaches it as the environment's would.
+    if (const std::optional<std::string> adapter =
+          Kataglyphis::adapterRequestName(absl::GetFlag(FLAGS_adapter), std::nullopt);
+      adapter.has_value()) {
+        setEnvironmentVariable(std::string(Kataglyphis::kAdapterEnv).c_str(), *adapter);
+    }
+
     spdlog::info("OxidANT {}", Kataglyphis::oxidantVersion());
 
     // No try/catch: exceptions are disabled project-wide and vkCheck aborts on fatal failures.
-    const int result = Kataglyphis::App::run(Kataglyphis::AppOptions{ .startupModel = model.model });
+    const Kataglyphis::AppOutcome outcome =
+      Kataglyphis::App::run(Kataglyphis::AppOptions{ .startupModel = model.model });
+    int result = outcome.exitCode;
+    if (!outcome.restartAdapter.empty() && !restartOnAdapter(arguments, outcome.restartAdapter)) {
+        result = EXIT_FAILURE;
+    }
     if (result != EXIT_SUCCESS) { showFatalMessage(); }
     spdlog::shutdown();
     return result;

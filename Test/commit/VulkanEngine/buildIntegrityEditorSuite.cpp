@@ -6,6 +6,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <limits>
 #include <map>
@@ -22,6 +23,7 @@
 #include "BuildIntegrityScan.hpp"
 #include "renderer/PathTracingDispatch.hpp"
 #include "renderer/PathTracingHistory.hpp"
+#include "vulkan_base/AdapterChoices.hpp"
 
 import kataglyphis.vulkan.command_line;
 import kataglyphis.vulkan.gpu_timing;
@@ -690,6 +692,98 @@ TEST(BuildIntegrity, TheEditorsShortcutKeysAreTheRustEditors)
           << "the CONTROLS list does not say \"" << action << "\" for " << key;
     }
     EXPECT_GE(rows, 3U) << "found only " << rows << " function-key shortcut(s) in keys.rs - the scan broke";
+}
+
+// AdapterChoices.hpp is adapter.rs in Vulkan terms: its names, texts, label shape, matching and relaunch, and its cases.
+TEST(BuildIntegrity, AdapterChoicesFollowRustsAdapterRs)
+{
+    const fs::path renderer = repoRoot() / "third_party" / "OxidANT" / "crates" / "webgpu_renderer" / "src";
+    if (!sourceExists(renderer)) { GTEST_SKIP() << "the OxidANT submodule is not checked out here"; }
+    const auto rust = readFileText(renderer / "adapter.rs");
+    const auto inspector = readFileText(renderer / "ui" / "editor" / "inspector" / "renderer.rs");
+    const auto gui = readFileText(repoRoot() / "Src" / "GraphicsEngineVulkan" / "gui" / "GUI.cpp");
+    const auto suite = readFileText(repoRoot() / "Test" / "commit" / "VulkanEngine" / "adapterChoicesSuite.cpp");
+    const auto guide = readFileText(repoRoot() / "docs" / "source" / "getting_started.md");
+    ASSERT_TRUE(rust.has_value() && inspector.has_value() && gui.has_value() && suite.has_value() && guide.has_value())
+      << "could not read adapter.rs, the Renderer tabs, the suite or the guide";
+
+    std::smatch match;
+    ASSERT_TRUE(std::regex_search(*rust, match, std::regex(R"x(pub const ADAPTER_FLAG: &str = "([^"]+)";)x")));
+    EXPECT_EQ(match[1].str(), Kataglyphis::kAdapterFlag);
+    ASSERT_TRUE(std::regex_search(*rust, match, std::regex(R"x(pub const ADAPTER_ENV: &str = "([^"]+)";)x")));
+    EXPECT_EQ(match[1].str(), Kataglyphis::kAdapterEnv);
+
+    // A Rust string's `\` at a line end drops the line break and the next line's indent.
+    const auto hint_field = [&](const std::string &field) -> std::string {
+        const std::size_t hint = rust->find("const NATIVE_INTEGRATED: AdapterHint");
+        if (hint == std::string::npos) { return {}; }
+        const std::string block = rust->substr(hint, rust->find("};", hint) - hint);
+        std::smatch literal;
+        if (!std::regex_search(block, literal, std::regex(field + R"x(:\s*"((?:[^"\\]|\\[\s\S])*)")x"))) { return {}; }
+        return std::regex_replace(literal[1].str(), std::regex(R"x(\\\n\s*)x"), "");
+    };
+    EXPECT_EQ(hint_field("text"), Kataglyphis::kNativeIntegratedHint.text);
+    EXPECT_EQ(hint_field("tooltip"), Kataglyphis::kNativeIntegratedHint.tooltip);
+
+    // `0x1002 | 0x1022 => "AMD",` in vendor_name().
+    static const std::regex kVendor(R"x((0x[0-9a-f]+)(?:\s*\|\s*(0x[0-9a-f]+))?\s*=>\s*"(\w+)",)x");
+    std::size_t vendors = 0;
+    for (auto it = std::sregex_iterator(rust->begin(), rust->end(), kVendor); it != std::sregex_iterator(); ++it) {
+        for (const std::size_t group : { std::size_t{ 1 }, std::size_t{ 2 } }) {
+            if (!(*it)[group].matched) { continue; }
+            ++vendors;
+            const char *name =
+              Kataglyphis::adapterVendorName(static_cast<std::uint32_t>(std::stoul((*it)[group].str(), nullptr, 16)));
+            EXPECT_EQ(std::string(name == nullptr ? "" : name), (*it)[3].str()) << (*it)[group].str();
+        }
+    }
+    EXPECT_GE(vendors, 10U) << "found only " << vendors << " vendor ids in adapter.rs - the scan broke";
+
+    // The rules the header restates; a change to any of them must reach AdapterChoices.hpp and its suite.
+    for (const char *rule : { R"x(format!("{} ({})", label(info, None), api_name(info.backend)))x",
+           R"x(wgpu::Backend::Vulkan => "Vulkan")x",
+           "let wanted = name.trim().to_lowercase();",
+           "entry_label(info).to_lowercase().contains(&wanted)",
+           "if arg == ADAPTER_FLAG {",
+           R"x(arg.strip_prefix("--adapter="))x",
+           "(adapter.filter(|name| !name.trim().is_empty()), rest)",
+           "rest.extend([ADAPTER_FLAG.to_owned(), entry.to_owned()]);",
+           "AdapterClass::Unknown => 3,",
+           "AdapterClass::Cpu => 4,",
+           "if name.is_some() {" }) {
+        EXPECT_NE(rust->find(rule), std::string::npos) << "adapter.rs no longer says: " << rule;
+    }
+    // Rust's cases that adapterChoicesSuite.cpp repeats, by their inputs and expected results.
+    const std::vector<std::pair<std::string, std::string>> cases = {
+        { R"x(assert_eq!(pick("uhd").index, 1);)x", R"x(pick(adapters, "uhd"), AdapterChoice{ .index = 1 })x" },
+        { R"x(pick("Intel(R) UHD Graphics (Direct3D 12)").index, 3)x",
+          R"x(pick(adapters, "Intel(R) UHD Graphics (Direct3D 12)").index, 3U)x" },
+        { R"x(pick("basic render").index,)x", R"x(pick(adapters, "basic render").index, 0U)x" },
+        { R"x(["scene.glb", "--adapter", "uhd", "--adapter=old"])x",
+          R"x({ "scene.glb", "--adapter", "uhd", "--adapter=old" })x" },
+        { R"x(assert_eq!(adapter.as_deref(), Some("old"), "the last one wins");)x",
+          R"x(EXPECT_EQ(split.adapter, "old") << "the last one wins";)x" },
+        { R"x(assert_eq!(label(&info, None), "vendor 0xabcd 0x9a49");)x",
+          R"x(adapterLabel("", 0xabcd, 0x9a49, ""), "vendor 0xabcd 0x9a49")x" },
+        { R"x("Intel 0x9a49 (Intel open-source Mesa driver)")x",
+          R"x("Intel 0x9a49 (Intel open-source Mesa driver)")x" },
+    };
+    for (const auto &[rust_case, cpp_case] : cases) {
+        EXPECT_NE(rust->find(rust_case), std::string::npos) << "adapter.rs's tests no longer hold: " << rust_case;
+        EXPECT_NE(suite->find(cpp_case), std::string::npos) << "adapterChoicesSuite.cpp no longer holds: " << cpp_case;
+    }
+
+    for (const char *text :
+      { R"x("In use")x", R"x(ui.button("Use"))x", R"x("Restarts the viewer on this adapter")x" }) {
+        EXPECT_NE(inspector->find(text), std::string::npos) << "Rust's ADAPTER rows no longer say " << text;
+    }
+    for (const char *text : { R"x(sectionHeader("ADAPTER"))x",
+           R"x(mutedText("In use"))x",
+           R"x(ImGui::Button("Use"))x",
+           R"x("Restarts the viewer on this adapter")x" }) {
+        EXPECT_NE(gui->find(text), std::string::npos) << "the C++ ADAPTER rows do not say " << text;
+    }
+    EXPECT_NE(guide->find("[--adapter=<name>]"), std::string::npos) << "getting_started.md does not list --adapter";
 }
 
 // getting_started.md lists the keys the CONTROLS list shows, no more and no fewer.

@@ -28,7 +28,7 @@ import kataglyphis.vulkan.window;
 
 Kataglyphis::App::App() = default;
 
-auto Kataglyphis::App::run(const AppOptions &options) -> int
+auto Kataglyphis::App::run(const AppOptions &options) -> AppOutcome
 {
     // Room for the editor's docks around the scene; Window scales it to the monitor and keeps it on screen.
     int const window_width = 1600;
@@ -42,7 +42,7 @@ auto Kataglyphis::App::run(const AppOptions &options) -> int
 
     if (!window->is_valid()) {
         spdlog::critical("Window creation failed, aborting startup!");
-        return EXIT_FAILURE;
+        return AppOutcome{ .exitCode = EXIT_FAILURE };
     }
 
     // The editor writes the settings and shows the feedback; the renderer reads one and fills the other per frame.
@@ -95,7 +95,10 @@ auto Kataglyphis::App::run(const AppOptions &options) -> int
         }
     }
 
-    return Kataglyphis::appExitCode(vulkan_renderer.hasDeviceLost(), vulkan_renderer.hasFatalFrameError());
+    // Main starts the new process once this one has torn down and written its pipeline cache.
+    return AppOutcome{ .exitCode = Kataglyphis::appExitCode(
+                         vulkan_renderer.hasDeviceLost(), vulkan_renderer.hasFatalFrameError()),
+        .restartAdapter = gui->restartAdapter() };
 }
 
 Kataglyphis::App::~App() = default;

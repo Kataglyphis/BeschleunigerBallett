@@ -2,8 +2,11 @@ module;
 
 #include "renderer/SwapChainDetails.hpp"
 #include "scene/TextureFit.hpp"
+#include "vulkan_base/AdapterChoices.hpp"
 #include "vulkan_base/PhysicalDeviceChoices.hpp"
+#include <cstddef>
 #include <memory>
+#include <string>
 #include <vector>
 #include <vk_mem_alloc.h>
 #include <vulkan/vulkan.hpp>
@@ -82,6 +85,11 @@ class VulkanDevice
     BreadcrumbBackend breadcrumbBackend() const { return diagnostics.backend; };
     bool supportsDeviceCoherentMemory() const { return diagnostics.deviceCoherentMemory; };
     bool supportsDeviceFault() const { return diagnostics.deviceFault; };
+    // Every physical device the instance lists, in its order, each with why the renderer cannot use it if it cannot.
+    [[nodiscard]] const std::vector<AdapterEntry> &adapters() const { return adapter_list; }
+    [[nodiscard]] std::size_t adapterInUse() const { return adapter_in_use; }
+    // The KATAGLYPHIS_ADAPTER request the choice could not satisfy, so it chose as without one.
+    [[nodiscard]] bool adapterRequestUnmatched() const { return adapter_request_unmatched; }
 
     ~VulkanDevice();
 
@@ -109,6 +117,9 @@ class VulkanDevice
     vk::DeviceSize deviceAddressAlignment{ 1 };
     uint32_t graphics_queue_timestamp_valid_bits{ 0 };
     DeviceDiagnostics diagnostics{};
+    std::vector<AdapterEntry> adapter_list;
+    std::size_t adapter_in_use = 0;
+    bool adapter_request_unmatched = false;
 
     // VMA allocator owning all buffer/image memory. Created right after the
     // logical device; destroyed in the destructor right before the logical device.
@@ -127,7 +138,8 @@ class VulkanDevice
       vk::PhysicalDevice selectedPhysicalDevice);
     Kataglyphis::VulkanRendererInternals::SwapChainDetails getSwapchainDetails(vk::PhysicalDevice device);
 
-    bool check_device_suitable(vk::PhysicalDevice device);
+    // Empty when the renderer can use the device, else what it lacks.
+    std::string unusable_reason(vk::PhysicalDevice device);
     bool check_device_extension_support(vk::PhysicalDevice device);
 };
 }// namespace Kataglyphis

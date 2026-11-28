@@ -8,6 +8,7 @@ module;
 #include "common/Utilities.hpp"
 #include "scene/TextureFit.hpp"
 #include "spdlog/spdlog.h"
+#include "vulkan_base/AdapterChoices.hpp"
 #include "vulkan_base/PhysicalDeviceChoices.hpp"
 #include <algorithm>
 #include <cstdlib>
@@ -16,6 +17,7 @@ module;
 #include <limits>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
@@ -36,21 +38,6 @@ auto pipelineCacheFilePath() -> std::filesystem::path
     return *directory / "kataglyphis_pipeline.cache";
 }
 
-auto deviceTypeToString(vk::PhysicalDeviceType type) -> const char *
-{
-    switch (type) {
-    case vk::PhysicalDeviceType::eDiscreteGpu:
-        return "Discrete GPU";
-    case vk::PhysicalDeviceType::eIntegratedGpu:
-        return "Integrated GPU";
-    case vk::PhysicalDeviceType::eVirtualGpu:
-        return "Virtual GPU";
-    case vk::PhysicalDeviceType::eCpu:
-        return "CPU";
-    default:
-        return "Other";
-    }
-}
 }// namespace
 
 const std::vector<const char *> device_extensions = { VK_KHR_SWAPCHAIN_EXTENSION_NAME };
@@ -191,61 +178,57 @@ auto Kataglyphis::VulkanDevice::getQueueFamilies() -> Kataglyphis::VulkanRendere
 void Kataglyphis::VulkanDevice::get_physical_device()
 {
     const GpuSelectionMode selection_mode = parseGpuSelectionMode(readGpuSelectionFromEnvironment());
+    const std::optional<std::string> requested =
+      adapterRequestName(std::nullopt, environmentVariable(std::string(kAdapterEnv).c_str()));
 
-    // Enumerate physical devices the vkInstance can access
     std::vector<vk::PhysicalDevice> device_list =
       vkCheck(instance->getVulkanInstance().enumeratePhysicalDevices(), "Failed to enumerate Vulkan physical devices!");
-
-    // if no devices available, then none support of Vulkan
     if (device_list.empty()) { spdlog::error("Can not find GPU's that support Vulkan Instance!"); }
 
-    std::optional<PhysicalDeviceScore> best_device_score;
-    std::optional<PhysicalDeviceScore> best_device_score_fallback;
-    vk::PhysicalDevice fallback_device{};
-    vk::PhysicalDeviceProperties fallback_properties{};
-
-    for (const auto &device : device_list) {
-        if (!check_device_suitable(device)) { continue; }
-
-        vk::PhysicalDeviceProperties candidate_properties = device.getProperties();
-
-        const PhysicalDeviceScore candidate_score = scorePhysicalDevice(candidate_properties);
-        if (!best_device_score_fallback || candidate_score > *best_device_score_fallback) {
-            best_device_score_fallback = candidate_score;
-            fallback_device = device;
-            fallback_properties = candidate_properties;
-        }
-
-        if (!matchesSelectionMode(candidate_properties, selection_mode)) { continue; }
-
-        if (!best_device_score || candidate_score > *best_device_score) {
-            best_device_score = candidate_score;
-            physical_device = device;
-            device_properties = candidate_properties;
-        }
+    adapter_list.clear();
+    for (std::size_t index = 0; index < device_list.size(); ++index) {
+        const vk::PhysicalDeviceProperties properties = device_list[index].getProperties();
+        AdapterEntry entry{};
+        // Vulkan has no driver name in the core properties; a nameless device is labelled by its PCI ids alone.
+        entry.label = adapterLabel(properties.deviceName.data(), properties.vendorID, properties.deviceID, {});
+        entry.entryLabel = adapterEntryLabel(entry.label);
+        entry.type = adapterClassOf(properties.deviceType);
+        entry.score = scorePhysicalDevice(properties);
+        entry.unusableReason = unusable_reason(device_list[index]);
+        spdlog::log(entry.usable() ? spdlog::level::info : spdlog::level::warn,
+          "Adapter {}: {} [{}]{}{}",
+          index,
+          entry.entryLabel,
+          adapterClassName(entry.type),
+          entry.usable() ? "" : ", unusable: ",
+          entry.unusableReason);
+        adapter_list.push_back(std::move(entry));
     }
 
-    if (!physical_device && fallback_device) {
-        physical_device = fallback_device;
-        device_properties = fallback_properties;
-        spdlog::default_logger_raw()->log(spdlog::level::warn,
-          std::string("No suitable Vulkan GPU matching selection mode '") + gpuSelectionModeToString(selection_mode)
-            + "' found. Falling back to auto device selection.");
-    }
-
-    if (!physical_device) {
+    const std::optional<AdapterChoice> choice = chooseAdapter(adapter_list, requested, selection_mode);
+    if (!choice.has_value()) {
         spdlog::critical(
           "Failed to find a suitable Vulkan physical device: one needs graphics and present queues, "
-          "VK_KHR_swapchain, Vulkan 1.3 dynamic rendering + synchronization2, and imageCubeArray (errors above name "
-          "what each lacks).");
+          "VK_KHR_swapchain, Vulkan 1.3 dynamic rendering + synchronization2, and imageCubeArray (the adapter lines "
+          "above name what each lacks).");
         std::abort();
     }
+    adapter_request_unmatched = choice->unmatchedRequest;
+    if (choice->unmatchedRequest) {
+        spdlog::warn("No usable adapter matches '{}'; choosing automatically", requested.value_or(std::string{}));
+    } else if (choice->unmatchedMode) {
+        spdlog::warn(
+          "No suitable Vulkan GPU matching selection mode '{}' found. Falling back to auto device selection.",
+          gpuSelectionModeToString(selection_mode));
+    }
+    adapter_in_use = choice->index;
+    physical_device = device_list[adapter_in_use];
+    device_properties = physical_device.getProperties();
 
-    spdlog::default_logger_raw()->log(spdlog::level::info,
-      std::string("Selected Vulkan physical device: ") + device_properties.deviceName.data() + " ("
-        + deviceTypeToString(device_properties.deviceType) + ")");
-    spdlog::default_logger_raw()->log(
-      spdlog::level::info, std::string("Vulkan GPU selection mode: ") + gpuSelectionModeToString(selection_mode));
+    spdlog::info("Selected Vulkan physical device: {} ({})",
+      device_properties.deviceName.data(),
+      adapterClassName(adapter_list[adapter_in_use].type));
+    spdlog::info("Vulkan GPU selection mode: {}", gpuSelectionModeToString(selection_mode));
 
     vk::PhysicalDeviceVulkan11Properties vulkan11_properties{};
     vk::PhysicalDeviceProperties2 properties2{};
@@ -313,7 +296,7 @@ void Kataglyphis::VulkanDevice::create_logical_device()
 
     vk::PhysicalDeviceVulkan13Features features13{};
     features13.shaderDemoteToHelperInvocation = available_features13.shaderDemoteToHelperInvocation;
-    // Always VK_TRUE here: check_device_suitable() rejected every device lacking either.
+    // Always VK_TRUE here: unusable_reason() rejected every device lacking either.
     features13.dynamicRendering = available_features13.dynamicRendering;
     features13.synchronization2 = available_features13.synchronization2;
     // Chains the ray-tracing structs only in the hardware-RT block: they must not ride along for unenabled extensions.
@@ -668,43 +651,33 @@ auto Kataglyphis::VulkanDevice::getSwapchainDetails(vk::PhysicalDevice device)
     return swapchain_details;
 }
 
-auto Kataglyphis::VulkanDevice::check_device_suitable(vk::PhysicalDevice device) -> bool
+auto Kataglyphis::VulkanDevice::unusable_reason(vk::PhysicalDevice device) -> std::string
 {
-    Kataglyphis::VulkanRendererInternals::QueueFamilyIndices indices = getQueueFamilies(device);
+    Kataglyphis::VulkanRendererInternals::QueueFamilyIndices const indices = getQueueFamilies(device);
 
-    bool const extensions_supported = check_device_extension_support(device);
-
-    bool swap_chain_valid = false;
-
-    if (extensions_supported) {
+    AdapterFacts facts{};
+    facts.graphicsQueue = indices.graphics_family >= 0;
+    facts.computeQueue = indices.compute_family >= 0;
+    facts.presentQueue = indices.presentation_family >= 0;
+    facts.swapchainExtension = check_device_extension_support(device);
+    if (facts.swapchainExtension) {
         Kataglyphis::VulkanRendererInternals::SwapChainDetails const swap_chain_details = getSwapchainDetails(device);
-        swap_chain_valid = !swap_chain_details.presentation_mode.empty() && !swap_chain_details.formats.empty();
+        facts.surfaceFormatsAndModes =
+          !swap_chain_details.presentation_mode.empty() && !swap_chain_details.formats.empty();
     }
 
     vk::PhysicalDeviceVulkan13Features features13{};
     vk::PhysicalDeviceFeatures2 features2{};
     features2.pNext = &features13;
     device.getFeatures2(&features2);
-    const char *const missing_rendering_requirement = firstMissingRenderingRequirement(
-      device.getProperties().apiVersion, features13.dynamicRendering, features13.synchronization2);
-    if (missing_rendering_requirement != nullptr) {
-        spdlog::error(
-          "Vulkan device '{}' lacks {}, which the renderer requires (dynamic rendering and "
-          "synchronization2); skipping it.",
-          device.getProperties().deviceName.data(),
-          missing_rendering_requirement);
-    }
-
+    facts.apiVersion = device.getProperties().apiVersion;
+    facts.dynamicRendering = features13.dynamicRendering;
+    facts.synchronization2 = features13.synchronization2;
     // Forward and deferred declare the punctual cube-shadow array, so a pipeline without imageCubeArray cannot build.
-    const bool cube_arrays = features2.features.imageCubeArray == VK_TRUE;
-    if (!cube_arrays) {
-        spdlog::error("Vulkan device '{}' lacks imageCubeArray, which the raster shaders require; skipping it.",
-          device.getProperties().deviceName.data());
-    }
+    facts.imageCubeArray = features2.features.imageCubeArray;
 
     // samplerAnisotropy is not required: it has a fallback, and requiring it rejects software Vulkan such as lavapipe.
-    return indices.is_valid() && extensions_supported && swap_chain_valid && missing_rendering_requirement == nullptr
-           && cube_arrays;
+    return adapterUnusableReason(facts);
 }
 
 auto Kataglyphis::VulkanDevice::check_device_extension_support(vk::PhysicalDevice device) -> bool

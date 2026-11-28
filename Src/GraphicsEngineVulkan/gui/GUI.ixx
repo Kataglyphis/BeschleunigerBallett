@@ -1,6 +1,7 @@
 module;
 
 #include <memory>
+#include <string>
 #include <string_view>
 #include <vulkan/vulkan.hpp>
 
@@ -39,6 +40,8 @@ class GUI
     [[nodiscard]] std::string_view skyboxSubtitle() const;
     // The Sky tab's line, Rust's, while the procedural sky stands in; null while a cube map draws.
     [[nodiscard]] const char *skyNote() const;
+    // The Renderer tab's Use, which also closed the window: the adapter's entry label, empty for none.
+    [[nodiscard]] const std::string &restartAdapter() const;
 
     void cleanUp();
 
@@ -71,6 +74,7 @@ class GUI
     void renderSkyInspector();
     void renderRenderInspector();
     void renderRenderScaleRows();
+    void renderAdapterRows();
     void renderProfilerTab();
     void renderVisibilityTab();
     void renderViewportOverlay(float sceneX0, float sceneY0, float sceneX1, float sceneY1);

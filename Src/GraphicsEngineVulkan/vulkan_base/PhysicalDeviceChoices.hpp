@@ -17,7 +17,7 @@ enum class GpuSelectionMode : std::uint8_t { Auto, Dedicated, Integrated };
 // typeRank compares first, so no capability lets a lower device type outrank a higher one.
 struct PhysicalDeviceScore
 {
-    int typeRank;// 4 discrete, 3 integrated, 2 virtual, 1 cpu, 0 other
+    int typeRank;// 4 discrete, 3 integrated, 2 virtual, 1 other, 0 cpu: adapter.rs's rank() order
     uint32_t capability;// maxImageDimension2D, tie-break only
     friend auto operator<=>(const PhysicalDeviceScore &, const PhysicalDeviceScore &) = default;
 };
@@ -131,19 +131,6 @@ constexpr const char *breadcrumbBackendName(BreadcrumbBackend backend)
     }
 }
 
-// Every pass renders through dynamic rendering and records sync2 barriers: nullptr, or the first thing missing.
-constexpr const char *
-  firstMissingRenderingRequirement(uint32_t apiVersion, vk::Bool32 dynamicRendering, vk::Bool32 synchronization2)
-{
-    if (VK_API_VERSION_MAJOR(apiVersion) < 1
-        || (VK_API_VERSION_MAJOR(apiVersion) == 1 && VK_API_VERSION_MINOR(apiVersion) < 3)) {
-        return "Vulkan 1.3";
-    }
-    if (dynamicRendering != VK_TRUE) { return "the dynamicRendering feature"; }
-    if (synchronization2 != VK_TRUE) { return "the synchronization2 feature"; }
-    return nullptr;
-}
-
 // How material shaders index textures[]; None when the device lacks the dynamic indexing both variants need.
 enum class MaterialTextureIndexing : std::uint8_t { NonUniform, Uniform, None };
 
@@ -208,10 +195,10 @@ inline auto scorePhysicalDevice(const vk::PhysicalDeviceProperties &properties) 
         type_rank = 2;
         break;
     case vk::PhysicalDeviceType::eCpu:
-        type_rank = 1;
+        type_rank = 0;
         break;
     default:
-        type_rank = 0;
+        type_rank = 1;
         break;
     }
 

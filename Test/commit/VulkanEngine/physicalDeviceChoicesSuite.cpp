@@ -45,6 +45,10 @@ TEST(PhysicalDeviceChoicesUnit, ACpuDeviceNeverOutranksAnyGpu)
     const vk::PhysicalDeviceProperties virtual_gpu = makeProperties(vk::PhysicalDeviceType::eVirtualGpu, 4096);
 
     EXPECT_LT(Kataglyphis::scorePhysicalDevice(cpu), Kataglyphis::scorePhysicalDevice(virtual_gpu));
+    // adapter.rs ranks an unknown type above a CPU rasterizer too.
+    const vk::PhysicalDeviceProperties other = makeProperties(vk::PhysicalDeviceType::eOther, 4096);
+    EXPECT_LT(Kataglyphis::scorePhysicalDevice(cpu), Kataglyphis::scorePhysicalDevice(other));
+    EXPECT_LT(Kataglyphis::scorePhysicalDevice(other), Kataglyphis::scorePhysicalDevice(virtual_gpu));
 }
 
 TEST(PhysicalDeviceChoicesUnit, SelectionModeParsingIsCaseInsensitiveAndDefaultsToAuto)
@@ -69,18 +73,6 @@ TEST(PhysicalDeviceChoicesUnit, MaxAnisotropyIsClampedToTheDeviceLimit)
     EXPECT_FLOAT_EQ(Kataglyphis::resolveMaxAnisotropy(true, 16.0F), 16.0F);
     EXPECT_FLOAT_EQ(Kataglyphis::resolveMaxAnisotropy(true, 2.0F), 2.0F);
     EXPECT_FLOAT_EQ(Kataglyphis::resolveMaxAnisotropy(true, 1.0F), 1.0F);
-}
-
-TEST(PhysicalDeviceChoicesUnit, RenderingNeedsVulkan13WithDynamicRenderingAndSynchronization2)
-{
-    EXPECT_EQ(Kataglyphis::firstMissingRenderingRequirement(VK_API_VERSION_1_3, VK_TRUE, VK_TRUE), nullptr);
-    EXPECT_EQ(Kataglyphis::firstMissingRenderingRequirement(VK_API_VERSION_1_4, VK_TRUE, VK_TRUE), nullptr);
-    // A 1.2 device is named by its version first, even when it exposes the features through extensions.
-    EXPECT_STREQ(Kataglyphis::firstMissingRenderingRequirement(VK_API_VERSION_1_2, VK_TRUE, VK_TRUE), "Vulkan 1.3");
-    EXPECT_STREQ(Kataglyphis::firstMissingRenderingRequirement(VK_API_VERSION_1_3, VK_FALSE, VK_TRUE),
-      "the dynamicRendering feature");
-    EXPECT_STREQ(Kataglyphis::firstMissingRenderingRequirement(VK_API_VERSION_1_3, VK_TRUE, VK_FALSE),
-      "the synchronization2 feature");
 }
 
 TEST(PhysicalDeviceChoicesUnit, DeviceLossDiagnosticsPreferTheBufferMarker)

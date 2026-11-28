@@ -14,6 +14,15 @@ the GitHub releases themselves.
 
 ### Added
 
+- The editor chooses the adapter (BACKLOG P2, owner request), as the Rust editor does: the Renderer tab's ADAPTER
+  section lists every Vulkan device with its type (discrete, integrated, virtual, CPU such as llvmpipe or lavapipe)
+  and, for one the renderer cannot use, what it lacks (Vulkan 1.3, dynamicRendering, synchronization2, ...); Use
+  restarts the program on another with the same arguments and `--adapter <entry>` (a failed start ends it with an error). `--adapter <name>` and
+  `KATAGLYPHIS_ADAPTER=<name>` pick the usable device whose entry contains the name, ignoring case, a CPU device
+  included, with Rust's matching (`vulkan_base/AdapterChoices.hpp`, held to OxidANT's `adapter.rs` by
+  `BuildIntegrity.AdapterChoicesFollowRustsAdapterRs`); `--gpu` decides when no name is given or none matches. The
+  status bar shows Rust's "Integrated GPU" hint while a usable discrete GPU is listed. Every device is logged with
+  its type and reason. The WebGPU demo keeps its hint, since the browser picks the adapter.
 - Render scale with Rust's Auto controller (plan C6 step 2, OxidANT pin `98ca856`): the scene renders at 0.25 to 1
   of the output per side (default 1) and post filters it up, bilinearly below full scale, as the Rust tonemap does;
   post, FXAA, the editor, the frame capture and F12 stay at the output's size, and the HDR and bloom captures read

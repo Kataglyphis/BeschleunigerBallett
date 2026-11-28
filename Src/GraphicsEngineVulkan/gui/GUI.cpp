@@ -18,6 +18,7 @@
 #include "common/host_device_shared_vars.hpp"
 #include "gui/DoubleClickWindow.hpp"
 #include "scene/atmospheric_effects/clouds/CloudDispatch.hpp"
+#include "vulkan_base/AdapterChoices.hpp"
 
 #include <GLFW/glfw3.h>
 #include <imgui.h>
@@ -111,6 +112,8 @@ struct GUI::StudioState
     std::string oxidantVersion;
     std::uint32_t apiVersion = 0;
     bool cpuDevice = false;
+    // Set by the Renderer tab's Use; App::run hands it to main, which starts the program again on it.
+    std::string restartAdapter;
     ImGuiTextFilter modelFilter;
 
     void resetLayout()
@@ -834,6 +837,15 @@ void GUI::renderStatusBar()
         if (studio->cpuDevice) {
             ImGui::SetItemTooltip("CPU Vulkan device: software rendering, expect low frame rates");
         }
+        if (const std::optional<Kataglyphis::AdapterHint> hint =
+              device ? Kataglyphis::adapterHint(device->adapters(), device->adapterInUse()) : std::nullopt;
+          hint.has_value()) {
+            ImGui::SameLine();
+            ImGui::PushStyleColor(ImGuiCol_Text, studio_palette::kWarning);
+            ImGui::TextUnformatted(hint->text);
+            ImGui::PopStyleColor();
+            ImGui::SetItemTooltip("%s", hint->tooltip);
+        }
 
         std::array<char, 160> right{};
         std::snprintf(right.data(),
@@ -1444,12 +1456,60 @@ void GUI::renderRenderInspector()
     sectionHeader("FRUSTUM CULLING", "##frustum_culling", &guiRendererSharedVars.frustum_culling_enabled);
     mutedWrappedText("Off draws every mesh and shadow caster. The profiler's Visibility tab counts both.");
 
+    renderAdapterRows();
+
     sectionHeader("SHADERS");
     if (ImGui::Button("Reload all shaders", ImVec2(-FLT_MIN, 0.0F))) {
         guiRendererSharedVars.shader_hot_reload_triggered = true;
     }
     ImGui::SetItemTooltip("F5");
 }
+
+// Rust's ADAPTER section, every physical device listed: Use restarts the program on one, as Rust's viewer does.
+void GUI::renderAdapterRows()
+{
+    sectionHeader("ADAPTER");
+    std::array<char, 32> api{};
+    formatApiVersion(api, studio->apiVersion);
+    mutedWrappedText((std::string(api.data()) + "  \xC2\xB7  " + studio->deviceName).c_str());
+    if (!device) { return; }
+    const std::vector<Kataglyphis::AdapterEntry> &adapters = device->adapters();
+    const std::size_t in_use = device->adapterInUse();
+    if (const std::optional<Kataglyphis::AdapterHint> hint = Kataglyphis::adapterHint(adapters, in_use);
+      hint.has_value()) {
+        mutedWrappedText(hint->tooltip);
+    }
+    for (std::size_t row = 0; row < adapters.size(); ++row) {
+        const Kataglyphis::AdapterEntry &entry = adapters[row];
+        ImGui::PushID(static_cast<int>(row));
+        if (row == in_use) {
+            ImGui::AlignTextToFramePadding();
+            mutedText("In use");
+        } else {
+            studioBeginDisabled(!entry.usable());
+            if (ImGui::Button("Use")) {
+                studio->restartAdapter = entry.entryLabel;
+                glfwSetWindowShouldClose(window->get_window(), GLFW_TRUE);
+            }
+            studioEndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled)) {
+                ImGui::SetTooltip(
+                  "%s", entry.usable() ? "Restarts the viewer on this adapter" : "The renderer cannot use it");
+            }
+        }
+        ImGui::SameLine();
+        ImGui::BeginGroup();
+        ImGui::TextUnformatted(entry.entryLabel.c_str());
+        const std::string detail = entry.usable() ? std::string(Kataglyphis::adapterClassName(entry.type))
+                                                  : std::string(Kataglyphis::adapterClassName(entry.type))
+                                                      + "  \xC2\xB7  " + entry.unusableReason;
+        mutedWrappedText(detail.c_str());
+        ImGui::EndGroup();
+        ImGui::PopID();
+    }
+}
+
+auto GUI::restartAdapter() const -> const std::string & { return studio->restartAdapter; }
 
 void GUI::renderProfilerDock(float height)
 {
