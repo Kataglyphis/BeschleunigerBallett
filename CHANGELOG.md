@@ -172,6 +172,15 @@ the GitHub releases themselves.
 
 ### Changed
 
+- The C++ frame path stalls less (plan C7). The editor's library pick loads on the `AsyncModelParse` worker as a
+  drop does: the old scene draws until the new one lands, a pick that does not load keeps it (the synchronous
+  `Scene::reloadModel` emptied it first), and a pick during a running parse waits instead of joining it on the frame
+  thread. PSD and PIC textures, the last ones the device thread decoded, decode with stb on the parsing thread into
+  the RGBA8 chain every other texture arrives as. A model's textures upload through one staging ring
+  (`TextureUploadBatch`, up to 64 MiB), one fence-waited submit per fill instead of one per texture. The TLAS is built
+  with `eAllowUpdate`: an editor move of the model updates it, and the punctual-light rows, in the next frame's
+  command buffer instead of a device drain and a rebuild, and restarts the path-traced mean itself. `addModel` stays
+  synchronous.
 - One rule for the frame metrics. The whole-frame luma metrics moved from the golden harness into `GoldenMetrics.hpp`
   beside `FrameStructure`, the thresholds `RendersNonBlankFrame` grades with. A luminance bucket is the nearest level
   in C++ and PowerShell alike: the goldens truncated, which put 62 of the 256 grey levels a bucket low, and

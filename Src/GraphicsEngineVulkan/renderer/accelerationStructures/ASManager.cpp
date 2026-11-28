@@ -27,6 +27,12 @@ import kataglyphis.vulkan.command_buffer_manager;
 import kataglyphis.vulkan.buffer_manager;
 import kataglyphis.vulkan.object_description;
 
+namespace {
+// An update must name the flags the build did, and only a build with eAllowUpdate can be updated.
+constexpr vk::BuildAccelerationStructureFlagsKHR kTlasBuildFlags =
+  vk::BuildAccelerationStructureFlagBitsKHR::ePreferFastTrace | vk::BuildAccelerationStructureFlagBitsKHR::eAllowUpdate;
+}// namespace
+
 Kataglyphis::VulkanRendererInternals::ASManager::ASManager() = default;
 
 void Kataglyphis::VulkanRendererInternals::ASManager::createASForScene(const std::shared_ptr<VulkanDevice> &device,
@@ -305,36 +311,10 @@ void Kataglyphis::VulkanRendererInternals::ASManager::createTLAS(const std::shar
         return;
     }
 
-    // Clear old TLAS
-    if (tlas.vulkanAS) {
-        device->getLogicalDevice().destroyAccelerationStructureKHR(tlas.vulkanAS);
-        tlas.vulkanAS = nullptr;
-    }
-    tlas.vulkanBuffer.cleanUp();
+    releaseTLAS(device);
 
-    std::vector<vk::AccelerationStructureInstanceKHR> tlas_instances;
-    tlas_instances.reserve(scene->getModelCount());
-
-    for (size_t model_index = 0; model_index < scene->getModelCount(); model_index++) {
-        vk::AccelerationStructureDeviceAddressInfoKHR acceleration_structure_device_address_info{};
-        acceleration_structure_device_address_info.accelerationStructure = blas[model_index].vulkanAS;
-
-        vk::DeviceAddress const acceleration_structure_device_address =
-          device->getLogicalDevice().getAccelerationStructureAddressKHR(acceleration_structure_device_address_info);
-
-        vk::AccelerationStructureInstanceKHR geometry_instance{};
-        geometry_instance.transform =
-          Kataglyphis::tlasInstanceTransform(scene->getModelMatrix(static_cast<uint32_t>(model_index)));
-        // The guard above keeps every base inside the mask; the mask tells the compiler the 24-bit field holds it.
-        geometry_instance.instanceCustomIndex = mesh_base_offsets[model_index] & Kataglyphis::kMaxInstanceCustomIndex;
-        geometry_instance.mask = 0xFF;
-        geometry_instance.instanceShaderBindingTableRecordOffset = 0;
-        geometry_instance.flags =
-          static_cast<VkGeometryInstanceFlagsKHR>(vk::GeometryInstanceFlagBitsKHR::eTriangleFacingCullDisable);
-        geometry_instance.accelerationStructureReference = acceleration_structure_device_address;
-
-        tlas_instances.emplace_back(geometry_instance);
-    }
+    const std::vector<vk::AccelerationStructureInstanceKHR> tlas_instances =
+      tlasInstances(*device, *scene, mesh_base_offsets);
 
     vk::CommandBuffer command_buffer = Kataglyphis::VulkanRendererInternals::CommandBufferManager::beginCommandBuffer(
       device->getLogicalDevice(), commandPool);
@@ -343,7 +323,7 @@ void Kataglyphis::VulkanRendererInternals::ASManager::createTLAS(const std::shar
         return;
     }
 
-    VulkanBuffer geometryInstanceBuffer;
+    VulkanBuffer &geometryInstanceBuffer = tlas.instanceBuffer;
 
     if (!vulkanBufferManager.createBufferAndUploadVectorOnDevice(device,
           commandPool,
@@ -381,7 +361,7 @@ void Kataglyphis::VulkanRendererInternals::ASManager::createTLAS(const std::shar
 
     vk::AccelerationStructureBuildGeometryInfoKHR acceleration_structure_build_geometry_info{};
     acceleration_structure_build_geometry_info.type = vk::AccelerationStructureTypeKHR::eTopLevel;
-    acceleration_structure_build_geometry_info.flags = vk::BuildAccelerationStructureFlagBitsKHR::ePreferFastTrace;
+    acceleration_structure_build_geometry_info.flags = kTlasBuildFlags;
     acceleration_structure_build_geometry_info.mode = vk::BuildAccelerationStructureModeKHR::eBuild;
     acceleration_structure_build_geometry_info.srcAccelerationStructure = nullptr;
     acceleration_structure_build_geometry_info.geometryCount = 1;
@@ -423,6 +403,11 @@ void Kataglyphis::VulkanRendererInternals::ASManager::createTLAS(const std::shar
         | vk::BufferUsageFlagBits::eTransferDst,
       vk::MemoryPropertyFlagBits::eDeviceLocal,
       vk::MemoryAllocateFlagBits::eDeviceAddress);
+    tlas.updateScratchBuffer.create(device,
+      std::max<vk::DeviceSize>(acceleration_structure_build_sizes_info.updateScratchSize, 1),
+      vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eShaderDeviceAddress,
+      vk::MemoryPropertyFlagBits::eDeviceLocal,
+      vk::MemoryAllocateFlagBits::eDeviceAddress);
 
     vk::BufferDeviceAddressInfo scratch_buffer_device_address_info{};
     scratch_buffer_device_address_info.buffer = scratchBuffer.getBuffer();
@@ -449,14 +434,140 @@ void Kataglyphis::VulkanRendererInternals::ASManager::createTLAS(const std::shar
 
     bool const build_submitted = Kataglyphis::VulkanRendererInternals::CommandBufferManager::endAndSubmitCommandBuffer(
       device->getLogicalDevice(), commandPool, device->getGraphicsQueue(), command_buffer);
+    scratchBuffer.cleanUp();
     if (!build_submitted) {
         // The only signal: the TLAS handle exists but was never built, and the next traced frame reads it.
         spdlog::error(
           "ASManager::createTLAS: failed to submit TLAS build commands; the top-level "
           "acceleration structure handle exists but was never built.");
+        return;
     }
-    scratchBuffer.cleanUp();
-    geometryInstanceBuffer.cleanUp();
+    ++tlasBuildCount;
+    tlasModels.assign(scene->get_model_list().begin(), scene->get_model_list().end());
+    tlasBlas.clear();
+    for (std::size_t model_index = 0; model_index < scene->getModelCount(); ++model_index) {
+        tlasBlas.push_back(blas[model_index].vulkanAS);
+    }
+}
+
+auto Kataglyphis::VulkanRendererInternals::ASManager::tlasInstances(const VulkanDevice &device,
+  const Kataglyphis::Scene &scene,
+  const std::vector<uint32_t> &meshBaseOffsets) const -> std::vector<vk::AccelerationStructureInstanceKHR>
+{
+    std::vector<vk::AccelerationStructureInstanceKHR> instances;
+    instances.reserve(scene.getModelCount());
+    for (std::size_t model_index = 0; model_index < scene.getModelCount(); model_index++) {
+        vk::AccelerationStructureDeviceAddressInfoKHR acceleration_structure_device_address_info{};
+        acceleration_structure_device_address_info.accelerationStructure = blas[model_index].vulkanAS;
+
+        vk::AccelerationStructureInstanceKHR geometry_instance{};
+        geometry_instance.transform =
+          Kataglyphis::tlasInstanceTransform(scene.getModelMatrix(static_cast<uint32_t>(model_index)));
+        // The callers' guard keeps every base inside the mask; the mask tells the compiler the 24-bit field holds it.
+        geometry_instance.instanceCustomIndex = meshBaseOffsets[model_index] & Kataglyphis::kMaxInstanceCustomIndex;
+        geometry_instance.mask = 0xFF;
+        geometry_instance.instanceShaderBindingTableRecordOffset = 0;
+        geometry_instance.flags =
+          static_cast<VkGeometryInstanceFlagsKHR>(vk::GeometryInstanceFlagBitsKHR::eTriangleFacingCullDisable);
+        geometry_instance.accelerationStructureReference =
+          device.getLogicalDevice().getAccelerationStructureAddressKHR(acceleration_structure_device_address_info);
+        instances.emplace_back(geometry_instance);
+    }
+    return instances;
+}
+
+bool Kataglyphis::VulkanRendererInternals::ASManager::canUpdateTLAS(const Kataglyphis::Scene *scene) const
+{
+    if (scene == nullptr || !tlas.vulkanAS || !tlas.instanceBuffer.getBuffer()
+        || !tlas.updateScratchBuffer.getBuffer()) {
+        return false;
+    }
+    const std::vector<std::shared_ptr<Model>> &models = scene->get_model_list();
+    if (models.size() != tlasModels.size() || models.size() > blas.size()
+        || models.size() * sizeof(vk::AccelerationStructureInstanceKHR) > Kataglyphis::kMaxInlineUpdateBytes) {
+        return false;
+    }
+    for (std::size_t model_index = 0; model_index < models.size(); ++model_index) {
+        if (tlasModels[model_index].lock() != models[model_index]) { return false; }
+        if (blas[model_index].vulkanAS != tlasBlas[model_index]) { return false; }
+    }
+    return true;
+}
+
+bool Kataglyphis::VulkanRendererInternals::ASManager::recordTLASUpdate(vk::CommandBuffer commandBuffer,
+  Kataglyphis::Scene *scene)
+{
+    if (!canUpdateTLAS(scene)) { return false; }
+    const std::vector<uint32_t> mesh_base_offsets = Kataglyphis::meshBaseOffsets(scene->getMeshCountPerModel());
+    const std::vector<vk::AccelerationStructureInstanceKHR> instances =
+      tlasInstances(*vulkanDevice, *scene, mesh_base_offsets);
+
+    // The last build read the instances and wrote the TLAS, and the frames before this one traced it.
+    Kataglyphis::recordMemoryBarrier(commandBuffer,
+      vk::PipelineStageFlagBits2::eAccelerationStructureBuildKHR | vk::PipelineStageFlagBits2::eRayTracingShaderKHR
+        | vk::PipelineStageFlagBits2::eComputeShader,
+      vk::AccessFlagBits2::eAccelerationStructureWriteKHR,
+      vk::PipelineStageFlagBits2::eTransfer | vk::PipelineStageFlagBits2::eAccelerationStructureBuildKHR,
+      vk::AccessFlagBits2::eTransferWrite | vk::AccessFlagBits2::eAccelerationStructureReadKHR
+        | vk::AccessFlagBits2::eAccelerationStructureWriteKHR);
+    commandBuffer.updateBuffer(tlas.instanceBuffer.getBuffer(),
+      0,
+      instances.size() * sizeof(vk::AccelerationStructureInstanceKHR),
+      instances.data());
+    Kataglyphis::recordMemoryBarrier(commandBuffer,
+      vk::PipelineStageFlagBits2::eTransfer,
+      vk::AccessFlagBits2::eTransferWrite,
+      vk::PipelineStageFlagBits2::eAccelerationStructureBuildKHR,
+      vk::AccessFlagBits2::eShaderRead);
+
+    vk::BufferDeviceAddressInfo instance_address_info{};
+    instance_address_info.buffer = tlas.instanceBuffer.getBuffer();
+    vk::BufferDeviceAddressInfo scratch_address_info{};
+    scratch_address_info.buffer = tlas.updateScratchBuffer.getBuffer();
+    const vk::Device logical = vulkanDevice->getLogicalDevice();
+
+    // Assigned whole: the union's default member is the triangles' struct, whose sType the layer would read.
+    vk::AccelerationStructureGeometryInstancesDataKHR instances_data{};
+    instances_data.data.deviceAddress = logical.getBufferAddress(instance_address_info);
+    vk::AccelerationStructureGeometryKHR geometry{};
+    geometry.geometryType = vk::GeometryTypeKHR::eInstances;
+    geometry.geometry.instances = instances_data;
+
+    vk::AccelerationStructureBuildGeometryInfoKHR update_info{};
+    update_info.type = vk::AccelerationStructureTypeKHR::eTopLevel;
+    update_info.flags = kTlasBuildFlags;
+    update_info.mode = vk::BuildAccelerationStructureModeKHR::eUpdate;
+    update_info.srcAccelerationStructure = tlas.vulkanAS;
+    update_info.dstAccelerationStructure = tlas.vulkanAS;
+    update_info.geometryCount = 1;
+    update_info.pGeometries = &geometry;
+    update_info.scratchData.deviceAddress = logical.getBufferAddress(scratch_address_info);
+
+    vk::AccelerationStructureBuildRangeInfoKHR range{};
+    range.primitiveCount = static_cast<uint32_t>(instances.size());
+    const vk::AccelerationStructureBuildRangeInfoKHR *ranges = &range;
+    commandBuffer.buildAccelerationStructuresKHR(1, &update_info, &ranges);
+
+    Kataglyphis::recordMemoryBarrier(commandBuffer,
+      vk::PipelineStageFlagBits2::eAccelerationStructureBuildKHR,
+      vk::AccessFlagBits2::eAccelerationStructureWriteKHR,
+      vk::PipelineStageFlagBits2::eRayTracingShaderKHR | vk::PipelineStageFlagBits2::eComputeShader,
+      vk::AccessFlagBits2::eAccelerationStructureReadKHR);
+    ++tlasUpdateCount;
+    return true;
+}
+
+void Kataglyphis::VulkanRendererInternals::ASManager::releaseTLAS(const std::shared_ptr<VulkanDevice> &device)
+{
+    if (tlas.vulkanAS) {
+        device->getLogicalDevice().destroyAccelerationStructureKHR(tlas.vulkanAS);
+        tlas.vulkanAS = nullptr;
+    }
+    tlas.vulkanBuffer.cleanUp();
+    tlas.instanceBuffer.cleanUp();
+    tlas.updateScratchBuffer.cleanUp();
+    tlasModels.clear();
+    tlasBlas.clear();
 }
 
 void Kataglyphis::VulkanRendererInternals::ASManager::cleanUp()
@@ -467,10 +578,7 @@ void Kataglyphis::VulkanRendererInternals::ASManager::cleanUp()
     // Release the reusable staging buffer while the VMA allocator is alive.
     vulkanBufferManager.cleanUp();
 
-    vulkanDevice->getLogicalDevice().destroyAccelerationStructureKHR(tlas.vulkanAS);
-    tlas.vulkanAS = nullptr;
-
-    tlas.vulkanBuffer.cleanUp();
+    releaseTLAS(vulkanDevice);
 
     for (auto &bla : blas) {
         vulkanDevice->getLogicalDevice().destroyAccelerationStructureKHR(bla.vulkanAS);

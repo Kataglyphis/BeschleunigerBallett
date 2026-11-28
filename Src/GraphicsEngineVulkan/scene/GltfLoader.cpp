@@ -1,11 +1,14 @@
 module;
 
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
+#include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -16,6 +19,7 @@ module;
 #include "common/EnvironmentVariable.hpp"
 #include "scene/TextureFit.hpp"
 #include "spdlog/spdlog.h"
+#include <stb_image.h>
 
 module kataglyphis.vulkan.gltf_loader;
 
@@ -25,6 +29,7 @@ import kataglyphis.vulkan.texture;
 import kataglyphis.vulkan.mesh_range;
 import kataglyphis.vulkan.model_assembly;
 import kataglyphis.vulkan.sampler_builder;
+import kataglyphis.vulkan.texture_decode;
 
 namespace Kataglyphis {
 
@@ -71,6 +76,7 @@ void GltfLoader::adoptParsed(GltfLoader &&other)
     punctualLights = std::move(other.punctualLights);
     sun = other.sun;
     metadata = std::move(other.metadata);
+    textureDecodeThread = other.textureDecodeThread;
     // The moved-from loader reads as unparsed, not as a second view of these arrays.
     other.clearParsed();
 }
@@ -81,23 +87,36 @@ std::shared_ptr<Model> GltfLoader::uploadParsed()
 
     std::shared_ptr<Model> model = std::make_shared<Model>(device);
 
+    // Every slot through one staging ring; `staged` holds still until the batch has written it.
+    std::size_t chain_bytes = 0;
+    for (const ParsedTexture &parsed : textures) { chain_bytes += parsed.data.size(); }
+    std::vector<Texture> staged(textures.size());
+    std::vector<unsigned char> recorded(textures.size(), 0);
+    {
+        TextureUploadBatch batch(device, command_pool, chain_bytes);
+        for (std::size_t i = 0; i < textures.size(); ++i) {
+            const ParsedTexture &parsed = textures[i];
+            // levelCount 0 is an image no decoder read.
+            recorded[i] = parsed.levelCount > 0
+                              && staged[i].createFromLevels(device,
+                                command_pool,
+                                { parsed.format, parsed.width, parsed.height, parsed.levelCount },
+                                parsed.data,
+                                textureSrgb[i] != 0,
+                                &batch)
+                            ? 1
+                            : 0;
+        }
+        std::ignore = batch.finish();
+        textureUploadSubmits = batch.submitCount();
+    }
+
     // Upload order must match the textureIDs parseCpu assigned.
     std::size_t block_textures = 0;
     for (std::size_t i = 0; i < textures.size(); ++i) {
-        const ParsedTexture &parsed = textures[i];
-        const bool srgb = textureSrgb[i] != 0;
-        Texture texture;
-        // levelCount 0 is a format only stb reads, its file's bytes.
-        const bool created =
-          parsed.levelCount > 0
-            ? texture.createFromLevels(device,
-                command_pool,
-                { parsed.format, parsed.width, parsed.height, parsed.levelCount },
-                parsed.data,
-                srgb)
-            : texture.createFromMemory(device, command_pool, parsed.encoded.data(), parsed.encoded.size(), srgb);
-        if (created && parsed.format != ChainFormat::Rgba8) { ++block_textures; }
-        addTextureOrDefault(*model, device, command_pool, created, std::move(texture), textureSamplerDescs[i]);
+        const bool created = recorded[i] != 0 && staged[i].hasImageView();
+        if (created && textures[i].format != ChainFormat::Rgba8) { ++block_textures; }
+        addTextureOrDefault(*model, device, command_pool, created, std::move(staged[i]), textureSamplerDescs[i]);
     }
     if (block_textures > 0) {
         spdlog::info("GltfLoader: {} of {} textures uploaded as stored blocks.", block_textures, textures.size());
@@ -126,7 +145,47 @@ void GltfLoader::clearParsed()
     punctualLights.clear();
     sun.reset();
     metadata = {};
+    textureDecodeThread = {};
     bridge.reset();
+}
+
+void GltfLoader::decodeStbTextures()
+{
+    textureDecodeThread = std::this_thread::get_id();
+    for (std::size_t i = 0; i < textures.size(); ++i) {
+        ParsedTexture &parsed = textures[i];
+        if (parsed.levelCount > 0 || parsed.encoded.empty()) { continue; }
+        int width = 0;
+        int height = 0;
+        std::uint64_t size = 0;
+        std::unique_ptr<unsigned char, decltype(&stbi_image_free)> const base(
+          TextureDecode::decodeMemoryRGBA8(parsed.encoded.data(), parsed.encoded.size(), &width, &height, &size),
+          stbi_image_free);
+        if (!base) {
+            spdlog::warn("GltfLoader: texture {} ({} bytes) does not decode; it gets the default texture.",
+              i,
+              parsed.encoded.size());
+            continue;
+        }
+        // The chain OxidANT builds for every other RGBA8 slot, so the upload blits nothing either.
+        const bool srgb = textureSrgb[i] != 0;
+        auto chain = std::make_shared<std::vector<unsigned char>>(base.get(), base.get() + size);
+        FittedRgba8 level{ static_cast<uint32_t>(width), static_cast<uint32_t>(height), 0, {} };
+        const uint32_t level_count = mipLevelCount(level.width, level.height);
+        const unsigned char *previous = base.get();
+        for (uint32_t step = 1; step < level_count; ++step) {
+            level = halveRgba8(previous, level.width, level.height, srgb);
+            const std::size_t offset = chain->size();
+            chain->insert(chain->end(), level.texels.begin(), level.texels.end());
+            previous = chain->data() + offset;
+        }
+        parsed.width = static_cast<uint32_t>(width);
+        parsed.height = static_cast<uint32_t>(height);
+        parsed.levelCount = level_count;
+        parsed.format = ChainFormat::Rgba8;
+        parsed.data = { chain->data(), chain->size() };
+        parsed.decoded = std::move(chain);
+    }
 }
 
 bool GltfLoader::parseCpu(const std::string &modelFile, const GltfLoadOptions &options)
@@ -134,8 +193,12 @@ bool GltfLoader::parseCpu(const std::string &modelFile, const GltfLoadOptions &o
     // A reused loader starts empty, and a failed parse leaves it empty.
     clearParsed();
     const bool parsed = parseWithRust(modelFile, options);
-    if (!parsed) { clearParsed(); }
-    return parsed;
+    if (!parsed) {
+        clearParsed();
+        return false;
+    }
+    decodeStbTextures();
+    return true;
 }
 
 }// namespace Kataglyphis

@@ -232,6 +232,7 @@ TEST(Integration, EditorShowsRasterUntilTheSceneCanBeTraced)
     scene_vars.selected_model_index = rig_row;
     scene_vars.model_reload_requested = true;
     engine.frame();
+    engine.waitForModel();
     engine.frame();
     ASSERT_FALSE(engine.renderer->hasDeviceLost());
     ASSERT_EQ(engine.scene->getModelCount(), 1U) << "the shadow rig did not load";

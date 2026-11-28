@@ -1,6 +1,7 @@
 module;
 
 #include <cstdint>
+#include <limits>
 #include <string>
 
 #include <stb_image.h>
@@ -43,6 +44,32 @@ inline unsigned char *decodeImageRGBA8(const std::string &file_name, int *width,
 {
     int channels = 0;
     unsigned char *image = stbi_load(file_name.c_str(), width, height, &channels, STBI_rgb_alpha);
+
+    if (image == nullptr) {
+        *width = 0;
+        *height = 0;
+        *image_size = 0;
+        return nullptr;
+    }
+
+    *image_size = static_cast<std::uint64_t>(*width) * static_cast<std::uint64_t>(*height) * 4U;
+
+    return image;
+}
+
+// decodeImageRGBA8's contract for an encoded image already in memory: a PSD or PIC the loader hands over as bytes.
+inline unsigned char *decodeMemoryRGBA8(const unsigned char *bytes,
+  std::uint64_t byte_count,
+  int *width,
+  int *height,
+  std::uint64_t *image_size)
+{
+    int channels = 0;
+    unsigned char *image = nullptr;
+    if (bytes != nullptr && byte_count > 0
+        && byte_count <= static_cast<std::uint64_t>(std::numeric_limits<int>::max())) {
+        image = stbi_load_from_memory(bytes, static_cast<int>(byte_count), width, height, &channels, STBI_rgb_alpha);
+    }
 
     if (image == nullptr) {
         *width = 0;

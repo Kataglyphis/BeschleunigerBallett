@@ -274,7 +274,8 @@ The history resets whenever its premises die:
 | White furnace toggled, or its radiance or surface changed | same |
 | The editor's Restart accumulation | `updateStateDueToUserInput` |
 | Swapchain resize or a new render scale (extent-sized image is recreated) | `recreateSwapChain`, `applyRenderScale` |
-| AS rebuilt - model load/reload OR GUI transform moved the traced world | `updateRaytracingDescriptorSets` |
+| AS rebuilt - model load or reload | `updateRaytracingDescriptorSets` |
+| GUI transform moved the traced world (the TLAS updates in place, so no descriptor changes) | `handleModelTransformChange` |
 
 The AS-rebuild trigger was found the hard way: without it, the mean kept
 blending frames of the *half-loaded* scene until the camera happened to move,
@@ -283,9 +284,9 @@ golden pass with per-frame sampling disabled.
 
 ## Verification
 
-<!-- pt-goldens: PathTracingAccumulatesAndConverges, PathTracingAntiAliasesGeometricEdges, PathTracingRespondsToTheDirectionalLight, PathTracingHonorsTheQualityControls, PathTracingHonorsTheUntexturedMetallicFactor, RaytracedWorldFollowsTheModelTransform, PathTracingPassesTheWhiteFurnaceTest, PathTracingPassesTheWhiteMetalFurnaceTest, PathTracingFloorsAZeroRoughnessTexel, RaytracedLargeMeshDoesNotLoseTheDevice, RaytracedShadowsAreDarkerThanLitGround, PathTracingSplitsAFrameWithoutChangingItsMean, PathTracingRestartAndTheFurnaceFollowTheEditor -->
+<!-- pt-goldens: PathTracingAccumulatesAndConverges, PathTracingAntiAliasesGeometricEdges, PathTracingRespondsToTheDirectionalLight, PathTracingHonorsTheQualityControls, PathTracingHonorsTheUntexturedMetallicFactor, RaytracedWorldFollowsTheModelTransform, PathTracingPassesTheWhiteFurnaceTest, PathTracingPassesTheWhiteMetalFurnaceTest, PathTracingFloorsAZeroRoughnessTexel, RaytracedLargeMeshDoesNotLoseTheDevice, RaytracedShadowsAreDarkerThanLitGround, PathTracingSplitsAFrameWithoutChangingItsMean, PathTracingRestartAndTheFurnaceFollowTheEditor, PathTracingRestartsWhenATransformUpdatesTheTlasInTheFrame, PathTracingRebuildsAMissingTlasOnAMove -->
 
-Thirteen PT- and RT-facing goldens in `Test/commit/VulkanEngine/goldenRenderTracingSuite.cpp`,
+Fifteen PT- and RT-facing goldens in `Test/commit/VulkanEngine/goldenRenderTracingSuite.cpp`,
 each red/green-proven against the pre-fix shader. Numbers are post-HDR: before
 the HDR unit, lit surfaces clamped at the UNORM ceiling (186 after tonemap)
 and hid most of every light response; lifting it widened several margins
@@ -387,6 +388,16 @@ dramatically.
   leaves 5 samples after it and a frame 0.935 away from the first; a key
   without the toggle keeps 2 samples across it both ways, its corner then
   0.53-0.58 instead of 1.
+- `PathTracingRestartsWhenATransformUpdatesTheTlasInTheFrame` - a GUI move of
+  the shadow rig at 1 spp must update the TLAS in the next frame's command
+  buffer (one update, no build, no device drain, no validation error) and leave
+  that frame's one sample in the count, then 1 + 3 after three more. Without
+  the explicit restart the count runs on (10, then 13); the old path, a drain
+  and a TLAS build, fails the three counters.
+- `PathTracingRebuildsAMissingTlasOnAMove` - a move after the TLAS is dropped (a test
+  seam, as a `createTLAS` that failed past its release leaves it) must take the
+  full refresh: one build, no update, a count of 1. Queued as a light-row update
+  alone, as the first C7 cut did, it built nothing.
 
 Eight more goldens cover the kernel without the `PathTracing` prefix the
 marker counts: `PathTracedMetalCardReflectsTheSkyAndTheSun` (a white metal at

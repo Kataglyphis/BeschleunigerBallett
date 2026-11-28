@@ -49,6 +49,8 @@ class PunctualShadowMaps
     /// Takes the scene's shadowed lights; reallocates the cube array, so the caller drains the GPU first and
     /// rewrites the descriptor after. A device without cube arrays or six views keeps none.
     void setSlots(std::span<const PunctualShadowSlot> slots);
+    /// Whether setSlots(slots) keeps the cube array, so no frame in flight loses the images it samples.
+    [[nodiscard]] bool keepsCubeArray(std::span<const PunctualShadowSlot> slots) const;
     [[nodiscard]] uint32_t slotCount() const { return static_cast<uint32_t>(slots.size()); }
     [[nodiscard]] bool isSupported() const;
 

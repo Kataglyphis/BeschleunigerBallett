@@ -7,6 +7,7 @@ module;
 #include "common/host_device_shared_vars.hpp"
 #include "renderer/PathTracingHistory.hpp"
 #include "renderer/SwapChainDetails.hpp"
+#include "renderer/accelerationStructures/TlasInstance.hpp"
 #include "renderer/pushConstants/PushConstantPost.hpp"
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
 #include "renderer/pushConstants/PushConstantRayTracing.hpp"
@@ -85,6 +86,10 @@ import kataglyphis.vulkan.model_file_kind;
 import kataglyphis.shared.util.utf8_path;
 
 namespace {
+
+// The raster, deferred, compute and traced passes that read the punctual-light rows; the traced ones join with RT.
+constexpr vk::PipelineStageFlags2 kLightRowReaders =
+  vk::PipelineStageFlagBits2::eFragmentShader | vk::PipelineStageFlagBits2::eComputeShader;
 
 // Not transitionImageLayout's eGeneral overload: it derives eAllCommands -> eAllCommands, a full stall every frame.
 void recordGeneralImageBarrier(vk::CommandBuffer commandBuffer,
@@ -317,7 +322,7 @@ bool Kataglyphis::VulkanRenderer::applyRenderScale()
     const ScaledExtent scaled = renderScaleExtent(frameSettings.renderer, output_extent.width, output_extent.height);
     if (vk::Extent2D{ scaled.width, scaled.height } == sceneTargetExtent) { return true; }
     // Frames in flight read every scene target the resize recreates; Auto changes the scale once a second at most.
-    vk::Result idle = device->getLogicalDevice().waitIdle();
+    vk::Result idle = waitForDeviceIdle();
     if (device_loss_simulated) { idle = vk::Result::eErrorDeviceLost; }
     if (idle != vk::Result::eSuccess) {
         endRunOnVulkanError("Failed to wait for the device before a render-scale change!", idle);
@@ -371,7 +376,7 @@ void Kataglyphis::VulkanRenderer::ensureRasterPathTargets()
 {
     if (rasterPathTargetsMatch()) { return; }
     // A frame in flight may still read the targets this frees; a mode switch is rare enough for a stall.
-    std::ignore = device->getLogicalDevice().waitIdle();
+    std::ignore = waitForDeviceIdle();
     std::ignore = allocateRasterPathTargets();
     bindSsaoDepths();
     updateGBufferDescriptorSets();
@@ -381,10 +386,18 @@ void Kataglyphis::VulkanRenderer::ensureRasterPathTargets()
 auto Kataglyphis::VulkanRenderer::supportsHardwareRaytracing() const -> bool
 { return device && device->supportsHardwareAcceleratedRRT(); }
 
-void Kataglyphis::VulkanRenderer::finishModelLoad() { refreshAfterSceneChange(true); }
+void Kataglyphis::VulkanRenderer::finishModelLoad()
+{
+    // Frames in flight still read what the refresh replaces; only a replace already drained, in pollModelLoad.
+    std::ignore = waitForDeviceIdle();
+    refreshAfterSceneChange(true);
+}
 
 void Kataglyphis::VulkanRenderer::refreshAfterSceneChange(bool rebuildBottomLevel)
 {
+    // The rebuild below writes the current transforms, and its buffers need not match what was queued.
+    pendingLightRows.clear();
+    tlasUpdatePending = false;
     // Frames before new geometry drew another scene: about 240 sky-only frames once outweighed six of Dinosaurs.
     if (rebuildBottomLevel) { gpuTiming.restart(output.gpuTimings); }
     // A new scene adapts from the manual EV, as OxidANT's upload_scene resets it, not from the last scene's.
@@ -419,11 +432,9 @@ void Kataglyphis::VulkanRenderer::updateStateDueToUserInput(const RenderSettings
     const bool load_was_pending = scene->isModelLoadPending();
     if (scene->pollModelLoad(device, graphics_command_pool.get())) {
         finishModelLoad();
-        // A reload requested this frame replaces the model below and publishes its own.
-        if (!sceneSettings.model_reload_requested) {
-            publishLoadedModel();
-            published_load = true;
-        }
+        // A pick this frame starts its own parse below; this model draws until that one lands.
+        publishLoadedModel();
+        published_load = true;
     } else if (load_was_pending && !scene->isModelLoadPending() && scene->getLoadedModelPath().empty()) {
         // A failed load leaves no model, so no credit may outlive the scene it named; a failed replace keeps both.
         output.loadedModelCredit.clear();
@@ -510,7 +521,7 @@ void Kataglyphis::VulkanRenderer::handleCloudDepthSourceChange()
 {
     if (cloudDepthSourceForThisFrame() == boundCloudDepthSource) { return; }
     // The clouds' one descriptor set may still be in flight; a mode switch is rare enough for a stall.
-    (void)device->getLogicalDevice().waitIdle();
+    (void)waitForDeviceIdle();
     bindCloudSceneDepth();
 }
 
@@ -573,15 +584,15 @@ void Kataglyphis::VulkanRenderer::applyPunctualShadowSlots(std::vector<glm::vec4
 {
     const AABB bounds = sceneWorldBounds(*scene);
     punctualShadowSlots = assignPunctualShadowSlots(packedLights, bounds.min, bounds.max);
-    // A scene change, so rare; the cube array may be reallocated under frames still sampling it.
-    std::ignore = device->getLogicalDevice().waitIdle();
+    // A reallocated cube array would go from under the frames still sampling it.
+    if (!punctualShadows.keepsCubeArray(punctualShadowSlots)) { std::ignore = waitForDeviceIdle(); }
     punctualShadows.setSlots(punctualShadowSlots);
 }
 
 void Kataglyphis::VulkanRenderer::handleShadowResolutionChange(const GUISceneSharedVars &sceneSettings)
 {
     if (sceneSettings.shadow_resolution_changed) {
-        (void)device->getLogicalDevice().waitIdle();
+        (void)waitForDeviceIdle();
 
         reinitShadowMapForCurrentSettings();
 
@@ -599,12 +610,66 @@ void Kataglyphis::VulkanRenderer::handleModelTransformChange(const GUISceneShare
         // Model 0 is the loaded one, also when no library row lists it; additional models keep their own matrix.
         if (scene->getModelCount() > 0) {
             scene->update_model_matrix(modelMatrix, 0);
+            // The traced world moved: no descriptor changes to reset the mean, so it restarts here.
+            pathTracingAccumulatedSamples = 0;
+            if (queueTransformUpdate()) { return; }
 
-            // Only the instance transform moved, so a TLAS-only rebuild suffices.
-            (void)device->getLogicalDevice().waitIdle();
+            (void)waitForDeviceIdle();
             refreshAfterSceneChange(false);
         }
     }
+}
+
+bool Kataglyphis::VulkanRenderer::queueTransformUpdate()
+{
+    std::vector<glm::vec4> rows = scene->packPunctualLights();
+    if (rows.size() != punctualLightRowCount || rows.size() * sizeof(glm::vec4) > Kataglyphis::kMaxInlineUpdateBytes
+        || !punctualLightBuffer.getBuffer()) {
+        return false;
+    }
+    // No TLAS to update also takes the refresh, whose createTLAS builds one again.
+    const bool traced = device->supportsHardwareAcceleratedRRT();
+    if (traced && !asManager.canUpdateTLAS(scene)) { return false; }
+    const AABB bounds = sceneWorldBounds(*scene);
+    std::vector<Kataglyphis::PunctualShadowSlot> slots = assignPunctualShadowSlots(rows, bounds.min, bounds.max);
+    if (!punctualShadows.keepsCubeArray(slots)) { return false; }
+
+    punctualShadowSlots = std::move(slots);
+    punctualShadows.setSlots(punctualShadowSlots);
+    pendingLightRows = std::move(rows);
+    tlasUpdatePending = traced;
+    return true;
+}
+
+void Kataglyphis::VulkanRenderer::recordTransformUpdate(vk::CommandBuffer commandBuffer)
+{
+    if (!pendingLightRows.empty()) {
+        const vk::PipelineStageFlags2 readers = device->supportsHardwareAcceleratedRRT()
+                                                  ? kLightRowReaders | vk::PipelineStageFlagBits2::eRayTracingShaderKHR
+                                                  : kLightRowReaders;
+        // The frames before this one read the rows this update overwrites.
+        Kataglyphis::recordMemoryBarrier(commandBuffer,
+          readers,
+          vk::AccessFlagBits2::eNone,
+          vk::PipelineStageFlagBits2::eTransfer,
+          vk::AccessFlagBits2::eTransferWrite);
+        commandBuffer.updateBuffer(
+          punctualLightBuffer.getBuffer(), 0, pendingLightRows.size() * sizeof(glm::vec4), pendingLightRows.data());
+        Kataglyphis::recordMemoryBarrier(commandBuffer,
+          vk::PipelineStageFlagBits2::eTransfer,
+          vk::AccessFlagBits2::eTransferWrite,
+          readers,
+          vk::AccessFlagBits2::eShaderStorageRead);
+    }
+    if (tlasUpdatePending && !asManager.recordTLASUpdate(commandBuffer, scene)) {
+        spdlog::error("The TLAS could not be updated in place; ray and path tracing keep the old transforms.");
+    }
+}
+
+vk::Result Kataglyphis::VulkanRenderer::waitForDeviceIdle()
+{
+    ++deviceIdleWaits;
+    return device->getLogicalDevice().waitIdle();
 }
 
 void Kataglyphis::VulkanRenderer::handleModelReloadRequest(const GUISceneSharedVars &sceneSettings)
@@ -613,22 +678,21 @@ void Kataglyphis::VulkanRenderer::handleModelReloadRequest(const GUISceneSharedV
         const auto model_paths = sceneConfig::getAvailableModelPaths();
         const int sel = sceneSettings.selected_model_index;
         if (sel >= 0 && sel < static_cast<int>(model_paths.size())) {
-            const std::string selected_path = model_paths[static_cast<size_t>(sel)];
-
-            (void)device->getLogicalDevice().waitIdle();
-
-            scene->reloadModel(device, graphics_command_pool.get(), selected_path);
-
-            // New geometry: full BLAS+TLAS rebuild, or RT/PT keep the destroyed TLAS bound.
-            refreshAfterSceneChange(true);
-            publishLoadedModel();
+            // The worker parses while the scene draws; pollModelLoad replaces it, or keeps it when the load fails.
+            scene->beginModelReplaceAsync(model_paths[static_cast<size_t>(sel)]);
         }
     }
 }
 
+void Kataglyphis::VulkanRenderer::simulateMissingTlasForTesting()
+{
+    std::ignore = waitForDeviceIdle();
+    asManager.simulateMissingTlasForTesting();
+}
+
 void Kataglyphis::VulkanRenderer::simulateFailedAmbientBakeForTesting()
 {
-    std::ignore = device->getLogicalDevice().waitIdle();
+    std::ignore = waitForDeviceIdle();
     ambientMaps.cleanUp();
     ambientMaps.init(device, graphics_command_pool.get());
     // A cube without a view, as SkyBox::uploadCubeMapFaces leaves one it could not fill.
@@ -639,7 +703,7 @@ void Kataglyphis::VulkanRenderer::simulateFailedAmbientBakeForTesting()
 
 void Kataglyphis::VulkanRenderer::shaderHotReload()
 {
-    std::ignore = device->getLogicalDevice().waitIdle();
+    std::ignore = waitForDeviceIdle();
     renderStages.shaderHotReload();
 }
 
@@ -815,7 +879,7 @@ void Kataglyphis::VulkanRenderer::registerBuiltInStages()
 
 bool Kataglyphis::VulkanRenderer::removeRenderStage(std::string_view name)
 {
-    std::ignore = device->getLogicalDevice().waitIdle();
+    std::ignore = waitForDeviceIdle();
     return renderStages.remove(name);
 }
 
@@ -980,6 +1044,8 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
         return;
     }
 
+    recordTransformUpdate(command_buffers[image_index]);
+
     if (!update_uniform_buffers(image_index)) {
         // End recording first: recreateSwapChain() must not free a buffer still recording.
         std::ignore = command_buffers[image_index].end();
@@ -1037,6 +1103,9 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
         return;
     }
     breadcrumbs.markSubmitted(image_index);
+    // Submitted: the frames after this one see the moved transforms in place.
+    pendingLightRows.clear();
+    tlasUpdatePending = false;
 
     // takeCapturedFrame() waits on this frame's in-flight fence.
     frameCapture.bindSubmitFence(frameSync.inFlightFence());
@@ -1106,7 +1175,7 @@ bool Kataglyphis::VulkanRenderer::recreateSwapChain()
         glfwWaitEvents();
     }
 
-    vk::Result idle = device->getLogicalDevice().waitIdle();
+    vk::Result idle = waitForDeviceIdle();
     if (device_loss_simulated) { idle = vk::Result::eErrorDeviceLost; }
     // Nothing is rebuilt on a failed device, and a loss seen first here logs the trails before they are reset.
     if (idle != vk::Result::eSuccess) {
@@ -1197,7 +1266,7 @@ std::optional<uint32_t> Kataglyphis::VulkanRenderer::addModel(const std::string 
     if (!scene || !device) { return std::nullopt; }
 
     // Nothing in flight may still read the descriptor sets rewritten below.
-    std::ignore = device->getLogicalDevice().waitIdle();
+    std::ignore = waitForDeviceIdle();
 
     const std::optional<uint32_t> index =
       scene->loadAdditionalModel(device, graphics_command_pool.get(), modelPath, modelMatrix);
@@ -1554,7 +1623,7 @@ void Kataglyphis::VulkanRenderer::abandonUnsubmittedCaptures()
 void Kataglyphis::VulkanRenderer::waitForScreenshots()
 {
     if (device) {
-        std::ignore = device->getLogicalDevice().waitIdle();
+        std::ignore = waitForDeviceIdle();
         // The drain finished every submitted copy, so the take needs no fence.
         screenshotCapture.invalidateFence();
         collectScreenshot(true);
@@ -1815,7 +1884,7 @@ Kataglyphis::VulkanRenderer::~VulkanRenderer()
 {
     if (!device) { return; }
     // Nothing may still be in flight when the members release; on a lost device the wait returns at once.
-    std::ignore = device->getLogicalDevice().waitIdle();
+    std::ignore = waitForDeviceIdle();
     gpuTiming.writeJsonIfRequested();
     // A shot taken in the last frame still reaches the disk.
     waitForScreenshots();
@@ -2015,6 +2084,7 @@ void Kataglyphis::VulkanRenderer::create_object_description_buffer()
     // Never empty: the count row is always there, so a scene without lights reads zero.
     std::vector<glm::vec4> packedLights = scene->packPunctualLights();
     applyPunctualShadowSlots(packedLights);
+    punctualLightRowCount = packedLights.size();
     if (!vulkanBufferManager.createBufferAndUploadVectorOnDevice(device,
           graphics_command_pool.get(),
           punctualLightBuffer,

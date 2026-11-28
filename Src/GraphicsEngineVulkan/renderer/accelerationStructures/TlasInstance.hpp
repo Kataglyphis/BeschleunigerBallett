@@ -1,12 +1,16 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <glm/ext/matrix_float4x4.hpp>
 #include <span>
 #include <vulkan/vulkan.hpp>
 
 namespace Kataglyphis {
+
+// vkCmdUpdateBuffer's dataSize limit, so a frame's command buffer carries the bytes it writes.
+inline constexpr std::size_t kMaxInlineUpdateBytes = 65536;
 
 // VkAccelerationStructureInstanceKHR::instanceCustomIndex is a 24-bit field.
 inline constexpr uint32_t kMaxInstanceCustomIndex = (1U << 24U) - 1U;

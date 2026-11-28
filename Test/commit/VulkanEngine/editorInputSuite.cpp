@@ -17,10 +17,12 @@
 #include <vulkan/vulkan.hpp>
 
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <optional>
 #include <string>
@@ -125,7 +127,7 @@ bool shows_the_whole_image(const Kataglyphis::VulkanRendererInternals::FrontendS
 
 }// namespace
 
-// A load stalls the GPU, so a click only picks a library row; Enter on the clicked row then loads it.
+// A load replaces the scene, so a click only picks a library row; Enter on the clicked row then loads it.
 TEST(Integration, LibraryClickPicksARowAndEnterLoadsIt)
 {
     SKIP_WITHOUT_GPU();
@@ -160,6 +162,7 @@ TEST(Integration, LibraryClickPicksARowAndEnterLoadsIt)
 
     input.pressKey(GLFW_KEY_ENTER);
     input.frames(1);
+    engine.waitForModel();
     ASSERT_FALSE(engine.renderer->hasDeviceLost());
     EXPECT_EQ(engine.scene->getModelCount(), 1U) << "Enter did not load the clicked row";
     EXPECT_TRUE(engine.scene->getLoadedModelPath().ends_with("shadow_rig.obj"))
@@ -188,6 +191,7 @@ TEST(Integration, LibraryDoubleClickLoadsTheRow)
 
     input.doubleClick(*row_point);
     input.frames(1);
+    engine.waitForModel();
     ASSERT_FALSE(engine.renderer->hasDeviceLost());
     EXPECT_EQ(engine.scene->getModelCount(), 1U) << "a double-click on the row did not load it";
     EXPECT_TRUE(engine.scene->getLoadedModelPath().ends_with("shadow_rig.obj"))
@@ -508,6 +512,93 @@ TEST(Integration, ADroppedModelReplacesTheSceneThroughTheAsynchronousLoad)
           sceneConfig::modelIndexOf(std::array<std::string, 1>{ CARD_MODEL }, engine.scene->getLoadedModelPath()), 0)
           << "a name the code page cannot hold replaced the scene";
     }
+}
+
+// A library pick emptied the scene and loaded in its frame; it now replaces it on the worker, as a drop does.
+TEST(Integration, ALibraryPickKeepsTheSceneDrawingUntilItsModelLands)
+{
+    SKIP_WITHOUT_GPU();
+
+    EditorSession session(RIG_MODEL);
+    auto &engine = session.engine;
+    ASSERT_EQ(engine.scene->getLoadedModelPath(), RIG_MODEL) << "the rig did not load";
+    const int card_row = sceneConfig::modelIndexOf(sceneConfig::getAvailableModelPaths(), CARD_MODEL);
+    ASSERT_GE(card_row, 0) << CARD_MODEL << " is not in the model library";
+
+    // The flags the library's Load button sets.
+    engine.settings.scene.selected_model_index = card_row;
+    engine.settings.scene.model_reload_requested = true;
+    engine.frame();
+    ASSERT_FALSE(engine.renderer->hasDeviceLost());
+    EXPECT_TRUE(engine.renderer->isModelLoadPending()) << "the pick loaded on the frame thread";
+    EXPECT_EQ(engine.scene->getModelCount(), 1U) << "the pick emptied the scene before its model landed";
+    EXPECT_EQ(engine.scene->getLoadedModelPath(), RIG_MODEL) << "the rig must draw until the card is in";
+
+    engine.waitForModel();
+    ASSERT_FALSE(engine.renderer->hasDeviceLost());
+    EXPECT_EQ(engine.scene->getModelCount(), 1U) << "the pick added the card instead of replacing the rig";
+    EXPECT_EQ(
+      sceneConfig::modelIndexOf(std::array<std::string, 1>{ CARD_MODEL }, engine.scene->getLoadedModelPath()), 0)
+      << "loaded " << engine.scene->getLoadedModelPath() << ", not the picked card";
+}
+
+// A library pick joined a running parse on the frame thread, which froze the window until the parse ended.
+TEST(Integration, ALibraryPickDuringAParseWaitsWithoutBlockingTheFrame)
+{
+    SKIP_WITHOUT_GPU();
+
+    const ScopedTempDir dir("pick-during-parse");
+    ASSERT_FALSE(dir.path().empty());
+    // Tens of megabytes of triangles, so the startup parse outlasts the pick's frame by far.
+    const std::filesystem::path big = dir.path() / "big.obj";
+    {
+        constexpr int kSide = 900;
+        std::string text = "vn 0 0 1\n";
+        for (int y = 0; y < kSide; ++y) {
+            for (int x = 0; x < kSide; ++x) { text += "v " + std::to_string(x) + ' ' + std::to_string(y) + " 0\n"; }
+        }
+        for (int y = 0; y + 1 < kSide; ++y) {
+            for (int x = 0; x + 1 < kSide; ++x) {
+                const std::string corner = std::to_string(y * kSide + x + 1);
+                const std::string right = std::to_string(y * kSide + x + 2);
+                const std::string up = std::to_string((y + 1) * kSide + x + 1);
+                text += "f " + corner + "//1 " + right + "//1 " + up + "//1\n";
+            }
+        }
+        std::ofstream out(big, std::ios::binary | std::ios::trunc);
+        out << text;
+        ASSERT_TRUE(static_cast<bool>(out)) << "could not write " << big.string();
+    }
+    const int row = rig_row();
+    ASSERT_GE(row, 0) << RIG_MODEL << " is not in the model library";
+
+    const std::string big_path = big.string();
+    const ScopedEnvVar startup("KATAGLYPHIS_MODEL_OVERRIDE", big_path.c_str());
+    EditorEngine engine;
+    ASSERT_TRUE(engine.renderer->isModelLoadPending()) << "the startup parse did not start";
+
+    // The flags the library's Load button sets.
+    engine.settings.scene.selected_model_index = row;
+    engine.settings.scene.model_reload_requested = true;
+    const auto before = std::chrono::steady_clock::now();
+    engine.frame();
+    const double frame_ms =
+      std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - before).count();
+    ASSERT_FALSE(engine.renderer->hasDeviceLost());
+    GTEST_LOG_(INFO) << "the pick's frame took " << frame_ms << " ms";
+
+    ASSERT_TRUE(engine.scene->queuedModelReplace().has_value())
+      << "the pick did not wait for the running parse: the frame joined it, or big.obj parsed within " << frame_ms
+      << " ms and needs more triangles";
+    EXPECT_EQ(*engine.scene->queuedModelReplace(), sceneConfig::getAvailableModelPaths()[static_cast<size_t>(row)]);
+    EXPECT_TRUE(engine.renderer->isModelLoadPending());
+    EXPECT_EQ(engine.scene->getModelCount(), 0U) << "the startup model landed in the pick's frame";
+
+    engine.waitForModel();
+    ASSERT_FALSE(engine.renderer->hasDeviceLost());
+    ASSERT_EQ(engine.scene->getModelCount(), 1U) << "the picked rig did not load";
+    EXPECT_TRUE(engine.scene->getLoadedModelPath().ends_with("shadow_rig.obj"))
+      << "the startup parse the pick superseded landed: " << engine.scene->getLoadedModelPath();
 }
 
 // The Camera tab's Fly speed is how far W travels a second: a press on its fill sets it, the renderer the camera's.

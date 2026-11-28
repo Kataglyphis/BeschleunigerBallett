@@ -185,10 +185,12 @@ struct EngineHarness
         Kataglyphis::TestSupport::waitForModelLoad(renderer.get(), [this] { render_frame(); });
     }
 
+    // A library pick among the frames loads on the worker, so the frames end once it is in.
     void render_frames(int count)
     {
         wait_for_model();
         for (int frame = 0; frame < count; ++frame) { render_frame(); }
+        wait_for_model();
     }
 
     // takeCapturedFrame fence-syncs the readback.

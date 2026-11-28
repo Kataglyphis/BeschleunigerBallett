@@ -176,44 +176,6 @@ void Scene::update_model_matrix(glm::mat4 model_matrix, uint32_t model_id)
     model->set_model(model_matrix);
 }
 
-void Scene::cancelPendingModelLoad()
-{
-    if (!modelLoadPending) { return; }
-
-    pendingModelParse.waitForCompletion();
-    pendingModelParse.takeResult();
-    modelLoadPending = false;
-    pendingLoadReplacesScene = false;
-    queuedReplacePath.reset();
-    spdlog::info("Discarded an in-flight asynchronous model parse; the scene is being replaced.");
-}
-
-void Scene::reloadModel(const std::shared_ptr<VulkanDevice> &device,
-  vk::CommandPool commandPool,
-  const std::string &modelPath)
-{
-    cancelPendingModelLoad();
-    cleanUp();
-    model_list.clear();
-    object_descriptions.clear();
-    loadedModelPath.clear();
-
-    // Paths are relative to Resources/, and the app and tests run from different working directories.
-    const std::string resolved = sceneConfig::resolveModelPath(modelPath);
-
-    GltfLoader loader(device, commandPool);
-    std::shared_ptr<Model> const new_model = loader.loadModel(resolved, gltfLoadOptions);
-    const std::optional<uint32_t> model_index = add_model(new_model);
-    if (!model_index) {
-        spdlog::error("reloadModel: '{}' (resolved: '{}') failed to load; scene is now empty.", modelPath, resolved);
-        return;
-    }
-
-    glm::mat4 const modelMatrix = sceneConfig::getModelMatrix();
-    update_model_matrix(modelMatrix, *model_index);
-    loadedModelPath = modelPath;
-}
-
 void Scene::cleanUp()
 {
     for (std::shared_ptr<Model> const &model : model_list) { model->cleanUp(); }

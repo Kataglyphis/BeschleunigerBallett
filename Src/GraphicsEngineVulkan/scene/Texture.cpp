@@ -14,7 +14,9 @@ module;
 #include <span>
 #include <stb_image.h>
 #include <string>
+#include <tuple>
 #include <type_traits>
+#include <utility>
 #include <vector>
 #include <vulkan/vulkan.hpp>
 #include <vulkan/vulkan_format_traits.hpp>
@@ -88,31 +90,6 @@ auto Kataglyphis::Texture::createFromFile(const std::shared_ptr<VulkanDevice> &i
     return uploadRgba(in_device, commandPool, width, height, size, image_data, srgb);
 }
 
-auto Kataglyphis::Texture::createFromMemory(const std::shared_ptr<VulkanDevice> &in_device,
-  vk::CommandPool commandPool,
-  const unsigned char *encodedBytes,
-  size_t byteCount,
-  bool srgb) -> bool
-{
-    if (encodedBytes == nullptr || byteCount == 0) { return false; }
-
-    int width = 0;
-    int height = 0;
-    int channels = 0;
-    unsigned char *image_data =
-      stbi_load_from_memory(encodedBytes, static_cast<int>(byteCount), &width, &height, &channels, STBI_rgb_alpha);
-    std::unique_ptr<unsigned char, decltype(&stbi_image_free)> image_data_ptr(image_data, stbi_image_free);
-
-    if (!image_data || width == 0 || height == 0) {
-        spdlog::warn("glTF embedded texture could not be decoded ({} bytes); skipping.", byteCount);
-        return false;
-    }
-
-    // STBI_rgb_alpha forced 4 channels, so the tight size is width*height*4.
-    const vk::DeviceSize size = static_cast<vk::DeviceSize>(width) * static_cast<vk::DeviceSize>(height) * 4U;
-    return uploadRgba(in_device, commandPool, width, height, size, image_data, srgb);
-}
-
 auto Kataglyphis::Texture::uploadRgba(const std::shared_ptr<VulkanDevice> &in_device,
   vk::CommandPool commandPool,
   int width,
@@ -157,14 +134,15 @@ auto Kataglyphis::Texture::uploadRgba(const std::shared_ptr<VulkanDevice> &in_de
 
     const ChainLevel base{ static_cast<uint32_t>(width), static_cast<uint32_t>(height), 0 };
     return uploadLevels(
-      in_device, commandPool, texture_format, levels, { rgba, static_cast<size_t>(size) }, { &base, 1 });
+      in_device, commandPool, texture_format, levels, { rgba, static_cast<size_t>(size) }, { &base, 1 }, nullptr);
 }
 
 auto Kataglyphis::Texture::createFromLevels(const std::shared_ptr<VulkanDevice> &in_device,
   vk::CommandPool commandPool,
   const ChainShape &shape,
   std::span<const unsigned char> data,
-  bool srgb) -> bool
+  bool srgb,
+  TextureUploadBatch *batch) -> bool
 {
     const auto [chain_format, width, height, levelCount] = shape;
     if (width == 0 || height == 0 || levelCount == 0 || levelCount > mipLevelCount(width, height)) { return false; }
@@ -209,7 +187,7 @@ auto Kataglyphis::Texture::createFromLevels(const std::shared_ptr<VulkanDevice> 
     const vk::Format texture_format = chainVkFormat(chain_format, srgb);
     const std::span<const unsigned char> uploaded = data.subspan(plan.firstOffset, plan.totalBytes - plan.firstOffset);
     return uploadLevels(
-      in_device, commandPool, texture_format, static_cast<uint32_t>(plan.levels.size()), uploaded, plan.levels);
+      in_device, commandPool, texture_format, static_cast<uint32_t>(plan.levels.size()), uploaded, plan.levels, batch);
 }
 
 auto Kataglyphis::Texture::uploadLevels(const std::shared_ptr<VulkanDevice> &in_device,
@@ -217,9 +195,11 @@ auto Kataglyphis::Texture::uploadLevels(const std::shared_ptr<VulkanDevice> &in_
   vk::Format texture_format,
   uint32_t level_count,
   std::span<const unsigned char> texels,
-  std::span<const ChainLevel> stored) -> bool
+  std::span<const ChainLevel> stored,
+  TextureUploadBatch *batch) -> bool
 {
     if (stored.empty() || texels.empty()) { return false; }
+    if (batch != nullptr) { return batch->stage(*this, texture_format, level_count, texels, stored); }
     const ChainLevel &base = stored.front();
     VulkanBuffer stagingBuffer;
     stagingBuffer.create(in_device,
@@ -230,6 +210,40 @@ auto Kataglyphis::Texture::uploadLevels(const std::shared_ptr<VulkanDevice> &in_
     // Host-visible buffers are persistently mapped by VMA.
     memcpy(stagingBuffer.getMappedData(), texels.data(), texels.size());
 
+    createChainImage(in_device, texture_format, level_count, base);
+
+    // One submit for transition, copies and mips instead of three fence-waited ones.
+    vk::CommandBuffer command_buffer = Kataglyphis::VulkanRendererInternals::CommandBufferManager::beginCommandBuffer(
+      in_device->getLogicalDevice(), commandPool);
+    if (!command_buffer) {
+        spdlog::error("Skipping texture upload due to invalid command buffer.");
+        stagingBuffer.cleanUp();
+        cleanUp();
+        return false;
+    }
+
+    recordChainUpload(command_buffer, stagingBuffer.getBuffer(), 0, stored);
+
+    const bool upload_submitted = Kataglyphis::VulkanRendererInternals::CommandBufferManager::endAndSubmitCommandBuffer(
+      in_device->getLogicalDevice(), commandPool, in_device->getGraphicsQueue(), command_buffer);
+
+    stagingBuffer.cleanUp();
+
+    if (!upload_submitted) {
+        spdlog::error("Texture upload submit failed ({}x{}); leaving texture unwritten.", base.width, base.height);
+        cleanUp();
+        return false;
+    }
+
+    createChainView(in_device, texture_format);
+    return true;
+}
+
+void Kataglyphis::Texture::createChainImage(const std::shared_ptr<VulkanDevice> &in_device,
+  vk::Format texture_format,
+  uint32_t level_count,
+  const ChainLevel &base)
+{
     // VUID-vkDestroyImage-image-01000: the old view must go before createImage() replaces its image.
     vulkanImageView.cleanUp();
 
@@ -247,17 +261,14 @@ auto Kataglyphis::Texture::uploadLevels(const std::shared_ptr<VulkanDevice> &in_
       usage,
       vk::MemoryPropertyFlagBits::eDeviceLocal);
     image_format = texture_format;
+}
 
-    // One submit for transition, copies and mips instead of three fence-waited ones.
-    vk::CommandBuffer command_buffer = Kataglyphis::VulkanRendererInternals::CommandBufferManager::beginCommandBuffer(
-      in_device->getLogicalDevice(), commandPool);
-    if (!command_buffer) {
-        spdlog::error("Skipping texture upload due to invalid command buffer.");
-        stagingBuffer.cleanUp();
-        cleanUp();
-        return false;
-    }
-
+void Kataglyphis::Texture::recordChainUpload(vk::CommandBuffer command_buffer,
+  vk::Buffer staging,
+  vk::DeviceSize staging_offset,
+  std::span<const ChainLevel> stored)
+{
+    const ChainLevel &base = stored.front();
     vulkanImage.transitionImageLayout(command_buffer,
       vk::ImageLayout::eUndefined,
       vk::ImageLayout::eTransferDstOptimal,
@@ -266,12 +277,12 @@ auto Kataglyphis::Texture::uploadLevels(const std::shared_ptr<VulkanDevice> &in_
 
     for (uint32_t level = 0; level < stored.size(); ++level) {
         VulkanBufferManager::copyImageBuffer(command_buffer,
-          stagingBuffer.getBuffer(),
+          staging,
           vulkanImage.getImage(),
           stored[level].width,
           stored[level].height,
           level,
-          stored[level].offset);
+          staging_offset + stored[level].offset);
     }
 
     // uploadRgba hands over level 0 alone; the device blits the rest of its chain.
@@ -285,23 +296,97 @@ auto Kataglyphis::Texture::uploadLevels(const std::shared_ptr<VulkanDevice> &in_
           mip_levels,
           vk::ImageAspectFlagBits::eColor);
     }
+}
 
-    const bool upload_submitted = Kataglyphis::VulkanRendererInternals::CommandBufferManager::endAndSubmitCommandBuffer(
-      in_device->getLogicalDevice(), commandPool, in_device->getGraphicsQueue(), command_buffer);
-
-    stagingBuffer.cleanUp();
-
-    if (!upload_submitted) {
-        spdlog::error("Texture upload submit failed ({}x{}); leaving texture unwritten.", base.width, base.height);
-        cleanUp();
-        return false;
-    }
-
+void Kataglyphis::Texture::createChainView(const std::shared_ptr<VulkanDevice> &in_device, vk::Format texture_format)
+{
     // clang-format off: BuildIntegrity wants the call, its eColor aspect and the marker on one line.
     createImageView(in_device, texture_format, vk::ImageAspectFlagBits::eColor, mip_levels, vk::ImageViewType::e2D, 1);// COLOR_ATTACHMENT_CHAIN_OK: real-mip-chain
     // clang-format on
+}
 
+Kataglyphis::TextureUploadBatch::TextureUploadBatch(
+  std::shared_ptr<VulkanDevice> in_device,// DEVICE_SINK_OK: moved into member
+  vk::CommandPool in_command_pool,
+  vk::DeviceSize expected_bytes)
+  : device(std::move(in_device)), command_pool(in_command_pool),
+    ring_bytes(std::clamp<vk::DeviceSize>(expected_bytes, kMinRingBytes, kMaxRingBytes))
+{}
+
+Kataglyphis::TextureUploadBatch::~TextureUploadBatch()
+{
+    std::ignore = finish();
+    staging.cleanUp();
+}
+
+auto Kataglyphis::TextureUploadBatch::stage(Texture &texture,
+  vk::Format texture_format,
+  uint32_t level_count,
+  std::span<const unsigned char> texels,
+  std::span<const ChainLevel> stored) -> bool
+{
+    if (!reserve(texels.size())) { return false; }
+    auto *const mapped = static_cast<unsigned char *>(staging.getMappedData());
+    memcpy(mapped + used, texels.data(), texels.size());
+
+    texture.createChainImage(device, texture_format, level_count, stored.front());
+    texture.recordChainUpload(command_buffer, staging.getBuffer(), used, stored);
+    texture.createChainView(device, texture_format);
+    pending.push_back(&texture);
+    ++staged_count;
+
+    // A copy's bufferOffset must be a multiple of its texel block size, 16 bytes at most.
+    used = (used + texels.size() + kOffsetAlignment - 1U) & ~(kOffsetAlignment - 1U);
     return true;
+}
+
+auto Kataglyphis::TextureUploadBatch::reserve(vk::DeviceSize bytes) -> bool
+{
+    if (command_buffer && used + bytes > capacity) {
+        if (!finish()) { return false; }
+    }
+    if (bytes > capacity) {
+        // A texture past the ring gets a ring its size, once the textures before it are submitted.
+        staging.cleanUp();
+        capacity = std::max(bytes, ring_bytes);
+        staging.create(device,
+          capacity,
+          vk::BufferUsageFlagBits::eTransferSrc,
+          vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
+        if (staging.getMappedData() == nullptr) {
+            spdlog::error(
+              "TextureUploadBatch: the {}-byte staging ring is not mapped; skipping the texture.", capacity);
+            staging.cleanUp();
+            capacity = 0;
+            return false;
+        }
+    }
+    if (!command_buffer) {
+        vk::CommandBuffer begun = Kataglyphis::VulkanRendererInternals::CommandBufferManager::beginCommandBuffer(
+          device->getLogicalDevice(), command_pool);
+        if (!begun) {
+            spdlog::error("TextureUploadBatch: no command buffer; skipping the texture.");
+            return false;
+        }
+        command_buffer = begun;
+    }
+    return true;
+}
+
+auto Kataglyphis::TextureUploadBatch::finish() -> bool
+{
+    if (!command_buffer) { return true; }
+    const bool submitted = Kataglyphis::VulkanRendererInternals::CommandBufferManager::endAndSubmitCommandBuffer(
+      device->getLogicalDevice(), command_pool, device->getGraphicsQueue(), command_buffer);
+    command_buffer = nullptr;
+    ++submit_count;
+    if (!submitted) {
+        spdlog::error("TextureUploadBatch: a submit of {} textures failed; they are left unwritten.", pending.size());
+        for (Texture *texture : pending) { texture->cleanUp(); }
+    }
+    pending.clear();
+    used = 0;
+    return submitted;
 }
 
 auto Kataglyphis::Texture::createDefaultTexture(const std::shared_ptr<VulkanDevice> &in_device,

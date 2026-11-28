@@ -146,6 +146,14 @@ void PunctualShadowMaps::releaseCubeArray()
     cubeCount = 0;
 }
 
+bool PunctualShadowMaps::keepsCubeArray(std::span<const PunctualShadowSlot> newSlots) const
+{
+    if (!isSupported()) { return true; }
+    const std::size_t kept = std::min(newSlots.size(), MAX_SHADOWED_PUNCTUAL_LIGHTS);
+    return std::max(static_cast<uint32_t>(kept), 1U) == cubeCount
+           && (kept == 0 ? 1U : PUNCTUAL_SHADOW_RESOLUTION) == resolution;
+}
+
 void PunctualShadowMaps::setSlots(std::span<const PunctualShadowSlot> newSlots)
 {
     slots.clear();

@@ -418,6 +418,86 @@ TEST(GoldenRender, RaytracedWorldFollowsTheModelTransform)
     EXPECT_GT(moved, 5.0e-3) << "The traced image did not follow the model transform - stale TLAS.";
 }
 
+// A transform change drained the GPU and built the TLAS anew; the frame now updates it in place and restarts the mean.
+TEST(GoldenRender, PathTracingRestartsWhenATransformUpdatesTheTlasInTheFrame)
+{
+    SKIP_WITHOUT_GPU();
+
+    ScopedModelOverride rig(SHADOW_RIG_MODEL);
+    EngineHarness harness;
+    if (!harness.renderer->supportsHardwareRaytracing()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
+
+    auto &renderer_vars = harness.settings.renderer;
+    auto &scene_vars = harness.settings.scene;
+    renderer_vars.raytracing = false;
+    renderer_vars.pathTracing = true;
+    renderer_vars.rasterizationMode = RasterizationMode::Forward;
+    renderer_vars.pathTracingSamplesPerPixel = 1;
+    renderer_vars.pathTracingMaxBounces = 1;
+    harness.render_frames(WARMUP_FRAMES + SETTLE_FRAMES);
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+    ASSERT_GT(harness.feedback.pathTracingAccumulatedSamples, 1U) << "the mean never accumulated";
+
+    const std::uint64_t builds = harness.renderer->topLevelBuildCount();
+    const std::uint64_t updates = harness.renderer->topLevelUpdateCount();
+    const std::uint64_t drains = harness.renderer->deviceIdleWaitCount();
+    ScopedValidationErrorCounter validation_errors;
+    // Raise the model the way the inspector does.
+    scene_vars.model_position[1] += 3.0F;
+    scene_vars.model_transform_changed = true;
+    harness.render_frame();
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+
+    EXPECT_EQ(harness.renderer->topLevelUpdateCount(), updates + 1U) << "the frame did not update the TLAS in place";
+    EXPECT_EQ(harness.renderer->topLevelBuildCount(), builds) << "the transform change built the TLAS anew";
+    EXPECT_EQ(harness.renderer->deviceIdleWaitCount(), drains) << "the transform change drained the device";
+    EXPECT_EQ(harness.feedback.pathTracingAccumulatedSamples, 1U)
+      << "the mean kept samples traced against the unmoved model";
+
+    harness.render_frames(SETTLE_FRAMES);
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+    EXPECT_EQ(harness.feedback.pathTracingAccumulatedSamples, static_cast<std::uint64_t>(1 + SETTLE_FRAMES))
+      << "the mean stopped accumulating";
+    EXPECT_EQ(validation_errors.errorCount(), 0) << "the in-frame TLAS or light update logged a validation error";
+}
+
+// A move with no TLAS to update queued the light rows alone, so the world was never traced again.
+TEST(GoldenRender, PathTracingRebuildsAMissingTlasOnAMove)
+{
+    SKIP_WITHOUT_GPU();
+
+    ScopedModelOverride rig(SHADOW_RIG_MODEL);
+    EngineHarness harness;
+    if (!harness.renderer->supportsHardwareRaytracing()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
+
+    auto &renderer_vars = harness.settings.renderer;
+    auto &scene_vars = harness.settings.scene;
+    renderer_vars.raytracing = false;
+    renderer_vars.pathTracing = true;
+    renderer_vars.rasterizationMode = RasterizationMode::Forward;
+    renderer_vars.pathTracingSamplesPerPixel = 1;
+    renderer_vars.pathTracingMaxBounces = 1;
+    harness.render_frames(WARMUP_FRAMES);
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+
+    // The move lands in the same frame, so no frame binds the dropped TLAS.
+    harness.renderer->simulateMissingTlasForTesting();
+    const std::uint64_t builds = harness.renderer->topLevelBuildCount();
+    const std::uint64_t updates = harness.renderer->topLevelUpdateCount();
+    ScopedValidationErrorCounter validation_errors;
+    scene_vars.model_position[1] += 3.0F;
+    scene_vars.model_transform_changed = true;
+    harness.render_frame();
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+
+    EXPECT_EQ(harness.renderer->topLevelBuildCount(), builds + 1U) << "the move left the scene without a TLAS";
+    EXPECT_EQ(harness.renderer->topLevelUpdateCount(), updates) << "the move updated a TLAS that was not there";
+    EXPECT_EQ(harness.feedback.pathTracingAccumulatedSamples, 1U) << "the rebuilt TLAS kept the old mean";
+    harness.render_frames(SETTLE_FRAMES);
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+    EXPECT_EQ(validation_errors.errorCount(), 0) << "a frame traced without a valid TLAS";
+}
+
 // Seeding the payload with albedo adds an ambient term forward/deferred lack, so shadows never go dark.
 TEST(GoldenRender, RaytracedShadowsAreDarkerThanLitGround)
 {

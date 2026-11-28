@@ -2,13 +2,17 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <thread>
 
 #include "RepoFiles.hpp"
+#include "ScopedTempDir.hpp"
 
 import kataglyphis.vulkan.async_model_parse;
 import kataglyphis.vulkan.gltf_loader;
@@ -94,6 +98,57 @@ TEST(AsyncModelParseUnit, TheWorkerParsesWithTheLoadOptionsItStartedWith)
     const std::unique_ptr<Kataglyphis::GltfLoader> result = parse.takeResult();
     ASSERT_NE(result, nullptr);
     EXPECT_EQ(result->getVertices().size(), 6U) << "the worker dropped the MikkTSpace option";
+}
+
+namespace {
+
+// A 2x2 RGB PSD, raw planes: a format OxidANT hands over as the file's bytes for stb.
+std::string twoByTwoPsd()
+{
+    std::string psd("8BPS\0\x01\0\0\0\0\0\0\0\x03\0\0\0\x02\0\0\0\x02\0\x08\0\x03", 26);
+    psd.append(12, '\0');// colour mode data, image resources, layer and mask info: all empty
+    psd.append(2, '\0');// raw planes
+    const std::array<unsigned char, 12> planes = { 255, 255, 0, 0, 0, 0, 255, 255, 0, 0, 0, 0 };
+    psd.append(planes.begin(), planes.end());
+    return psd;
+}
+
+}// namespace
+
+// The device thread decoded a PSD's or PIC's bytes in uploadParsed; every slot must arrive as a chain to copy.
+TEST(AsyncModelParseUnit, TheWorkerDecodesEveryTextureSoTheUploadDecodesNone)
+{
+    const Kataglyphis::TestSupport::ScopedTempDir dir("worker-decode");
+    ASSERT_FALSE(dir.path().empty());
+    {
+        std::ofstream(dir.path() / "card.mtl", std::ios::binary) << "newmtl card\nmap_Kd card.psd\n";
+        std::ofstream(dir.path() / "card.obj", std::ios::binary)
+          << "mtllib card.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nusemtl card\nf 1/1 2/2 3/3\n";
+        std::ofstream(dir.path() / "card.psd", std::ios::binary) << twoByTwoPsd();
+    }
+
+    Kataglyphis::AsyncModelParse parse;
+    parse.start((dir.path() / "card.obj").string());
+    spinUntilFinished(parse);
+    ASSERT_TRUE(parse.wasSuccessful());
+    const std::unique_ptr<Kataglyphis::GltfLoader> result = parse.takeResult();
+    ASSERT_NE(result, nullptr);
+
+    EXPECT_NE(result->getTextureDecodeThread(), std::thread::id{}) << "no thread decoded the textures";
+    EXPECT_NE(result->getTextureDecodeThread(), std::this_thread::get_id())
+      << "the thread that takes the result for the upload decoded the textures";
+    ASSERT_EQ(result->getTextures().size(), 1U);
+    const Kataglyphis::ParsedTexture &texture = result->getTextures().front();
+    ASSERT_EQ(texture.levelCount, 2U) << "the PSD reached the upload undecoded, for the device thread to decode";
+    EXPECT_EQ(texture.width, 2U);
+    EXPECT_EQ(texture.height, 2U);
+    ASSERT_EQ(texture.data.size(), 2U * 2U * 4U + 4U) << "a 2x2 level and its 1x1 halving";
+    // Red on the top row, green below: the planes stb read, at full alpha.
+    EXPECT_EQ(texture.data[0], 255U);
+    EXPECT_EQ(texture.data[1], 0U);
+    EXPECT_EQ(texture.data[3], 255U);
+    EXPECT_EQ(texture.data[8], 0U);
+    EXPECT_EQ(texture.data[9], 255U);
 }
 
 TEST(AsyncModelParseUnit, AFailedParseReportsFailureRatherThanEmptyGeometry)

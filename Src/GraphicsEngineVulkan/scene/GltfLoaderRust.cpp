@@ -209,7 +209,8 @@ bool GltfLoader::parseWithRust(const std::string &modelFile, const GltfLoadOptio
           .levelCount = texture.level_count,
           .format = static_cast<ChainFormat>(texture.format),
           .data = { texture.data.data(), texture.data.size() },
-          .encoded = { texture.encoded.data(), texture.encoded.size() } });
+          .encoded = { texture.encoded.data(), texture.encoded.size() },
+          .decoded = nullptr });
         textureSamplerDescs.push_back(toSamplerDesc(texture.sampler));
         textureSrgb.push_back(texture.srgb ? 1 : 0);
     }

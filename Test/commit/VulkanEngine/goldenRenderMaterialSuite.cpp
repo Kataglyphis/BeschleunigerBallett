@@ -5,7 +5,10 @@
 #include "GoldenRenderHarness.hpp"
 
 import kataglyphis.vulkan.device;
+import kataglyphis.vulkan.gltf_loader;
+import kataglyphis.vulkan.model;
 import kataglyphis.vulkan.renderer;
+import kataglyphis.vulkan.texture;
 
 using namespace Kataglyphis::TestSupport::GoldenRender;
 
@@ -1610,4 +1613,44 @@ TEST(GoldenRender, UniformIndexTwinsDrawTheDefaultFramesWhenEachDrawHasOneMateri
     }
     // Control: the textured cards reach the compared pixels, so a twin that samples nothing would show.
     EXPECT_GT(differing(defaults.frames[0], defaults.frames[1]), 200U) << "the cards did not change the frame";
+}
+
+// Every texture paid a staging buffer and a fence-waited submit of its own; a model's now share the staging ring's one.
+TEST(Integration, AModelsTexturesUploadThroughOneStagingRingSubmit)
+{
+    SKIP_WITHOUT_GPU();
+
+    // Three slots: the cube's base colour plus a normal and a metallic-roughness image of their own.
+    const auto three = write_gltf_variant(
+      "Models/GltfTest/cube_textured.gltf", "kataglyphis_three_texture_cube.gltf", [](nlohmann::json &gltf) {
+          gltf["images"].push_back({ { "uri", TILTED_NORMAL_PNG } });
+          gltf["images"].push_back({ { "uri", ZERO_ROUGHNESS_PNG } });
+          gltf["textures"].push_back({ { "source", 1 }, { "sampler", 0 } });
+          gltf["textures"].push_back({ { "source", 2 }, { "sampler", 0 } });
+          gltf["materials"][0]["normalTexture"] = { { "index", 1 } };
+          gltf["materials"][0]["pbrMetallicRoughness"]["metallicRoughnessTexture"] = { { "index", 2 } };
+      });
+    ASSERT_TRUE(three.has_value()) << "could not write the three-texture cube";
+
+    ScopedModelOverride rig(SHADOW_RIG_MODEL);
+    EngineHarness harness;
+    const std::shared_ptr<Kataglyphis::VulkanDevice> device = harness.renderer->sharedDevice();
+    vk::CommandPoolCreateInfo pool_info{};
+    pool_info.flags = vk::CommandPoolCreateFlagBits::eResetCommandBuffer;
+    pool_info.queueFamilyIndex = static_cast<uint32_t>(device->getQueueFamilies().graphics_family);
+    auto [pool_result, pool] = device->getLogicalDevice().createCommandPoolUnique(pool_info);
+    ASSERT_EQ(pool_result, vk::Result::eSuccess);
+
+    Kataglyphis::GltfLoader loader(device, pool.get());
+    const std::shared_ptr<Kataglyphis::Model> model = loader.loadModel(three->string());
+    ASSERT_NE(model, nullptr) << "the three-texture cube did not load";
+    ASSERT_EQ(model->getTextureCount(), 3U) << "the variant does not hold three texture slots";
+    EXPECT_EQ(loader.getTextureUploadSubmits(), 1U) << "the model's textures took a submit each";
+    for (std::size_t slot = 0; slot < model->getTextures().size(); ++slot) {
+        Kataglyphis::Texture &texture = model->getTextures()[slot];
+        EXPECT_TRUE(texture.hasImageView()) << "slot " << slot << " has no view: its batched submit failed";
+        EXPECT_EQ(texture.getMipLevel(), loader.getTextures()[slot].levelCount)
+          << "slot " << slot << " lost levels of its chain in the ring";
+    }
+    model->cleanUp();
 }

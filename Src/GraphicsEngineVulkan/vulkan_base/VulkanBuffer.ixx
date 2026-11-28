@@ -28,6 +28,7 @@ class VulkanBuffer
     void cleanUp();
 
     vk::Buffer &getBuffer() { return buffer; };
+    [[nodiscard]] const vk::Buffer &getBuffer() const { return buffer; };
     // Host-visible buffers are created persistently mapped
     // (VMA_ALLOCATION_CREATE_MAPPED_BIT); returns nullptr for device-local
     // buffers. Valid until cleanUp()/destruction; no unmap necessary.

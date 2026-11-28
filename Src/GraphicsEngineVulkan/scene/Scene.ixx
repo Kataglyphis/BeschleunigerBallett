@@ -148,8 +148,8 @@ class Scene
     };
     std::vector<ObjectDescription> getObjectDescriptions() const { return object_descriptions; };
     /// The scene's primary model (index 0) as its load named it, relative to
-    /// Resources/ like the model library; empty while nothing has loaded or
-    /// after a failed reload. Additional models leave it alone.
+    /// Resources/ like the model library; empty while nothing has loaded. A
+    /// failed replace keeps it, additional models leave it alone.
     [[nodiscard]] const std::string &getLoadedModelPath() const { return loadedModelPath; }
     /// The primary model's Sun, its glTF's first directional light; none for an OBJ or while nothing has loaded.
     [[nodiscard]] std::optional<PunctualLight> getLoadedModelSun() const
@@ -185,8 +185,9 @@ class Scene
     /// 27 MB model), and the window froze for all of it.
     void beginModelLoadAsync();
 
-    /// Parses `modelPath` on the worker; pollModelLoad() replaces the whole scene with it, or keeps it on a failure.
-    /// While a parse runs it waits, the newest replacing an older one, and supersedes that parse when it ends.
+    /// Parses `modelPath` (absolute or relative to Resources/) on the worker; pollModelLoad() replaces the whole scene
+    /// with it, or keeps it on a failure. The editor's library pick and a drop both load this way. While a parse runs
+    /// it waits, the newest replacing an older one, and supersedes that parse when it ends.
     void beginModelReplaceAsync(std::string modelPath);
 
     /// The replace a running parse holds back; empty when none waits.
@@ -201,28 +202,14 @@ class Scene
     /// scene contents. Cheap to call every frame.
     bool pollModelLoad(const std::shared_ptr<VulkanDevice> &device, vk::CommandPool commandPool);
 
-    /// Joins and discards a still-running beginModelLoadAsync() parse. A
-    /// no-op when no parse is pending. reloadModel() calls this first so a
-    /// reload issued mid-parse cannot let the startup load land in the scene
-    /// alongside the reloaded model.
-    void cancelPendingModelLoad();
-
-    /// Replaces the scene with a single model. modelPath is relative to
-    /// Resources/ and is resolved here, like loadAdditionalModel()'s
-    /// contract. The previous scene is torn down before the new load is
-    /// attempted, so a failed reload leaves the scene empty by design.
-    void reloadModel(const std::shared_ptr<VulkanDevice> &device,
-      vk::CommandPool commandPool,
-      const std::string &modelPath);
-
     /// Loads an ADDITIONAL model, leaving existing ones in place, and returns
     /// its model index (the value the raster paths push as objectIndex) or
     /// std::nullopt if loading failed.
     ///
     /// loadModel() deliberately loads exactly one model from SceneConfig and
-    /// reloadModel() replaces the scene, so until now nothing could produce a
-    /// scene with two models - which meant the per-draw objectIndex could not
-    /// be exercised even though the shaders index with it.
+    /// beginModelReplaceAsync() replaces the scene, so until now nothing could
+    /// produce a scene with two models - which meant the per-draw objectIndex
+    /// could not be exercised even though the shaders index with it.
     std::optional<uint32_t> loadAdditionalModel(const std::shared_ptr<VulkanDevice> &device,
       vk::CommandPool commandPool,
       const std::string &modelPath,

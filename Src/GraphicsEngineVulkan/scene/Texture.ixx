@@ -1,5 +1,6 @@
 module;
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -14,8 +15,62 @@ export module kataglyphis.vulkan.texture;
 import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.image;
 import kataglyphis.vulkan.image_view;
+import kataglyphis.vulkan.buffer;
 
 export namespace Kataglyphis {
+class Texture;
+
+/// Records many textures' uploads into one command buffer through one staging ring, a host-visible buffer filled front
+/// to back and reused after each submit: one fence wait per fill instead of one per texture. A staged Texture must stay
+/// where it is until finish(), which writes or, on a failed submit, empties it.
+class TextureUploadBatch
+{
+  public:
+    TextureUploadBatch(std::shared_ptr<VulkanDevice> device,// DEVICE_SINK_OK: moved into member
+      vk::CommandPool command_pool,
+      vk::DeviceSize expected_bytes);
+    TextureUploadBatch(const TextureUploadBatch &) = delete;
+    TextureUploadBatch &operator=(const TextureUploadBatch &) = delete;
+    TextureUploadBatch(TextureUploadBatch &&) = delete;
+    TextureUploadBatch &operator=(TextureUploadBatch &&) = delete;
+    ~TextureUploadBatch();
+
+    /// Submits what is recorded and waits for it; false when that submit failed.
+    bool finish();
+
+    [[nodiscard]] std::size_t stagedCount() const { return staged_count; }
+    [[nodiscard]] std::size_t submitCount() const { return submit_count; }
+    [[nodiscard]] vk::DeviceSize ringBytes() const { return capacity; }
+
+    /// The ring never holds more than this unless one texture needs more.
+    static constexpr vk::DeviceSize kMaxRingBytes = vk::DeviceSize{ 64 } << 20U;
+
+  private:
+    friend class Texture;
+
+    static constexpr vk::DeviceSize kMinRingBytes = 256;
+    static constexpr vk::DeviceSize kOffsetAlignment = 16;
+
+    bool stage(Texture &texture,
+      vk::Format texture_format,
+      uint32_t level_count,
+      std::span<const unsigned char> texels,
+      std::span<const ChainLevel> stored);
+    // Room for `bytes` in the ring and an open command buffer, submitting the fill first when it is full.
+    bool reserve(vk::DeviceSize bytes);
+
+    std::shared_ptr<VulkanDevice> device;
+    vk::CommandPool command_pool;
+    vk::DeviceSize ring_bytes = 0;
+    VulkanBuffer staging;
+    vk::DeviceSize capacity = 0;
+    vk::DeviceSize used = 0;
+    vk::CommandBuffer command_buffer;
+    std::vector<Texture *> pending;
+    std::size_t staged_count = 0;
+    std::size_t submit_count = 0;
+};
+
 class Texture
 {
   public:
@@ -29,26 +84,17 @@ class Texture
       vk::CommandPool commandPool,
       const std::string &fileName,
       bool srgb = true);
-    /// Decodes an encoded image (PNG/JPG/...) already in memory and uploads it,
-    /// for glTF's embedded / data-URI images which never touch the filesystem.
-    /// Shares the upload path with createFromFile; returns false if the bytes
-    /// do not decode. `srgb` selects the colour space the data is uploaded in:
-    /// true for colour data (base colour, emissive), false for linear data
-    /// (normal maps) - see the note on uploadRgba's texture_format.
-    bool createFromMemory(const std::shared_ptr<VulkanDevice> &device,
-      vk::CommandPool commandPool,
-      const unsigned char *encodedBytes,
-      size_t byteCount,
-      bool srgb = true);
     /// Uploads a ready mip chain as OxidANT's loader delivers every texture (level 0 first, packed back to back, each
     /// level halving): RGBA8 texels down to 1x1, or blocks of a family the device samples; no blit. Levels past
     /// maxImageDimension2D are skipped, a block chain starting at whole blocks; false when the chain is shorter than
-    /// its levels or the device samples no such blocks.
+    /// its levels or the device samples no such blocks. With a `batch` the upload is only recorded: the texture is
+    /// written once the batch is finished, and holds no image if that submit failed.
     bool createFromLevels(const std::shared_ptr<VulkanDevice> &device,
       vk::CommandPool commandPool,
       const ChainShape &shape,
       std::span<const unsigned char> data,
-      bool srgb);
+      bool srgb,
+      TextureUploadBatch *batch = nullptr);
     /// Returns false if the white-default upload itself failed (e.g. a failed
     /// submit), in which case the texture is left empty/unwritten.
     bool createDefaultTexture(const std::shared_ptr<VulkanDevice> &device, vk::CommandPool commandPool);
@@ -57,6 +103,8 @@ class Texture
     void setImageView(vk::ImageView imageView);
 
     uint32_t getMipLevel() const { return mip_levels; };
+    /// True once an upload created the sampled view, false after a failed one.
+    [[nodiscard]] bool hasImageView() { return static_cast<bool>(vulkanImageView.getImageView()); }
     /// The format of the last upload's image and view, eUndefined before one.
     vk::Format getFormat() const { return image_format; }
     VulkanImage &getVulkanImage() { return vulkanImage; };
@@ -118,7 +166,9 @@ class Texture
     ~Texture();
 
   private:
-    // Shared tail of createFromFile / createFromMemory: fits tightly packed
+    friend class TextureUploadBatch;
+
+    // Shared tail of createFromFile and createDefaultTexture: fits tightly packed
     // RGBA8 to the device and hands it to uploadLevels, which blits its mip
     // chain. Returns false on an empty image.
     bool uploadRgba(const std::shared_ptr<VulkanDevice> &device,
@@ -130,13 +180,26 @@ class Texture
       bool srgb = true);
 
     // Shared tail of uploadRgba and createFromLevels: stages `texels`, creates a `level_count`-level image, copies each
-    // stored level, blits the rest of the chain when only level 0 is stored, and creates the view.
+    // stored level, blits the rest of the chain when only level 0 is stored, and creates the view; through `batch`
+    // when one is given, else in a submit of its own.
     bool uploadLevels(const std::shared_ptr<VulkanDevice> &device,
       vk::CommandPool commandPool,
       vk::Format texture_format,
       uint32_t level_count,
       std::span<const unsigned char> texels,
+      std::span<const ChainLevel> stored,
+      TextureUploadBatch *batch);
+
+    void createChainImage(const std::shared_ptr<VulkanDevice> &device,
+      vk::Format texture_format,
+      uint32_t level_count,
+      const ChainLevel &base);
+    // Transitions, copies the stored levels from `staging` at `staging_offset` and leaves the chain shader-readable.
+    void recordChainUpload(vk::CommandBuffer command_buffer,
+      vk::Buffer staging,
+      vk::DeviceSize staging_offset,
       std::span<const ChainLevel> stored);
+    void createChainView(const std::shared_ptr<VulkanDevice> &device, vk::Format texture_format);
 
     uint32_t mip_levels = 0;
     vk::Format image_format = vk::Format::eUndefined;

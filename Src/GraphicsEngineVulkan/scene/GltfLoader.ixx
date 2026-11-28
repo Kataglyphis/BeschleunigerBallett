@@ -6,6 +6,7 @@ module;
 #include <optional>
 #include <span>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <vulkan/vulkan.hpp>
@@ -38,9 +39,10 @@ struct GltfLoadOptions
     BlockSupport blocks{};
 };
 
-/// One texture slot as OxidANT's loader hands it over, viewing the bridge's arrays: a mip chain, level 0 first and
-/// packed back to back, of RGBA8 texels halving down to 1x1 or of a KTX2's blocks with its own levels; or, for a format
-/// only stb reads (PSD, PIC), `levelCount` 0 and the file's bytes.
+/// One texture slot as parseCpu leaves it: a mip chain, level 0 first and packed back to back, of RGBA8 texels halving
+/// down to 1x1 or of a KTX2's blocks with its own levels. OxidANT's chains view the bridge's arrays; a format only stb
+/// reads (PSD, PIC) arrives as the file's bytes in `encoded`, which parseCpu decodes into `decoded`'s chain, and keeps
+/// `levelCount` 0 when they do not decode.
 struct ParsedTexture
 {
     uint32_t width = 0;
@@ -49,6 +51,7 @@ struct ParsedTexture
     ChainFormat format = ChainFormat::Rgba8;
     std::span<const unsigned char> data;
     std::span<const unsigned char> encoded;
+    std::shared_ptr<const std::vector<unsigned char>> decoded;
 };
 
 /// `KATAGLYPHIS_MIKKTSPACE_TANGENTS` set and not empty means MikkTSpace; App::run reads it once, no loader does.
@@ -99,9 +102,9 @@ class GltfLoader
     std::span<const unsigned int> getIndices() const { return { indices.data, indices.size }; }
     const std::vector<ObjMaterial> &getMaterials() const { return materials; }
     std::span<const unsigned int> getMaterialIndices() const { return { materialIndex.data, materialIndex.size }; }
-    /// One entry per *distinct* texture slot, decoded by OxidANT; materials sharing an image share a slot, indexed
-    /// by that material's textureID. uploadParsed uploads each with Texture::createFromLevels (createFromMemory for
-    /// a format only stb reads); a test can assert the CPU extraction without a device.
+    /// One entry per *distinct* texture slot, decoded by OxidANT or, for a format only stb reads, by parseCpu;
+    /// materials sharing an image share a slot, indexed by that material's textureID. uploadParsed uploads each with
+    /// Texture::createFromLevels and decodes nothing; a test can assert the CPU extraction without a device.
     const std::vector<ParsedTexture> &getTextures() const { return textures; }
 
     /// The glTF sampler (wrap modes + filters) each entry of getTextures()
@@ -135,8 +138,17 @@ class GltfLoader
     /// The file's cameras, its credit and the vertices' world-space box.
     const SceneMetadata &getMetadata() const { return metadata; }
 
+    /// The thread whose parseCpu decoded the textures, so a test sees the device thread decodes none.
+    std::thread::id getTextureDecodeThread() const { return textureDecodeThread; }
+
+    /// How many submits the last uploadParsed spent on its textures: one per fill of the staging ring.
+    std::size_t getTextureUploadSubmits() const { return textureUploadSubmits; }
+
   private:
     void clearParsed();
+
+    /// Decodes each slot OxidANT left to stb into a full RGBA8 chain, on the parsing thread.
+    void decodeStbTextures();
 
     /// Fills the arrays from OxidANT's `load_gltf_flat` (GltfLoaderRust.cpp).
     bool parseWithRust(const std::string &modelFile, const GltfLoadOptions &options);
@@ -170,6 +182,8 @@ class GltfLoader
     std::vector<PunctualLight> punctualLights;
     std::optional<PunctualLight> sun;
     SceneMetadata metadata;
+    std::thread::id textureDecodeThread;
+    std::size_t textureUploadSubmits = 0;
 };
 
 }// namespace Kataglyphis

@@ -103,8 +103,9 @@ for its adapter (a unit test compares the two for every KTX2 fixture). A stored 
 refused; the core `source` is the fallback whenever the KTX2 fails. An animated WebP,
 which `EXT_texture_webp` asks not to be, decodes to its first frame on a transparent
 canvas, as a browser's `createImageBitmap` takes it, and logs a warning. PSD and PIC arrive
-as the file's bytes with
-`levelCount` 0 for `Texture::createFromMemory`'s stb. An image over 16384x16384
+as the file's bytes, which `parseCpu` decodes with stb on its own thread into the same RGBA8
+chain (`decodeStbTextures`, `halveRgba8`'s box filter), so `uploadParsed` decodes nothing; bytes
+stb cannot read keep `levelCount` 0 and get the default texture. An image over 16384x16384
 pixels (`MAX_PIXELS`, read from its header, PSD and PIC included) or in no format
 either reader knows gets no slot, and the materials' ids are renumbered. Decodes in
 flight share a 1 GiB budget, and one image under two samplers is decoded once. A
@@ -179,6 +180,14 @@ the bundled 27 MB `dinosaurs.obj`), so it runs off the render thread:
    the worker's loader to a **device-owning** uploader via `adoptParsed` and
    calls `uploadParsed`, the only ~15 ms the frame loop pays.
 
+Every texture is decoded by then, PSD and PIC included, so the device thread only copies.
+`uploadParsed` records the model's textures into one command buffer through a
+`TextureUploadBatch` (`scene/Texture.ixx`): a staging ring, one host-visible buffer of the
+chains' size up to 64 MiB, filled front to back and reused after each submit. A model pays
+one fence wait per fill instead of one per texture (`Colosseum-gltf`'s 760 MB about 12
+instead of 69; `Integration.AModelsTexturesUploadThroughOneStagingRingSubmit`); a failed
+submit empties the textures it held, and each slot gets the default texture.
+
 So `adoptParsed` must move every field `uploadParsed` reads, `meshRanges`
 included; miss one and the async path silently loads different geometry than
 the synchronous one.
@@ -212,8 +221,12 @@ and releases the old models, so a drop that does not parse or upload keeps the s
 or dropped file below `Resources/Models` goes by the path the library lists
 (`sceneConfig::libraryPathFor`), so the library marks its row; any other keeps its absolute path.
 The loaders take narrow paths, the ANSI code page on Windows, so a name that code page cannot hold
-is skipped with a warning. A library pick is still the synchronous `reloadModel`, which cancels a
-parse in flight and waits for it.
+is skipped with a warning. **The editor's library pick loads the same way** (since C7,
+`handleModelReloadRequest`): a pick during a parse waits as a drop does, never joining it on the
+frame thread (`Integration.ALibraryPickDuringAParseWaitsWithoutBlockingTheFrame`), the old scene
+draws until the pick lands (`Integration.ALibraryPickKeepsTheSceneDrawingUntilItsModelLands`), and a
+replace that does not load keeps it (`SceneAsyncLoad.AFailedReplaceKeepsTheSceneItWouldReplace`); the
+synchronous `reloadModel`, which emptied the scene first, is gone. `addModel` stays synchronous.
 
 ## One file, many meshes
 
@@ -274,8 +287,16 @@ meshes feeds the systems that were already mesh-aware:
   (`GoldenRender.TracedSecondModelResolvesItsOwnMeshAndTextures`). An `addModel`
   or a finished load builds only the new model's BLAS: a BLAS stays while the
   scene holds the model object it was built from at its index (`BlasReuse.hpp`),
-  so a reload rebuilds; every scene change rebuilds the TLAS
-  (`GoldenRender.AddedModelBuildsOnlyItsOwnBlas`).
+  so a reload rebuilds; every scene change builds the TLAS
+  (`GoldenRender.AddedModelBuildsOnlyItsOwnBlas`). The TLAS is built with
+  `eAllowUpdate`, so an editor move of model 0 rewrites its instances with
+  `vkCmdUpdateBuffer` and updates it in place in the next frame's command
+  buffer, as it does the punctual-light rows, without a device drain; the move
+  restarts the path-traced mean itself, since no descriptor changes
+  (`GoldenRender.PathTracingRestartsWhenATransformUpdatesTheTlasInTheFrame`). A
+  move that changes the light count, reallocates the punctual shadow cubes or
+  finds no TLAS to update takes the full refresh, which builds the TLAS again
+  (`GoldenRender.PathTracingRebuildsAMissingTlasOnAMove`).
 
 ## Material fields and where they come from
 
@@ -298,7 +319,7 @@ field"](shader-sharing.md#which-c-shading-path-reads-which-objmaterial-field).
 | `dissolve` | `baseColorFactor.a` | `d` | `material_rules.slang`'s `material_masked_out()` and, for BLEND, `blend_coverage()` |
 | `textureID` | dedup'd slot into `getTextures()` (`flat.rs`'s `Slots`, keyed on `(image sources, sampler settings, srgb)`) | dedup'd slot into `getTextures()` (`obj/flat.rs`'s `Slots`, keyed on `(canonical file, srgb)`); `-1` without `map_Kd` or with an unreadable file | all five entry points, via `texture_offset + material.textureID` (see below) |
 | `sampler` (not an `ObjMaterial` field — tracked separately, index-parallel with `getTextures()`, via `GltfLoader::getTextureSamplerDescs()`) | `textures[].sampler`'s wrap modes and mag/min/mipmap filters, mapped to `GltfSamplerDesc` (`vulkan_base/SamplerBuilder.ixx`) | — (OBJ has no sampler concept; every OBJ texture keeps the repeat/linear/linear default) | `Model::addSampler`, when building the texture's `vk::Sampler` |
-| `srgb` (not an `ObjMaterial` field — tracked separately, index-parallel with `getTextures()`, via `GltfLoader::getTextureSrgbFlags()`) | `true` for base-colour/emissive views, `false` for the normal and metallic-roughness views | `true` for `map_Kd`/`map_Ke`, `false` for `norm`/`map_Bump`/`map_d` | `Texture::createFromLevels`/`createFromMemory`/`createFromFile`, selecting `eR8G8B8A8Srgb` vs. `eR8G8B8A8Unorm` |
+| `srgb` (not an `ObjMaterial` field — tracked separately, index-parallel with `getTextures()`, via `GltfLoader::getTextureSrgbFlags()`) | `true` for base-colour/emissive views, `false` for the normal and metallic-roughness views | `true` for `map_Kd`/`map_Ke`, `false` for `norm`/`map_Bump`/`map_d` | `Texture::createFromLevels`/`createFromFile`, selecting `eR8G8B8A8Srgb` vs. `eR8G8B8A8Unorm` |
 | `alphaCutoff` | `material.alpha_cutoff` when `alphaMode == MASK`, else `-1` (never read then: `alphaMode` decides) | `0.5` with `map_d`, else `-1` | `material_rules.slang`'s `material_masked_out()` |
 | `uv_transform_row0` / `uv_transform_row1` | `KHR_texture_transform`'s T\*R\*S rows on the base-colour texture (the extension is per-slot — see the normal/metallic-roughness/emissive row pairs below for the other three); identity rows if the extension is absent on this slot | — | `base_color.slang`'s `base_color_uv()` |
 | `metallic` | `pbrMetallicRoughness.metallicFactor`, clamped `[0,1]`; glTF's default `1` without the block and for the no-material fallback | `Pm`, else `0` | `rasterizer.slang`/`raytrace.rchit.slang` (`f0`, `brdf_direct`), `deferred.slang` (G-buffer normal's `.a`), `path_tracing.slang` (`f0` and `brdf_direct`, for NEE and the sampled lobes) |
@@ -352,7 +373,7 @@ budget:
   decode and renumbers the materials' later ids (`flat::renumber_slots`;
   `GltfParseUnit.ACorruptImageGetsNoSlotAndLaterIdsAreRenumbered`).
 - **A failed upload still occupies its slot** — when `Texture::createFromLevels`
-  or `createFromMemory` fails, `GltfLoader::uploadParsed`'s `addTextureOrDefault` call substitutes
+  or its batch's submit fails, or stb read no image, `GltfLoader::uploadParsed`'s `addTextureOrDefault` call substitutes
   the default texture instead of skipping the slot, so every later
   `textureID` keeps its meaning.
 - **Sampler dedup by mip level and glTF sampler description** —
