@@ -170,6 +170,15 @@ the GitHub releases themselves.
   three runs in a row, as under 3.4.0 before, and the hub's lint gate finds no trap and no analyzer warning. The
   Linux mutation driver `scripts/linux/tests/test-msix-license.ps1` runs `MsixLogoWiring` under the image's Pester
   instead of the hub harness's `Describe` and `It`, which have no `BeforeAll`; the `msix.*` entries bite again.
+- The skybox's bake feathers its sun mask (OxidANT pin `8ec3cdc`). The cap that brings every channel within 10 degrees
+  of the sky's sun down to the 12-degree ring now fades out by 12 degrees (OxidANT's `sun_masked`, a smoothstep in the
+  cosine), so the photo's green and blue glow, which outshines the ring, no longer jumps back at 10 degrees, and a
+  near-mirror facing the sun shows no circle. `sun_mask.json` gains six feather cases, which
+  `Integration.SharedSlangKernelsMeetTheirVectors` checks on the SPIR-V. The goldens the sun mask moved hold and dim
+  a little: on aarch64 llvmpipe `AMirrorFacingThePhotoSunReflectsTheSkyAroundIt` reads 0.905 of the drawn ring in
+  forward and ray tracing (0.908 with the hard edge), 0.901 deferred (0.903) and 0.923 path traced (unchanged), and
+  `TheSkyLightsShadowedGroundInEveryRasterAndRayTracedFrame`'s shadowed ground went from (0.0496, 0.0759, 0.1663) to
+  (0.0495, 0.0754, 0.1642).
 
 - One set of C++ scene targets for every frame in flight (plan C6 step 1). The HDR target, the G-buffer and FXAA's
   intermediate were one per swapchain image, and both raster paths' targets always existed; now one HDR target
