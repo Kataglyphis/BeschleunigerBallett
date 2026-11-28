@@ -166,6 +166,12 @@ New in both:
   CI only). Then a compact layout below a width (the menu bar in one menu, the docks as overlays opened from it
   rather than dropped), touch targets of about 44 CSS px, two-finger pan, and the render scale's AutoScaler on by
   default for such a backing store.
+- [ ] `Rust` **The WebGPU demo as an installable PWA** (S-M, OxidANT; owner request, with the mobile view). Today
+  `webgpu-demo/` has no web app manifest and no service worker. A manifest (`display: standalone`, icons) makes the
+  demo installable, which gives a phone the browser bar's space. A service worker precaches the wasm (about 11 MB),
+  its JS and the skybox, under content-hashed names or a versioned cache so a release never serves a stale build,
+  and caches `Colosseum-web.glb` (61 MB) only on load (its gltfpack republish shrinks that). Its scope is the demo's
+  subpath of the docs site. OxidANT's web-browser lane checks the registration, the manifest and a reload offline.
 - [b] `Shared` **A view file shared by both renderers** (L, plan N6; after the settings schema and the
   framing). serde types bridged as `view_to_json`/`view_from_json`, `--view` in both applications and the
   golden dump; it unblocks a per-pixel renderer comparison.
