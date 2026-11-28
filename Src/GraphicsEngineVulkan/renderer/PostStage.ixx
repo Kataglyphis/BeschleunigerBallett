@@ -1,5 +1,6 @@
 module;
 
+#include <cstdint>
 #include <memory>
 #include <span>
 #include <vector>
@@ -13,6 +14,18 @@ import kataglyphis.vulkan.swapchain;
 import kataglyphis.vulkan.texture;
 
 export namespace Kataglyphis::VulkanRendererInternals {
+// What post applies to one frame, PushConstantPost's fields.
+struct PostFrameSettings
+{
+    bool cloudsEnabled = false;
+    float bloomStrength = 0.0F;
+    // A render scale sized the scene targets apart from the swapchain, so post filters them up.
+    bool sceneScaled = false;
+    // tonemappers.slang's TONEMAPPER_*.
+    std::uint32_t tonemapper = 0;
+    bool dither = false;
+};
+
 class PostStage
 {
   public:
@@ -35,9 +48,7 @@ class PostStage
     void recordCommands(vk::CommandBuffer &commandBuffer,
       uint32_t image_index,
       std::span<const vk::DescriptorSet> descriptorSets,
-      bool cloudsEnabled,
-      float bloomStrength,
-      bool sceneScaled,
+      const PostFrameSettings &settings,
       Kataglyphis::Texture *fxaaInput = nullptr,
       const BeforeGuiHook &beforeGui = {});
     void cleanUp();

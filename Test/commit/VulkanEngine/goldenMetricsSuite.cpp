@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include "GoldenMetrics.hpp"
+#include "RepoFiles.hpp"
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -10,7 +11,11 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <fstream>
+#include <string>
 #include <vector>
+
+#include <nlohmann/json.hpp>
 
 namespace {
 
@@ -21,6 +26,11 @@ using Kataglyphis::Test::GoldenMetrics::GroundRect;
 using Kataglyphis::Test::GoldenMetrics::ggx_distribution;
 using Kataglyphis::Test::GoldenMetrics::GroundShadowPrediction;
 using Kataglyphis::Test::GoldenMetrics::kBrdfMinRoughness;
+using Kataglyphis::Test::GoldenMetrics::kTonemapperAces;
+using Kataglyphis::Test::GoldenMetrics::kTonemapperAgx;
+using Kataglyphis::Test::GoldenMetrics::kTonemapperPbrNeutral;
+using Kataglyphis::Test::GoldenMetrics::tonemapped_display;
+using Kataglyphis::Test::GoldenMetrics::tonemapped_display_levels;
 using Kataglyphis::Test::GoldenMetrics::post_display_level;
 using Kataglyphis::Test::GoldenMetrics::post_linear_level;
 using Kataglyphis::Test::GoldenMetrics::predict_ground_shadow;
@@ -314,6 +324,62 @@ TEST(GoldenMetrics, PostDisplayLevelMapsMidGreyAndClipsOnlyAtTheTop)
         previous = level;
     }
     EXPECT_LT(post_display_level(4.0), 255.0) << "ACES compresses a highlight before clipping it.";
+}
+
+// The tonemapper oracle is tonemappers.slang's f64 model: every apply_tonemapper case of the shared vector file.
+TEST(GoldenMetrics, TonemapperOracleMeetsTheSharedVectors)
+{
+    const auto path = Kataglyphis::TestSupport::sharedSlangRoot() / "tests" / "vectors" / "tonemappers.json";
+    if (!Kataglyphis::TestSupport::sourceExists(path)) {
+        GTEST_SKIP() << "the OxidANT submodule is not checked out here";
+    }
+    std::ifstream file(path);
+    const nlohmann::json vectors = nlohmann::json::parse(file, nullptr, false);
+    ASSERT_FALSE(vectors.is_discarded()) << path.string() << " is not JSON";
+    std::size_t checked = 0;
+    for (const auto &entry : vectors["cases"]) {
+        const auto &radiance = entry["inputs"]["radiance"];
+        const auto tonemapper = entry["inputs"]["tonemapper"][0].get<std::uint32_t>();
+        const auto &expected = entry["outputs"]["apply_tonemapper"];
+        const std::array<double, 3> display = tonemapped_display(
+          tonemapper, { radiance[0].get<double>(), radiance[1].get<double>(), radiance[2].get<double>() });
+        for (std::size_t c = 0; c < 3U; ++c) {
+            const double want = expected[c].get<double>();
+            EXPECT_NEAR(display[c], want, 1e-6 + 1e-5 * std::abs(want))
+              << entry["name"].get<std::string>() << ", channel " << c;
+        }
+        ++checked;
+    }
+    EXPECT_GE(checked, 12U) << path.string() << " lost its cases";
+}
+
+// Every tonemapper climbs from black to white along a grey ramp and keeps grey grey; Neutral and AgX pale a highlight.
+TEST(GoldenMetrics, EveryTonemapperRampsGreyFromBlackToWhite)
+{
+    for (const std::uint32_t tonemapper : { kTonemapperAces, kTonemapperPbrNeutral, kTonemapperAgx }) {
+        double previous = -1.0;
+        for (int step = 0; step <= 160; ++step) {
+            const double grey = std::exp2(-14.0 + 0.15 * static_cast<double>(step));
+            const std::array<double, 3> level = tonemapped_display_levels(tonemapper, { grey, grey, grey });
+            EXPECT_NEAR(level[0], level[1], 0.5) << tonemapper << " tints grey " << grey;
+            EXPECT_NEAR(level[1], level[2], 0.5) << tonemapper << " tints grey " << grey;
+            EXPECT_GE(level[1], previous) << tonemapper << " darkens at grey " << grey;
+            previous = level[1];
+        }
+        EXPECT_LT(tonemapped_display_levels(tonemapper, { 1e-4, 1e-4, 1e-4 })[1], 0.5) << tonemapper;
+        EXPECT_GT(previous, 254.0) << tonemapper << " is not white at grey 2^10";
+        const std::array<double, 3> red = tonemapped_display_levels(tonemapper, { 8.0, 0.05, 0.05 });
+        if (tonemapper == kTonemapperAces) {
+            EXPECT_LT(red[1], 90.0) << "ACES maps each channel alone";
+        } else {
+            EXPECT_GT(red[1], 120.0) << tonemapper << " keeps a bright red saturated";
+        }
+    }
+    // PBR Neutral shows a base colour as it is below its compression, less the toe's 0.04.
+    const std::array<double, 3> base = tonemapped_display(kTonemapperPbrNeutral, { 0.5, 0.3, 0.1 });
+    EXPECT_NEAR(base[0], 0.46, 1e-12);
+    EXPECT_NEAR(base[1], 0.26, 1e-12);
+    EXPECT_NEAR(base[2], 0.06, 1e-12);
 }
 
 // The exposure goldens read radiance back off 8-bit levels; below the clip the two maps undo each other.

@@ -1,7 +1,7 @@
 # Post-processing
 
 What the C++ engine does around the HDR target: the render scale it is drawn at, SSAO before the scene is lit,
-then exposure, auto exposure, bloom and the tonemap between the scene passes and the swapchain, with the Rust WebGPU
+then exposure, auto exposure, bloom, the tonemap and the dither between the scene passes and the swapchain, with the Rust WebGPU
 renderer's shaders, buffers and defaults. Everything here is **shipped** behaviour; open work lives in `BACKLOG.md`.
 
 ## Pipeline shape
@@ -14,14 +14,15 @@ SSAO records inside `main`, before the pass that lights the scene (below). Each 
 | `histogram` | 400 | auto exposure on | two compute dispatches: clear the bins, count the HDR target's luminance |
 | `exposure_reduce` | 410 | every frame | one compute invocation: the bins, or the manual EV, into the exposure buffer |
 | `bloom` | 450 | bloom strength above 0 | three half-resolution fullscreen passes: bright pass, horizontal and vertical blur |
-| `post` | 500 | every frame | clouds over the HDR radiance, times `2^EV`, plus the bloom, ACES, sRGB |
+| `post` | 500 | every frame | clouds over the HDR radiance, times `2^EV`, plus the bloom, the tonemapper, sRGB, the dither |
 
 The shaders are OxidANT's: `histogram/histogram.slang`'s `cs_clear_histogram`, `cs_build_histogram` and
 `cs_reduce_exposure` compile to SPIR-V through its manifest rows, and the maths they share with the Rust
 renderer's tonemap and bloom is `common/exposure.slang` ([`shader-sharing.md`](shader-sharing.md)). Bloom's three
 passes are `bloom/bloom.slang`'s fragment entries behind `post.slang`'s `SV_VulkanVertexID` vertex, their threshold
-and taps `common/bloom_filter.slang`. Both modules' vector files, `tests/vectors/exposure.json` and
-`bloom_filter.json`, run on both targets (`Integration.SharedSlangKernelsMeetTheirVectors`).
+and taps `common/bloom_filter.slang`; the tonemappers and the dither are `common/tonemappers.slang`. The three
+modules' vector files, `tests/vectors/exposure.json`, `bloom_filter.json` and `tonemappers.json`, run on both
+targets (`Integration.SharedSlangKernelsMeetTheirVectors`).
 
 ## The scene targets
 
@@ -97,7 +98,8 @@ both renderers read through the same code: the C++ engine through the bridge's `
 
 One device-local storage buffer of two floats, `[adapted EV, target EV]`, as the Rust renderer's
 `HistogramPass` keeps it (`renderer/ExposureStage.cpp`). `post.slang` reads `exposureState[0]` and scales the
-composited radiance by `exposure_scale`, `exp2`, before ACES; nothing reads it back on the frame path.
+composited radiance by `exposure_scale`, `exp2`, before the tonemap, whichever is picked; nothing reads it back on
+the frame path.
 
 - **Manual exposure** (the default): the reduce writes `[EV, EV]` every frame, so switching modes leaves no stale
   value and post always reads one source.
@@ -126,10 +128,31 @@ two RGBA16F targets with one linear clamp-to-edge sampler:
   horizontal into the scratch target, vertical back into the output. It moves energy four half-resolution texels
   and no further, and keeps it.
 - **Composite**: post samples the output bilinearly at the pixel's uv and adds it times the strength to the exposed
-  radiance before ACES, as `tonemap.slang` does; at strength 0 the stage does not record and post skips the read.
+  radiance before the tonemap, as `tonemap.slang` does; at strength 0 the stage does not record and post skips the read.
 - Both targets start black and sampleable, cleared once at creation and on every resize (a swapchain recreation or
   a new render scale), since post binds the output on every frame. Each pass's barriers discard the target it
   overwrites after the previous frame's reads.
+
+## The tonemap and the dither
+
+`post.slang` maps the exposed radiance through `apply_tonemapper` (`PushConstantPost::tonemapper`), encodes sRGB and
+dithers (`encode_display`, `PushConstantPost::dither`), as `tonemap.slang` does with `TonemapUniforms.display`:
+
+| Tonemapper | What it does |
+| --- | --- |
+| ACES (default) | Narkowicz's fit per channel; white from radiance 7.24 |
+| PBR Neutral | Khronos PBR Neutral: below 0.76 a colour shows as it is, less a 0.04 toe offset; above it the peak compresses towards 1 and desaturates |
+| AgX | Sobotka's AgX, default look: an inset matrix, a log2 window of -12.47 to +4.03 stops around grey, Wrensch's sixth-order sigmoid fit, the outset and a 2.2 decode; a highlight pales towards white |
+
+- **The photo skybox stays ACES's inverse under every pick** (`drawn_sky.slang`, `ibl.slang`): the sky's radiance,
+  its IBL bake and the path tracer's misses are scene data, so a switch re-bakes nothing and changes no HDR texel.
+  ACES shows the photo as shot; PBR Neutral and AgX show that radiance through their own curve (a clear blue sky
+  pales). AgX has no closed-form inverse; PBR Neutral's would hold only below its compression.
+  `apply_tonemapper.photo_sky` in the vector file pins what each shows.
+- **The dither** adds an 8x8 Bayer threshold, centred, to the encoded value before the 8-bit target rounds it
+  (`dither_offset`): under half a code, so an exact code stays exact, every aligned tile sums to zero, and the pattern
+  is the output pixel's, the same in both renderers and every frame. On by default; the Rust renderer's sRGB targets
+  get the dithered code decoded back to linear (`srgb_to_linear`), the web's non-sRGB canvas the code itself.
 
 ## SSAO
 
@@ -161,13 +184,16 @@ The Renderer tab's POST section, with the Rust renderer's defaults and ranges (`
 | `auto_exposure_speed` | 3 per second | 0.1 to 10 |
 | `bloom_strength` | 0.6 | 0 to 2 |
 | `ssao_strength` | 0.7 | 0 to 1 |
+| `tonemapper` | ACES | ACES, PBR Neutral, AgX |
+| `dither` | on | |
 
 The renderer clamps each into its range and takes the default for NaN or an infinity (`sanitizePostSetting`).
 
 ## The goldens
 
-The harness pins manual exposure at 0 EV, bloom at 0 and SSAO at 0 (`GoldenRenderHarness.hpp`): 0 EV multiplies by
-exactly 1 and a strength of 0 records neither pass, so no golden that predates the post chain changed: post's added
+The harness pins manual exposure at 0 EV, bloom at 0, SSAO at 0 and the dither off (`GoldenRenderHarness.hpp`): 0
+EV multiplies by exactly 1, a strength of 0 records neither pass and the tonemapper stays ACES, so no golden that
+predates the post chain changed: post's added
 `min(..., 1e4)` sits above 7.24, where ACES already shows white. `goldenRenderPostSuite.cpp` grades each effect
 against the frame's own HDR capture:
 
@@ -184,6 +210,15 @@ against the frame's own HDR capture:
   encoding of the radiance plus 0.6 times the bilinear bloom within 1.5 levels, and a pixel the bloom does not
   reach is unchanged. It then blooms with the clouds and on a path-traced
   frame, which the sync validation of the GPU run watches.
+- `EveryTonemapperRampsAGreyCardFromBlackToWhite`: two unlit grey cards (1 and 0.02) through -4 to +4 EV under each
+  tonemapper: every card shows one level within 1.5 of `GoldenMetrics.hpp`'s twin of its curve
+  (`tonemapped_display_levels`, which `GoldenMetrics.TonemapperOracleMeetsTheSharedVectors` holds to the vector
+  file), grey stays grey, the ramp never falls, starts within 3 levels of black, ends at 253 or more and climbs
+  every stop through the mid-tones.
+- `DitherBreaksAGradientsBandsAndKeepsItsMean`: the golden scene's HDR target is the same under all three
+  tonemappers; on the 8x8 tiles whose exact levels span under one level, the dithered tile means miss the exact
+  ones by under 0.3 times plain rounding's miss, no byte moves by more than a level, and the frame's mean stays
+  within 0.02 levels of the exact one away from the clamps (llvmpipe: tile miss 0.0097 against 0.18).
 - `SsaoDarkensTheAmbientLightAndNeverTheDirectLight`: on both raster paths, the Sun alone renders byte-identical with
   SSAO at 0 and 1, and the sky alone darkens over 0.5 % of the frame by 3 levels or more (1.3 % on llvmpipe) and
   brightens no pixel.

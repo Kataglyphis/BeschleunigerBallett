@@ -1,6 +1,6 @@
-import aces;
 import exposure;
 import fullscreen;
+import tonemappers;
 
 // C++/Vulkan post pass (clouds, exposure, bloom, tonemap); the Rust renderer composites in tonemap.slang instead.
 
@@ -18,6 +18,10 @@ struct PushConstantPost
     float bloom_strength;
     // 1 when a render scale sized the scene targets apart from the swapchain, which post then filters up.
     uint scene_scaled;
+    // tonemappers.slang's TONEMAPPER_*, as tonemap.slang's display.x.
+    uint tonemapper;
+    // 1 dithers the encoded display, as tonemap.slang's display.y.
+    uint dither;
 };
 [[vk::push_constant]] PushConstantPost pc_post;
 
@@ -60,16 +64,16 @@ float4 fs_main(VsOut In) : SV_Target
         color = cloud.rgb + color * (1.0 - cloud.a);
     }
 
-    // Exposure after the cloud composite, then the bloom, as tonemap.slang; ACES saturates long before 1e4.
+    // Exposure after the cloud composite, then the bloom, as tonemap.slang; every tonemapper is flat long before 1e4.
     color *= exposure_scale(exposureState[0]);
     // A branch, not a multiply: a frame without bloom never wrote the target, and 0 times a NaN is a NaN.
     if (pc_post.bloom_strength > 0.0)
         color += bloomTxt.SampleLevel(In.uv, 0.0).rgb * pc_post.bloom_strength;
     color = min(color, float3(1e4));
 
-    // ACES filmic tonemap (shared with Rust WebGPU renderer via aces.slang).
-    float3 tonemapped = aces_tonemap(color);
+    // The picked tonemapper, shared with the Rust renderer through tonemappers.slang.
+    float3 tonemapped = apply_tonemapper(pc_post.tonemapper, color);
 
-    // The swapchain is UNORM (SwapchainChoices.hpp), so the shader must encode sRGB itself.
-    return float4(linear_to_srgb(tonemapped), 1.0);
+    // The swapchain is UNORM (SwapchainChoices.hpp), so the shader must encode sRGB itself, dithered before rounding.
+    return float4(encode_display(tonemapped, uint2(In.svPosition.xy), bool(pc_post.dither)), 1.0);
 }

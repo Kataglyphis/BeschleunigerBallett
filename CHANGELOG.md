@@ -23,6 +23,15 @@ the GitHub releases themselves.
   `BuildIntegrity.AdapterChoicesFollowRustsAdapterRs`); `--gpu` decides when no name is given or none matches. The
   status bar shows Rust's "Integrated GPU" hint while a usable discrete GPU is listed. Every device is logged with
   its type and reason. The WebGPU demo keeps its hint, since the browser picks the adapter.
+- A tonemapper choice and dither in both renderers (plan N2, OxidANT pin `ee4d8a5`): OxidANT's new
+  `common/tonemappers.slang` holds ACES, Khronos PBR Neutral and AgX behind `apply_tonemapper`, and `encode_display`,
+  the sRGB encode with an 8x8 Bayer dither under half a code whose every aligned tile sums to zero. `post.slang` takes
+  the pick and the dither from `PushConstantPost` (20 bytes), the Rust tonemap from its uniforms; each reads the
+  exposure buffer as ACES did. The Renderer tab's POST section has Rust's Tonemapper (ACES by default, so no golden
+  moved) and Dither (on) rows. The photo skybox stays ACES's inverse under every pick: the sky's radiance, its IBL
+  bake and the traced misses do not depend on the display transform. The golden harness pins the dither off;
+  `GoldenRender.EveryTonemapperRampsAGreyCardFromBlackToWhite` and `DitherBreaksAGradientsBandsAndKeepsItsMean`,
+  the shared vector file `tonemappers.json` on the SPIR-V and two `GoldenMetrics` checks of the CPU twins cover it.
 - Render scale with Rust's Auto controller (plan C6 step 2, OxidANT pin `98ca856`): the scene renders at 0.25 to 1
   of the output per side (default 1) and post filters it up, bilinearly below full scale, as the Rust tonemap does;
   post, FXAA, the editor, the frame capture and F12 stay at the output's size, and the HDR and bloom captures read

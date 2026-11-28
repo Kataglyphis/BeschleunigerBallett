@@ -2,6 +2,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -396,6 +397,74 @@ inline double post_display_level(double linear)
     const double aces = std::clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
     const double srgb = aces < 0.0031308 ? aces * 12.92 : 1.055 * std::pow(aces, 1.0 / 2.4) - 0.055;
     return srgb * 255.0;
+}
+
+// tonemappers.slang's pick, TONEMAPPER_* and the editor's order.
+inline constexpr std::uint32_t kTonemapperAces = 0U;
+inline constexpr std::uint32_t kTonemapperPbrNeutral = 1U;
+inline constexpr std::uint32_t kTonemapperAgx = 2U;
+
+// tonemappers.slang's pbr_neutral_tonemap: Khronos PBR Neutral, linear display out.
+inline std::array<double, 3> pbr_neutral_tonemap(std::array<double, 3> color)
+{
+    for (double &c : color) { c = std::max(c, 0.0); }
+    const double low = std::min({ color[0], color[1], color[2] });
+    const double offset = low < 0.08 ? low - 6.25 * low * low : 0.04;
+    for (double &c : color) { c -= offset; }
+    const double peak = std::max({ color[0], color[1], color[2] });
+    constexpr double kStart = 0.76;
+    if (peak < kStart) { return color; }
+    constexpr double kD = 1.0 - kStart;
+    const double new_peak = 1.0 - kD * kD / (peak + kD - kStart);
+    const double g = 1.0 - 1.0 / (0.15 * (peak - new_peak) + 1.0);
+    for (double &c : color) { c = c * (new_peak / peak) * (1.0 - g) + new_peak * g; }
+    return color;
+}
+
+// tonemappers.slang's agx_tonemap: AgX's inset, log2 window, sigmoid fit, outset and 2.2 decode.
+inline std::array<double, 3> agx_tonemap(const std::array<double, 3> &radiance)
+{
+    constexpr std::array<std::array<double, 3>, 3> kInset = { { { 0.842479062, 0.0784336, 0.0792237451 },
+      { 0.0423282423, 0.878468637, 0.0791661275 },
+      { 0.0423756549, 0.0784336, 0.879142974 } } };
+    constexpr std::array<std::array<double, 3>, 3> kOutset = { { { 1.19687901, -0.0980208811, -0.0990297441 },
+      { -0.0528968518, 1.15190313, -0.0989611768 },
+      { -0.0529716355, -0.0980434501, 1.15107367 } } };
+    constexpr double kMinEv = -12.47393;
+    constexpr double kMaxEv = 4.026069;
+    std::array<double, 3> curve{};
+    for (std::size_t row = 0; row < 3U; ++row) {
+        const double inset = kInset[row][0] * radiance[0] + kInset[row][1] * radiance[1] + kInset[row][2] * radiance[2];
+        const double x = (std::clamp(std::log2(std::max(inset, 1e-10)), kMinEv, kMaxEv) - kMinEv) / (kMaxEv - kMinEv);
+        curve[row] = x * (x * (x * (x * (x * (15.5 * x - 40.14) + 31.96) - 6.868) + 0.4298) + 0.1191) - 0.00232;
+    }
+    std::array<double, 3> display{};
+    for (std::size_t row = 0; row < 3U; ++row) {
+        const double outset = kOutset[row][0] * curve[0] + kOutset[row][1] * curve[1] + kOutset[row][2] * curve[2];
+        display[row] = std::clamp(std::pow(std::max(outset, 0.0), 2.2), 0.0, 1.0);
+    }
+    return display;
+}
+
+// tonemappers.slang's apply_tonemapper: the linear display colour, any unknown pick drawing ACES.
+inline std::array<double, 3> tonemapped_display(std::uint32_t tonemapper, const std::array<double, 3> &radiance)
+{
+    if (tonemapper == kTonemapperPbrNeutral) { return pbr_neutral_tonemap(radiance); }
+    if (tonemapper == kTonemapperAgx) { return agx_tonemap(radiance); }
+    std::array<double, 3> display{};
+    for (std::size_t c = 0; c < 3U; ++c) {
+        const double x = radiance[c];
+        display[c] = std::clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+    }
+    return display;
+}
+
+// post.slang's display levels for a radiance under `tonemapper`, on a 0..255 scale, before the dither and rounding.
+inline std::array<double, 3> tonemapped_display_levels(std::uint32_t tonemapper, const std::array<double, 3> &radiance)
+{
+    std::array<double, 3> display = tonemapped_display(tonemapper, radiance);
+    for (double &c : display) { c = (c < 0.0031308 ? c * 12.92 : 1.055 * std::pow(c, 1.0 / 2.4) - 0.055) * 255.0; }
+    return display;
 }
 
 // post_display_level's inverse below the clip: the linear radiance a 0..255 level shows, sRGB then ACES undone.

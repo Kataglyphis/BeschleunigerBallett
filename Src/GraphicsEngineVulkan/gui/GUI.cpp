@@ -140,6 +140,8 @@ namespace {
 using namespace Kataglyphis::Frontend::gui_detail;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::FXAA_MODE_LABELS;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::FxaaMode;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::TONEMAPPER_LABELS;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::Tonemapper;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxAutoExposureSpeed;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxBloomStrength;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxExposureEv;
@@ -1417,6 +1419,14 @@ void GUI::renderRenderInspector()
           kMaxAutoExposureSpeed,
           "%.1f");
         studioEndDisabled();
+        studioPropertyLabel(
+          "Tonemapper", "ACES keeps the photo sky as shot; PBR Neutral keeps base colours; AgX desaturates highlights");
+        int tonemapper = static_cast<int>(guiRendererSharedVars.tonemapper);
+        if (studioSegmented("##tonemapper", &tonemapper, TONEMAPPER_LABELS, {}, -1.0F)) {
+            guiRendererSharedVars.tonemapper = static_cast<Tonemapper>(tonemapper);
+        }
+        studioPropertyLabel("Dither", "Breaks the bands of an 8-bit gradient with under half a code of noise");
+        studioToggle("##dither", &guiRendererSharedVars.dither);
         endStudioProperties();
     }
 

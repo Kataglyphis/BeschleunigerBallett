@@ -59,9 +59,7 @@ void Kataglyphis::VulkanRendererInternals::PostStage::shaderHotReload(
 void Kataglyphis::VulkanRendererInternals::PostStage::recordCommands(vk::CommandBuffer &commandBuffer,
   uint32_t image_index,
   std::span<const vk::DescriptorSet> descriptorSets,
-  bool cloudsEnabled,
-  float bloomStrength,
-  bool sceneScaled,
+  const PostFrameSettings &settings,
   Kataglyphis::Texture *fxaaInput,
   const BeforeGuiHook &beforeGui)
 {
@@ -90,9 +88,11 @@ void Kataglyphis::VulkanRendererInternals::PostStage::recordCommands(vk::Command
     setFullExtentViewportAndScissor(commandBuffer, swap_chain_extent);
 
     PushConstantPost pc_post{};
-    pc_post.clouds_enabled = cloudsEnabled ? 1u : 0u;
-    pc_post.bloom_strength = bloomStrength;
-    pc_post.scene_scaled = sceneScaled ? 1u : 0u;
+    pc_post.clouds_enabled = settings.cloudsEnabled ? 1u : 0u;
+    pc_post.bloom_strength = settings.bloomStrength;
+    pc_post.scene_scaled = settings.sceneScaled ? 1u : 0u;
+    pc_post.tonemapper = settings.tonemapper;
+    pc_post.dither = settings.dither ? 1u : 0u;
     commandBuffer.pushConstants(pipeline_layout,
       vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment,
       0,

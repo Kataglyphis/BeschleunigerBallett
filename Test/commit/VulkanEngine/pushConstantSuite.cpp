@@ -81,7 +81,9 @@ TEST(PushConstantPostUnit, MatchesTheSlangTwinLayout)
     EXPECT_EQ(offsetof(PushConstantPost, clouds_enabled), 0U);
     EXPECT_EQ(offsetof(PushConstantPost, bloom_strength), 4U);
     EXPECT_EQ(offsetof(PushConstantPost, scene_scaled), 8U);
-    EXPECT_EQ(sizeof(PushConstantPost), 12U);
+    EXPECT_EQ(offsetof(PushConstantPost, tonemapper), 12U);
+    EXPECT_EQ(offsetof(PushConstantPost, dither), 16U);
+    EXPECT_EQ(sizeof(PushConstantPost), 20U);
 }
 
 // Mirrored in raytracing/rt_types.slang.

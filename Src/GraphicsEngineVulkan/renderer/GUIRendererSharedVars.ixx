@@ -25,6 +25,12 @@ constexpr bool fxaaFilters(FxaaMode mode, bool tracedFrame, bool stageReady)
     return mode == FxaaMode::Always || !tracedFrame;
 }
 
+// The display transform post applies, tonemappers.slang's TONEMAPPER_* in this order, as OxidANT's Tonemapper.
+enum class Tonemapper : std::uint8_t { Aces, PbrNeutral, Agx };
+
+// The editor's labels, in Tonemapper's order, the Rust editor's.
+inline constexpr std::array TONEMAPPER_LABELS = std::to_array<const char *>({ "ACES", "PBR Neutral", "AgX" });
+
 // The post chain's defaults and editor ranges, the Rust renderer's (its RendererSettings and the Renderer tab's POST).
 inline constexpr float kDefaultExposureEv = 0.0F;
 inline constexpr float kMinExposureEv = -4.0F;
@@ -244,6 +250,10 @@ struct GUIRendererSharedVars
     float auto_exposure_speed = kDefaultAutoExposureSpeed;
     // How much of the half-resolution glow around radiance past white post adds; 0 turns the pass off.
     float bloom_strength = kDefaultBloomStrength;
+    // ACES by default: the photo skybox enters as its inverse whatever the pick, so ACES shows it as shot.
+    Tonemapper tonemapper = Tonemapper::Aces;
+    // Under half a code of 8x8 Bayer noise in the encoded domain, so an 8-bit gradient shows no bands.
+    bool dither = true;
     // How far SSAO darkens the ambient and IBL light, never the direct light; 0 turns it and its prepass off.
     float ssao_strength = kDefaultSsaoStrength;
 };

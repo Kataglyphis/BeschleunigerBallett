@@ -678,3 +678,239 @@ TEST(GoldenRender, HalfRenderScaleDrawsTheFullScalePictureInEveryMode)
     EXPECT_FALSE(harness.renderer->hasDeviceLost());
     EXPECT_EQ(validation.errorCount(), 0) << "the scale changes raised validation errors";
 }
+
+namespace {
+
+using Kataglyphis::Test::GoldenMetrics::tonemapped_display_levels;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::Tonemapper;
+
+constexpr std::array<Tonemapper, 3> kTonemappers = { Tonemapper::Aces, Tonemapper::PbrNeutral, Tonemapper::Agx };
+
+// The mean display level of the pixels of `frame` that `members` marks, per channel, and the widest spread around it.
+struct CardLevel
+{
+    std::array<double, 3> mean{};
+    double spread = 0.0;
+};
+
+CardLevel card_level(const std::vector<uint8_t> &frame, const std::vector<std::size_t> &members)
+{
+    CardLevel level;
+    for (const std::size_t pixel : members) {
+        for (std::size_t c = 0; c < 3U; ++c) { level.mean[c] += frame[pixel * 4U + c]; }
+    }
+    for (double &c : level.mean) { c /= static_cast<double>(std::max<std::size_t>(members.size(), 1U)); }
+    for (const std::size_t pixel : members) {
+        for (std::size_t c = 0; c < 3U; ++c) {
+            level.spread = std::max(level.spread, std::abs(frame[pixel * 4U + c] - level.mean[c]));
+        }
+    }
+    return level;
+}
+
+// The pixels whose HDR radiance is `radiance` in every channel, to within fp16's rounding.
+std::vector<std::size_t> pixels_at(const std::vector<float> &hdr, float radiance)
+{
+    std::vector<std::size_t> found;
+    for (std::size_t pixel = 0; pixel < hdr.size() / 4U; ++pixel) {
+        bool match = true;
+        for (std::size_t c = 0; c < 3U; ++c) {
+            match = match && std::abs(hdr[pixel * 4U + c] - radiance) <= 1e-3F * radiance;
+        }
+        if (match) { found.push_back(pixel); }
+    }
+    return found;
+}
+
+}// namespace
+
+// Grey cards through the EV range under each pick: a swapped pick or a broken curve leaves tonemappers.slang's ramp.
+TEST(GoldenRender, EveryTonemapperRampsAGreyCardFromBlackToWhite)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto unlit = [](double grey) {
+        nlohmann::json material;
+        material["pbrMetallicRoughness"] = { { "baseColorFactor", { grey, grey, grey, 1.0 } } };
+        material["doubleSided"] = true;
+        material["extensions"]["KHR_materials_unlit"] = nlohmann::json::object();
+        return material;
+    };
+    constexpr double kWhite = 1.0;
+    constexpr double kDark = 0.02;
+    const auto scene = write_gltf_variant(EMISSIVE_CARD_MODEL, "kataglyphis_tonemapper_cards.gltf", [&](auto &gltf) {
+        make_card_scene(gltf,
+          { unlit(kWhite), unlit(kDark) },
+          { { 0, { { "translation", { -0.55, 0.0, 0.0 } }, { "scale", { 0.8, 0.8, 0.8 } } } },
+            { 1, { { "translation", { 0.55, 0.0, 0.0 } }, { "scale", { 0.8, 0.8, 0.8 } } } } });
+        gltf["extensionsUsed"] = nlohmann::json::array({ "KHR_materials_unlit" });
+    });
+    ASSERT_TRUE(scene.has_value()) << "could not write the two cards";
+
+    ScopedModelOverride cards(scene->string().c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    auto &renderer_vars = harness.useForwardRaster();
+    harness.settings.scene.shadows_enabled = false;
+    harness.settings.scene.skybox_enabled = false;
+    harness.camera->set_camera_position(glm::vec3(0.0F, 0.0F, 1.8F));
+    harness.camera->set_orientation(-90.0F, 0.0F);
+    harness.render_frames(WARMUP_FRAMES);
+
+    uint32_t width = 0;
+    uint32_t height = 0;
+    const std::vector<float> hdr = harness.capture_hdr_frame(width, height);
+    ASSERT_FALSE(hdr.empty()) << "HDR capture returned no texels.";
+    const std::vector<std::size_t> white = pixels_at(hdr, static_cast<float>(kWhite));
+    const std::vector<std::size_t> dark = pixels_at(hdr, static_cast<float>(kDark));
+    ASSERT_GT(white.size(), 10000U) << "the white card covers too little of the frame";
+    ASSERT_GT(dark.size(), 10000U) << "the dark card covers too little of the frame";
+
+    for (const Tonemapper tonemapper : kTonemappers) {
+        renderer_vars.tonemapper = tonemapper;
+        const auto pick = static_cast<std::uint32_t>(tonemapper);
+        // (radiance, green level) of both cards at every EV, for the ramp.
+        std::vector<std::pair<double, double>> ramp;
+        std::map<int, double> white_by_ev;
+        for (int ev = -4; ev <= 4; ++ev) {
+            renderer_vars.exposure_ev = static_cast<float>(ev);
+            harness.render_frames(SETTLE_FRAMES);
+            const std::vector<uint8_t> frame = harness.capture_frame(width, height);
+            ASSERT_EQ(frame.size(), hdr.size()) << "the frame and the HDR target differ in size";
+            for (const auto &[members, grey] : { std::pair{ &white, kWhite }, std::pair{ &dark, kDark } }) {
+                const double radiance = grey * std::exp2(ev);
+                const CardLevel shown = card_level(frame, *members);
+                const std::array<double, 3> predicted =
+                  tonemapped_display_levels(pick, { radiance, radiance, radiance });
+                EXPECT_LE(shown.spread, 1.0) << pick << " at " << radiance << ": an unlit card is not one level";
+                for (std::size_t c = 0; c < 3U; ++c) {
+                    EXPECT_NEAR(shown.mean[c], predicted[c], 1.5)
+                      << "tonemapper " << pick << " shows radiance " << radiance << " off its curve in channel " << c;
+                }
+                EXPECT_NEAR(shown.mean[0], shown.mean[1], 1.0) << pick << " tints grey " << radiance;
+                EXPECT_NEAR(shown.mean[1], shown.mean[2], 1.0) << pick << " tints grey " << radiance;
+                ramp.emplace_back(radiance, shown.mean[1]);
+                if (members == &white) { white_by_ev[ev] = shown.mean[1]; }
+            }
+        }
+        std::sort(ramp.begin(), ramp.end());
+        for (std::size_t i = 1; i < ramp.size(); ++i) {
+            EXPECT_GE(ramp[i].second, ramp[i - 1U].second - 0.5)
+              << pick << " darkens from radiance " << ramp[i - 1U].first << " to " << ramp[i].first;
+        }
+        EXPECT_LE(ramp.front().second, 3.0) << pick << " is not black at radiance " << ramp.front().first;
+        EXPECT_GE(ramp.back().second, 253.0) << pick << " is not white at radiance " << ramp.back().first;
+        for (int ev = -3; ev <= 0; ++ev) {
+            EXPECT_GT(white_by_ev[ev], white_by_ev[ev - 1] + 5.0)
+              << pick << " flattens the mid-tones at " << ev << " EV";
+        }
+    }
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
+}
+
+// The pick never moves the HDR target; on the sky's gradient dithered tile means track what rounding bands.
+TEST(GoldenRender, DitherBreaksAGradientsBandsAndKeepsItsMean)
+{
+    SKIP_WITHOUT_GPU();
+
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    auto &renderer_vars = harness.useForwardRaster();
+    harness.settings.scene.shadows_enabled = false;
+    harness.render_frames(WARMUP_FRAMES);
+
+    uint32_t width = 0;
+    uint32_t height = 0;
+    const std::vector<float> hdr = harness.capture_hdr_frame(width, height);
+    ASSERT_FALSE(hdr.empty()) << "HDR capture returned no texels.";
+    for (const Tonemapper tonemapper : { Tonemapper::PbrNeutral, Tonemapper::Agx }) {
+        renderer_vars.tonemapper = tonemapper;
+        harness.render_frames(SETTLE_FRAMES);
+        EXPECT_EQ(harness.capture_hdr_frame(width, height), hdr)
+          << "tonemapper " << static_cast<int>(tonemapper) << " changed the scene's radiance, the photo sky's included";
+    }
+    renderer_vars.tonemapper = Tonemapper::Aces;
+    harness.render_frames(SETTLE_FRAMES);
+    const std::vector<uint8_t> banded = harness.capture_frame(width, height);
+    renderer_vars.dither = true;
+    harness.render_frames(SETTLE_FRAMES);
+    const std::vector<uint8_t> dithered = harness.capture_frame(width, height);
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+    ASSERT_EQ(banded.size(), hdr.size());
+    ASSERT_EQ(dithered.size(), hdr.size());
+
+    std::vector<std::array<double, 3>> exact(hdr.size() / 4U);
+    for (std::size_t pixel = 0; pixel < exact.size(); ++pixel) {
+        exact[pixel] = tonemapped_display_levels(Kataglyphis::Test::GoldenMetrics::kTonemapperAces,
+          { static_cast<double>(hdr[pixel * 4U]),
+            static_cast<double>(hdr[pixel * 4U + 1U]),
+            static_cast<double>(hdr[pixel * 4U + 2U]) });
+    }
+    // Tiles whose exact levels span under one level: where rounding draws a band instead of the gradient.
+    std::size_t smooth_tiles = 0;
+    double banded_error = 0.0;
+    double dithered_error = 0.0;
+    for (uint32_t ty = 0; ty + 8U <= height; ty += 8U) {
+        for (uint32_t tx = 0; tx + 8U <= width; tx += 8U) {
+            std::array<double, 3> low{ 255.0, 255.0, 255.0 };
+            std::array<double, 3> high{ 0.0, 0.0, 0.0 };
+            std::array<double, 3> want{};
+            std::array<double, 3> plain{};
+            std::array<double, 3> noisy{};
+            for (uint32_t k = 0; k < 64U; ++k) {
+                const std::size_t pixel = static_cast<std::size_t>(ty + k / 8U) * width + tx + k % 8U;
+                for (std::size_t c = 0; c < 3U; ++c) {
+                    low[c] = std::min(low[c], exact[pixel][c]);
+                    high[c] = std::max(high[c], exact[pixel][c]);
+                    want[c] += exact[pixel][c];
+                    plain[c] += banded[pixel * 4U + c];
+                    noisy[c] += dithered[pixel * 4U + c];
+                }
+            }
+            bool smooth = true;
+            for (std::size_t c = 0; c < 3U; ++c) {
+                smooth = smooth && high[c] - low[c] < 1.0 && low[c] > 1.0 && high[c] < 254.0;
+            }
+            if (!smooth) { continue; }
+            ++smooth_tiles;
+            for (std::size_t c = 0; c < 3U; ++c) {
+                banded_error += std::abs(plain[c] - want[c]) / 64.0;
+                dithered_error += std::abs(noisy[c] - want[c]) / 64.0;
+            }
+        }
+    }
+    ASSERT_GT(smooth_tiles, 200U) << "the frame holds too few smooth tiles to show a band";
+    banded_error /= static_cast<double>(smooth_tiles * 3U);
+    dithered_error /= static_cast<double>(smooth_tiles * 3U);
+
+    std::size_t moved = 0;
+    int widest = 0;
+    // Against the exact levels, away from the ends, where the target's clamp would bias any noise.
+    double exact_sum = 0.0;
+    double banded_sum = 0.0;
+    double dithered_sum = 0.0;
+    std::size_t unclipped = 0;
+    for (std::size_t i = 0; i < banded.size(); ++i) {
+        if (i % 4U == 3U) { continue; }
+        const int step = std::abs(static_cast<int>(dithered[i]) - static_cast<int>(banded[i]));
+        moved += step != 0 ? 1U : 0U;
+        widest = std::max(widest, step);
+        const double level = exact[i / 4U][i % 4U];
+        if (level < 1.0 || level > 254.0) { continue; }
+        exact_sum += level;
+        banded_sum += banded[i];
+        dithered_sum += dithered[i];
+        ++unclipped;
+    }
+    ASSERT_GT(unclipped, banded.size() / 4U) << "too few channels sit between the clamps";
+    const double banded_bias = (banded_sum - exact_sum) / static_cast<double>(unclipped);
+    const double shift = (dithered_sum - exact_sum) / static_cast<double>(unclipped);
+    GTEST_LOG_(INFO) << smooth_tiles << " smooth tiles: tile mean error banded " << banded_error << ", dithered "
+                     << dithered_error << "; " << moved << " bytes moved, at most " << widest
+                     << "; mean against the exact levels: banded " << banded_bias << ", dithered " << shift;
+    EXPECT_GT(banded_error, 0.08) << "plain rounding shows no bands on the smooth tiles";
+    EXPECT_LT(dithered_error, 0.3 * banded_error) << "the dither left the bands";
+    EXPECT_LE(widest, 1) << "the dither moved a byte by more than one level";
+    EXPECT_GT(moved, banded.size() / 16U) << "the dither moved almost nothing";
+    EXPECT_LT(std::abs(shift), 0.02) << "the dither moved the frame's mean off the exact levels";
+}

@@ -162,6 +162,8 @@ struct EngineHarness
         settings.renderer.bloom_strength = 0.0F;
         // The goldens predate SSAO; SsaoDarkensTheAmbientLightAndNeverTheDirectLight turns it on.
         settings.renderer.ssao_strength = 0.0F;
+        // The goldens grade exact display bytes; DitherBreaksAGradientsBandsAndKeepsItsMean turns the dither on.
+        settings.renderer.dither = false;
         renderer =
           std::make_unique<Kataglyphis::VulkanRenderer>(window.get(), scene.get(), camera.get(), settings, feedback);
         Kataglyphis::TestSupport::attachEditor(*gui, *renderer);

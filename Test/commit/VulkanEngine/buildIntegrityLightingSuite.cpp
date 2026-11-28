@@ -306,10 +306,10 @@ TEST(BuildIntegrity, BloomAndTonemapAgreeOnWhereExposureIsApplied)
     ASSERT_TRUE(tonemap_source_opt.has_value()) << "missing " << tonemap_path.string();
     const std::string &tonemap_source = *tonemap_source_opt;
 
-    static const std::string kCompositeCall = "aces_tonemap(";
+    static const std::string kCompositeCall = "apply_tonemapper(";
     const std::size_t call_pos = tonemap_source.find(kCompositeCall);
     ASSERT_NE(call_pos, std::string::npos)
-      << "tonemap.slang's aces_tonemap(...) composite call moved or was renamed: " << tonemap_path.string();
+      << "tonemap.slang's apply_tonemapper(pick, composite) call moved or was renamed: " << tonemap_path.string();
 
     const std::size_t args_start = call_pos + kCompositeCall.size();
     std::size_t depth = 1;
@@ -321,8 +321,22 @@ TEST(BuildIntegrity, BloomAndTonemapAgreeOnWhereExposureIsApplied)
             --depth;
         }
     }
-    ASSERT_EQ(depth, 0u) << "unbalanced parentheses after aces_tonemap( in " << tonemap_path.string();
+    ASSERT_EQ(depth, 0u) << "unbalanced parentheses after apply_tonemapper( in " << tonemap_path.string();
     std::string composite_expr = tonemap_source.substr(args_start, pos - 1 - args_start);
+    // The radiance is the last argument, after the pick.
+    std::size_t arg_depth = 0;
+    std::size_t last_comma = std::string::npos;
+    for (std::size_t i = 0; i < composite_expr.size(); ++i) {
+        if (composite_expr[i] == '(') {
+            ++arg_depth;
+        } else if (composite_expr[i] == ')') {
+            --arg_depth;
+        } else if (composite_expr[i] == ',' && arg_depth == 0) {
+            last_comma = i;
+        }
+    }
+    ASSERT_NE(last_comma, std::string::npos) << "apply_tonemapper( takes no pick in " << tonemap_path.string();
+    composite_expr = composite_expr.substr(last_comma + 1U);
 
     // The composite may be named first (`float3 scene = min(<composite>, cap)`); follow it to its first argument.
     static const std::regex kIdentifier(R"(^\s*([A-Za-z_][A-Za-z0-9_]*)\s*$)");
@@ -330,7 +344,7 @@ TEST(BuildIntegrity, BloomAndTonemapAgreeOnWhereExposureIsApplied)
     if (std::regex_match(composite_expr, identifier_match, kIdentifier)) {
         const std::string definition = "float3 " + identifier_match[1].str() + " = min(";
         const std::size_t definition_pos = tonemap_source.find(definition);
-        ASSERT_NE(definition_pos, std::string::npos) << "aces_tonemap(" << identifier_match[1].str() << ") but no `"
+        ASSERT_NE(definition_pos, std::string::npos) << "apply_tonemapper(" << identifier_match[1].str() << ") but no `"
                                                      << definition << "...)` in " << tonemap_path.string();
         const std::size_t min_start = definition_pos + definition.size();
         std::size_t min_depth = 0;
@@ -367,7 +381,7 @@ TEST(BuildIntegrity, BloomAndTonemapAgreeOnWhereExposureIsApplied)
 
     const auto bloom_term = std::find_if(
       terms.begin(), terms.end(), [](const std::string &term) { return term.find("bloom") != std::string::npos; });
-    ASSERT_NE(bloom_term, terms.end()) << "no term of aces_tonemap(...)'s composite references bloom: "
+    ASSERT_NE(bloom_term, terms.end()) << "no term of apply_tonemapper(...)'s composite references bloom: "
                                        << composite_expr;
     EXPECT_EQ(bloom_term->find("exposure"), std::string::npos)
       << "tonemap.slang must not multiply the bloom term by exposure - bloom.slang's fs_brightpass already "
@@ -376,7 +390,8 @@ TEST(BuildIntegrity, BloomAndTonemapAgreeOnWhereExposureIsApplied)
 
     const auto hdr_term = std::find_if(
       terms.begin(), terms.end(), [](const std::string &term) { return term.find("hdr") != std::string::npos; });
-    ASSERT_NE(hdr_term, terms.end()) << "no term of aces_tonemap(...)'s composite references hdr: " << composite_expr;
+    ASSERT_NE(hdr_term, terms.end()) << "no term of apply_tonemapper(...)'s composite references hdr: "
+                                     << composite_expr;
     EXPECT_NE(hdr_term->find("exposure"), std::string::npos)
       << "tonemap.slang must still apply exposure to the raw HDR term: " << *hdr_term;
 }

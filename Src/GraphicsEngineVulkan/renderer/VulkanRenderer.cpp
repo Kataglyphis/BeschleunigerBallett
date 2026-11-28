@@ -1483,12 +1483,17 @@ void Kataglyphis::VulkanRenderer::recordPostStage(const RenderStageFrame &frame)
     const std::array<vk::DescriptorSet, 1> post_descriptor_sets = { postDescriptors.sets()[frame.imageIndex] };
     vk::CommandBuffer commandBuffer = frame.commandBuffer;
     const bool fxaa_filters = fxaaFiltersFrame(frame);
+    const Kataglyphis::VulkanRendererInternals::PostFrameSettings post_settings{
+        .cloudsEnabled = frameSettings.scene.clouds_enabled,
+        .bloomStrength = frameBloomStrength(frameSettings.renderer),
+        .sceneScaled = frame.sceneExtent != frame.outputExtent,
+        .tonemapper = static_cast<uint32_t>(frameSettings.renderer.tonemapper),
+        .dither = frameSettings.renderer.dither,
+    };
     postStage.recordCommands(commandBuffer,
       frame.imageIndex,
       post_descriptor_sets,
-      frameSettings.scene.clouds_enabled,
-      frameBloomStrength(frameSettings.renderer),
-      frame.sceneExtent != frame.outputExtent,
+      post_settings,
       fxaa_filters ? &fxaaStage.getIntermediate() : nullptr,
       fxaa_filters ? Kataglyphis::VulkanRendererInternals::BeforeGuiHook{} : screenshotHook(frame));
 }

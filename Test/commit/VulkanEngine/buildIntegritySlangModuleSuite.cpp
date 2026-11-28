@@ -272,6 +272,15 @@ TEST(BuildIntegrity, NoShaderCopiesASharedLeafModule)
         { "common/aces.slang",
           std::regex(kDefines + R"((aces_tonemap|aces_tonemap_inverse|untonemapped|linear_to_srgb)\s*\()"),
           "an ACES or sRGB curve" },
+        { "common/tonemappers.slang",
+          std::regex(R"(\bstatic\s+const\s+\w+\s+(TONEMAPPER_\w+|NEUTRAL_\w+|AGX_\w+)\s*=)"),
+          "a tonemapper constant" },
+        { "common/tonemappers.slang",
+          std::regex(
+            kDefines
+            + R"((pbr_neutral_tonemap|agx_tonemap|apply_tonemapper|dither_offset|encode_display|srgb_to_linear)\s*\()"),
+          "a tonemapper, the dither or the sRGB decode" },
+        { "common/tonemappers.slang", std::regex(R"(\b40\.14\b|\b0\.842479\d*)"), "an AgX coefficient" },
         { "common/trace_constants.slang",
           std::regex(R"(\bstatic\s+const\s+\w+\s+\w*(TMIN|TMAX|SURFACE_OFFSET|LIGHT_SPAN)\s*=)"),
           "a ray bound" },

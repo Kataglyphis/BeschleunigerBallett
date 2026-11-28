@@ -474,6 +474,54 @@ TEST(BuildIntegrity, PostSettingsTakeTheRustRenderersDefaultsAndRanges)
     EXPECT_EQ(FrontendShared::sanitizePostSetting(-1.5F, -4.0F, 4.0F, 0.5F), -1.5F);
 }
 
+// The tonemapper pick is OxidANT's: its names in the editor's order, tonemappers.slang's indices and its defaults.
+TEST(BuildIntegrity, TonemappersTakeOxidantsNamesIndicesAndDefaults)
+{
+    namespace FrontendShared = Kataglyphis::VulkanRendererInternals::FrontendShared;
+    const fs::path renderer = repoRoot() / "third_party" / "OxidANT" / "crates" / "webgpu_renderer" / "src";
+    if (!sourceExists(renderer)) { GTEST_SKIP() << "the OxidANT submodule is not checked out here"; }
+    const auto tonemap = readFileText(renderer / "render" / "tonemap.rs");
+    const auto host = readFileText(renderer / "ui" / "editor" / "host.rs");
+    const auto slang = readFileText(sharedSlangRoot() / "common" / "tonemappers.slang");
+    ASSERT_TRUE(tonemap && host && slang) << "could not read OxidANT's tonemap sources";
+
+    std::smatch match;
+    ASSERT_TRUE(std::regex_search(*tonemap, match, std::regex(R"(pub const ALL: \[Self; \d+\] = \[([^\]]*)\];)")))
+      << "tonemap.rs has no Tonemapper::ALL - the scan broke";
+    const std::string all = match[1].str();
+    std::vector<std::string> order;
+    static const std::regex kVariant(R"(Self::(\w+))");
+    for (std::sregex_iterator it(all.begin(), all.end(), kVariant), end; it != end; ++it) {
+        order.push_back((*it)[1].str());
+    }
+    ASSERT_EQ(order.size(), FrontendShared::TONEMAPPER_LABELS.size()) << "the two editors list other tonemappers";
+    const std::array<const char *, 3> slang_names = { "ACES", "PBR_NEUTRAL", "AGX" };
+    for (std::size_t i = 0; i < order.size(); ++i) {
+        EXPECT_TRUE(std::regex_search(
+          *tonemap, std::regex("Self::" + order[i] + " => \"" + FrontendShared::TONEMAPPER_LABELS[i] + "\"")))
+          << "the Rust editor does not call Tonemapper::" << order[i] << " \"" << FrontendShared::TONEMAPPER_LABELS[i]
+          << '"';
+        EXPECT_TRUE(std::regex_search(*tonemap, std::regex("Self::" + order[i] + " => " + std::to_string(i) + ",")))
+          << "Tonemapper::" << order[i] << " carries another shader index than its place " << i;
+        EXPECT_NE(
+          slang->find(std::string("static const uint TONEMAPPER_") + slang_names[i] + " = " + std::to_string(i) + "u;"),
+          std::string::npos)
+          << "tonemappers.slang's TONEMAPPER_" << slang_names[i] << " is not " << i;
+    }
+    EXPECT_EQ(static_cast<int>(FrontendShared::Tonemapper::PbrNeutral), 1);
+    EXPECT_EQ(static_cast<int>(FrontendShared::Tonemapper::Agx), 2);
+
+    const std::size_t default_impl = host->find("impl Default for RendererSettings");
+    ASSERT_NE(default_impl, std::string::npos) << "host.rs no longer implements Default for RendererSettings";
+    const std::string defaults_text = host->substr(default_impl);
+    const FrontendShared::GUIRendererSharedVars defaults{};
+    EXPECT_EQ(defaults.tonemapper, FrontendShared::Tonemapper::Aces);
+    EXPECT_NE(defaults_text.find("tonemapper: Tonemapper::Aces,"), std::string::npos) << "Rust's default is not ACES";
+    ASSERT_TRUE(std::regex_search(defaults_text, match, std::regex(R"(\n\s*dither:\s*(\w+),)")))
+      << "RendererSettings::default() sets no dither - the scan broke";
+    EXPECT_EQ(match[1].str(), defaults.dither ? "true" : "false") << "the dither's default";
+}
+
 // The path tracer takes the Rust tracer's dispatch budget, its editor's defaults and furnace, and its PATH TRACING rows.
 TEST(BuildIntegrity, PathTracingTakesTheRustTracersPlanDefaultsAndRows)
 {

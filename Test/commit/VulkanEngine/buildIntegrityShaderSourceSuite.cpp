@@ -399,9 +399,18 @@ TEST(BuildIntegrity, EverySwapchainWritingShaderEncodesSrgb)
         ASSERT_EQ(depth, 0u) << "unbalanced braces in the fragment entry point of " << shader_path.string();
 
         const std::string body = source->substr(body_start, pos - body_start);
-        EXPECT_NE(body.find("linear_to_srgb"), std::string::npos)
-          << shader_path.string() << "'s fragment entry point must call linear_to_srgb before writing the swapchain";
+        EXPECT_NE(body.find("encode_display("), std::string::npos)
+          << shader_path.string() << "'s fragment entry point must encode through encode_display before writing the "
+          << "swapchain";
     }
+    // encode_display is the sRGB encode, the dither after it.
+    const auto tonemappers = readFileText(sharedSlangRoot() / "common" / "tonemappers.slang");
+    ASSERT_TRUE(tonemappers.has_value()) << "missing OxidANT's common/tonemappers.slang";
+    const std::size_t encode = tonemappers->find("float3 encode_display(");
+    ASSERT_NE(encode, std::string::npos) << "tonemappers.slang no longer defines encode_display";
+    const std::size_t encode_end = tonemappers->find("\n}", encode);
+    EXPECT_NE(tonemappers->substr(encode, encode_end - encode).find("linear_to_srgb("), std::string::npos)
+      << "tonemappers.slang's encode_display no longer encodes through linear_to_srgb";
 }
 
 // An RGBA16F target stores radiance past 65504 as +Inf and ACES makes NaN of it, so every writer clamps through one helper.

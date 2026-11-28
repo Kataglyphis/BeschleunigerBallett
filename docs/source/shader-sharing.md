@@ -17,7 +17,7 @@ shared modules under `shaders/common/`: `aces`, `brdf`, `brdf_energy_fit`,
 `camera_ray`, `cascade_visibility`, `cloud_upsample`, `constants`, `drawn_sky`,
 `fullscreen`, `gbuffer`, `hdr_safe`, `noise`, `path_estimator`,
 `path_integrator`, `punctual_light`, `punctual_shadow`, `shadow_pcf`,
-`sky_model`, `surface_lighting`, `trace_constants` and `volumetric_clouds`. This repo
+`sky_model`, `surface_lighting`, `tonemappers`, `trace_constants` and `volumetric_clouds`. This repo
 consumes them through `third_party/OxidANT/shaders`; Vulkan entry points and
 Vulkan-specific material modules stay in `Resources/ShadersSlang/`. OxidANT
 can compile and check its generated WGSL without a superproject checkout.
@@ -82,6 +82,12 @@ emit, so sharing goes through Slang's module system, not textual `#include`:
   coefficients are `ACES_A` to `ACES_E`; `CloudAmbient.hpp`'s CPU pair takes
   `kAcesCoefficients`, which `BuildIntegrity.CloudAmbientAcesCurveIsAcesSlangs`
   holds to them.
+- `common/tonemappers.slang` (plan N2) — the tonemapper both post passes pick,
+  `apply_tonemapper` over ACES, Khronos PBR Neutral and AgX (`TONEMAPPER_*`, the
+  editors' order), and `encode_display`, the sRGB encode with the 8x8 Bayer
+  dither after it; `srgb_to_linear` undoes it for the Rust renderer's sRGB
+  targets. The photo sky stays `aces_tonemap_inverse`'s under every pick
+  ([`post-processing.md`](post-processing.md#the-tonemap-and-the-dither)).
 - `common/ambient.slang` (OxidANT's, 2026-11-23) — the sky's share of a
   surface's light: `ambient_split_sum` (an irradiance and a reflection by
   `brdf_direct`'s compensated albedo) and `analytic_ambient` (`sky_model`'s
@@ -375,7 +381,7 @@ tonemap shader.
 `brdf`, `noise`, `path_estimator`, `hdr_safe`, `aces`, `fullscreen`,
 `camera_ray`, `ambient`, `gltf_material`, `cascade_visibility`,
 `punctual_shadow`, `surface_lighting`, `gbuffer`, `cloud_upsample`, `drawn_sky`,
-`path_integrator`, `sun_mask`, `exposure` and `bloom_filter`, run every
+`path_integrator`, `sun_mask`, `exposure`, `bloom_filter` and `tonemappers`, run every
 public function of their `common/` module once per case of
 `tests/vectors/<module>.json` (inputs, f64 references, a tolerance per output;
 OxidANT's `docs/shaders.md` § Vector kernels). Both targets are checked on a
@@ -457,6 +463,7 @@ imports.
 | `common/sky_model.slang` | both |
 | `common/sun_mask.slang` | both |
 | `common/surface_lighting.slang` | both |
+| `common/tonemappers.slang` | both |
 | `common/trace_constants.slang` | both |
 | `common/traced_hit.slang` | spirv |
 | `common/uv1_slots.slang` | spirv |
