@@ -90,28 +90,15 @@ Loader:
 - [ ] `Assets` **Texture ingest in Rust, the rest** (S each; step 3 is in since Phase 23). A stored ETC2 or ASTC KTX2
   is still refused: passing it through needs an ETC2 CPU decoder (T, H and planar modes; basisu has none) for the
   devices without ETC2, which are most desktop GPUs; ASTC could decode through basisu, and `KHR_texture_basisu`
-  allows Basis payloads only anyway. The WebGPU renderer's CPU chain budget still counts a base it now shares with
-  the scene (`StreamedTexture::cpu_bytes`). Two renderer differences are left: a Basis base that is not whole 4x4
-  blocks (WebGPU box-filters from level 0, C++ keeps the transcoded levels), and a short decoded BCn chain on an
-  adapter without BC (C++ completes it to 1x1, WebGPU does not). Streaming chains per slot is not needed: no scene's
-  chains reach the 1 GiB decode budget. Native ETC2 and ASTC upload is untested on a device that samples them
-  (llvmpipe and lavapipe sample neither). The bridge sits at its budget again (62 runtime packages on all five
-  targets since Phase 24's WebP), so any new runtime crate needs a reviewed raise. An animated WebP is untested.
-
-C++ catches up:
-
+  allows Basis payloads only anyway. Streaming chains per slot is not needed: no scene's chains reach the 1 GiB
+  decode budget. Native ETC2 and ASTC upload is untested on a device that samples them (llvmpipe and lavapipe sample
+  neither). The bridge sits at its budget again (62 runtime packages on all five targets since Phase 24's WebP), so
+  any new runtime crate needs a reviewed raise.
 - [ ] `CI` **The IBL bake's cost on emulated lanes** (S). Phase 16's bake costs 1.6 s per renderer on llvmpipe
   (irradiance 1.24 s of it: 128 x 64 taps per texel); the full x64 ctest went from 42 to 46 min. Under QEMU that
   is about 30-50 s per renderer: read the next weekly riscv64 `raster-*` shards and Windows lavapipe times. If it
   matters, either cache the bake per process (results unchanged, but test-only readback code in the engine) or
   cut the irradiance taps in the shared `ibl.slang` (changes Rust too); spherical harmonics are the third way.
-- [ ] `C++` **Render scale with the Rust AutoScaler** (L, plan C6 step 2). Since Phase 27 one set of scene
-  targets serves every frame in flight and only the drawn raster path is allocated: 54.5 B/px forward and 70.5
-  deferred against 206.5 (four swapchain images on llvmpipe), 1080p's VMA total 226 or 257 MiB against 526. They
-  are sized at `VulkanRenderer::sceneExtent()`, which `updateSceneExtent()` sets from the swapchain; scale it there.
-  Still on the swapchain's extent and to move to the scene's: Raytracing's dispatch size (PathTracing's
-  takes `sceneExtent()` since C8), BloomStage/SsaoStage's `postHalfExtent`, and `RenderStageFrame`/`RenderStageResize::extent` (split into a scene
-  and an output extent). Post, FXAA and the capture stay at the output's, post sampling the scaled target.
 - [ ] `C++` **Remove the stalls on the C++ frame path** (L, plan C7). Move the PNG/JPEG decode from the
   device thread onto the `AsyncModelParse` worker and batch texture uploads through a staging ring; route
   the editor reload through the worker and keep the old scene until the new one lands (a failed reload
@@ -144,10 +131,6 @@ C++ catches up:
   `Integration.SimulatedDeviceLossLogsTheBreadcrumbsOfEachImagesLastFrameOnce` must log `from VK_AMD_buffer_marker`
   with `completed` frames, and `Invoke-SyncValidation.ps1` must stay free of SYNC-HAZARD and VUID with the markers
   recorded. An env-gated endless loop in a compute pass would show a real `first unfinished` and the fault info.
-- [ ] `CI` **Compare the two renderers' frames in Linux CI** (M, plan X1). Move the frame metrics into
-  `GoldenMetrics.hpp` with tests (one bucket rule; the PowerShell copy uses Rec. 601, the goldens Rec.
-  709), render Dinosaurs with `headless_render` on llvmpipe in the `static-analysis` job and grade it
-  structurally. Keep `Compare-RendererPixels.ps1`'s modes, thresholds and exit codes.
 - [ ] `C++` **Apply the decided cross-renderer rules** (L, plan C11). The shared `cascade_visibility` with
   the coarser-cascade retry (C++ counts a missed cascade as lit), then each rule the owner decided on
   2026-11-19 in both renderers, with a golden on each side: BLEND materials cast opaque shadows in every
@@ -237,9 +220,14 @@ New in both:
   step (`GoldenRender.PathTracingSplitsAFrameWithoutChangingItsMean`). `traced.slang` seeds a dispatch from its
   first sample and continues that stream, so its chunk size changes which samples a pixel draws. Port the seed
   and regenerate the WGSL.
-- [b] `C++` **F12 at Rust's size** (S; after render scale). OxidANT's viewer renders an offscreen 1920x1080 image
-  with its full-frame camera; the C++ shot (C9) is the drawn scene viewport at window resolution and aspect.
-  Render it offscreen at 1920x1080 once the scene targets no longer follow the swapchain.
+- [ ] `C++` **F12 at Rust's size** (S). OxidANT's viewer renders an offscreen 1920x1080 image with its full-frame
+  camera; the C++ shot (C9) is the drawn scene viewport at window resolution and aspect. The scene targets have their
+  own extent since C6 step 2: render the shot offscreen at 1920x1080, an output target apart from the swapchain for
+  post and the capture.
+- [ ] `C++` **Rust's quality presets** (S). The Renderer tab's Low, Medium, High and Ultra over the existing knobs
+  (Rust's `render/quality.rs`: Low and Medium deferred with FXAA and Auto render scale at 0.75 and 1, Low without SSAO
+  and bloom, the shadow resolution, cascades and PCF), and Custom after an edit. The presets are wgpu-free and could
+  cross the bridge as the render scale did.
 - [ ] `C++` **Rust's Frame the scene button and a startup notice line** (S). The Camera tab's button (back to the
   start view, fly speed refitted), and one notice line for startup notes such as a missing command-line model or
   missing scenes, as Rust's `Notice::Hint`.
@@ -303,8 +291,8 @@ New in both:
   cascade selection; contact shadows need a forward depth prepass).
 - [b] `C++` **glTF instancing** (L, plan N4). A BLAS per instanced range, TLAS instances, instanced draws.
 - [b] `Shared` **Preferences, camera bookmarks and flythroughs** (M + L, plan N6; after the view file).
-- [b] `Shared` **Temporal anti-aliasing, upscaling, specular anti-aliasing** (XL, plan N9; after FXAA and
-  render scale).
+- [ ] `Shared` **Temporal anti-aliasing, upscaling, specular anti-aliasing** (XL, plan N9; FXAA and the render
+  scale are in).
 - [b] `Shared` **KHR_materials extensions** (XL, plan N10; after the shared material Slang, N1 and the
   texture ingest). ior and specular first.
 - [b] `Shared` **Editor scene tools: outline, GPU picking, light and material inspectors, gizmo, undo**
@@ -436,6 +424,9 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
   profile is the aarch64 WSL llvmpipe one; record five `RendersNonBlankFrame` dumps from the
   `clangcl-profile` suite on the host and add an entry by the rule the existing one records, its `build` named.
 
+- **[P3] A render-scale step without an idle wait.** `applyRenderScale` drains the GPU as a swapchain recreation
+  does, and Auto changes the scale at most once a second, so each step stalls a frame. Rust reallocates its
+  transient targets without one; the scene targets could retire through a frame-delayed free list instead.
 - **[P3] The whole GPU suite under GPU-AV, monthly.** The weekly `gpu-av` job (X6) runs eight goldens: 571 s of
   ctest in CI, 607 s against 319 s without GPU-AV on 6 aarch64 cores. The other GPU tests read the same buffers
   through other paths (clouds, sky, picking, hot reload); a monthly dispatch over every GPU test with
