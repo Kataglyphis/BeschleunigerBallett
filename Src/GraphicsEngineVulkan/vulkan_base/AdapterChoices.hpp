@@ -263,10 +263,14 @@ struct AdapterHint
     const char *tooltip;
 };
 
-// Positional, not designated: Sphinx's C++ parser rejects a designated initializer in the API docs.
-inline constexpr AdapterHint kNativeIntegratedHint{ "Integrated GPU",
-    "A discrete GPU is available: Renderer > Adapter > Use restarts the viewer on it, as does --adapter "
-    "<name> or KATAGLYPHIS_ADAPTER=<name>." };
+// Rust's NATIVE_INTEGRATED; a function, since Sphinx's C++ parser rejects this initializer in the API docs.
+constexpr auto nativeIntegratedHint() -> AdapterHint
+{
+    return { .text = "Integrated GPU",
+        .tooltip =
+          "A discrete GPU is available: Renderer > Adapter > Use restarts the viewer on it, as does --adapter "
+          "<name> or KATAGLYPHIS_ADAPTER=<name>." };
+}
 
 // Rust's native hint: on an integrated adapter while a usable discrete one is listed.
 inline auto adapterHint(std::span<const AdapterEntry> adapters, std::size_t inUse) -> std::optional<AdapterHint>
@@ -274,7 +278,7 @@ inline auto adapterHint(std::span<const AdapterEntry> adapters, std::size_t inUs
     if (inUse >= adapters.size() || adapters[inUse].type != AdapterClass::Integrated) { return std::nullopt; }
     const bool discrete = std::ranges::any_of(
       adapters, [](const AdapterEntry &entry) { return entry.usable() && entry.type == AdapterClass::Discrete; });
-    return discrete ? std::optional<AdapterHint>(kNativeIntegratedHint) : std::nullopt;
+    return discrete ? std::optional<AdapterHint>(nativeIntegratedHint()) : std::nullopt;
 }
 
 struct SplitAdapterArgument

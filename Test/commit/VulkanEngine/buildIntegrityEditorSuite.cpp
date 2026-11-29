@@ -770,8 +770,8 @@ TEST(BuildIntegrity, AdapterChoicesFollowRustsAdapterRs)
         if (!std::regex_search(block, literal, std::regex(field + R"x(:\s*"((?:[^"\\]|\\[\s\S])*)")x"))) { return {}; }
         return std::regex_replace(literal[1].str(), std::regex(R"x(\\\r?\n\s*)x"), "");
     };
-    EXPECT_EQ(hint_field("text"), Kataglyphis::kNativeIntegratedHint.text);
-    EXPECT_EQ(hint_field("tooltip"), Kataglyphis::kNativeIntegratedHint.tooltip);
+    EXPECT_EQ(hint_field("text"), Kataglyphis::nativeIntegratedHint().text);
+    EXPECT_EQ(hint_field("tooltip"), Kataglyphis::nativeIntegratedHint().tooltip);
 
     // `0x1002 | 0x1022 => "AMD",` in vendor_name().
     static const std::regex kVendor(R"x((0x[0-9a-f]+)(?:\s*\|\s*(0x[0-9a-f]+))?\s*=>\s*"(\w+)",)x");
