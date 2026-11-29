@@ -263,10 +263,10 @@ struct AdapterHint
     const char *tooltip;
 };
 
-inline constexpr AdapterHint kNativeIntegratedHint{ .text = "Integrated GPU",
-    .tooltip =
-      "A discrete GPU is available: Renderer > Adapter > Use restarts the viewer on it, as does --adapter "
-      "<name> or KATAGLYPHIS_ADAPTER=<name>." };
+// Positional, not designated: Sphinx's C++ parser rejects a designated initializer in the API docs.
+inline constexpr AdapterHint kNativeIntegratedHint{ "Integrated GPU",
+    "A discrete GPU is available: Renderer > Adapter > Use restarts the viewer on it, as does --adapter "
+    "<name> or KATAGLYPHIS_ADAPTER=<name>." };
 
 // Rust's native hint: on an integrated adapter while a usable discrete one is listed.
 inline auto adapterHint(std::span<const AdapterEntry> adapters, std::size_t inUse) -> std::optional<AdapterHint>

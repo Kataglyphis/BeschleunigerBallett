@@ -761,14 +761,14 @@ TEST(BuildIntegrity, AdapterChoicesFollowRustsAdapterRs)
     ASSERT_TRUE(std::regex_search(*rust, match, std::regex(R"x(pub const ADAPTER_ENV: &str = "([^"]+)";)x")));
     EXPECT_EQ(match[1].str(), Kataglyphis::kAdapterEnv);
 
-    // A Rust string's `\` at a line end drops the line break and the next line's indent.
+    // A Rust string's `\` at a line end drops the line break and the next line's indent; a Windows checkout has CRLF.
     const auto hint_field = [&](const std::string &field) -> std::string {
         const std::size_t hint = rust->find("const NATIVE_INTEGRATED: AdapterHint");
         if (hint == std::string::npos) { return {}; }
         const std::string block = rust->substr(hint, rust->find("};", hint) - hint);
         std::smatch literal;
         if (!std::regex_search(block, literal, std::regex(field + R"x(:\s*"((?:[^"\\]|\\[\s\S])*)")x"))) { return {}; }
-        return std::regex_replace(literal[1].str(), std::regex(R"x(\\\n\s*)x"), "");
+        return std::regex_replace(literal[1].str(), std::regex(R"x(\\\r?\n\s*)x"), "");
     };
     EXPECT_EQ(hint_field("text"), Kataglyphis::kNativeIntegratedHint.text);
     EXPECT_EQ(hint_field("tooltip"), Kataglyphis::kNativeIntegratedHint.tooltip);
