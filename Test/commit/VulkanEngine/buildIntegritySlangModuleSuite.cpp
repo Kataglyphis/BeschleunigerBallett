@@ -323,8 +323,10 @@ TEST(BuildIntegrity, NoShaderCopiesASharedLeafModule)
           "a texture transform" },
         { "common/gltf_material.slang", std::regex(R"(\bfloat3x3\(\s*t\s*,\s*b\s*,)"), "a tangent frame" },
         { "common/cascade_visibility.slang",
-          std::regex(kDefines + R"((select_cascade|cascade_hit|cascade_bias|cascade_depth_slope|cascade_visibility))"
-                     + kGeneric),
+          std::regex(
+            kDefines
+            + R"((select_cascade|cascade_hit|find_cascade|cascade_bias|cascade_depth_slope|cascade_visibility))"
+            + kGeneric),
           "a cascade lookup" },
         { "common/cascade_visibility.slang", std::regex(R"(\bmax\(\s*0\.002\s*\*)"), "the cascades' depth bias" },
         { "common/punctual_shadow.slang",

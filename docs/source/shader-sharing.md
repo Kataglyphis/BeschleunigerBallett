@@ -170,9 +170,10 @@ emit, so sharing goes through Slang's module system, not textual `#include`:
   leave [0,1], so neither tap needs a range check. Both.
 - `common/cascade_visibility.slang` — the sun's cascades for both: the split
   selection, a cascade's hit (map uv through `fullscreen_ndc_to_uv`, depth and
-  whether its box holds the point), the slope bias and `cascade_visibility`'s
-  PCF over `shadow_pcf.slang`. This engine's `cascaded_shadow.slang` takes the
-  selected cascade; the WebGPU renderer retries coarser ones on a miss. Both.
+  whether its box holds the point), `find_cascade`'s search (the selected
+  cascade, else the first coarser box that holds the point, through each
+  renderer's `ICascadeSpaces`), the slope bias and `cascade_visibility`'s
+  PCF over `shadow_pcf.slang`. A point no box holds counts as lit. Both.
 - `common/surface_lighting.slang` and `common/gbuffer.slang` — the
   `SurfacePoint`, its f0, how a lit point combines the shadowed sun with the
   punctual, ambient and emissive terms, and the G-buffer both deferred paths

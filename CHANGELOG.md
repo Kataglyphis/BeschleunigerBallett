@@ -208,6 +208,17 @@ the GitHub releases themselves.
   `Integration.AReplacedModelOutlivesTheFramesInFlightThatDrewIt` (a replace that keeps the cubes and one that
   reallocates them), `Integration.ALibraryPickThatFailsToLoadKeepsTheSceneDrawing` (a broken row through the new
   `sceneConfig::addModelRowForTesting` seam) and `FrameRetireQueueUnit.*`.
+- The decided cross-renderer shadow rules (plan C11, owner 2026-11-19; OxidANT pin `9e801d9`). **Cascades**: `cascaded_shadow.slang` takes OxidANT's new `find_cascade`, which
+  both renderers share: a point the selected cascade's box misses takes the first coarser box that holds it, where
+  C++ counted it as lit. That happens under the editor's docks, where the image shows ground outside the frustum
+  the cascades are fit to: `GoldenRender.ShadowUnderTheEditorDocksTakesACoarserCascade` (under the rig's slab, 20
+  units of logarithmic splits) finds 44,296 core shadow pixels the selected box misses and a coarser one holds, and
+  none of them lit, forward and deferred. **BLEND**: a BLEND material casts the opaque shadow in every mode, which
+  C++ did and OxidANT's raster did not; `GoldenRender.BlendSlabCastsAnOpaqueShadowInEveryMode` grades the rig with a
+  25 %-opaque BLEND slab at Ambient 0: 0 of 54,690 core shadow pixels lit in forward, deferred, ray-traced and
+  path-traced frames, the lit ground at 1.02. The sky rule (a path-traced camera miss shows the drawn sky) and the AO
+  rule were in already.
+
 - `Resources/assets.lock` pins AssetANT's `Colosseum-web-v2` (published after the owner's okay): v1's GLB
   with its meshes compressed by gltfpack 1.3 (`-kv -ke -vpf -vtf -vp 16 -vt 16 -cc`, `EXT_meshopt_compression`), which
   both renderers read since N4, so the demo's `Colosseum-web.glb` shrinks from 61.2 to 25.1 MB and the archive from

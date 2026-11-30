@@ -33,33 +33,6 @@ HdrRange hdr_range(const std::vector<float> &rgba)
 
 }// namespace
 
-// Ground pixels whose whole (2 band + 1)^2 window the prediction calls shadowed: no PCF texel or edge reaches them.
-std::vector<bool> shadow_core(const std::vector<GroundPixel> &predicted, uint32_t w, uint32_t h, uint32_t band)
-{
-    const size_t stride = static_cast<size_t>(w) + 1U;
-    std::vector<uint32_t> sum(stride * (h + 1U), 0U);
-    for (uint32_t y = 0; y < h; ++y) {
-        for (uint32_t x = 0; x < w; ++x) {
-            const size_t at = (static_cast<size_t>(y) + 1U) * stride + x + 1U;
-            const uint32_t hit = predicted[static_cast<size_t>(y) * w + x] == GroundPixel::Shadowed ? 1U : 0U;
-            sum[at] = hit + sum[at - 1U] + sum[at - stride] - sum[at - stride - 1U];
-        }
-    }
-    std::vector<bool> core(predicted.size(), false);
-    const auto area = (2U * band + 1U) * (2U * band + 1U);
-    for (uint32_t y = band; y + band < h; ++y) {
-        for (uint32_t x = band; x + band < w; ++x) {
-            const size_t x0 = x - band;
-            const size_t y0 = y - band;
-            const size_t x1 = static_cast<size_t>(x) + band + 1U;
-            const size_t y1 = static_cast<size_t>(y) + band + 1U;
-            core[static_cast<size_t>(y) * w + x] =
-              sum[y1 * stride + x1] - sum[y0 * stride + x1] - sum[y1 * stride + x0] + sum[y0 * stride + x0] == area;
-        }
-    }
-    return core;
-}
-
 // Without OxidANT's analytic_ambient shadowed ground was black; linear HDR reads the term as the shaders wrote it.
 TEST(GoldenRender, TheSkyLightsShadowedGroundInEveryRasterAndRayTracedFrame)
 {

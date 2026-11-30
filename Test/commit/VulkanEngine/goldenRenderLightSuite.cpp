@@ -1,7 +1,11 @@
 // Goldens: cascaded and punctual shadows, punctual and directional lights, and the deferred path matching forward.
 
+// Before the harness, whose imports a later #include must not follow.
+#include "ScopedTempDir.hpp"
+
 #include "GoldenRenderHarness.hpp"
 
+import kataglyphis.vulkan.gui_scene_shared_vars;
 import kataglyphis.vulkan.renderer;
 
 using namespace Kataglyphis::TestSupport::GoldenRender;
@@ -1198,4 +1202,230 @@ TEST(GoldenRender, ForwardLightingRespondsToTheDirectionalLight)
 
     // Vacuous alone; a cheap sanity floor.
     EXPECT_GT(response, 0.05) << "Forward lighting did not respond to the directional light radiance.";
+}
+
+namespace {
+
+// The rig in a mode, sun only: what the predicted shadow's core and the lit ground hold in linear radiance.
+struct RigShadowFrame
+{
+    std::vector<float> radiance;
+    GroundShadowPrediction prediction;
+    std::vector<bool> core;
+    uint32_t width = 0;
+    uint32_t height = 0;
+};
+
+RigShadowFrame capture_rig_shadow(EngineHarness &harness, int frames)
+{
+    RigShadowFrame frame;
+    harness.render_frames(frames);
+    frame.radiance = harness.capture_hdr_frame(frame.width, frame.height);
+    if (harness.renderer->hasDeviceLost() || frame.radiance.empty()) { return frame; }
+    const auto &towards = harness.settings.scene.directional_light_direction;
+    frame.prediction = predict_ground_shadow(harness_inverse_view_projection(harness, frame.width, frame.height),
+      frame.width,
+      frame.height,
+      SHADOW_RIG_GROUND,
+      SHADOW_RIG_SLAB,
+      Kataglyphis::sunTravelDirection(glm::vec3(towards[0], towards[1], towards[2])));
+    // Past the widest PCF footprint and a cascade texel either side of the analytic edge.
+    constexpr uint32_t CORE_BAND_PX = 6U;
+    frame.core = shadow_core(frame.prediction.pixels, frame.width, frame.height, CORE_BAND_PX);
+    return frame;
+}
+
+float brightest_channel(const std::vector<float> &radiance, size_t pixel)
+{ return std::max({ radiance[pixel * 4U], radiance[pixel * 4U + 1U], radiance[pixel * 4U + 2U] }); }
+
+// At Ambient 0 the sun is the rig's only light, so a core texel above this lets the sun through.
+constexpr float SUN_IN_THE_SHADOW = 1e-3F;
+
+// The rig with its slab as a 25 %-opaque BLEND material (OBJ d below 1), the ground OPAQUE.
+std::optional<std::filesystem::path> write_blend_slab_rig(const std::filesystem::path &dir)
+{
+    std::ifstream in(sceneConfig::resolveModelPath(SHADOW_RIG_MODEL));
+    if (!in.is_open() || dir.empty()) { return std::nullopt; }
+    std::ostringstream obj;
+    obj << "mtllib blend_slab_rig.mtl\n";
+    std::string line;
+    int faces = 0;
+    while (std::getline(in, line)) {
+        if (line.starts_with("f ")) {
+            // The first face is the ground, the six after it the slab.
+            if (faces == 0) { obj << "usemtl ground\n"; }
+            if (faces == 1) { obj << "usemtl glass\n"; }
+            ++faces;
+        }
+        obj << line << '\n';
+    }
+    const std::filesystem::path path = dir / "blend_slab_rig.obj";
+    std::ofstream(path) << obj.str();
+    std::ofstream(dir / "blend_slab_rig.mtl") << "newmtl ground\nKd 0.8 0.8 0.8\n\n"
+                                                 "newmtl glass\nKd 0.8 0.8 0.8\nd 0.25\n";
+    if (faces != 7) { return std::nullopt; }
+    return path;
+}
+
+}// namespace
+
+// Owner rule 2026-11-19: a BLEND material casts the opaque shadow in every mode, raster and traced alike.
+TEST(GoldenRender, BlendSlabCastsAnOpaqueShadowInEveryMode)
+{
+    SKIP_WITHOUT_GPU();
+
+    const Kataglyphis::TestSupport::ScopedTempDir dir("blend-slab-rig");
+    const auto rig = write_blend_slab_rig(dir.path());
+    ASSERT_TRUE(rig.has_value()) << "could not write the BLEND twin of " << SHADOW_RIG_MODEL;
+    const std::string rig_path = rig->string();
+    const ScopedModelOverride use_rig(rig_path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+
+    auto &renderer_vars = harness.useForwardRaster();
+    auto &scene_vars = harness.settings.scene;
+    scene_vars.shadows_enabled = true;
+    // The whole sun leaves the shadow, and no sky fills it: a texel the slab shades holds no light at all.
+    scene_vars.cascaded_shadow_intensity = 1.0F;
+    scene_vars.directional_light_ambient = 0.0F;
+    // One segment: the hit and its sun ray, no bounce that could carry light into the shadow.
+    renderer_vars.pathTracingSamplesPerPixel = 1;
+    renderer_vars.pathTracingMaxBounces = 1;
+    harness.camera->set_camera_position(glm::vec3(0.0F, 6.0F, 26.0F));
+    harness.render_frames(WARMUP_FRAMES);
+    ASSERT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost while warming up.";
+    ASSERT_EQ(harness.scene->getModelCount(), 1U) << rig_path << " did not load";
+
+    struct Mode
+    {
+        const char *name;
+        RasterizationMode raster;
+        bool raytracing;
+        bool pathTracing;
+    };
+    std::vector<Mode> modes = { Mode{ "forward", RasterizationMode::Forward, false, false },
+        Mode{ "deferred", RasterizationMode::Deferred, false, false } };
+    if (harness.renderer->supportsHardwareRaytracing()) {
+        modes.push_back(Mode{ "ray traced", RasterizationMode::Forward, true, false });
+        modes.push_back(Mode{ "path traced", RasterizationMode::Forward, false, true });
+    }
+    for (const Mode &mode : modes) {
+        SCOPED_TRACE(mode.name);
+        renderer_vars.rasterizationMode = mode.raster;
+        renderer_vars.raytracing = mode.raytracing;
+        renderer_vars.pathTracing = mode.pathTracing;
+        const RigShadowFrame frame =
+          capture_rig_shadow(harness, mode.pathTracing ? path_traced_history(4, 2) : SETTLE_FRAMES);
+        ASSERT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost during capture.";
+        ASSERT_EQ(frame.radiance.size(), static_cast<size_t>(frame.width) * frame.height * 4U);
+
+        size_t core_pixels = 0;
+        size_t sunlit_core = 0;
+        double lit_sum = 0.0;
+        size_t lit_pixels = 0;
+        for (size_t pixel = 0; pixel < frame.core.size(); ++pixel) {
+            if (frame.core[pixel]) {
+                ++core_pixels;
+                if (brightest_channel(frame.radiance, pixel) > SUN_IN_THE_SHADOW) { ++sunlit_core; }
+            } else if (frame.prediction.pixels[pixel] == GroundPixel::Lit) {
+                lit_sum += static_cast<double>(brightest_channel(frame.radiance, pixel));
+                ++lit_pixels;
+            }
+        }
+        const double lit_mean = lit_pixels > 0U ? lit_sum / static_cast<double>(lit_pixels) : 0.0;
+        GTEST_LOG_(INFO) << mode.name << ": " << sunlit_core << " of " << core_pixels
+                         << " core shadow px let the sun through; lit ground " << lit_mean << " over " << lit_pixels
+                         << " px";
+        ASSERT_GT(core_pixels, 2000U) << "Too little shadow in view; the test measures nothing.";
+        EXPECT_GT(lit_mean, 0.05) << "the sun lights no ground, so a dark core proves nothing";
+        EXPECT_LT(sunlit_core * 200U, core_pixels) << "the BLEND slab casts no opaque shadow";
+    }
+}
+
+// The docks show ground outside the fitted frustum; a point the selected box misses must take a coarser one.
+TEST(GoldenRender, ShadowUnderTheEditorDocksTakesACoarserCascade)
+{
+    SKIP_WITHOUT_GPU();
+
+    const ScopedModelOverride use_shadow_rig(SHADOW_RIG_MODEL);
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    // The docks shrink the scene into its viewport; the scene passes still draw the whole image.
+    harness.gui->setOverlayVisible(true);
+
+    harness.useForwardRaster();
+    auto &scene_vars = harness.settings.scene;
+    scene_vars.shadows_enabled = true;
+    scene_vars.cascaded_shadow_intensity = 1.0F;
+    scene_vars.directional_light_ambient = 0.0F;
+    // Logarithmic splits over 20 units make the near cascades small; the generous default fit holds every point.
+    scene_vars.shadow_distance = 20.0F;
+    scene_vars.cascade_split_lambda = 1.0F;
+    // Under the slab, looking down: the ground the docks cover lies near and to the side, past the near boxes.
+    harness.camera->set_camera_position(glm::vec3(0.0F, 3.0F, -4.0F));
+    harness.camera->set_orientation(-90.0F, -45.0F);
+    harness.render_frames(WARMUP_FRAMES);
+    ASSERT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost while warming up.";
+    const auto &viewport = harness.settings.renderer.scene_viewport;
+    GTEST_LOG_(INFO) << "scene viewport (" << viewport.x0 << ", " << viewport.y0 << ") to (" << viewport.x1 << ", "
+                     << viewport.y1 << ")";
+    ASSERT_GT(viewport.x1 - viewport.x0, 0.0F);
+    ASSERT_LT(viewport.x1 - viewport.x0, 0.9F) << "the docks leave the scene the whole width; the test needs them";
+
+    for (const RasterizationMode raster : { RasterizationMode::Forward, RasterizationMode::Deferred }) {
+        const char *name = raster == RasterizationMode::Forward ? "forward" : "deferred";
+        SCOPED_TRACE(name);
+        harness.settings.renderer.rasterizationMode = raster;
+        const RigShadowFrame frame = capture_rig_shadow(harness, SETTLE_FRAMES);
+        ASSERT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost during capture.";
+        ASSERT_EQ(frame.radiance.size(), static_cast<size_t>(frame.width) * frame.height * 4U);
+
+        // The renderer's own fit (VulkanRenderer::updateUniforms), so each core point meets the boxes it sampled.
+        const Kataglyphis::ViewportFraction rect =
+          Kataglyphis::sanitizeViewportFraction(viewport.x0, viewport.y0, viewport.x1, viewport.y1);
+        Camera &camera = *harness.camera;
+        const auto &towards = scene_vars.directional_light_direction;
+        const uint32_t cascades = static_cast<uint32_t>(std::clamp(scene_vars.num_shadow_cascades, 1, CASCADE_COUNT));
+        const std::vector<Kataglyphis::CascadeData> fit = Kataglyphis::computeCascadeData(cascades,
+          Kataglyphis::CascadeFitParams{
+            .cameraView = camera.calculate_viewmatrix(),
+            .cameraFov = camera.get_fov(),
+            .aspect = Kataglyphis::viewportAspectRatio(frame.width, frame.height, rect),
+            .nearPlane = camera.get_near_plane(),
+            .farPlane = camera.get_far_plane(),
+            .lightDir = Kataglyphis::sunTravelDirection(glm::vec3(towards[0], towards[1], towards[2])),
+            .shadowDistance = scene_vars.shadow_distance,
+            .splitLambda = scene_vars.cascade_split_lambda,
+            .shadowMapResolution = Kataglyphis::shadowResolutionForIndex(scene_vars.shadow_map_res_index),
+          });
+        const auto inside = [&](uint32_t cascade, const glm::vec3 &world) {
+            const glm::vec4 clip = fit[cascade].viewProjMatrix * glm::vec4(world, 1.0F);
+            const glm::vec3 ndc = glm::vec3(clip) / clip.w;
+            return std::abs(ndc.x) <= 1.0F && std::abs(ndc.y) <= 1.0F && ndc.z >= 0.0F && ndc.z <= 1.0F;
+        };
+        const glm::vec3 eye = camera.get_camera_position();
+        const glm::vec3 forward = glm::normalize(camera.get_camera_direction());
+
+        size_t retried = 0;
+        size_t sunlit_retried = 0;
+        for (size_t pixel = 0; pixel < frame.core.size(); ++pixel) {
+            if (!frame.core[pixel]) { continue; }
+            const glm::vec3 world = frame.prediction.world[pixel];
+            const float depth = glm::dot(world - eye, forward);
+            uint32_t selected = 0;
+            while (selected + 1U < cascades && depth >= fit[selected].splitDepth) { ++selected; }
+            if (inside(selected, world)) { continue; }
+            bool coarser_holds = false;
+            for (uint32_t cascade = selected + 1U; cascade < cascades; ++cascade) {
+                coarser_holds = coarser_holds || inside(cascade, world);
+            }
+            if (!coarser_holds) { continue; }
+            ++retried;
+            if (brightest_channel(frame.radiance, pixel) > SUN_IN_THE_SHADOW) { ++sunlit_retried; }
+        }
+        GTEST_LOG_(INFO) << name << ": " << sunlit_retried << " of " << retried
+                         << " core shadow px whose selected box misses them let the sun through";
+        ASSERT_GT(retried, 300U) << "no core shadow pixel lies outside its selected box; the test measures nothing";
+        EXPECT_LT(sunlit_retried * 50U, retried) << "a point the selected cascade misses counts as lit";
+    }
 }
