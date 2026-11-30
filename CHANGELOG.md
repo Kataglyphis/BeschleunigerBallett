@@ -188,7 +188,7 @@ the GitHub releases themselves.
 
 ### Changed
 
-- `Resources/assets.lock` pins AssetANT's `Colosseum-web-v2` (prepared, published after the owner's okay): v1's GLB
+- `Resources/assets.lock` pins AssetANT's `Colosseum-web-v2` (published after the owner's okay): v1's GLB
   with its meshes compressed by gltfpack 1.3 (`-kv -ke -vpf -vtf -vp 16 -vt 16 -cc`, `EXT_meshopt_compression`), which
   both renderers read since N4, so the demo's `Colosseum-web.glb` shrinks from 61.2 to 25.1 MB and the archive from
   18.4 to 15.8 MB. Textures, materials, the active camera and every triangle are v1's; the six cameras and the sun keep their
