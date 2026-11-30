@@ -114,10 +114,6 @@ Loader:
   integrated one.
 - [ ] `C++` **Switch the adapter in-process** (M). Use restarts the program; rebuilding the device, swapchain and
   every GPU resource on another adapter would keep the scene and the editor's state, as neither renderer does yet.
-- [ ] `C++` **Name every Vulkan object** (M, plan X8's remainder). Since Phase 5 `VK_EXT_debug_utils` is on
-  wherever the loader lists it and the per-pass targets, the graphics, compute and ray-tracing pipelines carry
-  names (`nameObject`, `PipelineBuilder::setDebugName`); buffers, descriptor sets, samplers, acceleration
-  structures and command buffers are still unnamed in a capture.
 - [ ] `C++` **The library scan and the start path survive a name the code page cannot hold** (S, Windows,
   follows C9). `scanModelsDirectory` (`it->path().string()`, `rel.string()`) and `resolveModelPath`'s
   `current_path().string()` abort the engine when a file under `Resources/Models`, or the working directory, has a
@@ -130,11 +126,6 @@ Loader:
   `Integration.SimulatedDeviceLossLogsTheBreadcrumbsOfEachImagesLastFrameOnce` must log `from VK_AMD_buffer_marker`
   with `completed` frames, and `Invoke-SyncValidation.ps1` must stay free of SYNC-HAZARD and VUID with the markers
   recorded. An env-gated endless loop in a compute pass would show a real `first unfinished` and the fault info.
-- [ ] `Shared` **Why the Rust frame of Dinosaurs is 1.9 times brighter** (M, owner 2026-11-28: find the cause). X1's
-  comparison on llvmpipe: mean luminance 218 (Rust) against 117 (C++), within the comparison's tolerance. Find which
-  renderer is off (exposure and its buffer, the Sun, ambient and IBL, the sRGB encode; the tonemappers are one shared
-  `tonemappers.slang` since N2), fix that one,
-  and tighten the comparison's luminance tolerance to what the fixed pair holds.
 - [ ] `C++` **Apply the decided cross-renderer rules** (L, plan C11). The shared `cascade_visibility` with
   the coarser-cascade retry (C++ counts a missed cascade as lit), then each rule the owner decided on
   2026-11-19 in both renderers, with a golden on each side: BLEND materials cast opaque shadows in every
@@ -154,10 +145,6 @@ New in both:
 - [b] `Shared` **Cloud shadows** (M-L, plan N3; after the shared shadow Slang and integrator). Bake
   T = exp(-light_optical_depth) into a light-space map covering the cloud box's projection; raster, RT and
   both path tracers read the same map.
-- [ ] `Assets` **Republish Colosseum-web through gltfpack** (S; owner 2026-11-28: prepare the package, show it, publish only after the okay). Both
-  loaders read `EXT_meshopt_compression` since N4, so `gltfpack -kv -c` (or `-cc`) can shrink the 61 MB demo GLB.
-  A new AssetANT release, its lock line in `docs-build-web.sh`'s fetch, then the demo's load checked in OxidANT's
-  web-browser lane.
 - [ ] `Rust` **A mobile view for the WebGPU demo** (M, OxidANT; owner request). The page sets the viewport meta,
   one finger orbits and two pinch to zoom (`scene/controller.rs`), and below a 320x180 scene view the editor
   drops its docks (`ui/editor/layout.rs`, the inspector first on the web). On a phone that leaves no library and no
@@ -170,7 +157,7 @@ New in both:
   `webgpu-demo/` has no web app manifest and no service worker. A manifest (`display: standalone`, icons) makes the
   demo installable, which gives a phone the browser bar's space. A service worker precaches the wasm (about 11 MB),
   its JS and the skybox, under content-hashed names or a versioned cache so a release never serves a stale build,
-  and caches `Colosseum-web.glb` (61 MB) only on load (its gltfpack republish shrinks that). Its scope is the demo's
+  and caches `Colosseum-web.glb` (25 MB since its gltfpack v2) only on load. Its scope is the demo's
   subpath of the docs site. OxidANT's web-browser lane checks the registration, the manifest and a reload offline.
 - [b] `Shared` **A view file shared by both renderers** (L, plan N6; after the settings schema and the
   framing). serde types bridged as `view_to_json`/`view_from_json`, `--view` in both applications and the
@@ -183,6 +170,15 @@ New in both:
 ### P3: low
 
 - [b] `Rust` **WebXR** (XL) — parked.
+- [ ] `Rust` **OxidANT's scenes.lock to Colosseum-web-v2** (XS). `resources/scenes/scenes.lock` still pins v1; AssetANT
+  published v2 (gltfpack, `EXT_meshopt_compression`, 25 MB GLB) on 2026-11-30 and BB's lock moved to it.
+- [ ] `Assets` **The demo's Colosseum in the web-browser lane** (S). Check that OxidANT's web-browser lane loads the
+  meshopt v2 GLB; both loaders read it natively, the browser was not run locally.
+- [ ] `C++` **Quality presets for the adapter** (S). In a browser Rust's `quality::for_adapter` picks Low or Medium by
+  adapter class; the C++ editor always starts at High. Bridge `AdapterClass` (wgpu-free) or keep High natively, as
+  Rust does natively.
+- [ ] `C++` **F12 without the double resize** (S). The 1920x1080 shot resizes every scene stage twice (drain, then
+  reallocate); a lazily created second set of scene targets would skip that at the cost of memory. Measure the stall first.
 - [ ] `C++` **The rest of the scene targets lazily** (S-M), as Rust's pool does: the path tracer's RGBA32F history
   and the traced depth (20 B/px on a ray-tracing device, held in raster modes), the clouds' two targets (10 B/px,
   bound with clouds off), and the forward prepass only while SSAO is on (forward 16 -> 12 B/px).
@@ -230,14 +226,6 @@ New in both:
   step (`GoldenRender.PathTracingSplitsAFrameWithoutChangingItsMean`). `traced.slang` seeds a dispatch from its
   first sample and continues that stream, so its chunk size changes which samples a pixel draws. Port the seed
   and regenerate the WGSL.
-- [ ] `C++` **F12 at Rust's size** (S). OxidANT's viewer renders an offscreen 1920x1080 image with its full-frame
-  camera; the C++ shot (C9) is the drawn scene viewport at window resolution and aspect. The scene targets have their
-  own extent since C6 step 2: render the shot offscreen at 1920x1080, an output target apart from the swapchain for
-  post and the capture.
-- [ ] `C++` **Rust's quality presets** (S). The Renderer tab's Low, Medium, High and Ultra over the existing knobs
-  (Rust's `render/quality.rs`: Low and Medium deferred with FXAA and Auto render scale at 0.75 and 1, Low without SSAO
-  and bloom, the shadow resolution, cascades and PCF), and Custom after an edit. The presets are wgpu-free and could
-  cross the bridge as the render scale did.
 - [ ] `C++` **Rust's Frame the scene button and a startup notice line** (S). The Camera tab's button (back to the
   start view, fly speed refitted), and one notice line for startup notes such as a missing command-line model or
   missing scenes, as Rust's `Notice::Hint`.
@@ -447,6 +435,17 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
   each mesh's last material went unreported, and only the goldens' pixels caught it. A debug-only check of the
   material index against a per-object material count in `fetch_material`, or a guard region after each materials
   buffer, would catch an off-by-one read in scenes the goldens do not cover.
+
+- **[P3] The renderer pair on more devices.** The comparison's mean ratio band is 0.9-1.1 since both renderers draw
+  the golden's view (116.88 against 117.06 on aarch64 llvmpipe). Measure x64 and Windows lavapipe and the host GPU,
+  and tighten further if they hold; a shared view file would let the comparison go per pixel.
+- **[P3] Name ImGui's backend objects** (font image, sampler, buffers, pipeline). `ImGui_ImplVulkan` creates them
+  itself, so a capture shows them unnamed: a walk over `ImGui_ImplVulkan_Data` after init, or a hook upstream.
+- **[P3] Name the instance-level objects** (instance, surface, debug messenger) once a device exists;
+  `vkSetDebugUtilsObjectNameEXT` takes a device, so they stay unnamed today.
+- **[P3] Mesh buffers named by their mesh** (`mesh vertices 3`): `Mesh` has no index, so every mesh shares four names.
+- **[P3] Coplanar pavilion faces in Colosseum.** Faces on the pavilion steps are coplanar, so which one wins flips with
+  draw order (1,486 px over 64 in Colosseum-web v2, 255 even unquantized). Fix in the export or offset in AssetANT.
 
 ## Recurring validation runs
 
