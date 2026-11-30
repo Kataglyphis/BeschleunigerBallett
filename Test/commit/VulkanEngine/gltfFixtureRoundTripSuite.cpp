@@ -188,6 +188,31 @@ void expectCubeGltfsCorners(const GltfLoader &loader)
     EXPECT_EQ(sortedCorners(loader.getVertices()), sortedCorners(original.getVertices()));
 }
 
+// KHR's COLOR filter keeps 8-bit YCoCg and 7-bit alpha, so each corner's colour stays within 1.5 steps of 1/255.
+void expectCubeColorsCorners(const GltfLoader &loader)
+{
+    GltfLoader original;
+    ASSERT_TRUE(original.parseCpu(oxidantGltfFixture("cube_colors.gltf")));
+    const auto byCorner = [](std::span<const Vertex> vertices) {
+        std::vector<Vertex> sorted(vertices.begin(), vertices.end());
+        const auto key = [](const Vertex &v) {
+            return std::array<float, 6>{ v.position.x, v.position.y, v.position.z, v.normal.x, v.normal.y, v.normal.z };
+        };
+        std::sort(sorted.begin(), sorted.end(), [&key](const Vertex &a, const Vertex &b) { return key(a) < key(b); });
+        return sorted;
+    };
+    const std::vector<Vertex> packed = byCorner(loader.getVertices());
+    const std::vector<Vertex> expected = byCorner(original.getVertices());
+    ASSERT_EQ(sortedCorners(packed), sortedCorners(expected)) << "positions and axis normals survive exactly";
+    constexpr float kStep = 1.51F / 255.0F;
+    for (std::size_t i = 0; i < packed.size(); ++i) {
+        for (glm::length_t c = 0; c < 4; ++c) {
+            EXPECT_NEAR(packed[i].color[c], expected[i].color[c], kStep) << "corner " << i << ", channel " << c;
+        }
+    }
+    EXPECT_NE(expected.front().color, expected.back().color) << "the original's colours vary, so a lost COLOR_0 shows";
+}
+
 // What a fixture of each kind must carry through: the categories the plan names, so a mapping drop shows by name.
 const std::map<std::string, std::function<void(const GltfLoader &)>> &fixtureFacts()
 {
@@ -224,6 +249,9 @@ const std::map<std::string, std::function<void(const GltfLoader &)>> &fixtureFac
         // gltfpack's EXT_meshopt_compression cubes: the codecs alone, then the EXPONENTIAL and OCTAHEDRAL filters too.
         { "cube_meshopt.glb", expectCubeGltfsCorners },
         { "cube_meshopt_filters.glb", expectCubeGltfsCorners },
+        // KHR_meshopt_compression, required by both: the attribute codec's version 1 alone, then the COLOR filter too.
+        { "cube_meshopt_khr.glb", expectCubeGltfsCorners },
+        { "cube_colors_meshopt_khr.glb", expectCubeColorsCorners },
         { "cube_normal_transform.gltf",
           [](const GltfLoader &loader) {
               const ObjMaterial &material = loader.getMaterials().at(0);

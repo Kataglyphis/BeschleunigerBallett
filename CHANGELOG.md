@@ -14,6 +14,14 @@ the GitHub releases themselves.
 
 ### Added
 
+- `KHR_meshopt_compression` (BACKLOG P3, OxidANT pin `fdfbe3f`): OxidANT's loader also reads gltfpack's `-cz` output,
+  required or not, for both renderers and with no new crate: the attribute codec's version 1 (per-block control
+  modes, 1-bit groups, per-channel byte, 16-bit and rotated 32-bit XOR deltas) and the COLOR filter (YCoCg-R, 8 or 16
+  bits), as meshoptimizer's scalar decoder does. Each view is held to the extension it names, so an EXT view with a
+  version 1 stream or a COLOR filter, a KHR one with an index codec version 0 stream, and a view under both still
+  fail the load. `GoldenRender.MeshoptCompressedCubesDrawLikeTheirUncompressedOriginal` draws a third cube,
+  `cube_meshopt_khr.glb`, and the round trip matches its corners with `cube.gltf`'s and
+  `cube_colors_meshopt_khr.glb`'s colours with `cube_colors.gltf`'s within 1.5 steps of 1/255.
 - Every object the engine creates on its Vulkan device carries a name in a capture (plan X8's remainder):
   `VulkanBuffer::create`, `VulkanImage::create`, `VulkanImageView::create`, `Texture`'s creation calls and
   `DescriptorSetGroup::create` take a name (`debug::ObjectName`, a literal or a literal with an index such as `global ubo 1`), which buffers and images also
@@ -73,10 +81,10 @@ the GitHub releases themselves.
   buffer with data) before an accessor reads it; before, a glTF requiring the extension failed to load. A broken
   layout or stream fails the load, one file's views decode to at most 1 GiB, and a placeholder may declare no more
   bytes than its views decode, each rounded up to 16.
-  `GoldenRender.MeshoptCompressedCubesDrawLikeTheirUncompressedOriginal` draws two gltfpack cubes, the codecs alone
+  `GoldenRender.MeshoptCompressedCubesDrawLikeTheirUncompressedOriginal` draws gltfpack cubes, the codecs alone
   and with the filters, against `cube.gltf` from a corner, so three faces' normals count, and the round trip matches
   their corners with its. The WebGPU demo's wasm
-  grows by 25 KB, to 11.0 MB of its 12 MiB budget. `KHR_meshopt_compression` (`-cz`) is not read.
+  grows by 25 KB, to 11.0 MB of its 12 MiB budget.
 - Exposure and auto exposure (plan C5, OxidANT pin with `common/exposure.slang`). Post scales the composited HDR
   radiance by `2^EV` before ACES, reading the EV from one two-float storage buffer, `[adapted EV, target EV]`, as the
   Rust renderer does; a manual EV (default 0, -4 to 4) writes it every frame, and auto exposure (default off, rate 3

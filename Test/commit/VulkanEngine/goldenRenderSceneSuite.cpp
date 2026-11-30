@@ -144,7 +144,7 @@ TEST(GoldenRender, SecondModelShadesWithItsOwnTextures)
                                "model's (flat white) texture slots.";
 }
 
-// gltfpack's EXT_meshopt_compression cubes, decoded by OxidANT's loader, draw as the cube they were packed from.
+// gltfpack's EXT_ and KHR_meshopt_compression cubes, decoded by OxidANT, draw as the cube they were packed from.
 TEST(GoldenRender, MeshoptCompressedCubesDrawLikeTheirUncompressedOriginal)
 {
     SKIP_WITHOUT_GPU();
@@ -181,16 +181,16 @@ TEST(GoldenRender, MeshoptCompressedCubesDrawLikeTheirUncompressedOriginal)
         return sum / static_cast<double>(a.size());
     };
 
+    const std::array<const char *, 3> packed{ "cube_meshopt.glb", "cube_meshopt_filters.glb", "cube_meshopt_khr.glb" };
     const std::vector<int> drawn = crop_at(0.0F);
-    const std::vector<int> empty = crop_at(kSpacing * 3.0F);
+    const std::vector<int> empty = crop_at(kSpacing * static_cast<float>(packed.size() + 1U));
     ASSERT_FALSE(drawn.empty() || empty.empty());
     const double cover = mean_difference(drawn, empty);
     GTEST_LOG_(INFO) << "the original cube against the empty sky: " << cover;
     ASSERT_GT(cover, 20.0) << "the original cube does not fill the crop - check the framing";
 
-    // Both decode to cube.gltf's corners exactly (the round-trip suite), so only rasterization noise may differ.
+    // All decode to cube.gltf's corners exactly (the round-trip suite), so only rasterization noise may differ.
     constexpr double kLimit = 0.5;
-    const std::array<const char *, 2> packed{ "cube_meshopt.glb", "cube_meshopt_filters.glb" };
     for (uint32_t index = 1; index <= packed.size(); ++index) {
         const char *name = packed[index - 1U];
         const float x = kSpacing * static_cast<float>(index);
