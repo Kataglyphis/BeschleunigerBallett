@@ -25,18 +25,20 @@ build_webgpu_wasm_demo() {
     local demo="docs/source/_webgpu_demo/webgpu-demo"
     [ -n "$(wasm_bindgen_lock_version "${rpt}/Cargo.lock" 2>/dev/null)" ] ||
         err "No wasm-bindgen version in ${rpt}/Cargo.lock: wasm-bindgen-cli cannot be pinned, so the WebGPU demo cannot be built"
-    ensure_wasm32_target &&
-    ensure_wasm_bindgen "${rpt}/Cargo.lock" &&
+    ensure_wasm32_target || return 1
+    ensure_wasm_bindgen "${rpt}/Cargo.lock" || return 1
     ( cd "${rpt}" && CARGO_TARGET_DIR="target" \
-        cargo build -p kataglyphis_webgpu_renderer --target wasm32-unknown-unknown --release ) &&
+        cargo build -p kataglyphis_webgpu_renderer --target wasm32-unknown-unknown --release ) || return 1
     wasm-bindgen "${rpt}/target/wasm32-unknown-unknown/release/kataglyphis_webgpu_renderer.wasm" \
-        --out-dir "${rpt}/crates/webgpu_renderer/web/pkg" --target web &&
-    mkdir -p "${demo}/pkg" &&
-    cp "${rpt}/crates/webgpu_renderer/web/index.html" "${demo}/index.html" &&
-    cp "${rpt}/crates/webgpu_renderer/web/pkg/kataglyphis_webgpu_renderer.js" \
-        "${demo}/pkg/kataglyphis_webgpu_renderer.js" &&
-    cp "${rpt}/crates/webgpu_renderer/web/pkg/kataglyphis_webgpu_renderer_bg.wasm" \
-        "${demo}/pkg/kataglyphis_webgpu_renderer_bg.wasm"
+        --out-dir "${rpt}/crates/webgpu_renderer/web/pkg" --target web || return 1
+    mkdir -p "${demo}"
+}
+
+# Last, as its hash covers the scene and sky staged beside the page: a scene-only release is a new worker cache too.
+stage_webgpu_demo_site() {
+    local rpt="third_party/OxidANT"
+    bash "${rpt}/scripts/linux/webgpu-demo-stage.sh" "${rpt}/crates/webgpu_renderer/web/pkg" \
+        "docs/source/_webgpu_demo/webgpu-demo" >/dev/null
 }
 
 # The editor's embedded fonts ship in the wasm, so their notices sit beside it.
@@ -87,7 +89,9 @@ stage_webgpu_demo_skybox() {
 info "Building the WebGPU WASM browser demo from the current renderer"
 # html_extra_path must exist under -W, demo or not.
 mkdir -p docs/source/_webgpu_demo
+demo_built=0
 if build_webgpu_wasm_demo && stage_webgpu_demo_font_notices && stage_webgpu_demo_crate_licenses; then
+    demo_built=1
     info "WebGPU WASM demo built from current source"
     if stage_webgpu_demo_colosseum; then
         info "Colosseum-web staged beside the WebGPU demo"
@@ -103,13 +107,16 @@ if build_webgpu_wasm_demo && stage_webgpu_demo_font_notices && stage_webgpu_demo
     else
         warn "The skybox could not be fetched; the demo builds with its procedural sky"
     fi
+fi
+# A wasm without its notices, or a page without its stamped worker, must not publish.
+if [ "${demo_built}" = 1 ] && stage_webgpu_demo_site; then
+    info "WebGPU demo staged with its manifest and service worker"
 else
-    # A wasm without its notices must not publish.
     rm -rf docs/source/_webgpu_demo/webgpu-demo
     if [ -n "${GITHUB_ACTIONS:-}" ]; then
-        echo "::warning::WebGPU WASM demo build or its notices failed; the docs publish without it"
+        echo "::warning::WebGPU WASM demo build, its notices or its staging failed; the docs publish without it"
     else
-        info "WebGPU WASM demo build or its notices skipped/failed; the docs build without it"
+        info "WebGPU WASM demo build, its notices or its staging skipped/failed; the docs build without it"
     fi
 fi
 

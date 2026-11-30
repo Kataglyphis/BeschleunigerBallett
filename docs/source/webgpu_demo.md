@@ -3,8 +3,10 @@
 The Rust `kataglyphis_webgpu_renderer` crate (`third_party/OxidANT/crates/webgpu_renderer`)
 compiled to WebAssembly on the WebGPU API: the same renderer and editor that run natively on
 Vulkan/DX12/Metal. It starts on an embedded cube; the scene picker switches to the other embedded
-showcase scenes or fetches the Colosseum (58 MiB), and a self-contained `.glb` dropped on the page
-loads too.
+showcase scenes or fetches the Colosseum (25 MB), and a self-contained `.glb` dropped on the page
+loads too. On a phone the editor folds into one menu and opens its docks over the scene; one finger
+orbits, two pinch and pan. The full page installs as an app (its manifest and service worker), and
+once opened it starts offline, with each scene it has loaded.
 
 Requires a WebGPU-capable browser (Chrome/Edge 113+, Firefox 141+).
 
@@ -36,6 +38,11 @@ Open the demo full-page ↗
   warning. Since v2 its meshes are compressed by gltfpack (`EXT_meshopt_compression`), 25.1 MB
   against v1's 61.2. Colosseum by [Sulo456](https://github.com/Sulo456), CC BY 4.0, converted to glTF by
   AssetANT; its `ATTRIBUTION.txt` and `LICENSES/` sit in `webgpu-demo/Colosseum-web/`.
+- **Offline**: OxidANT's `scripts/linux/webgpu-demo-stage.sh` stages the page, `manifest.json`, the icons
+  (OxidANT's logo) and `sw.js`, stamped with one content hash of the build. The worker precaches the page, the
+  module and the wasm under that hash and the sky, and caches `Colosseum-web.glb` when it loads. The hash covers
+  the scene, the sky and the notices too, which `docs-build-web.sh` stages first, so a new build or a new scene is a
+  new `sw.js`, which replaces the old cache.
 - **Fonts**: the editor embeds Dear ImGui's Roboto Medium (Apache-2.0) and Cousine (OFL-1.1), and
   two symbol subsets of egui's emoji fonts for its debug windows: Noto Emoji (OFL-1.1) and
   emoji-icon-font (MIT). Their notice, which carries the MIT text, and the other texts sit in

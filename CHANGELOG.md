@@ -22,6 +22,17 @@ the GitHub releases themselves.
   fail the load. `GoldenRender.MeshoptCompressedCubesDrawLikeTheirUncompressedOriginal` draws a third cube,
   `cube_meshopt_khr.glb`, and the round trip matches its corners with `cube.gltf`'s and
   `cube_colors_meshopt_khr.glb`'s colours with `cube_colors.gltf`'s within 1.5 steps of 1/255.
+- The WebGPU demo on a phone, installable and offline (BACKLOG, owner requests; OxidANT pin `1ef3aa5`). Under 520 CSS
+  pixels, or 480 high under a finger, the Rust editor folds its menus into one and opens its docks as sheets over the
+  scene; a finger gets 44-point rows, two fingers pan, and a phone's three-times canvas starts with Auto render scale.
+  The page takes `touch-action: none` and one header row on a phone. `scripts/linux/docs-build-web.sh` stages the demo
+  through OxidANT's `webgpu-demo-stage.sh`: a web app manifest (standalone, OxidANT's logo at 192 and 512 px) and a
+  service worker that precaches the page, the module and the wasm under the build's content hash, the sky, and the
+  Colosseum once loaded, so a release never serves a cached build and the demo opens offline.
+  The hash covers the Colosseum and the sky, which the build stages first, so a scene-only release replaces the
+  cache too. `test-docs-build-web.sh` checks the one hash in the staged page and its worker. OxidANT's `web-browser.yml`
+  checks the Colosseum, the manifest, the worker, an offline reload and a phone both ways up.
+
 - Every object the engine creates on its Vulkan device carries a name in a capture (plan X8's remainder):
   `VulkanBuffer::create`, `VulkanImage::create`, `VulkanImageView::create`, `Texture`'s creation calls and
   `DescriptorSetGroup::create` take a name (`debug::ObjectName`, a literal or a literal with an index such as `global ubo 1`), which buffers and images also
