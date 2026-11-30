@@ -30,13 +30,13 @@ Describe 'Compare-RendererPixels' {
 
     function New-StructuredPng {
       # Diagonal gradient: many buckets, high stddev, mostly lit, so it must pass.
-      param([string]$Path, [int]$W = 64, [int]$H = 64)
+      param([string]$Path, [int]$W = 64, [int]$H = 64, [System.Drawing.Color]$Bright = [System.Drawing.Color]::White)
       $bmp = [System.Drawing.Bitmap]::new($W, $H)
       $g = [System.Drawing.Graphics]::FromImage($bmp)
       try {
         $rect = [System.Drawing.Rectangle]::new(0, 0, $W, $H)
         $brush = [System.Drawing.Drawing2D.LinearGradientBrush]::new(
-          $rect, [System.Drawing.Color]::Black, [System.Drawing.Color]::White, 45.0)
+          $rect, [System.Drawing.Color]::Black, $Bright, 45.0)
         try {
           $g.FillRectangle($brush, $rect)
         } finally {
@@ -126,6 +126,43 @@ Describe 'Compare-RendererPixels' {
     ($result.Output -match 'FAIL \[C\+\+\]') | Should -Be $false
     ($result.Output -match 'FAIL \[Rust\] Frame is essentially uniform') | Should -Be $true
     ($result.Output -match 'FAIL \[Rust\] Too few luminance buckets') | Should -Be $true
+  }
+
+  It 'holds the two means to one band, as GoldenMetrics.hpp does' {
+    $outDir = Join-Path $script:tmpDir 'ratio-in'
+    New-Item -ItemType Directory -Path $outDir -Force | Out-Null
+    New-StructuredPng -Path (Join-Path $outDir 'cpp-vulkan.png')
+    New-StructuredPng -Path (Join-Path $outDir 'rust-webgpu.png')
+
+    $result = Invoke-ComparePixels -OutDir $outDir -SkipCpp -SkipRust
+    $result.ExitCode | Should -Be 0
+    ($result.Output -match 'OK   Luminance ratio within tolerance\.') | Should -Be $true
+  }
+
+  # RendererFrameVerdict.FailsAMeanRatioOutsideItsRange's message: a Rust frame at about 0.63 of the C++ mean.
+  It 'fails a Rust mean outside the band with the range it missed' {
+    $outDir = Join-Path $script:tmpDir 'ratio-out'
+    New-Item -ItemType Directory -Path $outDir -Force | Out-Null
+    New-StructuredPng -Path (Join-Path $outDir 'cpp-vulkan.png')
+    New-StructuredPng -Path (Join-Path $outDir 'rust-webgpu.png') -Bright ([System.Drawing.Color]::FromArgb(255, 160, 160, 160))
+
+    $result = Invoke-ComparePixels -OutDir $outDir -SkipCpp -SkipRust
+    $result.ExitCode | Should -Be 1
+    # N2 follows the host's culture: 0,63 on a German one.
+    ($result.Output -match 'FAIL Luminance ratio 0[.,]\d\d out of expected range \[0\.9, 1\.1\]\.') | Should -Be $true
+    ($result.Output -match 'FAIL \[Rust\]') | Should -Be $false
+  }
+
+  It 'fails a Rust mean above the band with the range it missed' {
+    $outDir = Join-Path $script:tmpDir 'ratio-above'
+    New-Item -ItemType Directory -Path $outDir -Force | Out-Null
+    New-StructuredPng -Path (Join-Path $outDir 'cpp-vulkan.png') -Bright ([System.Drawing.Color]::FromArgb(255, 160, 160, 160))
+    New-StructuredPng -Path (Join-Path $outDir 'rust-webgpu.png')
+
+    $result = Invoke-ComparePixels -OutDir $outDir -SkipCpp -SkipRust
+    $result.ExitCode | Should -Be 1
+    ($result.Output -match 'FAIL Luminance ratio 1[.,]\d\d out of expected range \[0\.9, 1\.1\]\.') | Should -Be $true
+    ($result.Output -match 'FAIL \[C\+\+\]') | Should -Be $false
   }
 
   It 'does not throw when computing metrics for a captured frame (regression: use-after-dispose)' {

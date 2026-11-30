@@ -509,10 +509,12 @@ TEST(GoldenMetrics, FrameStructureFailsAtEachThresholdItself)
 
 TEST(GoldenMetrics, RendererMeanRatioHoldsInsideItsClosedRange)
 {
-    EXPECT_TRUE(renderer_mean_ratio_holds(0.5));
-    EXPECT_TRUE(renderer_mean_ratio_holds(4.0));
-    EXPECT_FALSE(renderer_mean_ratio_holds(0.499));
-    EXPECT_FALSE(renderer_mean_ratio_holds(4.001));
+    EXPECT_TRUE(renderer_mean_ratio_holds(0.9));
+    EXPECT_TRUE(renderer_mean_ratio_holds(1.1));
+    EXPECT_FALSE(renderer_mean_ratio_holds(0.899));
+    EXPECT_FALSE(renderer_mean_ratio_holds(1.101));
+    // The two framings' 1.87 before the Rust frame took the golden's view.
+    EXPECT_FALSE(renderer_mean_ratio_holds(218.2 / 116.9));
     // A black C++ frame cannot hide a lit Rust one behind a division by zero.
     const FrameStructure black{};
     const FrameStructure lit{ 100.0, 40.0, 0.9, 200U };

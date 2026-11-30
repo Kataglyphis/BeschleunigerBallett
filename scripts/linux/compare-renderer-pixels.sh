@@ -22,7 +22,8 @@ usage() {
 Usage: compare-renderer-pixels.sh [--build-dir DIR] [--out-dir DIR] [--skip-cpp] [--skip-rust] [--require-frames]
 
 Renders Dinosaurs with the C++ golden harness (GoldenRender.RendersNonBlankFrame, through run-ctest.sh
---virtual-display) and with OxidANT's headless_render, then grades both PNGs with compareRendererFrames:
+--virtual-display) and with OxidANT's headless_render from the golden's view, then grades both PNGs with
+compareRendererFrames:
 GoldenMetrics.hpp's structural verdict. A skipped renderer's frame already in --out-dir is graded as found.
 
 Exit codes, as Compare-RendererPixels.ps1's: 0 passed, 1 a check or a capture failed, 2 no frame at all (never a pass).
@@ -76,12 +77,18 @@ capture_rust() {
   local -a vector_width=()
   # aarch64: 256 bits draw OxidANT's frame as noise, and Mesa's cache, keyed on no width, hands 128 the golden's 256.
   if [[ "$(uname -m)" == aarch64 ]]; then vector_width=(LP_NATIVE_VECTOR_WIDTH=128 MESA_SHADER_CACHE_DISABLE=true); fi
+  # The golden's view, so the means compare the renderers, not two framings: frame_golden_view and the harness's post.
+  local -a golden_view=(--eye "0,6,26" --yaw -90 --pitch -10 --fov 45 --near 0.1 --far 150 --plain-post)
+  # The golden's sky, KATAGLYPHIS_SKYBOX_DIR or the fetched cube; without one both renderers draw the procedural sky.
+  local skybox="${KATAGLYPHIS_SKYBOX_DIR:-Resources/Textures/Skybox/kloofendal_43d_clear_puresky}"
+  [[ "${skybox}" == /* ]] || skybox="${REPO_ROOT}/${skybox}"
+  if [[ -d "${skybox}" ]]; then golden_view+=(--skybox "${skybox}"); fi
   # --workspace: cargo test --all's feature set, so its build of the examples is reused, not redone for one package.
   ( cd "${RUST_PROJECT_DIR}" \
       && cargo build --locked --quiet --workspace --example obj2gltf --example headless_render \
       && "${CARGO_TARGET_DIR}/debug/examples/obj2gltf" "${obj}" "${gltf}" \
       && env "${vector_width[@]}" "${CARGO_TARGET_DIR}/debug/examples/headless_render" \
-        "${gltf}" "${rust_png}" "${WIDTH}" "${HEIGHT}" )
+        "${gltf}" "${rust_png}" "${WIDTH}" "${HEIGHT}" "${golden_view[@]}" )
 }
 
 # A renderer that crashes or fails its own golden failed a check; only a capture never attempted checks nothing.

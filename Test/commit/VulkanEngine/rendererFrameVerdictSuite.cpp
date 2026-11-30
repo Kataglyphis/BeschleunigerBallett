@@ -32,7 +32,7 @@ bool has_line_starting(const Verdict &verdict, std::string_view prefix)
 TEST(RendererFrameVerdict, PassesTwoStructuredFramesWithinTheRatio)
 {
     FrameStructure brighter = kStructured;
-    brighter.mean = 148.0;
+    brighter.mean = 104.0;
     const Verdict verdict = grade_renderer_frames(kStructured, brighter);
     EXPECT_EQ(verdict.exit_code, kExitPassed);
     for (const std::string_view label : { "[C++]", "[Rust]" }) {
@@ -40,7 +40,7 @@ TEST(RendererFrameVerdict, PassesTwoStructuredFramesWithinTheRatio)
         EXPECT_TRUE(has_line_starting(verdict, std::string("OK   ") + std::string(label) + " Frame is well-lit"));
         EXPECT_TRUE(has_line_starting(verdict, std::string("OK   ") + std::string(label) + " Good luminance variety"));
     }
-    EXPECT_TRUE(has_line_starting(verdict, "Mean luminance ratio (Rust/C++): 1.48"));
+    EXPECT_TRUE(has_line_starting(verdict, "Mean luminance ratio (Rust/C++): 1.04"));
     EXPECT_TRUE(has_line_starting(verdict, "OK   Luminance ratio within tolerance."));
     EXPECT_EQ(verdict.lines.back(), "=== PIXEL COMPARISON PASSED ===");
 }
@@ -84,7 +84,7 @@ TEST(RendererFrameVerdict, FailsAMeanRatioOutsideItsRange)
     dim.mean = 20.0;
     const Verdict verdict = grade_renderer_frames(dim, kStructured);
     EXPECT_EQ(verdict.exit_code, kExitFailed);
-    EXPECT_TRUE(has_line_starting(verdict, "FAIL Luminance ratio 5.00 out of expected range [0.5, 4.0]."));
+    EXPECT_TRUE(has_line_starting(verdict, "FAIL Luminance ratio 5.00 out of expected range [0.9, 1.1]."));
     EXPECT_FALSE(has_line_starting(verdict, "FAIL [C++]"));
     EXPECT_FALSE(has_line_starting(verdict, "FAIL [Rust]"));
 }

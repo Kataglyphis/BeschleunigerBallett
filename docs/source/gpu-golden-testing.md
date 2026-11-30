@@ -308,27 +308,38 @@ A clean run has zero `SKIP: no GPU` lines in the output.
 
 ## The two renderers' frames, compared
 
-The C++ and the Rust renderer frame and light Dinosaurs differently, so their frames are compared
-structurally, not pixel by pixel (that waits for `BACKLOG.md`'s shared view file). `GoldenMetrics.hpp`
+Both renderers draw Dinosaurs from the golden's view (`frame_golden_view`) under its sky and post,
+and their frames are compared structurally, not pixel by pixel (that waits for `BACKLOG.md`'s shared
+view file). `GoldenMetrics.hpp`
 holds the one verdict: Rec. 709 luma of the stored bytes, each luminance bucket the nearest level
 (`luminance_bucket`: a floor put 62 grey levels a bucket low), and a frame passes with a luma
 standard deviation above 2, more than 5 % of its pixels above level 8 and more than 8 buckets
-(`FrameStructure`); with both frames, the Rust mean must lie within 0.5 to 4 times the C++ mean.
+(`FrameStructure`); with both frames, the Rust mean must lie within 0.9 to 1.1 times the C++ mean.
 `GoldenRender.RendersNonBlankFrame` grades its frame with it and, given
 `KATAGLYPHIS_GRADED_FRAME_PNG=<file>`, writes that frame.
 
 - **Linux CI** (`static-analysis`, both arches, its last step):
   `scripts/linux/compare-renderer-pixels.sh --require-frames` runs RendersNonBlankFrame through
   `run-ctest.sh --virtual-display` (so a skip, a `SYNC-HAZARD` or a `VUID-` fails it), OxidANT's
-  `obj2gltf` and `headless_render` (1200x768, its own orbit camera) with the cargo build the Rust
+  `obj2gltf` and `headless_render` (1200x768, the golden's camera through `--eye`, `--yaw`, `--pitch`,
+  `--fov`, `--near` and `--far`, the fetched cube or `KATAGLYPHIS_SKYBOX_DIR` through `--skybox`, the
+  harness's post through `--plain-post`) with the cargo build the Rust
   tests left, then `compareRendererFrames` (`Test/commit/tools/`, built with the commit suite), which
   reads both PNGs and grades them through `RendererFrameVerdict.hpp`. Exit 0 passed, 1 a check or a
   capture failed, 2 no frame at all (never a pass). A capture that exits non-zero fails the run, and
   `--require-frames` fails a missing frame too: llvmpipe is always there, as exit 2 is fatal on a
   Windows host with a GPU. `scripts/linux/tests/test-compare-renderer-pixels.sh` (Script suites)
-  pins these verdicts over stubbed captures. Both PNGs upload as `renderer-frames-<arch>`. On
-  aarch64 llvmpipe (2026-11-28): C++ mean 116.9, standard deviation 55.9, 237 buckets; Rust 218.2,
-  29.9, 227 (its orbit camera stands among the skeletons); ratio 1.87.
+  pins these verdicts over stubbed captures. Both PNGs upload as `renderer-frames-<arch>`.
+  `BuildIntegrity.RendererComparisonDrawsTheRustFrameFromTheGoldensView` holds both scripts' view to
+  `frame_golden_view`.
+- **Why the band is 0.9 to 1.1** (2026-11-30): the Rust frame read 1.87 times the C++ mean (218.2
+  against 116.9 on aarch64 llvmpipe) because `headless_render` orbited among the skeletons under the
+  procedural sky, while the golden looks on from (0, 6, 26) with half its frame the darker fetched
+  cube. Neither renderer was off. With the inputs made equal one at a time the means agree: the
+  golden's view and cube 116.9 against 117.1 (117.5 with Rust's bloom, SSAO, dither and FXAA), the
+  golden's view and the procedural sky 188.4 against 188.3, Rust's orbit and the cube 208.9 against
+  210.2, Rust's orbit, post and sky 218.9 against 218.2. The band leaves the 0.2 % the pair holds
+  ample room for other drivers.
 - **aarch64 runs the Rust half at 128-bit vectors and without Mesa's shader cache.** At the image's
   256 bits llvmpipe draws OxidANT's frame as blocks of noise, which the verdict passes, as
   `run-cargo-tests.sh` also avoids. A 128-bit `headless_render` after the 256-bit golden segfaulted

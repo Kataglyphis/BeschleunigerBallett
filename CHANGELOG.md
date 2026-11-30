@@ -261,6 +261,14 @@ the GitHub releases themselves.
 
 ### Fixed
 
+- The renderer comparison compares the renderers, not two framings (BACKLOG P2, owner decision 2026-11-28; OxidANT
+  pin `1205c4f`). The Rust frame of Dinosaurs read 1.87 times the C++ mean because OxidANT's `headless_render` orbited
+  among the skeletons under the procedural sky while the golden looks on from (0, 6, 26) under the fetched cube.
+  Neither renderer was off: with one view, sky and post the means agree within 0.2 % on llvmpipe. Both
+  `compare-renderer-pixels.sh` and `Compare-RendererPixels.ps1` now hand `headless_render` the golden's camera, sky
+  (`KATAGLYPHIS_SKYBOX_DIR` or the fetched cube) and post (`--plain-post`), held to `frame_golden_view` by
+  `BuildIntegrity.RendererComparisonDrawsTheRustFrameFromTheGoldensView`, and the Rust mean must lie within 0.9 to
+  1.1 times the C++ mean, not 0.5 to 4 (`GoldenMetrics.hpp` and the PowerShell copy, which a Pester case pins).
 - Both renderers build a texture's mip chain the same way (OxidANT pin `8d3c2dc`). A Basis KTX2 whose base is
   not whole 4x4 blocks keeps the file's levels in the Rust renderer too, where it box-filtered level 0; a decoded
   BC chain shorter than full is completed down to 1x1 there too, as the C++ engine's loader completes it; a block

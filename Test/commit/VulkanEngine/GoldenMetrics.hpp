@@ -124,9 +124,9 @@ inline constexpr double kFrameMinStddev = 2.0;
 inline constexpr double kFrameLitLevel = 8.0;
 inline constexpr double kFrameMinLitFraction = 0.05;
 inline constexpr size_t kFrameMinBuckets = 8U;
-// Generous: the pipelines and framings differ, so only a blank or degenerate frame leaves it.
-inline constexpr double kRendererMeanRatioMin = 0.5;
-inline constexpr double kRendererMeanRatioMax = 4.0;
+// Both draw the golden's view with one shading (1.002 on llvmpipe), so the band only leaves room for drivers.
+inline constexpr double kRendererMeanRatioMin = 0.9;
+inline constexpr double kRendererMeanRatioMax = 1.1;
 
 struct FrameStructure
 {

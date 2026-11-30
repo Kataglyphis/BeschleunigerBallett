@@ -37,6 +37,7 @@ EOF
   cat > "${examples}/headless_render" <<EOF
 #!/usr/bin/env bash
 echo "headless_render width=\${LP_NATIVE_VECTOR_WIDTH:-} cache-off=\${MESA_SHADER_CACHE_DISABLE:-}" >> ${repo}/calls
+echo "headless_render args \${*:3}" >> ${repo}/calls
 [ ! -e ${repo}/rust-crash ] || exit 139
 echo png > "\$2"
 EOF
@@ -50,7 +51,7 @@ run_script() {
   local repo="$1"
   shift
   (cd "${repo}" && env -u GITHUB_ACTIONS -u GATES_GITHUB_ANNOTATIONS -u CARGO_TARGET_DIR -u LP_NATIVE_VECTOR_WIDTH \
-    -u MESA_SHADER_CACHE_DISABLE CARGO_HOME="${repo}/cargo-home" PATH="${repo}/bin:${PATH}" "${run_env[@]}" \
+    -u MESA_SHADER_CACHE_DISABLE -u KATAGLYPHIS_SKYBOX_DIR CARGO_HOME="${repo}/cargo-home" PATH="${repo}/bin:${PATH}" "${run_env[@]}" \
     bash scripts/linux/compare-renderer-pixels.sh "$@" > "${repo}/out" 2>&1)
 }
 
@@ -63,6 +64,21 @@ t_assert_grep "${repo}/calls" '^cargo build --locked --quiet --workspace --examp
 t_assert_grep "${repo}/calls" '^cpu-driver-default$'
 t_assert_grep "${repo}/calls" '^headless_render width= cache-off=$'
 t_assert_grep "${repo}/out" 'PIXEL COMPARISON PASSED'
+# frame_golden_view's camera and the harness's post; no fetched cube here, so no --skybox.
+golden_view='1200 768 --eye 0,6,26 --yaw -90 --pitch -10 --fov 45 --near 0\.1 --far 150 --plain-post'
+t_assert_grep "${repo}/calls" "^headless_render args ${golden_view}\$"
+
+make_repo skybox
+repo="${work}/skybox"
+mkdir -p "${repo}/Resources/Textures/Skybox/kloofendal_43d_clear_puresky" "${repo}/other-sky"
+t_case "the Rust frame takes the golden's sky: the fetched cube, or KATAGLYPHIS_SKYBOX_DIR's from the repo root"
+t_assert_rc 0 run_script "${repo}"
+t_assert_grep "${repo}/calls" \
+  "^headless_render args ${golden_view} --skybox ${repo}/Resources/Textures/Skybox/kloofendal_43d_clear_puresky\$"
+run_env=(KATAGLYPHIS_SKYBOX_DIR=other-sky)
+t_assert_rc 0 run_script "${repo}"
+run_env=()
+t_assert_grep "${repo}/calls" "^headless_render args ${golden_view} --skybox ${repo}/other-sky\$"
 
 for broken in cpp-fails rust-crash; do
   make_repo "${broken}"

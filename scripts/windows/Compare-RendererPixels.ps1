@@ -1,5 +1,5 @@
 #requires -Version 7.0
-# Compare-RendererPixels.ps1 - structural, not pixel-exact: the pipelines and color spaces differ. Exit 2 = nothing checked.
+# Compare-RendererPixels.ps1 - structural, not pixel-exact: two pipelines draw one view. Exit 2 = nothing checked.
 
 [CmdletBinding()]
 param(
@@ -88,15 +88,21 @@ if (-not $SkipCpp -and -not $ValidationOnly) {
 
 # Phase 2: Rust/WebGPU frame capture
 if (-not $SkipRust -and -not $ValidationOnly) {
-    Write-Host '== Rust/WebGPU (headless_render, same scene, 1200x768) ==' -ForegroundColor Cyan
+    Write-Host '== Rust/WebGPU (headless_render, same scene and view, 1200x768) ==' -ForegroundColor Cyan
 
     # Convert Dinosaurs OBJ -> glTF (shared helper, reuses cached version)
     $dinoGltf = Join-Path $OutDir 'dinosaurs.gltf'
     Convert-DinosaursObjToGltf -RepoRoot $RepoRoot -OutputGltf $dinoGltf
+    # The golden's view, so the means compare the renderers, not two framings: frame_golden_view and the harness's post.
+    $goldenView = @('--eye', '0,6,26', '--yaw', '-90', '--pitch', '-10', '--fov', '45', '--near', '0.1', '--far', '150', '--plain-post')
+    # The golden's sky, KATAGLYPHIS_SKYBOX_DIR or the fetched cube; without one both renderers draw the procedural sky.
+    $skybox = if ($env:KATAGLYPHIS_SKYBOX_DIR) { $env:KATAGLYPHIS_SKYBOX_DIR } else { 'Resources\Textures\Skybox\kloofendal_43d_clear_puresky' }
+    if (-not [IO.Path]::IsPathRooted($skybox)) { $skybox = Join-Path $RepoRoot $skybox }
+    if (Test-Path -LiteralPath $skybox -PathType Container) { $goldenView += @('--skybox', $skybox) }
     Push-Location (Join-Path $RepoRoot 'third_party\OxidANT')
     try {
         Write-Host '  Running headless_render example...'
-        cargo run -p kataglyphis_webgpu_renderer --example headless_render --quiet -- $dinoGltf $rustPng $Width $Height 2>$null | Out-Null
+        cargo run -p kataglyphis_webgpu_renderer --example headless_render --quiet -- $dinoGltf $rustPng $Width $Height @goldenView 2>$null | Out-Null
         if ($LASTEXITCODE -ne 0) {
             Write-Host "WARNING: headless_render exited with code $LASTEXITCODE" -ForegroundColor Yellow
         }
@@ -163,11 +169,11 @@ if ($cppMetrics -and $rustMetrics) {
     Write-Host "Mean luminance diff: $($meanDiff.ToString('N2')) (C++: $($cppMetrics.mean.ToString('N2')), Rust: $($rustMetrics.mean.ToString('N2')))"
     Write-Host "StdDev diff:         $($stddevDiff.ToString('N2'))"
 
-    # Generous: pipelines differ and Rust is sRGB (~1.48x brighter); a pass only rules out degenerate frames.
+    # GoldenMetrics.hpp's kRendererMeanRatioMin and Max: one view and one shading leave only driver differences.
     $ratio = if ($cppMetrics.mean -gt 0.0) { $rustMetrics.mean / $cppMetrics.mean } else { 10.0 }
     Write-Host "Mean luminance ratio (Rust/C++): $($ratio.ToString('N2'))"
-    if ($ratio -lt 0.5 -or $ratio -gt 4.0) {
-        Write-Host "FAIL Luminance ratio $($ratio.ToString('N2')) out of expected range [0.5, 4.0]." -ForegroundColor Red
+    if ($ratio -lt 0.9 -or $ratio -gt 1.1) {
+        Write-Host "FAIL Luminance ratio $($ratio.ToString('N2')) out of expected range [0.9, 1.1]." -ForegroundColor Red
         Write-Host "      This may indicate one renderer producing a blank or degenerate frame." -ForegroundColor Yellow
         $exitCode = 1
     } else {
