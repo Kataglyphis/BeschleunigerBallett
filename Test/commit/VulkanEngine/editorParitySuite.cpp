@@ -185,20 +185,6 @@ TEST(CommandLineUnit, HelpListsTheFlagsOfMainCpp)
     EXPECT_NE(Kataglyphis::kUsage.find("BeschleunigerBallett [model]"), std::string_view::npos) << "the program's name";
 }
 
-// F12 renders at the Rust viewer's size, which save_screenshot hard-codes.
-TEST(ScreenshotWriterDrift, TheShotIsTheRustViewersSize)
-{
-    const std::filesystem::path viewer = Kataglyphis::TestSupport::repoRoot() / "third_party" / "OxidANT" / "crates"
-                                         / "webgpu_renderer" / "examples" / "viewer.rs";
-    const std::optional<std::string> text = Kataglyphis::TestSupport::readFileText(viewer);
-    ASSERT_TRUE(text.has_value()) << viewer.string();
-    static const std::regex kSize(R"(let \(width, height\) = \((\d+)u32, (\d+)u32\);)");
-    std::smatch size;
-    ASSERT_TRUE(std::regex_search(*text, size, kSize)) << viewer.string() << " names no screenshot size";
-    EXPECT_EQ(std::stoul(size[1].str()), Kataglyphis::kScreenshotWidth);
-    EXPECT_EQ(std::stoul(size[2].str()), Kataglyphis::kScreenshotHeight);
-}
-
 // The Rust viewer's names: screenshot-000.png first, then the first number not taken.
 TEST(ScreenshotWriterUnit, ShotsAreOpaquePngsNumberedFromZero)
 {

@@ -30,6 +30,7 @@ import kataglyphis.vulkan.gpu_timing;
 import kataglyphis.vulkan.gui_renderer_shared_vars;
 import kataglyphis.vulkan.gui_scene_shared_vars;
 import kataglyphis.vulkan.render_scale;
+import kataglyphis.vulkan.screenshot_writer;
 
 using namespace Kataglyphis::TestSupport::BuildIntegrity;
 
@@ -778,6 +779,21 @@ TEST(BuildIntegrity, TheEditorsShortcutKeysAreTheRustEditors)
           << "the CONTROLS list does not say \"" << action << "\" for " << key;
     }
     EXPECT_GE(rows, 3U) << "found only " << rows << " function-key shortcut(s) in keys.rs - the scan broke";
+}
+
+// F12 renders at the Rust viewer's size, which save_screenshot hard-codes; source-reading, so a BuildIntegrity case.
+TEST(BuildIntegrity, TheShotIsTheRustViewersSize)
+{
+    const fs::path viewer =
+      repoRoot() / "third_party" / "OxidANT" / "crates" / "webgpu_renderer" / "examples" / "viewer.rs";
+    if (!sourceExists(viewer)) { GTEST_SKIP() << "the OxidANT submodule is not checked out here"; }
+    const auto text = readFileText(viewer);
+    ASSERT_TRUE(text.has_value()) << viewer.string();
+    static const std::regex kSize(R"(let \(width, height\) = \((\d+)u32, (\d+)u32\);)");
+    std::smatch size;
+    ASSERT_TRUE(std::regex_search(*text, size, kSize)) << viewer.string() << " names no screenshot size";
+    EXPECT_EQ(std::stoul(size[1].str()), Kataglyphis::kScreenshotWidth);
+    EXPECT_EQ(std::stoul(size[2].str()), Kataglyphis::kScreenshotHeight);
 }
 
 // AdapterChoices.hpp is adapter.rs in Vulkan terms: its names, texts, label shape, matching and relaunch, and its cases.

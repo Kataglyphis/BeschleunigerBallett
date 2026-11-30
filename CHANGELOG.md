@@ -206,7 +206,7 @@ the GitHub releases themselves.
   stage hands it back in, and `drawsEditor`. Tests: `GoldenRender.F12RendersTheSceneOffscreenAtRustsSize` (a square
   card as many columns as rows at 1920x1080, through FXAA and without, the window's frame unchanged),
   `Integration.F12RendersTheShotWithoutTheEditorOrItsViewport` (the docked shot is the hidden editor's),
-  `GoldenRender.F12KeepsThePathTracedMeanOnScreen` and `ScreenshotWriterDrift.TheShotIsTheRustViewersSize`.
+  `GoldenRender.F12KeepsThePathTracedMeanOnScreen` and `BuildIntegrity.TheShotIsTheRustViewersSize`.
 - The C++ frame path stalls less (plan C7). The editor's library pick loads on the `AsyncModelParse` worker as a
   drop does: the old scene draws until the new one lands, a pick that does not load keeps it (the synchronous
   `Scene::reloadModel` emptied it first), and a pick during a running parse waits instead of joining it on the frame
