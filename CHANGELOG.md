@@ -39,7 +39,8 @@ the GitHub releases themselves.
   version 1 stream or a COLOR filter, a KHR one with an index codec version 0 stream, and a view under both still
   fail the load. `GoldenRender.MeshoptCompressedCubesDrawLikeTheirUncompressedOriginal` draws a third cube,
   `cube_meshopt_khr.glb`, and the round trip matches its corners with `cube.gltf`'s and
-  `cube_colors_meshopt_khr.glb`'s colours with `cube_colors.gltf`'s within 1.5 steps of 1/255.
+  `cube_colors_meshopt_khr.glb`'s colours with `cube_colors.gltf`'s within 1.5 steps of 1/255. The WebGPU demo's
+  wasm grows by 4,274 bytes, to 11,089,296 of its 12 MiB budget (`wasm-size-budget.sh` in the image).
 - The WebGPU demo on a phone, installable and offline (BACKLOG, owner requests; OxidANT pin `1ef3aa5`). Under 520 CSS
   pixels, or 480 high under a finger, the Rust editor folds its menus into one and opens its docks as sheets over the
   scene; a finger gets 44-point rows, two fingers pan, and a phone's three-times canvas starts with Auto render scale.
