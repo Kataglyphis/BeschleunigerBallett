@@ -19,6 +19,7 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -31,8 +32,11 @@
 import kataglyphis.shared.util.utf8_path;
 import kataglyphis.vulkan.camera;
 import kataglyphis.vulkan.gui;
+import kataglyphis.vulkan.gui_renderer_shared_vars;
+import kataglyphis.vulkan.quality_preset;
 import kataglyphis.vulkan.render_settings;
 import kataglyphis.vulkan.renderer;
+import kataglyphis.vulkan.screenshot_writer;
 import kataglyphis.vulkan.scene;
 import kataglyphis.vulkan.scene_config;
 import kataglyphis.vulkan.window;
@@ -43,6 +47,7 @@ using Kataglyphis::TestSupport::activeChildWindow;
 using Kataglyphis::TestSupport::ImGuiInputDriver;
 using Kataglyphis::TestSupport::ScopedEnvVar;
 using Kataglyphis::TestSupport::ScopedTempDir;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::RasterizationMode;
 
 // Nothing loads, so frames stay cheap and no library row is the loaded one, which a click could not pick.
 constexpr const char *MISSING_MODEL = "Models/ShadowTest/no_such_model.obj";
@@ -248,6 +253,72 @@ TEST(Integration, OutlinerRendererRowOpensTheTabWhoseSwitchTogglesCulling)
     ASSERT_FALSE(engine.renderer->hasDeviceLost());
 }
 
+// Rust's QUALITY row: a press on Low sets its knobs, an edit shows Custom, which no press picks, and High is the defaults.
+TEST(Integration, AQualityPresetPressSetsItsKnobsAndAnEditIsCustom)
+{
+    SKIP_WITHOUT_GPU();
+
+    EditorSession session;
+    auto &engine = session.engine;
+    auto &input = session.input;
+    ASSERT_TRUE(input.wired()) << "the window installed no GLFW input callbacks";
+    auto &settings = engine.settings;
+    const auto preset = [&settings] { return Kataglyphis::matchingQualityPreset(settings.renderer, settings.scene); };
+    ASSERT_EQ(preset(), 2U) << "the editor does not start at High";
+
+    const std::optional<ImVec2> renderer_row = point_at_outliner_row(input, "Renderer");
+    ASSERT_TRUE(renderer_row.has_value()) << "no point of the scene dock hovers the outliner's Renderer row";
+    input.click(*renderer_row);
+    input.frames(2);
+    const ImGuiWindow *body = activeChildWindow("##studio_inspector", "##inspector_body");
+    ASSERT_NE(body, nullptr) << "the inspector drew no tab body";
+    // beginStudioProperties' table pushes its id, the segmented row its own, each segment its index.
+    const ImGuiID quality = ImGui::GetIDWithSeed("##quality", nullptr, body->ID);
+    const ImGuiTable *table = ImGui::TableFindByID(quality);
+    ASSERT_NE(table, nullptr) << "the Renderer tab has no QUALITY row";
+    const ImGuiID row = ImGui::GetIDWithSeed("##quality_preset", nullptr, quality);
+    const float left = table->Columns[1].WorkMinX;
+    const float width = table->Columns[1].WorkMaxX - left;
+    // Low, Medium, High, Ultra and Custom share the row.
+    const auto segment_x = [&](int index) { return left + width * (static_cast<float>(index) + 0.5F) / 5.0F; };
+    const std::optional<ImVec2> low =
+      input.pointAtOnVertical(ImGui::GetIDWithSeed(0, row), body->InnerClipRect, segment_x(0));
+    ASSERT_TRUE(low.has_value()) << "the QUALITY row has no Low segment";
+
+    input.click(*low);
+    input.frames(2);
+    EXPECT_EQ(ImGui::GetCurrentContext()->LastActiveId, ImGui::GetIDWithSeed(0, row)) << "the click reached no segment";
+    EXPECT_EQ(preset(), 0U) << "the press on Low did not set Low's knobs";
+    EXPECT_EQ(settings.renderer.rasterizationMode, RasterizationMode::Deferred);
+    EXPECT_TRUE(settings.renderer.render_scale_auto);
+    EXPECT_EQ(settings.scene.num_shadow_cascades, 1);
+    ASSERT_FALSE(engine.renderer->hasDeviceLost()) << "the rebuilt cascades lost the device";
+
+    settings.renderer.bloom_strength = 0.3F;
+    input.frames(1);
+    EXPECT_EQ(preset(), std::nullopt) << "an edit of Low's bloom is not Custom";
+    input.click(ImVec2(segment_x(4), low->y));
+    input.frames(1);
+    EXPECT_NE(ImGui::GetCurrentContext()->LastActiveId, ImGui::GetIDWithSeed(4, row)) << "Custom took a press";
+    EXPECT_EQ(settings.renderer.bloom_strength, 0.3F) << "a press on Custom changed a knob";
+
+    const std::optional<ImVec2> high =
+      input.pointAtOnVertical(ImGui::GetIDWithSeed(2, row), body->InnerClipRect, segment_x(2));
+    ASSERT_TRUE(high.has_value()) << "the QUALITY row has no High segment";
+    input.click(*high);
+    input.frames(2);
+    EXPECT_EQ(preset(), 2U);
+    const Kataglyphis::RenderSettings defaults{};
+    EXPECT_EQ(settings.renderer.rasterizationMode, defaults.renderer.rasterizationMode);
+    EXPECT_EQ(settings.renderer.bloom_strength, defaults.renderer.bloom_strength);
+    EXPECT_EQ(settings.renderer.render_scale, defaults.renderer.render_scale);
+    EXPECT_EQ(settings.renderer.render_scale_auto, defaults.renderer.render_scale_auto);
+    EXPECT_EQ(settings.scene.shadow_map_res_index, defaults.scene.shadow_map_res_index);
+    EXPECT_EQ(settings.scene.num_shadow_cascades, defaults.scene.num_shadow_cascades);
+    EXPECT_EQ(settings.scene.pcf_radius, defaults.scene.pcf_radius);
+    ASSERT_FALSE(engine.renderer->hasDeviceLost());
+}
+
 // View > Inspector closes the dock, which hands the scene its width; any outliner row brings the inspector back.
 TEST(Integration, ViewMenuClosesTheInspectorAndAnOutlinerRowReopensIt)
 {
@@ -374,8 +445,8 @@ TEST(Integration, F5RequestsAShaderReload)
     ASSERT_FALSE(engine.renderer->hasDeviceLost());
 }
 
-// F12 with the editor up saves the scene viewport, the rect the projection centres on, before the editor draws on it.
-TEST(Integration, F12SavesTheSceneViewportWithoutTheEditor)
+// F12 with the editor up renders the shot the hidden editor does: the full-frame camera the docks never move, no editor.
+TEST(Integration, F12RendersTheShotWithoutTheEditorOrItsViewport)
 {
     SKIP_WITHOUT_GPU();
 
@@ -385,71 +456,82 @@ TEST(Integration, F12SavesTheSceneViewportWithoutTheEditor)
     SKIP_WITHOUT_FRAME_CAPTURE(*engine.renderer);
     ASSERT_TRUE(input.wired()) << "the window installed no GLFW input callbacks";
     ASSERT_EQ(engine.scene->getModelCount(), 1U) << "the rig did not load";
+    ASSERT_FALSE(shows_the_whole_image(engine.settings.renderer.scene_viewport))
+      << "the docks leave the scene the whole image, so the shot proves nothing";
     const ScopedTempDir dir("f12-editor");
     ASSERT_FALSE(dir.path().empty());
-    engine.renderer->setScreenshotDirectory(dir.path());
 
-    input.pressKey(GLFW_KEY_F12);
-    for (int frame = 0; frame < Kataglyphis::MAX_FRAME_DRAWS + 1 && engine.renderer->isScreenshotPending(); ++frame) {
-        engine.frame();
-    }
-    EXPECT_FALSE(engine.renderer->isScreenshotPending()) << "the copy was not collected within the frames in flight";
-    engine.renderer->waitForScreenshots();
-
-    // The same still scene with the editor over it.
+    // The window's frame with the editor, before the shot and after it.
     uint32_t width = 0;
     uint32_t height = 0;
     engine.renderer->requestFrameCapture();
     engine.frame();
-    const std::vector<uint8_t> frame = engine.renderer->takeCapturedFrame(width, height);
-    ASSERT_EQ(frame.size(), static_cast<size_t>(width) * height * 4U);
-    ASSERT_FALSE(engine.renderer->hasDeviceLost());
+    const std::vector<uint8_t> before = engine.renderer->takeCapturedFrame(width, height);
+    ASSERT_EQ(before.size(), static_cast<size_t>(width) * height * 4U);
 
+    const auto shoot = [&](const char *folder) {
+        engine.renderer->setScreenshotDirectory(dir.path() / folder);
+        input.pressKey(GLFW_KEY_F12);
+        engine.frame();
+        engine.frame();
+        EXPECT_FALSE(engine.renderer->isScreenshotPending()) << folder << ": the request was not rendered";
+        engine.renderer->waitForScreenshots();
+    };
+    shoot("docked");
+    engine.renderer->requestFrameCapture();
+    engine.frame();
+    const std::vector<uint8_t> after = engine.renderer->takeCapturedFrame(width, height);
+    ASSERT_EQ(after.size(), before.size());
+    // The scene's part of the window: the docks show the frame time, which the shot's frame raises.
     const auto &viewport = engine.settings.renderer.scene_viewport;
-    const Kataglyphis::ViewportPixels rect = Kataglyphis::viewportPixels(
-      width, height, Kataglyphis::sanitizeViewportFraction(viewport.x0, viewport.y0, viewport.x1, viewport.y1));
-    ASSERT_LT(rect.width, width) << "the docks leave the scene the whole image, so the shot proves nothing";
-
-    int png_width = 0;
-    int png_height = 0;
-    int channels = 0;
-    stbi_uc *png = stbi_load(
-      (dir.path() / "screenshot-000.png").string().c_str(), &png_width, &png_height, &channels, STBI_rgb_alpha);
-    ASSERT_NE(png, nullptr) << "F12 wrote no screenshot-000.png";
-    EXPECT_EQ(png_width, static_cast<int>(rect.width));
-    EXPECT_EQ(png_height, static_cast<int>(rect.height));
-    if (png_width == static_cast<int>(rect.width) && png_height == static_cast<int>(rect.height)) {
-        // The mode chip sits in the rect's top band; the splitters may draw along its edges.
-        const ImGuiIO &io = ImGui::GetIO();
-        const auto band = static_cast<uint32_t>(std::ceil((ImGui::GetStyle().WindowPadding.y + ImGui::GetFrameHeight())
-                                                          * io.DisplayFramebufferScale.y))
-                          + 2U;
-        const uint32_t margin = 12U;
-        size_t chip_pixels = 0;
-        size_t scene_pixels = 0;
-        size_t scene_off = 0;
-        for (uint32_t y = 0; y < rect.height; ++y) {
-            for (uint32_t x = margin; x + margin < rect.width; ++x) {
-                const size_t shot = (static_cast<size_t>(y) * rect.width + x) * 4U;
-                const size_t full = ((static_cast<size_t>(rect.y) + y) * width + rect.x + x) * 4U;
-                bool off = false;
-                for (size_t channel = 0; channel < 3U; ++channel) {
-                    off =
-                      off
-                      || std::abs(static_cast<int>(png[shot + channel]) - static_cast<int>(frame[full + channel])) > 2;
-                }
-                if (y < band) {
-                    chip_pixels += off ? 1U : 0U;
-                } else if (y + margin < rect.height) {
-                    ++scene_pixels;
-                    scene_off += off ? 1U : 0U;
+    const auto edge = [](float fraction, uint32_t size) {
+        return static_cast<uint32_t>(fraction * static_cast<float>(size));
+    };
+    const uint32_t margin = 12U;
+    size_t compared = 0;
+    size_t moved = 0;
+    for (uint32_t y = edge(viewport.y0, height) + margin; y + margin < edge(viewport.y1, height); ++y) {
+        for (uint32_t x = edge(viewport.x0, width) + margin; x + margin < edge(viewport.x1, width); ++x) {
+            const size_t pixel = (static_cast<size_t>(y) * width + x) * 4U;
+            for (size_t channel = 0; channel < 3U; ++channel) {
+                ++compared;
+                if (std::abs(static_cast<int>(after[pixel + channel]) - static_cast<int>(before[pixel + channel]))
+                    > 2) {
+                    ++moved;
                 }
             }
         }
-        EXPECT_LE(scene_off, scene_pixels / 1000U) << scene_off << " of " << scene_pixels << " scene pixels differ";
-        EXPECT_GE(chip_pixels, 100U) << "the shot shows the editor's mode chip, so it was copied after the editor drew";
     }
-    stbi_image_free(png);
+    ASSERT_GT(compared, 0U);
+    EXPECT_LE(moved, compared / 1000U) << moved << " of " << compared << " scene channels changed across the shot";
+
+    engine.gui->setOverlayVisible(false);
+    input.frames(2);
+    ASSERT_TRUE(shows_the_whole_image(engine.settings.renderer.scene_viewport));
+    shoot("hidden");
+    engine.gui->setOverlayVisible(true);
+    ASSERT_FALSE(engine.renderer->hasDeviceLost());
+
+    std::array<std::vector<stbi_uc>, 2> shots;
+    for (std::size_t index = 0; index < shots.size(); ++index) {
+        const std::filesystem::path path = dir.path() / (index == 0 ? "docked" : "hidden") / "screenshot-000.png";
+        int png_width = 0;
+        int png_height = 0;
+        int channels = 0;
+        stbi_uc *png = stbi_load(path.string().c_str(), &png_width, &png_height, &channels, STBI_rgb_alpha);
+        ASSERT_NE(png, nullptr) << path.string() << " is missing or no PNG";
+        EXPECT_EQ(png_width, static_cast<int>(Kataglyphis::kScreenshotWidth));
+        EXPECT_EQ(png_height, static_cast<int>(Kataglyphis::kScreenshotHeight));
+        shots[index].assign(png, png + static_cast<std::ptrdiff_t>(png_width) * png_height * 4);
+        stbi_image_free(png);
+    }
+    ASSERT_EQ(shots[0].size(), shots[1].size());
+    size_t off = 0;
+    for (size_t i = 0; i < shots[0].size(); ++i) {
+        if (std::abs(static_cast<int>(shots[0][i]) - static_cast<int>(shots[1][i])) > 2) { ++off; }
+    }
+    EXPECT_LE(off, shots[0].size() / 1000U)
+      << off << " channels differ: the docked shot drew the editor, or took the projection the docks centre";
 }
 
 // A dropped model replaces the scene through the asynchronous load, while the old one draws; a bad drop keeps it.

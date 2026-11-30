@@ -1,4 +1,5 @@
 module;
+#include "common/FormatHelper.hpp"
 #include "common/FrameSubmitHelper.hpp"
 #include "common/GuiModelTransform.hpp"
 #include "common/ImageBarrierHelper.hpp"
@@ -87,6 +88,16 @@ import kataglyphis.vulkan.model_file_kind;
 import kataglyphis.shared.util.utf8_path;
 
 namespace {
+
+// What post and FXAA write last this frame: the swapchain image, or F12's shot.
+Kataglyphis::VulkanRendererInternals::OutputTarget outputTargetOf(const Kataglyphis::RenderStageFrame &frame)
+{
+    return Kataglyphis::VulkanRendererInternals::OutputTarget{ .image = frame.outputImage,
+        .view = frame.outputImageView,
+        .extent = frame.outputExtent,
+        .finalLayout = frame.outputLayout,
+        .drawsEditor = frame.drawsEditor };
+}
 
 // The raster, deferred, compute and traced passes that read the punctual-light rows; the traced ones join with RT.
 constexpr vk::PipelineStageFlags2 kLightRowReaders =
@@ -329,14 +340,19 @@ bool Kataglyphis::VulkanRenderer::applyRenderScale()
         endRunOnVulkanError("Failed to wait for the device before a render-scale change!", idle);
         return false;
     }
+    resizeStagesToOutput();
+    return true;
+}
+
+void Kataglyphis::VulkanRenderer::resizeStagesToOutput()
+{
     updateSceneExtent();
     renderStages.resize(RenderStageResize{ .sceneExtent = sceneExtent(),
-      .outputExtent = output_extent,
+      .outputExtent = outputExtent(),
       .imageCount = vulkanSwapChain.getNumberSwapChainImages() });
     updateAllDescriptorSets();
     // Every depth image the clouds can read was just recreated.
     bindCloudSceneDepth();
-    return true;
 }
 
 void Kataglyphis::VulkanRenderer::createSceneColor()
@@ -760,7 +776,8 @@ void Kataglyphis::VulkanRenderer::registerBuiltInStages()
         bindSsaoDepths();
         // The accumulation history is extent-sized; recreating it also resets the frame counter.
         if (device->supportsHardwareAcceleratedRRT()) {
-            createPathTracingAccumulationResources();
+            // F12's shot hands the screen's history back instead, so the screen's mean goes on.
+            if (!std::exchange(keepPathTracingHistory, false)) { createPathTracingAccumulationResources(); }
             createTracedDepthResources();
         }
     };
@@ -864,10 +881,11 @@ void Kataglyphis::VulkanRenderer::registerBuiltInStages()
     built_in[6].labelColor = std::array{ 0.55F, 0.85F, 0.55F, 1.0F };
     built_in[6].enabled = [this](const RenderStageFrame &frame) { return fxaaFiltersFrame(frame); };
     built_in[6].record = [this](const RenderStageFrame &frame) {
-        fxaaStage.recordCommands(frame.commandBuffer, frame.imageIndex, screenshotHook(frame));
+        fxaaStage.recordCommands(frame.commandBuffer, outputTargetOf(frame));
     };
     // The intermediate follows the output's extent, never the render scale's.
-    built_in[6].resize = [this](const RenderStageResize &) { fxaaStage.recreateFrameResources(); };
+    built_in[6].resize = [this](
+                           const RenderStageResize &resize) { fxaaStage.recreateFrameResources(resize.outputExtent); };
     built_in[6].shaderHotReload = [this] { fxaaStage.shaderHotReload(); };
 
     for (RenderStage &stage : built_in) {
@@ -913,6 +931,8 @@ void Kataglyphis::VulkanRenderer::drawFrame(const RenderSettings &settings, Rend
 {
     frameSettings = settings;
     drawFrameImpl();
+    // After the present, so the frame F12 was pressed in is on screen before the shot holds the next one up.
+    if (std::exchange(screenshotQueued, false)) { renderScreenshot(); }
     feedback = output;
 }
 
@@ -987,7 +1007,6 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
     frameCapture.fenceWaited(frameSync.inFlightFence());
     hdrCapture.fenceWaited(frameSync.inFlightFence());
     bloomCapture.fenceWaited(frameSync.inFlightFence());
-    screenshotCapture.fenceWaited(frameSync.inFlightFence());
 
     uint32_t image_index = 0;
     std::tie(result, image_index) = device->getLogicalDevice().acquireNextImageKHR(vulkanSwapChain.getSwapChain(),
@@ -1112,7 +1131,6 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
     frameCapture.bindSubmitFence(frameSync.inFlightFence());
     hdrCapture.bindSubmitFence(frameSync.inFlightFence());
     bloomCapture.bindSubmitFence(frameSync.inFlightFence());
-    screenshotCapture.bindSubmitFence(frameSync.inFlightFence());
     exposureStage.bindCaptureFence(frameSync.inFlightFence());
 
     vk::PresentInfoKHR present_info{};
@@ -1188,7 +1206,6 @@ bool Kataglyphis::VulkanRenderer::recreateSwapChain()
     frameCapture.invalidateFence();
     hdrCapture.invalidateFence();
     bloomCapture.invalidateFence();
-    screenshotCapture.invalidateFence();
     exposureStage.invalidateCaptureFence();
 
     uint32_t oldImageCount = vulkanSwapChain.getNumberSwapChainImages();
@@ -1322,7 +1339,8 @@ void Kataglyphis::VulkanRenderer::writeRaytracingDescriptorsForImage(uint32_t im
     }
 }
 
-bool Kataglyphis::VulkanRenderer::record_commands(uint32_t image_index)
+bool Kataglyphis::VulkanRenderer::record_commands(uint32_t image_index,
+  const Kataglyphis::VulkanRendererInternals::OutputTarget *offscreen)
 {
     if (image_index >= command_buffers.size() || image_index >= sharedRenderDescriptors.sets().size()
         || image_index >= postDescriptors.sets().size()) {
@@ -1343,10 +1361,12 @@ bool Kataglyphis::VulkanRenderer::record_commands(uint32_t image_index)
         .commandBuffer = commandBuffer,
         .imageIndex = image_index,
         .sceneExtent = sceneExtent(),
-        .outputExtent = vulkanSwapChain.getSwapChainExtent(),
-        .swapchainImage = swap_chain_image.getImage(),
-        .swapchainImageView = swap_chain_image.getImageView(),
-        .swapchainFormat = vulkanSwapChain.getSwapChainFormat(),
+        .outputExtent = offscreen != nullptr ? offscreen->extent : vulkanSwapChain.getSwapChainExtent(),
+        .outputImage = offscreen != nullptr ? offscreen->image : swap_chain_image.getImage(),
+        .outputImageView = offscreen != nullptr ? offscreen->view : swap_chain_image.getImageView(),
+        .outputFormat = vulkanSwapChain.getSwapChainFormat(),
+        .outputLayout = offscreen != nullptr ? offscreen->finalLayout : vk::ImageLayout::ePresentSrcKHR,
+        .drawsEditor = offscreen == nullptr || offscreen->drawsEditor,
         .tracingOwnsFrame = raytracingOwnsFrame(image_index),
     };
 
@@ -1365,6 +1385,13 @@ bool Kataglyphis::VulkanRenderer::record_commands(uint32_t image_index)
             breadcrumbs.endScope(commandBuffer);
         }
     });
+
+    // The captures are the tests' and the tools' frames on screen; the shot copies its own target.
+    if (offscreen != nullptr) {
+        gpuTiming.endFrame(image_index);
+        breadcrumbs.endRecording();
+        return true;
+    }
 
     // Capture copies from the ePresentSrcKHR image and restores that layout before the present.
     if (frameCapture.isArmed()) {
@@ -1561,54 +1588,121 @@ void Kataglyphis::VulkanRenderer::recordPostStage(const RenderStageFrame &frame)
         .dither = frameSettings.renderer.dither,
     };
     postStage.recordCommands(commandBuffer,
-      frame.imageIndex,
+      outputTargetOf(frame),
       post_descriptor_sets,
       post_settings,
-      fxaa_filters ? &fxaaStage.getIntermediate() : nullptr,
-      fxaa_filters ? Kataglyphis::VulkanRendererInternals::BeforeGuiHook{} : screenshotHook(frame));
-}
-
-auto Kataglyphis::VulkanRenderer::screenshotHook(const RenderStageFrame &frame)
-  -> Kataglyphis::VulkanRendererInternals::BeforeGuiHook
-{
-    if (!screenshotCapture.isArmed()) { return {}; }
-    const auto &viewport = frameSettings.renderer.scene_viewport;
-    // The part of the image the docks leave the scene, which the projection centres on, as the shot.
-    const ViewportPixels pixels = viewportPixels(frame.outputExtent.width,
-      frame.outputExtent.height,
-      sanitizeViewportFraction(viewport.x0, viewport.y0, viewport.x1, viewport.y1));
-    const vk::Rect2D region{ vk::Offset2D{ static_cast<int32_t>(pixels.x), static_cast<int32_t>(pixels.y) },
-        vk::Extent2D{ pixels.width, pixels.height } };
-    return [this, region, format = frame.swapchainFormat](vk::CommandBuffer commandBuffer, vk::Image image) {
-        screenshotCapture.recordAttachmentRegion(device, commandBuffer, image, region, format, device_lost_detected);
-    };
+      fxaa_filters ? &fxaaStage.getIntermediate() : nullptr);
 }
 
 void Kataglyphis::VulkanRenderer::handleScreenshotRequest(
   const Kataglyphis::VulkanRendererInternals::FrontendShared::GUIRendererSharedVars &rendererSettings)
 {
-    collectScreenshot(false);
     if (!rendererSettings.screenshot_requested) { return; }
-    if (!supportsFrameCapture()) {
-        spdlog::warn("No screenshot: the swapchain cannot be copied (no transfer source, or not an 8-bit format).");
+    if (!isCapturableSwapchainFormat(vulkanSwapChain.getSwapChainFormat())) {
+        spdlog::warn("No screenshot: the output's format is not an 8-bit one a PNG holds.");
         return;
     }
-    // One staging buffer: a shot still in flight is taken first, the only time F12 waits for the GPU.
-    if (screenshotCapture.isPending()) { collectScreenshot(true); }
-    screenshotCapture.request();
+    screenshotQueued = true;
 }
 
-void Kataglyphis::VulkanRenderer::collectScreenshot(bool wait)
+void Kataglyphis::VulkanRenderer::renderScreenshot()
 {
-    if (!screenshotCapture.isPending() || (!wait && !screenshotCapture.copyFinished(*device))) { return; }
-    uint32_t width = 0;
-    uint32_t height = 0;
-    std::vector<uint8_t> pixels = screenshotCapture.take(device, device_lost_detected, width, height);
-    if (pixels.empty()) {
-        spdlog::error("The screenshot's copy never finished; nothing was saved.");
+    if (device_lost_detected || fatal_frame_error || command_buffers.empty()) {
+        spdlog::warn("No screenshot: the frame it was asked in failed.");
         return;
     }
+    // The shot resizes the scene targets the frames in flight read.
+    if (const vk::Result idle = waitForDeviceIdle(); idle != vk::Result::eSuccess) {
+        endRunOnVulkanError("Failed to wait for the device before a screenshot!", idle);
+        return;
+    }
+    const vk::Extent2D shot_extent{ kScreenshotWidth, kScreenshotHeight };
+    Texture target;
+    Kataglyphis::VulkanRendererInternals::createColorAttachment(target,
+      device,
+      shot_extent,
+      vulkanSwapChain.getSwapChainFormat(),
+      vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eTransferSrc,
+      "screenshot");
+
+    // The screen's frame feedback and path-tracing mean, which the shot's passes must leave as they are.
+    const RendererFeedback screen_feedback = output;
+    Texture screen_history = std::move(pathTracingAccumulation);
+    const uint64_t screen_samples = pathTracingAccumulatedSamples;
+    const auto screen_history_key = pathTracingLastHistory;
+
+    screenshotOutputExtent = shot_extent;
+    resizeStagesToOutput();
+    // Rust's full_frame_camera: no dock covers an offscreen shot, so the projection is not centred on the free rect.
+    RenderSettings shot_settings = frameSettings;
+    shot_settings.renderer.scene_viewport = Kataglyphis::VulkanRendererInternals::FrontendShared::SceneViewport{};
+    updateUniforms(scene, camera, shot_settings);
+    if (!submitScreenshot(target)) { spdlog::error("The screenshot did not render; nothing was saved."); }
+
+    screenshotOutputExtent.reset();
+    pathTracingAccumulation.cleanUp();
+    pathTracingAccumulation = std::move(screen_history);
+    keepPathTracingHistory = static_cast<bool>(pathTracingAccumulation.getImage());
+    resizeStagesToOutput();
+    keepPathTracingHistory = false;
+    pathTracingAccumulatedSamples = screen_samples;
+    pathTracingLastHistory = screen_history_key;
+    updateUniforms(scene, camera, frameSettings);
+    output = screen_feedback;
+    target.cleanUp();
+}
+
+bool Kataglyphis::VulkanRenderer::submitScreenshot(Texture &target)
+{
+    // Every slot is idle after the drain; the next frame on it rewrites what the shot wrote.
+    constexpr uint32_t image_index = 0;
+    vk::CommandBuffer commandBuffer = command_buffers[image_index];
+    vk::CommandBufferBeginInfo begin_info{};
+    begin_info.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit;
+    if (commandBuffer.reset(vk::CommandBufferResetFlags{}) != vk::Result::eSuccess
+        || commandBuffer.begin(&begin_info) != vk::Result::eSuccess) {
+        return false;
+    }
+    const Kataglyphis::VulkanRendererInternals::OutputTarget shot{ .image = target.getImage(),
+        .view = target.getImageView(),
+        .extent = outputExtent(),
+        .finalLayout = vk::ImageLayout::eTransferSrcOptimal,
+        .drawsEditor = false };
+    const bool recorded = update_uniform_buffers(image_index) && record_commands(image_index, &shot);
+    if (recorded) {
+        screenshotCapture.recordOutput(device,
+          commandBuffer,
+          shot.image,
+          shot.extent,
+          vulkanSwapChain.getSwapChainFormat(),
+          shot.finalLayout,
+          device_lost_detected);
+    }
+    // The shot's queries never reach the profiler, which reads this slot again after the next frame on it.
+    gpuTiming.clearPassRecordedMask(image_index);
+    if (commandBuffer.end() != vk::Result::eSuccess || !recorded) { return false; }
+
+    vk::UniqueFence fence = vkCheck(
+      device->getLogicalDevice().createFenceUnique(vk::FenceCreateInfo{}), "Failed to create the screenshot's fence!");
+    const vk::CommandBufferSubmitInfo command_buffer_info{ commandBuffer };
+    vk::SubmitInfo2 submit_info{};
+    submit_info.commandBufferInfoCount = 1;
+    submit_info.pCommandBufferInfos = &command_buffer_info;
+    if (const vk::Result submitted = device->getGraphicsQueue().submit2(1, &submit_info, fence.get());
+      submitted != vk::Result::eSuccess) {
+        screenshotCapture.abandonUnsubmitted();
+        endRunOnVulkanError("Failed to submit the screenshot!", submitted);
+        return false;
+    }
+    breadcrumbs.markSubmitted(image_index);
+    screenshotCapture.bindSubmitFence(fence.get());
+    uint32_t width = 0;
+    uint32_t height = 0;
+    // The one wait the shot adds to its frame: its own readback.
+    std::vector<uint8_t> pixels = screenshotCapture.take(device, device_lost_detected, width, height);
+    if (pixels.empty()) { return false; }
     screenshotWriter.write(screenshotDirectory, std::move(pixels), width, height);
+    return true;
 }
 
 void Kataglyphis::VulkanRenderer::abandonUnsubmittedCaptures()
@@ -1616,21 +1710,9 @@ void Kataglyphis::VulkanRenderer::abandonUnsubmittedCaptures()
     frameCapture.abandonUnsubmitted();
     hdrCapture.abandonUnsubmitted();
     bloomCapture.abandonUnsubmitted();
-    if (screenshotCapture.abandonUnsubmitted()) {
-        spdlog::warn("The screenshot's frame was dropped before it reached the GPU; nothing was saved.");
-    }
 }
 
-void Kataglyphis::VulkanRenderer::waitForScreenshots()
-{
-    if (device) {
-        std::ignore = waitForDeviceIdle();
-        // The drain finished every submitted copy, so the take needs no fence.
-        screenshotCapture.invalidateFence();
-        collectScreenshot(true);
-    }
-    screenshotWriter.wait();
-}
+void Kataglyphis::VulkanRenderer::waitForScreenshots() { screenshotWriter.wait(); }
 
 void Kataglyphis::VulkanRenderer::handleDroppedFiles()
 {

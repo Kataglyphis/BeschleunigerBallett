@@ -63,13 +63,12 @@ void Kataglyphis::VulkanRendererInternals::FxaaStage::init(const std::shared_ptr
       vk::BufferUsageFlagBits::eUniformBuffer,
       vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
 
-    createFrameResources();
+    createFrameResources(vulkanSwapChain->getSwapChainExtent());
     createPipeline();
 }
 
-void Kataglyphis::VulkanRendererInternals::FxaaStage::createFrameResources()
+void Kataglyphis::VulkanRendererInternals::FxaaStage::createFrameResources(vk::Extent2D extent)
 {
-    const vk::Extent2D extent = vulkanSwapChain->getSwapChainExtent();
 
     // One for every frame in flight: post's barrier into it waits out the last frame's FXAA read.
     intermediate = std::make_unique<Texture>();
@@ -106,10 +105,10 @@ void Kataglyphis::VulkanRendererInternals::FxaaStage::releaseFrameResources()
     intermediate.reset();
 }
 
-void Kataglyphis::VulkanRendererInternals::FxaaStage::recreateFrameResources()
+void Kataglyphis::VulkanRendererInternals::FxaaStage::recreateFrameResources(vk::Extent2D outputExtent)
 {
     releaseFrameResources();
-    createFrameResources();
+    createFrameResources(outputExtent);
 }
 
 void Kataglyphis::VulkanRendererInternals::FxaaStage::createPipeline()
@@ -145,19 +144,17 @@ void Kataglyphis::VulkanRendererInternals::FxaaStage::shaderHotReload()
 }
 
 void Kataglyphis::VulkanRendererInternals::FxaaStage::recordCommands(vk::CommandBuffer commandBuffer,
-  uint32_t imageIndex,
-  const BeforeGuiHook &beforeGui)
+  const OutputTarget &output)
 {
     if (!ready()) {
-        spdlog::error("FxaaStage::recordCommands: no set or pipeline for image {}", imageIndex);
+        spdlog::error("FxaaStage::recordCommands: no set or pipeline");
         return;
     }
-    const vk::Extent2D &extent = vulkanSwapChain->getSwapChainExtent();
-    Texture &swap_chain_image = vulkanSwapChain->getSwapChainImage(imageIndex);
+    const vk::Extent2D extent = output.extent;
 
     // UNDEFINED: the triangle writes every pixel. The source stage is the submit's wait stage on the acquire semaphore.
     recordImageBarrier(commandBuffer,
-      buildImageMemoryBarrier(swap_chain_image.getImage(),
+      buildImageMemoryBarrier(output.image,
         vk::ImageLayout::eUndefined,
         vk::ImageLayout::eColorAttachmentOptimal,
         kSwapchainAcquireWaitStage,
@@ -165,7 +162,7 @@ void Kataglyphis::VulkanRendererInternals::FxaaStage::recordCommands(vk::Command
         vk::PipelineStageFlagBits2::eColorAttachmentOutput,
         vk::AccessFlagBits2::eColorAttachmentRead | vk::AccessFlagBits2::eColorAttachmentWrite));
 
-    const vk::RenderingAttachmentInfo color_attachment = buildRenderingAttachmentInfo(swap_chain_image.getImageView(),
+    const vk::RenderingAttachmentInfo color_attachment = buildRenderingAttachmentInfo(output.view,
       vk::ImageLayout::eColorAttachmentOptimal,
       vk::AttachmentLoadOp::eDontCare,
       vk::AttachmentStoreOp::eStore);
@@ -177,15 +174,15 @@ void Kataglyphis::VulkanRendererInternals::FxaaStage::recordCommands(vk::Command
       vk::PipelineBindPoint::eGraphics, pipelineLayout, 0, 1, &descriptors.sets()[0], 0, nullptr);
     commandBuffer.draw(3, 1, 0, 0);
 
-    recordGuiOverlay(commandBuffer, swap_chain_image.getImage(), swap_chain_image.getImageView(), extent, beforeGui);
+    if (output.drawsEditor) { recordGuiOverlay(commandBuffer); }
 
     commandBuffer.endRendering();
 
     // Colour output as the destination, not none: a frame capture's barrier chains from it.
     recordImageBarrier(commandBuffer,
-      buildImageMemoryBarrier(swap_chain_image.getImage(),
+      buildImageMemoryBarrier(output.image,
         vk::ImageLayout::eColorAttachmentOptimal,
-        vk::ImageLayout::ePresentSrcKHR,
+        output.finalLayout,
         vk::PipelineStageFlagBits2::eColorAttachmentOutput,
         vk::AccessFlagBits2::eColorAttachmentWrite,
         vk::PipelineStageFlagBits2::eColorAttachmentOutput,

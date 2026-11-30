@@ -695,6 +695,44 @@ TEST(BuildIntegrity, TheRenderScaleRowsAndTextsAreTheRustEditors)
     EXPECT_EQ(filled(chip_formats[1], values), Kataglyphis::renderScaleChipText(scaled, 1600, 900));
 }
 
+// Rust's QUALITY row before the render scale: Preset with its hover text, the four presets and Custom, never pickable.
+TEST(BuildIntegrity, TheQualityRowIsTheRustEditors)
+{
+    const fs::path inspector =
+      repoRoot() / "third_party" / "OxidANT" / "crates" / "webgpu_renderer" / "src" / "ui" / "editor" / "inspector";
+    if (!sourceExists(inspector)) { GTEST_SKIP() << "the OxidANT submodule is not checked out here"; }
+    const auto rust = readFileText(inspector / "renderer.rs");
+    const auto gui = readFileText(repoRoot() / "Src" / "GraphicsEngineVulkan" / "gui" / "GUI.cpp");
+    ASSERT_TRUE(rust && gui) << "could not read the editors' sources";
+    const std::size_t start = rust->find("fn quality(");
+    ASSERT_NE(start, std::string::npos) << "renderer.rs has no quality() section - the scan broke";
+    const std::string row = rust->substr(start, rust->find("\n}", start) - start);
+
+    EXPECT_NE(row.find(R"(section_header(ui, "QUALITY", None))"), std::string::npos);
+    EXPECT_NE(row.find(R"(&["Custom"])"), std::string::npos);
+    EXPECT_NE(row.find("[true, true, true, true, false]"), std::string::npos) << "Rust's Custom became pickable";
+    std::smatch hover;
+    ASSERT_TRUE(std::regex_search(row, hover, std::regex(R"re("Preset",\s*Some\("([^"]+)"\))re")));
+    // The C++ forward path has no MSAA to leave, so its text says the rest.
+    const std::string msaa = " instead of 4x MSAA";
+    std::string cpp_hover = hover[1].str();
+    const std::size_t at = cpp_hover.find(msaa);
+    ASSERT_NE(at, std::string::npos) << "Rust's hover text changed: '" << cpp_hover << "'";
+    cpp_hover.erase(at, msaa.size());
+
+    EXPECT_NE(gui->find(R"(sectionHeader("QUALITY");)"), std::string::npos);
+    EXPECT_TRUE(
+      std::regex_search(*gui, std::regex(R"re(studioPropertyLabel\(\s*"Preset",\s*")re" + cpp_hover + "\"\\)")))
+      << "the Renderer tab has no Preset row with the hover text '" << cpp_hover << "'";
+    EXPECT_NE(gui->find(R"(labels.back() = "Custom";)"), std::string::npos);
+    EXPECT_NE(gui->find("pickable = { true, true, true, true, false };"), std::string::npos);
+    const std::size_t inspector_body = gui->find("void GUI::renderRenderInspector()");
+    ASSERT_NE(inspector_body, std::string::npos);
+    const std::size_t quality = gui->find("renderQualityRows();", inspector_body);
+    EXPECT_LT(quality, gui->find("renderRenderScaleRows();", inspector_body)) << "Rust shows QUALITY first";
+    EXPECT_LT(rust->find("quality(ui, cx);"), rust->find("render_scale(ui, cx);"));
+}
+
 // The fly speed is OxidANT's (render_core's fly_speed.rs, which both renderers' framing fits to a scene).
 TEST(BuildIntegrity, TheFlySpeedTakesOxidantsDefaultAndRange)
 {

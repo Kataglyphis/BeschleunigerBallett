@@ -42,15 +42,12 @@ class PostStage
 
     vk::Sampler &getOffscreenSampler() { return offscreenTextureSampler; };
 
-    // Overwrites its target with the tonemapped scene. Without fxaaInput that is the swapchain image, taken from the
-    // acquire, with the GUI drawn over it and left presentable; with it, FXAA's intermediate, left for sampling.
-    // descriptorSets: the post set.
+    // The tonemapped scene into the output (the editor over it, then its final layout), or into fxaaInput for sampling.
     void recordCommands(vk::CommandBuffer &commandBuffer,
-      uint32_t image_index,
+      const OutputTarget &output,
       std::span<const vk::DescriptorSet> descriptorSets,
       const PostFrameSettings &settings,
-      Kataglyphis::Texture *fxaaInput = nullptr,
-      const BeforeGuiHook &beforeGui = {});
+      Kataglyphis::Texture *fxaaInput = nullptr);
     void cleanUp();
 
     ~PostStage();

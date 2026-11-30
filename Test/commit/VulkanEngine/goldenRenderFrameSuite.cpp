@@ -8,6 +8,7 @@
 #include "GoldenRenderHarness.hpp"
 
 import kataglyphis.vulkan.renderer;
+import kataglyphis.vulkan.screenshot_writer;
 
 using namespace Kataglyphis::TestSupport::GoldenRender;
 
@@ -22,6 +23,33 @@ class ScopedGpuTimingJsonPath
   private:
     ScopedEnvVar env_;
 };
+
+// An unlit red 2-unit card at x = 100, which the golden view never sees, and a narrow camera ten units in front of it.
+std::filesystem::path write_card_camera_model(const std::filesystem::path &dir)
+{
+    const std::filesystem::path model = dir / "card_camera.gltf";
+    {
+        std::ofstream out(model, std::ios::binary);
+        out << R"GLTF({
+          "asset": { "version": "2.0", "copyright": "Card by Somebody, CC0" },
+          "extensionsUsed": [ "KHR_materials_unlit" ],
+          "scene": 0,
+          "scenes": [ { "nodes": [ 0, 1 ], "extras": { "active_camera": "Front" } } ],
+          "nodes": [ { "mesh": 0 }, { "name": "Front", "camera": 0, "translation": [101, 1, 10] } ],
+          "cameras": [ { "type": "perspective", "perspective": { "yfov": 0.4, "znear": 0.1 } } ],
+          "materials": [ { "doubleSided": true, "extensions": { "KHR_materials_unlit": {} },
+                           "pbrMetallicRoughness": { "baseColorFactor": [1, 0, 0, 1] } } ],
+          "meshes": [ { "primitives": [ { "attributes": { "POSITION": 0 }, "material": 0 } ] } ],
+          "accessors": [ { "componentType": 5126, "count": 6, "type": "VEC3",
+                           "min": [100, 0, 0], "max": [102, 2, 0], "bufferView": 0 } ],
+          "bufferViews": [ { "buffer": 0, "byteLength": 72 } ],
+          "buffers": [ { "byteLength": 72, "uri": "data:application/octet-stream;base64,AADIQgAAAAAAAAAAAADMQgAAAAAAAAAAAADMQgAAAEAAAAAAAADIQgAAAAAAAAAAAADMQgAAAEAAAAAAAADIQgAAAEAAAAAA" } ]
+        })GLTF";
+    }
+    return model;
+}
+
+bool is_card_red(const std::uint8_t *pixel) { return pixel[0] > 2 * pixel[1] + 40 && pixel[0] > 2 * pixel[2] + 40; }
 
 }// namespace
 
@@ -130,18 +158,18 @@ TEST(GoldenRender, StageAddedFromOutsideTheRendererDrawsAfterPost)
     Kataglyphis::RenderStage overlay;
     overlay.name = "test_overlay";
     overlay.order = Kataglyphis::RenderStageOrder::Post + 50;
-    // Clears the presentable image post left behind to magenta, then hands it back presentable.
+    // Clears the output post left behind to magenta, then hands it back in the layout post left it in.
     overlay.record = [](const Kataglyphis::RenderStageFrame &frame) {
         Kataglyphis::recordImageBarrier(frame.commandBuffer,
-          Kataglyphis::buildImageMemoryBarrier(frame.swapchainImage,
-            vk::ImageLayout::ePresentSrcKHR,
+          Kataglyphis::buildImageMemoryBarrier(frame.outputImage,
+            frame.outputLayout,
             vk::ImageLayout::eColorAttachmentOptimal,
             vk::PipelineStageFlagBits2::eColorAttachmentOutput,
             vk::AccessFlagBits2::eColorAttachmentWrite,
             vk::PipelineStageFlagBits2::eColorAttachmentOutput,
             vk::AccessFlagBits2::eColorAttachmentWrite));
         const std::array<vk::RenderingAttachmentInfo, 1> colour = { Kataglyphis::buildRenderingAttachmentInfo(
-          frame.swapchainImageView,
+          frame.outputImageView,
           vk::ImageLayout::eColorAttachmentOptimal,
           vk::AttachmentLoadOp::eClear,
           vk::AttachmentStoreOp::eStore,
@@ -149,9 +177,9 @@ TEST(GoldenRender, StageAddedFromOutsideTheRendererDrawsAfterPost)
         frame.commandBuffer.beginRendering(Kataglyphis::buildRenderingInfo(frame.outputExtent, colour, nullptr));
         frame.commandBuffer.endRendering();
         Kataglyphis::recordImageBarrier(frame.commandBuffer,
-          Kataglyphis::buildImageMemoryBarrier(frame.swapchainImage,
+          Kataglyphis::buildImageMemoryBarrier(frame.outputImage,
             vk::ImageLayout::eColorAttachmentOptimal,
-            vk::ImageLayout::ePresentSrcKHR,
+            frame.outputLayout,
             vk::PipelineStageFlagBits2::eColorAttachmentOutput,
             vk::AccessFlagBits2::eColorAttachmentWrite,
             vk::PipelineStageFlagBits2::eColorAttachmentOutput,
@@ -770,30 +798,11 @@ TEST(GoldenRender, ASceneWithItsOwnCameraIsDrawnFromIt)
 {
     SKIP_WITHOUT_GPU();
 
-    // An unlit red card at x = 100, which the golden view never sees, and a narrow camera ten units in front of it.
     const std::filesystem::path dir = std::filesystem::temp_directory_path() / "kat_golden_scene_camera";
     std::error_code ignored;
     std::filesystem::remove_all(dir, ignored);
     std::filesystem::create_directories(dir);
-    const std::filesystem::path model = dir / "card_camera.gltf";
-    {
-        std::ofstream out(model, std::ios::binary);
-        out << R"GLTF({
-          "asset": { "version": "2.0", "copyright": "Card by Somebody, CC0" },
-          "extensionsUsed": [ "KHR_materials_unlit" ],
-          "scene": 0,
-          "scenes": [ { "nodes": [ 0, 1 ], "extras": { "active_camera": "Front" } } ],
-          "nodes": [ { "mesh": 0 }, { "name": "Front", "camera": 0, "translation": [101, 1, 10] } ],
-          "cameras": [ { "type": "perspective", "perspective": { "yfov": 0.4, "znear": 0.1 } } ],
-          "materials": [ { "doubleSided": true, "extensions": { "KHR_materials_unlit": {} },
-                           "pbrMetallicRoughness": { "baseColorFactor": [1, 0, 0, 1] } } ],
-          "meshes": [ { "primitives": [ { "attributes": { "POSITION": 0 }, "material": 0 } ] } ],
-          "accessors": [ { "componentType": 5126, "count": 6, "type": "VEC3",
-                           "min": [100, 0, 0], "max": [102, 2, 0], "bufferView": 0 } ],
-          "bufferViews": [ { "buffer": 0, "byteLength": 72 } ],
-          "buffers": [ { "byteLength": 72, "uri": "data:application/octet-stream;base64,AADIQgAAAAAAAAAAAADMQgAAAAAAAAAAAADMQgAAAEAAAAAAAADIQgAAAAAAAAAAAADMQgAAAEAAAAAAAADIQgAAAEAAAAAA" } ]
-        })GLTF";
-    }
+    const std::filesystem::path model = write_card_camera_model(dir);
     {
         ScopedModelOverride card(model.string().c_str());
         EngineHarness harness;
@@ -836,67 +845,90 @@ TEST(GoldenRender, ASceneWithItsOwnCameraIsDrawnFromIt)
     std::filesystem::remove_all(dir, ignored);
 }
 
-// F12 saves the frame the harness grades, editor hidden, as Rust's viewer names it, once per press and never stalling.
-TEST(GoldenRender, F12SavesThePresentedSceneAsAPngOfItsSize)
+// Rust's F12: 1920x1080 offscreen, full-frame camera, through FXAA or post alone, once a press; the window keeps its frame.
+TEST(GoldenRender, F12RendersTheSceneOffscreenAtRustsSize)
 {
     SKIP_WITHOUT_GPU();
 
-    ScopedModelOverride rig(SHADOW_RIG_MODEL);
-    EngineHarness harness;
-    SKIP_WITHOUT_FRAME_CAPTURE(harness);
     const Kataglyphis::TestSupport::ScopedTempDir dir("f12-golden");
     ASSERT_FALSE(dir.path().empty());
+    const std::filesystem::path model = write_card_camera_model(dir.path());
+    ScopedModelOverride card(model.string().c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    const ScopedValidationErrorCounter validation;
     const std::filesystem::path shots = dir.path() / "screenshots";
     harness.renderer->setScreenshotDirectory(shots);
     harness.useForwardRaster();
-    harness.render_frames(WARMUP_FRAMES);
+    harness.render_frames(SETTLE_FRAMES);
+    ASSERT_EQ(harness.scene->getModelCount(), 1U) << "the card did not load";
 
     uint32_t width = 0;
     uint32_t height = 0;
-    const std::vector<uint8_t> frame = harness.capture_frame(width, height);
-    ASSERT_EQ(frame.size(), static_cast<size_t>(width) * height * 4U);
+    const std::vector<uint8_t> before = harness.capture_frame(width, height);
+    ASSERT_EQ(before.size(), static_cast<size_t>(width) * height * 4U);
+    ASSERT_NE(static_cast<uint64_t>(width) * 9U, static_cast<uint64_t>(height) * 16U)
+      << "a 16:9 window cannot tell the shot's aspect from its own";
 
     Kataglyphis::TestSupport::ImGuiInputDriver input{ harness.window->get_window(),
         [&harness] { harness.render_frame(); } };
     ASSERT_TRUE(input.wired()) << "the window installed no GLFW input callbacks";
-    for (int press = 0; press < 2; ++press) {
+    using Kataglyphis::VulkanRendererInternals::FrontendShared::FxaaMode;
+    for (const FxaaMode fxaa : { FxaaMode::Always, FxaaMode::Off }) {
+        harness.settings.renderer.fxaaMode = fxaa;
         input.pressKey(GLFW_KEY_F12);
-        // Collected without a wait by the frame after its slot's next wait, however far the device lags.
-        int frames = 0;
-        while (harness.renderer->isScreenshotPending() && frames < Kataglyphis::MAX_FRAME_DRAWS + 1) {
-            harness.render_frame();
-            ++frames;
-        }
+        // The editor reads the key in the first frame, the renderer may take the request in the next.
+        harness.render_frame();
+        harness.render_frame();
         EXPECT_FALSE(harness.renderer->isScreenshotPending())
-          << "press " << press << " was not collected within the frames in flight";
-        harness.renderer->waitForScreenshots();
+          << "the frame the request reached did not render the shot";
     }
+    harness.renderer->waitForScreenshots();
     ASSERT_FALSE(harness.renderer->hasDeviceLost());
     EXPECT_FALSE(std::filesystem::exists(shots / "screenshot-002.png")) << "a press saved more than one shot";
+    EXPECT_EQ(validation.errorCount(), 0) << "the shot logged an error";
 
+    // The scene targets went back to the window's size, and nothing the shot drew stayed on screen.
+    EXPECT_EQ(harness.renderer->outputExtent(), vk::Extent2D(width, height));
+    EXPECT_EQ(harness.renderer->sceneExtent(), vk::Extent2D(width, height));
+    const std::vector<uint8_t> after = harness.capture_frame(width, height);
+    ASSERT_EQ(after.size(), before.size());
+    size_t moved = 0;
+    for (size_t i = 0; i < before.size(); ++i) {
+        if (std::abs(static_cast<int>(after[i]) - static_cast<int>(before[i])) > 2) { ++moved; }
+    }
+    EXPECT_LE(moved, before.size() / 1000U) << moved << " channels changed across the shots";
+
+    constexpr uint32_t kWidth = Kataglyphis::kScreenshotWidth;
+    constexpr uint32_t kHeight = Kataglyphis::kScreenshotHeight;
     for (const char *name : { "screenshot-000.png", "screenshot-001.png" }) {
         int png_width = 0;
         int png_height = 0;
         int channels = 0;
         stbi_uc *png = stbi_load((shots / name).string().c_str(), &png_width, &png_height, &channels, STBI_rgb_alpha);
         ASSERT_NE(png, nullptr) << name << " is missing or no PNG";
-        EXPECT_EQ(png_width, static_cast<int>(width)) << name;
-        EXPECT_EQ(png_height, static_cast<int>(height)) << name;
-        if (png_width == static_cast<int>(width) && png_height == static_cast<int>(height)) {
-            // The same still scene as the capture: equal but for a rounding step, and opaque.
-            size_t off = 0;
+        EXPECT_EQ(png_width, static_cast<int>(kWidth)) << name;
+        EXPECT_EQ(png_height, static_cast<int>(kHeight)) << name;
+        if (png_width == static_cast<int>(kWidth) && png_height == static_cast<int>(kHeight)) {
             size_t see_through = 0;
-            for (size_t i = 0; i < frame.size(); i += 4U) {
-                for (size_t channel = 0; channel < 3U; ++channel) {
-                    if (std::abs(static_cast<int>(png[i + channel]) - static_cast<int>(frame[i + channel])) > 2) {
-                        ++off;
-                        break;
-                    }
-                }
-                if (png[i + 3U] != 255) { ++see_through; }
+            for (size_t i = 3; i < static_cast<size_t>(kWidth) * kHeight * 4U; i += 4U) {
+                if (png[i] != 255) { ++see_through; }
             }
-            EXPECT_LE(off, frame.size() / 4U / 1000U) << name << ": " << off << " pixels differ from the capture";
             EXPECT_EQ(see_through, 0U) << name;
+            EXPECT_TRUE(is_card_red(png + (static_cast<size_t>(kHeight / 2U) * kWidth + kWidth / 2U) * 4U))
+              << name << ": the card is off the shot's centre";
+            // The square card as tall as the 0.4 rad lens makes it and as wide again: the shot's own 16:9 aspect.
+            size_t rows = 0;
+            for (uint32_t y = 0; y < kHeight; ++y) {
+                if (is_card_red(png + (static_cast<size_t>(y) * kWidth + kWidth / 2U) * 4U)) { ++rows; }
+            }
+            size_t columns = 0;
+            for (uint32_t x = 0; x < kWidth; ++x) {
+                if (is_card_red(png + (static_cast<size_t>(kHeight / 2U) * kWidth + x) * 4U)) { ++columns; }
+            }
+            EXPECT_NEAR(static_cast<double>(rows) / kHeight, 2.0 / (20.0 * std::tan(0.2)), 0.02) << name;
+            EXPECT_NEAR(static_cast<double>(columns), static_cast<double>(rows), 0.02 * static_cast<double>(rows))
+              << name << ": the card is stretched, so the projection took another aspect than the shot's";
         }
         stbi_image_free(png);
     }

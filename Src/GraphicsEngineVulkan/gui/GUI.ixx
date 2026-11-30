@@ -73,6 +73,7 @@ class GUI
     void renderModelInspector();
     void renderSkyInspector();
     void renderRenderInspector();
+    void renderQualityRows();
     void renderRenderScaleRows();
     void renderAdapterRows();
     void renderProfilerTab();

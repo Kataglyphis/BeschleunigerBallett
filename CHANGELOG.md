@@ -24,6 +24,16 @@ the GitHub releases themselves.
   `Integration.EveryObjectOfARenderedFrameCarriesAName` renders every mode and finds a named object of each kind, no
   pipeline layout named twice and no unnamed VMA allocation;
   `BuildIntegrity.EveryBufferCreationPassesAName` fails a buffer creation without a non-empty name.
+- Rust's quality presets in the C++ Renderer tab (BACKLOG P3, OxidANT pin `67ae598`): a QUALITY row first, Low, Medium, High and Ultra over
+  the knobs both renderers have (Low and Medium deferred with FXAA Always and Auto render scale at 0.75 and 1, Low
+  without SSAO and bloom; 1024, 2048 or 4096 shadow texels, one to three cascades, PCF radius 1 to 3), and Custom,
+  shown after an edit of one of those knobs and never picked. The table is OxidANT's: `QualityPreset` moved, with
+  `RasterPath` and `FxaaMode`, into the wgpu-free `kataglyphis_render_core::quality`, and the bridge's new
+  `quality.rs` hands the C++ editor each preset's knobs and the preset a set of knobs is at
+  (`gui/QualityPreset.ixx`); C++'s Raster FXAA is Rust's Deferred only, since C++ forward has no MSAA. A preset
+  keeps Auto's target and every other setting, and flags a shadow rebuild only when the map or the cascades change.
+  Tests: `QualityPresetDrift.TheRowsAreRustsAndTheEditorsDefaultsAreHigh`, `QualityPresetUnit`,
+  `Integration.AQualityPresetPressSetsItsKnobsAndAnEditIsCustom` and `BuildIntegrity.TheQualityRowIsTheRustEditors`.
 - The editor chooses the adapter (BACKLOG P2, owner request), as the Rust editor does: the Renderer tab's ADAPTER
   section lists every Vulkan device with its type (discrete, integrated, virtual, CPU such as llvmpipe or lavapipe)
   and, for one the renderer cannot use, what it lacks (Vulkan 1.3, dynamicRendering, synchronization2, ...); Use
@@ -130,25 +140,21 @@ the GitHub releases themselves.
   `RendererFeedback::pathTracingAccumulatedSamples`, in place of frames times the current samples per pixel. The
   furnace, the editor's or `KATAGLYPHIS_PT_FURNACE`'s, is part of the path tracer's history key, so toggling it or
   changing its surface restarts the mean. `GoldenRender.PathTracingRestartAndTheFurnaceFollowTheEditor` grades both.
-- Editor parity with the Rust viewer (plan C9). F12 saves the scene viewport, without the editor, as
-  `screenshots/screenshot-NNN.png` below the working directory (the first number not taken). The frame copies the
-  swapchain image after post or FXAA and before the editor draws; a later frame collects the copy once the fence of the
-  frame that recorded it has signalled, at the latest when that frame's slot comes round again, and one worker writes
-  the PNGs in order, so the frame loop never waits for a readback or an encode unless F12 comes again before the copy
-  is collected. Rust's viewer renders a 1920x1080 image of its own with its full-frame camera instead; this shot is
-  the drawn frame's viewport, at window resolution and the viewport's aspect. `BeschleunigerBallett [model]` starts with a `.gltf`, `.glb` or `.obj` before
+- Editor parity with the Rust viewer (plan C9). F12 saves a screenshot without the editor as
+  `screenshots/screenshot-NNN.png` below the working directory (the first number not taken), rendered at Rust's size
+  as the F12 entry under Changed says; one worker encodes and writes the PNGs in order. `BeschleunigerBallett [model]` starts with a `.gltf`, `.glb` or `.obj` before
   `KATAGLYPHIS_MODEL_OVERRIDE` and the default scene; a missing or unusable file is logged and the start goes on, a
   second path is a usage error. A model dropped on the window replaces the scene through the asynchronous load, the old
   scene drawing until it lands and staying when the load fails; a drop during a running parse waits for it to end
   instead of freezing the window, and a file whose name the Windows code page cannot hold is skipped with a warning.
   The Camera tab has Rust's Fly speed (W A S D's units per second, 0.001 to 1e6 on a log scale with three significant
   digits, default 10), which a framed load fits to the scene; the Skybox's inspector title reads Procedural without a
-  cube map, and the Sky tab says so. Tests: `Integration.F12SavesTheSceneViewportWithoutTheEditor`,
-  `GoldenRender.F12SavesThePresentedSceneAsAPngOfItsSize`,
+  cube map, and the Sky tab says so. Tests: `Integration.F12RendersTheShotWithoutTheEditorOrItsViewport`,
+  `GoldenRender.F12RendersTheSceneOffscreenAtRustsSize`,
   `Integration.ADroppedModelReplacesTheSceneThroughTheAsynchronousLoad`,
   `Integration.TheFlySpeedSetsTheCamerasTravelPerSecond`, `GoldenRender.TheSkyboxTitleSaysWhetherACubeMapLoaded`,
-  the CPU suites `CommandLineUnit`, `ScreenshotWriterUnit`, `CaptureFenceUnit`, `ModelReplaceUnit`,
-  `ScreenshotRegionUnit` and `FlySpeedUnit`, `StudioWidgetsUnit`'s log slider, and
+  the CPU suites `CommandLineUnit`, `ScreenshotWriterUnit`, `CaptureFenceUnit`, `ModelReplaceUnit` and
+  `FlySpeedUnit`, `StudioWidgetsUnit`'s log slider, and
   `BuildIntegrity.TheFlySpeedTakesOxidantsDefaultAndRange`, `TheEditorsShortcutKeysAreTheRustEditors`,
   `GettingStartedListsTheEditorsKeys` and `EveryFlagIsInAFileHelpLists`.
 - Material shaders for a device without `shaderSampledImageArrayNonUniformIndexing` (plan C15). Every material module
@@ -190,6 +196,17 @@ the GitHub releases themselves.
   by more than 64, slivers where coplanar pavilion faces swap; gltfpack's default 14 bits gave 3,953, and its integer default (no `-vpf -vtf`) warns of 161 % position
   and 64 % UV error on the 8 km ground and tiling UVs.
 
+- F12 renders Rust's shot (BACKLOG P3): the scene at 1920x1080 with the full-frame camera, no editor and no scene
+  viewport remap, through post and FXAA into an offscreen target, as Rust's `render_to_pixels`, instead of copying the
+  drawn frame's viewport. After the frame F12 came in is presented, the renderer drains the device, sizes every stage
+  to the shot (`outputExtent()` returns it meanwhile), records one command buffer, waits for its own fence, the one
+  readback, and sizes the stages back; the path tracer's history goes aside and back, so the mean on screen goes on.
+  `RenderStageFrame`'s `swapchainImage`, `swapchainImageView` and `swapchainFormat` are `outputImage`,
+  `outputImageView` and `outputFormat`, with `outputLayout`, the layout post leaves the output in, which an added
+  stage hands it back in, and `drawsEditor`. Tests: `GoldenRender.F12RendersTheSceneOffscreenAtRustsSize` (a square
+  card as many columns as rows at 1920x1080, through FXAA and without, the window's frame unchanged),
+  `Integration.F12RendersTheShotWithoutTheEditorOrItsViewport` (the docked shot is the hidden editor's),
+  `GoldenRender.F12KeepsThePathTracedMeanOnScreen` and `ScreenshotWriterDrift.TheShotIsTheRustViewersSize`.
 - The C++ frame path stalls less (plan C7). The editor's library pick loads on the `AsyncModelParse` worker as a
   drop does: the old scene draws until the new one lands, a pick that does not load keeps it (the synchronous
   `Scene::reloadModel` emptied it first), and a pick during a running parse waits instead of joining it on the frame

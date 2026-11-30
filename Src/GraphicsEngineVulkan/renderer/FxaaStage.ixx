@@ -15,7 +15,7 @@ import kataglyphis.vulkan.descriptor_set_group;
 
 export namespace Kataglyphis::VulkanRendererInternals {
 // OxidANT's fxaa.slang after the tonemap: post renders into one UNORM intermediate every frame in flight shares, this
-// stage filters it into the swapchain image and draws the GUI over it.
+// stage filters it into the output and draws the GUI over it.
 class FxaaStage
 {
   public:
@@ -25,8 +25,8 @@ class FxaaStage
     FxaaStage &operator=(const FxaaStage &) = delete;
 
     void init(const std::shared_ptr<VulkanDevice> &in_device, VulkanSwapChain *swap_chain);
-    // After a swapchain recreation: the intermediate and the texel size follow its extent.
-    void recreateFrameResources();
+    // After a swapchain recreation or for F12's shot: the intermediate and the texel size follow the output's extent.
+    void recreateFrameResources(vk::Extent2D outputExtent);
     void shaderHotReload();
 
     // Post's target while FXAA filters the frame, in the swapchain's UNORM format.
@@ -38,8 +38,8 @@ class FxaaStage
     [[nodiscard]] bool ready() const
     { return !descriptors.sets().empty() && intermediate != nullptr && static_cast<bool>(pipeline); }
 
-    // Takes the swapchain image from the acquire and the intermediate post left for sampling; leaves it presentable.
-    void recordCommands(vk::CommandBuffer commandBuffer, uint32_t imageIndex, const BeforeGuiHook &beforeGui = {});
+    // Filters the intermediate post left for sampling into the output, which it leaves in its final layout.
+    void recordCommands(vk::CommandBuffer commandBuffer, const OutputTarget &output);
 
     void cleanUp();
 
@@ -56,7 +56,7 @@ class FxaaStage
     vk::Pipeline pipeline{};
     vk::PipelineLayout pipelineLayout{};
 
-    void createFrameResources();
+    void createFrameResources(vk::Extent2D extent);
     void releaseFrameResources();
     void createPipeline();
 };

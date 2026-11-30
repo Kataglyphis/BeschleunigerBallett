@@ -1,4 +1,4 @@
-// The Rust editor's command-line model, screenshot files, capture fences, drops and fly speed, without a device.
+// The Rust editor's command-line model, screenshot size and files, capture fences, drops and fly speed, without a device.
 
 #include <gtest/gtest.h>
 #define GLFW_INCLUDE_NONE
@@ -15,12 +15,14 @@
 #include <glm/glm.hpp>
 #include <limits>
 #include <optional>
+#include <regex>
 #include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <vector>
 
+#include "RepoFiles.hpp"
 #include "ScopedTempDir.hpp"
 #include "common/SceneUboMarshal.hpp"
 #include <stb_image.h>
@@ -181,6 +183,20 @@ TEST(CommandLineUnit, HelpListsTheFlagsOfMainCpp)
     EXPECT_FALSE(Kataglyphis::helpListsFlagsOf("absl/flags/internal/usage.cc")) << "abseil's own flags stay out";
     EXPECT_FALSE(Kataglyphis::helpListsFlagsOf("Src/GraphicsEngineVulkan/NotMain.cpp"));
     EXPECT_NE(Kataglyphis::kUsage.find("BeschleunigerBallett [model]"), std::string_view::npos) << "the program's name";
+}
+
+// F12 renders at the Rust viewer's size, which save_screenshot hard-codes.
+TEST(ScreenshotWriterDrift, TheShotIsTheRustViewersSize)
+{
+    const std::filesystem::path viewer = Kataglyphis::TestSupport::repoRoot() / "third_party" / "OxidANT" / "crates"
+                                         / "webgpu_renderer" / "examples" / "viewer.rs";
+    const std::optional<std::string> text = Kataglyphis::TestSupport::readFileText(viewer);
+    ASSERT_TRUE(text.has_value()) << viewer.string();
+    static const std::regex kSize(R"(let \(width, height\) = \((\d+)u32, (\d+)u32\);)");
+    std::smatch size;
+    ASSERT_TRUE(std::regex_search(*text, size, kSize)) << viewer.string() << " names no screenshot size";
+    EXPECT_EQ(std::stoul(size[1].str()), Kataglyphis::kScreenshotWidth);
+    EXPECT_EQ(std::stoul(size[2].str()), Kataglyphis::kScreenshotHeight);
 }
 
 // The Rust viewer's names: screenshot-000.png first, then the first number not taken.
@@ -368,32 +384,6 @@ TEST(ModelReplaceUnit, AReplaceDuringARunningParseWaitsWithoutJoiningIt)
     ASSERT_TRUE(scene.queuedModelReplace().has_value()) << "the replace started at once, joining the running parse";
     EXPECT_EQ(*scene.queuedModelReplace(), "second-drop.glb") << "the newest drop must win";
     EXPECT_TRUE(scene.isModelLoadPending());
-}
-
-// The shot is the scene viewport in whole pixels: the full image with the editor hidden, never empty.
-TEST(ScreenshotRegionUnit, TheViewportFractionsBecomeAWholePixelRect)
-{
-    using Kataglyphis::ViewportFraction;
-    const Kataglyphis::ViewportPixels full = Kataglyphis::viewportPixels(1200, 768, ViewportFraction{});
-    EXPECT_EQ(full.x, 0U);
-    EXPECT_EQ(full.y, 0U);
-    EXPECT_EQ(full.width, 1200U);
-    EXPECT_EQ(full.height, 768U);
-
-    const Kataglyphis::ViewportPixels docked =
-      Kataglyphis::viewportPixels(1200, 768, ViewportFraction{ 0.2F, 0.05F, 0.72F, 0.8F });
-    EXPECT_EQ(docked.x, 240U);
-    EXPECT_EQ(docked.y, 38U);
-    EXPECT_EQ(docked.width, 864U - 240U);
-    EXPECT_EQ(docked.height, 614U - 38U);
-
-    const float nan = std::numeric_limits<float>::quiet_NaN();
-    const Kataglyphis::ViewportPixels collapsed =
-      Kataglyphis::viewportPixels(1200, 768, ViewportFraction{ 1.5F, nan, -1.0F, nan });
-    EXPECT_EQ(collapsed.x, 1199U);
-    EXPECT_EQ(collapsed.width, 1U);
-    EXPECT_EQ(collapsed.height, 1U);
-    EXPECT_EQ(Kataglyphis::viewportPixels(0, 768, ViewportFraction{}).width, 0U);
 }
 
 // The Camera tab's Fly speed is OxidANT's: 10 by default, 0.001 to 1e6, and the camera travels that far a second.

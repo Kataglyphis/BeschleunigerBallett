@@ -184,10 +184,9 @@ class VulkanRenderer
 
     // F12's PNGs go to `screenshots` below the working directory, as Rust's viewer writes them, unless a test says.
     void setScreenshotDirectory(std::filesystem::path directory) { screenshotDirectory = std::move(directory); }
-    // Asked for and not yet handed to the writer.
-    [[nodiscard]] bool isScreenshotPending() const
-    { return screenshotCapture.isArmed() || screenshotCapture.isPending(); }
-    // Drains the GPU, hands a pending shot to the writer and waits until every PNG is on disk.
+    // Asked for and not yet rendered; drawFrame renders it after its present.
+    [[nodiscard]] bool isScreenshotPending() const { return screenshotQueued; }
+    // Until every PNG is on disk, or failed as logged.
     void waitForScreenshots();
 
     // False when the device failed its idle wait: the run ends and nothing was rebuilt.
@@ -196,8 +195,9 @@ class VulkanRenderer
 
     // The extent every scene target is sized at and the scene passes draw at: the render scale's share of the output.
     [[nodiscard]] vk::Extent2D sceneExtent() const { return sceneTargetExtent; }
-    // The swapchain's, which post, FXAA, the editor and the captures but the HDR one draw at.
-    [[nodiscard]] vk::Extent2D outputExtent() const { return vulkanSwapChain.getSwapChainExtent(); }
+    // The swapchain's, which post, FXAA, the editor and the captures but the HDR one draw at; F12's while it renders.
+    [[nodiscard]] vk::Extent2D outputExtent() const
+    { return screenshotOutputExtent.value_or(vulkanSwapChain.getSwapChainExtent()); }
     // Test and measurement instrumentation: one set of scene targets, and only the drawn raster path's.
     [[nodiscard]] SceneTargetFootprint sceneTargetFootprint();
 
@@ -232,10 +232,10 @@ class VulkanRenderer
     void handleShadowResolutionChange(const GUISceneSharedVars &sceneSettings);
     void handleScreenshotRequest(
       const Kataglyphis::VulkanRendererInternals::FrontendShared::GUIRendererSharedVars &rendererSettings);
-    // Hands a finished screenshot copy to the writer; `wait` takes one still in flight too.
-    void collectScreenshot(bool wait);
-    // Copies this frame's scene viewport before the editor draws, when a screenshot is armed; else no hook.
-    [[nodiscard]] Kataglyphis::VulkanRendererInternals::BeforeGuiHook screenshotHook(const RenderStageFrame &frame);
+    // Rust's render_to_pixels: kScreenshotWidth x kScreenshotHeight offscreen, full-frame camera, no editor.
+    void renderScreenshot();
+    // Records, submits and reads back the shot into `target`; the PNG goes to the writer. False when a step failed.
+    [[nodiscard]] bool submitScreenshot(Texture &target);
     // A model dropped on the window replaces the scene through the asynchronous load.
     void handleDroppedFiles();
     // A frame dropped before its submit takes its captures' copies with it.
@@ -291,7 +291,9 @@ class VulkanRenderer
     void drawFrameImpl();
 
     // -- pools
-    bool record_commands(uint32_t image_index);
+    // Into the swapchain image `image_index` names, or into `offscreen`, F12's shot, with image_index's sets.
+    bool record_commands(uint32_t image_index,
+      const Kataglyphis::VulkanRendererInternals::OutputTarget *offscreen = nullptr);
 
     // The built-in passes, in RenderStageOrder; each hook below is one stage's record step.
     void registerBuiltInStages();
@@ -309,6 +311,8 @@ class VulkanRenderer
     void updateSceneExtent();
     // Resizes every scene stage when the render scale gives another extent; false when the device failed its idle wait.
     [[nodiscard]] bool applyRenderScale();
+    // Resizes every stage to outputExtent() and its render-scaled scene extent, after the caller drained the device.
+    void resizeStagesToOutput();
     // The HDR target every mode draws into and post, bloom and the histogram read; one for all frames in flight.
     Texture sceneColor;
     void createSceneColor();
@@ -439,6 +443,11 @@ class VulkanRenderer
     FrameCapture screenshotCapture;
     ScreenshotWriter screenshotWriter;
     std::filesystem::path screenshotDirectory{ "screenshots" };
+    bool screenshotQueued{ false };
+    // Set while the shot renders, so every stage sizes and the projection frames at its extent.
+    std::optional<vk::Extent2D> screenshotOutputExtent;
+    // Set while the shot hands the screen's path-tracing history back, so the resize keeps it and its mean goes on.
+    bool keepPathTracingHistory{ false };
 
     // Released before the device, after the destructor drained the GPU, so a stage's captured resources go first.
     RenderStageRegistry renderStages;

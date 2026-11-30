@@ -898,7 +898,7 @@ the host, builds the `linux-riscv64-cross` preset (Debug,
 - **What runs:** every Debug test but three, against the image's riscv64 Vulkan loader, GLFW and
   Rust cxx bridge; the GUI input sweep is excluded everywhere and two goldens are disabled. A
   push runs the CPU tests (658 of them in run 38165366757: 523 s of ctest, 32 min end to end),
-  the weekly shards the 145 runnable GPU tests. Measured 2026-10-01 on a 32-core host: 13 min end to end
+  the weekly shards the 147 runnable GPU tests. Measured 2026-10-01 on a 32-core host: 13 min end to end
   from a cold build at `-j8`, of which ctest is 415 s (serial, as in the x64 lane).
 - **The GPU suites run weekly, in shards** (owner decision 2026-10-06). `Integration.` and
   `GoldenRender.` run serially (`-j1`) under `xvfb-run` with the `libkata_fp16_helpers.so`
@@ -920,7 +920,7 @@ the host, builds the `linux-riscv64-cross` preset (Debug,
   dispatch's `only-shards` input (comma-separated names from that list) keeps only the shards it
   names, and a name off the list fails the step before any shard starts. `RISCV64_GPU_SHARD` picks
   the shard inside the container:
-  - `raster-1` to `raster-4`: every GPU test in no other shard (124 today, two of them disabled), every fourth
+  - `raster-1` to `raster-4`: every GPU test in no other shard (126 today, two of them disabled), every fourth
     by ctest number in each (`-I k,,4`, which intersects with the filter), 90 min per test. As one `raster`
     job they passed GitHub's 6 h job limit (run 45969392334: 64 of 95 in 5.7 h of tests). Split in three (run
     46021554231, 95 tests) the jobs took 2 h 50, 3 h 42 and 4 h 46, the slowest on a runner 1.4-1.8x slower
@@ -945,7 +945,8 @@ the host, builds the `linux-riscv64-cross` preset (Debug,
   path-traces a lone card at 1 spp and one bounce for about seven frames around a reload of every
   pipeline; `PathTracingSplitsAFrameWithoutChangingItsMean` one at 4 spp and two bounces for six frames, three
   of them in 60 dispatches, and `PathTracingRestartAndTheFurnaceFollowTheEditor` one at 1 spp and two bounces for
-  eight (6.6 and 8.4 s natively); and thirteen more path-trace besides a raster or ray-traced frame: `NormalMappedBackFaceFlipsItsWholeTangentFrame` and
+  eight (6.6 and 8.4 s natively), `F12KeepsThePathTracedMeanOnScreen` one at 1 spp and one bounce for six frames and
+  a 1920x1080 shot (unmeasured under QEMU); and thirteen more path-trace besides a raster or ray-traced frame: `NormalMappedBackFaceFlipsItsWholeTangentFrame` and
   `MirroredModelKeepsItsWindingAndNormalMapRelief` (4 spp for 12 frames each, after forward,
   deferred and ray-traced ones), `TracedSecondModelResolvesItsOwnMeshAndTextures` (a lone cube,
   2 spp for 8 frames),
@@ -1160,8 +1161,8 @@ OFF, so none of them fetches Kompute's `fmt`.
   waits out every stage the previous frame used it in, and its size is `VulkanRenderer::sceneExtent()`,
   the one scene extent ([`post-processing.md`](docs/source/post-processing.md#the-scene-targets)).
   A scene pass takes that extent, never the swapchain's: the render scale sets it apart from the output,
-  where only post, FXAA, the frame capture and F12 draw, and the projection takes the output's aspect
-  ([`post-processing.md`](docs/source/post-processing.md#the-render-scale)).
+  where only post, FXAA and the frame capture draw (F12 renders an output of its own), and the projection
+  takes the output's aspect ([`post-processing.md`](docs/source/post-processing.md#the-render-scale)).
 - Buffer/image memory goes through VMA (allocator owned by `VulkanDevice`);
   `VulkanBuffer`/`VulkanImage` are move-only with destructor release (`cleanUp()` remains for
   explicit early teardown and is idempotent).

@@ -70,8 +70,11 @@ both renderers read through the same code: the C++ engine through the bridge's `
 
 - **Every scene target and scene pass takes the scaled extent**: the HDR target, the raster paths', the traced ones
   (the ray-tracing and path-tracing dispatches), the clouds', and bloom's and SSAO's at half of it. Post, FXAA, the
-  editor, the frame capture and F12 stay at the output's; the HDR and bloom captures read the scene's targets, at
-  their sizes. `updateSceneExtent()` derives it from the swapchain's;
+  editor and the frame capture stay at the output's; the HDR and bloom captures read the scene's targets, at
+  their sizes. F12's shot is an output of its own, 1920x1080 as Rust's viewer renders it: while it renders,
+  `outputExtent()` returns its size, every stage resizes to it and the projection takes the whole 16:9 frame, without
+  the scene viewport's remap; post or FXAA write the offscreen target, without the editor, and leave it in
+  `eTransferSrcOptimal` (`RenderStageFrame::outputLayout`) for the copy. The path tracer's history goes aside for it. `updateSceneExtent()` derives it from the swapchain's;
   `RenderStageFrame` and `RenderStageResize` carry both extents.
 - **Post filters the scene up**: at full scale it fetches texels 1:1, as before; below it the HDR target and the
   clouds are sampled bilinearly through post's clamped sampler, as Rust's `tonemap.slang` upsamples. The projection
@@ -93,6 +96,27 @@ both renderers read through the same code: the C++ engine through the bridge's `
   swapchain recreation and the traced modes, and the path tracer's restart;
   `GoldenRender.HalfRenderScaleDrawsTheFullScalePictureInEveryMode` grades a half-scale frame of the output's size
   against the full-scale one in 24-pixel squares, forward, deferred and ray traced, and the clouds' change to it.
+
+## The quality presets
+
+The Renderer tab's QUALITY row is Rust's: OxidANT's `QualityPreset` table (`kataglyphis_render_core::quality`),
+which the C++ editor reads through the bridge's `quality.rs` (`gui/QualityPreset.ixx`), so both editors set the
+same knobs. A preset sets only these; every other setting, Auto's target included, keeps its value.
+
+| Preset | Raster path | FXAA | SSAO | Bloom | Shadow map | Cascades | PCF radius | Render scale |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Low | Deferred | Always | 0 | 0 | 1024 | 1 | 1 | Auto from 0.75 |
+| Medium | Deferred | Always | 0.7 | 0.6 | 1024 | 2 | 1 | Auto from 1 |
+| High (the defaults) | Forward | Always | 0.7 | 0.6 | 2048 | 3 | 2 | 1 |
+| Ultra | Forward | Always | 0.7 | 0.6 | 4096 | 3 | 3 | 1 |
+
+- **Custom** is shown once a covered knob differs from every preset and cannot be picked; under Auto the moving scale
+  is not compared, a fixed one is.
+- C++'s FXAA Raster maps to Rust's Deferred only, which both read as "the raster frames without other
+  anti-aliasing": the C++ forward path has no MSAA. The Preset row's hover text leaves out Rust's "instead of 4x
+  MSAA" for that reason (`BuildIntegrity.TheQualityRowIsTheRustEditors`).
+- A preset that changes the shadow map or the cascade count raises `shadow_resolution_changed`, so the renderer
+  rebuilds the cascades as after the Sun tab's controls.
 
 ## The exposure buffer
 

@@ -119,7 +119,7 @@ holds the two together):
 | ESC | Leave the focused panel; pressed again, quit |
 | F1 | Show or hide the editor |
 | F5 | Reload all shaders |
-| F12 | Save the scene viewport, without the editor, as `screenshots/screenshot-NNN.png` below the working directory |
+| F12 | Save the scene at 1920x1080, without the editor, as `screenshots/screenshot-NNN.png` below the working directory |
 
 ## Linux Workflow
 

@@ -57,18 +57,18 @@ void Kataglyphis::VulkanRendererInternals::PostStage::shaderHotReload(
 }
 
 void Kataglyphis::VulkanRendererInternals::PostStage::recordCommands(vk::CommandBuffer &commandBuffer,
-  uint32_t image_index,
+  const OutputTarget &output,
   std::span<const vk::DescriptorSet> descriptorSets,
   const PostFrameSettings &settings,
-  Kataglyphis::Texture *fxaaInput,
-  const BeforeGuiHook &beforeGui)
+  Kataglyphis::Texture *fxaaInput)
 {
-    const vk::Extent2D &swap_chain_extent = vulkanSwapChain->getSwapChainExtent();
-    Texture &target = fxaaInput != nullptr ? *fxaaInput : vulkanSwapChain->getSwapChainImage(image_index);
+    const vk::Extent2D extent = output.extent;
+    const vk::Image target_image = fxaaInput != nullptr ? fxaaInput->getImage() : output.image;
+    const vk::ImageView target_view = fxaaInput != nullptr ? fxaaInput->getImageView() : output.view;
 
     // UNDEFINED: post overwrites every pixel; the swapchain waits on the acquire, the intermediate on FXAA's read.
     Kataglyphis::recordImageBarrier(commandBuffer,
-      Kataglyphis::buildImageMemoryBarrier(target.getImage(),
+      Kataglyphis::buildImageMemoryBarrier(target_image,
         vk::ImageLayout::eUndefined,
         vk::ImageLayout::eColorAttachmentOptimal,
         fxaaInput != nullptr ? vk::PipelineStageFlagBits2::eFragmentShader : Kataglyphis::kSwapchainAcquireWaitStage,
@@ -77,15 +77,14 @@ void Kataglyphis::VulkanRendererInternals::PostStage::recordCommands(vk::Command
         vk::AccessFlagBits2::eColorAttachmentRead | vk::AccessFlagBits2::eColorAttachmentWrite));
 
     // eDontCare, no clear value: the fullscreen triangle writes every pixel before the GUI draws over it.
-    const vk::RenderingAttachmentInfo color_attachment =
-      Kataglyphis::buildRenderingAttachmentInfo(target.getImageView(),
-        vk::ImageLayout::eColorAttachmentOptimal,
-        vk::AttachmentLoadOp::eDontCare,
-        vk::AttachmentStoreOp::eStore);
+    const vk::RenderingAttachmentInfo color_attachment = Kataglyphis::buildRenderingAttachmentInfo(target_view,
+      vk::ImageLayout::eColorAttachmentOptimal,
+      vk::AttachmentLoadOp::eDontCare,
+      vk::AttachmentStoreOp::eStore);
     commandBuffer.beginRendering(Kataglyphis::buildRenderingInfo(
-      swap_chain_extent, std::span<const vk::RenderingAttachmentInfo>(&color_attachment, 1), nullptr));
+      extent, std::span<const vk::RenderingAttachmentInfo>(&color_attachment, 1), nullptr));
 
-    setFullExtentViewportAndScissor(commandBuffer, swap_chain_extent);
+    setFullExtentViewportAndScissor(commandBuffer, extent);
 
     PushConstantPost pc_post{};
     pc_post.clouds_enabled = settings.cloudsEnabled ? 1u : 0u;
@@ -102,17 +101,15 @@ void Kataglyphis::VulkanRendererInternals::PostStage::recordCommands(vk::Command
     commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pipeline_layout, 0, descriptorSets, nullptr);
     commandBuffer.draw(3, 1, 0, 0);
 
-    // The GUI goes over the last pass that writes the swapchain image, FXAA's while it filters.
-    if (fxaaInput == nullptr) {
-        recordGuiOverlay(commandBuffer, target.getImage(), target.getImageView(), swap_chain_extent, beforeGui);
-    }
+    // The GUI goes over the last pass that writes the output, FXAA's while it filters.
+    if (fxaaInput == nullptr && output.drawsEditor) { recordGuiOverlay(commandBuffer); }
 
     commandBuffer.endRendering();
 
     if (fxaaInput != nullptr) {
         // The consumer is fxaa.slang's fragment shader.
         Kataglyphis::recordImageBarrier(commandBuffer,
-          Kataglyphis::buildImageMemoryBarrier(target.getImage(),
+          Kataglyphis::buildImageMemoryBarrier(target_image,
             vk::ImageLayout::eColorAttachmentOptimal,
             vk::ImageLayout::eShaderReadOnlyOptimal,
             vk::PipelineStageFlagBits2::eColorAttachmentOutput,
@@ -124,9 +121,9 @@ void Kataglyphis::VulkanRendererInternals::PostStage::recordCommands(vk::Command
 
     // Colour output as the destination, not none: a frame capture's barrier chains from it.
     Kataglyphis::recordImageBarrier(commandBuffer,
-      Kataglyphis::buildImageMemoryBarrier(target.getImage(),
+      Kataglyphis::buildImageMemoryBarrier(target_image,
         vk::ImageLayout::eColorAttachmentOptimal,
-        vk::ImageLayout::ePresentSrcKHR,
+        output.finalLayout,
         vk::PipelineStageFlagBits2::eColorAttachmentOutput,
         vk::AccessFlagBits2::eColorAttachmentWrite,
         vk::PipelineStageFlagBits2::eColorAttachmentOutput,

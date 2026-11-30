@@ -1,6 +1,7 @@
 // Goldens: ray- and path-traced frames: convergence, controls, materials, the white furnaces and the traced sky.
 
 #include "ScopedLogCapture.hpp"
+#include "ScopedTempDir.hpp"
 #include "renderer/PathTracingDispatch.hpp"
 
 #include "GoldenRenderHarness.hpp"
@@ -622,6 +623,51 @@ TEST(GoldenRender, ShaderHotReloadRestartsThePathTracedMean)
 
     harness.render_frame();
     EXPECT_EQ(harness.feedback.pathTracingAccumulatedSamples, 2U) << "the restarted mean does not accumulate";
+}
+
+// F12's shot path-traces at its own size and camera, and hands the screen its history back, so the mean goes on.
+TEST(GoldenRender, F12KeepsThePathTracedMeanOnScreen)
+{
+    SKIP_WITHOUT_GPU();
+
+    // A lone card at 1 spp and one bounce keeps the traced frames and the 1920x1080 shot cheap.
+    ScopedModelOverride card(EMISSIVE_CARD_MODEL);
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    if (!harness.renderer->supportsHardwareRaytracing()) {
+        GTEST_SKIP() << "Hardware raytracing unsupported; path tracing unavailable.";
+    }
+    const Kataglyphis::TestSupport::ScopedTempDir dir("f12-path-traced");
+    ASSERT_FALSE(dir.path().empty());
+    harness.renderer->setScreenshotDirectory(dir.path());
+    auto &renderer_vars = harness.settings.renderer;
+    renderer_vars.pathTracing = true;
+    renderer_vars.pathTracingSamplesPerPixel = 1;
+    renderer_vars.pathTracingMaxBounces = 1;
+    harness.render_frames(SETTLE_FRAMES);
+    ASSERT_TRUE(harness.feedback.tracingReady) << "no TLAS after the warm-up, so nothing was path traced";
+    uint32_t width = 0;
+    uint32_t height = 0;
+    const std::vector<uint8_t> screen_before = harness.capture_frame(width, height);
+    ASSERT_FALSE(screen_before.empty()) << "Frame capture returned no pixels.";
+    const uint64_t before = harness.feedback.pathTracingAccumulatedSamples;
+    ASSERT_GE(before, 2U) << "the running mean did not accumulate";
+
+    renderer_vars.screenshot_requested = true;
+    harness.render_frame();
+    EXPECT_FALSE(renderer_vars.screenshot_requested) << "the request was not spent";
+    harness.renderer->waitForScreenshots();
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+    EXPECT_TRUE(std::filesystem::exists(dir.path() / "screenshot-000.png")) << "the shot saved nothing";
+    EXPECT_EQ(harness.feedback.pathTracingAccumulatedSamples, before + 1U) << "the shot's samples reached the screen's";
+    // The count alone would pass over a history the shot dropped: the next frame averages it in.
+    const std::vector<uint8_t> screen_after = harness.capture_frame(width, height);
+    ASSERT_EQ(screen_after.size(), screen_before.size());
+    EXPECT_EQ(harness.feedback.pathTracingAccumulatedSamples, before + 2U)
+      << "the screen's mean restarted after the shot";
+    const double luma_before = Kataglyphis::Test::GoldenMetrics::mean_luminance(screen_before);
+    const double luma_after = Kataglyphis::Test::GoldenMetrics::mean_luminance(screen_after);
+    EXPECT_NEAR(luma_after, luma_before, 0.05 * luma_before + 1.0) << "the mean on screen lost its history to the shot";
 }
 
 // Tiles and sample chunks change only the float summation order: each sample's index in the mean seeds it.

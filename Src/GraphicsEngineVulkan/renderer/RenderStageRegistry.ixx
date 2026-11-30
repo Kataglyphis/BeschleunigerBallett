@@ -22,12 +22,16 @@ struct RenderStageFrame
 {
     vk::CommandBuffer commandBuffer{};
     uint32_t imageIndex = 0;
-    // The scene passes draw at the render-scaled scene extent; post, FXAA and the swapchain image at the output's.
+    // The scene passes draw at the render-scaled scene extent; post, FXAA and the output image at the output's.
     vk::Extent2D sceneExtent{};
     vk::Extent2D outputExtent{};
-    vk::Image swapchainImage{};
-    vk::ImageView swapchainImageView{};
-    vk::Format swapchainFormat = vk::Format::eUndefined;
+    // The acquired swapchain image, or F12's offscreen shot, which has no editor and is never presented.
+    vk::Image outputImage{};
+    vk::ImageView outputImageView{};
+    vk::Format outputFormat = vk::Format::eUndefined;
+    // Where post leaves the output and a later stage hands it back: ePresentSrcKHR, or the shot's eTransferSrcOptimal.
+    vk::ImageLayout outputLayout = vk::ImageLayout::ePresentSrcKHR;
+    bool drawsEditor = true;
     // Ray or path tracing draws this frame, so the raster and shadow stages stand down.
     bool tracingOwnsFrame = false;
 };

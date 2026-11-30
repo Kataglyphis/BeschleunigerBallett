@@ -11,6 +11,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 #include "common/SceneUboMarshal.hpp"
@@ -38,6 +39,7 @@ import kataglyphis.shared.imgui.widgets;
 import kataglyphis.vulkan.debug;
 import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.oxidant_diagnostics;
+import kataglyphis.vulkan.quality_preset;
 import kataglyphis.vulkan.queue_family_indices;
 import kataglyphis.vulkan.render_scale;
 import kataglyphis.vulkan.window;
@@ -163,6 +165,8 @@ constexpr const char *kRepositoryUrl = "https://github.com/Kataglyphis/Beschleun
 
 constexpr std::array<const char *, 3> kRenderModeLabels = { "Raster", "Ray traced", "Path traced" };
 constexpr std::array<const char *, 2> kRasterPathLabels = { "Forward", "Deferred" };
+// Low, Medium, High and Ultra, OxidANT's QualityPreset::ALL.
+constexpr std::size_t kQualityPresetCount = 4;
 constexpr std::array kUiScaleSteps = { 0.85F, 1.0F, 1.15F, 1.3F, 1.5F };
 constexpr std::array<const char *, kUiScaleSteps.size()> kUiScaleLabels = { "85 %",
     "100 %",
@@ -1336,6 +1340,34 @@ void GUI::renderSkyInspector()
     studioEndDisabled();
 }
 
+// Rust's QUALITY row: the preset the settings are at, Custom after an edit of a knob one sets; Custom cannot be picked.
+void GUI::renderQualityRows()
+{
+    // OxidANT's four, then Custom; QualityPresetDrift holds the count.
+    static const std::vector<std::string> presets = Kataglyphis::qualityPresetLabels();
+    std::array<const char *, kQualityPresetCount + 1> labels{};
+    labels.fill("");
+    for (std::size_t index = 0; index < std::min(presets.size(), kQualityPresetCount); ++index) {
+        labels[index] = presets[index].c_str();
+    }
+    labels.back() = "Custom";
+    constexpr std::array<bool, kQualityPresetCount + 1> pickable = { true, true, true, true, false };
+
+    sectionHeader("QUALITY");
+    if (beginStudioProperties("##quality", propertyLabelWidth())) {
+        studioPropertyLabel(
+          "Preset", "Low and Medium render deferred with FXAA and steer the render scale; High is the default");
+        const std::optional<std::size_t> matching =
+          Kataglyphis::matchingQualityPreset(guiRendererSharedVars, guiSceneSharedVars);
+        int picked = static_cast<int>(matching.value_or(kQualityPresetCount));
+        if (studioSegmented("##quality_preset", &picked, labels, pickable, -1.0F)) {
+            std::ignore = Kataglyphis::applyQualityPreset(
+              static_cast<std::size_t>(picked), guiRendererSharedVars, guiSceneSharedVars);
+        }
+        endStudioProperties();
+    }
+}
+
 // Rust's render-scale rows: the scene's share of the output, by hand or steered toward a frame rate.
 void GUI::renderRenderScaleRows()
 {
@@ -1375,6 +1407,7 @@ void GUI::renderRenderInspector()
                                            : "Ray and path tracing start once a model has loaded.");
     }
 
+    renderQualityRows();
     renderRenderScaleRows();
 
     studioBeginDisabled(mode != 0);

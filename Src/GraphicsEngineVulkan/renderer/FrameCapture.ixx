@@ -160,12 +160,13 @@ class FrameCapture
             .nextAccess = vk::AccessFlagBits2::eNone });
     }
 
-    // The same copy of `region` from a colour attachment a pass just wrote, handed back for the next draw into it.
-    void recordAttachmentRegion(const std::shared_ptr<VulkanDevice> &device,
+    // The same copy of an output the frame's last pass left in `layout`, F12's offscreen shot in eTransferSrcOptimal.
+    void recordOutput(const std::shared_ptr<VulkanDevice> &device,
       vk::CommandBuffer &commandBuffer,
       vk::Image image,
-      vk::Rect2D region,
+      vk::Extent2D extent,
       vk::Format imageFormat,
+      vk::ImageLayout layout,
       bool deviceLostDetected)
     {
         armed = false;
@@ -175,13 +176,13 @@ class FrameCapture
         recordCopy(device,
           commandBuffer,
           image,
-          region,
+          vk::Rect2D{ {}, extent },
           imageFormat,
-          CopySource{ .layout = vk::ImageLayout::eColorAttachmentOptimal,
+          CopySource{ .layout = layout,
             .lastStages = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
             .lastAccess = vk::AccessFlagBits2::eColorAttachmentWrite,
-            .nextStages = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
-            .nextAccess = vk::AccessFlagBits2::eColorAttachmentRead | vk::AccessFlagBits2::eColorAttachmentWrite });
+            .nextStages = vk::PipelineStageFlagBits2::eBottomOfPipe,
+            .nextAccess = vk::AccessFlagBits2::eNone });
     }
 
     // The same copy from a colour image the frame leaves in `layout` after `lastStages` last touched it.
