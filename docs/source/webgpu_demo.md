@@ -33,7 +33,8 @@ Open the demo full-page ↗
 - **The Colosseum** is AssetANT's `Colosseum-web` release, pinned in `Resources/assets.lock`. The
   docs build fetches it with the hub's fetcher and puts `Colosseum-web.glb` beside the demo's page,
   where the picker loads it from; without the archive the demo publishes without it, with a
-  warning. Colosseum by [Sulo456](https://github.com/Sulo456), CC BY 4.0, converted to glTF by
+  warning. Since v2 its meshes are compressed by gltfpack (`EXT_meshopt_compression`), 25.1 MB
+  against v1's 61.2. Colosseum by [Sulo456](https://github.com/Sulo456), CC BY 4.0, converted to glTF by
   AssetANT; its `ATTRIBUTION.txt` and `LICENSES/` sit in `webgpu-demo/Colosseum-web/`.
 - **Fonts**: the editor embeds Dear ImGui's Roboto Medium (Apache-2.0) and Cousine (OFL-1.1), and
   two symbol subsets of egui's emoji fonts for its debug windows: Noto Emoji (OFL-1.1) and

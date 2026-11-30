@@ -182,6 +182,14 @@ the GitHub releases themselves.
 
 ### Changed
 
+- `Resources/assets.lock` pins AssetANT's `Colosseum-web-v2` (prepared, published after the owner's okay): v1's GLB
+  with its meshes compressed by gltfpack 1.3 (`-kv -ke -vpf -vtf -vp 16 -vt 16 -cc`, `EXT_meshopt_compression`), which
+  both renderers read since N4, so the demo's `Colosseum-web.glb` shrinks from 61.2 to 25.1 MB and the archive from
+  18.4 to 15.8 MB. Textures, materials, the active camera and every triangle are v1's; the six cameras and the sun keep their
+  nodes' names and lose their own. In the golden harness's frame at `Kamera_Arena` 0.16 % of the pixels (1,486) differ
+  by more than 64, slivers where coplanar pavilion faces swap; gltfpack's default 14 bits gave 3,953, and its integer default (no `-vpf -vtf`) warns of 161 % position
+  and 64 % UV error on the 8 km ground and tiling UVs.
+
 - The C++ frame path stalls less (plan C7). The editor's library pick loads on the `AsyncModelParse` worker as a
   drop does: the old scene draws until the new one lands, a pick that does not load keeps it (the synchronous
   `Scene::reloadModel` emptied it first), and a pick during a running parse waits instead of joining it on the frame
