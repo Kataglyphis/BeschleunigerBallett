@@ -2,6 +2,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <utility>
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
@@ -35,6 +36,32 @@ struct BlasInput
 class ASManager
 {
   public:
+    /// Structures a rebuild replaced; the caller releases them once no frame in flight traces them.
+    class Retired
+    {
+      public:
+        void add(vk::AccelerationStructureKHR handle, VulkanBuffer &&buffer)
+        {
+            if (handle) { handles.push_back(handle); }
+            addBuffer(std::move(buffer));
+        }
+        void addBuffer(VulkanBuffer &&buffer)
+        {
+            if (buffer.getBuffer()) { buffers.push_back(std::move(buffer)); }
+        }
+        [[nodiscard]] bool empty() const { return handles.empty() && buffers.empty(); }
+        void release(vk::Device device)
+        {
+            for (vk::AccelerationStructureKHR handle : handles) { device.destroyAccelerationStructureKHR(handle); }
+            handles.clear();
+            buffers.clear();
+        }
+
+      private:
+        std::vector<vk::AccelerationStructureKHR> handles;
+        std::vector<VulkanBuffer> buffers;
+    };
+
     ASManager();
 
     vk::AccelerationStructureKHR &getTLAS() { return tlas.vulkanAS; };
@@ -54,13 +81,16 @@ class ASManager
     // nothing, when canUpdateTLAS is not.
     bool recordTLASUpdate(vk::CommandBuffer commandBuffer, Kataglyphis::Scene *scene);
 
+    // What the builds since the last call replaced, for the caller to release once no frame in flight reads it.
+    [[nodiscard]] Retired takeRetired() { return std::exchange(retired, {}); }
+
     // Test instrumentation: a transform change must update the TLAS, not build it again.
     [[nodiscard]] std::uint64_t getTlasBuildCount() const { return tlasBuildCount; }
     [[nodiscard]] std::uint64_t getTlasUpdateCount() const { return tlasUpdateCount; }
     // Test seam, called only by the renderer's: drops the TLAS the way a failed createTLAS leaves it.
     void simulateMissingTlasForTesting()
     {
-        if (vulkanDevice) { releaseTLAS(vulkanDevice); }
+        if (vulkanDevice) { releaseTLAS(); }
     }
 
     // Every BLAS built so far, compaction copies not counted; the incremental-append golden reads it.
@@ -85,12 +115,14 @@ class ASManager
     std::vector<vk::AccelerationStructureKHR> tlasBlas;
     std::uint64_t tlasBuildCount = 0;
     std::uint64_t tlasUpdateCount = 0;
+    // Replaced BLAS and TLAS, kept until takeRetired; cleanUp releases them on an idle device.
+    Retired retired;
 
     // One instance per model: its BLAS, its transform and its first mesh's flat index.
     [[nodiscard]] std::vector<vk::AccelerationStructureInstanceKHR> tlasInstances(const VulkanDevice &device,
       const Kataglyphis::Scene &scene,
       const std::vector<uint32_t> &meshBaseOffsets) const;
-    void releaseTLAS(const std::shared_ptr<VulkanDevice> &device);
+    void releaseTLAS();
 
     // Builds one BLAS per model from blas.size() on, in one batch through one scratch buffer.
     bool

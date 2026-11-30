@@ -138,6 +138,23 @@ auto getAvailableModelDisplayNames() -> std::span<const std::string>
     return s_cached_model_display_names;
 }
 
+auto addModelRowForTesting(const std::string &path) -> int
+{
+    scanAvailableModels();
+    if (const int existing = modelIndexOf(s_cached_model_paths, path); existing >= 0) { return existing; }
+    s_cached_model_paths.push_back(path);
+    s_cached_model_display_names.push_back(computeModelDisplayName(path));
+    return static_cast<int>(s_cached_model_paths.size()) - 1;
+}
+
+void removeModelRowForTesting(std::string_view path)
+{
+    const int row = modelIndexOf(s_cached_model_paths, path);
+    if (row < 0) { return; }
+    s_cached_model_paths.erase(s_cached_model_paths.begin() + row);
+    s_cached_model_display_names.erase(s_cached_model_display_names.begin() + row);
+}
+
 auto modelIndexOf(std::span<const std::string> availablePaths, std::string_view relativePath) -> int
 {
     if (relativePath.empty()) { return -1; }

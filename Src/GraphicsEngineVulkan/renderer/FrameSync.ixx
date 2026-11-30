@@ -167,6 +167,8 @@ class FrameSync
     // stored handle.
     vk::Semaphore &imageAvailableSemaphore() { return image_available[current_frame]; }
     vk::Fence &inFlightFence() { return in_flight_fences[current_frame]; }
+    [[nodiscard]] vk::Fence inFlightFenceAt(size_t slot) const
+    { return slot < in_flight_fences.size() ? in_flight_fences[slot] : vk::Fence{}; }
 
     // Handles keyed by swapchain image index.
     vk::Semaphore &renderFinishedSemaphore(uint32_t image_index) { return render_finished_by_image[image_index]; }

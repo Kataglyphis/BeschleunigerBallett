@@ -5,6 +5,11 @@
 #include <vulkan/vulkan.hpp>
 
 #include "common/Globals.hpp"
+#include "renderer/FrameRetireQueue.hpp"
+
+#include <cstdint>
+#include <tuple>
+#include <vector>
 
 import kataglyphis.vulkan.frame_sync;
 
@@ -81,6 +86,65 @@ TEST(FrameSyncUnit, ResetAndSizeClampsToMaxFrameDraws)
     EXPECT_EQ(frame_sync.inFlightFenceCount(), static_cast<uint32_t>(Kataglyphis::MAX_FRAME_DRAWS));
     EXPECT_EQ(frame_sync.renderFinishedCount(), large_image_count);
     EXPECT_EQ(frame_sync.imagesInFlightFenceCount(), large_image_count);
+}
+
+// A scene change retires what it replaced behind the frames already submitted; a later frame must not hold it.
+TEST(FrameRetireQueueUnit, AResourceIsReleasedOnlyOnceTheLastFrameBeforeItsRetirementCompletes)
+{
+    Kataglyphis::FrameSerials serials;
+    serials.reset(2);
+    Kataglyphis::FrameRetireQueue queue;
+    std::vector<int> released;
+
+    std::ignore = serials.markSubmitted(0);
+    std::ignore = serials.markSubmitted(1);
+    queue.retire(serials.submitted(), [&released] { released.push_back(1); });
+    std::ignore = serials.markSubmitted(0);
+    queue.retire(serials.submitted(), [&released] { released.push_back(2); });
+
+    // Slot 1 holds frame 2, the last one submitted before the first retirement; slot 0 now holds frame 3.
+    serials.markSlotComplete(0);
+    EXPECT_EQ(serials.completed(), 3U) << "a signaled fence completes its frame and every earlier one";
+    EXPECT_EQ(queue.releaseCompleted(serials.completed()), 2U);
+    EXPECT_EQ(released, (std::vector<int>{ 1, 2 })) << "released out of retirement order";
+
+    queue.retire(serials.submitted(), [&released] { released.push_back(3); });
+    std::ignore = serials.markSubmitted(1);
+    EXPECT_EQ(queue.releaseCompleted(serials.completed()), 1U) << "frame 3 completed before the retirement";
+    queue.retire(serials.submitted(), [&released] { released.push_back(4); });
+    serials.markSlotComplete(0);
+    EXPECT_EQ(queue.releaseCompleted(serials.completed()), 0U) << "released while frame 4 may still read it";
+    EXPECT_EQ(queue.size(), 1U);
+    serials.markSlotComplete(1);
+    EXPECT_EQ(queue.releaseCompleted(serials.completed()), 1U);
+    EXPECT_EQ(released, (std::vector<int>{ 1, 2, 3, 4 }));
+}
+
+TEST(FrameRetireQueueUnit, ADrainOrANewSetOfFencesCompletesEveryFrameAndTeardownReleasesTheRest)
+{
+    Kataglyphis::FrameSerials serials;
+    serials.reset(3);
+    std::ignore = serials.markSubmitted(0);
+    std::ignore = serials.markSubmitted(1);
+    EXPECT_EQ(serials.completed(), 0U);
+    serials.markIdle();
+    EXPECT_EQ(serials.completed(), 2U);
+    std::ignore = serials.markSubmitted(2);
+    serials.reset(2);
+    EXPECT_EQ(serials.completed(), 3U) << "new fences are created only after a drain";
+    // A slot past the fences, as during a swapchain recreation, records nothing.
+    std::ignore = serials.markSubmitted(5);
+    serials.markSlotComplete(5);
+    EXPECT_EQ(serials.completed(), 3U);
+
+    int released = 0;
+    {
+        Kataglyphis::FrameRetireQueue queue;
+        queue.retire(serials.submitted(), [&released] { ++released; });
+        queue.retire(serials.submitted(), {});
+        EXPECT_EQ(queue.size(), 1U) << "an empty release was queued";
+    }
+    EXPECT_EQ(released, 1) << "the queue's destruction dropped what it held";
 }
 
 }// namespace

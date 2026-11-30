@@ -31,7 +31,8 @@ class Model
 
     void cleanUp();
 
-    /// `firstVertex` is the vertex of the caller's array that `indices` count from (Mesh's constructor).
+    /// `firstVertex` is the vertex of the caller's array that `indices` count from (Mesh's constructor); with a `batch`
+    /// the mesh's buffers are written once the batch is finished.
     void add_new_mesh(const std::shared_ptr<VulkanDevice> &vulkan_device,
       vk::CommandPool command_pool,
       std::span<const Vertex> vertices,
@@ -40,7 +41,8 @@ class Model
       std::span<const ObjMaterial> materials,
       bool double_sided = false,
       bool alpha_blended = false,
-      unsigned int firstVertex = 0);
+      unsigned int firstVertex = 0,
+      UploadBatch *batch = nullptr);
 
     uint32_t getTextureCount() const { return static_cast<uint32_t>(modelTextures.size()); };
     std::vector<Texture> &getTextures() { return modelTextures; }

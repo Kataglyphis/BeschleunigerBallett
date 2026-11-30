@@ -17,6 +17,10 @@ std::string getModelFile();
 glm::mat4 getModelMatrix();
 std::span<const std::string> getAvailableModelPaths();
 std::span<const std::string> getAvailableModelDisplayNames();
+// Test seam, called by no engine code: the scan is cached per process, so a row no scan finds is listed by hand, last,
+// until removed. Returns its row; a path already listed keeps its own.
+int addModelRowForTesting(const std::string &path);
+void removeModelRowForTesting(std::string_view path);
 std::string resolveModelPath(const std::string &relativeModelPath);
 std::string_view defaultModelRelativePath();
 // The library row holding relativePath, or -1 when none does: nothing loaded, or a path the scan does not list.

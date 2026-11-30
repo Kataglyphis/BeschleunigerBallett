@@ -395,7 +395,7 @@ an image transition, or the loader upload path:
    plus every `Integration` test; the counts are in the machine-readable marker below, which
    `BuildIntegrity.GoldenTestCountsInDocsMatchTheSuite` pins against the suite source.
 
-<!-- golden-counts: defined=121 runnable=119 integration=29 total=148 excluded=3 -->
+<!-- golden-counts: defined=121 runnable=119 integration=33 total=152 excluded=3 -->
 
 This makes what the container can only compile-check (device creation, image barriers, the
 deferred/forward command streams, path/ray tracing) verifiable.
@@ -743,9 +743,12 @@ VMA packs buffers side by side into shared blocks (`VulkanBuffer::create`). Plan
 
 ## Device loss: breadcrumbs and fault info
 
-A device loss (`VK_ERROR_DEVICE_LOST` from a fence wait, a submit, a capture's wait or the idle
-wait before a swapchain recreation, which then rebuilds nothing) logs one block at error level,
-once per device. Its header lines start with `Device loss`, its detail lines with two spaces:
+A device loss (`VK_ERROR_DEVICE_LOST` from a fence wait, a submit, a capture's wait or any of the
+renderer's idle waits, which then rebuild nothing: a swapchain recreation, a render-scale change, the
+raster-path switch, a shader hot reload, a shadow or cloud-depth rebuild, a move's full refresh,
+`addModel`, a screenshot) logs one block at error level, once per device; every idle wait but the
+destructor's goes through `waitForDeviceIdleOrEndRun`, and
+`BuildIntegrity.EveryIdleWaitResultIsChecked` fails a dropped result. Its header lines start with `Device loss`, its detail lines with two spaces:
 
 ```
 Device loss breadcrumbs from VK_AMD_buffer_marker, each image's last submitted frame, oldest first:
@@ -780,7 +783,8 @@ Device loss fault info: <the driver's description>
 - **Tested without a loss.** `GpuBreadcrumbsUnit.*` drive the trail, the analysis and the report
   with fake marker values, `PhysicalDeviceChoicesUnit` the gating, and
   `Integration.SimulatedDeviceLossLogsTheBreadcrumbsOfEachImagesLastFrameOnce` and
-  `ALossFirstSeenBySwapchainRecreationLogsTheBreadcrumbsAndRebuildsNothing` the block after
+  `ALossFirstSeenBySwapchainRecreationLogsTheBreadcrumbsAndRebuildsNothing` and
+  `AFailedIdleWaitBeforeAHotReloadOrARasterPathSwitchEndsTheRun` the block after
   `simulateDeviceLossForTesting()`. A simulated loss skips the checkpoint and fault queries, which
   are valid only on a lost device.
 

@@ -101,7 +101,7 @@ bool PunctualShadowMaps::isSupported() const
 
 void PunctualShadowMaps::createCubeArray(uint32_t cubes, uint32_t size)
 {
-    cubeArray = std::make_unique<Texture>();
+    cubeArray = std::make_shared<Texture>();
     cubeArray->createImage(device,
       "punctual shadow cubes",
       size,
@@ -172,7 +172,10 @@ void PunctualShadowMaps::setSlots(std::span<const PunctualShadowSlot> newSlots)
     const uint32_t cubes = std::max(slotCount(), 1U);
     const uint32_t size = slots.empty() ? 1U : PUNCTUAL_SHADOW_RESOLUTION;
     if (cubes != cubeCount || size != resolution) {
-        releaseCubeArray();
+        // Frames in flight may still sample the old array: it goes to takeRetired() instead of being destroyed.
+        if (cubeArray) { retired.add(std::move(cubeArray), std::move(slotViews)); }
+        slotViews.clear();
+        cubeCount = 0;
         createCubeArray(cubes, size);
     }
 }
@@ -357,6 +360,7 @@ void PunctualShadowMaps::cleanUp()
     for (auto &buffer : faceMatrixBuffers) { buffer.cleanUp(); }
     faceMatrixBuffers.clear();
     releaseCubeArray();
+    retired.release(device->getLogicalDevice());
     slots.clear();
     resolution = 1;
     device.reset();

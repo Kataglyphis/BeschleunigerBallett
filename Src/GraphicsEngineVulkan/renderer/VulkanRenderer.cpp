@@ -6,6 +6,7 @@ module;
 #include "common/SceneUboMarshal.hpp"
 #include "common/Utilities.hpp"
 #include "common/host_device_shared_vars.hpp"
+#include "renderer/FrameRetireQueue.hpp"
 #include "renderer/PathTracingHistory.hpp"
 #include "renderer/SwapChainDetails.hpp"
 #include "renderer/accelerationStructures/TlasInstance.hpp"
@@ -38,6 +39,7 @@ module;
 #include <array>
 #include <cstring>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <span>
 #include <string>
@@ -84,6 +86,7 @@ import kataglyphis.vulkan.global_ubo;
 import kataglyphis.vulkan.swapchain;
 import kataglyphis.vulkan.window;
 import kataglyphis.vulkan.color_attachment;
+import kataglyphis.vulkan.model;
 import kataglyphis.vulkan.model_file_kind;
 import kataglyphis.shared.util.utf8_path;
 
@@ -334,12 +337,7 @@ bool Kataglyphis::VulkanRenderer::applyRenderScale()
     const ScaledExtent scaled = renderScaleExtent(frameSettings.renderer, output_extent.width, output_extent.height);
     if (vk::Extent2D{ scaled.width, scaled.height } == sceneTargetExtent) { return true; }
     // Frames in flight read every scene target the resize recreates; Auto changes the scale once a second at most.
-    vk::Result idle = waitForDeviceIdle();
-    if (device_loss_simulated) { idle = vk::Result::eErrorDeviceLost; }
-    if (idle != vk::Result::eSuccess) {
-        endRunOnVulkanError("Failed to wait for the device before a render-scale change!", idle);
-        return false;
-    }
+    if (!waitForDeviceIdleOrEndRun("Failed to wait for the device before a render-scale change!")) { return false; }
     resizeStagesToOutput();
     return true;
 }
@@ -389,15 +387,18 @@ bool Kataglyphis::VulkanRenderer::allocateRasterPathTargets()
     return true;
 }
 
-void Kataglyphis::VulkanRenderer::ensureRasterPathTargets()
+bool Kataglyphis::VulkanRenderer::ensureRasterPathTargets()
 {
-    if (rasterPathTargetsMatch()) { return; }
+    if (rasterPathTargetsMatch()) { return true; }
     // A frame in flight may still read the targets this frees; a mode switch is rare enough for a stall.
-    std::ignore = waitForDeviceIdle();
+    if (!waitForDeviceIdleOrEndRun("Failed to wait for the device before switching the raster path's targets!")) {
+        return false;
+    }
     std::ignore = allocateRasterPathTargets();
     bindSsaoDepths();
     updateGBufferDescriptorSets();
     bindCloudSceneDepth();
+    return true;
 }
 
 auto Kataglyphis::VulkanRenderer::supportsHardwareRaytracing() const -> bool
@@ -405,8 +406,10 @@ auto Kataglyphis::VulkanRenderer::supportsHardwareRaytracing() const -> bool
 
 void Kataglyphis::VulkanRenderer::finishModelLoad()
 {
-    // Frames in flight still read what the refresh replaces; only a replace already drained, in pollModelLoad.
-    std::ignore = waitForDeviceIdle();
+    // A replace drains nothing: the models it took out wait for the frames in flight, as the refresh's buffers do.
+    for (std::shared_ptr<Kataglyphis::Model> &replaced : scene->takeReplacedModels()) {
+        retireBehindFramesInFlight([model = std::move(replaced)]() mutable { model.reset(); });
+    }
     refreshAfterSceneChange(true);
 }
 
@@ -422,16 +425,25 @@ void Kataglyphis::VulkanRenderer::refreshAfterSceneChange(bool rebuildBottomLeve
     // Skipping any step leaves the model invisible or traced through stale descriptors.
     rebuildObjectDescriptions();
 
-    // Before updateAllDescriptorSets, which binds the new TLAS and resets the path-tracing history.
     if (device->supportsHardwareAcceleratedRRT()) {
         if (rebuildBottomLevel) {
             asManager.createASForScene(device, graphics_command_pool.get(), scene);
         } else {
             asManager.createTLAS(device, graphics_command_pool.get(), scene);
         }
+        // The traced world changed, so history from the half-loaded scene must not stay in the mean.
+        if (asManager.hasTLAS()) { pathTracingAccumulatedSamples = 0; }
+    }
+    if (Kataglyphis::VulkanRendererInternals::ASManager::Retired structures = asManager.takeRetired();
+      !structures.empty()) {
+        retireBehindFramesInFlight(
+          [logical = device->getLogicalDevice(),
+            retired = std::make_shared<Kataglyphis::VulkanRendererInternals::ASManager::Retired>(
+              std::move(structures))] { retired->release(logical); });
     }
 
-    updateAllDescriptorSets();
+    // A frame in flight may still use any image's sets; each is rewritten once its image's last frame is done.
+    markSceneDescriptorsStale();
 }
 
 void Kataglyphis::VulkanRenderer::updateStateDueToUserInput(const RenderSettings &settings, RendererFeedback &feedback)
@@ -462,8 +474,7 @@ void Kataglyphis::VulkanRenderer::updateStateDueToUserInput(const RenderSettings
     // The editor's Restart accumulation: the next path-traced frame starts the mean over.
     if (settings.renderer.pathTracingRestartRequested) { pathTracingAccumulatedSamples = 0; }
     handleScreenshotRequest(settings.renderer);
-    ensureRasterPathTargets();
-    if (!applyRenderScale()) {
+    if (!ensureRasterPathTargets() || !applyRenderScale()) {
         feedback = output;
         return;
     }
@@ -538,7 +549,9 @@ void Kataglyphis::VulkanRenderer::handleCloudDepthSourceChange()
 {
     if (cloudDepthSourceForThisFrame() == boundCloudDepthSource) { return; }
     // The clouds' one descriptor set may still be in flight; a mode switch is rare enough for a stall.
-    (void)waitForDeviceIdle();
+    if (!waitForDeviceIdleOrEndRun("Failed to wait for the device before rebinding the clouds' scene depth!")) {
+        return;
+    }
     bindCloudSceneDepth();
 }
 
@@ -601,15 +614,19 @@ void Kataglyphis::VulkanRenderer::applyPunctualShadowSlots(std::vector<glm::vec4
 {
     const AABB bounds = sceneWorldBounds(*scene);
     punctualShadowSlots = assignPunctualShadowSlots(packedLights, bounds.min, bounds.max);
-    // A reallocated cube array would go from under the frames still sampling it.
-    if (!punctualShadows.keepsCubeArray(punctualShadowSlots)) { std::ignore = waitForDeviceIdle(); }
     punctualShadows.setSlots(punctualShadowSlots);
+    // A reallocated cube array waits for the frames still sampling it, as the refresh's buffers do.
+    if (Kataglyphis::PunctualShadowMaps::Retired cubes = punctualShadows.takeRetired(); !cubes.empty()) {
+        retireBehindFramesInFlight([logical = device->getLogicalDevice(),
+                                     retired = std::make_shared<Kataglyphis::PunctualShadowMaps::Retired>(
+                                       std::move(cubes))] { retired->release(logical); });
+    }
 }
 
 void Kataglyphis::VulkanRenderer::handleShadowResolutionChange(const GUISceneSharedVars &sceneSettings)
 {
     if (sceneSettings.shadow_resolution_changed) {
-        (void)waitForDeviceIdle();
+        if (!waitForDeviceIdleOrEndRun("Failed to wait for the device before a shadow-resolution change!")) { return; }
 
         reinitShadowMapForCurrentSettings();
 
@@ -631,7 +648,7 @@ void Kataglyphis::VulkanRenderer::handleModelTransformChange(const GUISceneShare
             pathTracingAccumulatedSamples = 0;
             if (queueTransformUpdate()) { return; }
 
-            (void)waitForDeviceIdle();
+            if (!waitForDeviceIdleOrEndRun("Failed to wait for the device before a model move's rebuild!")) { return; }
             refreshAfterSceneChange(false);
         }
     }
@@ -686,7 +703,52 @@ void Kataglyphis::VulkanRenderer::recordTransformUpdate(vk::CommandBuffer comman
 vk::Result Kataglyphis::VulkanRenderer::waitForDeviceIdle()
 {
     ++deviceIdleWaits;
-    return device->getLogicalDevice().waitIdle();
+    const vk::Result idle = device->getLogicalDevice().waitIdle();
+    if (idle == vk::Result::eSuccess) {
+        frameSerials.markIdle();
+        std::ignore = sceneRetireQueue.releaseCompleted(frameSerials.completed());
+    }
+    return idle;
+}
+
+bool Kataglyphis::VulkanRenderer::waitForDeviceIdleOrEndRun(const char *message)
+{
+    vk::Result idle = waitForDeviceIdle();
+    if (device_loss_simulated) { idle = vk::Result::eErrorDeviceLost; }
+    if (idle != vk::Result::eSuccess) {
+        endRunOnVulkanError(message, idle);
+        return false;
+    }
+    return true;
+}
+
+void Kataglyphis::VulkanRenderer::retireBehindFramesInFlight(std::function<void()> release)
+{ sceneRetireQueue.retire(frameSerials.submitted(), std::move(release)); }
+
+void Kataglyphis::VulkanRenderer::releaseRetiredSceneResources()
+{
+    if (sceneRetireQueue.size() == 0) { return; }
+    for (std::size_t slot = 0; slot < frameSync.inFlightFenceCount(); ++slot) {
+        const vk::Fence fence = frameSync.inFlightFenceAt(slot);
+        if (fence && device->getLogicalDevice().getFenceStatus(fence) == vk::Result::eSuccess) {
+            frameSerials.markSlotComplete(slot);
+        }
+    }
+    std::ignore = sceneRetireQueue.releaseCompleted(frameSerials.completed());
+}
+
+void Kataglyphis::VulkanRenderer::markSceneDescriptorsStale()
+{ sceneDescriptorsStale.assign(vulkanSwapChain.getNumberSwapChainImages(), 1); }
+
+void Kataglyphis::VulkanRenderer::refreshStaleSceneDescriptors(uint32_t image_index)
+{
+    if (image_index >= sceneDescriptorsStale.size() || sceneDescriptorsStale[image_index] == 0) { return; }
+    sceneDescriptorsStale[image_index] = 0;
+    writeObjectDescriptionDescriptorsForImage(image_index);
+    writeTexturesForImage(image_index);
+    if (device->supportsHardwareAcceleratedRRT() && asManager.hasTLAS()) {
+        writeRaytracingDescriptorsForImage(image_index);
+    }
 }
 
 void Kataglyphis::VulkanRenderer::handleModelReloadRequest(const GUISceneSharedVars &sceneSettings)
@@ -703,13 +765,14 @@ void Kataglyphis::VulkanRenderer::handleModelReloadRequest(const GUISceneSharedV
 
 void Kataglyphis::VulkanRenderer::simulateMissingTlasForTesting()
 {
-    std::ignore = waitForDeviceIdle();
+    if (!waitForDeviceIdleOrEndRun("Failed to wait for the device before dropping the TLAS!")) { return; }
     asManager.simulateMissingTlasForTesting();
+    asManager.takeRetired().release(device->getLogicalDevice());
 }
 
 void Kataglyphis::VulkanRenderer::simulateFailedAmbientBakeForTesting()
 {
-    std::ignore = waitForDeviceIdle();
+    if (!waitForDeviceIdleOrEndRun("Failed to wait for the device before the failed bake!")) { return; }
     ambientMaps.cleanUp();
     ambientMaps.init(device, graphics_command_pool.get());
     // A cube without a view, as SkyBox::uploadCubeMapFaces leaves one it could not fill.
@@ -720,7 +783,8 @@ void Kataglyphis::VulkanRenderer::simulateFailedAmbientBakeForTesting()
 
 void Kataglyphis::VulkanRenderer::shaderHotReload()
 {
-    std::ignore = waitForDeviceIdle();
+    // Every pipeline a frame in flight still executes is replaced.
+    if (!waitForDeviceIdleOrEndRun("Failed to wait for the device before a shader hot reload!")) { return; }
     renderStages.shaderHotReload();
 }
 
@@ -898,7 +962,7 @@ void Kataglyphis::VulkanRenderer::registerBuiltInStages()
 
 bool Kataglyphis::VulkanRenderer::removeRenderStage(std::string_view name)
 {
-    std::ignore = waitForDeviceIdle();
+    if (!waitForDeviceIdleOrEndRun("Failed to wait for the device before removing a render stage!")) { return false; }
     return renderStages.remove(name);
 }
 
@@ -906,7 +970,7 @@ bool Kataglyphis::VulkanRenderer::recordCommandsUnsubmittedForBenchmark()
 {
     constexpr uint32_t image_index = 0;
     if (command_buffers.empty() || frameSync.imagesInFlightFenceCount() == 0) { return false; }
-    ensureRasterPathTargets();
+    if (!ensureRasterPathTargets()) { return false; }
     // The buffer's last submit must have finished before it is reset.
     if (frameSync.imageInFlightFence(image_index)
         && device->getLogicalDevice().waitForFences(1, &frameSync.imageInFlightFence(image_index), VK_TRUE, UINT64_MAX)
@@ -964,7 +1028,10 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
     }
 
     // Before a resize, which recreates the targets that exist: drawFrame's settings may name the other raster path.
-    ensureRasterPathTargets();
+    if (!ensureRasterPathTargets()) {
+        end_imgui_frame_if_needed();
+        return;
+    }
     // drawFrame's settings may carry another scale than updateStateDueToUserInput's, as a test's do.
     if (!applyRenderScale()) {
         end_imgui_frame_if_needed();
@@ -1003,6 +1070,8 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
         abort_frame_with_fatal_error("Failed to wait for fences!", result);
         return;
     }
+    frameSerials.markSlotComplete(frameSync.currentFrame());
+    releaseRetiredSceneResources();
     // Reset for this frame's submit below, so the copies it guarded are marked finished first.
     frameCapture.fenceWaited(frameSync.inFlightFence());
     hdrCapture.fenceWaited(frameSync.inFlightFence());
@@ -1123,6 +1192,7 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
         return;
     }
     breadcrumbs.markSubmitted(image_index);
+    std::ignore = frameSerials.markSubmitted(frameSync.currentFrame());
     // Submitted: the frames after this one see the moved transforms in place.
     pendingLightRows.clear();
     tlasUpdatePending = false;
@@ -1194,13 +1264,8 @@ bool Kataglyphis::VulkanRenderer::recreateSwapChain()
         glfwWaitEvents();
     }
 
-    vk::Result idle = waitForDeviceIdle();
-    if (device_loss_simulated) { idle = vk::Result::eErrorDeviceLost; }
     // Nothing is rebuilt on a failed device, and a loss seen first here logs the trails before they are reset.
-    if (idle != vk::Result::eSuccess) {
-        endRunOnVulkanError("Failed to wait for the device before recreating the swapchain!", idle);
-        return false;
-    }
+    if (!waitForDeviceIdleOrEndRun("Failed to wait for the device before recreating the swapchain!")) { return false; }
 
     // createSynchronization() recreates every fence; after waitIdle the captured pixels stay readable.
     frameCapture.invalidateFence();
@@ -1225,11 +1290,7 @@ bool Kataglyphis::VulkanRenderer::recreateSwapChain()
       .imageCount = newImageCount });
 
     // A new image count re-provisions every per-image resource, not just the descriptor pools.
-    if (newImageCount != oldImageCount) {
-        reprovisionPerImageResources();
-        // updateAllDescriptorSets() does not rewrite the object-description binding.
-        updateObjectDescriptionDescriptorSets();
-    }
+    if (newImageCount != oldImageCount) { reprovisionPerImageResources(); }
 
     updateAllDescriptorSets();
     // Every depth image the clouds can read was just recreated.
@@ -1283,8 +1344,8 @@ std::optional<uint32_t> Kataglyphis::VulkanRenderer::addModel(const std::string 
 {
     if (!scene || !device) { return std::nullopt; }
 
-    // Nothing in flight may still read the descriptor sets rewritten below.
-    std::ignore = waitForDeviceIdle();
+    // Synchronous for its golden callers: a drain, the load, then the refresh.
+    if (!waitForDeviceIdleOrEndRun("Failed to wait for the device before adding a model!")) { return std::nullopt; }
 
     const std::optional<uint32_t> index =
       scene->loadAdditionalModel(device, graphics_command_pool.get(), modelPath, modelMatrix);
@@ -1300,8 +1361,11 @@ void Kataglyphis::VulkanRenderer::updateAllDescriptorSets()
     updateUBODescriptorSets();
     updatePostDescriptorSets();
     updateGBufferDescriptorSets();
+    updateObjectDescriptionDescriptorSets();
     updateTexturesInSharedRenderDescriptorSet();
     if (device->supportsHardwareAcceleratedRRT()) { updateRaytracingDescriptorSets(); }
+    // Every set was just written whole.
+    sceneDescriptorsStale.clear();
 }
 
 void Kataglyphis::VulkanRenderer::cleanUpDescriptorResources()
@@ -1349,6 +1413,8 @@ bool Kataglyphis::VulkanRenderer::record_commands(uint32_t image_index,
     }
 
     vk::CommandBuffer &commandBuffer = command_buffers[image_index];
+    // Every caller has waited for this image's last frame, so its sets are free to rewrite.
+    refreshStaleSceneDescriptors(image_index);
 
     // Per-pass GPU timing: the query slice must be reset outside any render pass.
     gpuTiming.beginFrame(commandBuffer, image_index);
@@ -1612,10 +1678,7 @@ void Kataglyphis::VulkanRenderer::renderScreenshot()
         return;
     }
     // The shot resizes the scene targets the frames in flight read.
-    if (const vk::Result idle = waitForDeviceIdle(); idle != vk::Result::eSuccess) {
-        endRunOnVulkanError("Failed to wait for the device before a screenshot!", idle);
-        return;
-    }
+    if (!waitForDeviceIdleOrEndRun("Failed to wait for the device before a screenshot!")) { return; }
     const vk::Extent2D shot_extent{ kScreenshotWidth, kScreenshotHeight };
     Texture target;
     Kataglyphis::VulkanRendererInternals::createColorAttachment(target,
@@ -1967,7 +2030,8 @@ Kataglyphis::VulkanRenderer::~VulkanRenderer()
 {
     if (!device) { return; }
     // Nothing may still be in flight when the members release; on a lost device the wait returns at once.
-    std::ignore = waitForDeviceIdle();
+    std::ignore = waitForDeviceIdle();// IDLE_RESULT_OK: teardown releases everything whatever the device's state
+    std::ignore = sceneRetireQueue.releaseAll();
     gpuTiming.writeJsonIfRequested();
     // A shot taken in the last frame still reaches the disk.
     waitForScreenshots();
@@ -2128,8 +2192,12 @@ void Kataglyphis::VulkanRenderer::createTracedDepthResources()
 
 void Kataglyphis::VulkanRenderer::rebuildObjectDescriptions()
 {
-    objectDescriptionBuffer.cleanUp();
-    punctualLightBuffer.cleanUp();
+    // Frames in flight still read both through their sets.
+    retireBehindFramesInFlight([descriptions = std::make_shared<VulkanBuffer>(std::move(objectDescriptionBuffer)),
+                                 lights = std::make_shared<VulkanBuffer>(std::move(punctualLightBuffer))] {
+        descriptions->cleanUp();
+        lights->cleanUp();
+    });
     create_object_description_buffer();
 }
 
@@ -2179,23 +2247,23 @@ void Kataglyphis::VulkanRenderer::create_object_description_buffer()
           packedLights)) {
         spdlog::error("VulkanRenderer::create_object_description_buffer: punctual-light upload failed.");
     }
-
-    updateObjectDescriptionDescriptorSets();
 }
 
 void Kataglyphis::VulkanRenderer::updateObjectDescriptionDescriptorSets()
 {
-    if (!objectDescriptionBuffer.getBuffer()) { return; }
-
     for (uint32_t i = 0; i < vulkanSwapChain.getNumberSwapChainImages(); i++) {
-        if (i >= sharedRenderDescriptors.sets().size()) { break; }
+        writeObjectDescriptionDescriptorsForImage(i);
+    }
+}
 
+void Kataglyphis::VulkanRenderer::writeObjectDescriptionDescriptorsForImage(uint32_t image_index)
+{
+    if (!objectDescriptionBuffer.getBuffer() || image_index >= sharedRenderDescriptors.sets().size()) { return; }
+    sharedRenderDescriptors.writeBuffer(
+      image_index, OBJECT_DESCRIPTION_BINDING, objectDescriptionBuffer.getBuffer(), VK_WHOLE_SIZE);
+    if (punctualLightBuffer.getBuffer()) {
         sharedRenderDescriptors.writeBuffer(
-          i, OBJECT_DESCRIPTION_BINDING, objectDescriptionBuffer.getBuffer(), VK_WHOLE_SIZE);
-        if (punctualLightBuffer.getBuffer()) {
-            sharedRenderDescriptors.writeBuffer(
-              i, PUNCTUAL_LIGHTS_BINDING, punctualLightBuffer.getBuffer(), VK_WHOLE_SIZE);
-        }
+          image_index, PUNCTUAL_LIGHTS_BINDING, punctualLightBuffer.getBuffer(), VK_WHOLE_SIZE);
     }
 }
 
@@ -2326,7 +2394,11 @@ void Kataglyphis::VulkanRenderer::create_command_buffers()
 }
 
 void Kataglyphis::VulkanRenderer::createSynchronization()
-{ frameSync.create(device->getLogicalDevice(), vulkanSwapChain.getNumberSwapChainImages()); }
+{
+    frameSync.create(device->getLogicalDevice(), vulkanSwapChain.getNumberSwapChainImages());
+    // Only ever after a drain or before the first frame, so every submit so far is complete.
+    frameSerials.reset(frameSync.inFlightFenceCount());
+}
 
 void Kataglyphis::VulkanRenderer::create_uniform_buffers()
 {
@@ -2361,37 +2433,36 @@ void Kataglyphis::VulkanRenderer::create_uniform_buffers()
 
 void Kataglyphis::VulkanRenderer::updateTexturesInSharedRenderDescriptorSet()
 {
-    if (sharedRenderDescriptors.sets().empty()) { return; }
+    for (uint32_t i = 0; i < vulkanSwapChain.getNumberSwapChainImages(); i++) { writeTexturesForImage(i); }
+}
+
+void Kataglyphis::VulkanRenderer::writeTexturesForImage(uint32_t image_index)
+{
+    if (image_index >= sharedRenderDescriptors.sets().size()) { return; }
 
     // Before the model early-returns: the shadow map exists without scene textures.
     if (Kataglyphis::Texture *shadow_map_array = dirShadowMap.getShadowMapArray();
       shadow_map_array != nullptr && shadow_map_array->getSampler()) {
-        for (uint32_t i = 0; i < vulkanSwapChain.getNumberSwapChainImages(); i++) {
-            sharedRenderDescriptors.writeImage(i,
-              SHADOW_MAP_BINDING,
-              shadow_map_array->getImageView(),
-              vk::ImageLayout::eShaderReadOnlyOptimal,
-              shadow_map_array->getSampler());
-        }
+        sharedRenderDescriptors.writeImage(image_index,
+          SHADOW_MAP_BINDING,
+          shadow_map_array->getImageView(),
+          vk::ImageLayout::eShaderReadOnlyOptimal,
+          shadow_map_array->getSampler());
     }
 
     if (Kataglyphis::Texture *cubes = punctualShadows.getCubeArray(); cubes != nullptr && cubes->getSampler()) {
-        for (uint32_t i = 0; i < vulkanSwapChain.getNumberSwapChainImages(); i++) {
-            sharedRenderDescriptors.writeImage(i,
-              PUNCTUAL_SHADOW_MAP_BINDING,
-              cubes->getImageView(),
-              vk::ImageLayout::eShaderReadOnlyOptimal,
-              cubes->getSampler());
-        }
+        sharedRenderDescriptors.writeImage(image_index,
+          PUNCTUAL_SHADOW_MAP_BINDING,
+          cubes->getImageView(),
+          vk::ImageLayout::eShaderReadOnlyOptimal,
+          cubes->getSampler());
     }
 
-    for (uint32_t i = 0; i < vulkanSwapChain.getNumberSwapChainImages(); i++) {
-        sharedRenderDescriptors.writeImage(i,
-          SSAO_BINDING,
-          ssaoStage.getOcclusion().getImageView(),
-          vk::ImageLayout::eShaderReadOnlyOptimal,
-          ssaoStage.getSampler());
-    }
+    sharedRenderDescriptors.writeImage(image_index,
+      SSAO_BINDING,
+      ssaoStage.getOcclusion().getImageView(),
+      vk::ImageLayout::eShaderReadOnlyOptimal,
+      ssaoStage.getSampler());
 
     if (ambientMaps.ready()) {
         const std::array<std::pair<int, Kataglyphis::Texture *>, 3> maps = {
@@ -2399,14 +2470,12 @@ void Kataglyphis::VulkanRenderer::updateTexturesInSharedRenderDescriptorSet()
             std::pair{ IBL_PREFILTERED_BINDING, &ambientMaps.getPrefiltered() },
             std::pair{ IBL_BRDF_LUT_BINDING, &ambientMaps.getBrdfLut() },
         };
-        for (uint32_t i = 0; i < vulkanSwapChain.getNumberSwapChainImages(); i++) {
-            for (const auto &[binding, texture] : maps) {
-                sharedRenderDescriptors.writeImage(i,
-                  static_cast<uint32_t>(binding),
-                  texture->getImageView(),
-                  vk::ImageLayout::eShaderReadOnlyOptimal,
-                  texture->getSampler());
-            }
+        for (const auto &[binding, texture] : maps) {
+            sharedRenderDescriptors.writeImage(image_index,
+              static_cast<uint32_t>(binding),
+              texture->getImageView(),
+              vk::ImageLayout::eShaderReadOnlyOptimal,
+              texture->getSampler());
         }
     }
 
@@ -2416,7 +2485,8 @@ void Kataglyphis::VulkanRenderer::updateTexturesInSharedRenderDescriptorSet()
     const Kataglyphis::FlattenedTexturePlan plan = Kataglyphis::planFlattenedTextureSlots(
       scene->getTextureCountPerModel(), static_cast<uint32_t>(MAX_TEXTURE_COUNT));
 
-    if (plan.exhausted) {
+    // Once per scene, not once per image.
+    if (plan.exhausted && image_index == 0) {
         spdlog::warn(
           "Texture slots exhausted: {} textures across {} models exceed MAX_TEXTURE_COUNT={} - "
           "models past the cap will sample the wrong slots.",
@@ -2444,10 +2514,8 @@ void Kataglyphis::VulkanRenderer::updateTexturesInSharedRenderDescriptorSet()
         image_info_texture_sampler.push_back(sampler_info);
     }
 
-    for (uint32_t i = 0; i < vulkanSwapChain.getNumberSwapChainImages(); i++) {
-        sharedRenderDescriptors.writeImageArray(i, TEXTURES_BINDING, image_info_textures);
-        sharedRenderDescriptors.writeImageArray(i, SAMPLER_BINDING, image_info_texture_sampler);
-    }
+    sharedRenderDescriptors.writeImageArray(image_index, TEXTURES_BINDING, image_info_textures);
+    sharedRenderDescriptors.writeImageArray(image_index, SAMPLER_BINDING, image_info_texture_sampler);
 }
 
 void Kataglyphis::VulkanRenderer::create_gbuffer_descriptor_resources()

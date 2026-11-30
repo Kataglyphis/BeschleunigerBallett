@@ -141,8 +141,8 @@ class GltfLoader
     /// The thread whose parseCpu decoded the textures, so a test sees the device thread decodes none.
     std::thread::id getTextureDecodeThread() const { return textureDecodeThread; }
 
-    /// How many submits the last uploadParsed spent on its textures: one per fill of the staging ring.
-    std::size_t getTextureUploadSubmits() const { return textureUploadSubmits; }
+    /// How many submits the last uploadParsed spent on its textures and mesh buffers: one per fill of the staging ring.
+    std::size_t getUploadSubmits() const { return uploadSubmits; }
 
   private:
     void clearParsed();
@@ -183,7 +183,7 @@ class GltfLoader
     std::optional<PunctualLight> sun;
     SceneMetadata metadata;
     std::thread::id textureDecodeThread;
-    std::size_t textureUploadSubmits = 0;
+    std::size_t uploadSubmits = 0;
 };
 
 }// namespace Kataglyphis

@@ -1,5 +1,6 @@
 module;
 
+#include <cstdint>
 #include <vulkan/vulkan.hpp>
 
 export module kataglyphis.vulkan.command_buffer_manager;
@@ -10,4 +11,6 @@ vk::CommandBuffer beginCommandBuffer(vk::Device device, vk::CommandPool command_
   vk::CommandPool command_pool,
   vk::Queue queue,
   vk::CommandBuffer &command_buffer) -> bool;
+/// Every endAndSubmitCommandBuffer submit this process made, so a test can count what an upload paid.
+[[nodiscard]] std::uint64_t singleUseSubmitCount();
 }// namespace Kataglyphis::VulkanRendererInternals::CommandBufferManager

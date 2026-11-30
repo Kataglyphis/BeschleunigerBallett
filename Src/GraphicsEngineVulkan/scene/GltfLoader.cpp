@@ -1,5 +1,6 @@
 module;
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -87,13 +88,21 @@ std::shared_ptr<Model> GltfLoader::uploadParsed()
 
     std::shared_ptr<Model> model = std::make_shared<Model>(device);
 
-    // Every slot through one staging ring; `staged` holds still until the batch has written it.
-    std::size_t chain_bytes = 0;
-    for (const ParsedTexture &parsed : textures) { chain_bytes += parsed.data.size(); }
+    // Every slot and every mesh buffer through one staging ring; `staged` holds still until the batch has written it.
+    std::size_t upload_bytes = 0;
+    for (const ParsedTexture &parsed : textures) { upload_bytes += parsed.data.size(); }
+    // Each mesh carries the whole materials array.
+    const std::span<const unsigned int> mesh_indices = getIndices();
+    const std::span<const unsigned int> mesh_material_indices = getMaterialIndices();
+    const std::size_t mesh_count = std::max<std::size_t>(meshRanges.size(), 1);
+    upload_bytes += vertices.size_bytes() + mesh_indices.size_bytes() + mesh_material_indices.size_bytes()
+                    + materials.size() * sizeof(ObjMaterial) * mesh_count;
+    // Every upload's start is aligned in the ring: four buffers per mesh and one chain per texture.
+    upload_bytes += static_cast<std::size_t>(UploadBatch::kOffsetAlignment) * (textures.size() + 4 * mesh_count);
     std::vector<Texture> staged(textures.size());
     std::vector<unsigned char> recorded(textures.size(), 0);
     {
-        TextureUploadBatch batch(device, command_pool, chain_bytes);
+        UploadBatch batch(device, command_pool, upload_bytes);
         for (std::size_t i = 0; i < textures.size(); ++i) {
             const ParsedTexture &parsed = textures[i];
             // levelCount 0 is an image no decoder read.
@@ -108,8 +117,11 @@ std::shared_ptr<Model> GltfLoader::uploadParsed()
                             ? 1
                             : 0;
         }
+        // One mesh per glTF primitive; each shares the full materials array (materialIndex keeps original indices).
+        addMeshesForRangesInPlace(
+          *model, device, command_pool, vertices, mesh_indices, mesh_material_indices, materials, meshRanges, batch);
         std::ignore = batch.finish();
-        textureUploadSubmits = batch.submitCount();
+        uploadSubmits = batch.submitCount();
     }
 
     // Upload order must match the textureIDs parseCpu assigned.
@@ -124,9 +136,6 @@ std::shared_ptr<Model> GltfLoader::uploadParsed()
     }
     ensureAtLeastOneTexture(*model, device, command_pool);
 
-    // One mesh per glTF primitive; each shares the full materials array (materialIndex keeps original indices).
-    addMeshesForRangesInPlace(
-      *model, device, command_pool, vertices, getIndices(), getMaterialIndices(), materials, meshRanges);
     model->setPunctualLights(punctualLights);
     model->setSun(sun);
     model->setMetadata(metadata);

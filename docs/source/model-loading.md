@@ -181,12 +181,28 @@ the bundled 27 MB `dinosaurs.obj`), so it runs off the render thread:
    calls `uploadParsed`, the only ~15 ms the frame loop pays.
 
 Every texture is decoded by then, PSD and PIC included, so the device thread only copies.
-`uploadParsed` records the model's textures into one command buffer through a
-`TextureUploadBatch` (`scene/Texture.ixx`): a staging ring, one host-visible buffer of the
-chains' size up to 64 MiB, filled front to back and reused after each submit. A model pays
-one fence wait per fill instead of one per texture (`Colosseum-gltf`'s 760 MB about 12
-instead of 69; `Integration.AModelsTexturesUploadThroughOneStagingRingSubmit`); a failed
-submit empties the textures it held, and each slot gets the default texture.
+`uploadParsed` records the model's textures and every mesh's vertex, index, material-id and
+material buffers into one command buffer through an `UploadBatch` (`scene/Texture.ixx`): a
+staging ring, one host-visible buffer of the upload's size up to 64 MiB, filled front to back and
+reused after each submit. A model pays one fence wait per fill instead of one per texture and four
+per mesh (`Colosseum-gltf`'s 760 MB about 12 instead of 69 for the textures alone;
+`Integration.AModelsTexturesUploadThroughOneStagingRingSubmit`,
+`Integration.AModelsMeshesUploadInTheSubmitItsTexturesTake`, which counts every single-use submit
+through `CommandBufferManager::singleUseSubmitCount`); a failed submit empties the textures it
+held, each slot getting the default texture, and leaves the buffers unwritten.
+
+**A finished load drains nothing.** The upload's submits are fence-waited, but the device is not:
+`pollModelLoad` moves a replace's old models to `takeReplacedModels`, and `finishModelLoad` hands
+them, the old object-description and punctual-light buffers, the punctual shadow cubes a changed
+shadowed-light count reallocated (`PunctualShadowMaps::takeRetired`) and the BLAS and TLAS the
+rebuild replaced (`ASManager::takeRetired`) to the renderer's `FrameRetireQueue`
+(`renderer/FrameRetireQueue.hpp`). Each frame submit is numbered; a retired resource waits for the
+last frame submitted before it, and is released once an in-flight fence covering that frame has
+signaled (a fence signal covers every earlier submit on the queue). Every image's descriptor sets
+still name the replaced resources until its last frame is done, so the refresh only marks them
+stale, and `record_commands` rewrites an image's object-description, texture and ray-tracing
+bindings before it records (`Integration.AReplacedModelOutlivesTheFramesInFlightThatDrewIt`, once
+with the rig's cubes kept and once with them reallocated).
 
 So `adoptParsed` must move every field `uploadParsed` reads, `meshRanges`
 included; miss one and the async path silently loads different geometry than
@@ -216,8 +232,8 @@ is logged, and the chain goes on without it.
 paths; the renderer takes the last model of a drop and `Scene::beginModelReplaceAsync` parses it on
 the worker while the old scene draws. A drop while a parse runs, the startup load's or an earlier
 drop's, waits for it to end (`queuedModelReplace`, the newest winning) instead of joining it on the
-frame thread, and then supersedes it. `pollModelLoad` uploads the result first, then drains the GPU
-and releases the old models, so a drop that does not parse or upload keeps the scene. A command-line
+frame thread, and then supersedes it. `pollModelLoad` uploads the result first, then retires the
+old models behind the frames in flight, so a drop that does not parse or upload keeps the scene. A command-line
 or dropped file below `Resources/Models` goes by the path the library lists
 (`sceneConfig::libraryPathFor`), so the library marks its row; any other keeps its absolute path.
 The loaders take narrow paths, the ANSI code page on Windows, so a name that code page cannot hold
@@ -225,8 +241,11 @@ is skipped with a warning. **The editor's library pick loads the same way** (sin
 `handleModelReloadRequest`): a pick during a parse waits as a drop does, never joining it on the
 frame thread (`Integration.ALibraryPickDuringAParseWaitsWithoutBlockingTheFrame`), the old scene
 draws until the pick lands (`Integration.ALibraryPickKeepsTheSceneDrawingUntilItsModelLands`), and a
-replace that does not load keeps it (`SceneAsyncLoad.AFailedReplaceKeepsTheSceneItWouldReplace`); the
-synchronous `reloadModel`, which emptied the scene first, is gone. `addModel` stays synchronous.
+replace that does not load keeps it (`SceneAsyncLoad.AFailedReplaceKeepsTheSceneItWouldReplace`, and
+the renderer keeps drawing it: `Integration.ALibraryPickThatFailsToLoadKeepsTheSceneDrawing`, which
+lists a broken file through `sceneConfig::addModelRowForTesting`, since the scan is cached per
+process); the synchronous `reloadModel`, which emptied the scene first, is gone. `addModel` stays
+synchronous: a drain, the load, the refresh.
 
 ## One file, many meshes
 
@@ -295,7 +314,7 @@ meshes feeds the systems that were already mesh-aware:
   restarts the path-traced mean itself, since no descriptor changes
   (`GoldenRender.PathTracingRestartsWhenATransformUpdatesTheTlasInTheFrame`). A
   move that changes the light count, reallocates the punctual shadow cubes or
-  finds no TLAS to update takes the full refresh, which builds the TLAS again
+  finds no TLAS to update drains and takes the full refresh, which builds the TLAS again
   (`GoldenRender.PathTracingRebuildsAMissingTlasOnAMove`).
 
 ## Material fields and where they come from

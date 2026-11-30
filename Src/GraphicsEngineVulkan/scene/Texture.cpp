@@ -147,7 +147,7 @@ auto Kataglyphis::Texture::createFromLevels(const std::shared_ptr<VulkanDevice> 
   const ChainShape &shape,
   std::span<const unsigned char> data,
   bool srgb,
-  TextureUploadBatch *batch) -> bool
+  UploadBatch *batch) -> bool
 {
     debug_name = name;
     const auto [chain_format, width, height, levelCount] = shape;
@@ -202,7 +202,7 @@ auto Kataglyphis::Texture::uploadLevels(const std::shared_ptr<VulkanDevice> &in_
   uint32_t level_count,
   std::span<const unsigned char> texels,
   std::span<const ChainLevel> stored,
-  TextureUploadBatch *batch) -> bool
+  UploadBatch *batch) -> bool
 {
     if (stored.empty() || texels.empty()) { return false; }
     if (batch != nullptr) { return batch->stage(*this, texture_format, level_count, texels, stored); }
@@ -313,21 +313,20 @@ void Kataglyphis::Texture::createChainView(const std::shared_ptr<VulkanDevice> &
     // clang-format on
 }
 
-Kataglyphis::TextureUploadBatch::TextureUploadBatch(
-  std::shared_ptr<VulkanDevice> in_device,// DEVICE_SINK_OK: moved into member
+Kataglyphis::UploadBatch::UploadBatch(std::shared_ptr<VulkanDevice> in_device,// DEVICE_SINK_OK: moved into member
   vk::CommandPool in_command_pool,
   vk::DeviceSize expected_bytes)
   : device(std::move(in_device)), command_pool(in_command_pool),
     ring_bytes(std::clamp<vk::DeviceSize>(expected_bytes, kMinRingBytes, kMaxRingBytes))
 {}
 
-Kataglyphis::TextureUploadBatch::~TextureUploadBatch()
+Kataglyphis::UploadBatch::~UploadBatch()
 {
     std::ignore = finish();
     staging.cleanUp();
 }
 
-auto Kataglyphis::TextureUploadBatch::stage(Texture &texture,
+auto Kataglyphis::UploadBatch::stage(Texture &texture,
   vk::Format texture_format,
   uint32_t level_count,
   std::span<const unsigned char> texels,
@@ -348,7 +347,18 @@ auto Kataglyphis::TextureUploadBatch::stage(Texture &texture,
     return true;
 }
 
-auto Kataglyphis::TextureUploadBatch::reserve(vk::DeviceSize bytes) -> bool
+auto Kataglyphis::UploadBatch::stageBuffer(vk::Buffer target, vk::DeviceSize byteCount) -> std::span<std::byte>
+{
+    if (!target || byteCount == 0 || !reserve(byteCount)) { return {}; }
+    std::byte *const region = static_cast<std::byte *>(staging.getMappedData()) + used;
+    const vk::BufferCopy copy{ used, 0, byteCount };
+    command_buffer.copyBuffer(staging.getBuffer(), target, copy);
+    ++staged_count;
+    used = (used + byteCount + kOffsetAlignment - 1U) & ~(kOffsetAlignment - 1U);
+    return { region, static_cast<std::size_t>(byteCount) };
+}
+
+auto Kataglyphis::UploadBatch::reserve(vk::DeviceSize bytes) -> bool
 {
     if (command_buffer && used + bytes > capacity) {
         if (!finish()) { return false; }
@@ -363,8 +373,7 @@ auto Kataglyphis::TextureUploadBatch::reserve(vk::DeviceSize bytes) -> bool
           vk::BufferUsageFlagBits::eTransferSrc,
           vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
         if (staging.getMappedData() == nullptr) {
-            spdlog::error(
-              "TextureUploadBatch: the {}-byte staging ring is not mapped; skipping the texture.", capacity);
+            spdlog::error("UploadBatch: the {}-byte staging ring is not mapped; skipping the upload.", capacity);
             staging.cleanUp();
             capacity = 0;
             return false;
@@ -374,7 +383,7 @@ auto Kataglyphis::TextureUploadBatch::reserve(vk::DeviceSize bytes) -> bool
         vk::CommandBuffer begun = Kataglyphis::VulkanRendererInternals::CommandBufferManager::beginCommandBuffer(
           device->getLogicalDevice(), command_pool);
         if (!begun) {
-            spdlog::error("TextureUploadBatch: no command buffer; skipping the texture.");
+            spdlog::error("UploadBatch: no command buffer; skipping the upload.");
             return false;
         }
         command_buffer = begun;
@@ -382,7 +391,7 @@ auto Kataglyphis::TextureUploadBatch::reserve(vk::DeviceSize bytes) -> bool
     return true;
 }
 
-auto Kataglyphis::TextureUploadBatch::finish() -> bool
+auto Kataglyphis::UploadBatch::finish() -> bool
 {
     if (!command_buffer) { return true; }
     const bool submitted = Kataglyphis::VulkanRendererInternals::CommandBufferManager::endAndSubmitCommandBuffer(
@@ -390,7 +399,9 @@ auto Kataglyphis::TextureUploadBatch::finish() -> bool
     command_buffer = nullptr;
     ++submit_count;
     if (!submitted) {
-        spdlog::error("TextureUploadBatch: a submit of {} textures failed; they are left unwritten.", pending.size());
+        spdlog::error(
+          "UploadBatch: a submit of {} textures and the buffers beside them failed; they are left unwritten.",
+          pending.size());
         for (Texture *texture : pending) { texture->cleanUp(); }
     }
     pending.clear();

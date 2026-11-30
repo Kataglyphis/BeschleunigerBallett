@@ -381,7 +381,8 @@ TEST(BuildIntegrity, AccelerationStructureRebuildsGoThroughTheSceneChangeHelper)
     EXPECT_TRUE(violations.empty())
       << violations.size()
       << " acceleration-structure rebuild(s) bypass VulkanRenderer::refreshAfterSceneChange(), the only place "
-         "that follows a rebuild with updateAllDescriptorSets() - route through it instead of calling "
+         "that retires the replaced structures and marks every image's descriptors stale - route through it "
+         "instead of calling "
          "asManager.createASForScene()/createTLAS() directly:"
       << joinViolations(violations);
 

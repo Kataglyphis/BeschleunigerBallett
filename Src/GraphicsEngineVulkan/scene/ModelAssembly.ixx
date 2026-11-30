@@ -81,7 +81,7 @@ void ensureAtLeastOneTexture(Model &model, const std::shared_ptr<VulkanDevice> &
     model.addTexture(std::move(defaultTexture));
 }
 
-/// The upload of every format: each range staged from views of the flat arrays, without a copy.
+/// The upload of every format: each range staged from views of the flat arrays, without a copy, through `batch`.
 void addMeshesForRangesInPlace(Model &model,
   const std::shared_ptr<VulkanDevice> &device,
   vk::CommandPool pool,
@@ -89,15 +89,16 @@ void addMeshesForRangesInPlace(Model &model,
   std::span<const unsigned int> indices,
   std::span<const unsigned int> materialIndex,
   std::span<const ObjMaterial> materials,
-  std::span<const MeshRange> ranges)
+  std::span<const MeshRange> ranges,
+  UploadBatch &batch)
 {
     if (ranges.empty()) {
-        model.add_new_mesh(device, pool, vertices, indices, materialIndex, materials);
+        model.add_new_mesh(device, pool, vertices, indices, materialIndex, materials, false, false, 0, &batch);
         return;
     }
     for (const MeshRange &range : ranges) {
         if (!meshRangeFits(range, vertices.size(), indices.size(), materialIndex.size())) {
-            model.add_new_mesh(device, pool, {}, {}, {}, materials, range.doubleSided, range.alphaBlended);
+            model.add_new_mesh(device, pool, {}, {}, {}, materials, range.doubleSided, range.alphaBlended, 0, &batch);
             continue;
         }
         model.add_new_mesh(device,
@@ -108,7 +109,8 @@ void addMeshesForRangesInPlace(Model &model,
           materials,
           range.doubleSided,
           range.alphaBlended,
-          static_cast<unsigned int>(range.vertexBase));
+          static_cast<unsigned int>(range.vertexBase),
+          &batch);
     }
 }
 

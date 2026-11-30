@@ -4,6 +4,7 @@ module;
 #include <glm/glm.hpp>
 #include <memory>
 #include <span>
+#include <utility>
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
@@ -36,6 +37,31 @@ AABB sceneWorldBounds(Scene &scene);
 class PunctualShadowMaps
 {
   public:
+    /// Cube arrays setSlots replaced, held until no frame in flight samples them.
+    class Retired
+    {
+      public:
+        void add(std::shared_ptr<Texture> image, std::vector<vk::ImageView> &&views)
+        {
+            images.push_back(std::move(image));
+            imageViews.insert(imageViews.end(), views.begin(), views.end());
+            views.clear();
+        }
+        [[nodiscard]] bool empty() const { return images.empty(); }
+        void release(vk::Device logical)
+        {
+            // The views go before the image they look at (VUID-vkDestroyImage-image-01000).
+            for (vk::ImageView view : imageViews) { logical.destroyImageView(view); }
+            imageViews.clear();
+            for (std::shared_ptr<Texture> &image : images) { image->cleanUp(); }
+            images.clear();
+        }
+
+      private:
+        std::vector<std::shared_ptr<Texture>> images;
+        std::vector<vk::ImageView> imageViews;
+    };
+
     PunctualShadowMaps() = default;
     PunctualShadowMaps(const PunctualShadowMaps &) = delete;
     PunctualShadowMaps &operator=(const PunctualShadowMaps &) = delete;
@@ -46,9 +72,11 @@ class PunctualShadowMaps
     void createGraphicsPipeline();
     void shaderHotReload();
 
-    /// Takes the scene's shadowed lights; reallocates the cube array, so the caller drains the GPU first and
+    /// Takes the scene's shadowed lights; a reallocation moves the old cube array to takeRetired(), and the caller
     /// rewrites the descriptor after. A device without cube arrays or six views keeps none.
     void setSlots(std::span<const PunctualShadowSlot> slots);
+    /// The cube arrays setSlots replaced since the last call; the caller frees them once no frame samples them.
+    [[nodiscard]] Retired takeRetired() { return std::exchange(retired, Retired{}); }
     /// Whether setSlots(slots) keeps the cube array, so no frame in flight loses the images it samples.
     [[nodiscard]] bool keepsCubeArray(std::span<const PunctualShadowSlot> slots) const;
     [[nodiscard]] uint32_t slotCount() const { return static_cast<uint32_t>(slots.size()); }
@@ -65,6 +93,8 @@ class PunctualShadowMaps
     void recordSkippedPass(vk::CommandBuffer commandBuffer);
 
     Texture *getCubeArray() const { return cubeArray.get(); }
+    /// Expires once the array is released, retired arrays included.
+    [[nodiscard]] std::weak_ptr<const Texture> cubeArrayLifetime() const { return cubeArray; }
     unsigned int getCastersDrawn() const { return castersDrawn; }
     unsigned int getCastersConsidered() const { return castersConsidered; }
 
@@ -83,9 +113,10 @@ class PunctualShadowMaps
     std::array<glm::mat4, MAX_SHADOWED_PUNCTUAL_LIGHTS * 6> faceMatrices{};
 
     // Sampled through a cube-array view; each light also has a 2D-array view of its six layers to render into.
-    std::unique_ptr<Texture> cubeArray;
+    std::shared_ptr<Texture> cubeArray;
     std::vector<vk::ImageView> slotViews;
     uint32_t cubeCount{ 0 };
+    Retired retired;
 
     vk::Pipeline graphicsPipeline{};
     vk::PipelineLayout pipelineLayout{};

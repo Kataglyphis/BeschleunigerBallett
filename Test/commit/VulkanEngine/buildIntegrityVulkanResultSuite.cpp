@@ -7,6 +7,7 @@
 #include <cctype>
 #include <cstddef>
 #include <filesystem>
+#include <regex>
 #include <string>
 #include <vector>
 
@@ -613,4 +614,65 @@ TEST(BuildIntegrity, EverySubmitResultIsCheckedOrExplicitlyExempt)
                                    "site under Src/ - if this fired, either the function was renamed (update "
                                    "kCallMarker) or every call site started discarding its result, and this gate "
                                    "would be silently checking nothing";
+}
+
+namespace {
+
+const std::string kIdleResultMarker = "IDLE_RESULT_OK: ";
+
+// An idle wait whose vk::Result is thrown away: std::ignore, a void cast, or the call as its own statement.
+bool drops_idle_wait_result(const std::string &line)
+{
+    static const std::regex kIdleCall(R"((waitIdle|waitForDeviceIdle)\(\))");
+    static const std::regex kDiscarded(
+      R"(^\s*(std::ignore\s*=|\(void\)|static_cast<void>\(|[\w:.>()\-]*(waitIdle|waitForDeviceIdle)\(\)\s*;))");
+    const std::string code = strip_line_comment(line);
+    return std::regex_search(code, kIdleCall) && std::regex_search(code, kDiscarded);
+}
+
+}// namespace
+
+// A failed idle wait is a lost device; a caller that drops the result rebuilds on it instead of ending the run.
+TEST(BuildIntegrity, EveryIdleWaitResultIsChecked)
+{
+    EXPECT_TRUE(drops_idle_wait_result("    std::ignore = waitForDeviceIdle();"));
+    EXPECT_TRUE(drops_idle_wait_result("    (void)waitForDeviceIdle();"));
+    EXPECT_TRUE(drops_idle_wait_result("        static_cast<void>(queue.waitIdle());"));
+    EXPECT_TRUE(drops_idle_wait_result("    device->getLogicalDevice().waitIdle();\r"));
+    EXPECT_FALSE(drops_idle_wait_result("    if (!waitForDeviceIdleOrEndRun(\"x\")) { return; }"));
+    EXPECT_FALSE(drops_idle_wait_result("    vk::Result waitForDeviceIdle();"));
+    EXPECT_FALSE(drops_idle_wait_result("    const vk::Result idle = device->getLogicalDevice().waitIdle();"));
+    EXPECT_FALSE(drops_idle_wait_result("    // std::ignore = waitForDeviceIdle();"));
+
+    const fs::path repo_root = repoRoot();
+    ASSERT_FALSE(repo_root.empty()) << "could not locate the repository root";
+    const fs::path engine_root = repo_root / "Src" / "GraphicsEngineVulkan";
+    ASSERT_TRUE(sourceExists(engine_root)) << "missing " << engine_root.string();
+
+    std::vector<std::string> violations;
+    std::size_t exempted = 0;
+    std::error_code error;
+    for (fs::recursive_directory_iterator it(engine_root, error), end; it != end; it.increment(error)) {
+        if (error) { break; }
+        const fs::path &path = it->path();
+        if (!it->is_regular_file(error) || (path.extension() != ".cpp" && path.extension() != ".ixx")) { continue; }
+        const auto lines = readFileLines(path);
+        if (!lines) { continue; }
+        for (std::size_t i = 0; i < lines->size(); ++i) {
+            const std::string &line = (*lines)[i];
+            if (!drops_idle_wait_result(line)) { continue; }
+            if (line.find(kIdleResultMarker) != std::string::npos) {
+                ++exempted;
+                continue;
+            }
+            violations.push_back(
+              fs::relative(path, repo_root).generic_string() + ":" + std::to_string(i + 1) + ": " + line);
+        }
+    }
+    EXPECT_TRUE(violations.empty()) << "an idle wait drops its vk::Result; end the run on a failure "
+                                       "(VulkanRenderer::waitForDeviceIdleOrEndRun) or mark a teardown with "
+                                       "\"// IDLE_RESULT_OK: <why>\":\n"
+                                    << joinViolations(violations);
+    // The destructor's drain is the one exemption; a second needs its own review.
+    EXPECT_EQ(exempted, 1U) << "the IDLE_RESULT_OK exemptions changed";
 }

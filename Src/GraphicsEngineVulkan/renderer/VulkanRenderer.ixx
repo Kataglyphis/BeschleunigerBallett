@@ -1,10 +1,12 @@
 module;
 #include "renderer/BreadcrumbTrail.hpp"
+#include "renderer/FrameRetireQueue.hpp"
 #include "renderer/PathTracingHistory.hpp"
 #include <algorithm>
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <glm/glm.hpp>
 #include <memory>
 #include <optional>
@@ -152,6 +154,11 @@ class VulkanRenderer
     [[nodiscard]] std::uint64_t topLevelBuildCount() const { return asManager.getTlasBuildCount(); }
     [[nodiscard]] std::uint64_t topLevelUpdateCount() const { return asManager.getTlasUpdateCount(); }
     [[nodiscard]] std::uint64_t deviceIdleWaitCount() const { return deviceIdleWaits; }
+    // Test instrumentation: what a scene change replaced and the frames in flight may still read.
+    [[nodiscard]] std::size_t retiredSceneResourceCount() const { return sceneRetireQueue.size(); }
+    // Test instrumentation: a replace that changes the shadowed lights reallocates the cube array.
+    [[nodiscard]] std::weak_ptr<const Kataglyphis::Texture> punctualShadowCubes() const
+    { return punctualShadows.cubeArrayLifetime(); }
 
     // -- headless frame capture (test / tooling instrumentation)
     //
@@ -222,8 +229,9 @@ class VulkanRenderer
     // -- decomposed updateStateDueToUserInput handlers
     void handleShaderHotReloadRequest(
       const Kataglyphis::VulkanRendererInternals::FrontendShared::GUIRendererSharedVars &rendererSettings);
-    // Allocates the drawn raster path's targets and frees the other path's, as Rust's pool drops what a frame lacks.
-    void ensureRasterPathTargets();
+    // Allocates the drawn raster path's targets and frees the other path's, as Rust's pool drops what a frame lacks;
+    // false when the device failed the wait before it, which ends the run.
+    [[nodiscard]] bool ensureRasterPathTargets();
     // The swap alone, without the drain and the rebinds; true when it changed anything.
     [[nodiscard]] bool allocateRasterPathTargets();
     [[nodiscard]] bool rasterPathTargetsMatch() const;
@@ -249,7 +257,7 @@ class VulkanRenderer
     void reinitShadowMapForCurrentSettings();
     // Re-creates the punctual cubes against the swapchain's image count and the shared layout, keeping the slots.
     void reinitPunctualShadows();
-    // Gives the packed lights their cube slots and the cubes their lights; drains the GPU when the cubes reallocate.
+    // Gives the packed lights their cube slots and the cubes their lights; a replaced cube array is retired.
     void applyPunctualShadowSlots(std::vector<glm::vec4> &packedLights);
     void handleModelTransformChange(const GUISceneSharedVars &sceneSettings);
     // Queues the moved models' light rows and TLAS instances for the next frame's command buffer; false when the
@@ -262,6 +270,20 @@ class VulkanRenderer
     // Every renderer drain goes through here, so a test can count them.
     vk::Result waitForDeviceIdle();
     std::uint64_t deviceIdleWaits{ 0 };
+    // A drain whose failure ends the run through endRunOnVulkanError; false then, and the caller rebuilds nothing.
+    [[nodiscard]] bool waitForDeviceIdleOrEndRun(const char *message);
+
+    // Which frames are submitted and which complete, so a scene change frees what it replaced without a drain.
+    FrameSerials frameSerials;
+    FrameRetireQueue sceneRetireQueue;
+    // Released once every frame submitted so far has completed.
+    void retireBehindFramesInFlight(std::function<void()> release);
+    // Polls the in-flight fences, then releases what no frame in flight still reads.
+    void releaseRetiredSceneResources();
+    // Per swapchain image: its sets still name what the last scene change replaced; rewritten before it records.
+    std::vector<std::uint8_t> sceneDescriptorsStale;
+    void markSceneDescriptorsStale();
+    void refreshStaleSceneDescriptors(uint32_t image_index);
     void handleModelReloadRequest(const GUISceneSharedVars &sceneSettings);
     // Reports what the scene now holds; applyRendererFeedback moves the editor's selection and inspector to it.
     void publishLoadedModel();
@@ -464,12 +486,14 @@ class VulkanRenderer
     // the surrounding AS/descriptor steps differ per path and stay inline.
     void rebuildObjectDescriptions();
     void updateObjectDescriptionDescriptorSets();
+    void writeObjectDescriptionDescriptorsForImage(uint32_t image_index);
 
     // -- descriptor set groups (each owns one layout + pool + per-swapchain-
     // image sets; see kataglyphis.vulkan.descriptor_set_group)
     DescriptorSetGroup sharedRenderDescriptors;
     void createSharedRenderDescriptorResources();
     void updateTexturesInSharedRenderDescriptorSet();
+    void writeTexturesForImage(uint32_t image_index);
     void updateUBODescriptorSets();
 
     DescriptorSetGroup postDescriptors;
@@ -493,8 +517,9 @@ class VulkanRenderer
     // through: rebuilds the object-description buffer, rebuilds the
     // acceleration structure (the new models' BLAS plus the TLAS via
     // createASForScene when geometry changed, TLAS-only via createTLAS for a
-    // transform-only change queueTransformUpdate cannot take), then
-    // refreshes every descriptor set that could be bound to stale data. A
+    // transform-only change queueTransformUpdate cannot take), retires what
+    // they replaced behind the frames in flight, and marks every image's
+    // scene descriptors stale, rewritten before that image records next. A
     // caller that rebuilds the AS without also going through this helper is
     // exactly the bug this consolidates away - see BuildIntegrity's
     // AccelerationStructureRebuildsGoThroughTheSceneChangeHelper gate.

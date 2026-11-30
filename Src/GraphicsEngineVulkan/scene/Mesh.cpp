@@ -19,6 +19,7 @@ import kataglyphis.vulkan.obj_material;
 import kataglyphis.vulkan.buffer_manager;
 import kataglyphis.vulkan.mesh_range;
 import kataglyphis.vulkan.vertex;
+import kataglyphis.vulkan.texture;
 
 using namespace Kataglyphis;
 
@@ -39,9 +40,10 @@ Mesh::Mesh(const std::shared_ptr<VulkanDevice> &in_device,
   std::span<const uint32_t> indices,
   std::span<const unsigned int> materialIndex,
   std::span<const ObjMaterial> materials,
-  uint32_t firstVertex)
+  uint32_t firstVertex,
+  UploadBatch *batch)
   : vertex_count(static_cast<uint32_t>(vertices.size())), index_count(static_cast<uint32_t>(indices.size())),
-    device(in_device)
+    device(in_device), uploadBatch(batch)
 {
     // Computed here, the last point the positions are on the CPU; an empty mesh keeps invalid bounds (visible).
     if (!vertices.empty()) {
@@ -62,8 +64,9 @@ Mesh::Mesh(const std::shared_ptr<VulkanDevice> &in_device,
     createMaterialIDBuffer(transfer_command_pool, materialIndex);
     createMaterialBuffer(transfer_command_pool, materials);
 
-    // Release the shared staging buffer now, not at mesh destruction.
+    // Release the shared staging buffer now, not at mesh destruction; a moved mesh must not name the batch.
     vulkanBufferManager.cleanUp();
+    uploadBatch = nullptr;
 
     if (device->supportsBufferDeviceAddress()) {
         vk::BufferDeviceAddressInfo vertex_info{};

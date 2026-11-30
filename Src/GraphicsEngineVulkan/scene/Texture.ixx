@@ -22,23 +22,27 @@ import kataglyphis.vulkan.buffer;
 export namespace Kataglyphis {
 class Texture;
 
-/// Records many textures' uploads into one command buffer through one staging ring, a host-visible buffer filled front
-/// to back and reused after each submit: one fence wait per fill instead of one per texture. A staged Texture must stay
-/// where it is until finish(), which writes or, on a failed submit, empties it.
-class TextureUploadBatch
+/// Records many textures' and buffers' uploads into one command buffer through one staging ring, a host-visible buffer
+/// filled front to back and reused after each submit: one fence wait per fill instead of one per upload. A staged
+/// Texture must stay where it is until finish(), which writes or, on a failed submit, empties it.
+class UploadBatch
 {
   public:
-    TextureUploadBatch(std::shared_ptr<VulkanDevice> device,// DEVICE_SINK_OK: moved into member
+    UploadBatch(std::shared_ptr<VulkanDevice> device,// DEVICE_SINK_OK: moved into member
       vk::CommandPool command_pool,
       vk::DeviceSize expected_bytes);
-    TextureUploadBatch(const TextureUploadBatch &) = delete;
-    TextureUploadBatch &operator=(const TextureUploadBatch &) = delete;
-    TextureUploadBatch(TextureUploadBatch &&) = delete;
-    TextureUploadBatch &operator=(TextureUploadBatch &&) = delete;
-    ~TextureUploadBatch();
+    UploadBatch(const UploadBatch &) = delete;
+    UploadBatch &operator=(const UploadBatch &) = delete;
+    UploadBatch(UploadBatch &&) = delete;
+    UploadBatch &operator=(UploadBatch &&) = delete;
+    ~UploadBatch();
 
     /// Submits what is recorded and waits for it; false when that submit failed.
     bool finish();
+
+    /// Records a copy of `byteCount` bytes into `target`, which the caller created; the ring bytes to fill before the
+    /// next stage, or empty when there is no room or command buffer. A failed submit leaves the buffer unwritten.
+    [[nodiscard]] std::span<std::byte> stageBuffer(vk::Buffer target, vk::DeviceSize byteCount);
 
     [[nodiscard]] std::size_t stagedCount() const { return staged_count; }
     [[nodiscard]] std::size_t submitCount() const { return submit_count; }
@@ -46,12 +50,13 @@ class TextureUploadBatch
 
     /// The ring never holds more than this unless one texture needs more.
     static constexpr vk::DeviceSize kMaxRingBytes = vk::DeviceSize{ 64 } << 20U;
+    /// Each staged upload starts at a multiple of this, so a ring sized for a set of uploads counts it once per upload.
+    static constexpr vk::DeviceSize kOffsetAlignment = 16;
 
   private:
     friend class Texture;
 
     static constexpr vk::DeviceSize kMinRingBytes = 256;
-    static constexpr vk::DeviceSize kOffsetAlignment = 16;
 
     bool stage(Texture &texture,
       vk::Format texture_format,
@@ -99,7 +104,7 @@ class Texture
       const ChainShape &shape,
       std::span<const unsigned char> data,
       bool srgb,
-      TextureUploadBatch *batch = nullptr);
+      UploadBatch *batch = nullptr);
     /// Returns false if the white-default upload itself failed (e.g. a failed
     /// submit), in which case the texture is left empty/unwritten.
     bool createDefaultTexture(const std::shared_ptr<VulkanDevice> &device,
@@ -175,7 +180,7 @@ class Texture
     ~Texture();
 
   private:
-    friend class TextureUploadBatch;
+    friend class UploadBatch;
 
     // Shared tail of createFromFile and createDefaultTexture: fits tightly packed
     // RGBA8 to the device and hands it to uploadLevels, which blits its mip
@@ -197,7 +202,7 @@ class Texture
       uint32_t level_count,
       std::span<const unsigned char> texels,
       std::span<const ChainLevel> stored,
-      TextureUploadBatch *batch);
+      UploadBatch *batch);
 
     void createChainImage(const std::shared_ptr<VulkanDevice> &device,
       vk::Format texture_format,

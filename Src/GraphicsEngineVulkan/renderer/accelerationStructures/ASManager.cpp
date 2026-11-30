@@ -157,9 +157,10 @@ bool Kataglyphis::VulkanRendererInternals::ASManager::createBLAS(const std::shar
 
 void Kataglyphis::VulkanRendererInternals::ASManager::destroyBLASFrom(std::size_t first)
 {
+    // Frames in flight may still trace them.
     for (std::size_t i = first; i < blas.size(); i++) {
-        if (blas[i].vulkanAS) { vulkanDevice->getLogicalDevice().destroyAccelerationStructureKHR(blas[i].vulkanAS); }
-        blas[i].vulkanBuffer.cleanUp();
+        retired.add(blas[i].vulkanAS, std::move(blas[i].vulkanBuffer));
+        blas[i].vulkanAS = nullptr;
     }
     if (first < blas.size()) { blas.resize(first); }
     if (first < blasModels.size()) { blasModels.resize(first); }
@@ -315,7 +316,7 @@ void Kataglyphis::VulkanRendererInternals::ASManager::createTLAS(const std::shar
         return;
     }
 
-    releaseTLAS(device);
+    releaseTLAS();
 
     const std::vector<vk::AccelerationStructureInstanceKHR> tlas_instances =
       tlasInstances(*device, *scene, mesh_base_offsets);
@@ -566,15 +567,13 @@ bool Kataglyphis::VulkanRendererInternals::ASManager::recordTLASUpdate(vk::Comma
     return true;
 }
 
-void Kataglyphis::VulkanRendererInternals::ASManager::releaseTLAS(const std::shared_ptr<VulkanDevice> &device)
+void Kataglyphis::VulkanRendererInternals::ASManager::releaseTLAS()
 {
-    if (tlas.vulkanAS) {
-        device->getLogicalDevice().destroyAccelerationStructureKHR(tlas.vulkanAS);
-        tlas.vulkanAS = nullptr;
-    }
-    tlas.vulkanBuffer.cleanUp();
-    tlas.instanceBuffer.cleanUp();
-    tlas.updateScratchBuffer.cleanUp();
+    // Frames in flight may still trace it, so it waits in `retired`; cleanUp releases it at once on an idle device.
+    retired.add(tlas.vulkanAS, std::move(tlas.vulkanBuffer));
+    tlas.vulkanAS = nullptr;
+    retired.addBuffer(std::move(tlas.instanceBuffer));
+    retired.addBuffer(std::move(tlas.updateScratchBuffer));
     tlasModels.clear();
     tlasBlas.clear();
 }
@@ -587,7 +586,8 @@ void Kataglyphis::VulkanRendererInternals::ASManager::cleanUp()
     // Release the reusable staging buffer while the VMA allocator is alive.
     vulkanBufferManager.cleanUp();
 
-    releaseTLAS(vulkanDevice);
+    releaseTLAS();
+    retired.release(vulkanDevice->getLogicalDevice());
 
     for (auto &bla : blas) {
         vulkanDevice->getLogicalDevice().destroyAccelerationStructureKHR(bla.vulkanAS);

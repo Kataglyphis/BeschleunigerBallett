@@ -1,4 +1,5 @@
 ﻿module;
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <glm/glm.hpp>
@@ -16,20 +17,23 @@ import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.buffer;
 import kataglyphis.vulkan.buffer_manager;
 import kataglyphis.vulkan.frustum;
+import kataglyphis.vulkan.texture;
 
 export namespace Kataglyphis {
 // this a simple Mesh without mesh generation
 class Mesh
 {
   public:
-    /// `indices` count from vertex `firstVertex` of the array `vertices` was cut from; the upload re-bases them.
+    /// `indices` count from vertex `firstVertex` of the array `vertices` was cut from; the upload re-bases them. With a
+    /// `batch` the four buffers' copies are only recorded, and written once the batch is finished.
     Mesh(const std::shared_ptr<VulkanDevice> &device,
       vk::CommandPool transfer_command_pool,
       std::span<const Vertex> vertices,
       std::span<const uint32_t> indices,
       std::span<const unsigned int> materialIndex,
       std::span<const ObjMaterial> materials,
-      uint32_t firstVertex = 0);
+      uint32_t firstVertex = 0,
+      UploadBatch *batch = nullptr);
 
     Mesh();
     Mesh(const Mesh &) = delete;
@@ -104,6 +108,8 @@ class Mesh
     bool has_masked_material{ false };
 
     std::shared_ptr<VulkanDevice> device{ nullptr };
+    // Only during the constructor: the batch the buffers stage through, or none for a submit each.
+    UploadBatch *uploadBatch{ nullptr };
 
     void createVertexBuffer(vk::CommandPool transfer_command_pool, std::span<const Vertex> vertices);
 
@@ -163,6 +169,20 @@ inline bool Mesh::uploadDeviceLocalBuffer(vk::CommandPool transfer_command_pool,
         memory_allocate_flags |= vk::MemoryAllocateFlagBits::eDeviceAddress;
     }
 
+    if (uploadBatch != nullptr) {
+        // An empty range still gets a buffer, so its address and binding stay valid.
+        targetBuffer.create(device,
+          name,
+          byteCount == 0 ? vk::DeviceSize{ sizeof(uint32_t) } : byteCount,
+          usage_flags,
+          memory_property_flags,
+          memory_allocate_flags);
+        if (byteCount == 0) { return true; }
+        const std::span<std::byte> staged = uploadBatch->stageBuffer(targetBuffer.getBuffer(), byteCount);
+        if (staged.empty()) { return false; }
+        fill(staged.data());
+        return true;
+    }
     return vulkanBufferManager.createBufferAndUploadOnDevice(device,
       transfer_command_pool,
       targetBuffer,

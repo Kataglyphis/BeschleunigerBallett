@@ -4,6 +4,7 @@
 
 #include "GoldenRenderHarness.hpp"
 
+import kataglyphis.vulkan.command_buffer_manager;
 import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.gltf_loader;
 import kataglyphis.vulkan.model;
@@ -1645,12 +1646,57 @@ TEST(Integration, AModelsTexturesUploadThroughOneStagingRingSubmit)
     const std::shared_ptr<Kataglyphis::Model> model = loader.loadModel(three->string());
     ASSERT_NE(model, nullptr) << "the three-texture cube did not load";
     ASSERT_EQ(model->getTextureCount(), 3U) << "the variant does not hold three texture slots";
-    EXPECT_EQ(loader.getTextureUploadSubmits(), 1U) << "the model's textures took a submit each";
+    EXPECT_EQ(loader.getUploadSubmits(), 1U) << "the model's textures took a submit each";
     for (std::size_t slot = 0; slot < model->getTextures().size(); ++slot) {
         Kataglyphis::Texture &texture = model->getTextures()[slot];
         EXPECT_TRUE(texture.hasImageView()) << "slot " << slot << " has no view: its batched submit failed";
         EXPECT_EQ(texture.getMipLevel(), loader.getTextures()[slot].levelCount)
           << "slot " << slot << " lost levels of its chain in the ring";
+    }
+    model->cleanUp();
+}
+
+// Each mesh paid a staging buffer and four fence-waited submits: one per vertex, index, material-id and material buffer.
+TEST(Integration, AModelsMeshesUploadInTheSubmitItsTexturesTake)
+{
+    SKIP_WITHOUT_GPU();
+
+    constexpr std::size_t kMeshes = 4;
+    const auto quad = write_gltf_variant(
+      "Models/GltfTest/cube_textured.gltf", "kataglyphis_four_mesh_cube.gltf", [](nlohmann::json &gltf) {
+          const nlohmann::json primitive = gltf["meshes"][0]["primitives"][0];
+          for (std::size_t copy = 1; copy < kMeshes; ++copy) { gltf["meshes"][0]["primitives"].push_back(primitive); }
+      });
+    ASSERT_TRUE(quad.has_value()) << "could not write the four-mesh cube";
+
+    ScopedModelOverride rig(SHADOW_RIG_MODEL);
+    EngineHarness harness;
+    const std::shared_ptr<Kataglyphis::VulkanDevice> device = harness.renderer->sharedDevice();
+    vk::CommandPoolCreateInfo pool_info{};
+    pool_info.flags = vk::CommandPoolCreateFlagBits::eResetCommandBuffer;
+    pool_info.queueFamilyIndex = static_cast<uint32_t>(device->getQueueFamilies().graphics_family);
+    auto [pool_result, pool] = device->getLogicalDevice().createCommandPoolUnique(pool_info);
+    ASSERT_EQ(pool_result, vk::Result::eSuccess);
+
+    Kataglyphis::GltfLoader loader(device, pool.get());
+    const std::uint64_t submits_before =
+      Kataglyphis::VulkanRendererInternals::CommandBufferManager::singleUseSubmitCount();
+    const std::shared_ptr<Kataglyphis::Model> model = loader.loadModel(quad->string());
+    const std::uint64_t submits =
+      Kataglyphis::VulkanRendererInternals::CommandBufferManager::singleUseSubmitCount() - submits_before;
+    ASSERT_NE(model, nullptr) << "the four-mesh cube did not load";
+    ASSERT_EQ(model->getMeshCount(), kMeshes) << "the variant does not hold four meshes";
+    EXPECT_EQ(submits, 1U) << "the load paid a submit per buffer or per texture instead of one for the model";
+    EXPECT_EQ(loader.getUploadSubmits(), 1U);
+    for (std::size_t mesh = 0; mesh < kMeshes; ++mesh) {
+        const auto &description = model->getMesh(mesh)->getObjectDescription();
+        EXPECT_TRUE(static_cast<bool>(model->getMesh(mesh)->getVertexBuffer()))
+          << "mesh " << mesh << " has no vertex buffer";
+        EXPECT_TRUE(static_cast<bool>(model->getMesh(mesh)->getIndexBuffer()))
+          << "mesh " << mesh << " has no index buffer";
+        if (device->supportsBufferDeviceAddress()) {
+            EXPECT_NE(description.vertex_address, 0U) << "mesh " << mesh << "'s vertex address is unset";
+        }
     }
     model->cleanUp();
 }

@@ -4,7 +4,6 @@ module;
 #include <cstdint>
 #include <memory>
 #include <string>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -134,9 +133,8 @@ bool Scene::pollModelLoad(const std::shared_ptr<VulkanDevice> &device, vk::Comma
     }
 
     if (replaces_scene) {
-        // The frames in flight still read the replaced models' buffers.
-        std::ignore = device->getLogicalDevice().waitIdle();
-        cleanUp();
+        // The frames in flight still read the replaced models' buffers, so they leave the scene, not the device.
+        replacedModels.insert(replacedModels.end(), model_list.begin(), model_list.end());
         model_list.clear();
         object_descriptions.clear();
         loadedModelPath.clear();
@@ -179,6 +177,8 @@ void Scene::update_model_matrix(glm::mat4 model_matrix, uint32_t model_id)
 void Scene::cleanUp()
 {
     for (std::shared_ptr<Model> const &model : model_list) { model->cleanUp(); }
+    for (std::shared_ptr<Model> const &model : replacedModels) { model->cleanUp(); }
+    replacedModels.clear();
 }
 
 Scene::~Scene() { cleanUp(); }

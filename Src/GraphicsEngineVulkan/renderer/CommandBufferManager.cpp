@@ -3,6 +3,7 @@ module;
 #include "spdlog/spdlog.h"
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <string>
 #include <vulkan/vulkan.hpp>
@@ -10,6 +11,13 @@ module;
 module kataglyphis.vulkan.command_buffer_manager;
 
 import kataglyphis.vulkan.debug;
+
+namespace {
+std::atomic<std::uint64_t> single_use_submits{ 0 };
+}// namespace
+
+auto Kataglyphis::VulkanRendererInternals::CommandBufferManager::singleUseSubmitCount() -> std::uint64_t
+{ return single_use_submits.load(); }
 
 auto Kataglyphis::VulkanRendererInternals::CommandBufferManager::beginCommandBuffer(vk::Device device,
   vk::CommandPool command_pool) -> vk::CommandBuffer
@@ -96,18 +104,27 @@ auto Kataglyphis::VulkanRendererInternals::CommandBufferManager::endAndSubmitCom
         command_buffer = vk::CommandBuffer{};
         return false;
     }
+    single_use_submits.fetch_add(1);
 
+    vk::Result waited = vk::Result::eSuccess;
     if (fence) {
-        vk::Result const wait_result = device.waitForFences(1, &fence, VK_TRUE, UINT64_MAX);
-        if (wait_result != vk::Result::eSuccess) {
+        waited = device.waitForFences(1, &fence, VK_TRUE, UINT64_MAX);
+        if (waited != vk::Result::eSuccess) {
             spdlog::default_logger_raw()->log(spdlog::level::err,
               "Failed to wait for submit fence, falling back to queue.waitIdle()! (vk::Result={})",
-              static_cast<int>(wait_result));
-            static_cast<void>(queue.waitIdle());// MSVC ICE workaround: explicit discard of [[nodiscard]] return
+              static_cast<int>(waited));
+            waited = queue.waitIdle();
         }
         device.destroyFence(fence);
     } else {
-        static_cast<void>(queue.waitIdle());// MSVC ICE workaround: explicit discard of [[nodiscard]] return
+        waited = queue.waitIdle();
+    }
+    if (waited != vk::Result::eSuccess) {
+        // The work may still be pending, so the buffer stays allocated; the pool's destruction frees it.
+        spdlog::default_logger_raw()->log(
+          spdlog::level::err, "The submit never finished (vk::Result={}).", static_cast<int>(waited));
+        command_buffer = vk::CommandBuffer{};
+        return false;
     }
 
     // Every path above has waited, so the buffer is not pending and freeing it is legal.

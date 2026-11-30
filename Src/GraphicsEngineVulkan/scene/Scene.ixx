@@ -5,6 +5,7 @@ module;
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
@@ -199,7 +200,8 @@ class Scene
     /// Finishes a completed async load: uploads on THIS thread (the one that
     /// owns the device) and adds the model. Returns true on the frame the
     /// model becomes available, so the caller can rebuild whatever depends on
-    /// scene contents. Cheap to call every frame.
+    /// scene contents. Cheap to call every frame. A replace drains nothing: the
+    /// models it replaced wait in takeReplacedModels() for the frames in flight.
     bool pollModelLoad(const std::shared_ptr<VulkanDevice> &device, vk::CommandPool commandPool);
 
     /// Loads an ADDITIONAL model, leaving existing ones in place, and returns
@@ -220,6 +222,9 @@ class Scene
     /// caller no longer has to re-derive "which model did I just add".
     std::optional<uint32_t> add_model(const std::shared_ptr<Model> &model);
 
+    /// The models a finished replace took out of the scene; the caller frees them once no frame in flight draws them.
+    [[nodiscard]] std::vector<std::shared_ptr<Model>> takeReplacedModels() { return std::exchange(replacedModels, {}); }
+
     void cleanUp();
     ~Scene();
 
@@ -234,6 +239,7 @@ class Scene
     std::string loadedModelPath{};
     std::vector<ObjectDescription> object_descriptions;
     std::vector<std::shared_ptr<Model>> model_list;
+    std::vector<std::shared_ptr<Model>> replacedModels;
 
     void startModelParse(std::string modelPath, bool replacesScene);
 };

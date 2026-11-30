@@ -188,6 +188,18 @@ the GitHub releases themselves.
 
 ### Changed
 
+- A finished model load no longer stalls the C++ frame path (BACKLOG P2, follows C7). A model's mesh buffers (vertex,
+  index, material ids, materials) stage through the same `UploadBatch` ring as its textures (renamed from
+  `TextureUploadBatch`), so a model pays one fence-waited submit per ring fill instead of four per mesh. A finished
+  replace or startup load drains nothing: the replaced models, object-description and punctual-light buffers, punctual
+  shadow cubes (reallocated when the shadowed-light count changes) and BLAS and TLAS go to the renderer's
+  `FrameRetireQueue`, released once the in-flight fence of the last frame submitted before them has signaled, and each
+  swapchain image's scene descriptors are rewritten just before that image records next. `addModel` and a move that
+  changes the light count, reallocates the punctual cubes or finds no TLAS still drain. Tests:
+  `Integration.AModelsMeshesUploadInTheSubmitItsTexturesTake` (one submit for a four-mesh cube, 17 before),
+  `Integration.AReplacedModelOutlivesTheFramesInFlightThatDrewIt` (a replace that keeps the cubes and one that
+  reallocates them), `Integration.ALibraryPickThatFailsToLoadKeepsTheSceneDrawing` (a broken row through the new
+  `sceneConfig::addModelRowForTesting` seam) and `FrameRetireQueueUnit.*`.
 - `Resources/assets.lock` pins AssetANT's `Colosseum-web-v2` (published after the owner's okay): v1's GLB
   with its meshes compressed by gltfpack 1.3 (`-kv -ke -vpf -vtf -vp 16 -vt 16 -cc`, `EXT_meshopt_compression`), which
   both renderers read since N4, so the demo's `Colosseum-web.glb` shrinks from 61.2 to 25.1 MB and the archive from
@@ -278,6 +290,13 @@ the GitHub releases themselves.
 
 ### Fixed
 
+- Every renderer idle wait ends the run on a failure (BACKLOG P3, follows C10): the raster-path target switch, the
+  shader hot reload, the cloud-depth rebind, a shadow-resolution change, a move's full refresh, `addModel` and
+  `removeRenderStage` dropped their `waitIdle` result and rebuilt on a lost device; they now go through
+  `waitForDeviceIdleOrEndRun`, as the swapchain recreation and the screenshot do. The single-use submit's
+  `queue.waitIdle()` fallback reports a failure instead of freeing a buffer that may still be pending.
+  `Integration.AFailedIdleWaitBeforeAHotReloadOrARasterPathSwitchEndsTheRun` and
+  `BuildIntegrity.EveryIdleWaitResultIsChecked` (one exemption, the destructor's drain).
 - The renderer comparison compares the renderers, not two framings (BACKLOG P2, owner decision 2026-11-28; OxidANT
   pin `1205c4f`). The Rust frame of Dinosaurs read 1.87 times the C++ mean because OxidANT's `headless_render` orbited
   among the skeletons under the procedural sky while the golden looks on from (0, 6, 26) under the fetched cube.

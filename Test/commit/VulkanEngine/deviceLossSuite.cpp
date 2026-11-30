@@ -12,6 +12,7 @@
 #include <GLFW/glfw3.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <charconv>
 #include <cstddef>
@@ -29,6 +30,7 @@
 import kataglyphis.vulkan.camera;
 import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.gui;
+import kataglyphis.vulkan.gui_renderer_shared_vars;
 import kataglyphis.vulkan.instance;
 import kataglyphis.vulkan.render_settings;
 import kataglyphis.vulkan.renderer;
@@ -313,6 +315,39 @@ TEST(Integration, ALossFirstSeenBySwapchainRecreationLogsTheBreadcrumbsAndRebuil
 
     app.tearDownInAppOrder();
     EXPECT_EQ(validation_errors.errorCount(), 0) << "the run or its teardown logged a Vulkan validation error";
+}
+
+// The hot reload and the raster-path switch dropped their idle wait's result and rebuilt on a failed device.
+TEST(Integration, AFailedIdleWaitBeforeAHotReloadOrARasterPathSwitchEndsTheRun)
+{
+    SKIP_WITHOUT_GPU();
+
+    using Kataglyphis::VulkanRendererInternals::FrontendShared::RasterizationMode;
+    const std::array<std::string_view, 2> triggers = { "shader hot reload", "raster path switch" };
+    for (const std::string_view trigger : triggers) {
+        SCOPED_TRACE(std::string(trigger));
+        ScopedDeviceLossReportCapture report;
+        AppObjects app;
+        app.warmUp();
+        ASSERT_FALSE(app.renderer->hasDeviceLost()) << "the device was lost before the simulated loss";
+        Kataglyphis::RenderSettings settings = app.settings;
+        if (trigger == triggers[0]) {
+            settings.renderer.shader_hot_reload_triggered = true;
+        } else {
+            settings.renderer.rasterizationMode = settings.renderer.rasterizationMode == RasterizationMode::Forward
+                                                    ? RasterizationMode::Deferred
+                                                    : RasterizationMode::Forward;
+        }
+
+        app.renderer->simulateDeviceLossForTesting();
+        app.renderer->updateStateDueToUserInput(settings, app.feedback);
+        EXPECT_TRUE(app.renderer->hasDeviceLost()) << "the failed idle wait did not take the device-lost path";
+        EXPECT_TRUE(app.renderer->hasFatalFrameError());
+        EXPECT_EQ(glfwWindowShouldClose(app.window->get_window()), GLFW_TRUE) << "App::run's loop would not end";
+        EXPECT_EQ(countStartingWith(report.lines(), "Device loss breadcrumbs"), 1U);
+
+        app.tearDownInAppOrder();
+    }
 }
 
 TEST(Integration, TeardownAfterACleanRunReleasesTheDeviceAfterItsLastUser)

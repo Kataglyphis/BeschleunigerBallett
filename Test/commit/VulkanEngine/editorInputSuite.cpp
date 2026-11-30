@@ -4,6 +4,7 @@
 #include "EngineLoadWait.hpp"
 #include "GpuTestGuard.hpp"
 #include "ImGuiInputDriver.hpp"
+#include "RepoFiles.hpp"
 #include "ScopedEnvVar.hpp"
 #include "ScopedTempDir.hpp"
 #include "common/Globals.hpp"
@@ -27,12 +28,14 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 import kataglyphis.shared.util.utf8_path;
 import kataglyphis.vulkan.camera;
 import kataglyphis.vulkan.gui;
 import kataglyphis.vulkan.gui_renderer_shared_vars;
+import kataglyphis.vulkan.model;
 import kataglyphis.vulkan.quality_preset;
 import kataglyphis.vulkan.render_settings;
 import kataglyphis.vulkan.renderer;
@@ -681,6 +684,136 @@ TEST(Integration, ALibraryPickDuringAParseWaitsWithoutBlockingTheFrame)
     ASSERT_EQ(engine.scene->getModelCount(), 1U) << "the picked rig did not load";
     EXPECT_TRUE(engine.scene->getLoadedModelPath().ends_with("shadow_rig.obj"))
       << "the startup parse the pick superseded landed: " << engine.scene->getLoadedModelPath();
+}
+
+// The library lists what one scan found per process, so a row no scan finds is listed by hand for one test.
+class ScopedLibraryRow
+{
+  public:
+    explicit ScopedLibraryRow(std::string path)
+      : path_(std::move(path)), row_(sceneConfig::addModelRowForTesting(path_))
+    {}
+    ScopedLibraryRow(const ScopedLibraryRow &) = delete;
+    ScopedLibraryRow &operator=(const ScopedLibraryRow &) = delete;
+    ~ScopedLibraryRow() { sceneConfig::removeModelRowForTesting(path_); }
+    [[nodiscard]] int row() const { return row_; }
+
+  private:
+    std::string path_;
+    int row_;
+};
+
+// A pick that does not load kept the scene only in Scene's own suite; the renderer must keep drawing it too.
+TEST(Integration, ALibraryPickThatFailsToLoadKeepsTheSceneDrawing)
+{
+    SKIP_WITHOUT_GPU();
+
+    const ScopedTempDir dir("broken-pick");
+    ASSERT_FALSE(dir.path().empty());
+    const std::filesystem::path broken = dir.path() / "broken.gltf";
+    {
+        std::ofstream out(broken, std::ios::binary | std::ios::trunc);
+        out << "{ \"asset\": not a glTF";
+        ASSERT_TRUE(static_cast<bool>(out)) << "could not write " << broken.string();
+    }
+    EditorSession session(RIG_MODEL);
+    auto &engine = session.engine;
+    ASSERT_EQ(engine.scene->getLoadedModelPath(), RIG_MODEL) << "the rig did not load";
+    const std::string credit = engine.feedback.loadedModelCredit;
+    const ScopedLibraryRow library_row(broken.string());
+    ASSERT_GE(library_row.row(), 0);
+
+    // The flags the library's Load button sets.
+    engine.settings.scene.selected_model_index = library_row.row();
+    engine.settings.scene.model_reload_requested = true;
+    engine.frame();
+    engine.waitForModel();
+    engine.frame();
+
+    ASSERT_FALSE(engine.renderer->hasDeviceLost());
+    EXPECT_FALSE(engine.renderer->hasFatalFrameError()) << "a pick that did not load ended the run";
+    EXPECT_FALSE(engine.renderer->isModelLoadPending());
+    EXPECT_EQ(engine.scene->getModelCount(), 1U) << "the failed pick emptied the scene";
+    EXPECT_EQ(engine.scene->getLoadedModelPath(), RIG_MODEL) << "the failed pick dropped the rig's path";
+    EXPECT_EQ(engine.feedback.loadedModelCredit, credit) << "the failed pick changed the scene's credit";
+    EXPECT_EQ(engine.renderer->retiredSceneResourceCount(), 0U) << "the failed pick retired the scene it keeps";
+}
+
+namespace {
+
+// Replaces the rig through the library row `row` and checks the old scene lives until its frames in flight retire.
+void expect_replace_outlives_frames_in_flight(int row, bool reallocates_cubes)
+{
+    EditorSession session(RIG_MODEL);
+    auto &engine = session.engine;
+    ASSERT_EQ(engine.scene->getLoadedModelPath(), RIG_MODEL) << "the rig did not load";
+    ASSERT_EQ(engine.scene->getModelCount(), 1U);
+    const std::weak_ptr<Kataglyphis::Model> rig = engine.scene->get_model_list().front();
+    const auto rig_cubes = engine.renderer->punctualShadowCubes();
+    // A device without cube arrays keeps none, and only the models' lifetimes are checked.
+    const bool has_cubes = !rig_cubes.expired();
+
+    engine.settings.scene.selected_model_index = row;
+    engine.settings.scene.model_reload_requested = true;
+    const std::uint64_t drains = engine.renderer->deviceIdleWaitCount();
+    // renderEditorFrame split at the load: the replace lands in updateStateDueToUserInput, before its frame's fence wait.
+    bool landed = false;
+    constexpr int kMaxFrames = 600;
+    for (int frame = 0; frame < kMaxFrames && !landed; ++frame) {
+        glfwPollEvents();
+        engine.gui->render();
+        engine.renderer->updateStateDueToUserInput(engine.settings, engine.feedback);
+        landed = engine.scene->getLoadedModelPath() != RIG_MODEL;
+        if (landed) {
+            const std::shared_ptr<Kataglyphis::Model> held = rig.lock();
+            ASSERT_NE(held, nullptr) << "the replace freed the rig while frames in flight still drew it";
+            EXPECT_GT(held->getMeshCount(), 0U) << "the replace released the rig's buffers before its frames retired";
+            EXPECT_GE(engine.renderer->retiredSceneResourceCount(), 1U);
+            EXPECT_EQ(engine.renderer->deviceIdleWaitCount(), drains) << "the replace drained the device";
+            if (has_cubes) {
+                EXPECT_FALSE(rig_cubes.expired()) << "the replace freed the cubes frames in flight still sampled";
+                EXPECT_EQ(engine.renderer->punctualShadowCubes().lock() != rig_cubes.lock(), reallocates_cubes)
+                  << "the replace did not take the punctual cube path this case is for";
+            }
+        }
+        applyRendererFeedback(engine.settings, engine.feedback);
+        engine.renderer->updateUniforms(engine.scene.get(), engine.camera.get(), engine.settings);
+        engine.renderer->drawFrame(engine.settings, engine.feedback);
+    }
+    ASSERT_TRUE(landed) << "the pick never replaced the rig";
+    ASSERT_FALSE(engine.renderer->hasDeviceLost());
+
+    // Every frame waits for its slot's last fence before it records, so the frames before the replace end within these.
+    for (int frame = 0; frame <= Kataglyphis::MAX_FRAME_DRAWS; ++frame) { engine.frame(); }
+    EXPECT_TRUE(rig.expired()) << "the rig was never released";
+    if (has_cubes && reallocates_cubes) {
+        EXPECT_TRUE(rig_cubes.expired()) << "the replaced cubes were never released";
+    }
+    EXPECT_EQ(engine.renderer->retiredSceneResourceCount(), 0U)
+      << "a retired resource outlived every frame that drew it";
+    EXPECT_EQ(engine.renderer->deviceIdleWaitCount(), drains) << "the frames after the replace drained the device";
+}
+
+}// namespace
+
+// A replace drained the device before it freed the old models, and again when the shadowed lights changed the cubes.
+TEST(Integration, AReplacedModelOutlivesTheFramesInFlightThatDrewIt)
+{
+    SKIP_WITHOUT_GPU();
+
+    const int card_row = sceneConfig::modelIndexOf(sceneConfig::getAvailableModelPaths(), CARD_MODEL);
+    ASSERT_GE(card_row, 0) << CARD_MODEL << " is not in the model library";
+    {
+        SCOPED_TRACE("the card keeps the rig's placeholder cubes");
+        expect_replace_outlives_frames_in_flight(card_row, false);
+    }
+    // Two shadowed lights over the rig's none: the 1x1 placeholder becomes two 512 cubes.
+    const ScopedLibraryRow lit_row(Kataglyphis::TestSupport::oxidantGltfFixture("point_light.gltf"));
+    ASSERT_GE(lit_row.row(), 0);
+    {
+        SCOPED_TRACE("the lit plane reallocates the cubes");
+        expect_replace_outlives_frames_in_flight(lit_row.row(), true);
+    }
 }
 
 // The Camera tab's Fly speed is how far W travels a second: a press on its fill sets it, the renderer the camera's.
