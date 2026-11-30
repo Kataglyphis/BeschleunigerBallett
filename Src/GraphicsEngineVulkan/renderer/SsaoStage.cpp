@@ -4,6 +4,7 @@ module;
 #include <vulkan/vulkan.hpp>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <span>
@@ -87,6 +88,7 @@ void Kataglyphis::VulkanRendererInternals::SsaoStage::init(const std::shared_ptr
       1.0F,
       vk::BorderColor::eFloatOpaqueWhite);
     sampler = vkCheck(device->getLogicalDevice().createSampler(sampler_info), "Failed to create the SSAO sampler!");
+    debug::nameObject(device->getLogicalDevice(), sampler, "ssao");
 
     createFrameResources(commandPool, sceneExtent);
     createPipelines();
@@ -112,8 +114,9 @@ void Kataglyphis::VulkanRendererInternals::SsaoStage::createFrameResources(vk::C
 
     uniforms.clear();
     uniforms.resize(imageCount);
-    for (VulkanBuffer &buffer : uniforms) {
-        buffer.create(device,
+    for (std::size_t i = 0; i < uniforms.size(); ++i) {
+        uniforms[i].create(device,
+          debug::ObjectName("ssao uniforms", i),
           sizeof(SsaoUniforms),
           vk::BufferUsageFlagBits::eUniformBuffer,
           vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
@@ -122,7 +125,7 @@ void Kataglyphis::VulkanRendererInternals::SsaoStage::createFrameResources(vk::C
     descriptors.addBinding(kDepthBinding, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eFragment)
       .addBinding(kUniformsBinding, vk::DescriptorType::eUniformBuffer, 1, vk::ShaderStageFlagBits::eFragment)
       .addBinding(kOcclusionBinding, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eFragment);
-    if (!descriptors.create(device, kSourceCount * imageCount + kSourceCount)) {
+    if (!descriptors.create(device, "ssao", kSourceCount * imageCount + kSourceCount)) {
         spdlog::error("Failed to create the SSAO descriptor resources!");
         return;
     }
@@ -188,6 +191,7 @@ void Kataglyphis::VulkanRendererInternals::SsaoStage::createPipelines()
     const vk::PipelineLayoutCreateInfo layout_info = buildPipelineLayoutCreateInfo(layouts);
     pipelineLayout = vkCheck(
       device->getLogicalDevice().createPipelineLayout(layout_info), "Failed to create the SSAO pipeline layout!");
+    debug::nameObject(device->getLogicalDevice(), pipelineLayout, "ssao layout");
 
     const auto build = [&](const char *entry, const char *name) {
         ShaderStagePair stages{ device, vertex, spv_dir + "ssao/ssao." + entry + ".spv" };

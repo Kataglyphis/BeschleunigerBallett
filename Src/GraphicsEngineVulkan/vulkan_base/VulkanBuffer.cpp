@@ -12,6 +12,7 @@ module;
 
 module kataglyphis.vulkan.buffer;
 
+import kataglyphis.vulkan.debug;
 import kataglyphis.vulkan.device;
 
 Kataglyphis::VulkanBuffer::VulkanBuffer() = default;
@@ -49,6 +50,7 @@ auto Kataglyphis::VulkanBuffer::operator=(VulkanBuffer &&other) noexcept -> Vulk
 }
 
 void Kataglyphis::VulkanBuffer::create(const std::shared_ptr<VulkanDevice> &vulkan_device,
+  const debug::ObjectName &name,
   vk::DeviceSize buffer_size,
   vk::BufferUsageFlags buffer_usage_flags,
   vk::MemoryPropertyFlags buffer_propertiy_flags,
@@ -109,6 +111,7 @@ void Kataglyphis::VulkanBuffer::create(const std::shared_ptr<VulkanDevice> &vulk
 
     buffer = c_buffer;
     mappedData = allocation_info.pMappedData;
+    debug::nameAllocated(device->getLogicalDevice(), device->getVmaAllocator(), allocation, buffer, name);
 
     created = true;
 }

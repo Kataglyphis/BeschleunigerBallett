@@ -2,6 +2,8 @@ module;
 
 #include "spdlog/spdlog.h"
 #include <array>
+#include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <iostream>
@@ -126,15 +128,49 @@ bool labelsAvailable()
            && VULKAN_HPP_DEFAULT_DISPATCHER.vkSetDebugUtilsObjectNameEXT != nullptr;
 }
 
+namespace {
+    // Process-wide: a model's textures and buffers are named on the thread that uploads them.
+    std::atomic<ObjectNameObserver *> nameObserver{ nullptr };
+}// namespace
+
+ScopedObjectNameObserver::ScopedObjectNameObserver(ObjectNameObserver *observer)
+  : previous(nameObserver.exchange(observer, std::memory_order_acq_rel))
+{}
+
+ScopedObjectNameObserver::~ScopedObjectNameObserver() { nameObserver.store(previous, std::memory_order_release); }
+
+void deviceLoaded(vk::Device device)
+{
+    if (ObjectNameObserver *observer = nameObserver.load(std::memory_order_acquire); observer != nullptr) {
+        observer->deviceLoaded(device);
+    }
+}
+
+ObjectNameText formatObjectName(const ObjectName &name)
+{
+    ObjectNameText text{};
+    if (name.text == nullptr) { return text; }
+    if (name.index.has_value()) {
+        std::snprintf(text.data(), text.size(), "%s %zu", name.text, *name.index);
+    } else {
+        std::snprintf(text.data(), text.size(), "%s", name.text);
+    }
+    return text;
+}
+
+bool namesAvailable() { return VULKAN_HPP_DEFAULT_DISPATCHER.vkSetDebugUtilsObjectNameEXT != nullptr; }
+
 bool setObjectName(vk::Device device, vk::ObjectType type, std::uint64_t handle, const char *name)
 {
-    if (VULKAN_HPP_DEFAULT_DISPATCHER.vkSetDebugUtilsObjectNameEXT == nullptr || !device || handle == 0U) {
-        return false;
-    }
+    if (!namesAvailable() || !device || handle == 0U || name == nullptr) { return false; }
     vk::DebugUtilsObjectNameInfoEXT info{};
     info.objectType = type;
     info.objectHandle = handle;
     info.pObjectName = name;
-    return device.setDebugUtilsObjectNameEXT(info) == vk::Result::eSuccess;
+    if (device.setDebugUtilsObjectNameEXT(info) != vk::Result::eSuccess) { return false; }
+    if (ObjectNameObserver *observer = nameObserver.load(std::memory_order_acquire); observer != nullptr) {
+        observer->objectNamed(type, handle, name);
+    }
+    return true;
 }
 }// namespace Kataglyphis::debug

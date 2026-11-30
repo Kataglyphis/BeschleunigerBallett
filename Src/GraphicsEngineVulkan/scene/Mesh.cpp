@@ -91,6 +91,7 @@ void Mesh::createVertexBuffer(vk::CommandPool transfer_command_pool, std::span<c
 {
     if (!uploadDeviceLocalBuffer(transfer_command_pool,
           vertexBuffer,
+          "mesh vertices",
           vk::BufferUsageFlagBits::eVertexBuffer | vk::BufferUsageFlagBits::eStorageBuffer,
           vertices)) {
         spdlog::error("Mesh::createVertexBuffer: upload failed; vertex buffer left unwritten.");
@@ -106,6 +107,7 @@ void Mesh::createIndexBuffer(vk::CommandPool transfer_command_pool,
     };
     if (!uploadDeviceLocalBuffer(transfer_command_pool,
           indexBuffer,
+          "mesh indices",
           vk::BufferUsageFlagBits::eIndexBuffer | vk::BufferUsageFlagBits::eStorageBuffer,
           indices.size_bytes(),
           rebase)) {
@@ -116,8 +118,11 @@ void Mesh::createIndexBuffer(vk::CommandPool transfer_command_pool,
 void Mesh::createMaterialIDBuffer(vk::CommandPool transfer_command_pool, std::span<const unsigned int> materialIndex)
 {
     // Read as a storage buffer, never bound as an index buffer.
-    if (!uploadDeviceLocalBuffer(
-          transfer_command_pool, materialIdsBuffer, vk::BufferUsageFlagBits::eStorageBuffer, materialIndex)) {
+    if (!uploadDeviceLocalBuffer(transfer_command_pool,
+          materialIdsBuffer,
+          "mesh material ids",
+          vk::BufferUsageFlagBits::eStorageBuffer,
+          materialIndex)) {
         spdlog::error("Mesh::createMaterialIDBuffer: upload failed; material-ID buffer left unwritten.");
     }
 }
@@ -125,8 +130,11 @@ void Mesh::createMaterialIDBuffer(vk::CommandPool transfer_command_pool, std::sp
 void Mesh::createMaterialBuffer(vk::CommandPool transfer_command_pool, std::span<const ObjMaterial> materials)
 {
     // Read as a storage buffer, never bound as an index buffer.
-    if (!uploadDeviceLocalBuffer(
-          transfer_command_pool, materialsBuffer, vk::BufferUsageFlagBits::eStorageBuffer, materials)) {
+    if (!uploadDeviceLocalBuffer(transfer_command_pool,
+          materialsBuffer,
+          "mesh materials",
+          vk::BufferUsageFlagBits::eStorageBuffer,
+          materials)) {
         spdlog::error("Mesh::createMaterialBuffer: upload failed; materials buffer left unwritten.");
     }
 }

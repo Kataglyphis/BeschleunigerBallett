@@ -100,6 +100,7 @@ std::shared_ptr<Model> GltfLoader::uploadParsed()
             recorded[i] = parsed.levelCount > 0
                               && staged[i].createFromLevels(device,
                                 command_pool,
+                                debug::ObjectName("model texture", i),
                                 { parsed.format, parsed.width, parsed.height, parsed.levelCount },
                                 parsed.data,
                                 textureSrgb[i] != 0,

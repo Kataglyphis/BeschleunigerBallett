@@ -45,6 +45,15 @@ auto createShaderModuleFromBytes(const std::shared_ptr<Kataglyphis::VulkanDevice
     return shader_module_result.value;
 }
 
+// The SPIR-V file's stem, "clouds.clouds_main", is the entry point a capture shows.
+auto spirvStem(const std::string &spvPath) -> std::string
+{
+    const std::size_t slash = spvPath.find_last_of("/\\");
+    std::string name = spvPath.substr(slash == std::string::npos ? 0 : slash + 1);
+    if (name.ends_with(".spv")) { name.resize(name.size() - 4); }
+    return name;
+}
+
 }// namespace
 
 auto Kataglyphis::validateSpirvBlob(std::span<const char> code) -> bool
@@ -78,7 +87,11 @@ auto Kataglyphis::loadSpirvShaderModule(const std::shared_ptr<VulkanDevice> &dev
         std::abort();
     }
 
-    return createShaderModuleFromBytes(device, code);
+    const vk::ShaderModule shader_module = createShaderModuleFromBytes(device, code);
+    if (debug::namesAvailable()) {
+        debug::nameObject(device->getLogicalDevice(), shader_module, spirvStem(spvPath).c_str());
+    }
+    return shader_module;
 }
 
 Kataglyphis::ShaderStagePair::ShaderStagePair(std::shared_ptr<VulkanDevice> device,// DEVICE_SINK_OK: moved into member
@@ -119,11 +132,11 @@ auto Kataglyphis::createComputePipeline(const std::shared_ptr<VulkanDevice> &dev
 
     handles.pipeline = vkCheck(
       device->getLogicalDevice().createComputePipeline(device->getPipelineCache(), pipelineInfo), pipelineErrorMessage);
-    // The SPIR-V file's stem, "clouds.clouds_main", is the entry point a capture shows.
-    const std::size_t slash = spvPath.find_last_of("/\\");
-    std::string name = spvPath.substr(slash == std::string::npos ? 0 : slash + 1);
-    if (name.ends_with(".spv")) { name.resize(name.size() - 4); }
-    debug::nameObject(device->getLogicalDevice(), handles.pipeline, name.c_str());
+    if (debug::namesAvailable()) {
+        const std::string name = spirvStem(spvPath);
+        debug::nameObject(device->getLogicalDevice(), handles.layout, name.c_str());
+        debug::nameObject(device->getLogicalDevice(), handles.pipeline, name.c_str());
+    }
 
     device->getLogicalDevice().destroyShaderModule(shaderModule);
 

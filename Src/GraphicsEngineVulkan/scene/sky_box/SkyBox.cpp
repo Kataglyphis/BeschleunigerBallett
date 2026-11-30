@@ -61,7 +61,7 @@ void SkyBox::createFrameResources(uint32_t imageCount)
       .addBinding(kSkyUniformsBinding, vk::DescriptorType::eUniformBuffer, 1, vk::ShaderStageFlagBits::eFragment)
       .addBinding(kSkyCubeMapBinding, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eFragment)
       .addBinding(kSkySamplerBinding, vk::DescriptorType::eSampler, 1, vk::ShaderStageFlagBits::eFragment);
-    if (!descriptors.create(device, imageCount)) {
+    if (!descriptors.create(device, "sky", imageCount)) {
         spdlog::error("Failed to create sky descriptor resources!");
         return;
     }
@@ -69,6 +69,7 @@ void SkyBox::createFrameResources(uint32_t imageCount)
     uniformBuffers.resize(imageCount);
     for (uint32_t i = 0; i < imageCount; ++i) {
         uniformBuffers[i].create(device,
+          debug::ObjectName("sky uniforms", i),
           sizeof(SkyUniforms),
           vk::BufferUsageFlagBits::eUniformBuffer,
           vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
@@ -210,6 +211,7 @@ bool SkyBox::uploadCubeMapFaces(vk::CommandPool commandPool,
     cubeMapTexture->releaseImageView();
 
     cubeMapTexture->createImage(device,
+      "sky cube",
       width,
       height,
       1,
@@ -222,6 +224,7 @@ bool SkyBox::uploadCubeMapFaces(vk::CommandPool commandPool,
 
     VulkanBuffer stagingBuffer;
     stagingBuffer.create(device,
+      "sky staging",
       imageSize,
       vk::BufferUsageFlagBits::eTransferSrc,
       vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
@@ -312,6 +315,7 @@ void SkyBox::createGraphicsPipelines(vk::Format in_color_format, vk::Format in_d
     vk::PipelineLayoutCreateInfo pipelineLayoutInfo = buildPipelineLayoutCreateInfo(layouts);
     pipelineLayout = vkCheck(
       device->getLogicalDevice().createPipelineLayout(pipelineLayoutInfo), "Failed to create sky pipeline layout!");
+    debug::nameObject(device->getLogicalDevice(), pipelineLayout, "sky layout");
 
     // A fullscreen triangle from the vertex index: no vertex buffer.
     rasterPipeline = PipelineBuilder()

@@ -383,6 +383,7 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::createGraphicsPipeline(
 
     pipeline_layout = vkCheck(device->getLogicalDevice().createPipelineLayout(pipeline_layout_create_info),
       "Failed to create pipeline layout!");
+    debug::nameObject(device->getLogicalDevice(), pipeline_layout, "forward layout");
 
     PipelineBuilder pipeline_builder;
     graphics_pipeline =

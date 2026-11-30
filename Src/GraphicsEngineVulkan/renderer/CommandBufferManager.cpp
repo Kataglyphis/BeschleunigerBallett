@@ -9,6 +9,8 @@ module;
 
 module kataglyphis.vulkan.command_buffer_manager;
 
+import kataglyphis.vulkan.debug;
+
 auto Kataglyphis::VulkanRendererInternals::CommandBufferManager::beginCommandBuffer(vk::Device device,
   vk::CommandPool command_pool) -> vk::CommandBuffer
 {
@@ -35,6 +37,7 @@ auto Kataglyphis::VulkanRendererInternals::CommandBufferManager::beginCommandBuf
         return vk::CommandBuffer{};
     }
     command_buffer = buffers[0];
+    debug::nameObject(device, command_buffer, "single-use commands");
 
     // infromation to begin the command buffer record
     vk::CommandBufferBeginInfo begin_info{};
@@ -81,6 +84,7 @@ auto Kataglyphis::VulkanRendererInternals::CommandBufferManager::endAndSubmitCom
           static_cast<int>(fence_result));
         fence = vk::Fence{};
     }
+    debug::nameObject(device, fence, "single-use submit");
 
     vk::Result const submit_result = queue.submit(1, &submit_info, fence);
     if (submit_result != vk::Result::eSuccess) {

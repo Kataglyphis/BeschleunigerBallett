@@ -122,6 +122,7 @@ class Mesh
     template<typename Fill>
     bool uploadDeviceLocalBuffer(vk::CommandPool transfer_command_pool,
       VulkanBuffer &targetBuffer,
+      const char *name,
       vk::BufferUsageFlags baseUsage,
       vk::DeviceSize byteCount,
       Fill &&fill);
@@ -129,11 +130,12 @@ class Mesh
     template<typename T>
     bool uploadDeviceLocalBuffer(vk::CommandPool transfer_command_pool,
       VulkanBuffer &targetBuffer,
+      const char *name,
       vk::BufferUsageFlags baseUsage,
       std::span<const T> data)
     {
         return uploadDeviceLocalBuffer(
-          transfer_command_pool, targetBuffer, baseUsage, data.size_bytes(), [data](void *staging) {
+          transfer_command_pool, targetBuffer, name, baseUsage, data.size_bytes(), [data](void *staging) {
               std::memcpy(staging, data.data(), data.size_bytes());
           });
     }
@@ -142,6 +144,7 @@ class Mesh
 template<typename Fill>
 inline bool Mesh::uploadDeviceLocalBuffer(vk::CommandPool transfer_command_pool,
   VulkanBuffer &targetBuffer,
+  const char *name,
   vk::BufferUsageFlags baseUsage,
   vk::DeviceSize byteCount,
   Fill &&fill)
@@ -163,6 +166,7 @@ inline bool Mesh::uploadDeviceLocalBuffer(vk::CommandPool transfer_command_pool,
     return vulkanBufferManager.createBufferAndUploadOnDevice(device,
       transfer_command_pool,
       targetBuffer,
+      name,
       usage_flags,
       memory_property_flags,
       byteCount,

@@ -81,13 +81,14 @@ void PunctualShadowMaps::init(const std::shared_ptr<VulkanDevice> &in_device,
 
     faceMatrixDescriptors.addBinding(
       kFaceMatrixBinding, vk::DescriptorType::eUniformBufferDynamic, 1, vk::ShaderStageFlagBits::eVertex);
-    if (!faceMatrixDescriptors.create(device, swapChainImageCount)) {
+    if (!faceMatrixDescriptors.create(device, "punctual shadows", swapChainImageCount)) {
         spdlog::error("Failed to create the punctual shadow descriptor resources!");
     }
     // One host-visible buffer per swapchain image, so a rewrite never touches one an in-flight pass reads.
     faceMatrixBuffers.resize(swapChainImageCount);
     for (uint32_t i = 0; i < swapChainImageCount; i++) {
         faceMatrixBuffers[i].create(device,
+          debug::ObjectName("punctual shadow matrices", i),
           PUNCTUAL_SHADOW_SLOT_STRIDE * MAX_SHADOWED_PUNCTUAL_LIGHTS,
           vk::BufferUsageFlagBits::eUniformBuffer,
           vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
@@ -102,6 +103,7 @@ void PunctualShadowMaps::createCubeArray(uint32_t cubes, uint32_t size)
 {
     cubeArray = std::make_unique<Texture>();
     cubeArray->createImage(device,
+      "punctual shadow cubes",
       size,
       size,
       1,
@@ -129,6 +131,8 @@ void PunctualShadowMaps::createCubeArray(uint32_t cubes, uint32_t size)
         info.subresourceRange.baseArrayLayer = cube * kCubeFaces;
         slotViews.push_back(
           vkCheck(device->getLogicalDevice().createImageView(info), "Failed to create a punctual shadow cube view!"));
+        debug::nameObject(
+          device->getLogicalDevice(), slotViews.back(), debug::ObjectName("punctual shadow slot", cube));
     }
     cubeCount = cubes;
     resolution = size;
@@ -214,6 +218,7 @@ void PunctualShadowMaps::buildGraphicsPipeline()
     vk::PipelineLayoutCreateInfo pipelineLayoutInfo = buildPipelineLayoutCreateInfo(setLayouts, pushConstantRanges);
     pipelineLayout = vkCheck(device->getLogicalDevice().createPipelineLayout(pipelineLayoutInfo),
       "Failed to create the punctual shadow pipeline layout!");
+    debug::nameObject(device->getLogicalDevice(), pipelineLayout, "punctual shadows layout");
 
     PipelineBuilder pipelineBuilder;
     graphicsPipeline =

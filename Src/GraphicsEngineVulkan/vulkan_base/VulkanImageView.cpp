@@ -9,6 +9,7 @@
 
 module kataglyphis.vulkan.image_view;
 
+import kataglyphis.vulkan.debug;
 import kataglyphis.vulkan.device;
 
 Kataglyphis::VulkanImageView::VulkanImageView() = default;
@@ -38,6 +39,7 @@ auto Kataglyphis::VulkanImageView::operator=(VulkanImageView &&other) noexcept -
 void Kataglyphis::VulkanImageView::setImageView(vk::ImageView in_imageView) { this->imageView = in_imageView; }
 
 void Kataglyphis::VulkanImageView::create(const std::shared_ptr<VulkanDevice> &in_device,
+  const debug::ObjectName &name,
   vk::Image image,
   vk::Format format,
   vk::ImageAspectFlags aspect_flags,
@@ -54,6 +56,7 @@ void Kataglyphis::VulkanImageView::create(const std::shared_ptr<VulkanDevice> &i
 
     // VULKAN_HPP_NO_EXCEPTIONS: an unchecked failure stores a null view and surfaces as UB later, so fail fast.
     imageView = vkCheck(device->getLogicalDevice().createImageView(view_create_info), "Failed to create image view!");
+    debug::nameObject(device->getLogicalDevice(), imageView, name);
 }
 
 void Kataglyphis::VulkanImageView::cleanUp()

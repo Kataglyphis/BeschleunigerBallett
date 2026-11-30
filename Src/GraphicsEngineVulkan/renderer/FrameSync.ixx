@@ -10,6 +10,8 @@ module;
 
 export module kataglyphis.vulkan.frame_sync;
 
+import kataglyphis.vulkan.debug;
+
 export namespace Kataglyphis {
 
 // Owns the renderer's frame-synchronization primitives, extracted verbatim
@@ -67,6 +69,8 @@ class FrameSync
 
             image_available[i] = image_available_handle;
             in_flight_fences[i] = in_flight_fence_handle;
+            debug::nameObject(logicalDevice, image_available_handle, debug::ObjectName("image available", i));
+            debug::nameObject(logicalDevice, in_flight_fence_handle, debug::ObjectName("frame in flight", i));
         }
 
         for (uint32_t image = 0; image < imageCount; ++image) {
@@ -83,6 +87,7 @@ class FrameSync
             }
 
             render_finished_by_image[image] = render_finished_handle;
+            debug::nameObject(logicalDevice, render_finished_handle, debug::ObjectName("render finished", image));
         }
 
         for (uint32_t image = 0; image < imageCount; ++image) { images_in_flight_fences[image] = nullptr; }

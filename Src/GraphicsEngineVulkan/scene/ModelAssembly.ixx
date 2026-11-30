@@ -63,7 +63,7 @@ void addTextureOrDefault(Model &model,
         return;
     }
     Texture defaultTexture;
-    if (!defaultTexture.createDefaultTexture(device, pool)) {
+    if (!defaultTexture.createDefaultTexture(device, pool, "default texture")) {
         spdlog::error("Default texture upload failed; slot will hold an empty texture.");
     }
     model.addTexture(std::move(defaultTexture));
@@ -75,7 +75,7 @@ void ensureAtLeastOneTexture(Model &model, const std::shared_ptr<VulkanDevice> &
 {
     if (model.getTextureCount() != 0) { return; }
     Texture defaultTexture;
-    if (!defaultTexture.createDefaultTexture(device, pool)) {
+    if (!defaultTexture.createDefaultTexture(device, pool, "default texture")) {
         spdlog::error("Default texture upload failed; slot will hold an empty texture.");
     }
     model.addTexture(std::move(defaultTexture));

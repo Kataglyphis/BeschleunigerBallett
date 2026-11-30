@@ -16,6 +16,7 @@ module;
 
 export module kataglyphis.vulkan.gpu_timing;
 
+import kataglyphis.vulkan.debug;
 import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.gui_renderer_shared_vars;
 
@@ -117,6 +118,7 @@ class GpuTimingSubsystem
             return;
         }
         gpu_timing_query_pool = pool_result.value;
+        debug::nameObject(device.getLogicalDevice(), gpu_timing_query_pool, "gpu pass timestamps");
         query_pool_device = device.getLogicalDevice();
         sizeSlices(imageCount);
     }

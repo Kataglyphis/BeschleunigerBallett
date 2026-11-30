@@ -37,8 +37,9 @@ using namespace Kataglyphis;
 Kataglyphis::Texture::Texture() = default;
 
 Kataglyphis::Texture::Texture(Texture &&other) noexcept
-  : mip_levels(other.mip_levels), image_format(other.image_format), vulkanImage(std::move(other.vulkanImage)),
-    vulkanImageView(std::move(other.vulkanImageView)), textureSampler(other.textureSampler), device(other.device)
+  : mip_levels(other.mip_levels), image_format(other.image_format), debug_name(other.debug_name),
+    vulkanImage(std::move(other.vulkanImage)), vulkanImageView(std::move(other.vulkanImageView)),
+    textureSampler(other.textureSampler), device(other.device)
 {
     other.textureSampler = nullptr;
     other.device = nullptr;
@@ -51,6 +52,7 @@ Kataglyphis::Texture &Kataglyphis::Texture::operator=(Texture &&other) noexcept
         cleanUp();
         mip_levels = other.mip_levels;
         image_format = other.image_format;
+        debug_name = other.debug_name;
         vulkanImage = std::move(other.vulkanImage);
         vulkanImageView = std::move(other.vulkanImageView);
         textureSampler = other.textureSampler;
@@ -73,9 +75,11 @@ auto deviceSupportsMipmapGeneration(vk::PhysicalDevice physical_device, vk::Form
 
 auto Kataglyphis::Texture::createFromFile(const std::shared_ptr<VulkanDevice> &in_device,
   vk::CommandPool commandPool,
+  const debug::ObjectName &name,
   const std::string &fileName,
   bool srgb) -> bool
 {
+    debug_name = name;
     int width = 0;
     int height = 0;
     vk::DeviceSize size = 0;
@@ -139,11 +143,13 @@ auto Kataglyphis::Texture::uploadRgba(const std::shared_ptr<VulkanDevice> &in_de
 
 auto Kataglyphis::Texture::createFromLevels(const std::shared_ptr<VulkanDevice> &in_device,
   vk::CommandPool commandPool,
+  const debug::ObjectName &name,
   const ChainShape &shape,
   std::span<const unsigned char> data,
   bool srgb,
   TextureUploadBatch *batch) -> bool
 {
+    debug_name = name;
     const auto [chain_format, width, height, levelCount] = shape;
     if (width == 0 || height == 0 || levelCount == 0 || levelCount > mipLevelCount(width, height)) { return false; }
     if (!samplesChainFormat(in_device->getBlockSupport(), chain_format)) {
@@ -203,6 +209,7 @@ auto Kataglyphis::Texture::uploadLevels(const std::shared_ptr<VulkanDevice> &in_
     const ChainLevel &base = stored.front();
     VulkanBuffer stagingBuffer;
     stagingBuffer.create(in_device,
+      "texture staging",
       texels.size(),
       vk::BufferUsageFlagBits::eTransferSrc,
       vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
@@ -253,6 +260,7 @@ void Kataglyphis::Texture::createChainImage(const std::shared_ptr<VulkanDevice> 
                                         : vk::ImageUsageFlagBits::eTransferSrc | vk::ImageUsageFlagBits::eTransferDst
                                             | vk::ImageUsageFlagBits::eSampled;
     createImage(in_device,
+      debug_name,
       base.width,
       base.height,
       level_count,
@@ -350,6 +358,7 @@ auto Kataglyphis::TextureUploadBatch::reserve(vk::DeviceSize bytes) -> bool
         staging.cleanUp();
         capacity = std::max(bytes, ring_bytes);
         staging.create(device,
+          "texture staging ring",
           capacity,
           vk::BufferUsageFlagBits::eTransferSrc,
           vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
@@ -390,19 +399,26 @@ auto Kataglyphis::TextureUploadBatch::finish() -> bool
 }
 
 auto Kataglyphis::Texture::createDefaultTexture(const std::shared_ptr<VulkanDevice> &in_device,
-  vk::CommandPool commandPool) -> bool
+  vk::CommandPool commandPool,
+  const debug::ObjectName &name) -> bool
 {
+    debug_name = name;
     constexpr vk::DeviceSize default_size = 4;
     constexpr unsigned char white_pixel[4] = { 255, 255, 255, 255 };
 
     return uploadRgba(in_device, commandPool, 1, 1, default_size, white_pixel);
 }
 
-void Kataglyphis::Texture::setImage(vk::Image image) { vulkanImage.setImage(image); }
+void Kataglyphis::Texture::setImage(vk::Image image, const debug::ObjectName &name)
+{
+    debug_name = name;
+    vulkanImage.setImage(image);
+}
 
 void Kataglyphis::Texture::setImageView(vk::ImageView imageView) { vulkanImageView.setImageView(imageView); }
 
 void Kataglyphis::Texture::createImage(const std::shared_ptr<VulkanDevice> &in_device,
+  const debug::ObjectName &name,
   uint32_t width,
   uint32_t height,
   uint32_t in_mip_levels,
@@ -417,7 +433,9 @@ void Kataglyphis::Texture::createImage(const std::shared_ptr<VulkanDevice> &in_d
 {
     this->device = in_device;
     this->mip_levels = in_mip_levels;
+    debug_name = name;
     vulkanImage.create(in_device,
+      name,
       width,
       height,
       in_mip_levels,
@@ -440,7 +458,7 @@ void Kataglyphis::Texture::createImageView(const std::shared_ptr<VulkanDevice> &
 {
     this->device = in_device;
     vulkanImageView.create(
-      in_device, vulkanImage.getImage(), format, aspect_flags, in_mip_levels, view_type, array_layers);
+      in_device, debug_name, vulkanImage.getImage(), format, aspect_flags, in_mip_levels, view_type, array_layers);
 }
 
 void Kataglyphis::Texture::createTextureSampler(const std::shared_ptr<VulkanDevice> &in_device,
@@ -464,6 +482,7 @@ void Kataglyphis::Texture::createTextureSampler(const std::shared_ptr<VulkanDevi
 
     textureSampler =
       vkCheck(device->getLogicalDevice().createSampler(samplerInfo), "Failed to create texture sampler!");
+    debug::nameObject(device->getLogicalDevice(), textureSampler, debug_name);
 }
 
 void Kataglyphis::Texture::releaseImageView() { vulkanImageView.cleanUp(); }

@@ -1,4 +1,5 @@
 module;
+#include <cstddef>
 #include <cstdint>
 
 #include <memory>
@@ -12,6 +13,7 @@ module;
 
 module kataglyphis.vulkan.descriptor_set_group;
 
+import kataglyphis.vulkan.debug;
 import kataglyphis.vulkan.device;
 
 // Not = default: a defaulted ctor in the implementation unit can miss the interface's member initializers.
@@ -65,6 +67,7 @@ auto Kataglyphis::DescriptorSetGroup::addBinding(uint32_t binding,
 
 bool Kataglyphis::DescriptorSetGroup::create(
   std::shared_ptr<VulkanDevice> vulkan_device,// DEVICE_SINK_OK: moved into member
+  const char *name,
   uint32_t set_count)
 {
     releaseGpuResources();
@@ -110,6 +113,13 @@ bool Kataglyphis::DescriptorSetGroup::create(
 
     descriptor_sets =
       vkCheck(device->getLogicalDevice().allocateDescriptorSets(set_alloc_info), "Failed to allocate descriptor sets!");
+
+    const vk::Device logical = device->getLogicalDevice();
+    debug::nameObject(logical, layout, name);
+    debug::nameObject(logical, pool, name);
+    for (std::size_t i = 0; i < descriptor_sets.size(); ++i) {
+        debug::nameObject(logical, descriptor_sets[i], debug::ObjectName(name, i));
+    }
 
     return true;
 }

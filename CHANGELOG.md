@@ -14,6 +14,16 @@ the GitHub releases themselves.
 
 ### Added
 
+- Every object the engine creates on its Vulkan device carries a name in a capture (plan X8's remainder):
+  `VulkanBuffer::create`, `VulkanImage::create`, `VulkanImageView::create`, `Texture`'s creation calls and
+  `DescriptorSetGroup::create` take a name (`debug::ObjectName`, a literal or a literal with an index such as `global ubo 1`), which buffers and images also
+  give their VMA allocation; acceleration structures (`blas N`, `tlas`), samplers, pipeline layouts, shader modules,
+  command pools and buffers, fences, semaphores, query pools, queues, the swapchain and the pipeline cache are named
+  where they are made, each pipeline layout once by its pass. The instance, surface and debug messenger, and ImGui's
+  backend objects, stay unnamed. Without `VK_EXT_debug_utils` a name costs one pointer test.
+  `Integration.EveryObjectOfARenderedFrameCarriesAName` renders every mode and finds a named object of each kind, no
+  pipeline layout named twice and no unnamed VMA allocation;
+  `BuildIntegrity.EveryBufferCreationPassesAName` fails a buffer creation without a non-empty name.
 - The editor chooses the adapter (BACKLOG P2, owner request), as the Rust editor does: the Renderer tab's ADAPTER
   section lists every Vulkan device with its type (discrete, integrated, virtual, CPU such as llvmpipe or lavapipe)
   and, for one the renderer cannot use, what it lacks (Vulkan 1.3, dynamicRendering, synchronization2, ...); Use

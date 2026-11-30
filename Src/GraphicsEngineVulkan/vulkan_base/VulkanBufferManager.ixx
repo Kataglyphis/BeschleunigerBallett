@@ -41,6 +41,7 @@ class VulkanBufferManager
     bool createBufferAndUploadOnDevice(const std::shared_ptr<VulkanDevice> &device,
       vk::CommandPool commandPool,
       VulkanBuffer &vulkanBuffer,
+      const debug::ObjectName &name,
       vk::BufferUsageFlags dstBufferUsageFlags,
       vk::MemoryPropertyFlags dstBufferMemoryPropertyFlags,
       vk::DeviceSize byteCount,
@@ -52,6 +53,7 @@ class VulkanBufferManager
     bool createBufferAndUploadVectorOnDevice(const std::shared_ptr<VulkanDevice> &device,
       vk::CommandPool commandPool,
       VulkanBuffer &vulkanBuffer,
+      const debug::ObjectName &name,
       vk::BufferUsageFlags dstBufferUsageFlags,
       vk::MemoryPropertyFlags dstBufferMemoryPropertyFlags,
       const std::vector<T> &data,
@@ -81,6 +83,7 @@ template<typename Fill>
 inline bool VulkanBufferManager::createBufferAndUploadOnDevice(const std::shared_ptr<VulkanDevice> &device,
   vk::CommandPool commandPool,
   VulkanBuffer &vulkanBuffer,
+  const debug::ObjectName &name,
   vk::BufferUsageFlags dstBufferUsageFlags,
   vk::MemoryPropertyFlags dstBufferMemoryPropertyFlags,
   vk::DeviceSize byteCount,
@@ -89,8 +92,12 @@ inline bool VulkanBufferManager::createBufferAndUploadOnDevice(const std::shared
   vk::Queue transfer_queue)
 {
     if (byteCount == 0) {
-        vulkanBuffer.create(
-          device, sizeof(uint32_t), dstBufferUsageFlags, dstBufferMemoryPropertyFlags, dstBufferMemoryAllocateFlags);
+        vulkanBuffer.create(device,
+          name,
+          sizeof(uint32_t),
+          dstBufferUsageFlags,
+          dstBufferMemoryPropertyFlags,
+          dstBufferMemoryAllocateFlags);
         return true;
     }
 
@@ -100,7 +107,7 @@ inline bool VulkanBufferManager::createBufferAndUploadOnDevice(const std::shared
     fill(stagingBuffer.getMappedData());
 
     vulkanBuffer.create(
-      device, byteCount, dstBufferUsageFlags, dstBufferMemoryPropertyFlags, dstBufferMemoryAllocateFlags);
+      device, name, byteCount, dstBufferUsageFlags, dstBufferMemoryPropertyFlags, dstBufferMemoryAllocateFlags);
 
     vk::Queue const queue = transfer_queue ? transfer_queue : device->getGraphicsQueue();
 
@@ -113,6 +120,7 @@ template<typename T>
 inline bool VulkanBufferManager::createBufferAndUploadVectorOnDevice(const std::shared_ptr<VulkanDevice> &device,
   vk::CommandPool commandPool,
   VulkanBuffer &vulkanBuffer,
+  const debug::ObjectName &name,
   vk::BufferUsageFlags dstBufferUsageFlags,
   vk::MemoryPropertyFlags dstBufferMemoryPropertyFlags,
   const std::vector<T> &data,
@@ -124,6 +132,7 @@ inline bool VulkanBufferManager::createBufferAndUploadVectorOnDevice(const std::
       device,
       commandPool,
       vulkanBuffer,
+      name,
       dstBufferUsageFlags,
       dstBufferMemoryPropertyFlags,
       bufferSize,

@@ -4,6 +4,8 @@
 
 export module kataglyphis.vulkan.image_view;
 
+// create() takes a debug::ObjectName.
+export import kataglyphis.vulkan.debug;
 import kataglyphis.vulkan.device;
 
 export namespace Kataglyphis {
@@ -21,6 +23,7 @@ class VulkanImageView
     vk::ImageView &getImageView() { return imageView; };
 
     void create(const std::shared_ptr<VulkanDevice> &in_device,
+      const debug::ObjectName &name,
       vk::Image image,
       vk::Format format,
       vk::ImageAspectFlags aspect_flags,

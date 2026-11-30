@@ -62,8 +62,9 @@ class DescriptorSetGroup
     // returns false if called without bindings, with zero sets, or with a
     // duplicate binding number, before anything is created; every later
     // failure goes through vkCheck, which logs critical and aborts, so
-    // there is no partial-cleanup path.
+    // there is no partial-cleanup path. The layout and pool take `name`, set i "name i".
     [[nodiscard]] bool create(std::shared_ptr<VulkanDevice> vulkan_device,// DEVICE_SINK_OK: moved into member
+      const char *name,
       uint32_t set_count);
 
     // -- write helpers (thin wrappers around vkUpdateDescriptorSets; the

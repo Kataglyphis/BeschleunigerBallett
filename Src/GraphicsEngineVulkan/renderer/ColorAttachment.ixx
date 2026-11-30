@@ -31,6 +31,7 @@ void createColorAttachment(Texture &target,
   const char *debugName)
 {
     target.createImage(device,
+      debugName,
       extent.width,
       extent.height,
       1,
@@ -40,8 +41,6 @@ void createColorAttachment(Texture &target,
       vk::MemoryPropertyFlagBits::eDeviceLocal);
 
     target.createImageView(device, format, vk::ImageAspectFlagBits::eColor, 1);
-    debug::nameObject(device->getLogicalDevice(), target.getImage(), debugName);
-    debug::nameObject(device->getLogicalDevice(), target.getImageView(), debugName);
 }
 
 }// namespace Kataglyphis::VulkanRendererInternals

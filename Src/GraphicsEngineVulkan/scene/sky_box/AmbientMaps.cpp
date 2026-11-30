@@ -50,7 +50,9 @@ namespace {
             format,
             vk::ComponentMapping{},
             vk::ImageSubresourceRange{ vk::ImageAspectFlagBits::eColor, mip, 1, face, 1 } };
-        return vkCheck(device.createImageView(info), "Failed to create an IBL face view!");
+        const vk::ImageView view = vkCheck(device.createImageView(info), "Failed to create an IBL face view!");
+        debug::nameObject(device, view, "IBL bake face");
+        return view;
     }
 
     // A cube view of one mip: a downsample reads only its source mip while it writes the next.
@@ -62,7 +64,9 @@ namespace {
             kCubeFormat,
             vk::ComponentMapping{},
             vk::ImageSubresourceRange{ vk::ImageAspectFlagBits::eColor, mip, 1, 0, 6 } };
-        return vkCheck(device.createImageView(info), "Failed to create an IBL cube view!");
+        const vk::ImageView view = vkCheck(device.createImageView(info), "Failed to create an IBL cube view!");
+        debug::nameObject(device, view, "IBL bake source mip");
+        return view;
     }
 
     vk::ImageMemoryBarrier2 toTarget(vk::Image image, uint32_t mips, uint32_t layers)
@@ -114,6 +118,7 @@ void AmbientMaps::init(const std::shared_ptr<VulkanDevice> &in_device, vk::Comma
     const vk::DeviceSize alignment = device->getPhysicalDevice().getProperties().limits.minUniformBufferOffsetAlignment;
     paramsStride = (sizeof(AmbientBakeParams) + alignment - 1) / alignment * alignment;
     params.create(device,
+      "IBL bake parameters",
       paramsStride * kAmbientBakeDraws,
       vk::BufferUsageFlagBits::eUniformBuffer,
       vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
@@ -122,7 +127,7 @@ void AmbientMaps::init(const std::shared_ptr<VulkanDevice> &in_device, vk::Comma
       .addBinding(kSourceCubeBinding, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eFragment)
       .addBinding(kSourceSamplerBinding, vk::DescriptorType::eSampler, 1, vk::ShaderStageFlagBits::eFragment)
       .addBinding(kSunMaskBinding, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eFragment);
-    if (!descriptors.create(device, kAmbientBakeDraws)) {
+    if (!descriptors.create(device, "IBL bake", kAmbientBakeDraws)) {
         spdlog::error("AmbientMaps: no descriptor sets; the scene keeps the analytic ambient.");
         return;
     }
@@ -131,8 +136,9 @@ void AmbientMaps::init(const std::shared_ptr<VulkanDevice> &in_device, vk::Comma
 
 void AmbientMaps::createMaps()
 {
-    const auto cube = [this](Texture &texture, uint32_t size, uint32_t mips) {
+    const auto cube = [this](Texture &texture, const char *name, uint32_t size, uint32_t mips) {
         texture.createImage(device,
+          name,
           size,
           size,
           mips,
@@ -148,9 +154,9 @@ void AmbientMaps::createMaps()
         // clang-format on
         texture.createTextureSampler(device, vk::Filter::eLinear, vk::SamplerAddressMode::eClampToEdge);
     };
-    cube(environment, kAmbientEnvironmentSize, kAmbientEnvironmentMips);
-    cube(irradiance, kAmbientIrradianceSize, 1);
-    cube(prefiltered, kAmbientPrefilterSize, kAmbientPrefilterMips);
+    cube(environment, "IBL environment", kAmbientEnvironmentSize, kAmbientEnvironmentMips);
+    cube(irradiance, "IBL irradiance", kAmbientIrradianceSize, 1);
+    cube(prefiltered, "IBL prefiltered", kAmbientPrefilterSize, kAmbientPrefilterMips);
     VulkanRendererInternals::createColorAttachment(sunMask,
       device,
       vk::Extent2D{ 2, 1 },
@@ -160,6 +166,7 @@ void AmbientMaps::createMaps()
       "IBL sun mask");
 
     brdfLut.createImage(device,
+      "IBL brdf lut",
       kAmbientBrdfLutSize,
       kAmbientBrdfLutSize,
       1,
@@ -181,6 +188,7 @@ void AmbientMaps::createMaps()
       1.0F,
       vk::BorderColor::eFloatOpaqueBlack);
     bakeSampler = vkCheck(device->getLogicalDevice().createSampler(sampler_info), "Failed to create the IBL sampler!");
+    debug::nameObject(device->getLogicalDevice(), bakeSampler, "IBL bake");
 }
 
 bool AmbientMaps::clearMaps()
@@ -248,6 +256,7 @@ void AmbientMaps::createPipelines()
     const vk::PipelineLayoutCreateInfo layout_info = buildPipelineLayoutCreateInfo(layouts);
     pipelineLayout = vkCheck(
       device->getLogicalDevice().createPipelineLayout(layout_info), "Failed to create the IBL pipeline layout!");
+    debug::nameObject(device->getLogicalDevice(), pipelineLayout, "ibl layout");
 
     const auto build = [this](const char *entry, vk::Format format, const char *name) {
         ShaderStagePair stages{

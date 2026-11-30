@@ -79,6 +79,7 @@ class Clouds
     void dispatchNoiseGeneration(vk::CommandPool commandPool);// Run once during init
 
     std::unique_ptr<Kataglyphis::Texture> createStorageTexture(vk::CommandPool commandPool,
+      const char *name,
       uint32_t w,
       uint32_t h,
       uint32_t depth,

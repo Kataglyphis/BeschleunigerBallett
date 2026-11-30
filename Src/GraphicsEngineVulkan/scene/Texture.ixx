@@ -12,6 +12,8 @@ module;
 
 export module kataglyphis.vulkan.texture;
 
+// The creation calls take a debug::ObjectName.
+export import kataglyphis.vulkan.debug;
 import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.image;
 import kataglyphis.vulkan.image_view;
@@ -80,8 +82,10 @@ class Texture
     Texture(Texture &&other) noexcept;
     Texture &operator=(Texture &&other) noexcept;
 
+    // Every creation call names the image; its view and sampler take the same name.
     bool createFromFile(const std::shared_ptr<VulkanDevice> &device,
       vk::CommandPool commandPool,
+      const debug::ObjectName &name,
       const std::string &fileName,
       bool srgb = true);
     /// Uploads a ready mip chain as OxidANT's loader delivers every texture (level 0 first, packed back to back, each
@@ -91,15 +95,19 @@ class Texture
     /// written once the batch is finished, and holds no image if that submit failed.
     bool createFromLevels(const std::shared_ptr<VulkanDevice> &device,
       vk::CommandPool commandPool,
+      const debug::ObjectName &name,
       const ChainShape &shape,
       std::span<const unsigned char> data,
       bool srgb,
       TextureUploadBatch *batch = nullptr);
     /// Returns false if the white-default upload itself failed (e.g. a failed
     /// submit), in which case the texture is left empty/unwritten.
-    bool createDefaultTexture(const std::shared_ptr<VulkanDevice> &device, vk::CommandPool commandPool);
+    bool createDefaultTexture(const std::shared_ptr<VulkanDevice> &device,
+      vk::CommandPool commandPool,
+      const debug::ObjectName &name);
 
-    void setImage(vk::Image image);
+    // Wraps an image another owner made, such as a swapchain's, under the name its view takes.
+    void setImage(vk::Image image, const debug::ObjectName &name);
     void setImageView(vk::ImageView imageView);
 
     uint32_t getMipLevel() const { return mip_levels; };
@@ -113,6 +121,7 @@ class Texture
     vk::Sampler &getSampler() { return textureSampler; }
 
     void createImage(const std::shared_ptr<VulkanDevice> &device,
+      const debug::ObjectName &name,
       uint32_t width,
       uint32_t height,
       uint32_t in_mip_levels,
@@ -206,6 +215,8 @@ class Texture
 
     void generateMipMaps(vk::CommandBuffer command_buffer, vk::Image image, int32_t width, int32_t height);
 
+    // The last creation call's, which the view and the sampler take too.
+    debug::ObjectName debug_name;
     VulkanImage vulkanImage;
     VulkanImageView vulkanImageView;
     vk::Sampler textureSampler = nullptr;

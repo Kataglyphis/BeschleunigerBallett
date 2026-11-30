@@ -82,6 +82,7 @@ void Kataglyphis::VulkanBufferManager::ensureStagingBufferCapacity(const std::sh
     // Safe: every upload submit is fence-waited before returning, so no recorded copy still reads it.
     stagingBuffer.cleanUp();
     stagingBuffer.create(device,
+      "upload staging",
       new_capacity,
       vk::BufferUsageFlagBits::eTransferSrc,
       vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);

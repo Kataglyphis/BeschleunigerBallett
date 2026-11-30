@@ -33,6 +33,7 @@ vk::Format createDepthAttachment(Texture &target,
     vk::Format format = chooseDepthFormat(device->getPhysicalDevice());
 
     target.createImage(device,
+      debugName,
       extent.width,
       extent.height,
       1,
@@ -42,8 +43,6 @@ vk::Format createDepthAttachment(Texture &target,
       vk::MemoryPropertyFlagBits::eDeviceLocal);
 
     target.createImageView(device, format, viewAspect, 1);
-    debug::nameObject(device->getLogicalDevice(), target.getImage(), debugName);
-    debug::nameObject(device->getLogicalDevice(), target.getImageView(), debugName);
 
     return format;
 }

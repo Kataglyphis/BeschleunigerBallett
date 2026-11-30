@@ -5,6 +5,8 @@ module;
 
 export module kataglyphis.vulkan.buffer;
 
+// create() takes a debug::ObjectName.
+export import kataglyphis.vulkan.debug;
 import kataglyphis.vulkan.device;
 
 export namespace Kataglyphis {
@@ -18,7 +20,9 @@ class VulkanBuffer
     VulkanBuffer &operator=(VulkanBuffer &&other) noexcept;
 
     // buffer_preferred_flags steer VMA among the memory types that have every required flag, never past them.
+    // The name is what a capture, a validation message and VMA's statistics call the buffer.
     void create(const std::shared_ptr<VulkanDevice> &vulkanDevice,
+      const debug::ObjectName &name,
       vk::DeviceSize buffer_size,
       vk::BufferUsageFlags buffer_usage_flags,
       vk::MemoryPropertyFlags buffer_propertiy_flags,

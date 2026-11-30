@@ -164,6 +164,7 @@ void Kataglyphis::VulkanRendererInternals::PostStage::createOffscreenTextureSamp
     vk::Result const result =
       device->getLogicalDevice().createSampler(&sampler_create_info, nullptr, &offscreenTextureSampler);
     vkCheck(result, "Failed to create a texture sampler!");
+    debug::nameObject(device->getLogicalDevice(), offscreenTextureSampler, "post scene");
 }
 
 void Kataglyphis::VulkanRendererInternals::PostStage::createPushConstantRange()
@@ -190,6 +191,7 @@ void Kataglyphis::VulkanRendererInternals::PostStage::createGraphicsPipeline(
 
     pipeline_layout = vkCheck(device->getLogicalDevice().createPipelineLayout(pipeline_layout_create_info),
       "Failed to create pipeline layout!");
+    debug::nameObject(device->getLogicalDevice(), pipeline_layout, "post layout");
 
     PipelineBuilder pipeline_builder;
     graphics_pipeline = pipeline_builder.setShaderStages({ stages.stages().begin(), stages.stages().end() })

@@ -87,6 +87,7 @@ void Model::addSampler(const Texture &newTexture, const GltfSamplerDesc &sampler
 
     vk::Sampler newSampler =
       vkCheck(device->getLogicalDevice().createSampler(sampler_create_info), "Failed to create texture sampler!");
+    debug::nameObject(device->getLogicalDevice(), newSampler, debug::ObjectName("model sampler", ownedSamplers.size()));
 
     ownedSamplerKeys.push_back(key);
     ownedSamplers.push_back(newSampler);

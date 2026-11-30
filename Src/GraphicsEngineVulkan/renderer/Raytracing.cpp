@@ -190,6 +190,7 @@ void Kataglyphis::VulkanRendererInternals::Raytracing::createGraphicsPipeline(
       VULKAN_HPP_DEFAULT_DISPATCHER);
     vkCheck(result2, "Failed to create raytracing pipeline!");
     debug::nameObject(device->getLogicalDevice(), graphicsPipeline, "raytracing");
+    debug::nameObject(device->getLogicalDevice(), pipeline_layout, "raytracing layout");
 
     device->getLogicalDevice().destroyShaderModule(raygen_shader_module);
     device->getLogicalDevice().destroyShaderModule(raymiss_shader_module);
@@ -227,13 +228,13 @@ void Kataglyphis::VulkanRendererInternals::Raytracing::createSBT()
 
     // Handles arrive packed at handle_size but records start at handle_size_aligned; the two can differ.
     raygenShaderBindingTableBuffer.create(
-      device, handle_size_aligned, bufferUsageFlags, memoryPropertyFlags, memoryAllocateFlags);
+      device, "sbt raygen", handle_size_aligned, bufferUsageFlags, memoryPropertyFlags, memoryAllocateFlags);
 
     missShaderBindingTableBuffer.create(
-      device, 2 * handle_size_aligned, bufferUsageFlags, memoryPropertyFlags, memoryAllocateFlags);
+      device, "sbt miss", 2 * handle_size_aligned, bufferUsageFlags, memoryPropertyFlags, memoryAllocateFlags);
 
     hitShaderBindingTableBuffer.create(
-      device, handle_size_aligned, bufferUsageFlags, memoryPropertyFlags, memoryAllocateFlags);
+      device, "sbt hit", handle_size_aligned, bufferUsageFlags, memoryPropertyFlags, memoryAllocateFlags);
 
     // SBT buffers are host-visible and therefore persistently mapped by VMA.
     void *mapped_raygen = raygenShaderBindingTableBuffer.getMappedData();

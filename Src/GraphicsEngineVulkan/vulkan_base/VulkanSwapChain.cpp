@@ -124,12 +124,14 @@ void Kataglyphis::VulkanSwapChain::initVulkanContext(const std::shared_ptr<Vulka
       vkCheck(device->getLogicalDevice().getSwapchainImagesKHR(swapchain), "Failed to get swapchain images!");
 
     swap_chain_images.clear();
+    debug::nameObject(device->getLogicalDevice(), swapchain, "swapchain");
 
     for (size_t i = 0; i < images.size(); i++) {
         vk::Image image = images[static_cast<uint32_t>(i)];
         swap_chain_images.emplace_back();
         Texture &swap_chain_image = swap_chain_images.back();
-        swap_chain_image.setImage(image);
+        swap_chain_image.setImage(image, debug::ObjectName("swapchain", i));
+        debug::nameObject(device->getLogicalDevice(), image, debug::ObjectName("swapchain", i));
         // clang-format off: BuildIntegrity wants the call, its eColor aspect and the marker on one line.
         swap_chain_image.createImageView(device, swap_chain_image_format, vk::ImageAspectFlagBits::eColor, 1);// COLOR_ATTACHMENT_CHAIN_OK: view-over-an-image-the-swapchain-owns
         // clang-format on

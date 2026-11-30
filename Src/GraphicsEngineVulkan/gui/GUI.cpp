@@ -35,6 +35,7 @@ import kataglyphis.shared.imgui.layout;
 import kataglyphis.shared.imgui.style;
 import kataglyphis.shared.imgui.widgets;
 
+import kataglyphis.vulkan.debug;
 import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.oxidant_diagnostics;
 import kataglyphis.vulkan.queue_family_indices;
@@ -1806,6 +1807,7 @@ void GUI::create_gui_context(Window *frontend_window,
 
     gui_descriptor_pool = vkCheck(
       device->getLogicalDevice().createDescriptorPool(gui_pool_info), "Failed to create a gui descriptor pool!");
+    debug::nameObject(device->getLogicalDevice(), gui_descriptor_pool, "imgui");
 
     Kataglyphis::VulkanRendererInternals::QueueFamilyIndices const indices = device->getQueueFamilies();
 

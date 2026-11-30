@@ -5,6 +5,7 @@ module;
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <optional>
@@ -51,15 +52,18 @@ void Kataglyphis::VulkanRendererInternals::ExposureStage::init(const std::shared
     device = in_device;
 
     histogram.create(device,
+      "exposure histogram",
       kHistogramBins * sizeof(uint32_t),
       vk::BufferUsageFlagBits::eStorageBuffer,
       vk::MemoryPropertyFlagBits::eDeviceLocal);
     exposureState.create(device,
+      "exposure state",
       kExposureStateBytes,
       vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eTransferDst
         | vk::BufferUsageFlagBits::eTransferSrc,
       vk::MemoryPropertyFlagBits::eDeviceLocal);
     captureReadback.create(device,
+      "exposure readback",
       kExposureStateBytes,
       vk::BufferUsageFlagBits::eTransferDst,
       vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
@@ -75,8 +79,9 @@ void Kataglyphis::VulkanRendererInternals::ExposureStage::recreateFrameResources
     descriptors.cleanUp();
     parameters.clear();
     parameters.resize(imageCount);
-    for (VulkanBuffer &buffer : parameters) {
-        buffer.create(device,
+    for (std::size_t i = 0; i < parameters.size(); ++i) {
+        parameters[i].create(device,
+          debug::ObjectName("exposure parameters", i),
           kParametersBytes,
           vk::BufferUsageFlagBits::eUniformBuffer,
           vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
@@ -86,7 +91,7 @@ void Kataglyphis::VulkanRendererInternals::ExposureStage::recreateFrameResources
       .addBinding(kHistogramBinding, vk::DescriptorType::eStorageBuffer, 1, vk::ShaderStageFlagBits::eCompute)
       .addBinding(kExposureStateBinding, vk::DescriptorType::eStorageBuffer, 1, vk::ShaderStageFlagBits::eCompute)
       .addBinding(kParametersBinding, vk::DescriptorType::eUniformBuffer, 1, vk::ShaderStageFlagBits::eCompute);
-    if (!descriptors.create(device, imageCount)) {
+    if (!descriptors.create(device, "exposure", imageCount)) {
         spdlog::error("Failed to create the exposure descriptor resources!");
         return;
     }

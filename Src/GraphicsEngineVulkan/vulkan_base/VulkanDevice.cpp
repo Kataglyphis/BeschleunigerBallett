@@ -24,6 +24,7 @@ module;
 module kataglyphis.vulkan.device;
 
 import kataglyphis.shared.util.resource_paths;
+import kataglyphis.vulkan.debug;
 
 namespace {
 
@@ -129,6 +130,7 @@ void Kataglyphis::VulkanDevice::create_pipeline_cache()
     }
 
     pipeline_cache = cache_result.value;
+    debug::nameObject(logical_device, pipeline_cache, "pipeline cache");
     if (initial_data.empty()) {
         spdlog::info("Created an empty Vulkan pipeline cache (no cache file at '{}').", cache_file.string());
     } else {
@@ -572,9 +574,17 @@ void Kataglyphis::VulkanDevice::create_logical_device()
     }
 
     VULKAN_HPP_DEFAULT_DISPATCHER.init(logical_device);
+    debug::deviceLoaded(logical_device);
+    debug::nameObject(logical_device, logical_device, "device");
 
     graphics_queue = logical_device.getQueue(static_cast<uint32_t>(indices.graphics_family), 0);
     presentation_queue = logical_device.getQueue(static_cast<uint32_t>(indices.presentation_family), 0);
+    debug::nameObject(logical_device,
+      graphics_queue,
+      graphics_queue == presentation_queue ? "graphics and present queue" : "graphics queue");
+    if (presentation_queue != graphics_queue) {
+        debug::nameObject(logical_device, presentation_queue, "present queue");
+    }
 
     // Ask VMA for buffer device addresses and device-coherent memory only when the logical device enabled them.
     allocator = Allocator(logical_device,

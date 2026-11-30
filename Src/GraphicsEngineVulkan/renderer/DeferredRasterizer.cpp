@@ -177,6 +177,7 @@ void DeferredRasterizer::createPipelines(std::span<const vk::DescriptorSetLayout
 
     geometryPipelineLayout = vkCheck(device->getLogicalDevice().createPipelineLayout(pipelineLayoutInfo),
       "Failed to create deferred geometry pipeline layout!");
+    debug::nameObject(device->getLogicalDevice(), geometryPipelineLayout, "g-buffer layout");
 
     PipelineBuilder geometryPipelineBuilder;
     geometryPipeline =
@@ -200,6 +201,7 @@ void DeferredRasterizer::createPipelines(std::span<const vk::DescriptorSetLayout
 
     lightingPipelineLayout = vkCheck(device->getLogicalDevice().createPipelineLayout(lightPipelineLayoutInfo),
       "Failed to create deferred lighting pipeline layout!");
+    debug::nameObject(device->getLogicalDevice(), lightingPipelineLayout, "deferred lighting layout");
 
     PipelineBuilder lightingPipelineBuilder;
     lightingPipeline = lightingPipelineBuilder

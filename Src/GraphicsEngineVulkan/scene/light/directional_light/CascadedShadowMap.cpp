@@ -63,6 +63,7 @@ void CascadedShadowMap::init(const std::shared_ptr<VulkanDevice> &in_device,
     shadowMapArray = std::make_unique<Texture>();
     // Sampled array with a comparison sampler, so deliberately outside createDepthAttachment (DepthAttachment.ixx).
     shadowMapArray->createImage(device,
+      "shadow cascades",
       shadowWidth,
       shadowHeight,
       1,
@@ -156,7 +157,7 @@ void CascadedShadowMap::createDescriptorSetAndPipeline()
 {
     // UNIFORM_LIGHT_MATRICES_BINDING = 1
     lightMatricesDescriptors.addBinding(1, vk::DescriptorType::eUniformBuffer, 1, vk::ShaderStageFlagBits::eVertex);
-    if (!lightMatricesDescriptors.create(device, swapChainImageCount)) {
+    if (!lightMatricesDescriptors.create(device, "shadow cascades", swapChainImageCount)) {
         spdlog::error("Failed to create shadow map descriptor resources!");
     }
 
@@ -164,6 +165,7 @@ void CascadedShadowMap::createDescriptorSetAndPipeline()
     lightMatricesBuffers.resize(swapChainImageCount);
     for (uint32_t i = 0; i < swapChainImageCount; i++) {
         lightMatricesBuffers[i].create(device,
+          debug::ObjectName("cascade matrices", i),
           sizeof(glm::mat4) * numCascades,
           vk::BufferUsageFlagBits::eUniformBuffer,
           vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
@@ -252,6 +254,7 @@ void CascadedShadowMap::buildGraphicsPipeline()
 
     pipelineLayout = vkCheck(device->getLogicalDevice().createPipelineLayout(pipelineLayoutInfo),
       "Failed to create shadow map pipeline layout!");
+    debug::nameObject(device->getLogicalDevice(), pipelineLayout, "shadow cascades layout");
 
     PipelineBuilder pipelineBuilder;
     graphicsPipeline =

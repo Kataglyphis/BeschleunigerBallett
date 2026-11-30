@@ -4,6 +4,7 @@ module;
 #include <vulkan/vulkan.hpp>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <span>
@@ -131,6 +132,7 @@ void Kataglyphis::VulkanRendererInternals::BloomStage::init(const std::shared_pt
       1.0F,
       vk::BorderColor::eFloatOpaqueBlack);
     sampler = vkCheck(device->getLogicalDevice().createSampler(sampler_info), "Failed to create the bloom sampler!");
+    debug::nameObject(device->getLogicalDevice(), sampler, "bloom");
 
     createFrameResources(commandPool, sceneExtent);
     createPipelines();
@@ -156,8 +158,9 @@ void Kataglyphis::VulkanRendererInternals::BloomStage::createFrameResources(vk::
 
     uniforms.clear();
     uniforms.resize(imageCount);
-    for (VulkanBuffer &buffer : uniforms) {
-        buffer.create(device,
+    for (std::size_t i = 0; i < uniforms.size(); ++i) {
+        uniforms[i].create(device,
+          debug::ObjectName("bloom uniforms", i),
           kUniformsBytes,
           vk::BufferUsageFlagBits::eUniformBuffer,
           vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
@@ -168,7 +171,7 @@ void Kataglyphis::VulkanRendererInternals::BloomStage::createFrameResources(vk::
       .addBinding(kExposureBinding, vk::DescriptorType::eStorageBuffer, 1, vk::ShaderStageFlagBits::eFragment)
       .addBinding(kCloudBinding, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eFragment)
       .addBinding(kUniformsBinding, vk::DescriptorType::eUniformBuffer, 1, vk::ShaderStageFlagBits::eFragment);
-    if (!descriptors.create(device, imageCount + 2U)) {
+    if (!descriptors.create(device, "bloom", imageCount + 2U)) {
         spdlog::error("Failed to create the bloom descriptor resources!");
         return;
     }
@@ -232,6 +235,7 @@ void Kataglyphis::VulkanRendererInternals::BloomStage::createPipelines()
     const vk::PipelineLayoutCreateInfo layout_info = buildPipelineLayoutCreateInfo(layouts);
     pipelineLayout = vkCheck(
       device->getLogicalDevice().createPipelineLayout(layout_info), "Failed to create the bloom pipeline layout!");
+    debug::nameObject(device->getLogicalDevice(), pipelineLayout, "bloom layout");
 
     const auto build = [&](const char *entry, const char *name) {
         ShaderStagePair stages{ device, vertex, spv_dir + "bloom/bloom." + entry + ".spv" };

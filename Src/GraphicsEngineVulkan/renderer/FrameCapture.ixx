@@ -320,6 +320,7 @@ class FrameCapture
             // is synchronisation-safe.
             buffer.cleanUp();
             buffer.create(device,
+              "frame capture readback",
               required_size,
               vk::BufferUsageFlagBits::eTransferDst,
               vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);

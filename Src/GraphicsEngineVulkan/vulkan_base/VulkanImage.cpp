@@ -14,6 +14,7 @@
 
 module kataglyphis.vulkan.image;
 
+import kataglyphis.vulkan.debug;
 import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.command_buffer_manager;
 
@@ -48,6 +49,7 @@ auto Kataglyphis::VulkanImage::operator=(VulkanImage &&other) noexcept -> Vulkan
 }
 
 void Kataglyphis::VulkanImage::create(const std::shared_ptr<VulkanDevice> &in_device,
+  const debug::ObjectName &name,
   uint32_t width,
   uint32_t height,
   uint32_t mip_levels,
@@ -91,6 +93,7 @@ void Kataglyphis::VulkanImage::create(const std::shared_ptr<VulkanDevice> &in_de
       "Failed to create image via VMA!");
 
     image = c_image;
+    debug::nameAllocated(device->getLogicalDevice(), device->getVmaAllocator(), allocation, image, name);
 }
 
 void Kataglyphis::VulkanImage::transitionImageLayout(vk::Device in_logical_device,

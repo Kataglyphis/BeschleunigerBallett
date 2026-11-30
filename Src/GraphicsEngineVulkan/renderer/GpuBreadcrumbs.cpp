@@ -61,6 +61,7 @@ void Kataglyphis::GpuBreadcrumbs::create(const std::shared_ptr<VulkanDevice> &vu
             : vk::MemoryPropertyFlags{};
         const vk::DeviceSize marker_count = regionMarkers(ring.capacity()) * imageCount;
         markerBuffer.create(device,
+          "gpu breadcrumbs",
           marker_count * kMarkerBytes,
           vk::BufferUsageFlagBits::eTransferDst,
           vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent,

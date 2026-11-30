@@ -5,6 +5,8 @@
 
 export module kataglyphis.vulkan.image;
 
+// create() takes a debug::ObjectName.
+export import kataglyphis.vulkan.debug;
 import kataglyphis.vulkan.command_buffer_manager;
 import kataglyphis.vulkan.device;
 
@@ -18,7 +20,9 @@ class VulkanImage
     VulkanImage(VulkanImage &&other) noexcept;
     VulkanImage &operator=(VulkanImage &&other) noexcept;
 
+    // The name is what a capture, a validation message and VMA's statistics call the image.
     void create(const std::shared_ptr<VulkanDevice> &in_device,
+      const debug::ObjectName &name,
       uint32_t width,
       uint32_t height,
       uint32_t mip_levels,

@@ -108,7 +108,8 @@ class ASManager
     static void createSingleBlas(const std::shared_ptr<VulkanDevice> &device,
       vk::CommandBuffer command_buffer,
       BuildAccelerationStructure &build_as_structure,
-      vk::DeviceAddress scratch_device_or_host_address);
+      vk::DeviceAddress scratch_device_or_host_address,
+      std::size_t index);
 
     static void createAccelerationStructureInfosBLAS(const std::shared_ptr<VulkanDevice> &device,
       BuildAccelerationStructure &build_as_structure,

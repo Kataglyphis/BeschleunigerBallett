@@ -34,6 +34,7 @@ void Clouds::init(const std::shared_ptr<VulkanDevice> &in_device,
 }
 
 std::unique_ptr<Kataglyphis::Texture> Clouds::createStorageTexture(vk::CommandPool commandPool,
+  const char *name,
   uint32_t w,
   uint32_t h,
   uint32_t depth,
@@ -42,6 +43,7 @@ std::unique_ptr<Kataglyphis::Texture> Clouds::createStorageTexture(vk::CommandPo
 {
     auto texture = std::make_unique<Texture>();
     texture->createImage(device,
+      name,
       w,
       h,
       1,
@@ -81,6 +83,7 @@ void Clouds::createTextures(vk::CommandPool commandPool)
 {
     // 3D Texture for Noise
     cloudNoiseTexture = createStorageTexture(commandPool,
+      "cloud noise",
       kNoiseVolumeExtent,
       kNoiseVolumeExtent,
       kNoiseVolumeExtent,
@@ -94,10 +97,15 @@ void Clouds::createFrameTextures(vk::CommandPool commandPool)
 {
     // Full resolution: one cloud texel per scene pixel, matching the scene depth it reads.
     cloudOutputTexture =
-      createStorageTexture(commandPool, width, height, 1, vk::ImageType::e2D, vk::ImageViewType::e2D);
+      createStorageTexture(commandPool, "clouds", width, height, 1, vk::ImageType::e2D, vk::ImageViewType::e2D);
     // Both exist at every setting, so switching half resolution rewrites no descriptor.
-    cloudHalfTexture = createStorageTexture(
-      commandPool, cloudHalfExtent(width), cloudHalfExtent(height), 1, vk::ImageType::e2D, vk::ImageViewType::e2D);
+    cloudHalfTexture = createStorageTexture(commandPool,
+      "clouds half",
+      cloudHalfExtent(width),
+      cloudHalfExtent(height),
+      1,
+      vk::ImageType::e2D,
+      vk::ImageViewType::e2D);
 }
 
 void Clouds::writeFrameTextureDescriptors()
@@ -116,12 +124,14 @@ void Clouds::createDescriptorSets()
       .addBinding(1, vk::DescriptorType::eCombinedImageSampler, 1, vk::ShaderStageFlagBits::eCompute)
       .addBinding(2, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eCompute)
       .addBinding(3, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eCompute);
-    if (!cloudDescriptors.create(device, kCloudDescriptorSetCount)) {
+    if (!cloudDescriptors.create(device, "clouds", kCloudDescriptorSetCount)) {
         spdlog::error("Failed to create cloud descriptor resources!");
     }
 
     noiseDescriptors.addBinding(0, vk::DescriptorType::eStorageImage, 1, vk::ShaderStageFlagBits::eCompute);
-    if (!noiseDescriptors.create(device, 1)) { spdlog::error("Failed to create noise descriptor resources!"); }
+    if (!noiseDescriptors.create(device, "cloud noise", 1)) {
+        spdlog::error("Failed to create noise descriptor resources!");
+    }
 
     writeFrameTextureDescriptors();
     for (uint32_t set = 0; set < kCloudDescriptorSetCount; ++set) {

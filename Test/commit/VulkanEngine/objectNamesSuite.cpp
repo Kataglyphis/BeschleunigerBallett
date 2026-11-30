@@ -1,0 +1,175 @@
+// Every object a rendered frame creates carries a name, so a capture and a validation message say what it is.
+
+#include <vk_mem_alloc.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <mutex>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+// Last: it imports the engine.
+#include "GoldenRenderHarness.hpp"
+
+import kataglyphis.vulkan.debug;
+import kataglyphis.vulkan.renderer;
+
+using namespace Kataglyphis::TestSupport::GoldenRender;
+
+namespace {
+
+// Records every name the engine gives, from any thread: a model's textures are named on its upload thread.
+class NameRecorder final : public Kataglyphis::debug::ObjectNameObserver
+{
+  public:
+    void deviceLoaded(vk::Device device) override
+    {
+        const std::scoped_lock lock(mutex);
+        devices.insert(static_cast<VkDevice>(device));
+    }
+
+    void objectNamed(vk::ObjectType type, std::uint64_t handle, const char *name) override
+    {
+        const std::scoped_lock lock(mutex);
+        names[{ type, handle }] = name;
+        if (type == vk::ObjectType::ePipelineLayout) { layoutNames[handle].insert(name); }
+    }
+
+    // Pipelines share a layout, so a layout renamed by each pipeline ends up with whichever was built last.
+    [[nodiscard]] std::map<std::uint64_t, std::set<std::string>> pipelineLayoutNames() const
+    {
+        const std::scoped_lock lock(mutex);
+        return layoutNames;
+    }
+
+    [[nodiscard]] std::map<std::pair<vk::ObjectType, std::uint64_t>, std::string> recorded() const
+    {
+        const std::scoped_lock lock(mutex);
+        return names;
+    }
+
+    [[nodiscard]] bool loaded(vk::Device device) const
+    {
+        const std::scoped_lock lock(mutex);
+        return devices.contains(static_cast<VkDevice>(device));
+    }
+
+  private:
+    mutable std::mutex mutex;
+    std::set<VkDevice> devices;
+    std::map<std::pair<vk::ObjectType, std::uint64_t>, std::string> names;
+    std::map<std::uint64_t, std::set<std::string>> layoutNames;
+};
+
+// VMA's detailed map lists each allocation with its Type, Size and Usage; a named one also carries Name.
+void collectUnnamedAllocations(const nlohmann::json &node, std::size_t &allocations, std::vector<std::string> &unnamed)
+{
+    if (node.is_array()) {
+        for (const nlohmann::json &child : node) { collectUnnamedAllocations(child, allocations, unnamed); }
+        return;
+    }
+    if (!node.is_object()) { return; }
+    if (node.contains("Type") && node.contains("Size") && node.contains("Usage") && node["Type"] != "FREE") {
+        ++allocations;
+        if (!node.contains("Name") || node["Name"].get<std::string>().empty()) { unnamed.push_back(node.dump()); }
+        return;
+    }
+    for (const auto &item : node.items()) { collectUnnamedAllocations(item.value(), allocations, unnamed); }
+}
+
+void renderEveryMode(EngineHarness &engine)
+{
+    auto &renderer_vars = engine.useForwardRaster();
+    renderer_vars.bloom_strength = 0.5F;
+    renderer_vars.ssao_strength = 0.5F;
+    renderer_vars.auto_exposure = true;
+    engine.render_frames(WARMUP_FRAMES);
+    renderer_vars.rasterizationMode = RasterizationMode::Deferred;
+    engine.render_frames(SETTLE_FRAMES);
+    if (!engine.renderer->supportsHardwareRaytracing()) { return; }
+    renderer_vars.raytracing = true;
+    engine.render_frames(SETTLE_FRAMES);
+    // One path per pixel and bounce: the frame's objects are measured, not its image.
+    renderer_vars.raytracing = false;
+    renderer_vars.pathTracing = true;
+    renderer_vars.pathTracingSamplesPerPixel = 1;
+    renderer_vars.pathTracingMaxBounces = 1;
+    engine.render_frames(SETTLE_FRAMES);
+}
+
+}// namespace
+
+TEST(Integration, EveryObjectOfARenderedFrameCarriesAName)
+{
+    SKIP_WITHOUT_GPU();
+
+    NameRecorder recorder;
+    const Kataglyphis::debug::ScopedObjectNameObserver observing(&recorder);
+    // A textured card: it brings a model texture, its sampler and, where tracing runs, a BLAS.
+    const ScopedModelOverride card(MASK_CARD_MODEL);
+    EngineHarness engine;
+    renderEveryMode(engine);
+
+    const vk::Device device = engine.renderer->sharedDevice()->getLogicalDevice();
+    EXPECT_TRUE(recorder.loaded(device)) << "the device never told the observer its functions loaded";
+    const auto names = recorder.recorded();
+    if (!Kataglyphis::debug::namesAvailable()) {
+        EXPECT_TRUE(names.empty()) << "a name went out although no device loaded vkSetDebugUtilsObjectNameEXT";
+        return;
+    }
+
+    std::map<vk::ObjectType, std::size_t> per_kind;
+    for (const auto &[key, name] : names) {
+        ++per_kind[key.first];
+        EXPECT_FALSE(name.empty()) << vk::to_string(key.first) << " named with an empty name";
+        EXPECT_LT(name.size(), Kataglyphis::debug::ObjectNameText{}.size() - 1U)
+          << '"' << name << "\" fills the name buffer, so it was probably cut short";
+    }
+    std::vector<vk::ObjectType> kinds = { vk::ObjectType::eDevice,
+        vk::ObjectType::eQueue,
+        vk::ObjectType::ePipelineCache,
+        vk::ObjectType::eSwapchainKHR,
+        vk::ObjectType::eBuffer,
+        vk::ObjectType::eImage,
+        vk::ObjectType::eImageView,
+        vk::ObjectType::eSampler,
+        vk::ObjectType::eShaderModule,
+        vk::ObjectType::ePipelineLayout,
+        vk::ObjectType::ePipeline,
+        vk::ObjectType::eDescriptorSetLayout,
+        vk::ObjectType::eDescriptorPool,
+        vk::ObjectType::eDescriptorSet,
+        vk::ObjectType::eCommandPool,
+        vk::ObjectType::eCommandBuffer,
+        vk::ObjectType::eFence,
+        vk::ObjectType::eSemaphore };
+    if (engine.feedback.gpuTimings.supported) { kinds.push_back(vk::ObjectType::eQueryPool); }
+    if (engine.renderer->supportsHardwareRaytracing()) {
+        kinds.push_back(vk::ObjectType::eAccelerationStructureKHR);
+        EXPECT_TRUE(engine.feedback.tracingReady) << "the card never got a TLAS, so no acceleration structure was made";
+    }
+    for (const vk::ObjectType kind : kinds) {
+        EXPECT_GT(per_kind[kind], 0U) << "no " << vk::to_string(kind) << " carries a name";
+    }
+    for (const auto &[handle, layout_names] : recorder.pipelineLayoutNames()) {
+        std::string joined;
+        for (const std::string &name : layout_names) { joined += '"' + name + "\" "; }
+        EXPECT_EQ(layout_names.size(), 1U) << "a pipeline layout was named " << joined;
+    }
+
+    // Every buffer and image the engine holds is a VMA allocation, and VMA's statistics list each with its name.
+    char *stats = nullptr;
+    vmaBuildStatsString(engine.renderer->sharedDevice()->getVmaAllocator(), &stats, VK_TRUE);
+    ASSERT_NE(stats, nullptr);
+    const nlohmann::json map = nlohmann::json::parse(stats, nullptr, false);
+    vmaFreeStatsString(engine.renderer->sharedDevice()->getVmaAllocator(), stats);
+    ASSERT_FALSE(map.is_discarded()) << "VMA's statistics are not JSON";
+    std::size_t allocations = 0;
+    std::vector<std::string> unnamed;
+    collectUnnamedAllocations(map, allocations, unnamed);
+    EXPECT_GT(allocations, 20U) << "the walk found almost no allocations, so it no longer reads VMA's map";
+    for (const std::string &allocation : unnamed) { ADD_FAILURE() << "an unnamed allocation: " << allocation; }
+}

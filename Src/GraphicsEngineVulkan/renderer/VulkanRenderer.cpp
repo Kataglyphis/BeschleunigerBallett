@@ -17,6 +17,7 @@ module;
 #include <optional>
 
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <glm/ext/matrix_clip_space.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -1905,7 +1906,7 @@ void Kataglyphis::VulkanRenderer::create_post_descriptor_resources()
       .addBinding(2, vk::DescriptorType::eStorageBuffer, 1, vk::ShaderStageFlagBits::eFragment)
       .addBinding(3, vk::DescriptorType::eCombinedImageSampler, 1, vk::ShaderStageFlagBits::eFragment);
 
-    if (!postDescriptors.create(device, vulkanSwapChain.getNumberSwapChainImages())) {
+    if (!postDescriptors.create(device, "post", vulkanSwapChain.getNumberSwapChainImages())) {
         spdlog::error("Failed to create post descriptor resources!");
     }
 }
@@ -1972,7 +1973,7 @@ void Kataglyphis::VulkanRenderer::createRaytracingDescriptorResources()
       .addBinding(
         SKYBOX_CUBEMAP_BINDING, vk::DescriptorType::eCombinedImageSampler, 1, vk::ShaderStageFlagBits::eCompute);
 
-    if (!raytracingDescriptors.create(device, vulkanSwapChain.getNumberSwapChainImages())) {
+    if (!raytracingDescriptors.create(device, "raytracing", vulkanSwapChain.getNumberSwapChainImages())) {
         spdlog::error("Failed to create raytracing descriptor resources!");
     }
 }
@@ -2062,6 +2063,7 @@ void Kataglyphis::VulkanRenderer::create_object_description_buffer()
         if (!vulkanBufferManager.createBufferAndUploadVectorOnDevice(device,
               graphics_command_pool.get(),
               objectDescriptionBuffer,
+              "object descriptions",
               vk::BufferUsageFlagBits::eTransferDst | vk::BufferUsageFlagBits::eStorageBuffer,
               vk::MemoryPropertyFlagBits::eDeviceLocal,
               objectDescriptions)) {
@@ -2074,6 +2076,7 @@ void Kataglyphis::VulkanRenderer::create_object_description_buffer()
         if (!vulkanBufferManager.createBufferAndUploadVectorOnDevice(device,
               graphics_command_pool.get(),
               objectDescriptionBuffer,
+              "object descriptions",
               vk::BufferUsageFlagBits::eTransferDst | vk::BufferUsageFlagBits::eStorageBuffer,
               vk::MemoryPropertyFlagBits::eDeviceLocal,
               std::vector<uint32_t>{ 0 })) {
@@ -2088,6 +2091,7 @@ void Kataglyphis::VulkanRenderer::create_object_description_buffer()
     if (!vulkanBufferManager.createBufferAndUploadVectorOnDevice(device,
           graphics_command_pool.get(),
           punctualLightBuffer,
+          "punctual lights",
           vk::BufferUsageFlagBits::eTransferDst | vk::BufferUsageFlagBits::eStorageBuffer,
           vk::MemoryPropertyFlagBits::eDeviceLocal,
           packedLights)) {
@@ -2189,7 +2193,7 @@ void Kataglyphis::VulkanRenderer::createSharedRenderDescriptorResources()
       // SSAO's occlusion, read by the forward and deferred lighting shaders' ambient term.
       .addBinding(SSAO_BINDING, vk::DescriptorType::eCombinedImageSampler, 1, vk::ShaderStageFlagBits::eFragment);
 
-    if (!sharedRenderDescriptors.create(device, vulkanSwapChain.getNumberSwapChainImages())) {
+    if (!sharedRenderDescriptors.create(device, "shared render", vulkanSwapChain.getNumberSwapChainImages())) {
         spdlog::error("Failed to create shared render descriptor resources!");
         return;
     }
@@ -2213,6 +2217,7 @@ void Kataglyphis::VulkanRenderer::create_command_pool()
             spdlog::error("Failed to create graphics command pool! Error: {}", static_cast<int>(result));
             std::abort();
         }
+        debug::nameObject(device->getLogicalDevice(), pool, "graphics commands");
         graphics_command_pool = vk::UniqueCommandPool(pool, device->getLogicalDevice());
     }
 }
@@ -2233,6 +2238,9 @@ void Kataglyphis::VulkanRenderer::create_command_buffers()
     vk::Result const result =
       device->getLogicalDevice().allocateCommandBuffers(&command_buffer_alloc_info, command_buffers.data());
     vkCheck(result, "Failed to allocate command buffers!");
+    for (std::size_t i = 0; i < command_buffers.size(); ++i) {
+        debug::nameObject(device->getLogicalDevice(), command_buffers[i], debug::ObjectName("frame commands", i));
+    }
 }
 
 void Kataglyphis::VulkanRenderer::createSynchronization()
@@ -2248,6 +2256,7 @@ void Kataglyphis::VulkanRenderer::create_uniform_buffers()
 
     for (size_t i = 0; i < imageCount; i++) {
         globalUBOBuffer[i].create(device,
+          debug::ObjectName("global ubo", i),
           sizeof(VulkanRendererInternals::GlobalUBO),
           vk::BufferUsageFlagBits::eUniformBuffer,
           vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
@@ -2256,6 +2265,7 @@ void Kataglyphis::VulkanRenderer::create_uniform_buffers()
         globalUBOMapped[i] = globalUBOBuffer[i].getMappedData();
 
         sceneUBOBuffer[i].create(device,
+          debug::ObjectName("scene ubo", i),
           sizeof(VulkanRendererInternals::SceneUBO),
           vk::BufferUsageFlagBits::eUniformBuffer,
           vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
@@ -2369,7 +2379,7 @@ void Kataglyphis::VulkanRenderer::create_gbuffer_descriptor_resources()
           binding, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eFragment);
     }
 
-    if (!gbufferDescriptors.create(device, vulkanSwapChain.getNumberSwapChainImages())) {
+    if (!gbufferDescriptors.create(device, "g-buffer", vulkanSwapChain.getNumberSwapChainImages())) {
         spdlog::error("Failed to create gbuffer descriptor resources!");
     }
 }

@@ -56,7 +56,9 @@ void Kataglyphis::VulkanRendererInternals::FxaaStage::init(const std::shared_ptr
       1.0F,
       vk::BorderColor::eFloatOpaqueBlack);
     sampler = vkCheck(device->getLogicalDevice().createSampler(sampler_info), "Failed to create the FXAA sampler!");
+    debug::nameObject(device->getLogicalDevice(), sampler, "fxaa");
     uniformBuffer.create(device,
+      "fxaa uniforms",
       sizeof(FxaaUniforms),
       vk::BufferUsageFlagBits::eUniformBuffer,
       vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
@@ -88,7 +90,7 @@ void Kataglyphis::VulkanRendererInternals::FxaaStage::createFrameResources()
     descriptors.addBinding(kFxaaFrameBinding, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eFragment)
       .addBinding(kFxaaSamplerBinding, vk::DescriptorType::eSampler, 1, vk::ShaderStageFlagBits::eFragment)
       .addBinding(kFxaaUniformsBinding, vk::DescriptorType::eUniformBuffer, 1, vk::ShaderStageFlagBits::eFragment);
-    if (!descriptors.create(device, 1)) {
+    if (!descriptors.create(device, "fxaa", 1)) {
         spdlog::error("Failed to create FXAA descriptor resources!");
         return;
     }
@@ -120,6 +122,7 @@ void Kataglyphis::VulkanRendererInternals::FxaaStage::createPipeline()
     vk::PipelineLayoutCreateInfo layout_info = buildPipelineLayoutCreateInfo(layouts);
     pipelineLayout = vkCheck(
       device->getLogicalDevice().createPipelineLayout(layout_info), "Failed to create the FXAA pipeline layout!");
+    debug::nameObject(device->getLogicalDevice(), pipelineLayout, "fxaa layout");
 
     pipeline = PipelineBuilder()
                  .setShaderStages({ stages.stages().begin(), stages.stages().end() })

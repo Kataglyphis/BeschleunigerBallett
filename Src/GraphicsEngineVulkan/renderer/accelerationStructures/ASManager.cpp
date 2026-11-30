@@ -99,6 +99,7 @@ bool Kataglyphis::VulkanRendererInternals::ASManager::createBLAS(const std::shar
     VulkanBuffer scratchBuffer;
 
     scratchBuffer.create(device,
+      "blas build scratch",
       max_scratch_size,
       vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eShaderDeviceAddress
         | vk::BufferUsageFlagBits::eTransferDst,
@@ -121,7 +122,7 @@ bool Kataglyphis::VulkanRendererInternals::ASManager::createBLAS(const std::shar
     }
 
     for (std::size_t i = 0; i < new_count; i++) {
-        createSingleBlas(device, command_buffer, build_as_structures[i], scratch_buffer_address);
+        createSingleBlas(device, command_buffer, build_as_structures[i], scratch_buffer_address, first + i);
 
         // The next model's build writes the same scratch buffer, so a read-only dst scope left a WAW (sync validation).
         Kataglyphis::recordMemoryBarrier(command_buffer,
@@ -187,6 +188,7 @@ void Kataglyphis::VulkanRendererInternals::ASManager::compactBLAS(const std::sha
     query_pool_create_info.queryCount = count;
     vk::QueryPool const query_pool =
       vkCheck(logical.createQueryPool(query_pool_create_info), "Failed to create query pool for BLAS compaction!");
+    debug::nameObject(logical, query_pool, "blas compaction sizes");
 
     std::vector<vk::AccelerationStructureKHR> handles;
     handles.reserve(count);
@@ -246,6 +248,7 @@ void Kataglyphis::VulkanRendererInternals::ASManager::compactBLAS(const std::sha
         total_compacted += compacted_sizes[i];
 
         compacted[i].vulkanBuffer.create(device,
+          debug::ObjectName("blas", first + i),
           compacted_sizes[i],
           vk::BufferUsageFlagBits::eAccelerationStructureStorageKHR | vk::BufferUsageFlagBits::eShaderDeviceAddress
             | vk::BufferUsageFlagBits::eTransferDst,
@@ -258,6 +261,7 @@ void Kataglyphis::VulkanRendererInternals::ASManager::compactBLAS(const std::sha
         create_info.buffer = compacted[i].vulkanBuffer.getBuffer();
         compacted[i].vulkanAS = vkCheck(
           logical.createAccelerationStructureKHR(create_info), "Failed to create compacted acceleration structure!");
+        debug::nameObject(logical, compacted[i].vulkanAS, debug::ObjectName("blas", first + i));
 
         vk::CopyAccelerationStructureInfoKHR copy_info{};
         copy_info.src = blas[first + i].vulkanAS;
@@ -328,6 +332,7 @@ void Kataglyphis::VulkanRendererInternals::ASManager::createTLAS(const std::shar
     if (!vulkanBufferManager.createBufferAndUploadVectorOnDevice(device,
           commandPool,
           geometryInstanceBuffer,
+          "tlas instances",
           vk::BufferUsageFlagBits::eShaderDeviceAddress
             | vk::BufferUsageFlagBits::eAccelerationStructureBuildInputReadOnlyKHR
             | vk::BufferUsageFlagBits::eTransferDst,
@@ -377,6 +382,7 @@ void Kataglyphis::VulkanRendererInternals::ASManager::createTLAS(const std::shar
 
     VulkanBuffer &tlasVulkanBuffer = tlas.vulkanBuffer;
     tlasVulkanBuffer.create(device,
+      "tlas",
       acceleration_structure_build_sizes_info.accelerationStructureSize,
       vk::BufferUsageFlagBits::eAccelerationStructureStorageKHR | vk::BufferUsageFlagBits::eShaderDeviceAddress
         | vk::BufferUsageFlagBits::eTransferDst,
@@ -394,16 +400,19 @@ void Kataglyphis::VulkanRendererInternals::ASManager::createTLAS(const std::shar
     vk::AccelerationStructureKHR &tlAS = tlas.vulkanAS;
     tlAS = vkCheck(device->getLogicalDevice().createAccelerationStructureKHR(acceleration_structure_create_info),
       "Failed to create top-level acceleration structure!");
+    debug::nameObject(device->getLogicalDevice(), tlAS, "tlas");
 
     VulkanBuffer scratchBuffer;
 
     scratchBuffer.create(device,
+      "tlas build scratch",
       acceleration_structure_build_sizes_info.buildScratchSize,
       vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eShaderDeviceAddress
         | vk::BufferUsageFlagBits::eTransferDst,
       vk::MemoryPropertyFlagBits::eDeviceLocal,
       vk::MemoryAllocateFlagBits::eDeviceAddress);
     tlas.updateScratchBuffer.create(device,
+      "tlas update scratch",
       std::max<vk::DeviceSize>(acceleration_structure_build_sizes_info.updateScratchSize, 1),
       vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eShaderDeviceAddress,
       vk::MemoryPropertyFlagBits::eDeviceLocal,
@@ -597,13 +606,15 @@ Kataglyphis::VulkanRendererInternals::ASManager::~ASManager() { cleanUp(); }
 void Kataglyphis::VulkanRendererInternals::ASManager::createSingleBlas(const std::shared_ptr<VulkanDevice> &device,
   vk::CommandBuffer command_buffer,
   BuildAccelerationStructure &build_as_structure,
-  vk::DeviceAddress scratch_device_or_host_address)
+  vk::DeviceAddress scratch_device_or_host_address,
+  std::size_t index)
 {
     vk::AccelerationStructureCreateInfoKHR acceleration_structure_create_info{};
     acceleration_structure_create_info.type = vk::AccelerationStructureTypeKHR::eBottomLevel;
     acceleration_structure_create_info.size = build_as_structure.size_info.accelerationStructureSize;
     VulkanBuffer &blasVulkanBuffer = build_as_structure.single_blas.vulkanBuffer;
     blasVulkanBuffer.create(device,
+      debug::ObjectName("blas", index),
       build_as_structure.size_info.accelerationStructureSize,
       vk::BufferUsageFlagBits::eAccelerationStructureStorageKHR | vk::BufferUsageFlagBits::eShaderDeviceAddress
         | vk::BufferUsageFlagBits::eTransferDst,
@@ -614,6 +625,7 @@ void Kataglyphis::VulkanRendererInternals::ASManager::createSingleBlas(const std
     vk::AccelerationStructureKHR &blas_as = build_as_structure.single_blas.vulkanAS;
     blas_as = vkCheck(device->getLogicalDevice().createAccelerationStructureKHR(acceleration_structure_create_info),
       "Failed to create bottom-level acceleration structure!");
+    debug::nameObject(device->getLogicalDevice(), blas_as, debug::ObjectName("blas", index));
 
     build_as_structure.build_info.dstAccelerationStructure = blas_as;
     build_as_structure.build_info.scratchData.deviceAddress = scratch_device_or_host_address;
