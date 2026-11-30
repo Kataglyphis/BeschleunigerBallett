@@ -99,13 +99,6 @@ Loader:
   is about 30-50 s per renderer: read the next weekly riscv64 `raster-*` shards and Windows lavapipe times. If it
   matters, either cache the bake per process (results unchanged, but test-only readback code in the engine) or
   cut the irradiance taps in the shared `ibl.slang` (changes Rust too); spherical harmonics are the third way.
-- [ ] `C++` **The last load stalls on the C++ frame path** (S, follows C7). Mesh vertex and index buffers still take a
-  staging buffer and a fence-waited submit each (`Model::add_new_mesh` through `VulkanBufferManager`); stage them
-  through C7's `TextureUploadBatch` ring (or a buffer twin) so a model pays one submit per fill. A finished replace still
-  drains the device before it frees the old models (`pollModelLoad`, `finishModelLoad`); retire them a frame in flight
-  later instead. A transform change that changes the light count, reallocates the punctual shadow cubes or finds no
-  TLAS still takes the drain and the TLAS build; `addModel` stays synchronous for its golden callers. A renderer-level
-  test of a library pick that fails to load needs a way to list a broken row (the model scan is cached per process).
 - [b] `C++` **Restart on another adapter from the editor on a two-adapter host** (S; **waits for a host run**). CI
   has llvmpipe alone, so no Use button was ever pressed. On a host with an integrated and a discrete GPU, or lavapipe
   beside a GPU, the Renderer tab must list both, Use must close the window and the new process start on the other
@@ -126,11 +119,6 @@ Loader:
   `Integration.SimulatedDeviceLossLogsTheBreadcrumbsOfEachImagesLastFrameOnce` must log `from VK_AMD_buffer_marker`
   with `completed` frames, and `Invoke-SyncValidation.ps1` must stay free of SYNC-HAZARD and VUID with the markers
   recorded. An env-gated endless loop in a compute pass would show a real `first unfinished` and the fault info.
-- [ ] `C++` **Apply the decided cross-renderer rules** (L, plan C11). The shared `cascade_visibility` with
-  the coarser-cascade retry (C++ counts a missed cascade as lit), then each rule the owner decided on
-  2026-11-19 in both renderers, with a golden on each side: BLEND materials cast opaque shadows in every
-  mode (Rust's raster casts none today), a path-traced camera miss shows the drawn sky (both draw a
-  gradient today). The AO rule (ambient and IBL terms only) is in since Phase 26, in both renderers.
 - [b] `C++` **4x MSAA on the forward path** (L, plan C3 step 2; after FXAA). PipelineBuilder hard-codes one
   sample; a depth resolve for the clouds.
 
@@ -145,20 +133,6 @@ New in both:
 - [b] `Shared` **Cloud shadows** (M-L, plan N3; after the shared shadow Slang and integrator). Bake
   T = exp(-light_optical_depth) into a light-space map covering the cloud box's projection; raster, RT and
   both path tracers read the same map.
-- [ ] `Rust` **A mobile view for the WebGPU demo** (M, OxidANT; owner request). The page sets the viewport meta,
-  one finger orbits and two pinch to zoom (`scene/controller.rs`), and below a 320x180 scene view the editor
-  drops its docks (`ui/editor/layout.rs`, the inspector first on the web). On a phone that leaves no library and no
-  inspector, small egui rows for a finger, and a canvas at three times its CSS size. Measure first: screenshots at
-  390x844 and 844x390, DPR 3, with touch, from OxidANT's web-browser lane (headless Chrome's device emulation, in
-  CI only). Then a compact layout below a width (the menu bar in one menu, the docks as overlays opened from it
-  rather than dropped), touch targets of about 44 CSS px, two-finger pan, and the render scale's AutoScaler on by
-  default for such a backing store.
-- [ ] `Rust` **The WebGPU demo as an installable PWA** (S-M, OxidANT; owner request, with the mobile view). Today
-  `webgpu-demo/` has no web app manifest and no service worker. A manifest (`display: standalone`, icons) makes the
-  demo installable, which gives a phone the browser bar's space. A service worker precaches the wasm (about 11 MB),
-  its JS and the skybox, under content-hashed names or a versioned cache so a release never serves a stale build,
-  and caches `Colosseum-web.glb` (25 MB since its gltfpack v2) only on load. Its scope is the demo's
-  subpath of the docs site. OxidANT's web-browser lane checks the registration, the manifest and a reload offline.
 - [b] `Shared` **A view file shared by both renderers** (L, plan N6; after the settings schema and the
   framing). serde types bridged as `view_to_json`/`view_from_json`, `--view` in both applications and the
   golden dump; it unblocks a per-pixel renderer comparison.
@@ -170,10 +144,19 @@ New in both:
 ### P3: low
 
 - [b] `Rust` **WebXR** (XL) — parked.
-- [ ] `Rust` **OxidANT's scenes.lock to Colosseum-web-v2** (XS). `resources/scenes/scenes.lock` still pins v1; AssetANT
-  published v2 (gltfpack, `EXT_meshopt_compression`, 25 MB GLB) on 2026-11-30 and BB's lock moved to it.
-- [ ] `Assets` **The demo's Colosseum in the web-browser lane** (S). Check that OxidANT's web-browser lane loads the
-  meshopt v2 GLB; both loaders read it natively, the browser was not run locally.
+- [ ] `C++` **Uploads off the graphics queue** (S-M). A model's upload batch still pays one fence-waited submit per
+  ring fill on the graphics queue, so it waits out the frames in flight before it; a transfer queue with a semaphore
+  into the next frame would land a load without the CPU waiting for the GPU.
+- [ ] `C++` **A move that changes the light count without a drain** (S). It still drains and rebuilds the TLAS; the
+  punctual-light buffer and cubes could retire through `FrameRetireQueue`, as a replace's already do.
+- [ ] `C++` **Fit the cascades to the remapped projection** (S). With the editor's docks open the image shows ground
+  outside the frustum `computeCascadeDataInto` fits (the scene rect's fov and aspect), so ground under the docks takes
+  a coarser cascade's texels (`ShadowUnderTheEditorDocksTakesACoarserCascade`) or, past the last box, none. Fitting
+  the whole image's frustum keeps cascade 0 there; measure the texel cost first.
+- [ ] `Assets` **meshopt in the wasm budget** (XS). Measure the WebGPU demo's wasm with `KHR_meshopt_compression` in
+  against its 12 MiB budget (11086429 bytes before it; not built locally with it).
+- [ ] `Assets` **Colosseum-web as -cz** (S, owner decision). gltfpack `-cz` (KHR, attribute codec version 1, COLOR)
+  over v1's GLB would shrink it further than v2's `-cc`; a v3 AssetANT release, published only after the okay.
 - [ ] `C++` **Quality presets for the adapter** (S). In a browser Rust's `quality::for_adapter` picks Low or Medium by
   adapter class; the C++ editor always starts at High. Bridge `AdapterClass` (wgpu-free) or keep High natively, as
   Rust does natively.
@@ -229,13 +212,6 @@ New in both:
 - [ ] `C++` **Rust's Frame the scene button and a startup notice line** (S). The Camera tab's button (back to the
   start view, fly speed refitted), and one notice line for startup notes such as a missing command-line model or
   missing scenes, as Rust's `Notice::Hint`.
-- [ ] `C++` **The other idle waits end the run on a loss** (S). Since C10 a swapchain recreation whose idle wait
-  fails ends the run through `endRunOnVulkanError`; the raster-path target switch, the shader hot reload and the
-  scene changes still drop their `waitIdle` results.
-- [ ] `Assets` **KHR_meshopt_compression** (S-M). gltfpack's `-cz` output: the attribute codec's version 1
-  (control bytes, 1-bit groups, u16 delta and u32 xor channels) and the COLOR filter, beside N4's EXT decoder in
-  `kataglyphis_assets::meshopt_codec`, its reference streams from meshoptimizer's own encoder as in
-  `meshopt_codec_reference.json`.
 - [ ] `C++` **Editor parity, part 2: orbit and wheel zoom, one key table** (M, plan C9). Orbit and zoom with
   Rust's constants; one table drives the handlers and the key panel. The adapter choice is its own P2 item.
 - [ ] `CI` **A parity ledger of the GPU tests** (M, plan X18). `Test/parity-ledger.json` maps each of the
@@ -414,6 +390,13 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
 
 ## Testing and performance
 
+- **[P3] The mobile view on a real phone** (S): OxidANT's lane proves the compact editor, the gestures and the PWA
+  under Chrome's device emulation only; check them once on Android Chrome and iOS Safari (no
+  `devicePixelContentBoxSize`, so winit's size path differs), with Add to Home Screen and an offline start.
+- **[P3] A maskable 512 px icon from the SVG** (XS): the manifest's 512 px PNG is upscaled from `images/logo.png`
+  (256 px); render `logo.svg` at 512 with a safe-zone variant for `purpose: maskable`.
+- **[P3] Pinch and pan from one two-finger event** (XS): winit reports each finger's move on its own, so a pan swings
+  the spread by a fraction of a percent per move; average both fingers per frame.
 - **[P3] Refresh the nine placeholder perf baseline rows** (`BM_ObjLoaderParseCpu_Suzanne`,
   `BM_GltfLoaderParseCpu_CubeTextured`, `BM_UploadCpuHalf/*`, `BM_RecordCommands*`, their `label`
   says so): they come from an aarch64 WSL host (the last four on llvmpipe under Xvfb), not the
