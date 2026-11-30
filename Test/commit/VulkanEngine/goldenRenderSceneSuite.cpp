@@ -230,8 +230,9 @@ TEST(GoldenRender, AddedModelAppearsInPathTracing)
     renderer_vars.pathTracing = true;
     renderer_vars.rasterizationMode = RasterizationMode::Forward;
     // The control gets the same accumulated history as the capture after the add, so noise reads alike in both.
-    const int history = path_traced_history(60, 24);
-    harness.render_frames(WARMUP_FRAMES + SETTLE_FRAMES + history);
+    const int history = path_traced_history(60, 8);
+    const PathTracedSettle frames = path_traced_settle({ 1, 1 });
+    harness.render_frames(frames.warmup + frames.settle + history);
 
     uint32_t width = 0;
     uint32_t height = 0;
@@ -241,7 +242,7 @@ TEST(GoldenRender, AddedModelAppearsInPathTracing)
     const auto added = harness.renderer->addModel(card->string(), panel_free_card_placement());
     ASSERT_TRUE(added.has_value()) << "adding the card failed";
     // The AS rebuild resets history; deepen it so noise does not swamp the detail.
-    harness.render_frames(SETTLE_FRAMES);
+    harness.render_frames(frames.settle);
     harness.render_frames(history);
     ASSERT_FALSE(harness.renderer->hasDeviceLost());
 

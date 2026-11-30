@@ -284,15 +284,37 @@ class ScopedValidationErrorCounter
 };
 
 // "light" is run-riscv64-tests.sh's QEMU frame budget; docs/source/gpu-golden-testing.md § The riscv64 light variant.
-inline int path_traced_history(int full_frames, int light_frames)
+inline bool path_traced_light()
 {
     std::string variant = Kataglyphis::environmentVariable("KATAGLYPHIS_PT_GOLDEN_VARIANT").value_or("");
     if (variant.empty()) { variant = "full"; }
     EXPECT_TRUE(variant == "full" || variant == "light")
       << "KATAGLYPHIS_PT_GOLDEN_VARIANT='" << variant << "' is neither 'full' nor 'light'";
-    const int frames = variant == "light" ? light_frames : full_frames;
-    GTEST_LOG_(INFO) << "path-traced variant: " << variant << ", " << frames << "-frame history (full " << full_frames
-                     << ", light " << light_frames << ")";
+    return variant == "light";
+}
+
+inline int path_traced_history(int full_frames, int light_frames)
+{
+    const bool light = path_traced_light();
+    const int frames = light ? light_frames : full_frames;
+    GTEST_LOG_(INFO) << "path-traced variant: " << (light ? "light" : "full") << ", " << frames
+                     << "-frame history (full " << full_frames << ", light " << light_frames << ")";
+    return frames;
+}
+
+// Under QEMU each warmup and settle frame of the add-a-model goldens is a path-traced frame too; "light" trims them.
+struct PathTracedSettle
+{
+    int warmup;
+    int settle;
+};
+
+inline PathTracedSettle path_traced_settle(PathTracedSettle light)
+{
+    const PathTracedSettle frames = path_traced_light() ? light : PathTracedSettle{ WARMUP_FRAMES, SETTLE_FRAMES };
+    GTEST_LOG_(INFO) << "path-traced warmup " << frames.warmup << ", settle " << frames.settle << " (full "
+                     << WARMUP_FRAMES << " and " << SETTLE_FRAMES << ", light " << light.warmup << " and "
+                     << light.settle << ")";
     return frames;
 }
 

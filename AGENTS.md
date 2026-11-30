@@ -997,8 +997,8 @@ the host, builds the `linux-riscv64-cross` preset (Debug,
 
   | Shard | Frames, full → light | Slowest runner, light |
   | --- | --- | --- |
-  | `PathTracedMaskCardShowsItsCutout` | 133 → 61 | about 200 min |
-  | `AddedModelAppearsInPathTracing` | 133 → 61 | about 200 min |
+  | `PathTracedMaskCardShowsItsCutout` | 133 → 21 (61 until 2026-11-30, which timed out at 5 h) | about 130 min at 360 s a frame |
+  | `AddedModelAppearsInPathTracing` | 133 → 21 (61 until 2026-11-30, which timed out at 5 h) | about 130 min at 360 s a frame |
   | `PathTracingPassesTheWhiteFurnaceTest` | 86 → 46 in the rig, plus 41 → 25 lone-card frames at 4 spp (2026-11-15), and one-segment placement frames, 2 in the rig and 4 on the card (2026-11-21) | about 195 min for the rig; untimed with the card |
   | `PathTracingAntiAliasesGeometricEdges` | 87 → 57 | about 185 min |
 

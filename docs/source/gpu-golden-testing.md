@@ -145,12 +145,15 @@ arch:
 
 ## The riscv64 light variant
 
-Under QEMU one path-traced frame costs up to about 190 s (AGENTS.md § The riscv64 lane), so
-four path-traced goldens accumulate a shorter history on riscv64.
+Under QEMU one path-traced frame costs up to about 190 s (AGENTS.md § The riscv64 lane; about
+360 s in run 46094814661), so
+four path-traced goldens accumulate a shorter history on riscv64, and the two add-a-model goldens
+also cut their warmup and settle frames from 5 and 3 to 1 and 1.
 `KATAGLYPHIS_PT_GOLDEN_VARIANT=light` selects it, and only `scripts/linux/run-riscv64-tests.sh`
 sets it: every other lane runs the full variant. Any value but `full` or `light` fails the test.
 Each of the four logs the variant it ran, for example
-`path-traced variant: light, 24-frame history (full 60, light 24)`, and the riscv64 lane runs
+`path-traced variant: light, 25-frame history (full 80, light 25)`; the add-a-model two add
+`path-traced warmup 1, settle 1 (full 5 and 3, light 1 and 1)`. The riscv64 lane runs
 ctest with `-V`, so a passing shard shows the line too.
 
 The thresholds are the full variant's. Measured on x64 lavapipe in `:latest`, Debug clang build,
@@ -158,8 +161,8 @@ The thresholds are the full variant's. Measured on x64 lavapipe in `:latest`, De
 
 | Test | History, full → light | Full | Light, five RNG streams | Threshold | Light, property broken |
 | --- | --- | --- | --- | --- | --- |
-| `PathTracedMaskCardShowsItsCutout` | 60 → 24 | 0.355; 0.350 since 2026-11-16 (aarch64 llvmpipe) | 0.354-0.356; 0.352 (one stream) | 0.15-0.49 | alpha test ignored: 0.631; 0.628 since 2026-11-16, fails |
-| `AddedModelAppearsInPathTracing` | 60 → 24 | 0.016 before, 0.403 after; at steps of 48 levels since 2026-11-16, 0.0010 before, 0.201 after | 0.051-0.055 before, 0.417-0.421 after; 0.0016 before, 0.200 after (one stream) | 0.15; 0.1 since 2026-11-16 | AS not rebuilt: 0.071 after; 0.0019 since 2026-11-16, fails |
+| `PathTracedMaskCardShowsItsCutout` | 60 → 8, warmup and settle 1 and 1 (2026-11-30) | 0.355; 0.350 since 2026-11-16 (aarch64 llvmpipe) | 0.329-0.336 (2026-11-30) | 0.15-0.49 | alpha test ignored: 0.631; 0.628 since 2026-11-16, fails; light 0.606 (2026-11-30) |
+| `AddedModelAppearsInPathTracing` | 60 → 8, warmup and settle 1 and 1 (2026-11-30) | 0.016 before, 0.403 after; at steps of 48 levels since 2026-11-16, 0.0010 before, 0.201 after | 0.0012-0.0025 before, 0.215-0.218 after (2026-11-30) | 0.15; 0.1 since 2026-11-16 | AS not rebuilt: 0.071 after; 0.0019 since 2026-11-16, fails; light 0.0038 after (2026-11-30) |
 | `PathTracingPassesTheWhiteFurnaceTest` | 8 → 4 per card view, 80 → 40 in the rig | card within 0.0005 of 1, rig (roughness 0.5) 0.9997, 1.0 within ±0.1 (2026-11-21, aarch64 llvmpipe, one stream) | card within 0.0009 of 1, rig 0.9996, 0.9996 (one stream) | card 0.01 of 1, rig 0.994-1.005, 0.98 | albedo 0.99: rig 0.9889, fails; albedo 1.01: rig 1.0106, fails |
 | `PathTracingAntiAliasesGeometricEdges` | 80 → 25 | 312 of 312 columns blended | 312 of 312 | over half | no jitter: 0-1 of 312, fails |
 
@@ -168,8 +171,18 @@ The thresholds are the full variant's. Measured on x64 lavapipe in `:latest`, De
   box, the added model's box 0.0016 and 0.0018 before the add, 0.220 and 0.220 after, the furnace rig
   0.99967 and 0.99963, the edge 312 of 312 columns blended and 310 of 312 on steps of 37-42 levels.
   Every margin holds; the table's columns are the measurements at the old Sun (radiance 10, white).
-- **Where each depth stops working.** At a history of 8 the mask card fails: noise pixels
-  outside the card stretch its bounding box (0.139). From 16 on it finds the full variant's box.
+- **The add-a-model two at 8 frames** (2026-11-30, x64 llvmpipe in `:latest`, Debug clang, five
+  streams): at 24 frames, 5 warmup and 3 settle, both shards timed out at 5 h in run 46094814661,
+  whose 32 frames before the add took 193 min (about 360 s a frame). A light run now renders
+  1 + 1 + 8 frames, the capture, 1 + 8 and the capture: 21 against 61. Warmup and settle at 1 and 1
+  read as at 5 and 3 (24 frames, one stream: mask card 0.333 and 0.337, added model 0.214 after
+  both). On one stream the mask card's box holds down to 4 frames (0.355); at 2 noise stretches it
+  a hundred pixels wider and the fraction drops to 0.239, still inside the band. The added model's
+  empty box reads 0.0025 at 8, 0.0068 at 4 and 0.0125 at 2. The full variant the same day: mask card 0.338, added model 0 before and 0.213 after,
+  without the alpha test 0.631, without the AS rebuild 0 after.
+- **Where each depth stops working.** At a history of 8 the mask card failed before its 3x3 erosion
+  (2026-11-16): noise pixels outside the card stretched its bounding box (0.139). From 16 on it
+  found the full variant's box.
   The added model's control picks up noise as the history shortens: 0.111 at 8, 0.078 at 16,
   0.055 at 24, 0.016 at 60. The 8-bit furnace stayed at 1.0 within ±6 from a history of 10;
   the HDR one (2026-11-15) is measured on one stream only. The

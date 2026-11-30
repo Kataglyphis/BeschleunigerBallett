@@ -431,8 +431,9 @@ TEST(GoldenRender, PathTracedMaskCardShowsItsCutout)
     renderer_vars.pathTracing = true;
     renderer_vars.rasterizationMode = RasterizationMode::Forward;
     // Both captures get the same accumulated history, or PT noise alone changes pixels across the card's band.
-    const int history = path_traced_history(60, 24);
-    harness.render_frames(WARMUP_FRAMES + SETTLE_FRAMES + history);
+    const int history = path_traced_history(60, 8);
+    const PathTracedSettle frames = path_traced_settle({ 1, 1 });
+    harness.render_frames(frames.warmup + frames.settle + history);
     ASSERT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost while warming up.";
 
     // A: the base scene, before the card is added.
@@ -451,7 +452,7 @@ TEST(GoldenRender, PathTracedMaskCardShowsItsCutout)
       * glm::scale(glm::mat4(1.0F), glm::vec3(env_f("MASK_SCALE", 2.0F)));
     const auto added = harness.renderer->addModel(card->string(), placement);
     ASSERT_TRUE(added.has_value()) << "adding the mask card failed";
-    harness.render_frames(SETTLE_FRAMES + history);
+    harness.render_frames(frames.settle + history);
     ASSERT_FALSE(harness.renderer->hasDeviceLost());
 
     // B: with the card.
