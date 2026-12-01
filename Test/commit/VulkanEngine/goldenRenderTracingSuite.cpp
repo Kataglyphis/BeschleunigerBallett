@@ -485,6 +485,7 @@ TEST(GoldenRender, PathTracingRebuildsAMissingTlasOnAMove)
     harness.renderer->simulateMissingTlasForTesting();
     const std::uint64_t builds = harness.renderer->topLevelBuildCount();
     const std::uint64_t updates = harness.renderer->topLevelUpdateCount();
+    const std::uint64_t drains = harness.renderer->deviceIdleWaitCount();
     ScopedValidationErrorCounter validation_errors;
     scene_vars.model_position[1] += 3.0F;
     scene_vars.model_transform_changed = true;
@@ -492,6 +493,7 @@ TEST(GoldenRender, PathTracingRebuildsAMissingTlasOnAMove)
     ASSERT_FALSE(harness.renderer->hasDeviceLost());
 
     EXPECT_EQ(harness.renderer->topLevelBuildCount(), builds + 1U) << "the move left the scene without a TLAS";
+    EXPECT_EQ(harness.renderer->deviceIdleWaitCount(), drains) << "the rebuild drained the device";
     EXPECT_EQ(harness.renderer->topLevelUpdateCount(), updates) << "the move updated a TLAS that was not there";
     EXPECT_EQ(harness.feedback.pathTracingAccumulatedSamples, 1U) << "the rebuilt TLAS kept the old mean";
     harness.render_frames(SETTLE_FRAMES);

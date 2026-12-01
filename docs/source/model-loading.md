@@ -315,9 +315,11 @@ meshes feeds the systems that were already mesh-aware:
   buffer, as it does the punctual-light rows, without a device drain; the move
   restarts the path-traced mean itself, since no descriptor changes
   (`GoldenRender.PathTracingRestartsWhenATransformUpdatesTheTlasInTheFrame`). A
-  move that changes the light count, reallocates the punctual shadow cubes or
-  finds no TLAS to update drains and takes the full refresh, which builds the TLAS again
-  (`GoldenRender.PathTracingRebuildsAMissingTlasOnAMove`).
+  move that changes the light count, reallocates the cubes or finds no TLAS
+  takes the full refresh. It builds the TLAS again. It retires what it replaced,
+  as a load does. It does not drain
+  (`GoldenRender.PathTracingRebuildsAMissingTlasOnAMove`,
+  `GoldenRender.ALightCountChangeOnAMoveRetiresInsteadOfDrainingInForward`).
 
 ## Material fields and where they come from
 

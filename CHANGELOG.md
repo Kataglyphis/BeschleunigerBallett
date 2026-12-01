@@ -226,6 +226,13 @@ the GitHub releases themselves.
 
 ### Changed
 
+- A model move that changes the light count, reallocates the punctual shadow cubes or finds no TLAS to update no
+  longer drains the device (BACKLOG P3). Its full refresh already retired the old punctual-light buffer, cubes and
+  TLAS through `FrameRetireQueue` and marked every image's scene descriptors stale, as a replace does, so the drain in
+  front of it went. Tests: `GoldenRender.ALightCountChangeOnAMoveRetiresInsteadOfDrainingInForward` and
+  `...WhenRaytraced` edit `point_light.gltf`'s lights to none, both and the red point alone, move the plane each time
+  and count no drain, a reallocated cube array that outlives its frames in flight and, traced, a TLAS build; the
+  pools on the plane follow every edit.
 - Two P3 items measured; the renderer keeps both behaviours. **The cascades keep the scene rect's frustum** with the
   editor's docks open: the docks are opaque, and the whole image's frustum would give every pixel the rect shows 1.56x,
   1.70x and 1.73x the texel size in the three default cascades (1200x768, the default docks; 1.00x undocked, as F1,
@@ -242,8 +249,7 @@ the GitHub releases themselves.
   replace or startup load drains nothing: the replaced models, object-description and punctual-light buffers, punctual
   shadow cubes (reallocated when the shadowed-light count changes) and BLAS and TLAS go to the renderer's
   `FrameRetireQueue`, released once the in-flight fence of the last frame submitted before them has signaled, and each
-  swapchain image's scene descriptors are rewritten just before that image records next. `addModel` and a move that
-  changes the light count, reallocates the punctual cubes or finds no TLAS still drain. Tests:
+  swapchain image's scene descriptors are rewritten just before that image records next. `addModel` still drains. Tests:
   `Integration.AModelsMeshesUploadInTheSubmitItsTexturesTake` (one submit for a four-mesh cube, 17 before),
   `Integration.AReplacedModelOutlivesTheFramesInFlightThatDrewIt` (a replace that keeps the cubes and one that
   reallocates them), `Integration.ALibraryPickThatFailsToLoadKeepsTheSceneDrawing` (a broken row through the new

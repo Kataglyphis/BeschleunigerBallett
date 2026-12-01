@@ -5,7 +5,7 @@ a three-way analysis (architecture/complexity, testing, performance). Each
 unit ships only after: container debug build green, the full commit suite
 (72 tests at campaign start, 697 as of 2026-10-01), and a
 validation-layer-clean runtime check where rendering changed.
-<!-- commit-suite-test-count: 1034 -->
+<!-- commit-suite-test-count: 1036 -->
 
 ## Shipped
 
@@ -207,6 +207,7 @@ validation-layer-clean runtime check where rendering changed.
 | (feature) | **The editor starts at the adapter's preset, as Rust's viewer does** | BACKLOG P3, OxidANT pin `d9dec5f`. Rust's `quality::for_adapter` moved into `kataglyphis_render_core`, and `App::run` applies the bridge's `native_startup_preset` to the adapter in use, as Rust's viewer does; natively that is High on every class, so nothing changes today. The bridge contract now also rejects a C++ keyword as a parameter name. |
 | (measure) | **The docked cascade fit and F12's resizes, measured** | BACKLOG P3, measurement only; neither behaviour changes. The cascade fit keeps the scene rect's frustum under the opaque docks, which `ShadowUnderTheEditorDocksTakesACoarserCascade` now checks through `VulkanRenderer::cascadeFit()`. F12's double resize costs about 1 % of a real shot, so a second set of scene targets is not worth its memory. |
 | (fix) | **Twin adapters stay apart, the relaunch keeps a `--`, and Rust seeds each path sample from its index** | BACKLOG P3, OxidANT pin `72ed5a2`. Two devices with the same label are now numbered `#1` and `#2` in both renderers, a whole-entry match beats a partial one, and Rust's relaunch puts `--adapter` before the `--`. Rust's `traced.slang` seeds each path sample from its index, as `path_tracing.slang` does; `AdapterChoicesUnit.TwinAdaptersAreNumberedAndARelaunchFindsTheOneItNamed` is the key test. |
+| (perf) | **A move that changes the light count drains nothing** | BACKLOG P3, follows the stalls item. `handleModelTransformChange` drained before its full refresh when `queueTransformUpdate` could not update in place (another light count, reallocated punctual cubes, no TLAS). The refresh already retires the punctual-light buffer, cubes and TLAS through `FrameRetireQueue` and marks the scene descriptors stale, so the drain went. `GoldenRender.ALightCountChangeOnAMoveRetiresInsteadOfDraining{InForward,WhenRaytraced}` count the drains and check the pools follow each edit. |
 
 ## In progress
 

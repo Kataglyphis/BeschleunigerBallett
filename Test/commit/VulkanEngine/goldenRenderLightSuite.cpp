@@ -2,10 +2,14 @@
 
 // Before the harness, whose imports a later #include must not follow.
 #include "ScopedTempDir.hpp"
+#include "common/Globals.hpp"
+#include <algorithm>
+#include <iterator>
 
 #include "GoldenRenderHarness.hpp"
 
 import kataglyphis.vulkan.gui_scene_shared_vars;
+import kataglyphis.vulkan.model;
 import kataglyphis.vulkan.renderer;
 
 using namespace Kataglyphis::TestSupport::GoldenRender;
@@ -869,24 +873,12 @@ struct PunctualRenderInfo
     uint32_t width = 0;
 };
 
-// Renders `model` lit by its lights alone (the sun and its sky at zero), framed on the plane, with `mode`'s renderer.
-std::vector<uint8_t> render_punctual_scene(const std::string &model,
-  PunctualMode mode,
-  bool &skipped,
-  bool lightShadows = true,
-  PunctualRenderInfo *info = nullptr)
+// Frames the plane lit by its lights alone (the sun and its sky at zero) for `mode`; false when it cannot be captured.
+bool frame_punctual_scene(EngineHarness &harness, PunctualMode mode, bool lightShadows)
 {
-    ScopedModelOverride scene(model.c_str());
-    EngineHarness harness;
-    if (!frameCaptureAvailable(harness)) {
-        skipped = true;
-        return {};
-    }
+    if (!frameCaptureAvailable(harness)) { return false; }
     const bool traced = mode == PunctualMode::Raytracing || mode == PunctualMode::PathTracing;
-    if (traced && !harness.renderer->supportsHardwareRaytracing()) {
-        skipped = true;
-        return {};
-    }
+    if (traced && !harness.renderer->supportsHardwareRaytracing()) { return false; }
     harness.camera->set_camera_position(glm::vec3(0.0F, 6.0F, 7.0F));
     harness.camera->set_orientation(-90.0F, -40.0F);
     harness.settings.scene.directional_light_radiance = 0.0F;
@@ -900,6 +892,38 @@ std::vector<uint8_t> render_punctual_scene(const std::string &model,
     // Two short paths a pixel: the pools are thousands of pixels, so their count survives the noise.
     renderer_vars.pathTracingSamplesPerPixel = 2;
     renderer_vars.pathTracingMaxBounces = 2;
+    return true;
+}
+
+// Pixels `lit` turns clearly red or green against `unlit`, the same view with no light on.
+PunctualPools count_punctual_pools(const std::vector<uint8_t> &lit, const std::vector<uint8_t> &unlit)
+{
+    PunctualPools pools;
+    EXPECT_EQ(lit.size(), unlit.size());
+    if (lit.empty() || lit.size() != unlit.size()) { return pools; }
+    for (size_t i = 0; i + 3 < lit.size(); i += 4) {
+        const int dr = int(lit[i]) - int(unlit[i]);
+        const int dg = int(lit[i + 1]) - int(unlit[i + 1]);
+        const int db = int(lit[i + 2]) - int(unlit[i + 2]);
+        if (dr > 60 && dr > dg + 40 && dr > db + 40) { ++pools.red; }
+        if (dg > 60 && dg > dr + 40 && dg > db + 40) { ++pools.green; }
+    }
+    return pools;
+}
+
+// Renders `model` lit by its lights alone (the sun and its sky at zero), framed on the plane, with `mode`'s renderer.
+std::vector<uint8_t> render_punctual_scene(const std::string &model,
+  PunctualMode mode,
+  bool &skipped,
+  bool lightShadows = true,
+  PunctualRenderInfo *info = nullptr)
+{
+    ScopedModelOverride scene(model.c_str());
+    EngineHarness harness;
+    if (!frame_punctual_scene(harness, mode, lightShadows)) {
+        skipped = true;
+        return {};
+    }
     harness.render_frames(WARMUP_FRAMES + (mode == PunctualMode::PathTracing ? 12 : SETTLE_FRAMES));
     uint32_t width = 0;
     uint32_t height = 0;
@@ -923,16 +947,8 @@ PunctualPools punctual_pools(PunctualMode mode)
     const std::vector<uint8_t> lit = render_punctual_scene(punctual_lights_model(), mode, pools.skipped);
     if (pools.skipped) { return pools; }
     const std::vector<uint8_t> unlit = render_punctual_scene(dark->string(), mode, pools.skipped);
-    EXPECT_EQ(lit.size(), unlit.size());
-    if (lit.empty() || lit.size() != unlit.size()) { return pools; }
-
-    for (size_t i = 0; i + 3 < lit.size(); i += 4) {
-        const int dr = int(lit[i]) - int(unlit[i]);
-        const int dg = int(lit[i + 1]) - int(unlit[i + 1]);
-        const int db = int(lit[i + 2]) - int(unlit[i + 2]);
-        if (dr > 60 && dr > dg + 40 && dr > db + 40) { ++pools.red; }
-        if (dg > 60 && dg > dr + 40 && dg > db + 40) { ++pools.green; }
-    }
+    if (pools.skipped) { return pools; }
+    pools = count_punctual_pools(lit, unlit);
     GTEST_LOG_(INFO) << "punctual pools: " << pools.red << " red, " << pools.green << " green pixels";
     return pools;
 }
@@ -970,6 +986,96 @@ TEST(GoldenRender, PunctualLightsPoolOnThePlaneWhenPathTraced)
 {
     SKIP_WITHOUT_GPU();
     expect_punctual_pools(PunctualMode::PathTracing);
+}
+
+namespace {
+
+// Edits the fixture's lights to none, both, then the red point alone, each time moving the plane where it stands.
+void expect_light_count_changes_without_a_drain(PunctualMode mode)
+{
+    ScopedModelOverride scene(punctual_lights_model().c_str());
+    EngineHarness harness;
+    if (!frame_punctual_scene(harness, mode, true)) {
+        GTEST_SKIP() << "no frame capture, or no hardware ray tracing for a traced mode";
+    }
+    harness.render_frames(WARMUP_FRAMES + SETTLE_FRAMES);
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+    ASSERT_EQ(harness.scene->getModelCount(), 1U);
+    const std::shared_ptr<Kataglyphis::Model> model = harness.scene->get_model_list().front();
+    const std::vector<Kataglyphis::PunctualLight> both = model->getPunctualLights();
+    ASSERT_EQ(both.size(), 2U) << punctual_lights_model() << " no longer holds the red point and the green spot";
+    std::vector<Kataglyphis::PunctualLight> red_only;
+    std::copy_if(both.begin(), both.end(), std::back_inserter(red_only), [](const Kataglyphis::PunctualLight &light) {
+        return light.kind == Kataglyphis::PunctualLightKind::Point;
+    });
+    ASSERT_EQ(red_only.size(), 1U);
+
+    ScopedValidationErrorCounter validation_errors;
+    // Each edit changes the light count and the shadowed-light count, so the cubes reallocate every time.
+    const std::array<std::vector<Kataglyphis::PunctualLight>, 3> edits{ { {}, both, red_only } };
+    std::array<std::vector<uint8_t>, 3> frames;
+    for (std::size_t step = 0; step < edits.size(); ++step) {
+        const std::uint64_t drains = harness.renderer->deviceIdleWaitCount();
+        const std::uint64_t builds = harness.renderer->topLevelBuildCount();
+        const auto cubes = harness.renderer->punctualShadowCubes();
+        // A device without cube arrays keeps none; sampled before the move, which an early free would expire.
+        const bool has_cubes = !cubes.expired();
+        model->setPunctualLights(edits[step]);
+        harness.settings.scene.selected_model_index = 0;
+        harness.settings.scene.model_transform_changed = true;
+        // render_frame split at the move: drawFrame's fence poll may then release the retired cubes legitimately.
+        glfwPollEvents();
+        harness.gui->render();
+        harness.renderer->updateStateDueToUserInput(harness.settings, harness.feedback);
+        EXPECT_EQ(harness.renderer->deviceIdleWaitCount(), drains) << "the move that changed the light count drained";
+        EXPECT_GE(harness.renderer->retiredSceneResourceCount(), 1U) << "the move retired nothing behind its frames";
+        if (mode == PunctualMode::Raytracing) {
+            EXPECT_EQ(harness.renderer->topLevelBuildCount(), builds + 1U) << "the move did not build the TLAS again";
+        }
+        if (has_cubes) {
+            EXPECT_TRUE(harness.renderer->punctualShadowCubes().lock() != cubes.lock())
+              << "the light count change kept the cubes this test reallocates";
+            EXPECT_FALSE(cubes.expired()) << "the move freed the cubes frames in flight still sampled";
+        }
+        applyRendererFeedback(harness.settings, harness.feedback);
+        harness.renderer->updateUniforms(harness.scene.get(), harness.camera.get(), harness.settings);
+        harness.renderer->drawFrame(harness.settings, harness.feedback);
+        ASSERT_FALSE(harness.renderer->hasDeviceLost());
+        // Every frame waits for its slot's last fence before it records, so the frames before the move end here.
+        harness.render_frames(Kataglyphis::MAX_FRAME_DRAWS + 1);
+        EXPECT_TRUE(cubes.expired()) << "the replaced cubes were never released";
+        EXPECT_EQ(harness.renderer->retiredSceneResourceCount(), 0U) << "a retired resource outlived its frames";
+        EXPECT_EQ(harness.renderer->deviceIdleWaitCount(), drains) << "the frames after the move drained";
+        uint32_t width = 0;
+        uint32_t height = 0;
+        frames[step] = harness.capture_frame(width, height);
+        ASSERT_FALSE(harness.renderer->hasDeviceLost());
+    }
+
+    const PunctualPools pools_both = count_punctual_pools(frames[1], frames[0]);
+    const PunctualPools pools_red = count_punctual_pools(frames[2], frames[0]);
+    GTEST_LOG_(INFO) << "pools after the edits: both " << pools_both.red << " red, " << pools_both.green
+                     << " green; red alone " << pools_red.red << " red, " << pools_red.green << " green";
+    EXPECT_GT(pools_both.red, 200U) << "the restored red point light lit no pool on the plane";
+    EXPECT_GT(pools_both.green, 100U) << "the restored green spot light lit no pool on the plane";
+    EXPECT_GT(pools_red.red, 200U) << "the red point light lit no pool once the spot was removed";
+    EXPECT_LT(pools_red.green * 10U, pools_both.green) << "the removed green spot light still lit its pool";
+    EXPECT_EQ(validation_errors.errorCount(), 0) << "a frame read a light buffer or cube array the move replaced";
+}
+
+}// namespace
+
+// Such a move drained the device; the refresh now retires the light buffer, cubes and TLAS behind the frames in flight.
+TEST(GoldenRender, ALightCountChangeOnAMoveRetiresInsteadOfDrainingInForward)
+{
+    SKIP_WITHOUT_GPU();
+    expect_light_count_changes_without_a_drain(PunctualMode::Forward);
+}
+
+TEST(GoldenRender, ALightCountChangeOnAMoveRetiresInsteadOfDrainingWhenRaytraced)
+{
+    SKIP_WITHOUT_GPU();
+    expect_light_count_changes_without_a_drain(PunctualMode::Raytracing);
 }
 
 namespace {

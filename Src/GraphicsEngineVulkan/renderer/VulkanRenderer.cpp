@@ -647,8 +647,7 @@ void Kataglyphis::VulkanRenderer::handleModelTransformChange(const GUISceneShare
             // The traced world moved: no descriptor changes to reset the mean, so it restarts here.
             pathTracingAccumulatedSamples = 0;
             if (queueTransformUpdate()) { return; }
-
-            if (!waitForDeviceIdleOrEndRun("Failed to wait for the device before a model move's rebuild!")) { return; }
+            // No drain: the refresh retires the light buffer, cubes and TLAS the frames in flight still read.
             refreshAfterSceneChange(false);
         }
     }
