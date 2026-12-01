@@ -69,7 +69,7 @@ if [[ "${1:-}" == "--gpu-ctest" ]]; then
   exit "${gpu_rc}"
 fi
 
-# Ceilings leave a solo test 300 of the job's 360 min after the 23-33 min cross build; the measured times are in AGENTS.md.
+# Ceilings leave a solo test 300 of the job's 360 min after the 23-33 min cross build; the sizing is in docs/source/ci.md#the-gpu-shards.
 riscv64_gpu_shard_args() {
   local shard="$1" solo_tests part
   solo_tests="$(IFS='|'; printf '%s' "${RISCV64_GPU_SOLO_TESTS[*]}")"

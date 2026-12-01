@@ -76,6 +76,7 @@ Build and maintenance guide for BeschleunigerBallett.
    gpu-golden-testing.md
    code-quality.md
    container-build-caching.md
+   ci.md
    cpp-renderer-improvements.md
    LICENSES-README.md
 

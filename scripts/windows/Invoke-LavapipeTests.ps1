@@ -7,8 +7,8 @@
   test -Filter selects from -RepoRoot, one process each as ctest runs them on Linux. Prints one
   `TESTS: passed=<n> failed=<n> skipped=<n>` line; a failure, a skip or no pass at all exits 1. With the validation layer
   -StageTests puts in vulkan-layers\ beside the suite (x64), the Release suite validates, sync included, and a test that
-  logs a VUID or SYNC-HAZARD fails. The Windows x64 lane's host step and the arm64 lane's GPU job call it (AGENTS.md
-  § What CI runs, docs/source/gpu-golden-testing.md).
+  logs a VUID or SYNC-HAZARD fails. The Windows x64 lane's host step and the arm64 lane's GPU job call it (docs/source/ci.md,
+  docs/source/gpu-golden-testing.md).
 #>
 [CmdletBinding()]
 param(

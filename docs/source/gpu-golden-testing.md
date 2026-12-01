@@ -24,6 +24,9 @@ suites pass; it does **not** prove a render/device refactor preserves behaviour.
 `SKIP_WITHOUT_FRAME_CAPTURE` fail the test instead of skipping it; the hardware-RT guards still skip,
 which the Linux runs then fail (below).
 
+"No synchronization frames available" on every golden was a FrameSync bug in `695db536`..`981244fd`, not the
+RDP session it was blamed on: a commit in that range needs `981244fd` before any golden can draw.
+
 ## Linux CI runs them on llvmpipe
 
 Since 2026-09-29 the family Linux image ships lavapipe/llvmpipe, a CPU Vulkan device with ray
@@ -145,7 +148,7 @@ arch:
 
 ## The riscv64 light variant
 
-Under QEMU one path-traced frame costs up to about 190 s (AGENTS.md § The riscv64 lane; about
+Under QEMU one path-traced frame costs up to about 190 s ([ci.md § The riscv64 lane](ci.md#the-riscv64-lane); about
 360 s in run 46094814661), so
 four path-traced goldens accumulate a shorter history on riscv64, and the two add-a-model goldens
 also cut their warmup and settle frames from 5 and 3 to 1 and 1.
@@ -271,8 +274,8 @@ paths (e.g. `Resources/ShadersSlang/build/spirv/...`). Run from `build-clangcl-d
 fails with an access violation / empty-`codeSize` `vkCreateShaderModule`: a wrong cwd, **not** a
 code bug. Run from the repo root, where `Resources/` resolves. The default scenes must be there
 too: a configure fetches them from AssetANT, `Build-Windows-Container.ps1` does it on the host
-before a container build, and `cmake -P cmake/FetchAssets.cmake` does it anywhere else (AGENTS.md
-§ Large tracked assets).
+before a container build, and `cmake -P cmake/FetchAssets.cmake` does it anywhere else
+([getting_started.md § Scenes](getting_started.md#scenes)).
 
 The executable carries AddressSanitizer/UBSan (the debug config's flags) and runs fine on the host.
 
@@ -365,6 +368,22 @@ standard deviation above 2, more than 5 % of its pixels above level 8 and more t
 - **Tests**: `GoldenMetrics.*` pin the weights, the bucket rule, the strict thresholds and lit
   level and the ratio, `RendererFrameVerdict.*` the lines and exit codes, and the Pester suite's
   Rec. 709, grey-ramp and lit-level cases the PowerShell copy.
+
+## GPU pass budgets
+
+Pass budgets are per host and never gated in CI. `scripts/windows/Test-GpuTimingBudget.ps1 -HostProfile <name>`
+checks a `KATAGLYPHIS_GPU_TIMING_JSON` dump (`-TimingPath`, or it runs `-SuitePath`'s `RendersNonBlankFrame`)
+against that host's entry in `Test/perf/baselines/gpu-timing-budgets.json`.
+
+- Each pass has a `max_ms` and a `max_share` of the summed top-level passes. A scope the dump lists under
+  `nested_in`, such as `Forward` inside `Main`, is in its parent's time already.
+- The share names the pass that regressed when a loaded host slows every pass: a post shader made 256
+  tonemaps long moved every llvmpipe pass past its `max_ms`, but only Post past its share.
+- Exit 1 means over budget or a budgeted pass missing, exit 2 that the dump measured nothing.
+- Each entry names the `build` it was measured on, and the script prints it. `wsl-aarch64-llvmpipe` is a
+  Debug build with ASan, which a Profile dump passes without proving anything.
+- A host adds its own entry from five dumps, by the rule its entry records, after a warm-up run on a cold
+  shader cache.
 
 ## Shared Slang kernels against one vector file
 

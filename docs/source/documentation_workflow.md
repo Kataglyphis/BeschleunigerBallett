@@ -29,7 +29,7 @@ The site lands in `docs/build/html`.
 ## Publishing
 
 CI builds the site in the x64 `release` job and publishes it through the hub's `build-docs.yml`, from
-a push to `develop` or `main` only ([AGENTS.md § The docs site](../../AGENTS.md#the-docs-site)). The
+a push to `develop` or `main` only ([ci.md § The docs site](ci.md#the-docs-site)). The
 hub's link gate fails the publish on any dead internal link or anchor in the built tree; run it on a
 local build first:
 

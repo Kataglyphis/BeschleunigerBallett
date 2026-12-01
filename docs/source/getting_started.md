@@ -69,7 +69,41 @@ engine loads did not change.
   fetch extracts into `Resources/Textures/Skybox`. Without it the engine draws OxidANT's procedural sky
   and logs a warning; `KATAGLYPHIS_SKYBOX_DIR=<folder>` loads another six faces (`RT LF UP DN FT BK.png`).
 - Offline, put each archive in the cache as `<sha256>-<name>.tar.xz`, or configure with
-  `-DKATAGLYPHIS_FETCH_ASSETS=OFF` and go without the scenes and the tests that read them.
+  `-DKATAGLYPHIS_FETCH_ASSETS=OFF` and go without the scenes; the tests that read one then skip or fail.
+- `Build-Windows-Container.ps1` runs the fetch on the host, so a run from the repository root finds the
+  scenes, and the Windows arm64 lane runs it before its host-side lavapipe suites; both need Python on
+  that host's `PATH`. The x64 lane reads the scenes its container's configure fetched into the
+  bind-mounted workspace, since the `windows-2025` runner has no `cmake` on `PATH`.
+- The skybox has a lock of its own, so `KATAGLYPHIS_FETCH_ALL_ASSETS` never puts it in `Resources/Models`;
+  the packages install it.
+
+How a fetch decides:
+
+- Each fetched directory holds `.assetant-sha256`: the archive's hash and how many files it extracted.
+  Only a stamp matching both makes the fetch a no-op, so a tree whose files went while the ignored stamp
+  stayed is extracted again. A scene directory without a stamp stops the configure instead of being
+  overwritten. The packages leave the stamp out.
+- A changed scene is a new AssetANT release and a new lock line. A published archive never changes: the
+  fetch deletes a download whose hash differs, and stops.
+- AssetANT's archives are the scenes' only copy. The history that tracked them was rewritten and LFS stays
+  out; a checkout from before that rewrite follows
+  [the hub's adopt script](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/adopting-in-a-new-project.md#after-a-history-rewrite).
+
+What stays tracked, and the gate that keeps the rest out:
+
+- The test fixtures in the table below and `Resources/Textures/`'s three 1-pixel defaults, which the
+  packages install with the rest of `Resources/Textures/`.
+- `Documents/GGD_Kit_milestone_document.pdf` (16 MiB, `linguist-vendored`) and two test fixtures, frozen
+  in `large-files.allow` for the hub's `large-files` gate.
+- The block at the bottom of `.gitignore` ignores DCC project files, archives and video repo-wide, heavy
+  image formats under `Resources/`, and `Resources/**/*.obj` except the five tracked meshes. Every
+  directory under `Resources/Models/` but the four fixture directories is ignored, which also keeps the
+  fetched scenes out of `git status`. Keep that block.
+- A fixture that belongs: `git add -f <path>`, a `!` line in `.gitignore` and a row in the table below.
+  A scene goes to AssetANT.
+- Do not re-add what was removed as unread or duplicated: `Loading_Screen/`, the duplicated `space`
+  skybox, `brick.png`, `dirt.png`, a Blender autosave twin, a second `dinosaurs.obj` and a Doxygen
+  snapshot.
 
 Each fetched scene carries its credit in `ATTRIBUTION.txt`; AssetANT's
 `assets/<name>/asset.json` records where it came from and how its license was established.
@@ -133,7 +167,11 @@ bash ./scripts/linux/cmake-configure-build.sh \
   --build-config Debug
 ```
 
-It is made for the family's Linux CI image, which has the toolchain and the Vulkan SDK.
+It is made for the family's Linux CI image, which has the toolchain and the Vulkan SDK. The image's clang and
+clang-tidy select the image's GCC, so nothing passes `--gcc-toolchain`. sccache runs through the hub's guarded
+launcher, which retries once and then compiles directly, since a bare sccache fails every compile once its server
+is unreachable; the GCC presets use ccache. The commit suite's heavy files compile one at a time (Ninja pool
+`kataglyphis_heavy_tests`), because a GCC unit that imports the renderer holds 5-6 GB; Clang's stay near 1.3 GB.
 `bash third_party/ANTfrastructure/linux/scripts/run-in-ci-image.sh . -- <command>` runs a command
 there with the checkout mounted at `/workspace`.
 
@@ -188,6 +226,30 @@ pwsh -ExecutionPolicy Bypass -File .\scripts\windows\Build-Windows-Container.ps1
 - Builds are supported against the recorded submodule pins; restore them with `git submodule update --checkout --recursive`. The Windows scripts resolve PowerShell modules from the `third_party/ANTfrastructure` submodule first, then from this project's `scripts/windows/modules`, which holds no copy of an upstream module (see `scripts/windows/Resolve-BuildModule.ps1`). When bumping `third_party/FUZZTEST`, keep `ABSL_TAG` in `third_party/CMakeLists.txt` >= FuzzTest's own Abseil pin (see `AGENTS.md`).
 
 ## Packaging
+
+### Packaging rules
+
+- The Release package step takes its `cmake --build --target package` arguments from the hub's
+  `Get-CmakeBuildArgs`: keep the package target in this repo, not a copied parser.
+- No package ships a build-time file (headers, CMake and pkg-config packages, `.lib`, `.a`):
+  `check-deb-layout.sh` and `Build-Windows.ps1`'s `New-PortableBundle -ForbidBuildTimeFiles` apply the
+  hub's install-tree rule. googletest stays out through `INSTALL_GTEST=OFF`.
+- The hub's hardening gates read the shipped binaries. The Linux release job runs `verify-elf-hardening.sh`
+  on the .deb's `usr/lib/beschleunigerballett/BeschleunigerBallett` (PIE, RELRO, BIND_NOW, stack protector,
+  `_FORTIFY_SOURCE`); `Build-Windows.ps1` runs `Assert-PeHardening` over every `.exe` and `.dll` of the
+  portable bundle (ASLR, DEP, high-entropy VA, CFG).
+- Every package installs the third-party licence texts under `share/licenses/BeschleunigerBallett/`.
+  `licenses/third-party-licenses.txt` maps each shipped library to its original file; GSL's and abseil's
+  come from their FetchContent checkouts. A new linked library or shipped asset needs its row in the same
+  change.
+- The bridge's crate texts come from the hub's `stage-cargo-licenses.py` with OxidANT's reviewed policy
+  (`cmake/CargoLicenses.cmake`). Never write a notice for a crate that lacks one: add the original text
+  to OxidANT's policy.
+- The same call gates the bridge's crate graph, counted on all five bridge targets. Raise its budget of
+  62 runtime packages only with a reviewed dependency.
+- Transparent placeholder logos are forbidden for the MSIX.
+- The ARM64 source-copy Pester suite uses the hub's parsed loop and fixture helpers; keep Ballett's shader
+  list, mutation and path assertions in this repo.
 
 ### Linux release packages
 

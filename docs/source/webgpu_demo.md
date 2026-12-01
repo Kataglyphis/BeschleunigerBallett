@@ -30,8 +30,12 @@ Open the demo full-page ↗
   occlusion culling, and more) is `webgpu-renderer-roadmap.md` in the renderer's own repository,
   under `third_party/OxidANT/crates/webgpu_renderer/docs/`.
 - **Rebuild the demo**: `scripts/linux/docs-build-web.sh` compiles `kataglyphis_webgpu_renderer`
-  to wasm32, runs `wasm-bindgen` and writes the demo (untracked) next to these pages before
-  Sphinx runs. CI's docs build runs it, so the published demo tracks the current renderer.
+  to wasm32, runs `wasm-bindgen` and writes the demo into the ignored `docs/source/_webgpu_demo/` before
+  Sphinx runs. CI's docs build runs it, so the published demo tracks the current renderer. Without
+  `wasm-bindgen` the docs publish without the demo (a warning in CI); without a `wasm-bindgen` version in
+  OxidANT's `Cargo.lock` the script stops.
+- **The sky**: the build copies the skybox's six faces and notices to `webgpu-demo/kloofendal_43d_clear_puresky/`,
+  which the demo fetches and draws (`demo_view().skybox`); without them it keeps its procedural sky.
 - **The Colosseum** is AssetANT's `Colosseum-web` release, pinned in `Resources/assets.lock`. The
   docs build fetches it with the hub's fetcher and puts `Colosseum-web.glb` beside the demo's page,
   where the picker loads it from; without the archive the demo publishes without it, with a

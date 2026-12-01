@@ -1,6 +1,6 @@
 name: Lint gates
 
-# No paths-ignore on purpose: a docs-only commit still needs the secret scan. See AGENTS.md § Lint gates.
+# No paths-ignore on purpose: a docs-only commit still needs the secret scan. See docs/source/ci.md § Lint gates.
 
 on:
   push:

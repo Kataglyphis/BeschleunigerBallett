@@ -72,7 +72,7 @@ Prerequisites, both platforms, the scenes, packaging and troubleshooting:
 | Third-party licences | [docs/source/LICENSES-README.md](docs/source/LICENSES-README.md) |
 | Literature: tutorials and papers behind the renderer | [docs/source/literature.md](docs/source/literature.md) |
 | Rules for agents and contributors, including shared Bash/PowerShell and Windows build reuse | [AGENTS.md](AGENTS.md) |
-| What CI runs, and what it does not | [AGENTS.md § What CI runs](AGENTS.md#what-ci-runs-and-what-it-does-not) |
+| What CI runs, and what it does not | [docs/source/ci.md](docs/source/ci.md) |
 | Build images, CI actions and shared scripts (ANTfrastructure) | [docs/INDEX.md](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/INDEX.md) |
 | Known work | [BACKLOG.md](BACKLOG.md) |
 | Changes | [CHANGELOG.md](CHANGELOG.md) |
