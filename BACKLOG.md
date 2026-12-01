@@ -144,9 +144,13 @@ New in both:
 ### P3: low
 
 - [b] `Rust` **WebXR** (XL) — parked.
-- [ ] `C++` **Uploads off the graphics queue** (S-M). A model's upload batch still pays one fence-waited submit per
-  ring fill on the graphics queue, so it waits out the frames in flight before it; a transfer queue with a semaphore
-  into the next frame would land a load without the CPU waiting for the GPU.
+- [ ] `C++` **BLAS builds without a CPU wait** (S). Uploads no longer wait, but `ASManager::createASForScene` still
+  builds the bottom levels in a fence-waited single-use submit on the graphics queue, so a ray-tracing device's
+  landing frame waits out the frames in flight and the build. Build them in the frame's command buffer or a
+  timeline-tracked submit, retiring scratch behind the frame.
+- [ ] `C++` **The frame's command-buffer `end()` cannot report a failure** (S). `VulkanRenderer.cpp` ends command
+  buffers through the enhanced `end()`, which under `VULKAN_HPP_NO_EXCEPTIONS` asserts instead of returning; take the
+  raw `vkEndCommandBuffer` path `UploadQueue` uses and test it with a dispatcher fault.
 - [ ] `C++` **The rest of the scene targets lazily** (S-M), as Rust's pool does: the path tracer's RGBA32F history
   and the traced depth (20 B/px on a ray-tracing device, held in raster modes), the clouds' two targets (10 B/px,
   bound with clouds off), and the forward prepass only while SSAO is on (forward 16 -> 12 B/px).
@@ -433,6 +437,11 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
 
 ## Toolchain and CI notes
 
+- **[P2] Windows GPU-host findings** (RX 9070 XT, 2026-12-01, all already on develop): the
+  `EmissiveOnTexCoord1*` golden dies with SEH 0xc0000005, and the next test's ImGui init then fails with
+  "Already initialized a platform backend"; `SceneConfig` resolves models from `cwd/../../Resources`, so a run from
+  the repo root finds none; the Stevedore build does not stream `Resources/ShadersSlang/build` back; the editor,
+  render-scale and library goldens fail in a small RDP window.
 - **[P3] clang-tidy on the module TUs does not fit a CI runner** (measured 2026-10-06). Peak
   working set per TU reaches 10.4 GB (`VulkanRenderer.cpp`), and the 16 GB `windows-2025`
   runner died with `LLVM ERROR: out of memory` on `App.cpp` (run 37466488394), so
