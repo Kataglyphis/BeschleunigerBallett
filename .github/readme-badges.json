@@ -1,0 +1,14 @@
+{
+ "workflows": {
+  "code-quality-report.yml": {"label": "Code quality"},
+  "powershell-quality.yml": {"label": "PowerShell"},
+  "python-refactor.yml": {"label": "Refactor preview"},
+  "python-static.yml": {"label": "Python static"},
+  "renovate-entrypoint.yml": {"label": "Renovate"},
+  "retry-disk-refusal.yml": {"label": "Disk retry"}
+ },
+ "extra": [
+  {"path": "github-code-scanning/codeql", "label": "CodeQL"},
+  {"path": "dependency-graph/auto-submission", "label": "Dependency graph"}
+ ]
+}
