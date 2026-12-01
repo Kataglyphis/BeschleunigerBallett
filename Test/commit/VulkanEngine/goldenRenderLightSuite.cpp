@@ -1380,24 +1380,59 @@ TEST(GoldenRender, ShadowUnderTheEditorDocksTakesACoarserCascade)
         ASSERT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost during capture.";
         ASSERT_EQ(frame.radiance.size(), static_cast<size_t>(frame.width) * frame.height * 4U);
 
-        // The renderer's own fit (VulkanRenderer::updateUniforms), so each core point meets the boxes it sampled.
+        // The boxes the renderer sampled, against two slices of each split: the scene rect's frustum and the image's.
         const Kataglyphis::ViewportFraction rect =
           Kataglyphis::sanitizeViewportFraction(viewport.x0, viewport.y0, viewport.x1, viewport.y1);
         Camera &camera = *harness.camera;
-        const auto &towards = scene_vars.directional_light_direction;
         const uint32_t cascades = static_cast<uint32_t>(std::clamp(scene_vars.num_shadow_cascades, 1, CASCADE_COUNT));
-        const std::vector<Kataglyphis::CascadeData> fit = Kataglyphis::computeCascadeData(cascades,
-          Kataglyphis::CascadeFitParams{
-            .cameraView = camera.calculate_viewmatrix(),
-            .cameraFov = camera.get_fov(),
-            .aspect = Kataglyphis::viewportAspectRatio(frame.width, frame.height, rect),
-            .nearPlane = camera.get_near_plane(),
-            .farPlane = camera.get_far_plane(),
-            .lightDir = Kataglyphis::sunTravelDirection(glm::vec3(towards[0], towards[1], towards[2])),
-            .shadowDistance = scene_vars.shadow_distance,
-            .splitLambda = scene_vars.cascade_split_lambda,
-            .shadowMapResolution = Kataglyphis::shadowResolutionForIndex(scene_vars.shadow_map_res_index),
-          });
+        const std::vector<Kataglyphis::CascadeData> fit = harness.renderer->cascadeFit();
+        ASSERT_EQ(fit.size(), cascades);
+        const vk::Extent2D output = harness.renderer->outputExtent();
+        const float rect_aspect = Kataglyphis::viewportAspectRatio(output.width, output.height, rect);
+        // computeCascadeDataInto's bounding sphere; the remap widens the rect's frustum to the image's, as the camera's.
+        const auto slice_radius = [&](const glm::mat4 &remap, float near_depth, float far_depth) {
+            const glm::mat4 inverse =
+              glm::inverse(remap * glm::perspective(glm::radians(camera.get_fov()), rect_aspect, near_depth, far_depth)
+                           * camera.calculate_viewmatrix());
+            std::array<glm::vec3, 8> corners{};
+            glm::vec3 center(0.0F);
+            for (size_t corner = 0; corner < corners.size(); ++corner) {
+                const glm::vec4 ndc((corner & 4U) != 0U ? 1.0F : -1.0F,
+                  (corner & 2U) != 0U ? 1.0F : -1.0F,
+                  (corner & 1U) != 0U ? 1.0F : 0.0F,
+                  1.0F);
+                const glm::vec4 world = inverse * ndc;
+                corners[corner] = glm::vec3(world) / world.w;
+                center += corners[corner] / static_cast<float>(corners.size());
+            }
+            float radius = 0.0F;
+            for (const glm::vec3 &corner : corners) { radius = std::max(radius, glm::length(corner - center)); }
+            return radius;
+        };
+        // An orthographic box's first row holds 2 / width in its xyz.
+        const auto box_width = [](const Kataglyphis::CascadeData &cascade) {
+            const glm::mat4 &m = cascade.viewProjMatrix;
+            return 2.0F / glm::length(glm::vec3(m[0][0], m[1][0], m[2][0]));
+        };
+        const float resolution =
+          static_cast<float>(Kataglyphis::shadowResolutionForIndex(scene_vars.shadow_map_res_index));
+        float split_near =
+          std::min(camera.get_near_plane(), std::min(scene_vars.shadow_distance, camera.get_far_plane()) * 0.5F);
+        for (uint32_t cascade = 0; cascade < cascades; ++cascade) {
+            const float rect_radius = slice_radius(glm::mat4(1.0F), split_near, fit[cascade].splitDepth);
+            const float image_radius =
+              slice_radius(Kataglyphis::makeViewportRemap(rect), split_near, fit[cascade].splitDepth);
+            split_near = fit[cascade].splitDepth;
+            // The box pads one texel on each side of the sphere's diameter.
+            const float rect_width = 2.0F * rect_radius * resolution / (resolution - 2.0F);
+            GTEST_LOG_(INFO) << name << ": cascade " << cascade << " box " << box_width(fit[cascade]) << ", the rect's "
+                             << rect_width << ", the image's slice " << image_radius / rect_radius
+                             << "x the texel size";
+            EXPECT_NEAR(box_width(fit[cascade]), rect_width, 1e-3F * rect_width)
+              << "cascade " << cascade << " is not fit to the scene rect's frustum";
+            EXPECT_GT(image_radius, 1.3F * rect_radius)
+              << "the image's frustum costs cascade " << cascade << " no texel density";
+        }
         const auto inside = [&](uint32_t cascade, const glm::vec3 &world) {
             const glm::vec4 clip = fit[cascade].viewProjMatrix * glm::vec4(world, 1.0F);
             const glm::vec3 ndc = glm::vec3(clip) / clip.w;
@@ -1406,15 +1441,28 @@ TEST(GoldenRender, ShadowUnderTheEditorDocksTakesACoarserCascade)
         const glm::vec3 eye = camera.get_camera_position();
         const glm::vec3 forward = glm::normalize(camera.get_camera_direction());
 
+        // One pixel inside the rect's edges: a pixel centre on the edge may still lie outside the fitted frustum.
+        const auto shown = [&](size_t pixel) {
+            const float x = (static_cast<float>(pixel % frame.width) + 0.5F) / static_cast<float>(frame.width);
+            const float y = (static_cast<float>(pixel / frame.width) + 0.5F) / static_cast<float>(frame.height);
+            const float margin_x = 1.0F / static_cast<float>(frame.width);
+            const float margin_y = 1.0F / static_cast<float>(frame.height);
+            return x > rect.x0 + margin_x && x < rect.x1 - margin_x && y > rect.y0 + margin_y && y < rect.y1 - margin_y;
+        };
+
         size_t retried = 0;
         size_t sunlit_retried = 0;
+        size_t shown_missed = 0;
+        size_t shown_core = 0;
         for (size_t pixel = 0; pixel < frame.core.size(); ++pixel) {
             if (!frame.core[pixel]) { continue; }
+            if (shown(pixel)) { ++shown_core; }
             const glm::vec3 world = frame.prediction.world[pixel];
             const float depth = glm::dot(world - eye, forward);
             uint32_t selected = 0;
             while (selected + 1U < cascades && depth >= fit[selected].splitDepth) { ++selected; }
             if (inside(selected, world)) { continue; }
+            if (shown(pixel)) { ++shown_missed; }
             bool coarser_holds = false;
             for (uint32_t cascade = selected + 1U; cascade < cascades; ++cascade) {
                 coarser_holds = coarser_holds || inside(cascade, world);
@@ -1424,8 +1472,12 @@ TEST(GoldenRender, ShadowUnderTheEditorDocksTakesACoarserCascade)
             if (brightest_channel(frame.radiance, pixel) > SUN_IN_THE_SHADOW) { ++sunlit_retried; }
         }
         GTEST_LOG_(INFO) << name << ": " << sunlit_retried << " of " << retried
-                         << " core shadow px whose selected box misses them let the sun through";
+                         << " core shadow px whose selected box misses them let the sun through; " << shown_missed
+                         << " of the rect's " << shown_core << " core px missed";
         ASSERT_GT(retried, 300U) << "no core shadow pixel lies outside its selected box; the test measures nothing";
         EXPECT_LT(sunlit_retried * 50U, retried) << "a point the selected cascade misses counts as lit";
+        // The opaque docks hide every miss, so the image's frustum would only coarsen what the rect shows.
+        ASSERT_GT(shown_core, 300U) << "the rect shows no core shadow, so it proves nothing about the fit";
+        EXPECT_EQ(shown_missed, 0U) << "the scene rect shows a point its selected cascade misses";
     }
 }

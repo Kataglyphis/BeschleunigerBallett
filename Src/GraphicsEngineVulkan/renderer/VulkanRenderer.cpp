@@ -261,7 +261,7 @@ void Kataglyphis::VulkanRenderer::updateUniforms([[maybe_unused]] Scene *scene_d
     // The punctual_shadows stage's own condition, less the traced frames, which never read it.
     sceneUBO.punctualShadowCount = sceneSettings.punctual_shadows_enabled ? punctualShadows.slotCount() : 0U;
 
-    // Calculate CSM cascades
+    // The scene rect's frustum, as Rust's: the docks are opaque, and the whole image's costs 1.6-1.7x the texel size.
     dirShadowMap.updateCascades(globalUBO.view,
       camera_data->get_fov(),
       aspect_ratio,

@@ -173,7 +173,10 @@ emit, so sharing goes through Slang's module system, not textual `#include`:
   whether its box holds the point), `find_cascade`'s search (the selected
   cascade, else the first coarser box that holds the point, through each
   renderer's `ICascadeSpaces`), the slope bias and `cascade_visibility`'s
-  PCF over `shadow_pcf.slang`. A point no box holds counts as lit. Both.
+  PCF over `shadow_pcf.slang`. A point no box holds counts as lit. Both fit
+  the cascades to the scene rect's frustum, not the whole image's: the docks
+  are opaque, and the image's would cost every shown pixel 1.6-1.7x the texel
+  size (the default docks at 1200x768), so only ground under them is retried.
 - `common/surface_lighting.slang` and `common/gbuffer.slang` — the
   `SurfacePoint`, its f0, how a lit point combines the shadowed sun with the
   punctual, ambient and emissive terms, and the G-buffer both deferred paths

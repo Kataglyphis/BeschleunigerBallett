@@ -207,6 +207,8 @@ class VulkanRenderer
     { return screenshotOutputExtent.value_or(vulkanSwapChain.getSwapChainExtent()); }
     // Test and measurement instrumentation: one set of scene targets, and only the drawn raster path's.
     [[nodiscard]] SceneTargetFootprint sceneTargetFootprint();
+    // Test instrumentation: the cascades the last updateUniforms fit, which the shadow pass and the scene UBO read.
+    [[nodiscard]] const std::vector<CascadeData> &cascadeFit() const { return dirShadowMap.getCascadeData(); }
 
     // A pass added here records, resizes and hot-reloads with the built-in ones, without editing this class.
     RenderStageRegistry::AddResult addRenderStage(RenderStage stage) { return renderStages.add(std::move(stage)); }

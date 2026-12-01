@@ -213,6 +213,16 @@ the GitHub releases themselves.
 
 ### Changed
 
+- Two P3 items measured; the renderer keeps both behaviours. **The cascades keep the scene rect's frustum** with the
+  editor's docks open: the docks are opaque, and the whole image's frustum would give every pixel the rect shows 1.56x,
+  1.70x and 1.73x the texel size in the three default cascades (1200x768, the default docks; 1.00x undocked, as F1,
+  F12 and the goldens draw). OxidANT's `CascadeLens` fits the free rect too.
+  `GoldenRender.ShadowUnderTheEditorDocksTakesACoarserCascade` now reads the renderer's fit (`cascadeFit()`): each box
+  must match the scene rect's frustum, the image's must cost at least 1.3x the texel size, and none of the rect's core
+  pixels may miss the selected box (fails with the image's aspect passed to the fit). **F12 keeps its two resizes**: on
+  llvmpipe (Debug) they take 13-25 ms together against 120-240 ms for the shot of a card and 1,960-2,090 ms for
+  Dinosaurs, and the drain before them 0.5-1.2 ms, so a second set of scene targets would save about 1 % of a real
+  scene's shot.
 - A finished model load no longer stalls the C++ frame path (BACKLOG P2, follows C7). A model's mesh buffers (vertex,
   index, material ids, materials) stage through the same `UploadBatch` ring as its textures (renamed from
   `TextureUploadBatch`), so a model pays one fence-waited submit per ring fill instead of four per mesh. A finished
