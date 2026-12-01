@@ -17,6 +17,7 @@
 #include <stb_image.h>
 #include <vulkan/vulkan.hpp>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -28,11 +29,13 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 import kataglyphis.shared.util.utf8_path;
 import kataglyphis.vulkan.camera;
+import kataglyphis.vulkan.command_line;
 import kataglyphis.vulkan.gui;
 import kataglyphis.vulkan.gui_renderer_shared_vars;
 import kataglyphis.vulkan.model;
@@ -42,6 +45,7 @@ import kataglyphis.vulkan.renderer;
 import kataglyphis.vulkan.screenshot_writer;
 import kataglyphis.vulkan.scene;
 import kataglyphis.vulkan.scene_config;
+import kataglyphis.vulkan.scene_framing;
 import kataglyphis.vulkan.window;
 
 namespace {
@@ -859,5 +863,115 @@ TEST(Integration, TheFlySpeedSetsTheCamerasTravelPerSecond)
     engine.settings.scene.camera_fly_speed = std::nanf("");
     engine.frame();
     EXPECT_FLOAT_EQ(engine.camera->get_movement_speed(), kDefaultCameraFlySpeed);
+    ASSERT_FALSE(engine.renderer->hasDeviceLost());
+}
+
+// Rust's Frame the scene: the Camera tab's button puts the camera back at the start view, its lens and fly speed too.
+TEST(Integration, FrameTheSceneReturnsToTheStartViewAndRefitsTheFlySpeed)
+{
+    SKIP_WITHOUT_GPU();
+
+    const ScopedTempDir dir("frame-the-scene");
+    ASSERT_FALSE(dir.path().empty());
+    // An 8 km ground, which the fixed pose would see only through a far plane past 50 000 near planes: bounds-framed.
+    const std::filesystem::path ground = dir.path() / "ground.obj";
+    {
+        std::ofstream out(ground, std::ios::binary | std::ios::trunc);
+        out << "v -4000 0 -4000\nv 4000 0 -4000\nv 4000 0 4000\nv -4000 0 4000\nvn 0 1 0\n"
+               "f 1//1 3//1 2//1\nf 1//1 4//1 3//1\n";
+        ASSERT_TRUE(static_cast<bool>(out)) << "could not write " << ground.string();
+    }
+    const std::string ground_path = ground.string();
+    // The rig is one the fixed pose sees, so its start view is that pose, fly speed and all.
+    for (const std::string &model : { ground_path, std::string(RIG_MODEL) }) {
+        SCOPED_TRACE(model);
+        EditorSession session(model.c_str());
+        auto &engine = session.engine;
+        auto &input = session.input;
+        ASSERT_EQ(engine.scene->getModelCount(), 1U) << "the model did not load";
+        const Kataglyphis::CameraPose &fixed = engine.camera->fixed_pose();
+        const Kataglyphis::SceneFraming framing =
+          Kataglyphis::frameScene(engine.scene->getLoadedModelMetadata(), fixed);
+        ASSERT_EQ(framing.framed, model == ground_path);
+        // Rust's bounds framing for the ground, the fixed pose for the rig.
+        const Kataglyphis::CameraPose start = framing.framed ? framing.pose : fixed;
+        Camera expected;
+        expected.apply_pose(start);
+
+        // Flown away, faster and wider than the start view.
+        engine.settings.scene.camera_fly_speed = start.movementSpeed * 7.0F;
+        engine.settings.scene.camera_fov = 70.0F;
+        engine.camera->set_camera_position(start.eye + glm::vec3(5.0F, 7.0F, 9.0F));
+        engine.camera->set_orientation(start.yaw + 40.0F, 20.0F);
+        engine.frame();
+
+        const std::optional<ImVec2> camera_row = point_at_outliner_row(input, "Camera");
+        ASSERT_TRUE(camera_row.has_value()) << "no point of the scene dock hovers the outliner's Camera row";
+        input.click(*camera_row);
+        input.frames(2);
+        const ImGuiWindow *body = activeChildWindow("##studio_inspector", "##inspector_body");
+        ASSERT_NE(body, nullptr) << "the inspector drew no tab body";
+        const ImRect &area = body->InnerClipRect;
+        const std::optional<ImVec2> on_button =
+          input.pointAtOnVertical(ImGui::GetIDWithSeed("Frame the scene", nullptr, body->ID), area, area.GetCenter().x);
+        ASSERT_TRUE(on_button.has_value()) << "the Camera tab has no Frame the scene button";
+        input.click(*on_button);
+        input.frames(1);
+        ASSERT_FALSE(engine.renderer->hasDeviceLost());
+
+        const float tolerance = 1e-4F * std::max(1.0F, glm::length(start.eye));
+        EXPECT_NEAR(glm::distance(engine.camera->get_camera_position(), start.eye), 0.0F, tolerance);
+        EXPECT_NEAR(glm::dot(engine.camera->get_camera_direction(), expected.get_camera_direction()), 1.0F, 1e-5F);
+        EXPECT_FLOAT_EQ(engine.camera->get_near_plane(), start.nearPlane);
+        EXPECT_FLOAT_EQ(engine.camera->get_far_plane(), start.farPlane);
+        EXPECT_FLOAT_EQ(engine.settings.scene.camera_fov, std::clamp(start.fov, kMinCameraFov, kMaxCameraFov));
+        EXPECT_FLOAT_EQ(engine.camera->get_fov(), engine.settings.scene.camera_fov);
+        EXPECT_FLOAT_EQ(engine.settings.scene.camera_fly_speed, Kataglyphis::cameraFlySpeed(start.movementSpeed))
+          << "the Camera tab keeps the flown speed";
+        EXPECT_FLOAT_EQ(engine.camera->get_movement_speed(), engine.settings.scene.camera_fly_speed);
+        EXPECT_FALSE(engine.settings.scene.frame_scene_requested) << "the press was not spent";
+    }
+}
+
+// Rust's startup Notice::Hint: the status bar shows the start's notes until a load starts, and nothing without them.
+TEST(Integration, TheStatusBarShowsTheStartupNoticeUntilTheNextLoad)
+{
+    SKIP_WITHOUT_GPU();
+
+    EditorSession session(RIG_MODEL);
+    auto &engine = session.engine;
+    auto &input = session.input;
+    ASSERT_EQ(engine.scene->getModelCount(), 1U) << "the rig did not load";
+    EXPECT_TRUE(engine.feedback.notice.empty());
+    EXPECT_TRUE(engine.gui->drawnNotice().empty()) << "a start that had its model shows a notice";
+
+    // A missing command-line model and no fetched scenes, as startupNotice words them.
+    const Kataglyphis::StartupModelArgument missing{ .model = {}, .note = "gone.glb does not exist", .tooMany = false };
+    const std::string notice =
+      Kataglyphis::startupNotice(missing, std::nullopt, [](std::string_view /*model*/) { return false; });
+    ASSERT_NE(notice.find("gone.glb does not exist"), std::string::npos) << notice;
+    ASSERT_NE(notice.find(Kataglyphis::kFetchHint), std::string::npos) << notice;
+    engine.renderer->setNotice(notice);
+    input.frames(2);
+    EXPECT_EQ(engine.feedback.notice, notice);
+    EXPECT_EQ(engine.gui->drawnNotice(), notice) << "the status bar did not draw the notice";
+
+    engine.gui->setOverlayVisible(false);
+    input.frames(1);
+    EXPECT_TRUE(engine.gui->drawnNotice().empty()) << "the hidden editor drew its status bar";
+    engine.gui->setOverlayVisible(true);
+    input.frames(1);
+    EXPECT_EQ(engine.gui->drawnNotice(), notice);
+
+    // A library pick starts a load, which ends the notice, as Rust's open_entry does.
+    const int card_row = sceneConfig::modelIndexOf(sceneConfig::getAvailableModelPaths(), CARD_MODEL);
+    ASSERT_GE(card_row, 0) << CARD_MODEL << " is not in the model library";
+    engine.settings.scene.selected_model_index = card_row;
+    engine.settings.scene.model_reload_requested = true;
+    engine.frame();
+    EXPECT_TRUE(engine.feedback.notice.empty()) << "the notice outlived the load that followed it";
+    input.frames(1);
+    EXPECT_TRUE(engine.gui->drawnNotice().empty());
+    engine.waitForModel();
     ASSERT_FALSE(engine.renderer->hasDeviceLost());
 }

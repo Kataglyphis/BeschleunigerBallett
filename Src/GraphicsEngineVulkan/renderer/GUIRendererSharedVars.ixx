@@ -305,9 +305,11 @@ struct RendererFeedback
 
     /// The loaded model's credit, which its licence asks the About window to show; empty for none.
     std::string loadedModelCredit;
+    /// Rust's Notice::Hint: the startup notes the status bar shows until the next load starts; empty for none.
+    std::string notice;
     /// Set by the update a load moved the camera in: the framing's shadow distance becomes the editor's.
     std::optional<float> publishedShadowDistance;
-    /// Set with publishedShadowDistance: the framing's field of view becomes the Camera tab's, which the camera reads.
+    /// Set by a framed load and by Frame the scene: the start view's field of view becomes the Camera tab's.
     std::optional<float> publishedFov;
     /// Set with publishedFov: the framing's fly speed, fitted to the scene's size, becomes the Camera tab's.
     std::optional<float> publishedFlySpeed;

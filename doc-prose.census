@@ -40,8 +40,8 @@ docs/source/documentation_workflow.md | avg-sentence | 13.9
 docs/source/documentation_workflow.md | long-share | 3.8
 docs/source/documentation_workflow.md | ids-per-k | 0.0
 docs/source/documentation_workflow.md | bold-per-k | 0.0
-docs/source/getting_started.md | avg-sentence | 19.7
-docs/source/getting_started.md | long-share | 14.1
+docs/source/getting_started.md | avg-sentence | 19.4
+docs/source/getting_started.md | long-share | 13.5
 docs/source/getting_started.md | ids-per-k | 0.0
 docs/source/getting_started.md | bold-per-k | 0.4
 docs/source/gpu-golden-testing.md | avg-sentence | 26.9
@@ -52,10 +52,10 @@ docs/source/literature.md | avg-sentence | 4.7
 docs/source/literature.md | long-share | 0.0
 docs/source/literature.md | ids-per-k | 0.0
 docs/source/literature.md | bold-per-k | 0.0
-docs/source/model-loading.md | avg-sentence | 29.3
-docs/source/model-loading.md | long-share | 40.0
-docs/source/model-loading.md | ids-per-k | 1.5
-docs/source/model-loading.md | bold-per-k | 6.1
+docs/source/model-loading.md | avg-sentence | 28.6
+docs/source/model-loading.md | long-share | 38.6
+docs/source/model-loading.md | ids-per-k | 1.4
+docs/source/model-loading.md | bold-per-k | 6.0
 docs/source/path-tracing.md | avg-sentence | 32.5
 docs/source/path-tracing.md | long-share | 46.0
 docs/source/path-tracing.md | ids-per-k | 4.4

@@ -119,6 +119,9 @@ class VulkanRenderer
     /// clears - the renderer draws the sky meanwhile rather than blocking.
     [[nodiscard]] bool isModelLoadPending() const { return scene != nullptr && scene->isModelLoadPending(); }
 
+    // The status bar's notice from the next update on, until a load starts: Rust's Notice::Hint, the startup's notes.
+    void setNotice(std::string text) { output.notice = std::move(text); }
+
     // Acts on the settings' one-shot requests; the caller spends them with applyRendererFeedback afterwards.
     void updateStateDueToUserInput(const RenderSettings &settings, RendererFeedback &feedback);
     bool hasDeviceLost() const { return device_lost_detected; }
@@ -287,6 +290,10 @@ class VulkanRenderer
     void markSceneDescriptorsStale();
     void refreshStaleSceneDescriptors(uint32_t image_index);
     void handleModelReloadRequest(const GUISceneSharedVars &sceneSettings);
+    // Every replace starts here, which ends the notice, as a load does in Rust.
+    void beginModelReplace(std::string modelPath);
+    // Frame the scene: the camera back at the loaded scene's start view, its field of view and fly speed published.
+    void handleFrameSceneRequest(const GUISceneSharedVars &sceneSettings);
     // Reports what the scene now holds; applyRendererFeedback moves the editor's selection and inspector to it.
     void publishLoadedModel();
 

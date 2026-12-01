@@ -64,6 +64,7 @@ GUISceneSharedVars makeNonDefaultVars()
     vars.skybox_enabled = false;
     vars.camera_fov = 77.0F;
     vars.camera_fly_speed = 0.25F;
+    vars.frame_scene_requested = true;
     vars.selected_model_index = 7;
     vars.model_reload_requested = true;
     vars.model_transform_changed = true;

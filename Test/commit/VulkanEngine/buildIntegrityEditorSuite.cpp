@@ -181,6 +181,7 @@ TEST(BuildIntegrity, EveryGuiSceneVarIsComparedWithOxidantsSettingsOrExempt)
     const std::map<std::string, std::string> kExempt{
         { "shadow_resolution_changed", "a latch the resolution combo raises for the renderer, not a setting" },
         { "model_reload_requested", "a latch the model picker raises, not a setting" },
+        { "frame_scene_requested", "a latch the Frame the scene button raises, not a setting" },
         { "model_transform_changed", "a latch the transform controls raise, not a setting" },
         { "selected_model_index", "the model picker's selection, not a setting" },
         { "available_shadow_map_resolutions",

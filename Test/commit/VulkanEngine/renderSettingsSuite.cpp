@@ -21,6 +21,7 @@ RenderSettings settingsWithEveryRequestRaised()
     settings.scene.shadow_resolution_changed = true;
     settings.scene.model_transform_changed = true;
     settings.scene.model_reload_requested = true;
+    settings.scene.frame_scene_requested = true;
     settings.renderer.shader_hot_reload_triggered = true;
     settings.renderer.pathTracingRestartRequested = true;
     settings.renderer.screenshot_requested = true;
@@ -44,6 +45,7 @@ TEST(RenderSettingsUnit, ApplyingFeedbackSpendsEveryOneShotRequest)
     EXPECT_FALSE(settings.scene.shadow_resolution_changed);
     EXPECT_FALSE(settings.scene.model_transform_changed);
     EXPECT_FALSE(settings.scene.model_reload_requested);
+    EXPECT_FALSE(settings.scene.frame_scene_requested) << "one press would hold the camera at the start view";
     EXPECT_FALSE(settings.renderer.shader_hot_reload_triggered);
     EXPECT_FALSE(settings.renderer.pathTracingRestartRequested);
     EXPECT_FALSE(settings.renderer.screenshot_requested) << "one F12 would save a screenshot every frame";

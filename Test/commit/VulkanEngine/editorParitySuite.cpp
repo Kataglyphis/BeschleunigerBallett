@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "RepoFiles.hpp"
+#include "ScopedEnvVar.hpp"
 #include "ScopedTempDir.hpp"
 #include "common/SceneUboMarshal.hpp"
 #include <stb_image.h>
@@ -148,6 +149,51 @@ TEST(CommandLineUnit, AModelBelowResourcesModelsGoesByItsLibraryPath)
     // The scan lists Models/ alone, and a file outside the root stays absolute.
     EXPECT_TRUE(std::filesystem::path(library(root / "loose.obj", root)).is_absolute());
     EXPECT_TRUE(std::filesystem::path(library(models / "card.glb", dir.path() / "Other")).is_absolute());
+}
+
+// Rust's startup Notice::Hint: one line for each link of the chain it could not use, none when the start has its model.
+TEST(CommandLineUnit, TheStartupNoticeNamesWhatTheChainCouldNotUse)
+{
+    std::vector<std::string> present{ std::string(sceneConfig::defaultModelRelativePath()), "Models/Cards/card.glb" };
+    const auto exists = [&present](std::string_view model) {
+        return std::find(present.begin(), present.end(), model) != present.end();
+    };
+    const Kataglyphis::StartupModelArgument none;
+    const Kataglyphis::StartupModelArgument missing{ .model = {}, .note = "gone.glb does not exist", .tooMany = false };
+    const Kataglyphis::StartupModelArgument given{ .model = "/abs/card.glb", .note = {}, .tooMany = false };
+
+    EXPECT_EQ(Kataglyphis::startupNotice(none, std::nullopt, exists), "");
+    EXPECT_EQ(Kataglyphis::startupNotice(none, std::string(), exists), "") << "an empty override counts as unset";
+    EXPECT_EQ(Kataglyphis::startupNotice(missing, std::nullopt, exists), "gone.glb does not exist");
+    EXPECT_EQ(Kataglyphis::startupNotice(none, std::string("Models/Cards/card.glb"), exists), "");
+    EXPECT_EQ(Kataglyphis::startupNotice(missing, std::string("Models/gone.obj"), exists),
+      "gone.glb does not exist  \xC2\xB7  KATAGLYPHIS_MODEL_OVERRIDE=Models/gone.obj names no file");
+
+    // The scenes are not fetched: Rust's FETCH_HINT, behind the command line's note, and none for a model given.
+    present = { "Models/Cards/card.glb" };
+    EXPECT_EQ(Kataglyphis::startupNotice(none, std::nullopt, exists), Kataglyphis::kFetchHint);
+    EXPECT_EQ(Kataglyphis::startupNotice(missing, std::nullopt, exists),
+      "gone.glb does not exist  \xC2\xB7  " + std::string(Kataglyphis::kFetchHint));
+    EXPECT_EQ(Kataglyphis::startupNotice(given, std::nullopt, exists), "");
+    EXPECT_EQ(Kataglyphis::startupNotice(none, std::string("Models/Cards/card.glb"), exists), "")
+      << "the override is what loads, so the default scene's absence is no note";
+}
+
+// The environment's override and the files below Resources/ are what the start notice reads.
+TEST(CommandLineUnit, TheStartupNoticeReadsTheOverrideAndTheResources)
+{
+    const ScopedTempDir dir("startup-notice");
+    ASSERT_FALSE(dir.path().empty());
+    const Kataglyphis::StartupModelArgument missing = parse({ (dir.path() / "gone.glb").string() });
+    {
+        const Kataglyphis::TestSupport::ScopedEnvVar rig(
+          "KATAGLYPHIS_MODEL_OVERRIDE", "Models/ShadowTest/shadow_rig.obj");
+        EXPECT_EQ(Kataglyphis::startupNotice(missing), missing.note);
+    }
+    const std::string gone = (dir.path() / "gone.obj").string();
+    const Kataglyphis::TestSupport::ScopedEnvVar override_gone("KATAGLYPHIS_MODEL_OVERRIDE", gone.c_str());
+    EXPECT_EQ(Kataglyphis::startupNotice(Kataglyphis::StartupModelArgument{}),
+      "KATAGLYPHIS_MODEL_OVERRIDE=" + gone + " names no file");
 }
 
 // A dropped name the Windows code page cannot hold is refused; path::string() threw there, ending the engine.

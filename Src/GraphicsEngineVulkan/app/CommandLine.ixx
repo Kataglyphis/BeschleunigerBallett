@@ -8,6 +8,9 @@ module;
 #include <string_view>
 #include <system_error>
 #include <utility>
+#include <vector>
+
+#include "common/EnvironmentVariable.hpp"
 
 export module kataglyphis.vulkan.command_line;
 
@@ -65,6 +68,47 @@ inline StartupModelArgument startupModelArgument(std::span<char *const> position
         argument.note = given + " has a full path the system code page cannot name";
     }
     return argument;
+}
+
+/// Rust's FETCH_HINT, with this repository's fetch.
+inline constexpr std::string_view kFetchHint = "No scene fetched: run cmake -P cmake/FetchAssets.cmake";
+inline constexpr std::string_view kModelOverrideEnv = "KATAGLYPHIS_MODEL_OVERRIDE";
+
+/// Rust's startup notes as its one Notice::Hint line: the command line's, then an override that names no file, else
+/// the fetch hint for a missing default scene; empty when the model the chain starts with is there.
+template<typename ModelExists>
+std::string startupNotice(const StartupModelArgument &cli,
+  const std::optional<std::string> &modelOverride,
+  const ModelExists &modelExists)
+{
+    if (!cli.model.empty()) { return {}; }
+    std::vector<std::string> notes;
+    if (!cli.note.empty()) { notes.push_back(cli.note); }
+    if (modelOverride.has_value() && !modelOverride->empty()) {
+        // The scene loads the override as given, with no fallback, so the default scene is not the start's.
+        if (!modelExists(*modelOverride)) {
+            notes.push_back(std::string(kModelOverrideEnv) + "=" + *modelOverride + " names no file");
+        }
+    } else if (!modelExists(sceneConfig::defaultModelRelativePath())) {
+        notes.emplace_back(kFetchHint);
+    }
+    std::string notice;
+    for (const std::string &note : notes) {
+        // Rust joins its notes so.
+        if (!notice.empty()) { notice += "  \xC2\xB7  "; }
+        notice += note;
+    }
+    return notice;
+}
+
+/// startupNotice over the environment's override and the files below Resources/ the scene would load.
+inline std::string startupNotice(const StartupModelArgument &cli)
+{
+    const auto exists = [](std::string_view model) {
+        std::error_code error;
+        return std::filesystem::is_regular_file(sceneConfig::resolveModelPath(std::string(model)), error) && !error;
+    };
+    return startupNotice(cli, environmentVariable(std::string(kModelOverrideEnv).c_str()), exists);
 }
 
 }// namespace Kataglyphis

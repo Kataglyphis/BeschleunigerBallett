@@ -150,6 +150,8 @@ export struct GUISceneSharedVars
     float camera_fov = 45.0F;
     // W A S D's world units per second; a framed load sets it for the scene's size, as OxidANT's framing does.
     float camera_fly_speed = kDefaultCameraFlySpeed;
+    // The Camera tab's Frame the scene: the renderer puts the camera back at the loaded scene's start view.
+    bool frame_scene_requested = false;
 
     // Model selection
     int selected_model_index = -1;

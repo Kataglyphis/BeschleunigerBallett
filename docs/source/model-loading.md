@@ -228,7 +228,9 @@ flowchart LR
 **What the startup load reads**, Rust's chain: the command line's `[model]` (`App::run`'s
 `AppOptions`, from absl's positional argument in `Main.cpp`), else `KATAGLYPHIS_MODEL_OVERRIDE`,
 else the build's default. A given file that is missing, not a file or no `.gltf`, `.glb` or `.obj`
-is logged, and the chain goes on without it.
+is logged, and the chain goes on without it. The status bar shows the same notes in amber until a
+load starts. That is Rust's `Notice::Hint`, built by `startupNotice`. It names a missing model file.
+An override that names no file is still tried, with no fallback. A missing default scene gets Rust's fetch hint.
 
 **A dropped file replaces the scene through the same split.** `Window`'s drop callback queues the
 paths; the renderer takes the last model of a drop and `Scene::beginModelReplaceAsync` parses it on

@@ -79,6 +79,9 @@ struct GUI::StudioState
     float userScale = 1.0F;
     float previousDeltaTime = 0.0F;
 
+    // The status bar's notice as the last frame drew it, for the tests.
+    std::string drawnNotice;
+
     bool showScene = true;
     bool showInspector = true;
     bool showProfiler = true;
@@ -601,6 +604,7 @@ void GUI::render()
         studio->sceneDrag.active = false;
         studio->inspectorDrag.active = false;
         studio->profilerDrag.active = false;
+        studio->drawnNotice.clear();
         return;
     }
 
@@ -756,6 +760,8 @@ void GUI::renderMenuBar()
             ImGui::EndMenu();
         }
         if (ImGui::MenuItem("Reset layout")) { studio->resetLayout(); }
+        if (ImGui::MenuItem("Frame scene")) { guiSceneSharedVars.frame_scene_requested = true; }
+        ImGui::SetItemTooltip("Back to the scene's start view: its active camera, else its bounds");
         ImGui::Separator();
         ImGui::MenuItem("Style editor", nullptr, &studio->showStyleEditor);
         ImGui::MenuItem("Dear ImGui metrics", nullptr, &studio->showMetrics);
@@ -853,6 +859,7 @@ void GUI::renderStatusBar()
             ImGui::PopStyleColor();
             ImGui::SetItemTooltip("%s", hint->tooltip);
         }
+        const float notice_x = ImGui::GetCursorScreenPos().x + style.ItemSpacing.x;
 
         std::array<char, 160> right{};
         std::snprintf(right.data(),
@@ -862,9 +869,22 @@ void GUI::renderStatusBar()
           static_cast<int>(io.DisplaySize.y * io.DisplayFramebufferScale.y),
           kBuildType);
         const float right_x = bar->Pos.x + bar->Size.x - style.WindowPadding.x - ImGui::CalcTextSize(right.data()).x;
-        if (right_x > ImGui::GetCursorScreenPos().x + style.ItemSpacing.x) {
+        const bool frame_text_fits = right_x > notice_x;
+        if (frame_text_fits) {
             ImGui::SetCursorScreenPos(ImVec2(right_x, bar->Pos.y));
             mutedText(right.data());
+        }
+        studio->drawnNotice.clear();
+        // Rust's notice line between the device and the frame text, cut to the room that leaves.
+        const std::string &notice = rendererFeedback.notice;
+        const float notice_end = (frame_text_fits ? right_x : bar->Pos.x + bar->Size.x) - style.ItemSpacing.x * 2.0F;
+        if (!notice.empty() && notice_end > notice_x) {
+            const ImVec2 at(notice_x, bar->Pos.y + (bar->Size.y - ImGui::GetTextLineHeight()) * 0.5F);
+            drawEllipsized(ImGui::GetWindowDrawList(), at, notice_end, notice, studio_palette::kWarning);
+            if (ImGui::IsMouseHoveringRect(at, ImVec2(notice_end, at.y + ImGui::GetTextLineHeight()))) {
+                ImGui::SetTooltip("%s", notice.c_str());
+            }
+            studio->drawnNotice = notice;
         }
         ImGui::EndMenuBar();
     }
@@ -1221,6 +1241,8 @@ void GUI::renderCameraInspector()
           "##fly_speed", &guiSceneSharedVars.camera_fly_speed, kMinCameraFlySpeed, kMaxCameraFlySpeed, " /s");
         endStudioProperties();
     }
+    if (ImGui::Button("Frame the scene", ImVec2(-FLT_MIN, 0.0F))) { guiSceneSharedVars.frame_scene_requested = true; }
+    ImGui::SetItemTooltip("Back to the scene's view, the fly speed fitted to its size");
 
     sectionHeader("CONTROLS");
     renderCommonKeyBindings();
@@ -1554,6 +1576,8 @@ void GUI::renderAdapterRows()
 }
 
 auto GUI::restartAdapter() const -> const std::string & { return studio->restartAdapter; }
+
+auto GUI::drawnNotice() const -> std::string_view { return studio->drawnNotice; }
 
 void GUI::renderProfilerDock(float height)
 {

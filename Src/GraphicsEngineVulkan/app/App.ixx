@@ -10,6 +10,8 @@ struct AppOptions
 {
     /// The model to start with, absolute or below Resources/; empty for KATAGLYPHIS_MODEL_OVERRIDE or the default.
     std::string startupModel;
+    /// The status bar's line for what the startup chain could not use, startupNotice's; empty for none.
+    std::string startupNotice;
 };
 
 /// How a run ended.

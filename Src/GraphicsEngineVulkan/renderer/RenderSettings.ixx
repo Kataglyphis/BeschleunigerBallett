@@ -28,6 +28,7 @@ inline void applyRendererFeedback(RenderSettings &settings, const RendererFeedba
     settings.scene.shadow_resolution_changed = false;
     settings.scene.model_transform_changed = false;
     settings.scene.model_reload_requested = false;
+    settings.scene.frame_scene_requested = false;
     settings.renderer.shader_hot_reload_triggered = false;
     settings.renderer.pathTracingRestartRequested = false;
     settings.renderer.screenshot_requested = false;

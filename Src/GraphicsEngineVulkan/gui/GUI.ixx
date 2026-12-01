@@ -40,6 +40,8 @@ class GUI
     [[nodiscard]] std::string_view skyboxSubtitle() const;
     // The Sky tab's line, Rust's, while the procedural sky stands in; null while a cube map draws.
     [[nodiscard]] const char *skyNote() const;
+    // The status bar's notice line as the last frame drew it; empty while there is none or the editor is hidden.
+    [[nodiscard]] std::string_view drawnNotice() const;
     // The Renderer tab's Use, which also closed the window: the adapter's entry label, empty for none.
     [[nodiscard]] const std::string &restartAdapter() const;
 

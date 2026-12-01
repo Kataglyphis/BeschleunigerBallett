@@ -26,6 +26,11 @@ the GitHub releases themselves.
 
 ### Added
 
+- Rust's Frame the scene and its startup notice line (BACKLOG P3). The Camera tab's **Frame the scene** button and
+  View > Frame scene put the camera back at the loaded scene's start view, the bridge's framing or the fixed pose,
+  with its field of view and fly speed, as Rust's `FrameScene` does. The status bar shows the startup's notes in
+  amber until the next load starts, Rust's `Notice::Hint`: a command-line model that does not exist, a
+  `KATAGLYPHIS_MODEL_OVERRIDE` that names no file, or Rust's fetch hint when the default scene is not fetched.
 - The C++ editor starts at the quality preset Rust's native viewer starts at on the same adapter class (BACKLOG P3,
   OxidANT pin `d9dec5f`): High on every class, llvmpipe's CPU included, as `quality::for_adapter` decides outside a
   browser. The bridge's new `native_startup_preset` hands the C++ app that decision, so a change to Rust's native

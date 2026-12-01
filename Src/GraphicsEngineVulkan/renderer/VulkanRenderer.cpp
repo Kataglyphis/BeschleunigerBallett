@@ -484,6 +484,7 @@ void Kataglyphis::VulkanRenderer::updateStateDueToUserInput(const RenderSettings
     // The load just published resets the inspector, so its pending transform belongs to the replaced model.
     if (!published_load) { handleModelTransformChange(sceneSettings); }
     handleModelReloadRequest(sceneSettings);
+    handleFrameSceneRequest(sceneSettings);
 
     // Last: the loads above decide whether a TLAS exists, and with it what this frame draws.
     output.tracingReady = device->supportsHardwareAcceleratedRRT() && asManager.hasTLAS();
@@ -757,9 +758,27 @@ void Kataglyphis::VulkanRenderer::handleModelReloadRequest(const GUISceneSharedV
         const int sel = sceneSettings.selected_model_index;
         if (sel >= 0 && sel < static_cast<int>(model_paths.size())) {
             // The worker parses while the scene draws; pollModelLoad replaces it, or keeps it when the load fails.
-            scene->beginModelReplaceAsync(model_paths[static_cast<size_t>(sel)]);
+            beginModelReplace(model_paths[static_cast<size_t>(sel)]);
         }
     }
+}
+
+void Kataglyphis::VulkanRenderer::beginModelReplace(std::string modelPath)
+{
+    output.notice.clear();
+    scene->beginModelReplaceAsync(std::move(modelPath));
+}
+
+void Kataglyphis::VulkanRenderer::handleFrameSceneRequest(const GUISceneSharedVars &sceneSettings)
+{
+    // Rust's FrameScene does nothing before a scene has a start view.
+    if (!sceneSettings.frame_scene_requested || scene->getLoadedModelPath().empty()) { return; }
+    const CameraPose &fixed = camera->fixed_pose();
+    const CameraPose start = startView(frameScene(scene->getLoadedModelMetadata(), fixed), fixed);
+    camera->apply_pose(start);
+    // Rust's apply_framing leaves the shadow distance the user's.
+    output.publishedFov = start.fov;
+    output.publishedFlySpeed = start.movementSpeed;
 }
 
 void Kataglyphis::VulkanRenderer::simulateMissingTlasForTesting()
@@ -1792,7 +1811,7 @@ void Kataglyphis::VulkanRenderer::handleDroppedFiles()
             model = std::move(library);
         }
     }
-    if (model.has_value()) { scene->beginModelReplaceAsync(std::move(*model)); }
+    if (model.has_value()) { beginModelReplace(std::move(*model)); }
 }
 
 void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuffer,

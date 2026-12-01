@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -160,6 +161,27 @@ TEST(SceneFramingUnit, TheStartPoseIsTheFramingOrTheFixedPoseAfterAFramedScene)
     const std::optional<CameraPose> back = Kataglyphis::startPose(kept, fixed, true);
     ASSERT_TRUE(back.has_value()) << "a scene after a framed one gets the fixed pose and planes back";
     EXPECT_EQ(back->eye, fixed.eye);
+}
+
+// Frame the scene: Rust's start view for an 8 km scene, fly speed and all, and the fixed pose for one C++ keeps there.
+TEST(SceneFramingUnit, FrameTheSceneReturnsToTheStartViewAndItsFlySpeed)
+{
+    const Camera camera;
+    const CameraPose &fixed = camera.fixed_pose();
+    const SceneMetadata colosseum{ .cameras = {}, .activeCamera = -1, .credit = {}, .bounds = kColosseumBounds };
+    const Kataglyphis::SceneFraming fitted = Kataglyphis::frameScene(colosseum, fixed);
+    ASSERT_TRUE(fitted.framed);
+    const CameraPose wide = Kataglyphis::startView(fitted, fixed);
+    expectSamePose(wide, fitted.pose);
+    // render_core's fly speed: a quarter of the diagonal a second, at most half the distance to the box's centre.
+    const glm::vec3 centre = (kColosseumBounds.min + kColosseumBounds.max) * 0.5F;
+    const float rust_speed = std::min(
+      glm::length(kColosseumBounds.max - kColosseumBounds.min) * 0.25F, glm::distance(wide.eye, centre) * 0.5F);
+    EXPECT_NEAR(wide.movementSpeed, rust_speed, rust_speed * 1e-4F);
+    EXPECT_GT(wide.movementSpeed, 10.0F) << "the default speed would take minutes to cross 8 km";
+
+    const SceneMetadata sponza{ .cameras = {}, .activeCamera = -1, .credit = {}, .bounds = kSponzaBounds };
+    expectSamePose(Kataglyphis::startView(Kataglyphis::frameScene(sponza, fixed), fixed), fixed);
 }
 
 // The glTF's cameras, its active one, its copyright and its box reach the loader's metadata.
