@@ -8,32 +8,31 @@
   <h4>Experimental graphics engine and renderer playground for Vulkan, a Rust WebGPU sibling renderer, modern CMake, testing, packaging, and Rust integration.</h4>
 </div>
 
-[![Linux arm64 · build + test](https://github.com/Kataglyphis/BeschleunigerBallett/actions/workflows/linux-arm64.yml/badge.svg?branch=develop)](https://github.com/Kataglyphis/BeschleunigerBallett/actions/workflows/linux-arm64.yml)
-[![Linux x64 · build + test](https://github.com/Kataglyphis/BeschleunigerBallett/actions/workflows/linux-x64.yml/badge.svg?branch=develop)](https://github.com/Kataglyphis/BeschleunigerBallett/actions/workflows/linux-x64.yml)
-[![Linux riscv64 · cross build + test](https://github.com/Kataglyphis/BeschleunigerBallett/actions/workflows/linux-riscv64.yml/badge.svg?branch=develop)](https://github.com/Kataglyphis/BeschleunigerBallett/actions/workflows/linux-riscv64.yml)
-[![Windows x64 · build + test](https://github.com/Kataglyphis/BeschleunigerBallett/actions/workflows/windows-x64.yml/badge.svg?branch=develop)](https://github.com/Kataglyphis/BeschleunigerBallett/actions/workflows/windows-x64.yml)
-[![Windows arm64 · cross build + test](https://github.com/Kataglyphis/BeschleunigerBallett/actions/workflows/windows-arm64-cross.yml/badge.svg?branch=develop)](https://github.com/Kataglyphis/BeschleunigerBallett/actions/workflows/windows-arm64-cross.yml)
-[![Lint gates](https://github.com/Kataglyphis/BeschleunigerBallett/actions/workflows/lint-gates.yml/badge.svg?branch=develop)](https://github.com/Kataglyphis/BeschleunigerBallett/actions/workflows/lint-gates.yml)
-[![Submodule pins](https://github.com/Kataglyphis/BeschleunigerBallett/actions/workflows/submodule-pins.yml/badge.svg?branch=develop)](https://github.com/Kataglyphis/BeschleunigerBallett/actions/workflows/submodule-pins.yml)
-[![CodeQL](https://github.com/Kataglyphis/BeschleunigerBallett/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/Kataglyphis/BeschleunigerBallett/actions/workflows/github-code-scanning/codeql)
-[![Automatic Dependency Submission](https://github.com/Kataglyphis/BeschleunigerBallett/actions/workflows/dependency-graph/auto-submission/badge.svg)](https://github.com/Kataglyphis/BeschleunigerBallett/actions/workflows/dependency-graph/auto-submission)
-[![TopLang](https://img.shields.io/github/languages/top/Kataglyphis/BeschleunigerBallett)]()
-[![Donate](https://img.shields.io/badge/Donate-PayPal-green.svg)](https://www.paypal.com/donate/?hosted_button_id=BX9AVVES2P9LN)
-[![Twitter](https://img.shields.io/twitter/follow/Cataglyphis_?style=social)](https://twitter.com/Cataglyphis_)
-[![YouTube](https://img.shields.io/youtube/channel/subscribers/UC3LZiH4sZzzaVBCUV8knYeg?style=social)](https://www.youtube.com/channel/UC3LZiH4sZzzaVBCUV8knYeg)
+<div align="center">
+
+**Build** · Linux and Windows
+[![Linux x64](https://img.shields.io/github/actions/workflow/status/Kataglyphis/BeschleunigerBallett/linux-x64.yml?branch=develop&label=Linux%20x64&style=flat-square)](https://github.com/Kataglyphis/BeschleunigerBallett/actions/workflows/linux-x64.yml) [![Linux arm64](https://img.shields.io/github/actions/workflow/status/Kataglyphis/BeschleunigerBallett/linux-arm64.yml?branch=develop&label=Linux%20arm64&style=flat-square)](https://github.com/Kataglyphis/BeschleunigerBallett/actions/workflows/linux-arm64.yml) [![Linux riscv64](https://img.shields.io/github/actions/workflow/status/Kataglyphis/BeschleunigerBallett/linux-riscv64.yml?branch=develop&label=Linux%20riscv64&style=flat-square)](https://github.com/Kataglyphis/BeschleunigerBallett/actions/workflows/linux-riscv64.yml) [![Windows x64](https://img.shields.io/github/actions/workflow/status/Kataglyphis/BeschleunigerBallett/windows-x64.yml?branch=develop&label=Windows%20x64&style=flat-square)](https://github.com/Kataglyphis/BeschleunigerBallett/actions/workflows/windows-x64.yml) [![Windows arm64](https://img.shields.io/github/actions/workflow/status/Kataglyphis/BeschleunigerBallett/windows-arm64-cross.yml?branch=develop&label=Windows%20arm64&style=flat-square)](https://github.com/Kataglyphis/BeschleunigerBallett/actions/workflows/windows-arm64-cross.yml)
+
+**Release**
+[![On request](https://img.shields.io/github/actions/workflow/status/Kataglyphis/BeschleunigerBallett/on-request.yml?branch=develop&label=On%20request&style=flat-square)](https://github.com/Kataglyphis/BeschleunigerBallett/actions/workflows/on-request.yml) [![Release](https://img.shields.io/github/actions/workflow/status/Kataglyphis/BeschleunigerBallett/release.yml?branch=main&label=Release&style=flat-square)](https://github.com/Kataglyphis/BeschleunigerBallett/actions/workflows/release.yml)
+
+**Quality**
+[![Lint gates](https://img.shields.io/github/actions/workflow/status/Kataglyphis/BeschleunigerBallett/lint-gates.yml?branch=develop&label=Lint%20gates&style=flat-square)](https://github.com/Kataglyphis/BeschleunigerBallett/actions/workflows/lint-gates.yml) [![Submodule pins](https://img.shields.io/github/actions/workflow/status/Kataglyphis/BeschleunigerBallett/submodule-pins.yml?branch=develop&label=Submodule%20pins&style=flat-square)](https://github.com/Kataglyphis/BeschleunigerBallett/actions/workflows/submodule-pins.yml) [![Code quality](https://img.shields.io/github/actions/workflow/status/Kataglyphis/BeschleunigerBallett/code-quality-report.yml?branch=develop&label=Code%20quality&style=flat-square)](https://github.com/Kataglyphis/BeschleunigerBallett/actions/workflows/code-quality-report.yml) [![Mutation gates](https://img.shields.io/github/actions/workflow/status/Kataglyphis/BeschleunigerBallett/mutation-gates.yml?branch=develop&label=Mutation%20gates&style=flat-square)](https://github.com/Kataglyphis/BeschleunigerBallett/actions/workflows/mutation-gates.yml) [![Python static](https://img.shields.io/github/actions/workflow/status/Kataglyphis/BeschleunigerBallett/python-static.yml?branch=develop&label=Python%20static&style=flat-square)](https://github.com/Kataglyphis/BeschleunigerBallett/actions/workflows/python-static.yml) [![PowerShell](https://img.shields.io/github/actions/workflow/status/Kataglyphis/BeschleunigerBallett/powershell-quality.yml?branch=develop&label=PowerShell&style=flat-square)](https://github.com/Kataglyphis/BeschleunigerBallett/actions/workflows/powershell-quality.yml)
+
+**Security and dependencies**
+[![Security audit](https://img.shields.io/github/actions/workflow/status/Kataglyphis/BeschleunigerBallett/security-audit.yml?branch=develop&label=Security%20audit&style=flat-square)](https://github.com/Kataglyphis/BeschleunigerBallett/actions/workflows/security-audit.yml) [![CodeQL](https://img.shields.io/github/actions/workflow/status/Kataglyphis/BeschleunigerBallett/github-code-scanning/codeql?label=CodeQL&style=flat-square)](https://github.com/Kataglyphis/BeschleunigerBallett/actions/workflows/github-code-scanning/codeql) [![Dependency graph](https://img.shields.io/github/actions/workflow/status/Kataglyphis/BeschleunigerBallett/dependency-graph/auto-submission?label=Dependency%20graph&style=flat-square)](https://github.com/Kataglyphis/BeschleunigerBallett/actions/workflows/dependency-graph/auto-submission) [![Renovate](https://img.shields.io/github/actions/workflow/status/Kataglyphis/BeschleunigerBallett/renovate-entrypoint.yml?branch=develop&label=Renovate&style=flat-square)](https://github.com/Kataglyphis/BeschleunigerBallett/actions/workflows/renovate-entrypoint.yml)
+
+**Tools**
+[![Refactor preview](https://img.shields.io/github/actions/workflow/status/Kataglyphis/BeschleunigerBallett/python-refactor.yml?branch=develop&label=Refactor%20preview&style=flat-square)](https://github.com/Kataglyphis/BeschleunigerBallett/actions/workflows/python-refactor.yml) [![Disk retry](https://img.shields.io/github/actions/workflow/status/Kataglyphis/BeschleunigerBallett/retry-disk-refusal.yml?branch=develop&label=Disk%20retry&style=flat-square)](https://github.com/Kataglyphis/BeschleunigerBallett/actions/workflows/retry-disk-refusal.yml)
+
+**Community**
+[![Top language](https://img.shields.io/github/languages/top/Kataglyphis/BeschleunigerBallett?style=flat-square)](https://github.com/Kataglyphis/BeschleunigerBallett) [![YouTube](https://img.shields.io/badge/YouTube-Kataglyphis-FF0000?logo=youtube&logoColor=white&style=flat-square)](https://www.youtube.com/channel/UC3LZiH4sZzzaVBCUV8knYeg) [![X](https://img.shields.io/badge/X-@Cataglyphis__-000000?logo=x&logoColor=white&style=flat-square)](https://twitter.com/Cataglyphis_) [![Donate](https://img.shields.io/badge/Donate-PayPal-00457C?logo=paypal&logoColor=white&style=flat-square)](https://www.paypal.com/donate/?hosted_button_id=BX9AVVES2P9LN)
+
+</div>
 
 [**Docs site**](https://beschleunigerballette.jonasheinle.de/)
 
 BeschleunigerBallett is a renderer and graphics-engine playground used to explore modern graphics APIs and the surrounding engineering workflow. The repository combines a C++23-modules Vulkan engine, a companion Rust WebGPU renderer (native + browser), build automation, packaging, testing, documentation, and Rust integration.
-
-Dependency updates: run `bash scripts/linux/renovate-local.sh` to report, `--apply --dry-run` to plan,
-and `--apply` to update. It checks every direct submodule against its remote default branch and
-initializes missing checkouts when applying, including the tooling hub when needed. CI checks the
-wrapper and config; see
-[the shared Renovate guide](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/dependency-updates.md).
-The docs environment is declared in `pyproject.toml` and locked in `uv.lock`; run
-`git submodule update --init --recursive` followed by `uv sync --locked` to install it.
-The CMake formatter uses ANTfrastructure's locked uv tool project.
 
 ## Highlights
 
@@ -59,8 +58,6 @@ On Windows, build in the toolchain container instead (Stevedore):
 `pwsh -ExecutionPolicy Bypass -File .\scripts\windows\Build-Windows-Container.ps1`.
 Prerequisites, both platforms, the scenes, packaging and troubleshooting:
 [docs/source/getting_started.md](docs/source/getting_started.md).
-The ARM64 test artifact carries local and OxidANT-owned shader sources for native source checks;
-failed GPU runs upload required per-test evidence. See [GPU testing](docs/source/gpu-golden-testing.md).
 
 ## Documentation
 
