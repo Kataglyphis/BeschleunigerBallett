@@ -20,23 +20,17 @@ Set-StrictMode -Version Latest
 # Own flow rather than Invoke-AppRun: tests and fuzz executables run before the launch.
 . (Join-Path $PSScriptRoot 'Resolve-BuildModule.ps1')
 Import-BuildModule @('WindowsScripts.Shared', 'WindowsBuild.Common', 'WindowsCMake.Common',
-                     'WindowsAppRunner.Common', 'WindowsTesting.Common')
+                     'WindowsAppRunner.Common', 'WindowsTesting.Common', 'WindowsVulkanValidation.Common')
 
 $ProjectRoot = (Resolve-Path "$PSScriptRoot\..\..").Path
 $DebugDir = Join-Path $ProjectRoot 'build-clangcl-debug'
 
 # The Debug build requests VK_LAYER_KHRONOS_validation and aborts without it: a VK_LAYER_PATH holding it wins, then the SDK.
 function Resolve-ValidationLayerDirectory {
-    $candidates = @($env:VK_LAYER_PATH, $(if ($env:VULKAN_SDK) { Join-Path $env:VULKAN_SDK 'Bin' }))
-    if (Test-Path -LiteralPath 'C:\VulkanSDK') {
-        $byVersion = { $version = $null; if ([version]::TryParse($_.Name, [ref]$version)) { $version } else { [version]'0.0' } }
-        $candidates += @(Get-ChildItem -LiteralPath 'C:\VulkanSDK' -Directory | Sort-Object $byVersion -Descending |
-                ForEach-Object { Join-Path $_.FullName 'Bin' })
+    if ($env:VK_LAYER_PATH -and (Test-Path -LiteralPath (Join-Path $env:VK_LAYER_PATH 'VkLayer_khronos_validation.json'))) {
+        return $env:VK_LAYER_PATH
     }
-    foreach ($dir in $candidates) {
-        if ($dir -and (Test-Path -LiteralPath (Join-Path $dir 'VkLayer_khronos_validation.json'))) { return $dir }
-    }
-    return $null
+    try { return (Resolve-VulkanSdkBin) } catch { return $null }
 }
 $FuzzDir = $DebugDir
 

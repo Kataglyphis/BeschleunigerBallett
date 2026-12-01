@@ -10,7 +10,7 @@ commitTestSuite.exe; defaults to the repo root, then build-clangcl-debug\.
 .PARAMETER GtestFilter
 Passed as --gtest_filter; defaults to the two GPU suites.
 .PARAMETER VulkanSdkBin
-Directory holding the Khronos validation layer.
+Directory holding the Khronos validation layer; defaults to VULKAN_SDK\Bin, then the newest C:\VulkanSDK\<version>\Bin holding it.
 .PARAMETER LogDir
 Where each run's timestamped log is written.
 .PARAMETER GpuAssisted
@@ -22,7 +22,7 @@ Test-only: evaluate this log instead of running the suite, so Pester needs no GP
 param(
     [string]$ExecutablePath,
     [string]$GtestFilter = 'GoldenRender.*:Integration.*',
-    [string]$VulkanSdkBin = 'C:\VulkanSDK\1.4.350.0\Bin',
+    [string]$VulkanSdkBin,
     [string]$LogDir = (Join-Path $PSScriptRoot '..\..\logs\sync-validation'),
     [switch]$GpuAssisted,
     [string]$LogFixturePath
@@ -62,9 +62,7 @@ if (-not $ExecutablePath) {
 }
 $ExecutablePath = (Resolve-Path $ExecutablePath).Path
 
-if (-not (Test-Path $VulkanSdkBin)) {
-    throw "Vulkan SDK Bin directory not found at '$VulkanSdkBin'. Pass -VulkanSdkBin pointing at an installed SDK."
-}
+$VulkanSdkBin = Resolve-VulkanSdkBin -VulkanSdkBin $VulkanSdkBin
 
 if (-not (Test-Path $LogDir)) {
     New-Item -ItemType Directory -Path $LogDir -Force | Out-Null

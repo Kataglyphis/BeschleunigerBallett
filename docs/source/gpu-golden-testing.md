@@ -717,6 +717,8 @@ working-directory requirement), copies `scripts/vk_layer_settings.txt` next to i
 Vulkan loader reads `vk_layer_settings.txt` from the CWD or the executable's directory; there is
 no path env var for it), and exits non-zero with a per-hazard summary if the run's log contains
 `SYNC-HAZARD` or `VUID-`.
+The layer comes from `-VulkanSdkBin`, else `VULKAN_SDK\Bin`, else the newest
+`C:\VulkanSDK\<version>\Bin` that holds it (the hub's `Resolve-VulkanSdkBin`).
 
 ### GPU-assisted validation of buffer-device-address reads
 
