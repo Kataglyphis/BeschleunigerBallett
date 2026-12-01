@@ -57,6 +57,9 @@ class ExposureStage
     void invalidateCaptureFence();
     [[nodiscard]] std::optional<std::array<float, 2>> takeCapture();
 
+    // The EV the image's last reduce wrote, for the editor; call only after that image's fence was waited.
+    [[nodiscard]] std::optional<float> readDisplayedEv(uint32_t imageIndex) const;
+
     void cleanUp();
 
     ~ExposureStage();
@@ -77,6 +80,10 @@ class ExposureStage
     vk::Pipeline reducePipeline{};
 
     std::optional<float> pendingReset{};
+
+    // One per swapchain image, so a frame in flight never overwrites the copy the host reads.
+    std::vector<VulkanBuffer> displayReadback{};
+    std::vector<bool> displayWritten{};
 
     VulkanBuffer captureReadback;
     bool captureArmed{ false };

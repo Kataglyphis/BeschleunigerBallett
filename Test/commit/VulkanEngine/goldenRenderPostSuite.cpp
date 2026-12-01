@@ -9,6 +9,7 @@ import kataglyphis.vulkan.renderer;
 using namespace Kataglyphis::TestSupport::GoldenRender;
 using Kataglyphis::Test::GoldenMetrics::post_display_level;
 using Kataglyphis::Test::GoldenMetrics::post_linear_level;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxAutoExposureSpeed;
 
 namespace {
 
@@ -303,6 +304,53 @@ TEST(GoldenRender, AutoExposureConvergesOnTheFramesLogAverageAndHolds)
           << " sampled pixels miss post's encoding of the HDR radiance at the adapted EV " << held[0] << " (worst "
           << prediction.worst << ")";
     }
+}
+
+// The editor's Adapted row shows the EV the reduce wrote, read back without a stall, and nothing once auto is off.
+TEST(GoldenRender, EditorShowsTheAdaptedExposure)
+{
+    SKIP_WITHOUT_GPU();
+
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    harness.useForwardRaster();
+    auto &scene_vars = harness.settings.scene;
+    auto &renderer_vars = harness.settings.renderer;
+    harness.camera->set_camera_position(glm::vec3(0.0F, 8.0F, 12.0F));
+    harness.camera->set_orientation(-90.0F, -45.0F);
+    scene_vars.shadows_enabled = false;
+    scene_vars.directional_light_radiance = 40.0F;
+    scene_vars.directional_light_ambient = 2.0F;
+    harness.render_frames(WARMUP_FRAMES);
+
+    renderer_vars.auto_exposure = true;
+    renderer_vars.auto_exposure_speed = kMaxAutoExposureSpeed;
+    // Each 0.1 s frame at rate 10 covers 1 - e^-1 of the way, so 30 leave no visible distance.
+    for (int frame = 0; frame < 30; ++frame) { render_frame_reading_exposure(harness, kFrameSeconds); }
+    const std::array<float, 2> held = render_frame_reading_exposure(harness, kFrameSeconds);
+    ASSERT_LT(held[0], -1.0F) << "the bright scene did not expose down, so a stale manual 0 could pass";
+
+    // The row reads the image's own copy after its fence: every image in flight must have finished one since.
+    const uint32_t images = harness.renderer->swapChainImageCount();
+    for (uint32_t frame = 0; frame <= images; ++frame) {
+        harness.settings.time_seconds += kFrameSeconds;
+        harness.render_frame();
+    }
+    ASSERT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost adapting the exposure.";
+    ASSERT_TRUE(harness.feedback.exposureEv.has_value()) << "the renderer reported no exposure to the editor";
+    EXPECT_NEAR(*harness.feedback.exposureEv, held[0], 2e-3F) << "the editor shows another EV than post applied";
+    const std::string label = harness.gui->adaptedExposureLabel();
+    ASSERT_FALSE(label.empty()) << "the Adapted row is empty with auto exposure on";
+    EXPECT_NEAR(std::stod(label), static_cast<double>(held[0]), 0.006) << "the row reads " << label;
+    EXPECT_NE(label.find(" EV"), std::string::npos) << "the row reads " << label;
+
+    // Manual exposure: the renderer reports the manual EV, and the row has nothing adapted to show.
+    renderer_vars.auto_exposure = false;
+    renderer_vars.exposure_ev = 1.5F;
+    for (uint32_t frame = 0; frame <= images; ++frame) { harness.render_frame(); }
+    ASSERT_TRUE(harness.feedback.exposureEv.has_value());
+    EXPECT_EQ(*harness.feedback.exposureEv, 1.5F) << "the manual EV did not reach the editor";
+    EXPECT_EQ(harness.gui->adaptedExposureLabel(), "") << "auto exposure is off, yet the row shows an EV";
 }
 
 namespace {

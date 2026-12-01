@@ -46,7 +46,7 @@ docs/source/getting_started.md | ids-per-k | 0.0
 docs/source/getting_started.md | bold-per-k | 0.4
 docs/source/gpu-golden-testing.md | avg-sentence | 26.8
 docs/source/gpu-golden-testing.md | long-share | 33.7
-docs/source/gpu-golden-testing.md | ids-per-k | 6.8
+docs/source/gpu-golden-testing.md | ids-per-k | 6.7
 docs/source/gpu-golden-testing.md | bold-per-k | 7.0
 docs/source/literature.md | avg-sentence | 4.7
 docs/source/literature.md | long-share | 0.0
@@ -60,10 +60,10 @@ docs/source/path-tracing.md | avg-sentence | 31.9
 docs/source/path-tracing.md | long-share | 45.0
 docs/source/path-tracing.md | ids-per-k | 4.4
 docs/source/path-tracing.md | bold-per-k | 3.2
-docs/source/post-processing.md | avg-sentence | 25.7
-docs/source/post-processing.md | long-share | 27.2
+docs/source/post-processing.md | avg-sentence | 25.6
+docs/source/post-processing.md | long-share | 26.4
 docs/source/post-processing.md | ids-per-k | 0.0
-docs/source/post-processing.md | bold-per-k | 7.9
+docs/source/post-processing.md | bold-per-k | 7.7
 docs/source/shader-build-pipeline.md | avg-sentence | 19.3
 docs/source/shader-build-pipeline.md | long-share | 13.4
 docs/source/shader-build-pipeline.md | ids-per-k | 1.4

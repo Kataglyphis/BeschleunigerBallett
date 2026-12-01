@@ -371,9 +371,16 @@ standard deviation above 2, more than 5 % of its pixels above level 8 and more t
 
 ## GPU pass budgets
 
-Pass budgets are per host and never gated in CI. `scripts/windows/Test-GpuTimingBudget.ps1 -HostProfile <name>`
-checks a `KATAGLYPHIS_GPU_TIMING_JSON` dump (`-TimingPath`, or it runs `-SuitePath`'s `RendersNonBlankFrame`)
-against that host's entry in `Test/perf/baselines/gpu-timing-budgets.json`.
+Pass budgets are per workload and host and never gated in CI.
+`scripts/windows/Test-GpuTimingBudget.ps1 -HostProfile <name> [-Workload <name>]` checks a
+`KATAGLYPHIS_GPU_TIMING_JSON` dump (`-TimingPath`, or it runs the workload's `test` from `-SuitePath`) against that
+host's entry under the workload in `Test/perf/baselines/gpu-timing-budgets.json`. Two workloads:
+
+- `frame` (the default): `GoldenRender.RendersNonBlankFrame`, with auto exposure, bloom and SSAO off as every golden.
+- `post-chain`: `GoldenRender.RendersNonBlankFrameThroughThePostChain`, the same frame with auto exposure on and
+  bloom, SSAO and the dither at their defaults, so it budgets `Histogram`, `Bloom` and `Ssao` too. The chain moves
+  the `frame` shares, so it needs its own: on `wsl-aarch64-llvmpipe` `Main` takes 0.67-0.68 of the frame against
+  0.52-0.54, since SSAO's prepass and occlusion cost about as much as the forward draw.
 
 - Each pass has a `max_ms` and a `max_share` of the summed top-level passes. A scope the dump lists under
   `nested_in`, such as `Forward` inside `Main`, is in its parent's time already.
@@ -427,7 +434,7 @@ an image transition, or the loader upload path:
    plus every `Integration` test; the counts are in the machine-readable marker below, which
    `BuildIntegrity.GoldenTestCountsInDocsMatchTheSuite` pins against the suite source.
 
-<!-- golden-counts: defined=126 runnable=124 integration=44 total=168 excluded=3 -->
+<!-- golden-counts: defined=128 runnable=126 integration=44 total=170 excluded=3 -->
 
 This makes what the container can only compile-check (device creation, image barriers, the
 deferred/forward command streams, path/ray tracing) verifiable.

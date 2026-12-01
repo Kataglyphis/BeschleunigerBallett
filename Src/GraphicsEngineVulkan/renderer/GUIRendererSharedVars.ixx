@@ -318,6 +318,9 @@ struct RendererFeedback
 
     /// Samples per pixel in the path tracer's running mean after the last frame it traced.
     uint64_t pathTracingAccumulatedSamples = 0;
+
+    /// The EV post applied when this swapchain image last drew, one swapchain cycle ago; unset before one.
+    std::optional<float> exposureEv;
 };
 
 // 0 raster, 1 ray traced, 2 path traced: the one rule the renderer draws by and the editor shows.

@@ -1238,6 +1238,7 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
 
     // The fence wait above means this image's queries are complete, so the readback never stalls.
     gpuTiming.readTimings(*device, image_index, output.gpuTimings);
+    if (const std::optional<float> ev = exposureStage.readDisplayedEv(image_index)) { output.exposureEv = *ev; }
 
     frameSync.imageInFlightFence(image_index) = frameSync.inFlightFence();
 

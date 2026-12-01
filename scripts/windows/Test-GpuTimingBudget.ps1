@@ -3,10 +3,12 @@
 
 [CmdletBinding()]
 param(
-    # The dump to check; unset runs -SuitePath's RendersNonBlankFrame to write one.
+    # The dump to check; unset runs the workload's test from -SuitePath to write one.
     [string]$TimingPath,
-    # A host entry under "hosts" in the budget file.
+    # A host entry under the workload's "hosts" in the budget file.
     [Parameter(Mandatory)] [string]$HostProfile,
+    # A workload under "workloads" in the budget file: frame, or post-chain with auto exposure, bloom and SSAO on.
+    [string]$Workload = 'frame',
     [string]$BudgetPath = [IO.Path]::Combine($PSScriptRoot, '..', '..', 'Test', 'perf', 'baselines', 'gpu-timing-budgets.json'),
     [string]$SuitePath = [IO.Path]::Combine($PSScriptRoot, '..', '..', 'build-clangcl-profile', 'commitTestSuite.exe')
 )
@@ -50,19 +52,26 @@ function Test-PassBudget {
 }
 
 $budget = Read-JsonFile -Path $BudgetPath -Label 'Budget file'
-if (-not $budget.ContainsKey('hosts') -or -not $budget.hosts.ContainsKey($HostProfile)) {
-    $known = if ($budget.ContainsKey('hosts')) { ($budget.hosts.Keys | Sort-Object) -join ', ' } else { '(none)' }
-    Write-Host "FAIL host profile '$HostProfile' is not in $BudgetPath; known: $known" -ForegroundColor Red
+if (-not $budget.ContainsKey('workloads') -or -not $budget.workloads.ContainsKey($Workload)) {
+    $known = if ($budget.ContainsKey('workloads')) { ($budget.workloads.Keys | Sort-Object) -join ', ' } else { '(none)' }
+    Write-Host "FAIL workload '$Workload' is not in $BudgetPath; known: $known" -ForegroundColor Red
     exit 1
 }
-$hostBudget = $budget.hosts[$HostProfile]
+$workloadBudget = $budget.workloads[$Workload]
+if (-not $workloadBudget.ContainsKey('hosts') -or -not $workloadBudget.hosts.ContainsKey($HostProfile)) {
+    $known = if ($workloadBudget.ContainsKey('hosts')) { ($workloadBudget.hosts.Keys | Sort-Object) -join ', ' } else { '(none)' }
+    Write-Host "FAIL host profile '$HostProfile' is not in workload '$Workload' of $BudgetPath; known: $known" -ForegroundColor Red
+    exit 1
+}
+$hostBudget = $workloadBudget.hosts[$HostProfile]
 
 if (-not $TimingPath) {
     if (-not (Test-Path -LiteralPath $SuitePath)) { throw "No -TimingPath, and no suite at $SuitePath to write one." }
     $TimingPath = Join-Path ([IO.Path]::GetTempPath()) ('kataglyphis-gpu-budget-' + [guid]::NewGuid().ToString('N') + '.json')
     $env:KATAGLYPHIS_GPU_TIMING_JSON = $TimingPath
+    if (-not $workloadBudget['test']) { throw "Workload '$Workload' names no test to run." }
     try {
-        & $SuitePath --gtest_filter=GoldenRender.RendersNonBlankFrame *> $null
+        & $SuitePath "--gtest_filter=$($workloadBudget['test'])" *> $null
         if ($LASTEXITCODE -ne 0) {
             Write-Host "FAIL $SuitePath exited with code $LASTEXITCODE" -ForegroundColor Red
             exit 1
@@ -89,7 +98,7 @@ if ($frameMs -gt 0.0) {
     foreach ($name in $passes.Keys) { $shares[$name] = $passes[$name] / $frameMs }
 }
 
-Write-Host ("Host profile '{0}', {1} frames measured, {2:N4} ms over the top-level timed passes" -f $HostProfile, $dump.frames_measured, $frameMs)
+Write-Host ("Workload '{0}', host profile '{1}', {2} frames measured, {3:N4} ms over the top-level timed passes" -f $Workload, $HostProfile, $dump.frames_measured, $frameMs)
 # A Debug+ASan budget passes a Profile dump without proving anything, so the reader must see which build it fits.
 Write-Host "Budgeted build: $($hostBudget['build'])"
 $absolute = Test-PassBudget -Measured $passes -Limits $hostBudget['max_ms'] -Unit 'ms'
@@ -101,7 +110,7 @@ if ($failures -gt 0) {
     exit 1
 }
 if ($absolute.Checked + $relative.Checked -eq 0) {
-    Write-Host "=== GPU TIMING BUDGET: NOTHING CHECKED (host profile '$HostProfile' budgets no pass) ===" -ForegroundColor Red
+    Write-Host "=== GPU TIMING BUDGET: NOTHING CHECKED (host profile '$HostProfile' of workload '$Workload' budgets no pass) ===" -ForegroundColor Red
     exit 2
 }
 Write-Host '=== GPU TIMING BUDGET PASSED ===' -ForegroundColor Green

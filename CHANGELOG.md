@@ -33,6 +33,12 @@ the GitHub releases themselves.
 
 ### Added
 
+- A GPU timing budget for the post chain, and the adapted EV in the editor (BACKLOG P3).
+  `Test/perf/baselines/gpu-timing-budgets.json` holds workloads now: `frame`, as before, and `post-chain`,
+  `GoldenRender.RendersNonBlankFrameThroughThePostChain`'s frame with auto exposure on and bloom, SSAO and the dither
+  at their defaults; `Test-GpuTimingBudget.ps1 -Workload post-chain` runs and checks it. The POST panel's **Adapted**
+  row shows the auto exposure's EV, which each reduce copies into its image's readback and the renderer reads after
+  that image's fence (`GoldenRender.EditorShowsTheAdaptedExposure`).
 - Rust's Frame the scene and its startup notice line (BACKLOG P3). The Camera tab's **Frame the scene** button and
   View > Frame scene put the camera back at the loaded scene's start view, the bridge's framing or the fixed pose,
   with its field of view and fly speed, as Rust's `FrameScene` does. The status bar shows the startup's notes in

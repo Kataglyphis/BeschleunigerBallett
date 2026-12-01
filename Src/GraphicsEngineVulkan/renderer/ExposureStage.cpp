@@ -79,11 +79,19 @@ void Kataglyphis::VulkanRendererInternals::ExposureStage::recreateFrameResources
     descriptors.cleanUp();
     parameters.clear();
     parameters.resize(imageCount);
+    displayReadback.clear();
+    displayReadback.resize(imageCount);
+    displayWritten.assign(imageCount, false);
     for (std::size_t i = 0; i < parameters.size(); ++i) {
         parameters[i].create(device,
           debug::ObjectName("exposure parameters", i),
           kParametersBytes,
           vk::BufferUsageFlagBits::eUniformBuffer,
+          vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
+        displayReadback[i].create(device,
+          debug::ObjectName("exposure display readback", i),
+          kExposureStateBytes,
+          vk::BufferUsageFlagBits::eTransferDst,
           vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
     }
 
@@ -241,17 +249,36 @@ void Kataglyphis::VulkanRendererInternals::ExposureStage::recordReduce(vk::Comma
         vk::PipelineStageFlagBits2::eFragmentShader | vk::PipelineStageFlagBits2::eTransfer,
         vk::AccessFlagBits2::eShaderStorageRead | vk::AccessFlagBits2::eTransferRead));
 
+    const vk::BufferCopy region{ 0, 0, kExposureStateBytes };
+    const auto copy_for_host = [&](const VulkanBuffer &readback) {
+        commandBuffer.copyBuffer(exposureState.getBuffer(), readback.getBuffer(), 1, &region);
+        recordBufferBarrier(commandBuffer,
+          buildBufferMemoryBarrier(readback.getBuffer(),
+            vk::PipelineStageFlagBits2::eTransfer,
+            vk::AccessFlagBits2::eTransferWrite,
+            vk::PipelineStageFlagBits2::eHost,
+            vk::AccessFlagBits2::eHostRead));
+    };
+    if (imageIndex < displayReadback.size() && displayReadback[imageIndex].getBuffer()) {
+        copy_for_host(displayReadback[imageIndex]);
+        displayWritten[imageIndex] = true;
+    }
+
     if (!captureArmed) { return; }
     captureArmed = false;
-    const vk::BufferCopy region{ 0, 0, kExposureStateBytes };
-    commandBuffer.copyBuffer(exposureState.getBuffer(), captureReadback.getBuffer(), 1, &region);
-    recordBufferBarrier(commandBuffer,
-      buildBufferMemoryBarrier(captureReadback.getBuffer(),
-        vk::PipelineStageFlagBits2::eTransfer,
-        vk::AccessFlagBits2::eTransferWrite,
-        vk::PipelineStageFlagBits2::eHost,
-        vk::AccessFlagBits2::eHostRead));
+    copy_for_host(captureReadback);
     capturePending = true;
+}
+
+auto Kataglyphis::VulkanRendererInternals::ExposureStage::readDisplayedEv(uint32_t imageIndex) const
+  -> std::optional<float>
+{
+    if (imageIndex >= displayReadback.size() || !displayWritten[imageIndex]) { return std::nullopt; }
+    const void *mapped = displayReadback[imageIndex].getMappedData();
+    if (mapped == nullptr) { return std::nullopt; }
+    float adapted = 0.0F;
+    std::memcpy(&adapted, mapped, sizeof(adapted));
+    return adapted;
 }
 
 void Kataglyphis::VulkanRendererInternals::ExposureStage::requestReset(float ev) { pendingReset = ev; }
@@ -292,6 +319,8 @@ void Kataglyphis::VulkanRendererInternals::ExposureStage::cleanUp()
     destroyPipelines();
     descriptors.cleanUp();
     parameters.clear();
+    displayReadback.clear();
+    displayWritten.clear();
     captureReadback.cleanUp();
     exposureState.cleanUp();
     histogram.cleanUp();

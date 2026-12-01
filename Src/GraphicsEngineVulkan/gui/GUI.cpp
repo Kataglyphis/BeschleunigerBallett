@@ -559,6 +559,14 @@ auto GUI::loadedModelName() const -> std::string_view
 auto GUI::skyboxSubtitle() const -> std::string_view
 { return rendererFeedback.skyIsAnalytic ? std::string_view("Procedural") : std::string_view("Cube map"); }
 
+auto GUI::adaptedExposureLabel() const -> std::string
+{
+    if (!guiRendererSharedVars.auto_exposure || !rendererFeedback.exposureEv.has_value()) { return {}; }
+    std::array<char, 32> label{};
+    std::snprintf(label.data(), label.size(), "%+.2f EV", static_cast<double>(*rendererFeedback.exposureEv));
+    return label.data();
+}
+
 auto GUI::skyNote() const -> const char *
 { return rendererFeedback.skyIsAnalytic ? "No cube map loaded, so the procedural sky stands in." : nullptr; }
 
@@ -1483,6 +1491,10 @@ void GUI::renderRenderInspector()
           kMinAutoExposureSpeed,
           kMaxAutoExposureSpeed,
           "%.1f");
+        studioPropertyLabel("Adapted", "The EV auto exposure settled on, a few frames late");
+        const std::string adapted = adaptedExposureLabel();
+        ImGui::AlignTextToFramePadding();
+        mutedText(adapted.empty() ? "-" : adapted.c_str());
         studioEndDisabled();
         studioPropertyLabel(
           "Tonemapper", "ACES keeps the photo sky as shot; PBR Neutral keeps base colours; AgX desaturates highlights");

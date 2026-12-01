@@ -135,8 +135,13 @@ same knobs. A preset sets only these; every other setting, Auto's target include
 
 One device-local storage buffer of two floats, `[adapted EV, target EV]`, as the Rust renderer's
 `HistogramPass` keeps it (`renderer/ExposureStage.cpp`). `post.slang` reads `exposureState[0]` and scales the
-composited radiance by `exposure_scale`, `exp2`, before the tonemap, whichever is picked; nothing reads it back on
-the frame path.
+composited radiance by `exposure_scale`, `exp2`, before the tonemap, whichever is picked.
+
+- The editor's Adapted row shows the adapted EV with auto exposure on. Each reduce copies the buffer into its
+  swapchain image's own host-visible readback, and the renderer reads that copy once the image's fence was waited,
+  so the readback never stalls. It reaches the editor as `RendererFeedback::exposureEv`, as many frames late as
+  the swapchain has images, since the copy is the one this image's previous frame wrote
+  (`GoldenRender.EditorShowsTheAdaptedExposure`).
 
 - **Manual exposure** (the default): the reduce writes `[EV, EV]` every frame, so switching modes leaves no stale
   value and post always reads one source.

@@ -1,24 +1,61 @@
 {
-  "workload": "commitTestSuite --gtest_filter=GoldenRender.RendersNonBlankFrame with KATAGLYPHIS_GPU_TIMING_JSON: Dinosaurs, forward raster, shadows on, 1200x768",
-  "hosts": {
-    "wsl-aarch64-llvmpipe": {
-      "device": "llvmpipe (LLVM 21.1.8, 256 bits) in the :latest CI image, aarch64 WSL2, the container capped at 6 CPUs and 12 GB",
-      "build": "Debug with ASan and UBSan (linux-debug-clang): ASan's interceptors slow llvmpipe's mesh passes 7-9 times, so these bounds fit a sanitized build only, and a Profile dump passes them unproven",
-      "measured": "2026-12-02, after the cascades drew non-MASK casters depth only: linux-debug-clang through run-ctest.sh --virtual-display, 5 runs in one session after a warm-up run that fills Mesa's shader cache, 2 frames each: Main 525.98-562.31 ms, Forward (nested in Main) 520.67-555.22, Post 4.63-7.98, ExposureReduce 0.39-1.48, ShadowCascades 456.01-511.16; shares of the top-level passes 0.52-0.54, 0.51-0.53, 0.00-0.01, 0.00, 0.46-0.47. The depth-only casters took ShadowCascades from 1335.53-1373.69 ms (2026-11-27, 8 cores) to these, so the old shares (Main 0.26, ShadowCascades 0.73-0.74) no longer fit. The exposure reduce runs every frame; the harness pins bloom and SSAO at 0 and auto exposure off, so Bloom, Ssao and Histogram do not. A cold cache compiled Forward inside the load frame (1028 and 1032 ms); since 2026-11-28 the export leaves that frame out, so a dump of this workload holds 2 frames. ASan, not the layer, makes these about 4-7 times the Release build's (Forward 73-87 ms, ShadowCascades 110-120 with the commit suite in linux-release-clang)",
-      "rule": "max_ms 1.5x the slowest run, max_share the largest share plus 0.1",
-      "max_ms": {
-        "ExposureReduce": 2.3,
-        "Forward": 832.9,
-        "Main": 843.5,
-        "Post": 12.0,
-        "ShadowCascades": 766.8
-      },
-      "max_share": {
-        "ExposureReduce": 0.11,
-        "Forward": 0.63,
-        "Main": 0.64,
-        "Post": 0.11,
-        "ShadowCascades": 0.58
+  "workloads": {
+    "frame": {
+      "test": "GoldenRender.RendersNonBlankFrame",
+      "workload": "commitTestSuite with KATAGLYPHIS_GPU_TIMING_JSON: Dinosaurs, forward raster, shadows on, 1200x768; auto exposure, bloom and SSAO off",
+      "hosts": {
+        "wsl-aarch64-llvmpipe": {
+          "device": "llvmpipe (LLVM 21.1.8, 256 bits) in the :latest CI image, aarch64 WSL2, the container capped at 6 CPUs and 12 GB",
+          "build": "Debug with ASan and UBSan (linux-debug-clang): ASan's interceptors slow llvmpipe's mesh passes 7-9 times, so these bounds fit a sanitized build only, and a Profile dump passes them unproven",
+          "measured": "2026-12-02, after the cascades drew non-MASK casters depth only: linux-debug-clang through run-ctest.sh --virtual-display, 5 runs in one session after a warm-up run that fills Mesa's shader cache, 2 frames each: Main 525.98-562.31 ms, Forward (nested in Main) 520.67-555.22, Post 4.63-7.98, ExposureReduce 0.39-1.48, ShadowCascades 456.01-511.16; shares of the top-level passes 0.52-0.54, 0.51-0.53, 0.00-0.01, 0.00, 0.46-0.47. The depth-only casters took ShadowCascades from 1335.53-1373.69 ms (2026-11-27, 8 cores) to these, so the old shares (Main 0.26, ShadowCascades 0.73-0.74) no longer fit. The exposure reduce runs every frame; the harness pins bloom and SSAO at 0 and auto exposure off, so Bloom, Ssao and Histogram do not. A cold cache compiled Forward inside the load frame (1028 and 1032 ms); since 2026-11-28 the export leaves that frame out, so a dump of this workload holds 2 frames. ASan, not the layer, makes these about 4-7 times the Release build's (Forward 73-87 ms, ShadowCascades 110-120 with the commit suite in linux-release-clang)",
+          "rule": "max_ms 1.5x the slowest run, max_share the largest share plus 0.1",
+          "max_ms": {
+            "ExposureReduce": 2.3,
+            "Forward": 832.9,
+            "Main": 843.5,
+            "Post": 12.0,
+            "ShadowCascades": 766.8
+          },
+          "max_share": {
+            "ExposureReduce": 0.11,
+            "Forward": 0.63,
+            "Main": 0.64,
+            "Post": 0.11,
+            "ShadowCascades": 0.58
+          }
+        }
+      }
+    },
+    "post-chain": {
+      "test": "GoldenRender.RendersNonBlankFrameThroughThePostChain",
+      "workload": "commitTestSuite with KATAGLYPHIS_GPU_TIMING_JSON: the frame workload with auto exposure on and bloom (0.6), SSAO (0.7) and the dither at their defaults",
+      "hosts": {
+        "wsl-aarch64-llvmpipe": {
+          "device": "llvmpipe (LLVM 21.1.8, 256 bits) in the :latest CI image, aarch64 WSL2, the container capped at 6 CPUs and 12 GB",
+          "build": "Debug with ASan and UBSan (linux-debug-clang): ASan's interceptors slow llvmpipe's mesh passes 7-9 times, so these bounds fit a sanitized build only, and a Profile dump passes them unproven",
+          "measured": "2026-12-02, after the cascades drew non-MASK casters depth only: linux-debug-clang through run-ctest.sh --virtual-display, 5 runs in one session after a warm-up run, 7 frames each after the load frame: Main 951.44-970.62 ms, Forward 483.17-493.44 (nested in Main), Ssao 463.69-471.98 (nested in Main), ShadowCascades 431.82-449.54, Histogram 10.72-12.47, Bloom 6.15-7.05, Post 4.30-5.88, ExposureReduce 1.02-1.81; shares of the top-level passes Main 0.67-0.68, ShadowCascades 0.30-0.31, Histogram 0.01, Bloom 0.00, Post 0.00, ExposureReduce 0.00, and Forward 0.34-0.35, Ssao 0.33. SSAO's prepass and occlusion in forward cost about as much as the forward draw, so Main takes 0.67-0.68 of the frame against the frame workload's 0.52-0.54. On 2026-12-01, before the depth-only casters (8 cores): Main 910.51-956.70 ms and 0.40-0.41, ShadowCascades 1341.86-1405.03. The warm-up run dumped Main 958.66, Forward 487.61, Ssao 465.27",
+          "rule": "max_ms 1.5x the slowest run, max_share the largest share plus 0.1",
+          "max_ms": {
+            "Bloom": 10.6,
+            "ExposureReduce": 2.8,
+            "Forward": 740.2,
+            "Histogram": 18.8,
+            "Main": 1456.0,
+            "Post": 8.9,
+            "ShadowCascades": 674.4,
+            "Ssao": 708.0
+          },
+          "max_share": {
+            "Bloom": 0.11,
+            "ExposureReduce": 0.11,
+            "Forward": 0.45,
+            "Histogram": 0.11,
+            "Main": 0.78,
+            "Post": 0.11,
+            "ShadowCascades": 0.42,
+            "Ssao": 0.44
+          }
+        }
       }
     }
   }

@@ -11,6 +11,8 @@ import kataglyphis.vulkan.renderer;
 import kataglyphis.vulkan.screenshot_writer;
 
 using namespace Kataglyphis::TestSupport::GoldenRender;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::kDefaultBloomStrength;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::kDefaultSsaoStrength;
 
 namespace {
 
@@ -99,6 +101,63 @@ TEST(GoldenRender, RendersNonBlankFrame)
       << "Only " << (structure.lit_fraction * 100.0) << "% of pixels are non-black; the frame looks empty.";
     EXPECT_GT(structure.buckets, kFrameMinBuckets)
       << "Only " << structure.buckets << " distinct luminance levels present; the frame looks like a flat fill.";
+}
+
+// The post-chain budget workload (gpu-timing-budgets.json): RendersNonBlankFrame with the chain at its defaults.
+TEST(GoldenRender, RendersNonBlankFrameThroughThePostChain)
+{
+    SKIP_WITHOUT_GPU();
+
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+
+    harness.useForwardRaster();
+    harness.settings.scene.shadows_enabled = true;
+    auto &renderer_vars = harness.settings.renderer;
+    // The defaults the harness pins away; auto exposure is off by default, and the budget measures its histogram.
+    const GUIRendererSharedVars defaults{};
+    renderer_vars.auto_exposure = true;
+    renderer_vars.bloom_strength = kDefaultBloomStrength;
+    renderer_vars.ssao_strength = kDefaultSsaoStrength;
+    renderer_vars.dither = defaults.dither;
+    renderer_vars.exposure_ev = defaults.exposure_ev;
+
+    // The app's clock moves, so the exposure adapts as it would on screen; the dump counts frames of Dinosaurs only.
+    harness.wait_for_model();
+    for (int frame = 0; frame < WARMUP_FRAMES; ++frame) {
+        harness.settings.time_seconds += 0.1;
+        harness.render_frame();
+    }
+    harness.wait_for_model();
+    ASSERT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost while warming up.";
+    EXPECT_EQ(harness.renderer->renderStageRegistry().lastRecorded(),
+      (std::vector<std::string>{ "shadow_cascades", "main", "histogram", "exposure_reduce", "bloom", "post" }))
+      << "the workload does not run the whole post chain";
+
+    uint32_t width = 0;
+    uint32_t height = 0;
+    const std::vector<uint8_t> frame = harness.capture_frame(width, height);
+    ASSERT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost during capture.";
+    ASSERT_EQ(frame.size(), static_cast<size_t>(width) * static_cast<size_t>(height) * 4U)
+      << "Captured buffer size does not match the reported extent.";
+
+    const FrameStructure structure = frame_structure(frame);
+    EXPECT_GT(structure.stddev, kFrameMinStddev) << "Frame is essentially uniform (stddev " << structure.stddev << ")";
+    EXPECT_GT(structure.lit_fraction, kFrameMinLitFraction)
+      << "Only " << (structure.lit_fraction * 100.0) << "% of pixels are non-black";
+    EXPECT_GT(structure.buckets, kFrameMinBuckets) << "Only " << structure.buckets << " distinct luminance levels";
+
+    // SSAO records inside main, so only its timing shows that it ran; a slice is read an image's lap later.
+    if (harness.feedback.gpuTimings.supported) {
+        for (uint32_t lap = 0; lap <= harness.renderer->swapChainImageCount(); ++lap) {
+            harness.settings.time_seconds += 0.1;
+            harness.render_frame();
+        }
+        for (const GpuTimedPass pass : { GpuTimedPass::Ssao, GpuTimedPass::Histogram, GpuTimedPass::Bloom }) {
+            EXPECT_GE(harness.feedback.gpuTimings.pass_ms[static_cast<std::size_t>(pass)], 0.0F)
+              << "pass " << static_cast<int>(pass) << " was never timed";
+        }
+    }
 }
 
 // The registry replaced a hard-wired record_commands; a frame must still record the passes in its old order.
