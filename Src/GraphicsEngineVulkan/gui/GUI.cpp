@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <functional>
 #include <memory>
 #include <numeric>
 #include <optional>
@@ -38,6 +39,7 @@ import kataglyphis.shared.imgui.widgets;
 
 import kataglyphis.vulkan.debug;
 import kataglyphis.vulkan.device;
+import kataglyphis.vulkan.gltf_loader;
 import kataglyphis.vulkan.oxidant_diagnostics;
 import kataglyphis.vulkan.quality_preset;
 import kataglyphis.vulkan.queue_family_indices;
@@ -103,6 +105,8 @@ struct GUI::StudioState
 
     // Indices into sceneConfig's model list in display order; the list itself stays the renderer's order.
     std::vector<std::size_t> libraryOrder;
+    // Each row's credit, read at its first hover; reset with the order when the library changes.
+    std::vector<std::optional<std::string>> libraryCredits;
     // The library row a click picked; -1 follows the loaded model. Loading takes a double-click, Enter or Load.
     int libraryCursor = -1;
     // Frame focus last sat on the clicked row; Enter needs it there on every frame since the click.
@@ -361,6 +365,8 @@ struct RowSpec
     const char *visibilityTooltip = nullptr;
     const char *action = nullptr;
     const char *tooltip = nullptr;
+    // Built only while hovered, for a tooltip that reads a file.
+    std::function<std::string()> tooltipText;
     ImGuiSelectableFlags flags = ImGuiSelectableFlags_None;
 };
 
@@ -392,6 +398,10 @@ auto listRow(const char *strId, const RowSpec &spec) -> RowResult
       && (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) || ImGui::IsKeyPressed(ImGuiKey_Enter, false)
           || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false));
     if (spec.tooltip != nullptr) { ImGui::SetItemTooltip("%s", spec.tooltip); }
+    if (spec.tooltipText && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
+        const std::string text = spec.tooltipText();
+        ImGui::SetTooltip("%s", text.c_str());
+    }
 
     ImDrawList *drawList = ImGui::GetWindowDrawList();
     if (spec.marked) {
@@ -954,6 +964,7 @@ void GUI::renderModelLibrary()
     // Folders first, then loose files, each by name; the indices stay sceneConfig's, which the renderer reads.
     if (studio->libraryOrder.size() != model_names.size()) {
         studio->libraryOrder.resize(model_names.size());
+        studio->libraryCredits.assign(model_names.size(), std::nullopt);
         std::iota(studio->libraryOrder.begin(), studio->libraryOrder.end(), std::size_t{ 0 });
         std::sort(
           studio->libraryOrder.begin(), studio->libraryOrder.end(), [&model_names](std::size_t lhs, std::size_t rhs) {
@@ -975,7 +986,6 @@ void GUI::renderModelLibrary()
     const int loaded = guiSceneSharedVars.selected_model_index;
     const int cursor = (studio->libraryCursor >= 0) ? studio->libraryCursor : loaded;
 
-    std::array<char, 640> tooltip{};
     bool load_requested = false;
     ImGuiID picked_id = 0;
     const auto request_load = [&](int row) {
@@ -994,12 +1004,11 @@ void GUI::renderModelLibrary()
         spec.action = (spec.highlighted && !spec.marked) ? "Load" : nullptr;
         spec.flags = ImGuiSelectableFlags_AllowDoubleClick;
         // Enter loads the focused pick, not the hovered row, so only the double-click is promised here.
-        std::snprintf(tooltip.data(),
-          tooltip.size(),
-          "%s%s",
-          model_paths[index].c_str(),
-          spec.marked ? "" : "\nDouble-click to load");
-        spec.tooltip = tooltip.data();
+        spec.tooltipText = [this, model_paths, index, marked = spec.marked] {
+            std::optional<std::string> &credit = studio->libraryCredits[index];
+            if (!credit.has_value()) { credit = modelCredit(sceneConfig::resolveModelPath(model_paths[index])); }
+            return sceneConfig::libraryRowTooltip(model_paths[index], *credit, marked);
+        };
         const bool was_pick = row == studio->libraryCursor;
         ImGui::PushID(row);
         const RowResult result = listRow("##model", spec);

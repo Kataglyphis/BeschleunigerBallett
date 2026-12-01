@@ -33,6 +33,7 @@ import kataglyphis.shared.util.utf8_path;
 import kataglyphis.vulkan.camera;
 import kataglyphis.vulkan.command_line;
 import kataglyphis.vulkan.frame_capture;
+import kataglyphis.vulkan.gltf_loader;
 import kataglyphis.vulkan.gui_scene_shared_vars;
 import kataglyphis.vulkan.scene;
 import kataglyphis.vulkan.scene_config;
@@ -441,4 +442,33 @@ TEST(FlySpeedUnit, TheSpeedSetsTheCamerasTravelPerSecond)
         EXPECT_NEAR(glm::length(camera.get_camera_position() - start), speed, speed * 1e-4F)
           << "a second of W at " << speed << " units per second";
     }
+}
+
+// OxidANT's library tooltip, a_tooltip_names_the_path_the_credit_and_the_double_click, word for word.
+TEST(LibraryTooltipUnit, ARowNamesThePathTheCreditAndTheDoubleClickAsRustsDoes)
+{
+    constexpr std::string_view path = "resources/scenes/Colosseum-gltf/Colosseum-gltf.gltf";
+    constexpr std::string_view credit = "Colosseum by Sulo456, CC BY 4.0";
+    EXPECT_EQ(sceneConfig::libraryRowTooltip(path, credit, false),
+      "resources/scenes/Colosseum-gltf/Colosseum-gltf.gltf\nColosseum by Sulo456, CC BY 4.0\nDouble-click to load");
+    EXPECT_EQ(sceneConfig::libraryRowTooltip(path, credit, true),
+      "resources/scenes/Colosseum-gltf/Colosseum-gltf.gltf\nColosseum by Sulo456, CC BY 4.0");
+    EXPECT_EQ(sceneConfig::libraryRowTooltip(path, {}, false),
+      "resources/scenes/Colosseum-gltf/Colosseum-gltf.gltf\nDouble-click to load");
+}
+
+// An OBJ has no copyright field, so only the ATTRIBUTION.txt AssetANT packs beside it credits it before a load.
+TEST(LibraryTooltipUnit, AModelIsCreditedBeforeItLoadsByItsCopyrightElseTheAttributionBesideIt)
+{
+    const ScopedTempDir dir("library-credit");
+    ASSERT_FALSE(dir.path().empty());
+    const std::filesystem::path obj = dir.path() / "triangle.obj";
+    const std::filesystem::path gltf = dir.path() / "credited.gltf";
+    ASSERT_TRUE(writeFile(obj, "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"));
+    ASSERT_TRUE(writeFile(gltf, R"({"asset": {"version": "2.0", "copyright": "Colosseum by Sulo456, CC BY 4.0"}})"));
+    EXPECT_EQ(Kataglyphis::modelCredit(obj), "");
+    ASSERT_TRUE(writeFile(dir.path() / "ATTRIBUTION.txt", "License:     CC BY 4.0\r\nAttribution: Somebody\r\n"));
+    EXPECT_EQ(Kataglyphis::modelCredit(obj), "Somebody, CC BY 4.0");
+    EXPECT_EQ(Kataglyphis::modelCredit(gltf), "Colosseum by Sulo456, CC BY 4.0") << "the copyright wins";
+    EXPECT_EQ(Kataglyphis::modelCredit(dir.path() / "missing.glb"), "Somebody, CC BY 4.0") << "read from the folder";
 }

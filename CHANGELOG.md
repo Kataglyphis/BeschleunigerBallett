@@ -14,6 +14,13 @@ the GitHub releases themselves.
 
 ### Fixed
 
+- Both renderers credit a scene alike, before a load too (BACKLOG P3, OxidANT pin `1f9c2ac`). A library row's
+  tooltip names the scene's credit between its path and the double-click, as OxidANT's does: a glTF's
+  `asset.copyright`, else the `ATTRIBUTION.txt` beside the model, through the bridge's `model_credit`, read once per
+  row at its first hover (`modelCredit`, `sceneConfig::libraryRowTooltip`). The Rust renderer's library,
+  status bar and About fell back to no `ATTRIBUTION.txt`, so its OBJ scenes went uncredited; they now take
+  `kataglyphis_assets::scene_meta::file_credit` and `credit`, as the engine's loader does.
+  `Integration.ALibraryRowsTooltipShowsTheCreditBeforeALoad` hovers a row and measures the three-line tooltip.
 - Two identical adapters stay apart, and a relaunch keeps a `--` (BACKLOG P3). Both renderers number the entries that
   repeat another one, `... (Vulkan) #1` and `#2` in the order listed (`distinguishAdapterEntries`, OxidANT's
   `entry_labels`), so a relaunch on the second twin no longer restarts on the first, and a request that is a whole

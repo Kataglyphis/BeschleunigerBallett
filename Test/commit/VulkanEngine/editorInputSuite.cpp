@@ -743,6 +743,52 @@ TEST(Integration, ALibraryPickThatFailsToLoadKeepsTheSceneDrawing)
     EXPECT_EQ(engine.renderer->retiredSceneResourceCount(), 0U) << "the failed pick retired the scene it keeps";
 }
 
+// A library row shows its scene's credit before a load, as OxidANT's does; an OBJ's comes from its ATTRIBUTION.txt.
+TEST(Integration, ALibraryRowsTooltipShowsTheCreditBeforeALoad)
+{
+    SKIP_WITHOUT_GPU();
+
+    const ScopedTempDir dir("library-tooltip");
+    ASSERT_FALSE(dir.path().empty());
+    const std::filesystem::path model = dir.path() / "triangle.obj";
+    {
+        std::ofstream out(model, std::ios::binary | std::ios::trunc);
+        out << "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
+        std::ofstream attribution(dir.path() / "ATTRIBUTION.txt", std::ios::binary | std::ios::trunc);
+        attribution << "License:     CC BY 4.0\nAttribution: Somebody\n";
+        ASSERT_TRUE(static_cast<bool>(out) && static_cast<bool>(attribution)) << "could not write " << dir.path();
+    }
+    const ScopedLibraryRow library_row(model.string());
+    ASSERT_GE(library_row.row(), 0);
+    EditorSession session;
+    auto &input = session.input;
+    ASSERT_TRUE(input.wired()) << "the window installed no GLFW input callbacks";
+
+    const ImGuiWindow *library = activeChildWindow("##studio_scene", "##model_library");
+    ASSERT_NE(library, nullptr) << "the scene dock drew no model library";
+    const ImGuiID row_id = ImGui::GetIDWithSeed("##row", nullptr, library_row_scope(*library, library_row.row()));
+    const ImRect area = library->InnerClipRect;
+    ASSERT_TRUE(input.pointAtOnVertical(row_id, area, area.Min.x + area.GetWidth() * 0.3F).has_value())
+      << "no point of the library hovers the added row";
+
+    // The tooltip waits for a stationary mouse, then sizes itself to its text a frame later.
+    const auto tooltip = [] {
+        for (ImGuiWindow *window : ImGui::GetCurrentContext()->Windows) {
+            if (window->Active && std::string_view(window->Name).starts_with("##Tooltip_")) { return window; }
+        }
+        return static_cast<ImGuiWindow *>(nullptr);
+    };
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    while (tooltip() == nullptr && std::chrono::steady_clock::now() < deadline) { input.frames(1); }
+    input.frames(2);
+    const ImGuiWindow *shown = tooltip();
+    ASSERT_NE(shown, nullptr) << "hovering the row showed no tooltip";
+    const std::string expected = model.string() + "\nSomebody, CC BY 4.0\nDouble-click to load";
+    const ImVec2 text = ImGui::CalcTextSize(expected.c_str());
+    EXPECT_NEAR(shown->ContentSize.x, text.x, 1.0F) << "the tooltip is not as wide as " << expected;
+    EXPECT_NEAR(shown->ContentSize.y, text.y, 1.0F) << "the tooltip does not hold the path, the credit and the hint";
+}
+
 namespace {
 
 // Replaces the rig through the library row `row` and checks the old scene lives until its frames in flight retire.

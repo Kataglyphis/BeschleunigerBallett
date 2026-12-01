@@ -182,6 +182,12 @@ namespace {
     { ox::GltfModel model; };
 }// namespace
 
+std::string modelCredit(const std::filesystem::path &file)
+{
+    const std::vector<std::uint8_t> path = Shared::utf8PathBytes(file);
+    return std::string(ox::model_credit(rust::Slice<const std::uint8_t>(path.data(), path.size())));
+}
+
 bool GltfLoader::parseWithRust(const std::string &modelFile, const GltfLoadOptions &options)
 {
     const std::vector<std::uint8_t> path = Shared::utf8PathBytes(std::filesystem::path(modelFile));

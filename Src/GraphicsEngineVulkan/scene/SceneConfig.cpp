@@ -155,6 +155,17 @@ void removeModelRowForTesting(std::string_view path)
     s_cached_model_display_names.erase(s_cached_model_display_names.begin() + row);
 }
 
+auto libraryRowTooltip(std::string_view path, std::string_view credit, bool loaded) -> std::string
+{
+    std::string text(path);
+    if (!credit.empty()) {
+        text += '\n';
+        text += credit;
+    }
+    if (!loaded) { text += "\nDouble-click to load"; }
+    return text;
+}
+
 auto modelIndexOf(std::span<const std::string> availablePaths, std::string_view relativePath) -> int
 {
     if (relativePath.empty()) { return -1; }

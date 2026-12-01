@@ -2,6 +2,7 @@ module;
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <span>
@@ -56,6 +57,10 @@ struct ParsedTexture
 
 /// `KATAGLYPHIS_MIKKTSPACE_TANGENTS` set and not empty means MikkTSpace; App::run reads it once, no loader does.
 GltfLoadOptions gltfLoadOptionsFromEnvironment();
+
+/// The credit a library row shows before a load, through OxidANT: a glTF's `asset.copyright`, else the
+/// `ATTRIBUTION.txt` beside the model; empty for none.
+std::string modelCredit(const std::filesystem::path &file);
 
 /// Loads `.gltf`, `.glb` and `.obj` geometry into flat CPU-side arrays that plug
 /// into `Model`/`Mesh` and the `AsyncModelParse` worker. Touches no Vulkan - that

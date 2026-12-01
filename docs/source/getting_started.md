@@ -106,7 +106,9 @@ What stays tracked, and the gate that keeps the rest out:
   snapshot.
 
 Each fetched scene carries its credit in `ATTRIBUTION.txt`; AssetANT's
-`assets/<name>/asset.json` records where it came from and how its license was established.
+`assets/<name>/asset.json` records where it came from and how its license was established. Both
+renderers show the credit in the library row's tooltip and, once loaded, in About. A glTF's
+`asset.copyright` wins; else the file's `Attribution:` and `License:` lines serve.
 
 | Scene | Where | License |
 | --- | --- | --- |

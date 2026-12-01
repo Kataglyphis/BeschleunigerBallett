@@ -5,7 +5,7 @@ a three-way analysis (architecture/complexity, testing, performance). Each
 unit ships only after: container debug build green, the full commit suite
 (72 tests at campaign start, 697 as of 2026-10-01), and a
 validation-layer-clean runtime check where rendering changed.
-<!-- commit-suite-test-count: 1041 -->
+<!-- commit-suite-test-count: 1044 -->
 
 ## Shipped
 
@@ -209,6 +209,7 @@ validation-layer-clean runtime check where rendering changed.
 | (fix) | **Twin adapters stay apart, the relaunch keeps a `--`, and Rust seeds each path sample from its index** | BACKLOG P3, OxidANT pin `72ed5a2`. Two devices with the same label are now numbered `#1` and `#2` in both renderers, a whole-entry match beats a partial one, and Rust's relaunch puts `--adapter` before the `--`. Rust's `traced.slang` seeds each path sample from its index, as `path_tracing.slang` does; `AdapterChoicesUnit.TwinAdaptersAreNumberedAndARelaunchFindsTheOneItNamed` is the key test. |
 | (perf) | **A move that changes the light count drains nothing** | BACKLOG P3, follows the stalls item. `handleModelTransformChange` drained before its full refresh when `queueTransformUpdate` could not update in place (another light count, reallocated punctual cubes, no TLAS). The refresh already retires the punctual-light buffer, cubes and TLAS through `FrameRetireQueue` and marks the scene descriptors stale, so the drain went. `GoldenRender.ALightCountChangeOnAMoveRetiresInsteadOfDraining{InForward,WhenRaytraced}` count the drains and check the pools follow each edit. |
 | (feature) | **Rust's Frame the scene button and its startup notice** | BACKLOG P3. The Camera tab's Frame the scene and View > Frame scene raise `frame_scene_requested`; the renderer applies `startView(frameScene(...))`, the bridge's framing (OxidANT's `frame_for_cpp`) or the fixed pose for a scene C++ keeps there, and publishes its field of view and fly speed, leaving the shadow distance as Rust's `apply_framing` does. `startupNotice` turns what the startup chain could not use into Rust's one `Notice::Hint` line, which the status bar draws in amber until a load starts (`beginModelReplace`). Tests: `Integration.FrameTheSceneReturnsToTheStartViewAndRefitsTheFlySpeed`, `Integration.TheStatusBarShowsTheStartupNoticeUntilTheNextLoad`, `SceneFramingUnit.FrameTheSceneReturnsToTheStartViewAndItsFlySpeed`, two `CommandLineUnit` cases. |
+| (fix) | **A library row shows its scene's credit before a load, and Rust credits from `ATTRIBUTION.txt`** | BACKLOG P3, OxidANT pin `1f9c2ac`. The library row's tooltip now names the credit between the path and the double-click, as Rust's does, read through the bridge's `model_credit` at the row's first hover. Rust's library, status bar and About now fall back to the `ATTRIBUTION.txt` beside the model, as the engine's loader does, so its OBJ scenes are credited. `Integration.ALibraryRowsTooltipShowsTheCreditBeforeALoad` is the key test. |
 
 ## In progress
 
