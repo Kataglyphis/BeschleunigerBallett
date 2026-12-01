@@ -1,4 +1,4 @@
-// OxidANT's quality presets through the bridge: Rust's table, the editor's defaults as High, and Custom after an edit.
+// OxidANT's quality presets through the bridge: Rust's table, High as the defaults and the start, Custom after an edit.
 
 #include <gtest/gtest.h>
 
@@ -6,6 +6,8 @@
 #include <optional>
 #include <string>
 #include <vector>
+
+#include "vulkan_base/AdapterChoices.hpp"
 
 import kataglyphis.vulkan.gui_renderer_shared_vars;
 import kataglyphis.vulkan.gui_scene_shared_vars;
@@ -129,4 +131,31 @@ TEST(QualityPresetUnit, APresetKeepsWhatItDoesNotOwnAndFlagsTheShadowRebuild)
     EXPECT_FALSE(defaults.scene.shadow_resolution_changed);
     EXPECT_FALSE(Kataglyphis::applyQualityPreset(4, defaults.renderer, defaults.scene)) << "Custom is no preset";
     EXPECT_EQ(matching(defaults), kHigh);
+}
+
+// Rust's for_adapter outside a browser, which the C++ editor is never in: High on every class, llvmpipe's CPU too.
+TEST(QualityPresetDrift, EveryAdapterClassStartsAtRustsNativePreset)
+{
+    using Kataglyphis::AdapterClass;
+    for (const AdapterClass type : { AdapterClass::Discrete,
+           AdapterClass::Integrated,
+           AdapterClass::Virtual,
+           AdapterClass::Cpu,
+           AdapterClass::Unknown,
+           static_cast<AdapterClass>(9) }) {
+        EXPECT_EQ(Kataglyphis::startupQualityPreset(type), kHigh) << Kataglyphis::adapterClassName(type);
+    }
+
+    Settings settings;
+    settings.renderer.render_scale_target_fps = 45.0F;
+    const std::vector<Kataglyphis::AdapterEntry> adapters{ { .label = "llvmpipe (LLVM 20.1.8, 256 bits)",
+      .entryLabel = "llvmpipe (LLVM 20.1.8, 256 bits) (Vulkan)",
+      .type = AdapterClass::Cpu,
+      .unusableReason = {} } };
+    EXPECT_EQ(Kataglyphis::applyStartupQualityPreset(adapters, 1, settings.renderer, settings.scene), std::nullopt)
+      << "no adapter in use, no preset";
+    EXPECT_EQ(Kataglyphis::applyStartupQualityPreset(adapters, 0, settings.renderer, settings.scene), kHigh);
+    EXPECT_EQ(matching(settings), kHigh);
+    EXPECT_EQ(settings.renderer.render_scale_target_fps, 45.0F) << "a preset keeps Auto's target";
+    EXPECT_FALSE(settings.scene.shadow_resolution_changed) << "High from the defaults rebuilds no cascades";
 }

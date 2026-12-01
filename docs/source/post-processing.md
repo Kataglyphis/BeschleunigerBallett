@@ -117,6 +117,9 @@ same knobs. A preset sets only these; every other setting, Auto's target include
   MSAA" for that reason (`BuildIntegrity.TheQualityRowIsTheRustEditors`).
 - A preset that changes the shadow map or the cascade count raises `shadow_resolution_changed`, so the renderer
   rebuilds the cascades as after the Sun tab's controls.
+- **The startup preset** is Rust's: `App::run` applies the bridge's `native_startup_preset` for the adapter in use,
+  `quality::for_adapter` outside a browser, which is High on every class (llvmpipe included). Only the browser demo
+  starts lower, Medium on an integrated, virtual or unknown GPU and Low on a CPU. The golden harness pins its own settings.
 
 ## The exposure buffer
 

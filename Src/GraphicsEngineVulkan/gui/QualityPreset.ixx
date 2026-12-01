@@ -2,8 +2,11 @@ module;
 
 #include <cstddef>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
+
+#include "vulkan_base/AdapterChoices.hpp"
 
 export module kataglyphis.vulkan.quality_preset;
 
@@ -24,6 +27,15 @@ export namespace Kataglyphis {
 // Sets the knobs preset `index` owns, as Rust's apply_preset: Auto's target and every other setting stay the user's.
 // False, changing nothing, for an index no preset has.
 bool applyQualityPreset(std::size_t index,
+  VulkanRendererInternals::FrontendShared::GUIRendererSharedVars &renderer,
+  GUISceneSharedVars &scene);
+
+// The preset Rust's native viewer starts at on an adapter of `type`, as its index in qualityPresetLabels().
+[[nodiscard]] std::optional<std::size_t> startupQualityPreset(AdapterClass type);
+
+// Rust's start_preset for the adapter in use; App::run calls it, never the golden harness, which pins its own settings.
+std::optional<std::size_t> applyStartupQualityPreset(std::span<const AdapterEntry> adapters,
+  std::size_t inUse,
   VulkanRendererInternals::FrontendShared::GUIRendererSharedVars &renderer,
   GUISceneSharedVars &scene);
 

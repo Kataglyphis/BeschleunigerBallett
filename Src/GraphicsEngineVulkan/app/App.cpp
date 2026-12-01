@@ -8,6 +8,7 @@ module;
 #include <memory>
 #include <optional>
 #include <string>
+#include <tuple>
 
 #include "spdlog/spdlog.h"
 
@@ -18,8 +19,10 @@ module kataglyphis.vulkan.app;
 import kataglyphis.shared.frontend.frame_input;
 
 import kataglyphis.vulkan.camera;
+import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.gltf_loader;
 import kataglyphis.vulkan.gui;
+import kataglyphis.vulkan.quality_preset;
 import kataglyphis.vulkan.render_scale;
 import kataglyphis.vulkan.render_settings;
 import kataglyphis.vulkan.renderer;
@@ -63,6 +66,10 @@ auto Kataglyphis::App::run(const AppOptions &options) -> AppOutcome
       vulkan_renderer.swapChainFormat(),
       vulkan_renderer.swapChainImageCount());
     gui->setUserSelectionForRRT(vulkan_renderer.supportsHardwareRaytracing());
+    // Rust's viewer starts at the preset its adapter's class gets natively, so this one does too.
+    const std::shared_ptr<Kataglyphis::VulkanDevice> device = vulkan_renderer.sharedDevice();
+    std::ignore = Kataglyphis::applyStartupQualityPreset(
+      device->adapters(), device->adapterInUse(), settings.renderer, settings.scene);
     // The app steers the scale, as Rust's does; the renderer only reads it.
     Kataglyphis::AutoRenderScale auto_render_scale;
 

@@ -14,6 +14,12 @@ the GitHub releases themselves.
 
 ### Added
 
+- The C++ editor starts at the quality preset Rust's native viewer starts at on the same adapter class (BACKLOG P3,
+  OxidANT pin `d9dec5f`): High on every class, llvmpipe's CPU included, as `quality::for_adapter` decides outside a
+  browser. The bridge's new `native_startup_preset` hands the C++ app that decision, so a change to Rust's native
+  policy reaches both editors; `App::run` applies and logs it, the golden harness keeps its own settings. Tests:
+  `QualityPresetDrift.EveryAdapterClassStartsAtRustsNativePreset`,
+  `BuildIntegrity.AppRunStartsAtTheAdaptersPresetAsRustsViewerDoes`.
 - `KHR_meshopt_compression` (BACKLOG P3, OxidANT pin `fdfbe3f`): OxidANT's loader also reads gltfpack's `-cz` output,
   required or not, for both renderers and with no new crate: the attribute codec's version 1 (per-block control
   modes, 1-bit groups, per-channel byte, 16-bit and rotated 32-bit XOR deltas) and the COLOR filter (YCoCg-R, 8 or 16

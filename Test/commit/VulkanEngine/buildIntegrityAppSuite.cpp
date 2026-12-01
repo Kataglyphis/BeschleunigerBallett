@@ -512,3 +512,51 @@ TEST(BuildIntegrity, TheBridgeCrateGraphForbidsTheHeavyFamiliesAndHasABudget)
     EXPECT_NE(cmake->find("${_myproject_cargo_forbidden}"), std::string::npos)
       << cmake_path.string() << " passes the stager no forbidden list";
 }
+
+// Rust's start_preset in App::run alone: after the device exists, before the first frame; the harness pins its own.
+TEST(BuildIntegrity, AppRunStartsAtTheAdaptersPresetAsRustsViewerDoes)
+{
+    const fs::path repo_root = repoRoot();
+    ASSERT_FALSE(repo_root.empty()) << "could not locate the repository root";
+    const auto app = readFileText(repo_root / "Src" / "GraphicsEngineVulkan" / "app" / "App.cpp");
+    ASSERT_TRUE(app.has_value()) << "could not open App.cpp";
+    const std::size_t renderer = app->find("Kataglyphis::VulkanRenderer vulkan_renderer{");
+    const std::size_t start = app->find("applyStartupQualityPreset(");
+    const std::size_t loop = app->find("while (!window->get_should_close())");
+    ASSERT_NE(renderer, std::string::npos) << "App.cpp builds no renderer - the scan broke";
+    ASSERT_NE(loop, std::string::npos) << "App.cpp has no frame loop - the scan broke";
+    EXPECT_NE(start, std::string::npos) << "App::run no longer starts at the adapter's preset";
+    EXPECT_LT(renderer, start) << "the preset needs the device the renderer picked";
+    EXPECT_LT(start, loop) << "the first frame must draw at the startup preset";
+
+    std::vector<std::string> callers;
+    std::error_code error;
+    for (const char *tree : { "Src", "Test" }) {
+        for (fs::recursive_directory_iterator it(repo_root / tree, error), end; it != end; it.increment(error)) {
+            if (error) { break; }
+            const std::string extension = it->path().extension().string();
+            if (!it->is_regular_file(error) || (extension != ".cpp" && extension != ".ixx" && extension != ".hpp")
+                || it->path().filename() == "buildIntegrityAppSuite.cpp") {
+                continue;
+            }
+            const auto contents = readFileText(it->path());
+            if (contents && contents->find("applyStartupQualityPreset(") != std::string::npos) {
+                callers.push_back(fs::relative(it->path(), repo_root).generic_string());
+            }
+        }
+    }
+    std::sort(callers.begin(), callers.end());
+    const std::vector<std::string> kCallers{ "Src/GraphicsEngineVulkan/app/App.cpp",
+        "Src/GraphicsEngineVulkan/gui/QualityPreset.cpp",
+        "Src/GraphicsEngineVulkan/gui/QualityPreset.ixx",
+        "Test/commit/VulkanEngine/qualityPresetSuite.cpp" };
+    EXPECT_EQ(callers, kCallers) << "no golden or integration test may start at a preset it did not pin";
+
+    const fs::path rust_app =
+      repo_root / "third_party" / "OxidANT" / "crates" / "webgpu_renderer" / "src" / "app" / "mod.rs";
+    if (!sourceExists(rust_app)) { GTEST_SKIP() << "the OxidANT submodule is not checked out here"; }
+    const auto rust = readFileText(rust_app);
+    ASSERT_TRUE(rust.has_value()) << "could not read the Rust app";
+    EXPECT_NE(rust->find("quality::for_adapter(gpu.identity.class, browser)"), std::string::npos)
+      << "Rust's viewer no longer starts at for_adapter's preset; the bridge's native_startup_preset must follow";
+}

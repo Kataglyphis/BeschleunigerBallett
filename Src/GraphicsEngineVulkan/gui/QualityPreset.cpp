@@ -3,10 +3,13 @@ module;
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
 #include "oxidant_bridge/quality.h"
+#include "spdlog/spdlog.h"
+#include "vulkan_base/AdapterChoices.hpp"
 
 module kataglyphis.vulkan.quality_preset;
 
@@ -36,6 +39,32 @@ FrontendShared::FxaaMode fromBridge(ox::FxaaMode mode)
 {
     if (mode == ox::FxaaMode::Off) { return FrontendShared::FxaaMode::Off; }
     return mode == ox::FxaaMode::Deferred ? FrontendShared::FxaaMode::Raster : FrontendShared::FxaaMode::Always;
+}
+
+ox::AdapterClass bridged(Kataglyphis::AdapterClass type)
+{
+    switch (type) {
+    case Kataglyphis::AdapterClass::Discrete:
+        return ox::AdapterClass::Discrete;
+    case Kataglyphis::AdapterClass::Integrated:
+        return ox::AdapterClass::Integrated;
+    case Kataglyphis::AdapterClass::Virtual:
+        return ox::AdapterClass::Virtual;
+    case Kataglyphis::AdapterClass::Cpu:
+        return ox::AdapterClass::Cpu;
+    case Kataglyphis::AdapterClass::Unknown:
+        return ox::AdapterClass::Unknown;
+    }
+    return ox::AdapterClass::Unknown;
+}
+
+std::optional<std::size_t> indexOf(ox::QualityPreset preset)
+{
+    const rust::Vec<ox::QualityPresetRow> rows = ox::quality_presets();
+    for (std::size_t index = 0; index < rows.size(); ++index) {
+        if (rows[index].preset == preset) { return index; }
+    }
+    return std::nullopt;
 }
 
 // A negative count from a config is no preset's, and must not wrap to one.
@@ -84,11 +113,7 @@ auto Kataglyphis::matchingQualityPreset(const FrontendShared::GUIRendererSharedV
 {
     const ox::PresetMatch found = ox::matching_preset(knobsOf(renderer, scene));
     if (found.custom) { return std::nullopt; }
-    const rust::Vec<ox::QualityPresetRow> rows = ox::quality_presets();
-    for (std::size_t index = 0; index < rows.size(); ++index) {
-        if (rows[index].preset == found.preset) { return index; }
-    }
-    return std::nullopt;
+    return indexOf(found.preset);
 }
 
 bool Kataglyphis::applyQualityPreset(std::size_t index,
@@ -120,4 +145,23 @@ bool Kataglyphis::applyQualityPreset(std::size_t index,
     scene.num_shadow_cascades = cascades;
     scene.pcf_radius = static_cast<int>(knobs.pcf_radius);
     return true;
+}
+
+auto Kataglyphis::startupQualityPreset(AdapterClass type) -> std::optional<std::size_t>
+{ return indexOf(ox::native_startup_preset(bridged(type))); }
+
+auto Kataglyphis::applyStartupQualityPreset(std::span<const AdapterEntry> adapters,
+  std::size_t inUse,
+  FrontendShared::GUIRendererSharedVars &renderer,
+  GUISceneSharedVars &scene) -> std::optional<std::size_t>
+{
+    if (inUse >= adapters.size()) { return std::nullopt; }
+    const AdapterEntry &adapter = adapters[inUse];
+    const std::optional<std::size_t> preset = startupQualityPreset(adapter.type);
+    if (!preset.has_value() || !applyQualityPreset(*preset, renderer, scene)) { return std::nullopt; }
+    spdlog::info("Quality preset {} for {} ({})",
+      qualityPresetLabels()[*preset],
+      adapter.label,
+      Kataglyphis::adapterClassName(adapter.type));
+    return preset;
 }
