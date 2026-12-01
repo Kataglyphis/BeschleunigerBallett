@@ -178,9 +178,6 @@ New in both:
   `common/traced_hit.slang`, whose end lavapipe decides. Next: repeat the test (`--gtest_repeat`) under
   `run-ctest.sh --virtual-display` in a container with ptrace allowed until it hangs, then take the spinning
   thread's stack.
-- [ ] `Assets` **Credit and framing polish** (S). The Rust renderer credits from `asset.copyright` only; give it
-  `scene_meta::credit`'s ATTRIBUTION.txt fallback, so its OBJ scenes are credited as the engine's are. C++ shows the
-  credit in About only; a library-row tooltip as Rust's would show it before a load.
 - [ ] `Shared` **One dispatch when a frame fits the segment budget** (S each, both renderers). Since C8 a
   1200x768 path-traced frame is 15 dispatches with a global barrier between each, far below 4 M segments. Against
   develop's run before it on llvmpipe, the cheap lone-card path-traced goldens took 1.15-1.33x their time (the
