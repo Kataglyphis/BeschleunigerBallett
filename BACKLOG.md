@@ -147,8 +147,6 @@ New in both:
 - [ ] `C++` **Uploads off the graphics queue** (S-M). A model's upload batch still pays one fence-waited submit per
   ring fill on the graphics queue, so it waits out the frames in flight before it; a transfer queue with a semaphore
   into the next frame would land a load without the CPU waiting for the GPU.
-- [ ] `C++` **A move that changes the light count without a drain** (S). It still drains and rebuilds the TLAS; the
-  punctual-light buffer and cubes could retire through `FrameRetireQueue`, as a replace's already do.
 - [ ] `C++` **The rest of the scene targets lazily** (S-M), as Rust's pool does: the path tracer's RGBA32F history
   and the traced depth (20 B/px on a ray-tracing device, held in raster modes), the clouds' two targets (10 B/px,
   bound with clouds off), and the forward prepass only while SSAO is on (forward 16 -> 12 B/px).
