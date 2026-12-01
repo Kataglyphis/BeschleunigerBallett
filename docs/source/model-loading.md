@@ -185,15 +185,45 @@ the bundled 27 MB `dinosaurs.obj`), so it runs off the render thread:
 Every texture is decoded by then, PSD and PIC included, so the device thread only copies.
 `uploadParsed` records the model's textures and every mesh's vertex, index, material-id and
 material buffers into one command buffer through an `UploadBatch` (`scene/Texture.ixx`): a
-staging ring, one host-visible buffer of the upload's size up to 64 MiB, filled front to back and
-reused after each submit. A model pays one fence wait per fill instead of one per texture and four
-per mesh (`Colosseum-gltf`'s 760 MB about 12 instead of 69 for the textures alone;
+staging ring, one host-visible buffer of the upload's size up to 64 MiB, filled front to back.
+A model pays one submit per fill instead of one per texture and four per mesh (`Colosseum-gltf`'s
+760 MB about 12 instead of 69 for the textures alone;
 `Integration.AModelsTexturesUploadThroughOneStagingRingSubmit`,
 `Integration.AModelsMeshesUploadInTheSubmitItsTexturesTake`, which counts every single-use submit
 through `CommandBufferManager::singleUseSubmitCount`); a failed submit empties the textures it
 held, each slot getting the default texture, and leaves the buffers unwritten.
 
-**A finished load drains nothing.** The upload's submits are fence-waited, but the device is not:
+**No fill waits for the GPU.** Every scene load uploads through the renderer's `UploadQueue`
+(`vulkan_base/UploadQueue.ixx`). It submits a fill without a fence and keeps its ring and command
+buffers until a timeline semaphore reports its copies done. The next fill takes another ring. At
+most two rings are in flight, so only a load past two fills waits, for the oldest one's copies. If
+that wait ends without them, as on a lost device, the fill takes a ring past the bound.
+
+The fills copy on a transfer-only queue family where the device has one, else on a compute one
+without graphics (`pickUploadFamily`, `vulkan_base/UploadRoute.hpp`). Each fill then releases its
+images and buffers to the graphics family. A graphics-queue submit waits on the copies' timeline and
+acquires them, so every later graphics command reads the finished fill, the BLAS build included.
+Each queue signals a timeline of its own. The acquire is recorded before the copies are submitted,
+so a failed acquire submits nothing. Every call whose failure a fill reports takes vulkan.hpp's
+count-and-pointer overload, or the raw `vkEndCommandBuffer`, since the enhanced overloads assert on a
+failure under `VULKAN_HPP_NO_EXCEPTIONS`. The startup log names the route and both queue families
+(`uploadRouteLine`). On one family, llvmpipe's, a fill runs on the graphics queue
+and ends in one barrier that hands its copies to every later command. `Model::cleanUp` waits for a
+fill that has not landed (`UploadTicket`). A loader given no queue, as the tests' own, still waits
+for each fill on the graphics queue.
+
+Tests:
+
+- `Integration.AModelUploadSubmitsWithoutTheCpuWaitingForTheGpu`: no fence or GPU wait in an upload.
+- `Integration.AFillHandedOverInASubmitOfItsOwnDrawsAsAFenceWaitedFillDoes`: the two-submit
+  hand-over, split on llvmpipe's one queue too, draws as a fence-waited fill.
+- `Integration.FillsPastTheRingReuseItsBytesOnlyOnceTheirCopiesEnd`: reads back what reused rings wrote.
+- `Integration.AFillWhoseRingWaitEndsEarlyTakesANewRingInsteadOfWaitingAgain` and
+  `Integration.AFillWhoseVulkanCallFailsReportsItAndLeavesNothingPending`: the failure paths above,
+  each driven by a dispatcher entry that returns a failure.
+- `Integration.TheStartupLogNamesTheUploadRouteAndBothQueueFamilies`: the route line.
+
+**A finished load drains nothing.** The upload waits for nothing, and the device is not drained either:
 `pollModelLoad` moves a replace's old models to `takeReplacedModels`, and `finishModelLoad` hands
 them, the old object-description and punctual-light buffers, the punctual shadow cubes a changed
 shadowed-light count reallocated (`PunctualShadowMaps::takeRetired`) and the BLAS and TLAS the

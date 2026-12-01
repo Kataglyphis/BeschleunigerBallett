@@ -30,7 +30,7 @@ renderer (native + browser), build automation, packaging, testing, documentation
 
 - **Vulkan renderer in C++23 modules:** forward and deferred, ray and path tracing, PBR, cascaded shadows, skybox, clouds, FXAA.
 - **A docked Dear ImGui editor:** outliner, model library, inspector, a profiler with per-pass GPU timings, DPI-aware; F1 hides it.
-- **Fail-fast engine plumbing:** VMA memory, fence-synced uploads, a persisted `VkPipelineCache`, exceptions disabled project-wide.
+- **Fail-fast engine plumbing:** VMA memory, async uploads, a persisted `VkPipelineCache`, exceptions disabled project-wide.
 - **A Rust WebGPU sibling renderer** from [OxidANT](https://github.com/Kataglyphis/OxidANT), native and
   [in the browser](https://beschleunigerballette.jonasheinle.de/webgpu_demo.html), sharing OxidANT's shader math.
 - **OBJ and glTF 2.0/GLB scenes** from [AssetANT](https://github.com/Kataglyphis/AssetANT), pinned by SHA-256 in `Resources/assets.lock`.

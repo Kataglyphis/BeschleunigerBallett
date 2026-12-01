@@ -176,6 +176,7 @@ struct AdapterFacts
     std::uint32_t apiVersion = 0;
     vk::Bool32 dynamicRendering = VK_FALSE;
     vk::Bool32 synchronization2 = VK_FALSE;
+    vk::Bool32 timelineSemaphore = VK_FALSE;
     vk::Bool32 imageCubeArray = VK_FALSE;
     bool swapchainExtension = false;
     bool graphicsQueue = false;
@@ -194,6 +195,7 @@ inline auto adapterUnusableReason(const AdapterFacts &facts) -> std::string
     }
     if (facts.dynamicRendering != VK_TRUE) { missing.push_back("dynamicRendering"); }
     if (facts.synchronization2 != VK_TRUE) { missing.push_back("synchronization2"); }
+    if (facts.timelineSemaphore != VK_TRUE) { missing.push_back("timelineSemaphore"); }
     if (facts.imageCubeArray != VK_TRUE) { missing.push_back("imageCubeArray"); }
     if (!facts.swapchainExtension) { missing.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME); }
     if (!facts.graphicsQueue) { missing.push_back("graphics queue"); }

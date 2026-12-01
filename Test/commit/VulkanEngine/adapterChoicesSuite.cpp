@@ -229,6 +229,7 @@ TEST(AdapterChoicesUnit, TheUnusableReasonListsEverythingTheDeviceLacks)
     const AdapterFacts usable{ .apiVersion = VK_API_VERSION_1_4,
         .dynamicRendering = VK_TRUE,
         .synchronization2 = VK_TRUE,
+        .timelineSemaphore = VK_TRUE,
         .imageCubeArray = VK_TRUE,
         .swapchainExtension = true,
         .graphicsQueue = true,
@@ -256,6 +257,11 @@ TEST(AdapterChoicesUnit, TheUnusableReasonListsEverythingTheDeviceLacks)
     partial.surfaceFormatsAndModes = false;
     EXPECT_EQ(Kataglyphis::adapterUnusableReason(partial),
       "no imageCubeArray, no compute queue, no surface format or present mode");
+
+    // The upload queue counts its fills on a timeline semaphore.
+    AdapterFacts untimed = usable;
+    untimed.timelineSemaphore = VK_FALSE;
+    EXPECT_EQ(Kataglyphis::adapterUnusableReason(untimed), "no timelineSemaphore");
 }
 
 TEST(AdapterChoicesUnit, ANamelessAdapterIsLabelledFromItsPciIdsAndDriver)

@@ -31,6 +31,7 @@ import kataglyphis.vulkan.mesh_range;
 import kataglyphis.vulkan.model_assembly;
 import kataglyphis.vulkan.sampler_builder;
 import kataglyphis.vulkan.texture_decode;
+import kataglyphis.vulkan.upload_queue;
 
 namespace Kataglyphis {
 
@@ -39,7 +40,8 @@ GltfLoader::GltfLoader(std::shared_ptr<VulkanDevice> in_device,// DEVICE_SINK_OK
   : device(std::move(in_device)), command_pool(in_command_pool)
 {}
 
-GltfLoader::GltfLoader(GltfLoader &&other) noexcept : device(std::move(other.device)), command_pool(other.command_pool)
+GltfLoader::GltfLoader(GltfLoader &&other) noexcept
+  : device(std::move(other.device)), command_pool(other.command_pool), upload_queue(other.upload_queue)
 { adoptParsed(std::move(other)); }
 
 GltfLoader &GltfLoader::operator=(GltfLoader &&other) noexcept
@@ -47,6 +49,7 @@ GltfLoader &GltfLoader::operator=(GltfLoader &&other) noexcept
     if (this == &other) { return *this; }
     device = std::move(other.device);
     command_pool = other.command_pool;
+    upload_queue = other.upload_queue;
     adoptParsed(std::move(other));
     return *this;
 }
@@ -102,7 +105,7 @@ std::shared_ptr<Model> GltfLoader::uploadParsed()
     std::vector<Texture> staged(textures.size());
     std::vector<unsigned char> recorded(textures.size(), 0);
     {
-        UploadBatch batch(device, command_pool, upload_bytes);
+        UploadBatch batch(device, command_pool, upload_bytes, upload_queue);
         for (std::size_t i = 0; i < textures.size(); ++i) {
             const ParsedTexture &parsed = textures[i];
             // levelCount 0 is an image no decoder read.
@@ -122,6 +125,7 @@ std::shared_ptr<Model> GltfLoader::uploadParsed()
           *model, device, command_pool, vertices, mesh_indices, mesh_material_indices, materials, meshRanges, batch);
         std::ignore = batch.finish();
         uploadSubmits = batch.submitCount();
+        model->setUploadTicket(batch.ticket());
     }
 
     // Upload order must match the textureIDs parseCpu assigned.

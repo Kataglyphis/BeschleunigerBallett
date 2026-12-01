@@ -13,6 +13,7 @@ export module kataglyphis.vulkan.model;
 import kataglyphis.vulkan.obj_material;
 import kataglyphis.vulkan.mesh;
 import kataglyphis.vulkan.texture;
+import kataglyphis.vulkan.upload_queue;
 import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.vertex;
 export import kataglyphis.vulkan.punctual_light;
@@ -68,6 +69,8 @@ class Model
     /// The file's cameras, credit and bounds, which frame the camera when the model becomes the scene's.
     const SceneMetadata &getMetadata() const { return metadata; }
     void setMetadata(SceneMetadata newMetadata) { metadata = std::move(newMetadata); }
+    /// cleanUp waits for this before it frees what the upload still writes.
+    void setUploadTicket(UploadTicket ticket) { uploadTicket = std::move(ticket); }
     void addTexture(Texture &&newTexture, GltfSamplerDesc samplerDesc = {});
 
     ~Model();
@@ -84,6 +87,7 @@ class Model
     std::vector<PunctualLight> punctualLights;
     std::optional<PunctualLight> sun;
     SceneMetadata metadata;
+    UploadTicket uploadTicket;
 
     std::vector<Texture> modelTextures;
     std::vector<vk::Sampler> modelTextureSamplers;

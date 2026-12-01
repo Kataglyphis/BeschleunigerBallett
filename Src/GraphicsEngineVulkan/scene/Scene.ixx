@@ -21,6 +21,7 @@ import kataglyphis.vulkan.mesh;
 import kataglyphis.vulkan.frustum;
 import kataglyphis.vulkan.async_model_parse;
 import kataglyphis.vulkan.gltf_loader;
+import kataglyphis.vulkan.upload_queue;
 import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.object_description;
 import kataglyphis.vulkan.scene_config;
@@ -177,6 +178,9 @@ class Scene
         return Kataglyphis::packPunctualLights(placed);
     }
 
+    /// Every load uploads through `queue` while it lives, the renderer's, instead of waiting for its fills.
+    void setUploadQueue(std::weak_ptr<UploadQueue> queue) { uploadQueue = std::move(queue); }
+
     void loadModel(const std::shared_ptr<VulkanDevice> &device, vk::CommandPool commandPool);
 
     /// Starts parsing the startup model on a worker thread and returns
@@ -240,6 +244,7 @@ class Scene
     std::vector<ObjectDescription> object_descriptions;
     std::vector<std::shared_ptr<Model>> model_list;
     std::vector<std::shared_ptr<Model>> replacedModels;
+    std::weak_ptr<UploadQueue> uploadQueue;
 
     void startModelParse(std::string modelPath, bool replacesScene);
 };

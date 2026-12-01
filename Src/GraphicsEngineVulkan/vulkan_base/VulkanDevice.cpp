@@ -10,6 +10,7 @@ module;
 #include "spdlog/spdlog.h"
 #include "vulkan_base/AdapterChoices.hpp"
 #include "vulkan_base/PhysicalDeviceChoices.hpp"
+#include "vulkan_base/UploadRoute.hpp"
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
@@ -218,8 +219,8 @@ void Kataglyphis::VulkanDevice::get_physical_device()
     if (!choice.has_value()) {
         spdlog::critical(
           "Failed to find a suitable Vulkan physical device: one needs graphics and present queues, "
-          "VK_KHR_swapchain, Vulkan 1.3 dynamic rendering + synchronization2, and imageCubeArray (the adapter lines "
-          "above name what each lacks).");
+          "VK_KHR_swapchain, Vulkan 1.3 dynamic rendering + synchronization2, timeline semaphores and imageCubeArray "
+          "(the adapter lines above name what each lacks).");
         std::abort();
     }
     adapter_request_unmatched = choice->unmatchedRequest;
@@ -337,6 +338,8 @@ void Kataglyphis::VulkanDevice::create_logical_device()
     features12.runtimeDescriptorArray = available_features12.runtimeDescriptorArray;
     features12.shaderSampledImageArrayNonUniformIndexing =
       available_features12.shaderSampledImageArrayNonUniformIndexing;
+    // Always VK_TRUE here: unusable_reason() rejected every device without it; the upload queue counts its fills on it.
+    features12.timelineSemaphore = available_features12.timelineSemaphore;
 
     vk::PhysicalDeviceVulkan11Features features11{};
     features11.pNext = &features12;
@@ -586,6 +589,10 @@ void Kataglyphis::VulkanDevice::create_logical_device()
 
     graphics_queue = logical_device.getQueue(static_cast<uint32_t>(indices.graphics_family), 0);
     presentation_queue = logical_device.getQueue(static_cast<uint32_t>(indices.presentation_family), 0);
+    graphics_family = static_cast<uint32_t>(indices.graphics_family);
+    upload_family = indices.upload_family >= 0 ? static_cast<uint32_t>(indices.upload_family) : graphics_family;
+    upload_queue = indices.upload_family >= 0 ? logical_device.getQueue(upload_family, 0) : graphics_queue;
+    if (upload_queue != graphics_queue) { debug::nameObject(logical_device, upload_queue, "upload queue"); }
     debug::nameObject(logical_device,
       graphics_queue,
       graphics_queue == presentation_queue ? "graphics and present queue" : "graphics queue");
@@ -631,6 +638,16 @@ auto Kataglyphis::VulkanDevice::getQueueFamilies(vk::PhysicalDevice selectedPhys
         index++;
     }
 
+    if (indices.graphics_family >= 0) {
+        std::vector<QueueFamilyShape> shapes;
+        shapes.reserve(queue_family_list.size());
+        for (const auto &queue_family : queue_family_list) {
+            shapes.push_back(QueueFamilyShape{
+              queue_family.queueFlags, queue_family.queueCount, queue_family.minImageTransferGranularity });
+        }
+        const std::optional<uint32_t> upload = pickUploadFamily(shapes, static_cast<uint32_t>(indices.graphics_family));
+        indices.upload_family = upload ? static_cast<int>(*upload) : -1;
+    }
     return indices;
 }
 
@@ -684,12 +701,15 @@ auto Kataglyphis::VulkanDevice::unusable_reason(vk::PhysicalDevice device) -> st
     }
 
     vk::PhysicalDeviceVulkan13Features features13{};
+    vk::PhysicalDeviceVulkan12Features features12{};
+    features12.pNext = &features13;
     vk::PhysicalDeviceFeatures2 features2{};
-    features2.pNext = &features13;
+    features2.pNext = &features12;
     device.getFeatures2(&features2);
     facts.apiVersion = device.getProperties().apiVersion;
     facts.dynamicRendering = features13.dynamicRendering;
     facts.synchronization2 = features13.synchronization2;
+    facts.timelineSemaphore = features12.timelineSemaphore;
     // Forward and deferred declare the punctual cube-shadow array, so a pipeline without imageCubeArray cannot build.
     facts.imageCubeArray = features2.features.imageCubeArray;
 

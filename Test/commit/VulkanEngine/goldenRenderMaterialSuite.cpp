@@ -1,9 +1,19 @@
 // Goldens: emission, texture slots and UVs, alpha masks and blending, and normal maps draw right in every mode.
 
+#include "ScopedLogCapture.hpp"
 #include "vulkan_base/PhysicalDeviceChoices.hpp"
+#include "vulkan_base/UploadRoute.hpp"
+
+#include <array>
+#include <chrono>
+#include <optional>
+#include <string_view>
+#include <thread>
+#include <utility>
 
 #include "GoldenRenderHarness.hpp"
 
+import kataglyphis.vulkan.buffer;
 import kataglyphis.vulkan.command_buffer_manager;
 import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.gltf_loader;
@@ -1700,4 +1710,534 @@ TEST(Integration, AModelsMeshesUploadInTheSubmitItsTexturesTake)
         }
     }
     model->cleanUp();
+}
+
+// Each fill was fence-waited on the graphics queue, so a load waited out the frames in flight ahead of it.
+TEST(Integration, AModelUploadSubmitsWithoutTheCpuWaitingForTheGpu)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto quad = write_gltf_variant(
+      "Models/GltfTest/cube_textured.gltf", "kataglyphis_four_mesh_upload_cube.gltf", [](nlohmann::json &gltf) {
+          const nlohmann::json primitive = gltf["meshes"][0]["primitives"][0];
+          for (int copy = 1; copy < 4; ++copy) { gltf["meshes"][0]["primitives"].push_back(primitive); }
+      });
+    ASSERT_TRUE(quad.has_value()) << "could not write the four-mesh cube";
+
+    ScopedModelOverride rig(SHADOW_RIG_MODEL);
+    EngineHarness harness;
+    // Frames in flight ahead of the upload, as when a load lands mid-session.
+    harness.render_frames(3);
+    const std::shared_ptr<Kataglyphis::VulkanDevice> device = harness.renderer->sharedDevice();
+    vk::CommandPoolCreateInfo pool_info{};
+    pool_info.flags = vk::CommandPoolCreateFlagBits::eResetCommandBuffer;
+    pool_info.queueFamilyIndex = device->getGraphicsQueueFamily();
+    auto [pool_result, pool] = device->getLogicalDevice().createCommandPoolUnique(pool_info);
+    ASSERT_EQ(pool_result, vk::Result::eSuccess);
+
+    Kataglyphis::UploadQueue &queue = harness.renderer->getUploadQueue();
+    Kataglyphis::GltfLoader loader(device, pool.get());
+    loader.setUploadQueue(&queue);
+    ASSERT_TRUE(loader.parseCpu(quad->string())) << "the four-mesh cube did not parse";
+    const std::uint64_t fences_before =
+      Kataglyphis::VulkanRendererInternals::CommandBufferManager::singleUseSubmitCount();
+    const std::uint64_t submits_before = queue.submitCount();
+    const std::uint64_t waits_before = queue.hostWaitCount();
+    const std::shared_ptr<Kataglyphis::Model> model = loader.uploadParsed();
+    ASSERT_NE(model, nullptr) << "the four-mesh cube did not upload";
+    EXPECT_EQ(Kataglyphis::VulkanRendererInternals::CommandBufferManager::singleUseSubmitCount() - fences_before, 0U)
+      << "the upload waited on a fence";
+    EXPECT_EQ(queue.hostWaitCount() - waits_before, 0U) << "the upload waited for the GPU";
+    EXPECT_EQ(queue.submitCount() - submits_before, 1U) << "the model's buffers and texture took more than one fill";
+    EXPECT_EQ(loader.getUploadSubmits(), 1U);
+    ASSERT_EQ(model->getMeshCount(), 4U);
+    for (std::size_t slot = 0; slot < model->getTextures().size(); ++slot) {
+        EXPECT_TRUE(model->getTextures()[slot].hasImageView()) << "slot " << slot << "'s fill failed";
+    }
+
+    // Released at once: cleanUp waits for the fill instead of freeing what its copies write.
+    model->cleanUp();
+    harness.render_frame();
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
+}
+
+// The scene's own loads, the startup parse's and a replace's, go through the renderer's queue and never wait.
+TEST(Integration, AnAsyncLoadLandsWithoutTheCpuWaitingForItsUpload)
+{
+    SKIP_WITHOUT_GPU();
+
+    ScopedModelOverride rig(SHADOW_RIG_MODEL);
+    EngineHarness harness;
+    harness.render_frames(3);
+    Kataglyphis::UploadQueue &queue = harness.renderer->getUploadQueue();
+    EXPECT_GE(queue.submitCount(), 1U) << "the startup load did not upload through the renderer's queue";
+    const std::uint64_t submits_before = queue.submitCount();
+    const std::uint64_t waits_before = queue.hostWaitCount();
+
+    harness.scene->beginModelReplaceAsync("Models/GltfTest/cube_textured.gltf");
+    harness.wait_for_model();
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+    ASSERT_EQ(harness.scene->getModelCount(), 1U) << "the replace did not land";
+    EXPECT_EQ(queue.submitCount() - submits_before, 1U) << "the replace did not upload through the renderer's queue";
+    EXPECT_EQ(queue.hostWaitCount() - waits_before, 0U) << "the replace waited for the GPU";
+    // Past the frames in flight the replaced rig is released, and with it nothing the upload still writes.
+    harness.render_frames(4);
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
+}
+
+// The split hand-over against a fence-waited fill, the one route every device takes alike, llvmpipe split too.
+TEST(Integration, AFillHandedOverInASubmitOfItsOwnDrawsAsAFenceWaitedFillDoes)
+{
+    SKIP_WITHOUT_GPU();
+
+    {
+        ScopedModelOverride rig(SHADOW_RIG_MODEL);
+        EngineHarness probe;
+        SKIP_WITHOUT_FRAME_CAPTURE(probe);
+    }
+    const auto draw_card = [](bool through_queue, std::vector<uint8_t> &before) {
+        ScopedModelOverride rig(SHADOW_RIG_MODEL);
+        EngineHarness harness;
+        harness.useForwardRaster();
+        Kataglyphis::UploadQueue &queue = harness.renderer->getUploadQueue();
+        queue.splitSubmitsForTesting(true);
+        harness.render_frames(3);
+        if (!through_queue) { harness.scene->setUploadQueue({}); }
+        uint32_t width = 0;
+        uint32_t height = 0;
+        before = harness.capture_frame(width, height);
+        const std::uint64_t submits_before = queue.submitCount();
+        const std::uint64_t waits_before = queue.hostWaitCount();
+        EXPECT_TRUE(harness.renderer->addModel(UV_TRANSFORM_MODEL, panel_free_card_placement()).has_value())
+          << "the textured card did not load";
+        EXPECT_EQ(queue.submitCount() - submits_before, through_queue ? 1U : 0U)
+          << (through_queue ? "the card did not upload through the queue" : "the fenced card used the queue");
+        EXPECT_EQ(queue.hostWaitCount(), waits_before) << "the split submit waited for the GPU";
+        harness.render_frames(3);
+        EXPECT_FALSE(harness.renderer->hasDeviceLost());
+        return harness.capture_frame(width, height);
+    };
+
+    std::vector<uint8_t> before;
+    const std::vector<uint8_t> fenced = draw_card(false, before);
+    ASSERT_FALSE(fenced.empty());
+    std::vector<uint8_t> split_before;
+    const std::vector<uint8_t> split = draw_card(true, split_before);
+    ASSERT_EQ(split.size(), fenced.size());
+    ASSERT_EQ(before.size(), fenced.size());
+
+    std::size_t card_pixels = 0;
+    std::size_t differing = 0;
+    for (std::size_t pixel = 0; pixel < fenced.size() / 4U; ++pixel) {
+        if (channel_delta(before, fenced, pixel) != 0) { ++card_pixels; }
+        if (channel_delta(split, fenced, pixel) != 0) { ++differing; }
+    }
+    // Control: the card reaches the compared pixels, so a texture the hand-over left unwritten would show.
+    EXPECT_GT(card_pixels, 200U) << "the card did not change the frame";
+    EXPECT_EQ(differing, 0U) << "the split hand-over drew the card unlike the fence-waited fill";
+}
+
+namespace {
+// Holds the graphics queue until opened, at scope exit at the latest, so a failed assertion cannot hang the teardown.
+class QueueGate
+{
+  public:
+    explicit QueueGate(const Kataglyphis::VulkanDevice &in_device) : device(in_device)
+    {
+        vk::SemaphoreTypeCreateInfo type{ vk::SemaphoreType::eTimeline, 0 };
+        vk::SemaphoreCreateInfo info{};
+        info.pNext = &type;
+        auto [result, created] = device.getLogicalDevice().createSemaphoreUnique(info);
+        if (result != vk::Result::eSuccess) { return; }
+        const vk::SemaphoreSubmitInfo wait{ created.get(), 1, vk::PipelineStageFlagBits2::eAllCommands };
+        vk::SubmitInfo2 gated{};
+        gated.waitSemaphoreInfoCount = 1;
+        gated.pWaitSemaphoreInfos = &wait;
+        if (device.getGraphicsQueue().submit2(gated) == vk::Result::eSuccess) { semaphore = std::move(created); }
+    }
+    QueueGate(const QueueGate &) = delete;
+    QueueGate &operator=(const QueueGate &) = delete;
+    QueueGate(QueueGate &&) = delete;
+    QueueGate &operator=(QueueGate &&) = delete;
+    ~QueueGate() { open(); }
+
+    [[nodiscard]] bool held() const { return static_cast<bool>(semaphore) && !opened; }
+    void open()
+    {
+        if (!held()) { return; }
+        opened = true;
+        std::ignore = device.getLogicalDevice().signalSemaphore(vk::SemaphoreSignalInfo{ semaphore.get(), 1 });
+    }
+
+  private:
+    const Kataglyphis::VulkanDevice &device;
+    vk::UniqueSemaphore semaphore;
+    bool opened = false;
+};
+}// namespace
+
+namespace {
+// Fails one call of a dispatcher entry as a driver would, without making it, so the engine's own result check runs.
+namespace upload_faults {
+    int calls = 0;
+    // The call that fails, counted from 1; 0 fails every call.
+    int fail_call = 0;
+    VkResult failure = VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    PFN_vkAllocateCommandBuffers real_allocate = nullptr;
+    PFN_vkBeginCommandBuffer real_begin = nullptr;
+    PFN_vkEndCommandBuffer real_end = nullptr;
+    PFN_vkQueueSubmit2 real_submit = nullptr;
+    PFN_vkWaitSemaphores real_wait = nullptr;
+
+    bool failsNow()
+    {
+        ++calls;
+        return fail_call == 0 || calls == fail_call;
+    }
+    VKAPI_ATTR VkResult VKAPI_CALL allocate(VkDevice device,
+      const VkCommandBufferAllocateInfo *info,
+      VkCommandBuffer *buffers)
+    { return failsNow() ? failure : real_allocate(device, info, buffers); }
+    VKAPI_ATTR VkResult VKAPI_CALL begin(VkCommandBuffer commands, const VkCommandBufferBeginInfo *info)
+    { return failsNow() ? failure : real_begin(commands, info); }
+    VKAPI_ATTR VkResult VKAPI_CALL end(VkCommandBuffer commands) { return failsNow() ? failure : real_end(commands); }
+    VKAPI_ATTR VkResult VKAPI_CALL submit(VkQueue queue, uint32_t count, const VkSubmitInfo2 *submits, VkFence fence)
+    { return failsNow() ? failure : real_submit(queue, count, submits, fence); }
+    VKAPI_ATTR VkResult VKAPI_CALL wait(VkDevice device, const VkSemaphoreWaitInfo *info, uint64_t timeout)
+    { return failsNow() ? failure : real_wait(device, info, timeout); }
+}// namespace upload_faults
+
+enum class UploadFault : std::uint8_t { Allocate, Begin, End, Submit, Wait };
+
+// The fault stays armed for the scope's life, which must end before anything else submits or waits.
+class ScopedUploadFault
+{
+  public:
+    ScopedUploadFault(UploadFault in_fault, int failCall, VkResult failure) : fault(in_fault)
+    {
+        upload_faults::calls = 0;
+        upload_faults::fail_call = failCall;
+        upload_faults::failure = failure;
+        auto &dispatcher = VULKAN_HPP_DEFAULT_DISPATCHER;
+        switch (fault) {
+        case UploadFault::Allocate:
+            upload_faults::real_allocate = std::exchange(dispatcher.vkAllocateCommandBuffers, &upload_faults::allocate);
+            break;
+        case UploadFault::Begin:
+            upload_faults::real_begin = std::exchange(dispatcher.vkBeginCommandBuffer, &upload_faults::begin);
+            break;
+        case UploadFault::End:
+            upload_faults::real_end = std::exchange(dispatcher.vkEndCommandBuffer, &upload_faults::end);
+            break;
+        case UploadFault::Submit:
+            upload_faults::real_submit = std::exchange(dispatcher.vkQueueSubmit2, &upload_faults::submit);
+            break;
+        case UploadFault::Wait:
+            upload_faults::real_wait = std::exchange(dispatcher.vkWaitSemaphores, &upload_faults::wait);
+            break;
+        }
+    }
+    ScopedUploadFault(const ScopedUploadFault &) = delete;
+    ScopedUploadFault &operator=(const ScopedUploadFault &) = delete;
+    ScopedUploadFault(ScopedUploadFault &&) = delete;
+    ScopedUploadFault &operator=(ScopedUploadFault &&) = delete;
+    ~ScopedUploadFault()
+    {
+        auto &dispatcher = VULKAN_HPP_DEFAULT_DISPATCHER;
+        switch (fault) {
+        case UploadFault::Allocate:
+            dispatcher.vkAllocateCommandBuffers = upload_faults::real_allocate;
+            break;
+        case UploadFault::Begin:
+            dispatcher.vkBeginCommandBuffer = upload_faults::real_begin;
+            break;
+        case UploadFault::End:
+            dispatcher.vkEndCommandBuffer = upload_faults::real_end;
+            break;
+        case UploadFault::Submit:
+            dispatcher.vkQueueSubmit2 = upload_faults::real_submit;
+            break;
+        case UploadFault::Wait:
+            dispatcher.vkWaitSemaphores = upload_faults::real_wait;
+            break;
+        }
+    }
+
+    [[nodiscard]] int calls() const { return upload_faults::calls; }
+
+  private:
+    UploadFault fault;
+};
+
+auto countErrors(const Kataglyphis::TestSupport::ScopedLogCapture &capture, std::string_view text) -> std::size_t
+{
+    const std::vector<Kataglyphis::TestSupport::CapturedRecord> records = capture.records();
+    return static_cast<std::size_t>(
+      std::count_if(records.begin(), records.end(), [text](const Kataglyphis::TestSupport::CapturedRecord &record) {
+          return record.level >= spdlog::level::err && record.text.find(text) != std::string::npos;
+      }));
+}
+}// namespace
+
+// The line a GPU host reads to confirm its route named neither the route nor the two families.
+TEST(Integration, TheStartupLogNamesTheUploadRouteAndBothQueueFamilies)
+{
+    SKIP_WITHOUT_GPU();
+
+    const Kataglyphis::TestSupport::ScopedLogCapture capture;
+    ScopedModelOverride rig(SHADOW_RIG_MODEL);
+    EngineHarness harness;
+    const std::shared_ptr<Kataglyphis::VulkanDevice> device = harness.renderer->sharedDevice();
+    const Kataglyphis::UploadQueue &queue = harness.renderer->getUploadQueue();
+    EXPECT_EQ(queue.families().uploadFamily, device->getUploadQueueFamily());
+    EXPECT_EQ(queue.families().graphicsFamily, device->getGraphicsQueueFamily());
+
+    const std::vector<vk::QueueFamilyProperties> families = device->getPhysicalDevice().getQueueFamilyProperties();
+    ASSERT_LT(device->getUploadQueueFamily(), families.size());
+    const vk::QueueFlags upload_flags = families[device->getUploadQueueFamily()].queueFlags;
+    Kataglyphis::UploadRouteKind expected = Kataglyphis::UploadRouteKind::GraphicsQueue;
+    if (device->getUploadQueueFamily() != device->getGraphicsQueueFamily()) {
+        EXPECT_FALSE(upload_flags & vk::QueueFlagBits::eGraphics) << "the upload family is a graphics one";
+        expected = (upload_flags & vk::QueueFlagBits::eCompute) ? Kataglyphis::UploadRouteKind::ComputeFamily
+                                                                : Kataglyphis::UploadRouteKind::TransferFamily;
+    }
+    EXPECT_EQ(queue.route(), expected);
+
+    const std::string line = Kataglyphis::uploadRouteLine(
+      expected, Kataglyphis::UploadOwnership{ device->getUploadQueueFamily(), device->getGraphicsQueueFamily() });
+    const std::vector<Kataglyphis::TestSupport::CapturedRecord> records = capture.records();
+    const auto logged = std::find_if(
+      records.begin(), records.end(), [](const auto &record) { return record.text.starts_with("Uploads run on "); });
+    ASSERT_NE(logged, records.end()) << "the renderer logged no upload route";
+    EXPECT_EQ(logged->level, spdlog::level::info);
+    EXPECT_EQ(logged->text, line);
+}
+
+// A ring wait that ends without the copies, as on a lost device, recursed until the stack overflowed.
+TEST(Integration, AFillWhoseRingWaitEndsEarlyTakesANewRingInsteadOfWaitingAgain)
+{
+    SKIP_WITHOUT_GPU();
+
+    ScopedModelOverride rig(SHADOW_RIG_MODEL);
+    EngineHarness harness;
+    harness.render_frames(2);
+    const std::shared_ptr<Kataglyphis::VulkanDevice> device = harness.renderer->sharedDevice();
+    vk::CommandPoolCreateInfo pool_info{};
+    pool_info.flags = vk::CommandPoolCreateFlagBits::eResetCommandBuffer;
+    pool_info.queueFamilyIndex = device->getGraphicsQueueFamily();
+    auto [pool_result, pool] = device->getLogicalDevice().createCommandPoolUnique(pool_info);
+    ASSERT_EQ(pool_result, vk::Result::eSuccess);
+
+    constexpr std::size_t kBuffers = 4;
+    constexpr vk::DeviceSize kBytes = 4096;
+    Kataglyphis::UploadQueue &queue = harness.renderer->getUploadQueue();
+    // Split, so an upload family's copies still wait for their acquire behind the gate.
+    queue.splitSubmitsForTesting(true);
+    // A timeout returns eTimeout, which vulkan.hpp's enhanced wait accepts; a lost device's result it asserts on.
+    for (const bool lost : { false, true }) {
+        SCOPED_TRACE(lost ? "the wait reports a lost device" : "the wait times out");
+        const Kataglyphis::TestSupport::ScopedLogCapture capture;
+        std::vector<Kataglyphis::VulkanBuffer> targets(kBuffers);
+        QueueGate gate(*device);
+        ASSERT_TRUE(gate.held()) << "the gate was not submitted";
+        const std::uint64_t waits_before = queue.hostWaitCount();
+        {
+            // An early return restores the wait, which the queue's teardown needs to outlast the gated copies.
+            const std::unique_ptr<Kataglyphis::UploadQueue, void (*)(Kataglyphis::UploadQueue *)> restore(
+              &queue, [](Kataglyphis::UploadQueue *owner) {
+                  owner->waitTimeoutForTesting(std::numeric_limits<std::uint64_t>::max());
+              });
+            Kataglyphis::UploadBatch batch(device, pool.get(), kBytes, &queue);
+            {
+                std::optional<ScopedUploadFault> fault;
+                if (lost) {
+                    fault.emplace(UploadFault::Wait, 0, VK_ERROR_DEVICE_LOST);
+                } else {
+                    queue.waitTimeoutForTesting(0);
+                }
+                for (std::size_t index = 0; index < kBuffers; ++index) {
+                    targets[index].create(device,
+                      "early ring wait target",
+                      kBytes,
+                      vk::BufferUsageFlagBits::eTransferDst,
+                      vk::MemoryPropertyFlagBits::eDeviceLocal);
+                    const std::span<std::byte> staged = batch.stageBuffer(targets[index].getBuffer(), kBytes);
+                    ASSERT_EQ(staged.size(), kBytes) << "fill " << index << " got no ring";
+                    std::fill(staged.begin(), staged.end(), std::byte{ 1 });
+                }
+                ASSERT_TRUE(batch.finish());
+                if (fault) { EXPECT_GE(fault->calls(), 1) << "no wait reached the lost device"; }
+            }
+            EXPECT_EQ(queue.ringsInFlight(), kBuffers) << "a ring was reused while the gate held its copies";
+            EXPECT_GE(queue.hostWaitCount() - waits_before, kBuffers - Kataglyphis::UploadQueue::kMaxRingsInFlight)
+              << "the fills past the bound did not wait first";
+            EXPECT_GE(countErrors(capture, "UploadQueue: waiting for fill"), 1U) << "the failed wait was not reported";
+            queue.waitTimeoutForTesting(std::numeric_limits<std::uint64_t>::max());
+            gate.open();
+            batch.ticket().wait();
+        }
+        queue.collect();
+        EXPECT_EQ(queue.ringsInFlight(), 0U);
+    }
+    queue.splitSubmitsForTesting(false);
+    harness.render_frame();
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
+}
+
+// vulkan.hpp's enhanced calls assert on a failure without exceptions, so a fill's own error paths never ran.
+TEST(Integration, AFillWhoseVulkanCallFailsReportsItAndLeavesNothingPending)
+{
+    SKIP_WITHOUT_GPU();
+
+    ScopedModelOverride rig(SHADOW_RIG_MODEL);
+    EngineHarness harness;
+    harness.render_frames(2);
+    const std::shared_ptr<Kataglyphis::VulkanDevice> device = harness.renderer->sharedDevice();
+    vk::CommandPoolCreateInfo pool_info{};
+    pool_info.flags = vk::CommandPoolCreateFlagBits::eResetCommandBuffer;
+    pool_info.queueFamilyIndex = device->getGraphicsQueueFamily();
+    auto [pool_result, pool] = device->getLogicalDevice().createCommandPoolUnique(pool_info);
+    ASSERT_EQ(pool_result, vk::Result::eSuccess);
+
+    struct Case
+    {
+        const char *name;
+        bool split;
+        UploadFault fault;
+        int failCall;
+        const char *error;
+        // The copies were submitted before the failure.
+        bool copiesSubmitted;
+    };
+    // Split, finish records the acquire first: its allocate, begin and end, then the copies' end and two submits.
+    const std::array<Case, 8> cases{ {
+      { "the acquire's allocate", true, UploadFault::Allocate, 1, "no command buffer for the upload acquire", false },
+      { "the acquire's begin", true, UploadFault::Begin, 1, "the upload acquire did not begin", false },
+      { "the acquire's end", true, UploadFault::End, 1, "the upload acquire did not end", false },
+      { "the split copies' end", true, UploadFault::End, 2, "the upload fill did not end", false },
+      { "the split copies' submit", true, UploadFault::Submit, 1, "a fill's submit failed", false },
+      { "the acquire's submit", true, UploadFault::Submit, 2, "a fill's submit failed", true },
+      { "the copies' end", false, UploadFault::End, 1, "the upload fill did not end", false },
+      { "the copies' submit", false, UploadFault::Submit, 1, "a fill's submit failed", false },
+    } };
+    Kataglyphis::UploadQueue &queue = harness.renderer->getUploadQueue();
+    for (const Case &tested : cases) {
+        SCOPED_TRACE(tested.name);
+        queue.splitSubmitsForTesting(tested.split);
+        const Kataglyphis::TestSupport::ScopedLogCapture capture;
+        const std::uint64_t submits_before = queue.submitCount();
+        const std::uint64_t waits_before = queue.hostWaitCount();
+        Kataglyphis::VulkanBuffer target;
+        target.create(device,
+          "failed fill target",
+          256,
+          vk::BufferUsageFlagBits::eTransferDst,
+          vk::MemoryPropertyFlagBits::eDeviceLocal);
+        {
+            Kataglyphis::UploadBatch batch(device, pool.get(), 256, &queue);
+            ASSERT_EQ(batch.stageBuffer(target.getBuffer(), 256).size(), 256U);
+            {
+                const ScopedUploadFault fault(tested.fault, tested.failCall, VK_ERROR_OUT_OF_DEVICE_MEMORY);
+                EXPECT_FALSE(batch.finish()) << "the failed fill reported success";
+                EXPECT_GE(fault.calls(), tested.failCall) << "the fill never made the failing call";
+            }
+            EXPECT_TRUE(batch.ticket().point.empty());
+        }
+        EXPECT_EQ(countErrors(capture, tested.error), 1U) << "the fill's own error path did not run";
+        EXPECT_EQ(queue.submitCount() - submits_before, tested.copiesSubmitted ? 1U : 0U)
+          << "copies were submitted that no acquire follows, or the submitted ones went uncounted";
+        if (!tested.copiesSubmitted) {
+            EXPECT_EQ(queue.hostWaitCount(), waits_before) << "the fill waited for copies it never submitted";
+        }
+        EXPECT_EQ(queue.ringsInFlight(), 0U) << "the failed fill still holds its ring";
+    }
+    queue.splitSubmitsForTesting(false);
+    harness.render_frame();
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
+}
+
+// The ring is reused within a load: a fill must not write bytes a submitted copy has yet to read.
+TEST(Integration, FillsPastTheRingReuseItsBytesOnlyOnceTheirCopiesEnd)
+{
+    SKIP_WITHOUT_GPU();
+
+    ScopedModelOverride rig(SHADOW_RIG_MODEL);
+    EngineHarness harness;
+    harness.render_frames(2);
+    const std::shared_ptr<Kataglyphis::VulkanDevice> device = harness.renderer->sharedDevice();
+    vk::CommandPoolCreateInfo pool_info{};
+    pool_info.flags = vk::CommandPoolCreateFlagBits::eResetCommandBuffer;
+    pool_info.queueFamilyIndex = device->getGraphicsQueueFamily();
+    auto [pool_result, pool] = device->getLogicalDevice().createCommandPoolUnique(pool_info);
+    ASSERT_EQ(pool_result, vk::Result::eSuccess);
+
+    constexpr std::size_t kBuffers = 8;
+    constexpr vk::DeviceSize kBytes = 4096;
+    for (const bool split : { false, true }) {
+        Kataglyphis::UploadQueue &queue = harness.renderer->getUploadQueue();
+        queue.splitSubmitsForTesting(split);
+        std::vector<Kataglyphis::VulkanBuffer> targets(kBuffers);
+        const std::uint64_t submits_before = queue.submitCount();
+        const std::uint64_t waits_before = queue.hostWaitCount();
+        // The queue holds every copy until the host opens this gate, so a ring reused early is overwritten.
+        vk::SemaphoreTypeCreateInfo gate_type{ vk::SemaphoreType::eTimeline, 0 };
+        vk::SemaphoreCreateInfo gate_info{};
+        gate_info.pNext = &gate_type;
+        auto [gate_result, gate] = device->getLogicalDevice().createSemaphoreUnique(gate_info);
+        ASSERT_EQ(gate_result, vk::Result::eSuccess);
+        const vk::SemaphoreSubmitInfo gate_wait{ gate.get(), 1, vk::PipelineStageFlagBits2::eAllCommands };
+        vk::SubmitInfo2 gated{};
+        gated.waitSemaphoreInfoCount = 1;
+        gated.pWaitSemaphoreInfos = &gate_wait;
+        ASSERT_EQ(device->getGraphicsQueue().submit2(gated), vk::Result::eSuccess);
+        {
+            const std::jthread opener([&device, gate = gate.get()] {
+                std::this_thread::sleep_for(std::chrono::milliseconds(500));
+                std::ignore = device->getLogicalDevice().signalSemaphore(vk::SemaphoreSignalInfo{ gate, 1 });
+            });
+            // One buffer per ring, so every fill after the second reuses a ring a copy has read.
+            Kataglyphis::UploadBatch batch(device, pool.get(), kBytes, &queue);
+            for (std::size_t index = 0; index < kBuffers; ++index) {
+                targets[index].create(device,
+                  "ring reuse target",
+                  kBytes,
+                  vk::BufferUsageFlagBits::eTransferDst | vk::BufferUsageFlagBits::eTransferSrc,
+                  vk::MemoryPropertyFlagBits::eDeviceLocal);
+                const std::span<std::byte> staged = batch.stageBuffer(targets[index].getBuffer(), kBytes);
+                ASSERT_EQ(staged.size(), kBytes);
+                std::fill(staged.begin(), staged.end(), static_cast<std::byte>(index + 1U));
+            }
+            ASSERT_TRUE(batch.finish());
+            EXPECT_EQ(queue.submitCount() - submits_before, kBuffers) << "each buffer was to fill a ring of its own";
+            EXPECT_GE(queue.hostWaitCount() - waits_before, 1U) << "the third fill took a ring the gate still held";
+            batch.ticket().wait();
+        }
+
+        Kataglyphis::VulkanBuffer readback;
+        readback.create(device,
+          "ring reuse readback",
+          kBytes * kBuffers,
+          vk::BufferUsageFlagBits::eTransferDst,
+          vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
+        ASSERT_NE(readback.getMappedData(), nullptr);
+        vk::CommandBuffer commands = Kataglyphis::VulkanRendererInternals::CommandBufferManager::beginCommandBuffer(
+          device->getLogicalDevice(), pool.get());
+        ASSERT_TRUE(static_cast<bool>(commands));
+        for (std::size_t index = 0; index < kBuffers; ++index) {
+            commands.copyBuffer(
+              targets[index].getBuffer(), readback.getBuffer(), vk::BufferCopy{ 0, index * kBytes, kBytes });
+        }
+        ASSERT_TRUE(Kataglyphis::VulkanRendererInternals::CommandBufferManager::endAndSubmitCommandBuffer(
+          device->getLogicalDevice(), pool.get(), device->getGraphicsQueue(), commands));
+        const auto *bytes = static_cast<const unsigned char *>(readback.getMappedData());
+        for (std::size_t index = 0; index < kBuffers; ++index) {
+            const auto expected = static_cast<unsigned char>(index + 1U);
+            const std::size_t wrong = static_cast<std::size_t>(std::count_if(bytes + index * kBytes,
+              bytes + (index + 1U) * kBytes,
+              [expected](unsigned char b) { return b != expected; }));
+            EXPECT_EQ(wrong, 0U) << (split ? "split" : "single") << " submits: buffer " << index
+                                 << " holds bytes of another fill";
+        }
+    }
+    harness.renderer->getUploadQueue().splitSubmitsForTesting(false);
 }

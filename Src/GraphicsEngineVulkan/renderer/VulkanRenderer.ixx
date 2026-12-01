@@ -54,6 +54,7 @@ import kataglyphis.vulkan.screenshot_writer;
 import kataglyphis.vulkan.swapchain;
 import kataglyphis.vulkan.scene;
 import kataglyphis.vulkan.texture;
+import kataglyphis.vulkan.upload_queue;
 import kataglyphis.vulkan.window;
 
 export namespace Kataglyphis {
@@ -144,6 +145,8 @@ class VulkanRenderer
     bool supportsHardwareRaytracing() const;
     // What the editor's ImGui Vulkan backend is created against.
     [[nodiscard]] std::shared_ptr<VulkanDevice> sharedDevice() const { return device; }
+    /// The queue every scene load uploads through, so a test counts its submits and waits.
+    [[nodiscard]] UploadQueue &getUploadQueue() { return *uploadQueue; }
     [[nodiscard]] vk::Instance vulkanInstance() const { return instance->getVulkanInstance(); }
     [[nodiscard]] vk::Format swapChainFormat() const { return vulkanSwapChain.getSwapChainFormat(); }
     [[nodiscard]] uint32_t swapChainImageCount() const { return vulkanSwapChain.getNumberSwapChainImages(); }
@@ -375,6 +378,8 @@ class VulkanRenderer
     void create_command_pool();
     // Destroyed after every member below it, all of which allocate or record from it.
     vk::UniqueCommandPool graphics_command_pool;
+    // Owns its two pools; the scene's loads hold it weakly, and its models' release waits on it.
+    std::shared_ptr<UploadQueue> uploadQueue;
 
     // uniform buffers
     VulkanRendererInternals::GlobalUBO globalUBO{};

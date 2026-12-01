@@ -12,7 +12,7 @@ README.md | avg-sentence | 14.7
 README.md | long-share | 0.0
 README.md | ids-per-k | 0.0
 README.md | bold-per-k | 8.0
-docs/source/README.md | avg-sentence | 17.2
+docs/source/README.md | avg-sentence | 17.1
 docs/source/README.md | long-share | 20.0
 docs/source/README.md | ids-per-k | 0.0
 docs/source/README.md | bold-per-k | 3.0
@@ -52,10 +52,10 @@ docs/source/literature.md | avg-sentence | 4.7
 docs/source/literature.md | long-share | 0.0
 docs/source/literature.md | ids-per-k | 0.0
 docs/source/literature.md | bold-per-k | 0.0
-docs/source/model-loading.md | avg-sentence | 28.6
-docs/source/model-loading.md | long-share | 38.6
-docs/source/model-loading.md | ids-per-k | 1.4
-docs/source/model-loading.md | bold-per-k | 6.0
+docs/source/model-loading.md | avg-sentence | 27.0
+docs/source/model-loading.md | long-share | 33.9
+docs/source/model-loading.md | ids-per-k | 1.3
+docs/source/model-loading.md | bold-per-k | 5.8
 docs/source/path-tracing.md | avg-sentence | 32.5
 docs/source/path-tracing.md | long-share | 46.0
 docs/source/path-tracing.md | ids-per-k | 4.4

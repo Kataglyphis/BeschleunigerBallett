@@ -9,6 +9,7 @@ module;
 #include <vulkan/vulkan.hpp>
 
 #include "scene/TextureFit.hpp"
+#include "vulkan_base/UploadRoute.hpp"
 
 export module kataglyphis.vulkan.texture;
 
@@ -18,27 +19,33 @@ import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.image;
 import kataglyphis.vulkan.image_view;
 import kataglyphis.vulkan.buffer;
+// Re-exported: UploadBatch takes an UploadQueue and hands out its UploadTicket.
+export import kataglyphis.vulkan.upload_queue;
 
 export namespace Kataglyphis {
 class Texture;
 
 /// Records many textures' and buffers' uploads into one command buffer through one staging ring, a host-visible buffer
-/// filled front to back and reused after each submit: one fence wait per fill instead of one per upload. A staged
+/// filled front to back. Through an UploadQueue each fill is submitted without a wait and the next takes another
+/// ring; without one, on `command_pool`'s graphics queue, the ring is reused after a fence wait per fill. A staged
 /// Texture must stay where it is until finish(), which writes or, on a failed submit, empties it.
 class UploadBatch
 {
   public:
     UploadBatch(std::shared_ptr<VulkanDevice> device,// DEVICE_SINK_OK: moved into member
       vk::CommandPool command_pool,
-      vk::DeviceSize expected_bytes);
+      vk::DeviceSize expected_bytes,
+      UploadQueue *queue = nullptr);
     UploadBatch(const UploadBatch &) = delete;
     UploadBatch &operator=(const UploadBatch &) = delete;
     UploadBatch(UploadBatch &&) = delete;
     UploadBatch &operator=(UploadBatch &&) = delete;
     ~UploadBatch();
 
-    /// Submits what is recorded and waits for it; false when that submit failed.
+    /// Submits what is recorded, waiting for it only without an UploadQueue; false when that submit failed.
     bool finish();
+    /// What a release of the staged resources waits for, the batch's last fill; empty without an UploadQueue.
+    [[nodiscard]] UploadTicket ticket() const;
 
     /// Records a copy of `byteCount` bytes into `target`, which the caller created; the ring bytes to fill before the
     /// next stage, or empty when there is no room or command buffer. A failed submit leaves the buffer unwritten.
@@ -68,12 +75,17 @@ class UploadBatch
 
     std::shared_ptr<VulkanDevice> device;
     vk::CommandPool command_pool;
+    UploadQueue *queue = nullptr;
     vk::DeviceSize ring_bytes = 0;
     VulkanBuffer staging;
     vk::DeviceSize capacity = 0;
     vk::DeviceSize used = 0;
     vk::CommandBuffer command_buffer;
     std::vector<Texture *> pending;
+    // The open fill's resources, which its submit hands to the graphics queue.
+    std::vector<UploadedImage> fill_images;
+    std::vector<vk::Buffer> fill_buffers;
+    UploadPoint last_fill;
     std::size_t staged_count = 0;
     std::size_t submit_count = 0;
 };
@@ -208,11 +220,13 @@ class Texture
       vk::Format texture_format,
       uint32_t level_count,
       const ChainLevel &base);
-    // Transitions, copies the stored levels from `staging` at `staging_offset` and leaves the chain shader-readable.
+    // Transitions and copies the stored levels from `staging` at `staging_offset`; a batch's chain stays in
+    // TRANSFER_DST for the fill's hand-over, any other leaves shader-readable.
     void recordChainUpload(vk::CommandBuffer command_buffer,
       vk::Buffer staging,
       vk::DeviceSize staging_offset,
-      std::span<const ChainLevel> stored);
+      std::span<const ChainLevel> stored,
+      bool leave_for_hand_over = false);
     void createChainView(const std::shared_ptr<VulkanDevice> &device, vk::Format texture_format);
 
     uint32_t mip_levels = 0;

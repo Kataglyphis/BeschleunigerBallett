@@ -132,6 +132,7 @@ Kataglyphis::VulkanRenderer::VulkanRenderer(Kataglyphis::Frontend::Window *in_wi
     device = std::make_shared<VulkanDevice>(instance, create_surface());
 
     create_command_pool();
+    scene->setUploadQueue(uploadQueue);
 
     vulkanSwapChain.initVulkanContext(device, window, device->getSurface(), settings.renderer.vsync);
     updateSceneExtent();
@@ -456,6 +457,8 @@ void Kataglyphis::VulkanRenderer::updateStateDueToUserInput(const RenderSettings
     output.publishedFlySpeed.reset();
     const GUISceneSharedVars &sceneSettings = settings.scene;
 
+    // Before the poll: a model's upload takes rings, and the fills done by now give theirs back.
+    uploadQueue->collect();
     // Polled first, so the rest of the frame sees a model on the frame it arrives.
     bool published_load = false;
     const bool load_was_pending = scene->isModelLoadPending();
@@ -2388,6 +2391,23 @@ void Kataglyphis::VulkanRenderer::create_command_pool()
         debug::nameObject(device->getLogicalDevice(), pool, "graphics commands");
         graphics_command_pool = vk::UniqueCommandPool(pool, device->getLogicalDevice());
     }
+
+    // The upload queue frees each fill's command buffers on its own, so its pools serve nothing else.
+    const auto create_upload_pool = [this](uint32_t family, const char *name) {
+        vk::CommandPoolCreateInfo pool_info{};
+        pool_info.flags = vk::CommandPoolCreateFlagBits::eTransient;
+        pool_info.queueFamilyIndex = family;
+        vk::CommandPool pool{};
+        vkCheck(device->getLogicalDevice().createCommandPool(&pool_info, nullptr, &pool),
+          "Failed to create an upload command pool!");
+        debug::nameObject(device->getLogicalDevice(), pool, name);
+        return pool;
+    };
+    const vk::CommandPool upload_pool = create_upload_pool(device->getUploadQueueFamily(), "upload commands");
+    const vk::CommandPool acquire_pool = device->getUploadQueueFamily() != device->getGraphicsQueueFamily()
+                                           ? create_upload_pool(device->getGraphicsQueueFamily(), "upload acquires")
+                                           : vk::CommandPool{};
+    uploadQueue = std::make_shared<UploadQueue>(device, upload_pool, acquire_pool);
 }
 
 void Kataglyphis::VulkanRenderer::create_command_buffers()

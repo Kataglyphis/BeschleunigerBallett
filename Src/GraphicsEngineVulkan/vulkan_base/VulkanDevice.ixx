@@ -35,6 +35,10 @@ class VulkanDevice
     Kataglyphis::VulkanRendererInternals::QueueFamilyIndices getQueueFamilies();
     vk::Queue getGraphicsQueue() const { return graphics_queue; };
     vk::Queue getPresentationQueue() const { return presentation_queue; };
+    [[nodiscard]] uint32_t getGraphicsQueueFamily() const { return graphics_family; };
+    // The queue model uploads copy on, and its family: the graphics queue's where the device has no upload family.
+    [[nodiscard]] vk::Queue getUploadQueue() const { return upload_queue; };
+    [[nodiscard]] uint32_t getUploadQueueFamily() const { return upload_family; };
     // Whether the graphics queue family also exposes eCompute - lets a caller
     // that only has a graphics command pool/queue know if it can dispatch
     // compute work there instead of needing a dedicated compute queue.
@@ -104,6 +108,9 @@ class VulkanDevice
 
     vk::Queue graphics_queue{};
     vk::Queue presentation_queue{};
+    vk::Queue upload_queue{};
+    uint32_t graphics_family = 0;
+    uint32_t upload_family = 0;
     bool graphics_family_supports_compute = false;
     bool deviceSupportsHardwareAcceleratedRRT = true;
     bool deviceSupportsBufferDeviceAddress = false;

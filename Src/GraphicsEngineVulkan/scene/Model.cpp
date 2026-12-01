@@ -19,6 +19,7 @@ import kataglyphis.vulkan.texture;
 import kataglyphis.vulkan.mesh;
 import kataglyphis.vulkan.vertex;
 import kataglyphis.vulkan.sampler_builder;
+import kataglyphis.vulkan.upload_queue;
 
 using namespace Kataglyphis;
 
@@ -29,6 +30,8 @@ Model::Model(const std::shared_ptr<VulkanDevice> &in_device) : device(in_device)
 void Model::cleanUp()
 {
     if (device == nullptr) return;
+    // A model released before its upload landed would free buffers and images a copy still writes.
+    std::exchange(uploadTicket, {}).wait();
     for (Texture &texture : modelTextures) { texture.cleanUp(); }
     modelTextures.clear();
 

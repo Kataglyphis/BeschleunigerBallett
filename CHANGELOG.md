@@ -238,6 +238,19 @@ the GitHub releases themselves.
 
 ### Changed
 
+- Model uploads no longer wait for the GPU (BACKLOG P3). Each staging-ring fill is submitted without a fence through
+  the renderer's `UploadQueue`, which frees its ring once a timeline semaphore reports the copies done; at most two
+  rings are in flight. On a device with a transfer-only (else compute-only) queue family the fills copy there and are
+  released to the graphics queue, whose acquire waits on the copies; on one family, as llvmpipe's, they stay on the
+  graphics queue. The startup log names the route and both queue families. Timeline semaphores are now a device
+  requirement. Tests:
+  `Integration.AModelUploadSubmitsWithoutTheCpuWaitingForTheGpu`,
+  `Integration.AnAsyncLoadLandsWithoutTheCpuWaitingForItsUpload`,
+  `Integration.AFillHandedOverInASubmitOfItsOwnDrawsAsAFenceWaitedFillDoes`,
+  `Integration.FillsPastTheRingReuseItsBytesOnlyOnceTheirCopiesEnd`,
+  `Integration.AFillWhoseRingWaitEndsEarlyTakesANewRingInsteadOfWaitingAgain`,
+  `Integration.AFillWhoseVulkanCallFailsReportsItAndLeavesNothingPending`,
+  `Integration.TheStartupLogNamesTheUploadRouteAndBothQueueFamilies`, `UploadRouteUnit`.
 - A model move that changes the light count, reallocates the punctual shadow cubes or finds no TLAS to update no
   longer drains the device (BACKLOG P3). Its full refresh already retired the old punctual-light buffer, cubes and
   TLAS through `FrameRetireQueue` and marked every image's scene descriptors stale, as a replace does, so the drain in

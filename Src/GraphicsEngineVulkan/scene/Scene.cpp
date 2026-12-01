@@ -35,7 +35,9 @@ void Scene::loadModel(const std::shared_ptr<VulkanDevice> &device, vk::CommandPo
 {
     std::string const modelFileName = sceneConfig::getModelFile();
     spdlog::info("Loading model: {}", modelFileName);
+    const std::shared_ptr<UploadQueue> queue = uploadQueue.lock();
     GltfLoader loader(device, commandPool);
+    loader.setUploadQueue(queue.get());
     std::shared_ptr<Model> const new_model = loader.loadModel(modelFileName, gltfLoadOptions);
 
     if (new_model) {
@@ -60,7 +62,9 @@ std::optional<uint32_t> Scene::loadAdditionalModel(const std::shared_ptr<VulkanD
     // Paths are relative to Resources/, and the app and tests run from different working directories.
     const std::string resolved = sceneConfig::resolveModelPath(modelPath);
     spdlog::info("Loading additional model: {}", resolved);
+    const std::shared_ptr<UploadQueue> queue = uploadQueue.lock();
     GltfLoader loader(device, commandPool);
+    loader.setUploadQueue(queue.get());
     std::shared_ptr<Model> const new_model = loader.loadModel(resolved, gltfLoadOptions);
     if (!new_model) {
         spdlog::error("Failed to load additional model: {}", modelPath);
@@ -124,7 +128,9 @@ bool Scene::pollModelLoad(const std::shared_ptr<VulkanDevice> &device, vk::Comma
         spdlog::error("Asynchronous model parse of {} failed; the scene keeps what it holds.", pendingModelPath);
         return false;
     }
+    const std::shared_ptr<UploadQueue> queue = uploadQueue.lock();
     GltfLoader uploader(device, commandPool);
+    uploader.setUploadQueue(queue.get());
     uploader.adoptParsed(std::move(*parsed));
     new_model = uploader.uploadParsed();
     if (!new_model) {

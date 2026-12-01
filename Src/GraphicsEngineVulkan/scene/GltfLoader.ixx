@@ -22,6 +22,8 @@ import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.model;
 import kataglyphis.vulkan.obj_material;
 import kataglyphis.vulkan.vertex;
+// Re-exported: setUploadQueue takes an UploadQueue.
+export import kataglyphis.vulkan.upload_queue;
 // Re-exported: MeshRange appears in getMeshRanges()'s return type, so consumers
 // (and the parse tests) that import this module see it without a second import.
 export import kataglyphis.vulkan.mesh_range;
@@ -74,6 +76,9 @@ class GltfLoader
     /// so the default constructor stays available for the CPU-only path.
     GltfLoader(std::shared_ptr<VulkanDevice> device, vk::CommandPool command_pool);// DEVICE_SINK_OK: moved into member
     GltfLoader() = default;
+    /// Uploads through `queue` from here on: no fill waits, and each Model waits for its fills only at release.
+    /// Null, the default, waits for every fill on the graphics queue. The queue must outlive the uploads.
+    void setUploadQueue(UploadQueue *queue) { upload_queue = queue; }
     GltfLoader(const GltfLoader &) = default;
     GltfLoader &operator=(const GltfLoader &) = default;
     /// A move is adoptParsed: the moved-from loader reads as unparsed, not as views into the parse it gave away.
@@ -160,6 +165,7 @@ class GltfLoader
 
     std::shared_ptr<VulkanDevice> device;
     vk::CommandPool command_pool;
+    UploadQueue *upload_queue = nullptr;
 
     // OxidANT's result, which the views below point into; untyped, as no module interface may include a bridge header.
     std::shared_ptr<const void> bridge;
