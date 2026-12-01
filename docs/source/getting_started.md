@@ -94,7 +94,8 @@ BeschleunigerBallett [model] [--adapter=<name>] [--gpu=auto|dedicated|integrated
 - `model`: a `.gltf`, `.glb` or `.obj` to start with, ahead of `KATAGLYPHIS_MODEL_OVERRIDE` and the
   build's default scene. A missing or unusable file is logged and the start goes on without it.
 - `--adapter=<name>`: the Vulkan device whose Renderer-tab entry (`llvmpipe (LLVM 21.1.8, 256 bits) (Vulkan)`)
-  contains `<name>`, ignoring case; `KATAGLYPHIS_ADAPTER=<name>` does the same, and the flag wins. A name
+  is `<name>`, else the best-ranked usable one that contains it, ignoring case; `KATAGLYPHIS_ADAPTER=<name>` does the same, and the
+  flag wins. Two devices with the same entry are `... (Vulkan) #1` and `#2`, in the order Vulkan lists them. A name
   no usable device matches is logged and the choice goes on as without it.
 - `--gpu`: without `--adapter`, or when it matches nothing, the best usable device of that type, else
   the best usable one. Automatically a CPU device such as llvmpipe or lavapipe comes last; `--adapter`

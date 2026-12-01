@@ -568,6 +568,15 @@ TEST(BuildIntegrity, PathTracingTakesTheRustTracersPlanDefaultsAndRows)
         EXPECT_EQ(match[1].str(), std::to_string(cpp_default)) << field << "'s default";
     }
 
+    // Both kernels seed a sample from its index in the mean, so a split frame draws what the whole one does.
+    const auto traced = readFileText(repoRoot() / "third_party" / "OxidANT" / "shaders" / "tracer" / "traced.slang");
+    const auto kernel = readFileText(repoRoot() / "Resources" / "ShadersSlang" / "path_tracing" / "path_tracing.slang");
+    ASSERT_TRUE(traced && kernel) << "could not read traced.slang or path_tracing.slang";
+    EXPECT_NE(traced->find("path_rng_seed(index, traceTile.samples.z + i)"), std::string::npos)
+      << "traced.slang no longer seeds each sample from its index in the mean";
+    EXPECT_NE(kernel->find("path_rng_seed(pixelIndex, pc_ray.accumulated + sampleIdx)"), std::string::npos)
+      << "path_tracing.slang no longer seeds each sample from its index in the mean";
+
     const std::size_t furnace_impl = settings->find("impl Default for FurnaceSettings");
     ASSERT_NE(furnace_impl, std::string::npos) << "settings.rs no longer implements Default for FurnaceSettings";
     const std::string furnace_text = settings->substr(furnace_impl);
@@ -845,11 +854,14 @@ TEST(BuildIntegrity, AdapterChoicesFollowRustsAdapterRs)
     for (const char *rule : { R"x(format!("{} ({})", label(info, None), api_name(info.backend)))x",
            R"x(wgpu::Backend::Vulkan => "Vulkan")x",
            "let wanted = name.trim().to_lowercase();",
-           "entry_label(info).to_lowercase().contains(&wanted)",
+           "let whole = best(&|entry| entry == wanted);",
+           "whole.or_else(|| best(&|entry| entry.contains(&wanted)))",
+           R"x(format!("{entry} #{n}"))x",
+           "if arg == FLAG_TERMINATOR {",
            "if arg == ADAPTER_FLAG {",
            R"x(arg.strip_prefix("--adapter="))x",
            "(adapter.filter(|name| !name.trim().is_empty()), rest)",
-           "rest.extend([ADAPTER_FLAG.to_owned(), entry.to_owned()]);",
+           "rest.splice(at..at, [ADAPTER_FLAG.to_owned(), entry.to_owned()]);",
            "AdapterClass::Unknown => 3,",
            "AdapterClass::Cpu => 4,",
            "if name.is_some() {" }) {
@@ -869,6 +881,11 @@ TEST(BuildIntegrity, AdapterChoicesFollowRustsAdapterRs)
           R"x(adapterLabel("", 0xabcd, 0x9a49, ""), "vendor 0xabcd 0x9a49")x" },
         { R"x("Intel 0x9a49 (Intel open-source Mesa driver)")x",
           R"x("Intel 0x9a49 (Intel open-source Mesa driver)")x" },
+        { R"x("NVIDIA GeForce RTX 4090 (Vulkan) #2",)x", R"x("NVIDIA GeForce RTX 4090 (Vulkan) #2",)x" },
+        { R"x(["--adapter=uhd", "--", "--adapter", "scene.glb"])x",
+          R"x({ "--adapter=uhd", "--", "--adapter", "scene.glb" })x" },
+        { R"x(assert_eq!(pick("Radeon Graphics (Vulkan)"), Some(1), "the whole entry");)x",
+          R"x(EXPECT_EQ(pick(adapters, "Radeon Graphics (Vulkan)").index, 1U) << "the whole entry";)x" },
     };
     for (const auto &[rust_case, cpp_case] : cases) {
         EXPECT_NE(rust->find(rust_case), std::string::npos) << "adapter.rs's tests no longer hold: " << rust_case;

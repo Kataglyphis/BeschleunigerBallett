@@ -83,9 +83,9 @@ Changing either slider resets the accumulation (a mean over two different
 estimators is biased). Each sample seeds its RNG from the pixel and its
 index in the running mean (`path_rng_seed(pixel, accumulated + i)`), so the
 tiles and chunks a frame is split into never change which samples a pixel
-draws: only the float summation order moves. Rust seeds a dispatch from its
-first sample's index and lets the chunk continue that stream, so there a
-different chunk size draws other samples of the same mean.
+draws: only the float summation order moves. OxidANT's `traced.slang` seeds
+the same way since the 2026-12-01 pin, where it seeded a dispatch from its
+first sample's index and let the chunk continue that stream.
 
 - **Primary ray** from OxidANT's `camera_ray_through_pixel`
   (`common/camera_ray.slang`) over `clip_to_world(globalUBO)`, the product of

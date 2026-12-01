@@ -133,8 +133,22 @@ inline auto adapterLabel(std::string_view name, std::uint32_t vendor, std::uint3
     return label.empty() ? std::string("unknown adapter") : label;
 }
 
-// One row of the adapter list, and what --adapter matches: `NVIDIA RTX 2000 Ada (Vulkan)`.
+// One device's row of the adapter list before its twins are told apart: `NVIDIA RTX 2000 Ada (Vulkan)`.
 inline auto adapterEntryLabel(std::string_view label) -> std::string { return std::string(label) + " (Vulkan)"; }
+
+// The rows --adapter matches: ` #n` on each that another one repeats, `n` counting its twins in order.
+inline auto distinguishAdapterEntries(std::span<const std::string> entries) -> std::vector<std::string>
+{
+    std::vector<std::string> rows;
+    rows.reserve(entries.size());
+    for (std::size_t index = 0; index < entries.size(); ++index) {
+        const std::string &entry = entries[index];
+        const auto twins = std::ranges::count(entries, entry);
+        const auto nth = std::ranges::count(entries.first(index + 1), entry);
+        rows.push_back(twins < 2 ? entry : entry + " #" + std::to_string(nth));
+    }
+    return rows;
+}
 
 // The command line's --adapter over KATAGLYPHIS_ADAPTER; a blank one names nothing.
 inline auto adapterRequestName(std::optional<std::string> commandLine, std::optional<std::string> environment)
@@ -151,6 +165,10 @@ inline auto adapterNameMatches(std::string_view entryLabel, std::string_view nam
     return adapter_detail::lowered(entryLabel).find(adapter_detail::lowered(adapter_detail::trimmed(name)))
            != std::string::npos;
 }
+
+// The whole entry label, ignoring case: a relaunch on `Radeon Graphics (Vulkan)` must not pick `AMD Radeon Graphics`.
+inline auto adapterNameIsEntry(std::string_view entryLabel, std::string_view name) -> bool
+{ return adapter_detail::lowered(entryLabel) == adapter_detail::lowered(adapter_detail::trimmed(name)); }
 
 // What the renderer requires of a device, as VulkanDevice::unusable_reason reads it.
 struct AdapterFacts
@@ -226,7 +244,7 @@ constexpr auto adapterMatchesMode(AdapterClass type, GpuSelectionMode mode) -> b
     }
 }
 
-// Name first, then --gpu's type, then any usable device; a tie goes to the first listed (scorePhysicalDevice ranks).
+// The whole entry named, then one holding the name, then --gpu's type, then any usable one; a score tie: first listed.
 inline auto chooseAdapter(std::span<const AdapterEntry> adapters,
   const std::optional<std::string> &name,
   GpuSelectionMode mode) -> std::optional<AdapterChoice>
@@ -241,11 +259,11 @@ inline auto chooseAdapter(std::span<const AdapterEntry> adapters,
         return found;
     };
     if (name.has_value()) {
-        if (const auto named =
-              best([&](const AdapterEntry &entry) { return adapterNameMatches(entry.entryLabel, *name); });
-          named.has_value()) {
-            return AdapterChoice{ .index = *named };
+        auto named = best([&](const AdapterEntry &entry) { return adapterNameIsEntry(entry.entryLabel, *name); });
+        if (!named.has_value()) {
+            named = best([&](const AdapterEntry &entry) { return adapterNameMatches(entry.entryLabel, *name); });
         }
+        if (named.has_value()) { return AdapterChoice{ .index = *named }; }
     }
     if (const auto typed = best([&](const AdapterEntry &entry) { return adapterMatchesMode(entry.type, mode); });
       typed.has_value()) {
@@ -313,7 +331,7 @@ inline auto splitAdapterArgument(std::span<const std::string> args) -> SplitAdap
     return split;
 }
 
-// A restart's arguments with --adapter replaced, put before a `--` (unlike Rust) lest it read as two positionals.
+// A restart's arguments with --adapter replaced, put before a `--` lest it read as two positionals.
 inline auto relaunchArguments(std::span<const std::string> args, std::string_view entry) -> std::vector<std::string>
 {
     SplitAdapterArgument split = splitAdapterArgument(args);

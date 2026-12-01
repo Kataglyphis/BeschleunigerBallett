@@ -197,6 +197,14 @@ void Kataglyphis::VulkanDevice::get_physical_device()
         entry.type = adapterClassOf(properties.deviceType);
         entry.score = scorePhysicalDevice(properties);
         entry.unusableReason = unusable_reason(device_list[index]);
+        adapter_list.push_back(std::move(entry));
+    }
+    std::vector<std::string> entries;
+    for (const AdapterEntry &entry : adapter_list) { entries.push_back(entry.entryLabel); }
+    entries = distinguishAdapterEntries(entries);
+    for (std::size_t index = 0; index < adapter_list.size(); ++index) {
+        AdapterEntry &entry = adapter_list[index];
+        entry.entryLabel = std::move(entries[index]);
         spdlog::log(entry.usable() ? spdlog::level::info : spdlog::level::warn,
           "Adapter {}: {} [{}]{}{}",
           index,
@@ -204,7 +212,6 @@ void Kataglyphis::VulkanDevice::get_physical_device()
           adapterClassName(entry.type),
           entry.usable() ? "" : ", unusable: ",
           entry.unusableReason);
-        adapter_list.push_back(std::move(entry));
     }
 
     const std::optional<AdapterChoice> choice = chooseAdapter(adapter_list, requested, selection_mode);

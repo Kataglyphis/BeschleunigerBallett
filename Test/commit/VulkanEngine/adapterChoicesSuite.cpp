@@ -171,6 +171,40 @@ TEST(AdapterChoicesUnit, ARelaunchPutsTheAdapterBeforeTheFlagTerminator)
       (std::vector<std::string>{ "--gpu=integrated", "--adapter", "uhd", "--", "scene.glb" }));
 }
 
+// adapter.rs's twin case: two identical GPUs, which the list and a relaunch tell apart by their order.
+TEST(AdapterChoicesUnit, TwinAdaptersAreNumberedAndARelaunchFindsTheOneItNamed)
+{
+    using T = vk::PhysicalDeviceType;
+    const std::vector<std::string> labels = { "Intel(R) UHD Graphics (Vulkan)",
+        "NVIDIA GeForce RTX 4090 (Vulkan)",
+        "NVIDIA GeForce RTX 4090 (Vulkan)",
+        "NVIDIA GeForce RTX 4090 (Direct3D 12)" };
+    const std::vector<std::string> entries = Kataglyphis::distinguishAdapterEntries(labels);
+    EXPECT_EQ(entries,
+      (std::vector<std::string>{ "Intel(R) UHD Graphics (Vulkan)",
+        "NVIDIA GeForce RTX 4090 (Vulkan) #1",
+        "NVIDIA GeForce RTX 4090 (Vulkan) #2",
+        "NVIDIA GeForce RTX 4090 (Direct3D 12)" }));
+    std::vector<AdapterEntry> adapters;
+    for (std::size_t row = 0; row < entries.size(); ++row) {
+        adapters.push_back(adapter(entries[row].c_str(), row == 0 ? T::eIntegratedGpu : T::eDiscreteGpu));
+    }
+    for (std::size_t row = 0; row < entries.size(); ++row) {
+        EXPECT_EQ(pick(adapters, entries[row].c_str()).index, row) << entries[row];
+    }
+    EXPECT_EQ(pick(adapters, "rtx 4090 (vulkan)").index, 1U) << "a part of both twins takes the first";
+}
+
+// A relaunch names a whole entry, which another device's label may contain and the ranking prefer.
+TEST(AdapterChoicesUnit, AWholeEntryGoesBeforeABetterAdapterWhoseLabelContainsIt)
+{
+    using T = vk::PhysicalDeviceType;
+    const std::vector<AdapterEntry> adapters = { adapter("AMD Radeon Graphics (Vulkan)", T::eDiscreteGpu),
+        adapter("Radeon Graphics (Vulkan)", T::eIntegratedGpu) };
+    EXPECT_EQ(pick(adapters, "Radeon Graphics (Vulkan)").index, 1U) << "the whole entry";
+    EXPECT_EQ(pick(adapters, "radeon graphics").index, 0U) << "a part of both ranks";
+}
+
 TEST(AdapterChoicesUnit, TheWindowsCommandLineSplitsBackIntoTheSameArguments)
 {
     const std::vector<std::string> args = { R"(C:\Program Files\BeschleunigerBallett\bin\BeschleunigerBallett.exe)",

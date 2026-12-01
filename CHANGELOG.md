@@ -12,6 +12,18 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Fixed
+
+- Two identical adapters stay apart, and a relaunch keeps a `--` (BACKLOG P3). Both renderers number the entries that
+  repeat another one, `... (Vulkan) #1` and `#2` in the order listed (`distinguishAdapterEntries`, OxidANT's
+  `entry_labels`), so a relaunch on the second twin no longer restarts on the first, and a request that is a whole
+  entry picks that device before a better-ranked one whose label contains it. OxidANT's `relaunch_args` puts `--adapter` before a
+  `--`, as `relaunchArguments` does, and its viewer reads the scene past one.
+- The Rust path tracer seeds each sample from its index in the mean (BACKLOG P3): `traced.slang` seeded a dispatch
+  from its first sample and continued that stream, so the chunk size changed which samples a pixel drew. OxidANT's
+  `path_tracing_splits_a_frame_without_changing_its_mean` is the twin of
+  `GoldenRender.PathTracingSplitsAFrameWithoutChangingItsMean`.
+
 ### Added
 
 - The C++ editor starts at the quality preset Rust's native viewer starts at on the same adapter class (BACKLOG P3,
