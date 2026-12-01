@@ -260,7 +260,8 @@ a pixel held, `(previous * accumulated + sum) / (accumulated + samples)`, and
 (`RendererFeedback::pathTracingAccumulatedSamples`), and **Restart
 accumulation** (`pathTracingRestartRequested`, spent by
 `applyRendererFeedback`) sets it to 0. There is exactly **one** history image,
-deliberately not per swapchain image; a compute→compute barrier orders each
+deliberately not per swapchain image. It exists only while a traced mode draws.
+A new one starts the mean over. A compute→compute barrier orders each
 frame's read-modify-write against the previous frame's dispatch across command
 buffers.
 

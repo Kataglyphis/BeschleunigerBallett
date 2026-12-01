@@ -5,7 +5,7 @@ a three-way analysis (architecture/complexity, testing, performance). Each
 unit ships only after: container debug build green, the full commit suite
 (72 tests at campaign start, 697 as of 2026-10-01), and a
 validation-layer-clean runtime check where rendering changed.
-<!-- commit-suite-test-count: 1056 -->
+<!-- commit-suite-test-count: 1057 -->
 
 ## Shipped
 
@@ -211,6 +211,7 @@ validation-layer-clean runtime check where rendering changed.
 | (feature) | **Rust's Frame the scene button and its startup notice** | BACKLOG P3. The Camera tab's Frame the scene and View > Frame scene raise `frame_scene_requested`; the renderer applies `startView(frameScene(...))`, the bridge's framing (OxidANT's `frame_for_cpp`) or the fixed pose for a scene C++ keeps there, and publishes its field of view and fly speed, leaving the shadow distance as Rust's `apply_framing` does. `startupNotice` turns what the startup chain could not use into Rust's one `Notice::Hint` line, which the status bar draws in amber until a load starts (`beginModelReplace`). Tests: `Integration.FrameTheSceneReturnsToTheStartViewAndRefitsTheFlySpeed`, `Integration.TheStatusBarShowsTheStartupNoticeUntilTheNextLoad`, `SceneFramingUnit.FrameTheSceneReturnsToTheStartViewAndItsFlySpeed`, two `CommandLineUnit` cases. |
 | (fix) | **A library row shows its scene's credit before a load, and Rust credits from `ATTRIBUTION.txt`** | BACKLOG P3, OxidANT pin `1f9c2ac`. The library row's tooltip now names the credit between the path and the double-click, as Rust's does, read through the bridge's `model_credit` at the row's first hover. Rust's library, status bar and About now fall back to the `ATTRIBUTION.txt` beside the model, as the engine's loader does, so its OBJ scenes are credited. `Integration.ALibraryRowsTooltipShowsTheCreditBeforeALoad` is the key test. |
 | (perf) | **Uploads off the graphics queue's fences** | BACKLOG P3. A model's staging-ring fills were fence-waited on the graphics queue, so a load waited out the frames in flight; `UploadQueue` now submits them without a wait, on a transfer-only family, else a compute one without graphics, with release and acquire barriers where the device has one, and tracks them on timeline semaphores. `Integration.AModelUploadSubmitsWithoutTheCpuWaitingForTheGpu` fails on any fence or GPU wait in the upload. |
+| (perf) | **The rest of the scene targets lazily** | BACKLOG P3, follows plan C6 step 1. `ensureFeatureTargets` allocates the path tracer's RGBA32F history and the traced depth only while a traced mode draws, the clouds' full and half targets only while the clouds draw, and the forward SSAO prepass depth only while SSAO runs in a raster frame, as Rust's transient pool does; a switch off retires them through `FrameRetireQueue`, and only the raster-traced switch still drains, for the clouds' depth. A raster frame without clouds drops from 54.5 to 24.5 B/px forward and from 70.5 to 40.5 deferred. With the clouds off post's and the bloom's cloud binding names the HDR target. |
 
 ## In progress
 

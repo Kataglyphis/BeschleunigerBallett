@@ -32,18 +32,24 @@ all at `VulkanRenderer::sceneExtent()`, the one scene extent: the swapchain's at
 | Target | Format | B/px | Exists |
 | --- | --- | --- | --- |
 | scene HDR (`sceneColor`) | RGBA16F | 8 | always: every mode draws into it, post, bloom and the histogram read it |
-| forward depth, SSAO prepass depth | D32 | 8 | while the forward path is picked |
+| forward depth, SSAO prepass depth | D32 | 4 + 4 | while the forward path is picked; the prepass only while SSAO runs |
 | G-buffer normal, albedo, material, its depth | RGBA16F, RGBA8 sRGB, RGBA16F, D32 | 24 | while the deferred path is picked |
 | FXAA intermediate | the swapchain's, at the output's extent | 4 | always |
-| path-traced history, traced depth | RGBA32F, R32F | 20 | on a device with ray tracing |
+| path-traced history, traced depth | RGBA32F, R32F | 20 | while a traced mode draws |
 | bloom's two, SSAO's two | RGBA16F, R8, at half the extent | 4.5 | always |
-| clouds, full and half resolution | RGBA16F | 10 | always |
+| clouds, full and half resolution | RGBA16F | 10 | while the clouds draw |
 
 - **A raster path's targets exist from its first frame until the switch away**, as Rust's transient pool drops
   what a frame's graph does not declare. `ensureRasterPathTargets` drains the GPU, frees the other path's targets,
   makes the picked path's and rebinds SSAO's depth, the G-buffer sets and the clouds' depth. It runs in
   `updateStateDueToUserInput` and again before `drawFrame` records, so no frame records against the other path's
-  targets. A traced frame keeps the picked path's: without a TLAS the same pick draws raster.
+  targets. A traced frame keeps the picked path's, but for SSAO's prepass: without a TLAS the same pick draws raster.
+- **A feature's targets exist from its first frame until the switch off**, as in Rust's pool. `ensureFeatureTargets`
+  runs where `ensureRasterPathTargets` does. It makes the targets the frame needs. It retires the rest through the
+  `FrameRetireQueue`. SSAO's and the clouds' switches drain nothing. Each image's cloud bindings and traced set are
+  rewritten before that image records. The clouds' and SSAO's single sets wait for a frame from before the switch off,
+  if one is still in flight. With the clouds off, post and the bloom bind the HDR target instead. A new path-tracing
+  history starts the mean over. A switch between raster and a traced mode still drains: the clouds' depth is rebound.
 - **Frames overlap on the queue, so each target's first barrier in a frame waits out the stages the last frame used
   it in**: a pipeline barrier orders against everything submitted before it, where the per-image fence the targets
   relied on before only ordered against the frame that used the same swapchain image.
@@ -51,10 +57,14 @@ all at `VulkanRenderer::sceneExtent()`, the one scene extent: the swapchain's at
   which `sceneTargetFootprint()` matches to the byte: every extent-sized image together held 206.5 B/px in both
   modes before, 54.5 forward and 70.5 deferred after, so at 1080p 108 MiB forward and 139 MiB deferred instead of
   408 MiB. The raster targets and post's alone are 20.5 and 36.5 B/px: plan C6's 12 and 32 plus the SSAO prepass on
-  the forward path and bloom's and SSAO's 4.5.
+  the forward path and bloom's and SSAO's 4.5. With the features' targets made lazily, a raster frame without clouds
+  holds 24.5 B/px forward and 40.5 deferred. That is 48 and 80 MiB at 1080p. Without SSAO forward holds 20.5. The
+  clouds add 10, a traced mode 20.
 - `VulkanRenderer::sceneTargetFootprint()` sums `vkGetImageMemoryRequirements` by row of this table;
   `Integration.SceneTargetsAreOneSetOfTheDrawnRasterPath` pins one HDR target and one FXAA intermediate, and the
   absent path, across switches, a swapchain recreation and the traced modes.
+  `Integration.FeatureTargetsExistOnlyWhileTheirFeatureDraws` switches SSAO, the clouds and path tracing off and on.
+  The allocator must shrink by each group's bytes. SSAO's and the clouds' switches must not drain.
 
 ## The render scale
 
@@ -192,7 +202,7 @@ a depth before the scene is lit:
   sampleable.
 - **Forward**: a single-sample depth prepass of the opaque and MASK meshes (`Rasterizer::recordDepthPrepass`,
   `rasterizer.slang`'s `fs_depth_prepass`, the forward pass's culling and draw walk) into its own depth image, which
-  the forward pass does not share, so its depth test is unchanged.
+  the forward pass does not share, so its depth test is unchanged. It exists only while SSAO runs.
 - The forward and deferred lighting read the blurred occlusion at their pixel through `SSAO_BINDING` and
   `SceneUBO::screenOcclusion` (strength, 1 / extent) and multiply OxidANT's `screen_space_occlusion` into the ambient
   term (`common/screen_occlusion.slang`); a BLEND surface takes none, as its texel belongs to the surface behind it.

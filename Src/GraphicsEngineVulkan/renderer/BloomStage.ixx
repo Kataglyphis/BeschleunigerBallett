@@ -48,8 +48,10 @@ class BloomStage
       vk::Extent2D sceneExtent);
     // The targets at half the scene extent, the bright pass's sets and buffers at the swapchain's image count.
     void recreateFrameResources(vk::CommandPool commandPool, vk::Extent2D sceneExtent);
-    // The bright pass's inputs for one swapchain image: its HDR target, the clouds and the exposure buffer.
-    void bindInputs(uint32_t imageIndex, vk::ImageView hdrView, vk::ImageView cloudView, vk::Buffer exposure);
+    // The bright pass's inputs for one swapchain image but the clouds: its HDR target and the exposure buffer.
+    void bindInputs(uint32_t imageIndex, vk::ImageView hdrView, vk::Buffer exposure);
+    // The clouds in `cloudLayout`, apart, as a clouds switch rewrites them alone: bindInputs also writes shared sets.
+    void bindClouds(uint32_t imageIndex, vk::ImageView cloudView, vk::ImageLayout cloudLayout);
     void shaderHotReload();
 
     // Leaves the blurred result in eShaderReadOnlyOptimal for post's fragment shader.

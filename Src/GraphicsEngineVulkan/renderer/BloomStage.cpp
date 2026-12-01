@@ -190,9 +190,19 @@ void Kataglyphis::VulkanRendererInternals::BloomStage::createFrameResources(vk::
     }
 }
 
+void Kataglyphis::VulkanRendererInternals::BloomStage::bindClouds(uint32_t imageIndex,
+  vk::ImageView cloudView,
+  vk::ImageLayout cloudLayout)
+{
+    if (imageIndex >= imageCount || descriptors.sets().size() < imageCount + 2U) {
+        spdlog::error("BloomStage::bindClouds: no set for image {}", imageIndex);
+        return;
+    }
+    descriptors.writeImage(imageIndex, kCloudBinding, cloudView, cloudLayout);
+}
+
 void Kataglyphis::VulkanRendererInternals::BloomStage::bindInputs(uint32_t imageIndex,
   vk::ImageView hdrView,
-  vk::ImageView cloudView,
   vk::Buffer exposure)
 {
     if (imageIndex >= imageCount || descriptors.sets().size() < imageCount + 2U) {
@@ -200,8 +210,6 @@ void Kataglyphis::VulkanRendererInternals::BloomStage::bindInputs(uint32_t image
         return;
     }
     descriptors.writeImage(imageIndex, kSourceBinding, hdrView, vk::ImageLayout::eShaderReadOnlyOptimal);
-    // The march writes the clouds as a storage image and leaves them in eGeneral, where post samples them too.
-    descriptors.writeImage(imageIndex, kCloudBinding, cloudView, vk::ImageLayout::eGeneral);
     for (uint32_t set = 0; set < imageCount + 2U; ++set) {
         if (set != imageIndex && set < imageCount) { continue; }
         descriptors.writeBuffer(set, kExposureBinding, exposure, kExposureBytes);

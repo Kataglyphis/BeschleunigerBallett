@@ -243,6 +243,19 @@ class VulkanRenderer
     // The swap alone, without the drain and the rebinds; true when it changed anything.
     [[nodiscard]] bool allocateRasterPathTargets();
     [[nodiscard]] bool rasterPathTargetsMatch() const;
+    // The traced targets while a traced mode draws, the clouds' while they draw, SSAO's prepass depth while SSAO runs;
+    // a switch off retires them behind the frames in flight. False when the device failed a wait, which ends the run.
+    [[nodiscard]] bool ensureFeatureTargets();
+    [[nodiscard]] bool tracedTargetsNeeded() const;
+    void ensureTracedTargets();
+    [[nodiscard]] bool ensureCloudTargets();
+    [[nodiscard]] bool prepassDepthNeeded() const;
+    [[nodiscard]] bool ensurePrepassDepth();
+    // The last frame submitted while a released target's single sets were bound; they are rewritten after it alone.
+    std::uint64_t cloudSetsLastUse{ 0 };
+    std::uint64_t ssaoForwardSetsLastUse{ 0 };
+    // Waits for the frames through `serial` only when the fences show one still in flight; false when it failed.
+    [[nodiscard]] bool waitForFramesThrough(std::uint64_t serial, const char *message);
     void handleVsyncChange(
       const Kataglyphis::VulkanRendererInternals::FrontendShared::GUIRendererSharedVars &rendererSettings);
     void handleShadowResolutionChange(const GUISceneSharedVars &sceneSettings);
@@ -288,6 +301,10 @@ class VulkanRenderer
     void retireBehindFramesInFlight(std::function<void()> release);
     // Polls the in-flight fences, then releases what no frame in flight still reads.
     void releaseRetiredSceneResources();
+    void pollInFlightFences();
+    // Per swapchain image: its cloud bindings and traced set still name a target a feature switch made or retired.
+    std::vector<std::uint8_t> targetDescriptorsStale;
+    void markTargetDescriptorsStale();
     // Per swapchain image: its sets still name what the last scene change replaced; rewritten before it records.
     std::vector<std::uint8_t> sceneDescriptorsStale;
     void markSceneDescriptorsStale();
@@ -437,7 +454,7 @@ class VulkanRenderer
     CloudDepthSource boundCloudDepthSource{ CloudDepthSource::None };
     [[nodiscard]] CloudDepthSource cloudDepthSourceForThisFrame() const;
     void bindCloudSceneDepth();
-    void handleCloudDepthSourceChange();
+    [[nodiscard]] bool handleCloudDepthSourceChange();
     Kataglyphis::CascadedShadowMap dirShadowMap;
     // Set at the end of reinitShadowMapForCurrentSettings(): a re-init leaves
     // every swapchain image but the next one drawFrame() acquires holding
@@ -513,6 +530,10 @@ class VulkanRenderer
     DescriptorSetGroup postDescriptors;
     void create_post_descriptor_resources();
     void updatePostDescriptorSets();
+    void writePostDescriptorsForImage(uint32_t image_index);
+    // Post's and the bloom's per-image cloud binding: the clouds' target, or the HDR target while they are off.
+    void writeCloudBindingsForImage(uint32_t image_index);
+    [[nodiscard]] std::pair<vk::ImageView, vk::ImageLayout> cloudBinding();
 
     DescriptorSetGroup gbufferDescriptors;
     void create_gbuffer_descriptor_resources();

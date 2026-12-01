@@ -89,8 +89,12 @@ void Clouds::createTextures(vk::CommandPool commandPool)
       kNoiseVolumeExtent,
       vk::ImageType::e3D,
       vk::ImageViewType::e3D);
+}
 
+void Clouds::createFrameTargets(vk::CommandPool commandPool)
+{
     createFrameTextures(commandPool);
+    writeFrameTextureDescriptors();
 }
 
 void Clouds::createFrameTextures(vk::CommandPool commandPool)
@@ -98,7 +102,7 @@ void Clouds::createFrameTextures(vk::CommandPool commandPool)
     // Full resolution: one cloud texel per scene pixel, matching the scene depth it reads.
     cloudOutputTexture =
       createStorageTexture(commandPool, "clouds", width, height, 1, vk::ImageType::e2D, vk::ImageViewType::e2D);
-    // Both exist at every setting, so switching half resolution rewrites no descriptor.
+    // Both exist while the clouds draw, so switching half resolution rewrites no descriptor.
     cloudHalfTexture = createStorageTexture(commandPool,
       "clouds half",
       cloudHalfExtent(width),
@@ -133,7 +137,6 @@ void Clouds::createDescriptorSets()
         spdlog::error("Failed to create noise descriptor resources!");
     }
 
-    writeFrameTextureDescriptors();
     for (uint32_t set = 0; set < kCloudDescriptorSetCount; ++set) {
         cloudDescriptors.writeImage(
           set, 1, cloudNoiseTexture->getImageView(), vk::ImageLayout::eGeneral, cloudNoiseTexture->getSampler());
@@ -267,12 +270,12 @@ void Clouds::recreateFrameResources(vk::CommandPool commandPool, uint32_t new_wi
 {
     width = new_width;
     height = new_height;
+    if (!hasFrameTargets()) { return; }
 
-    if (cloudOutputTexture) { cloudOutputTexture->cleanUp(); }
+    cloudOutputTexture->cleanUp();
     if (cloudHalfTexture) { cloudHalfTexture->cleanUp(); }
 
-    createFrameTextures(commandPool);
-    writeFrameTextureDescriptors();
+    createFrameTargets(commandPool);
 }
 
 void Clouds::cleanUp()

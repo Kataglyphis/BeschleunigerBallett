@@ -291,7 +291,8 @@ TEST(Integration, SceneTargetsAreOneSetOfTheDrawnRasterPath)
     run_frames(engine, 2, "forward");
     ASSERT_GE(engine.renderer->swapChainImageCount(), 2U) << "one swapchain image cannot tell one set from one each";
 
-    const auto expect_targets_of = [&engine](RasterizationMode drawn, const std::string &when) {
+    // A traced frame runs no SSAO, so it holds no prepass depth.
+    const auto expect_targets_of = [&engine](RasterizationMode drawn, const std::string &when, bool traced = false) {
         const Kataglyphis::SceneTargetFootprint footprint = engine.renderer->sceneTargetFootprint();
         const vk::Extent2D extent = engine.renderer->sceneExtent();
         EXPECT_EQ(footprint.extent, extent) << when;
@@ -303,10 +304,11 @@ TEST(Integration, SceneTargetsAreOneSetOfTheDrawnRasterPath)
         EXPECT_EQ(footprint.fxaa.images, 1U) << when << ": FXAA's intermediate is not one for every frame in flight";
         const bool forward = drawn == RasterizationMode::Forward;
         // The depth and the SSAO prepass; the three G-buffer targets and their depth.
-        EXPECT_EQ(footprint.forward.images, forward ? 2U : 0U) << when << ": the forward targets";
+        const std::uint32_t forward_images = traced ? 1U : 2U;
+        EXPECT_EQ(footprint.forward.images, forward ? forward_images : 0U) << when << ": the forward targets";
         EXPECT_EQ(footprint.deferred.images, forward ? 0U : 4U) << when << ": the deferred targets";
         if (forward) {
-            EXPECT_GE(footprint.forward.bytes, pixels * 8U) << when;
+            EXPECT_GE(footprint.forward.bytes, pixels * 4U * vk::DeviceSize{ forward_images }) << when;
         } else {
             EXPECT_GE(footprint.deferred.bytes, pixels * 24U) << when;
         }
@@ -351,7 +353,7 @@ TEST(Integration, SceneTargetsAreOneSetOfTheDrawnRasterPath)
          "sceneTargetFootprint(), or is made once per swapchain image";
     expect_targets_of(RasterizationMode::Forward, "forward at a smaller extent");
 
-    // A traced frame keeps the picked raster path's: without a TLAS the same pick draws raster again.
+    // A traced frame keeps the picked raster path's but SSAO's prepass: without a TLAS the same pick draws raster.
     if (engine.renderer->supportsHardwareRaytracing()) {
         // One path per pixel and frame: the targets are measured, not the image.
         renderer_vars.pathTracingSamplesPerPixel = 1;
@@ -359,13 +361,118 @@ TEST(Integration, SceneTargetsAreOneSetOfTheDrawnRasterPath)
         renderer_vars.raytracing = true;
         run_frames(engine, 2, "ray traced");
         ASSERT_TRUE(engine.feedback.tracingReady) << "the shadow rig has no TLAS";
-        expect_targets_of(RasterizationMode::Forward, "ray traced");
+        expect_targets_of(RasterizationMode::Forward, "ray traced", true);
         EXPECT_EQ(engine.renderer->sceneTargetFootprint().traced.images, 2U) << "the path tracer's history and depth";
         renderer_vars.raytracing = false;
         renderer_vars.pathTracing = true;
         renderer_vars.rasterizationMode = RasterizationMode::Deferred;
         run_frames(engine, 2, "path traced");
-        expect_targets_of(RasterizationMode::Deferred, "path traced with deferred picked");
+        expect_targets_of(RasterizationMode::Deferred, "path traced with deferred picked", true);
+        renderer_vars.pathTracing = false;
+    }
+    ASSERT_FALSE(engine.renderer->hasDeviceLost());
+}
+
+// A feature's targets exist only while it draws, as Rust's pool backs what a frame declares.
+TEST(Integration, FeatureTargetsExistOnlyWhileTheirFeatureDraws)
+{
+    SKIP_WITHOUT_GPU();
+
+    const ScopedEnvVar rig("KATAGLYPHIS_MODEL_OVERRIDE", "Models/ShadowTest/shadow_rig.obj");
+    EditorEngine engine;
+    auto &renderer_vars = engine.settings.renderer;
+    auto &scene_vars = engine.settings.scene;
+    renderer_vars.rasterizationMode = RasterizationMode::Forward;
+    renderer_vars.ssao_strength = 0.7F;
+    scene_vars.clouds_enabled = false;
+    // Enough frames for every frame in flight to complete, so what a switch retired is released.
+    constexpr int kSettle = 6;
+    run_frames(engine, kSettle, "forward with SSAO");
+
+    const auto allocated = [&engine] {
+        VmaTotalStatistics stats{};
+        vmaCalculateStatistics(engine.renderer->sharedDevice()->getVmaAllocator(), &stats);
+        return static_cast<double>(stats.total.statistics.allocationBytes);
+    };
+    const vk::Extent2D extent = engine.renderer->sceneExtent();
+    const vk::DeviceSize pixels = static_cast<vk::DeviceSize>(extent.width) * extent.height;
+    // A released group's bytes leave the allocator too, so none is merely dropped from the count.
+    const auto expect_released = [&](const char *name,
+                                   vk::DeviceSize before_bytes,
+                                   vk::DeviceSize after_bytes,
+                                   double allocated_before,
+                                   vk::DeviceSize min_bytes_per_pixel) {
+        ASSERT_GT(before_bytes, after_bytes) << name << " freed nothing";
+        const double freed = static_cast<double>(before_bytes - after_bytes);
+        EXPECT_GE(before_bytes - after_bytes, pixels * min_bytes_per_pixel) << name;
+        EXPECT_NEAR(allocated_before - allocated(), freed, 0.01 * freed + 65536.0)
+          << name << ": the allocator did not shrink by the targets' bytes";
+        EXPECT_EQ(engine.renderer->retiredSceneResourceCount(), 0U) << name << ": the retired targets were never freed";
+    };
+
+    Kataglyphis::SceneTargetFootprint footprint = engine.renderer->sceneTargetFootprint();
+    EXPECT_EQ(footprint.forward.images, 2U) << "the forward depth and SSAO's prepass depth";
+    EXPECT_EQ(footprint.clouds.images, 0U) << "the clouds' targets exist with the clouds off";
+    EXPECT_EQ(footprint.traced.images, 0U) << "the traced targets exist in a raster mode";
+    const std::uint64_t drains = engine.renderer->deviceIdleWaitCount();
+
+    // SSAO off: its prepass depth goes, 4 B/px of D32, behind the frames in flight.
+    double allocated_before = allocated();
+    renderer_vars.ssao_strength = 0.0F;
+    run_frames(engine, kSettle, "forward without SSAO");
+    const Kataglyphis::SceneTargetFootprint without_ssao = engine.renderer->sceneTargetFootprint();
+    EXPECT_EQ(without_ssao.forward.images, 1U) << "SSAO's prepass depth outlived SSAO";
+    expect_released("SSAO's prepass depth", footprint.forward.bytes, without_ssao.forward.bytes, allocated_before, 4U);
+    renderer_vars.ssao_strength = 0.7F;
+    run_frames(engine, kSettle, "forward with SSAO again");
+    EXPECT_EQ(engine.renderer->sceneTargetFootprint().forward.images, 2U) << "SSAO came back without its depth";
+
+    // The clouds' full and half-resolution targets, 10 B/px of RGBA16F, exist from their first frame to the last.
+    scene_vars.clouds_enabled = true;
+    run_frames(engine, kSettle, "forward with clouds");
+    footprint = engine.renderer->sceneTargetFootprint();
+    EXPECT_EQ(footprint.clouds.images, 2U) << "the clouds drew without their targets";
+    EXPECT_GE(footprint.clouds.bytes, pixels * 8U);
+    const std::vector<std::string> recorded = engine.renderer->renderStageRegistry().lastRecorded();
+    EXPECT_NE(std::find(recorded.begin(), recorded.end(), "clouds"), recorded.end()) << "the clouds did not draw";
+    allocated_before = allocated();
+    scene_vars.clouds_enabled = false;
+    run_frames(engine, kSettle, "forward without clouds");
+    const Kataglyphis::SceneTargetFootprint without_clouds = engine.renderer->sceneTargetFootprint();
+    EXPECT_EQ(without_clouds.clouds.images, 0U) << "the clouds' targets outlived the clouds";
+    expect_released("the clouds' targets", footprint.clouds.bytes, without_clouds.clouds.bytes, allocated_before, 8U);
+    scene_vars.clouds_enabled = true;
+    run_frames(engine, kSettle, "forward with clouds again");
+    EXPECT_EQ(engine.renderer->sceneTargetFootprint().clouds.images, 2U);
+    EXPECT_EQ(engine.renderer->deviceIdleWaitCount(), drains) << "an SSAO or clouds switch drained the device";
+    scene_vars.clouds_enabled = false;
+
+    // The history and the traced depth, 20 B/px, exist while a traced mode draws.
+    if (engine.renderer->supportsHardwareRaytracing()) {
+        renderer_vars.pathTracingSamplesPerPixel = 1;
+        renderer_vars.pathTracingMaxBounces = 1;
+        renderer_vars.pathTracing = true;
+        run_frames(engine, kSettle, "path traced");
+        ASSERT_TRUE(engine.feedback.tracingReady) << "the shadow rig has no TLAS";
+        footprint = engine.renderer->sceneTargetFootprint();
+        EXPECT_EQ(footprint.traced.images, 2U) << "the path tracer drew without its targets";
+        EXPECT_GE(footprint.traced.bytes, pixels * 20U);
+        EXPECT_EQ(footprint.forward.images, 1U) << "SSAO's prepass depth outlived the raster pass";
+        allocated_before = allocated();
+        renderer_vars.pathTracing = false;
+        run_frames(engine, kSettle, "raster after path tracing");
+        const Kataglyphis::SceneTargetFootprint raster = engine.renderer->sceneTargetFootprint();
+        EXPECT_EQ(raster.traced.images, 0U) << "the traced targets outlived the traced mode";
+        EXPECT_EQ(raster.forward.images, 2U) << "SSAO came back without its prepass depth";
+        // The raster frame made SSAO's prepass depth again, so its bytes are discounted.
+        const double prepass_bytes =
+          static_cast<double>(raster.forward.bytes) - static_cast<double>(footprint.forward.bytes);
+        expect_released(
+          "the traced targets", footprint.traced.bytes, raster.traced.bytes, allocated_before + prepass_bytes, 20U);
+        // A new history starts the mean over.
+        renderer_vars.pathTracing = true;
+        run_frames(engine, 2, "path traced again");
+        EXPECT_EQ(engine.feedback.pathTracingAccumulatedSamples, 2U) << "the mean kept samples of a released history";
         renderer_vars.pathTracing = false;
     }
     ASSERT_FALSE(engine.renderer->hasDeviceLost());
@@ -380,9 +487,10 @@ TEST(Integration, SceneTargetsFollowTheRenderScale)
     EditorEngine engine;
     auto &renderer_vars = engine.settings.renderer;
     auto &scene_vars = engine.settings.scene;
-    // Bloom and SSAO draw at half the scene extent, so both run.
+    // Bloom and SSAO draw at half the scene extent, so both run; the clouds' targets exist only while they draw.
     renderer_vars.bloom_strength = 0.6F;
     renderer_vars.ssao_strength = 0.7F;
+    scene_vars.clouds_enabled = true;
 
     // Each path's targets at full scale, which a scaled group is measured against: no format or alignment is assumed.
     renderer_vars.rasterizationMode = RasterizationMode::Forward;
@@ -439,7 +547,6 @@ TEST(Integration, SceneTargetsFollowTheRenderScale)
     expect_scaled(0.5F, full_forward, "forward at half scale");
 
     // The clouds march the scaled depth and post filters them up through its sampler; their resize runs drawn.
-    scene_vars.clouds_enabled = true;
     run_frames(engine, 2, "forward with clouds at half scale");
     const std::vector<std::string> recorded = engine.renderer->renderStageRegistry().lastRecorded();
     EXPECT_NE(std::find(recorded.begin(), recorded.end(), "clouds"), recorded.end()) << "the clouds did not draw";
@@ -455,15 +562,19 @@ TEST(Integration, SceneTargetsFollowTheRenderScale)
     engine.renderer->recreateSwapChain();
     run_frames(engine, 1, "deferred with clouds at three quarters, recreated");
     expect_scaled(0.75F, full_deferred, "deferred with clouds at three quarters after a swapchain recreation");
-    scene_vars.clouds_enabled = false;
 
     if (engine.renderer->supportsHardwareRaytracing()) {
+        // The traced targets exist only while a traced mode draws, so their full-scale bytes come from a traced frame.
         renderer_vars.rasterizationMode = RasterizationMode::Forward;
-        renderer_vars.render_scale = 0.5F;
+        renderer_vars.render_scale = 1.0F;
         renderer_vars.raytracing = true;
-        run_frames(engine, 2, "ray traced at half scale");
+        run_frames(engine, 2, "ray traced at full scale");
         ASSERT_TRUE(engine.feedback.tracingReady) << "the shadow rig has no TLAS";
-        expect_scaled(0.5F, full_forward, "ray traced at half scale");
+        const Kataglyphis::SceneTargetFootprint full_traced = engine.renderer->sceneTargetFootprint();
+        ASSERT_EQ(full_traced.traced.images, 2U) << "the path tracer's history and the traced depth";
+        renderer_vars.render_scale = 0.5F;
+        run_frames(engine, 2, "ray traced at half scale");
+        expect_scaled(0.5F, full_traced, "ray traced at half scale");
 
         // One path per pixel and frame: the history's length is measured, not the image.
         renderer_vars.pathTracingSamplesPerPixel = 1;
@@ -471,12 +582,12 @@ TEST(Integration, SceneTargetsFollowTheRenderScale)
         renderer_vars.raytracing = false;
         renderer_vars.pathTracing = true;
         run_frames(engine, 3, "path traced at half scale");
-        expect_scaled(0.5F, full_forward, "path traced at half scale");
+        expect_scaled(0.5F, full_traced, "path traced at half scale");
         EXPECT_EQ(engine.feedback.pathTracingAccumulatedSamples, 3U);
         // Another extent is another image: the running mean starts over, though camera and settings stayed.
         renderer_vars.render_scale = 0.75F;
         run_frames(engine, 1, "path traced at three quarters");
-        expect_scaled(0.75F, full_forward, "path traced at three quarters");
+        expect_scaled(0.75F, full_traced, "path traced at three quarters");
         EXPECT_EQ(engine.feedback.pathTracingAccumulatedSamples, 1U)
           << "the path tracer kept averaging a history of another extent";
         renderer_vars.pathTracing = false;

@@ -190,7 +190,7 @@ covers a quarter of the pixels:
   entry over the engine's view-space distances; a local copy of the weight fails
   `BuildIntegrity.CppCloudsMarchThroughTheSharedModule`.
 
-Both targets exist at every setting, so the switch rewrites no descriptor and stalls nothing;
+Both targets exist at either setting. The switch rewrites no descriptor and stalls nothing;
 the full-size target is what post composites either way. The `clouds` stage times the march
 alone at either size, `cloud_upsample` the fill. `Compare-RendererTimings.ps1` treats
 `CloudUpsample` as optional: a frame without clouds or at full resolution records none.
@@ -225,7 +225,11 @@ resolution against 25-26 ms at half plus 14-17 ms of upsample, 58 % less in all.
   `VulkanRenderer` on a swapchain resize or a new render scale, the `clouds` stage's `resize`
   hook) recreates `cloudOutputTexture` and `cloudHalfTexture` at the new scene extent and
   rewrites both in all three sets; the noise volume is content, not a frame resource, and stays
-  untouched.
+  untouched. Released targets stay released.
+- **`createFrameTargets` / `takeFrameTargets`**: the two targets exist only while the clouds draw.
+  The renderer's `ensureCloudTargets` makes them and retires them through the `FrameRetireQueue`
+  ([the scene targets](post-processing.md#the-scene-targets)). Meanwhile post and the bloom bind the
+  HDR target in their place.
 - **`shaderHotReload(sharedLayout)`** destroys and recreates all three compute
   pipelines but deliberately does **not** call `dispatchNoiseGeneration`
   again: descriptor sets and both textures stay untouched, so a shader edit

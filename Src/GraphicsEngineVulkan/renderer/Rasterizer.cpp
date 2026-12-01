@@ -95,6 +95,10 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordDepthPrepass(vk::Co
         spdlog::error("Rasterizer::recordDepthPrepass called with an empty shared descriptor set span");
         return;
     }
+    if (!prepassDepthImage) {
+        spdlog::error("Rasterizer::recordDepthPrepass: SSAO's prepass depth was not made; drawing nothing.");
+        return;
+    }
     const vk::Extent2D extent = targetExtent;
     const vk::Image depth_image = prepassDepthImage->getImage();
     const vk::ImageAspectFlags depth_aspect = depthStencilTransitionAspect(depth_format);
@@ -292,23 +296,28 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recreateFrameResources(vk
   vk::CommandPool commandPool)
 {
     if (!hasFrameTargets()) { return; }
+    const bool with_prepass_depth = hasPrepassDepth();
     releaseFrameTextures();
 
-    createFrameTargets(extent, commandPool);
+    createFrameTargets(extent, commandPool, with_prepass_depth);
 }
 
 void Kataglyphis::VulkanRendererInternals::Rasterizer::createFrameTargets(vk::Extent2D extent,
-  vk::CommandPool commandPool)
+  vk::CommandPool commandPool,
+  bool withPrepassDepth)
 {
     releaseFrameTextures();
     targetExtent = extent;
     createTextures(commandPool);
+    if (withPrepassDepth) { createPrepassDepth(commandPool); }
 }
 
 auto Kataglyphis::VulkanRendererInternals::Rasterizer::frameTargetImages() const -> std::vector<vk::Image>
 {
     if (!hasFrameTargets()) { return {}; }
-    return { depthBufferImage->getImage(), prepassDepthImage->getImage() };
+    std::vector<vk::Image> images{ depthBufferImage->getImage() };
+    if (hasPrepassDepth()) { images.push_back(prepassDepthImage->getImage()); }
+    return images;
 }
 
 void Kataglyphis::VulkanRendererInternals::Rasterizer::createPushConstantRange()
@@ -342,7 +351,12 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::createTextures(vk::Comman
       vk::ImageLayout::eDepthStencilAttachmentOptimal,
       depth_aspect_flags,
       1);
+}
 
+void Kataglyphis::VulkanRendererInternals::Rasterizer::createPrepassDepth(vk::CommandPool commandPool)
+{
+    if (prepassDepthImage) { prepassDepthImage->cleanUp(); }
+    const vk::ImageAspectFlags depth_aspect_flags = depthStencilTransitionAspect(depth_format);
     // Sampleable from the start, the layout SSAO's forward sets name for it.
     prepassDepthImage = std::make_unique<Texture>();
     std::ignore = createDepthAttachment(*prepassDepthImage,

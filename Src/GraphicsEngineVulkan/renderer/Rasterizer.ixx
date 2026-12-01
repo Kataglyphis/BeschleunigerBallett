@@ -40,12 +40,18 @@ class Rasterizer
 
     void shaderHotReload(std::span<const vk::DescriptorSetLayout> descriptor_set_layouts);
 
-    // The depth and prepass depth at the scene extent, which recordCommands then draws at.
-    void createFrameTargets(vk::Extent2D extent, vk::CommandPool commandPool);
+    // The depth at the scene extent, which recordCommands then draws at, and SSAO's prepass depth when asked for.
+    void createFrameTargets(vk::Extent2D extent, vk::CommandPool commandPool, bool withPrepassDepth);
     void releaseFrameTargets() { releaseFrameTextures(); }
     [[nodiscard]] bool hasFrameTargets() const { return depthBufferImage != nullptr; }
     // The images createFrameTargets made, none while released.
     [[nodiscard]] std::vector<vk::Image> frameTargetImages() const;
+
+    // SSAO's prepass depth exists only while SSAO runs, as Rust's graph declares it only then.
+    [[nodiscard]] bool hasPrepassDepth() const { return prepassDepthImage != nullptr; }
+    void createPrepassDepth(vk::CommandPool commandPool);
+    // Handed out, so the frames in flight that still sample it can finish first.
+    [[nodiscard]] std::unique_ptr<Kataglyphis::Texture> takePrepassDepth() { return std::move(prepassDepthImage); }
 
     vk::ImageView getDepthImageView() const { return depthBufferImage->getImageView(); }
     // SSAO's depth: the prepass's, which the forward pass does not share, left in eShaderReadOnlyOptimal.
@@ -82,7 +88,7 @@ class Rasterizer
     unsigned int getMeshesDrawn() const { return meshesDrawn; }
     unsigned int getMeshesConsidered() const { return meshesConsidered; }
 
-    // At a new scene extent; a released path stays released.
+    // At a new scene extent; a released path stays released, and so does a released prepass depth.
     void recreateFrameResources(vk::Extent2D extent, vk::CommandPool commandPool);
 
     void cleanUp();

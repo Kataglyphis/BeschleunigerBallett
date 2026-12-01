@@ -185,8 +185,6 @@ Kataglyphis::VulkanRenderer::VulkanRenderer(Kataglyphis::Frontend::Window *in_wi
             raytracingDescriptors.getLayout() };
         raytracingStage.init(device, layouts);
         pathTracing.init(device, layouts);
-        createPathTracingAccumulationResources();
-        createTracedDepthResources();
     }
 
     updateUniforms(scene, camera, settings);
@@ -317,7 +315,7 @@ void Kataglyphis::VulkanRenderer::bindSsaoDepths()
 {
     using Kataglyphis::VulkanRendererInternals::SsaoDepthSource;
     // Only the allocated path's: the other's sets keep a freed view, and only its own frames bind them.
-    if (rasterizer.hasFrameTargets()) {
+    if (rasterizer.hasPrepassDepth()) {
         ssaoStage.bindDepth(SsaoDepthSource::ForwardPrepass, rasterizer.getPrepassDepthImageView());
     }
     if (deferredRasterizer.hasFrameTargets()) {
@@ -380,7 +378,7 @@ bool Kataglyphis::VulkanRenderer::allocateRasterPathTargets()
     if (frameSettings.renderer.rasterizationMode
         == Kataglyphis::VulkanRendererInternals::FrontendShared::RasterizationMode::Forward) {
         deferredRasterizer.releaseFrameTargets();
-        rasterizer.createFrameTargets(sceneExtent(), graphics_command_pool.get());
+        rasterizer.createFrameTargets(sceneExtent(), graphics_command_pool.get(), prepassDepthNeeded());
     } else {
         rasterizer.releaseFrameTargets();
         deferredRasterizer.createFrameTargets(sceneExtent());
@@ -400,6 +398,90 @@ bool Kataglyphis::VulkanRenderer::ensureRasterPathTargets()
     updateGBufferDescriptorSets();
     bindCloudSceneDepth();
     return true;
+}
+
+bool Kataglyphis::VulkanRenderer::ensureFeatureTargets()
+{
+    ensureTracedTargets();
+    return ensureCloudTargets() && ensurePrepassDepth();
+}
+
+bool Kataglyphis::VulkanRenderer::tracedTargetsNeeded() const
+{ return device->supportsHardwareAcceleratedRRT() && drawnRenderMode() != 0; }
+
+void Kataglyphis::VulkanRenderer::ensureTracedTargets()
+{
+    const bool needed = tracedTargetsNeeded();
+    if (needed == static_cast<bool>(tracedDepth.getImage())) { return; }
+    if (needed) {
+        // A new history starts the mean over; each image's traced set is rewritten before it records.
+        createPathTracingAccumulationResources();
+        createTracedDepthResources();
+        markTargetDescriptorsStale();
+        return;
+    }
+    // Raster frames bind no traced set; the clouds' depth moves off the traced one before the next frame records.
+    retireBehindFramesInFlight([history = std::make_shared<Texture>(std::move(pathTracingAccumulation)),
+                                 depth = std::make_shared<Texture>(std::move(tracedDepth))] {
+        history->cleanUp();
+        depth->cleanUp();
+    });
+}
+
+bool Kataglyphis::VulkanRenderer::ensureCloudTargets()
+{
+    const bool wanted = frameSettings.scene.clouds_enabled;
+    if (wanted == clouds.hasFrameTargets()) { return true; }
+    if (wanted) {
+        // The march's and the upsample's sets are single, and a frame from before the switch off may still bind them.
+        if (!waitForFramesThrough(cloudSetsLastUse, "Failed to wait for the frames that last drew the clouds!")) {
+            return false;
+        }
+        clouds.createFrameTargets(graphics_command_pool.get());
+    } else {
+        cloudSetsLastUse = frameSerials.submitted();
+        retireBehindFramesInFlight(
+          [targets = std::make_shared<Kataglyphis::Clouds::FrameTargets>(clouds.takeFrameTargets())] {
+              targets->output.reset();
+              targets->half.reset();
+          });
+    }
+    // Post and the bloom read the clouds, or the HDR target in their place, through per-image sets.
+    markTargetDescriptorsStale();
+    return true;
+}
+
+bool Kataglyphis::VulkanRenderer::prepassDepthNeeded() const
+{
+    // SSAO runs inside the raster pass, which a traced frame skips.
+    return frameSsaoStrength(frameSettings.renderer) > 0.0F && drawnRenderMode() == 0;
+}
+
+bool Kataglyphis::VulkanRenderer::ensurePrepassDepth()
+{
+    const bool wanted = rasterizer.hasFrameTargets() && prepassDepthNeeded();
+    if (wanted == rasterizer.hasPrepassDepth()) { return true; }
+    if (!wanted) {
+        ssaoForwardSetsLastUse = frameSerials.submitted();
+        retireBehindFramesInFlight(
+          [depth = std::shared_ptr<Texture>(rasterizer.takePrepassDepth())] { depth->cleanUp(); });
+        return true;
+    }
+    // SSAO's blur set is single, and a frame from before the switch off may still bind it.
+    if (!waitForFramesThrough(ssaoForwardSetsLastUse, "Failed to wait for the frames that last ran SSAO!")) {
+        return false;
+    }
+    rasterizer.createPrepassDepth(graphics_command_pool.get());
+    bindSsaoDepths();
+    return true;
+}
+
+bool Kataglyphis::VulkanRenderer::waitForFramesThrough(std::uint64_t serial, const char *message)
+{
+    if (frameSerials.completed() >= serial) { return true; }
+    pollInFlightFences();
+    if (frameSerials.completed() >= serial) { return true; }
+    return waitForDeviceIdleOrEndRun(message);
 }
 
 auto Kataglyphis::VulkanRenderer::supportsHardwareRaytracing() const -> bool
@@ -477,7 +559,7 @@ void Kataglyphis::VulkanRenderer::updateStateDueToUserInput(const RenderSettings
     // The editor's Restart accumulation: the next path-traced frame starts the mean over.
     if (settings.renderer.pathTracingRestartRequested) { pathTracingAccumulatedSamples = 0; }
     handleScreenshotRequest(settings.renderer);
-    if (!ensureRasterPathTargets() || !applyRenderScale()) {
+    if (!ensureRasterPathTargets() || !ensureFeatureTargets() || !applyRenderScale()) {
         feedback = output;
         return;
     }
@@ -492,7 +574,7 @@ void Kataglyphis::VulkanRenderer::updateStateDueToUserInput(const RenderSettings
     // Last: the loads above decide whether a TLAS exists, and with it what this frame draws.
     output.tracingReady = device->supportsHardwareAcceleratedRRT() && asManager.hasTLAS();
     output.skyIsAnalytic = skyBox.usesAnalyticSky();
-    handleCloudDepthSourceChange();
+    if (ensureFeatureTargets()) { std::ignore = handleCloudDepthSourceChange(); }
     feedback = output;
 }
 
@@ -536,6 +618,8 @@ void Kataglyphis::VulkanRenderer::bindCloudSceneDepth()
 {
     const CloudDepthSource source = cloudDepthSourceForThisFrame();
     if (source == CloudDepthSource::Traced) {
+        // Made by ensureTracedTargets, after which handleCloudDepthSourceChange binds it.
+        if (!tracedDepth.getImage()) { return; }
         clouds.setSceneDepth(tracedDepth.getImageView(), vk::ImageLayout::eGeneral);
     } else if (source == CloudDepthSource::ForwardRaster && rasterizer.hasFrameTargets()) {
         clouds.setSceneDepth(rasterizer.getDepthImageView(), vk::ImageLayout::eShaderReadOnlyOptimal);
@@ -549,14 +633,15 @@ void Kataglyphis::VulkanRenderer::bindCloudSceneDepth()
     boundCloudDepthSource = source;
 }
 
-void Kataglyphis::VulkanRenderer::handleCloudDepthSourceChange()
+bool Kataglyphis::VulkanRenderer::handleCloudDepthSourceChange()
 {
-    if (cloudDepthSourceForThisFrame() == boundCloudDepthSource) { return; }
+    if (cloudDepthSourceForThisFrame() == boundCloudDepthSource) { return true; }
     // The clouds' one descriptor set may still be in flight; a mode switch is rare enough for a stall.
     if (!waitForDeviceIdleOrEndRun("Failed to wait for the device before rebinding the clouds' scene depth!")) {
-        return;
+        return false;
     }
     bindCloudSceneDepth();
+    return true;
 }
 
 void Kataglyphis::VulkanRenderer::handleShaderHotReloadRequest(
@@ -731,20 +816,35 @@ void Kataglyphis::VulkanRenderer::retireBehindFramesInFlight(std::function<void(
 void Kataglyphis::VulkanRenderer::releaseRetiredSceneResources()
 {
     if (sceneRetireQueue.size() == 0) { return; }
+    pollInFlightFences();
+    std::ignore = sceneRetireQueue.releaseCompleted(frameSerials.completed());
+}
+
+void Kataglyphis::VulkanRenderer::pollInFlightFences()
+{
     for (std::size_t slot = 0; slot < frameSync.inFlightFenceCount(); ++slot) {
         const vk::Fence fence = frameSync.inFlightFenceAt(slot);
         if (fence && device->getLogicalDevice().getFenceStatus(fence) == vk::Result::eSuccess) {
             frameSerials.markSlotComplete(slot);
         }
     }
-    std::ignore = sceneRetireQueue.releaseCompleted(frameSerials.completed());
 }
+
+void Kataglyphis::VulkanRenderer::markTargetDescriptorsStale()
+{ targetDescriptorsStale.assign(vulkanSwapChain.getNumberSwapChainImages(), 1); }
 
 void Kataglyphis::VulkanRenderer::markSceneDescriptorsStale()
 { sceneDescriptorsStale.assign(vulkanSwapChain.getNumberSwapChainImages(), 1); }
 
 void Kataglyphis::VulkanRenderer::refreshStaleSceneDescriptors(uint32_t image_index)
 {
+    if (image_index < targetDescriptorsStale.size() && targetDescriptorsStale[image_index] != 0) {
+        targetDescriptorsStale[image_index] = 0;
+        writeCloudBindingsForImage(image_index);
+        if (device->supportsHardwareAcceleratedRRT() && asManager.hasTLAS()) {
+            writeRaytracingDescriptorsForImage(image_index);
+        }
+    }
     if (image_index >= sceneDescriptorsStale.size() || sceneDescriptorsStale[image_index] == 0) { return; }
     sceneDescriptorsStale[image_index] = 0;
     writeObjectDescriptionDescriptorsForImage(image_index);
@@ -859,10 +959,11 @@ void Kataglyphis::VulkanRenderer::registerBuiltInStages()
         // Half the new extent; updateAllDescriptorSets rebinds its occlusion in the shared sets afterwards.
         ssaoStage.recreateFrameResources(graphics_command_pool.get(), resize.sceneExtent);
         bindSsaoDepths();
-        // The accumulation history is extent-sized; recreating it also resets the frame counter.
-        if (device->supportsHardwareAcceleratedRRT()) {
+        // The accumulation history is extent-sized; recreating it also resets the frame counter. Released stay so.
+        const bool keep_history = std::exchange(keepPathTracingHistory, false);
+        if (tracedDepth.getImage()) {
             // F12's shot hands the screen's history back instead, so the screen's mean goes on.
-            if (!std::exchange(keepPathTracingHistory, false)) { createPathTracingAccumulationResources(); }
+            if (!keep_history) { createPathTracingAccumulationResources(); }
             createTracedDepthResources();
         }
     };
@@ -991,7 +1092,7 @@ bool Kataglyphis::VulkanRenderer::recordCommandsUnsubmittedForBenchmark()
 {
     constexpr uint32_t image_index = 0;
     if (command_buffers.empty() || frameSync.imagesInFlightFenceCount() == 0) { return false; }
-    if (!ensureRasterPathTargets()) { return false; }
+    if (!ensureRasterPathTargets() || !ensureFeatureTargets() || !handleCloudDepthSourceChange()) { return false; }
     // The buffer's last submit must have finished before it is reset.
     if (frameSync.imageInFlightFence(image_index)
         && device->getLogicalDevice().waitForFences(1, &frameSync.imageInFlightFence(image_index), VK_TRUE, UINT64_MAX)
@@ -1049,7 +1150,7 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
     }
 
     // Before a resize, which recreates the targets that exist: drawFrame's settings may name the other raster path.
-    if (!ensureRasterPathTargets()) {
+    if (!ensureRasterPathTargets() || !ensureFeatureTargets() || !handleCloudDepthSourceChange()) {
         end_imgui_frame_if_needed();
         return;
     }
@@ -1387,6 +1488,7 @@ void Kataglyphis::VulkanRenderer::updateAllDescriptorSets()
     if (device->supportsHardwareAcceleratedRRT()) { updateRaytracingDescriptorSets(); }
     // Every set was just written whole.
     sceneDescriptorsStale.clear();
+    targetDescriptorsStale.clear();
 }
 
 void Kataglyphis::VulkanRenderer::cleanUpDescriptorResources()
@@ -1410,10 +1512,13 @@ void Kataglyphis::VulkanRenderer::writeRaytracingDescriptorsForImage(uint32_t im
     raytracingDescriptors.writeAccelerationStructure(image_index, TLAS_BINDING, vulkanTLAS);
     raytracingDescriptors.writeImage(
       image_index, OUT_IMAGE_BINDING, sceneColor.getImageView(), vk::ImageLayout::eGeneral);
-    raytracingDescriptors.writeImage(
-      image_index, ACCUMULATION_IMAGE_BINDING, pathTracingAccumulation.getImageView(), vk::ImageLayout::eGeneral);
-    raytracingDescriptors.writeImage(
-      image_index, TRACED_DEPTH_IMAGE_BINDING, tracedDepth.getImageView(), vk::ImageLayout::eGeneral);
+    // Only while a traced mode draws; ensureTracedTargets marks the sets stale once they exist.
+    if (pathTracingAccumulation.getImage() && tracedDepth.getImage()) {
+        raytracingDescriptors.writeImage(
+          image_index, ACCUMULATION_IMAGE_BINDING, pathTracingAccumulation.getImageView(), vk::ImageLayout::eGeneral);
+        raytracingDescriptors.writeImage(
+          image_index, TRACED_DEPTH_IMAGE_BINDING, tracedDepth.getImageView(), vk::ImageLayout::eGeneral);
+    }
     // Uploaded once and left read-only, as the drawn sky samples it; a TLAS exists only after skyBox.init().
     if (Kataglyphis::Texture *cube_map = skyBox.getCubeMapTexture(); cube_map != nullptr) {
         raytracingDescriptors.writeImage(image_index,
@@ -1906,6 +2011,10 @@ void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffe
 
     // Before the model loads the ray-tracing descriptor sets are unwritten.
     if (!raytracingOwnsFrame(image_index)) { return; }
+    if (!tracedDepth.getImage() || !pathTracingAccumulation.getImage()) {
+        spdlog::error("recordRaytracingOrPathTracing: the traced targets are missing; tracing nothing.");
+        return;
+    }
 
     const std::array<vk::DescriptorSet, 2> raytracing_descriptor_sets = { sharedRenderDescriptors.sets()[image_index],
         raytracingDescriptors.sets()[image_index] };
@@ -2016,8 +2125,10 @@ auto Kataglyphis::VulkanRenderer::sceneTargetFootprint() -> SceneTargetFootprint
     const auto bloom = bloomStage.targetImages();
     const auto ssao = ssaoStage.targetImages();
     footprint.post = group(std::array{ bloom[0], bloom[1], ssao[0], ssao[1] });
-    footprint.clouds =
-      group(std::array{ clouds.getCloudOutputTexture()->getImage(), clouds.getCloudHalfTexture()->getImage() });
+    if (clouds.hasFrameTargets()) {
+        footprint.clouds =
+          group(std::array{ clouds.getCloudOutputTexture()->getImage(), clouds.getCloudHalfTexture()->getImage() });
+    }
     return footprint;
 }
 
@@ -2085,29 +2196,38 @@ void Kataglyphis::VulkanRenderer::updatePostDescriptorSets()
         return;
     }
 
-    for (uint32_t i = 0; i < vulkanSwapChain.getNumberSwapChainImages(); i++) {
-        postDescriptors.writeImage(
-          i, 0, sceneColor.getImageView(), vk::ImageLayout::eShaderReadOnlyOptimal, postStage.getOffscreenSampler());
-        // Post's clamped sampler: a render-scaled frame filters the clouds up with the scene.
-        postDescriptors.writeImage(i,
-          1,
-          clouds.getCloudOutputTexture()->getImageView(),
-          vk::ImageLayout::eGeneral,
-          postStage.getOffscreenSampler());
-        postDescriptors.writeBuffer(i,
-          2,
-          exposureStage.exposureBuffer(),
-          Kataglyphis::VulkanRendererInternals::ExposureStage::kExposureStateBytes);
-        postDescriptors.writeImage(i,
-          3,
-          bloomStage.getOutput().getImageView(),
-          vk::ImageLayout::eShaderReadOnlyOptimal,
-          bloomStage.getSampler());
-        // The histogram meters the same target post reads, and the bloom's bright pass thresholds it.
-        exposureStage.bindHdrTarget(i, sceneColor.getImageView());
-        bloomStage.bindInputs(
-          i, sceneColor.getImageView(), clouds.getCloudOutputTexture()->getImageView(), exposureStage.exposureBuffer());
-    }
+    for (uint32_t i = 0; i < vulkanSwapChain.getNumberSwapChainImages(); i++) { writePostDescriptorsForImage(i); }
+    targetDescriptorsStale.clear();
+}
+
+auto Kataglyphis::VulkanRenderer::cloudBinding() -> std::pair<vk::ImageView, vk::ImageLayout>
+{
+    // Without the clouds post and bloom read none, so the HDR target, in its layout there, fills their binding.
+    Kataglyphis::Texture *const cloud_target = clouds.getCloudOutputTexture();
+    if (cloud_target == nullptr) { return { sceneColor.getImageView(), vk::ImageLayout::eShaderReadOnlyOptimal }; }
+    return { cloud_target->getImageView(), vk::ImageLayout::eGeneral };
+}
+
+void Kataglyphis::VulkanRenderer::writeCloudBindingsForImage(uint32_t i)
+{
+    const auto [cloud_view, cloud_layout] = cloudBinding();
+    // Post's clamped sampler: a render-scaled frame filters the clouds up with the scene.
+    postDescriptors.writeImage(i, 1, cloud_view, cloud_layout, postStage.getOffscreenSampler());
+    bloomStage.bindClouds(i, cloud_view, cloud_layout);
+}
+
+void Kataglyphis::VulkanRenderer::writePostDescriptorsForImage(uint32_t i)
+{
+    postDescriptors.writeImage(
+      i, 0, sceneColor.getImageView(), vk::ImageLayout::eShaderReadOnlyOptimal, postStage.getOffscreenSampler());
+    writeCloudBindingsForImage(i);
+    postDescriptors.writeBuffer(
+      i, 2, exposureStage.exposureBuffer(), Kataglyphis::VulkanRendererInternals::ExposureStage::kExposureStateBytes);
+    postDescriptors.writeImage(
+      i, 3, bloomStage.getOutput().getImageView(), vk::ImageLayout::eShaderReadOnlyOptimal, bloomStage.getSampler());
+    // The histogram meters the same target post reads, and the bloom's bright pass thresholds it.
+    exposureStage.bindHdrTarget(i, sceneColor.getImageView());
+    bloomStage.bindInputs(i, sceneColor.getImageView(), exposureStage.exposureBuffer());
 }
 
 auto Kataglyphis::VulkanRenderer::exposureFrameParams() -> Kataglyphis::VulkanRendererInternals::ExposureFrameParams

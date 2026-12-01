@@ -40,10 +40,25 @@ class Clouds
 
     void shaderHotReload(vk::DescriptorSetLayout sharedLayout);
 
+    // At a new scene extent; released targets stay released.
     void recreateFrameResources(vk::CommandPool commandPool, uint32_t new_width, uint32_t new_height);
+
+    // The full and half-resolution targets exist only while the clouds draw, as Rust's graph declares them only then.
+    struct FrameTargets
+    {
+        std::unique_ptr<Kataglyphis::Texture> output;
+        std::unique_ptr<Kataglyphis::Texture> half;
+    };
+    [[nodiscard]] bool hasFrameTargets() const { return cloudOutputTexture != nullptr; }
+    // Rewrites the march's and the upsample's sets, so no frame in flight may still use them.
+    void createFrameTargets(vk::CommandPool commandPool);
+    // Handed out, so the frames in flight that still read them can finish first.
+    [[nodiscard]] FrameTargets takeFrameTargets()
+    { return FrameTargets{ std::move(cloudOutputTexture), std::move(cloudHalfTexture) }; }
 
     void cleanUp();
 
+    // Null while released.
     Kataglyphis::Texture *getCloudOutputTexture() const { return cloudOutputTexture.get(); }
     Kataglyphis::Texture *getCloudHalfTexture() const { return cloudHalfTexture.get(); }
 

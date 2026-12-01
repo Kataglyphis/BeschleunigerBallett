@@ -251,6 +251,15 @@ the GitHub releases themselves.
   `Integration.AFillWhoseRingWaitEndsEarlyTakesANewRingInsteadOfWaitingAgain`,
   `Integration.AFillWhoseVulkanCallFailsReportsItAndLeavesNothingPending`,
   `Integration.TheStartupLogNamesTheUploadRouteAndBothQueueFamilies`, `UploadRouteUnit`.
+- The rest of the scene targets exist only while their feature draws (BACKLOG P3), as Rust's pool backs what a frame
+  declares: the path tracer's history and the traced depth while a traced mode draws, the clouds' two targets while
+  the clouds do, the forward path's SSAO prepass depth while SSAO runs in a raster frame. A raster frame without
+  clouds holds 24.5 B/px forward and 40.5 deferred instead of 54.5 and 70.5, 20.5 forward without SSAO. A switch off
+  retires the targets through `FrameRetireQueue`; only a raster-traced switch still drains, for the clouds' depth;
+  each image's cloud bindings and traced set are rewritten before it records, and with the clouds off post and the
+  bloom bind the HDR target in the clouds' place. A new path-tracing history starts the mean over.
+  `Integration.FeatureTargetsExistOnlyWhileTheirFeatureDraws` switches each off and on and checks the allocator, and
+  that the SSAO and clouds switches drain nothing.
 - A model move that changes the light count, reallocates the punctual shadow cubes or finds no TLAS to update no
   longer drains the device (BACKLOG P3). Its full refresh already retired the old punctual-light buffer, cubes and
   TLAS through `FrameRetireQueue` and marked every image's scene descriptors stale, as a replace does, so the drain in
