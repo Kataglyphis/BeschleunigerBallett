@@ -149,19 +149,6 @@ New in both:
   into the next frame would land a load without the CPU waiting for the GPU.
 - [ ] `C++` **A move that changes the light count without a drain** (S). It still drains and rebuilds the TLAS; the
   punctual-light buffer and cubes could retire through `FrameRetireQueue`, as a replace's already do.
-- [ ] `C++` **Fit the cascades to the remapped projection** (S). With the editor's docks open the image shows ground
-  outside the frustum `computeCascadeDataInto` fits (the scene rect's fov and aspect), so ground under the docks takes
-  a coarser cascade's texels (`ShadowUnderTheEditorDocksTakesACoarserCascade`) or, past the last box, none. Fitting
-  the whole image's frustum keeps cascade 0 there; measure the texel cost first.
-- [ ] `Assets` **meshopt in the wasm budget** (XS). Measure the WebGPU demo's wasm with `KHR_meshopt_compression` in
-  against its 12 MiB budget (11086429 bytes before it; not built locally with it).
-- [ ] `Assets` **Colosseum-web as -cz** (S, owner decision). gltfpack `-cz` (KHR, attribute codec version 1, COLOR)
-  over v1's GLB would shrink it further than v2's `-cc`; a v3 AssetANT release, published only after the okay.
-- [ ] `C++` **Quality presets for the adapter** (S). In a browser Rust's `quality::for_adapter` picks Low or Medium by
-  adapter class; the C++ editor always starts at High. Bridge `AdapterClass` (wgpu-free) or keep High natively, as
-  Rust does natively.
-- [ ] `C++` **F12 without the double resize** (S). The 1920x1080 shot resizes every scene stage twice (drain, then
-  reallocate); a lazily created second set of scene targets would skip that at the cost of memory. Measure the stall first.
 - [ ] `C++` **The rest of the scene targets lazily** (S-M), as Rust's pool does: the path tracer's RGBA32F history
   and the traced depth (20 B/px on a ray-tracing device, held in raster modes), the clouds' two targets (10 B/px,
   bound with clouds off), and the forward prepass only while SSAO is on (forward 16 -> 12 B/px).
@@ -200,15 +187,6 @@ New in both:
   1200x768 path-traced frame is 15 dispatches with a global barrier between each, far below 4 M segments. Against
   develop's run before it on llvmpipe, the cheap lone-card path-traced goldens took 1.15-1.33x their time (the
   raster goldens 1.09x, the heavy ones unchanged). Rust's `plan()` tiles the same way: change both or neither.
-- [ ] `Rust` **The relaunch keeps a `--`, and two identical adapters stay apart** (S). `adapter.rs`'s `relaunch_args`
-  appends `--adapter` after a `--`, where it reads as positionals; BB's `relaunchArguments` puts it before
-  (`AdapterChoices.hpp`). Two adapters with the same entry label map back to the first listed in both renderers; an
-  index suffix in the entry would tell them apart.
-- [ ] `Rust` **Seed each path sample from its index in the mean** (S, OxidANT). Since C8 the C++ kernel seeds
-  `path_rng_seed(pixel, accumulated + i)` per sample, so a split frame matches the whole one within a half-float
-  step (`GoldenRender.PathTracingSplitsAFrameWithoutChangingItsMean`). `traced.slang` seeds a dispatch from its
-  first sample and continues that stream, so its chunk size changes which samples a pixel draws. Port the seed
-  and regenerate the WGSL.
 - [ ] `C++` **Rust's Frame the scene button and a startup notice line** (S). The Camera tab's button (back to the
   start view, fly speed refitted), and one notice line for startup notes such as a missing command-line model or
   missing scenes, as Rust's `Notice::Hint`.
@@ -390,6 +368,15 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
 
 ## Testing and performance
 
+- **[P3] F12's resizes on a GPU host** (XS): on llvmpipe the 1920x1080 shot's two resizes take 13-25 ms against a
+  2 s Dinosaurs shot, so the renderer keeps them; time them once on a discrete GPU before anyone adds a second set of
+  scene targets.
+- **[P3] Name a twin adapter by something stable** (S, both renderers): twins are `#1`/`#2` in the order the driver
+  lists them, so a driver that reorders identical GPUs would restart on the other one; Vulkan's `deviceUUID` or the
+  PCI bus id (wgpu's `device_pci_bus_id`) would pin it, at the cost of a less readable entry.
+- **[P3] A `vulkan.hpp` assert under ctest load** (S): `Integration.SceneTargetsAreOneSetOfTheDrawnRasterPath`
+  aborted once in `resultCheck` right after the BLAS compaction during a full `run-ctest.sh --virtual-display` on
+  llvmpipe (wave 6's local run), and passed six repeats alone; find which call returned the unexpected result.
 - **[P3] The mobile view on a real phone** (S): OxidANT's lane proves the compact editor, the gestures and the PWA
   under Chrome's device emulation only; check them once on Android Chrome and iOS Safari (no
   `devicePixelContentBoxSize`, so winit's size path differs), with Add to Home Screen and an offline start.
@@ -496,6 +483,9 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
 
 So the next sweep stops here instead of re-deriving them.
 
+- Colosseum-web v3 (gltfpack `-cz`, owner 2026-12-01): not published. Against v2 it saves 0.65 MB of GLB and
+  38 KB of archive with identical frames in both renderers, not worth a release; the decoder costs the wasm 4,274
+  bytes, which `KHR_meshopt_compression` in the loader pays anyway.
 - A burst of develop pushes can lose the middle commit's CI verdict, since GitHub keeps one waiting run per
   concurrency group (runs 44929269007, 44930561429). Owner 2026-11-23: keep the groups as they are and push
   less often.
