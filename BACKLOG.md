@@ -185,9 +185,6 @@ New in both:
   1200x768 path-traced frame is 15 dispatches with a global barrier between each, far below 4 M segments. Against
   develop's run before it on llvmpipe, the cheap lone-card path-traced goldens took 1.15-1.33x their time (the
   raster goldens 1.09x, the heavy ones unchanged). Rust's `plan()` tiles the same way: change both or neither.
-- [ ] `C++` **Rust's Frame the scene button and a startup notice line** (S). The Camera tab's button (back to the
-  start view, fly speed refitted), and one notice line for startup notes such as a missing command-line model or
-  missing scenes, as Rust's `Notice::Hint`.
 - [ ] `C++` **Editor parity, part 2: orbit and wheel zoom, one key table** (M, plan C9). Orbit and zoom with
   Rust's constants; one table drives the handlers and the key panel. The adapter choice is its own P2 item.
 - [ ] `CI` **A parity ledger of the GPU tests** (M, plan X18). `Test/parity-ledger.json` maps each of the
@@ -366,6 +363,12 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
 
 ## Testing and performance
 
+- **[P3] A failed load on the notice line** (S): C++ has no `Notice::Error`; a failed library pick or drop only logs,
+  where Rust shows "Could not load <name>: <error>" in red until the next load.
+- **[P3] Load progress in the status bar** (XS): Rust's `notice_text` shows the load in flight first, muted; C++ shows none.
+- **[P3] A missing model override falls back to the default scene** (S): C++ loads nothing where Rust falls back; the
+  editor tests rely on the no-fallback start (`EditorSession`'s `MISSING_MODEL`), so they move to an explicit empty
+  start first.
 - **[P3] F12's resizes on a GPU host** (XS): on llvmpipe the 1920x1080 shot's two resizes take 13-25 ms against a
   2 s Dinosaurs shot, so the renderer keeps them; time them once on a discrete GPU before anyone adds a second set of
   scene targets.
