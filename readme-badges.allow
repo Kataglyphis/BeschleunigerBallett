@@ -1,0 +1,2 @@
+# readme-badges: workflows exempt from a README badge, one file name per line.
+# Empty on purpose: every workflow but the workflow_call-only reusable-linux.yml has one.
