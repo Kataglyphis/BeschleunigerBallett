@@ -456,7 +456,7 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
   and every push. By design, not gaps: TSan is Linux-only (clang-cl has
   none), coverage is measured on Linux only, the Pester suites test Windows scripts on Windows x64,
   `FileReaderUnit.ReadersRefuseCharacterDevicesInsteadOfBlocking` is POSIX-only, and riscv64 runs
-  four path-traced goldens in their light variant (AGENTS.md § The riscv64 lane). OxidANT's own
+  four path-traced goldens in their light variant ([`ci.md` § The riscv64 lane](docs/source/ci.md#the-riscv64-lane)). OxidANT's own
   lanes run the Rust renderer tests on Windows x64, arm64 and riscv64; this repo's on Linux.
 
 ## Build-time costs and papercuts
