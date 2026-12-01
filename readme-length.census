@@ -1,3 +1,1 @@
 # <page> | <metric> | <value>: a value may only fall, and a row at its limit goes. verify_readme_length.py --write lowers the rows.
-README.md | long-lines | 10
-README.md | overflow | 504

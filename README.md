@@ -5,7 +5,8 @@
 
   <h1>BeschleunigerBallett</h1>
 
-  <h4>Experimental graphics engine and renderer playground for Vulkan, a Rust WebGPU sibling renderer, modern CMake, testing, packaging, and Rust integration.</h4>
+  <h4>Experimental graphics engine and renderer playground for Vulkan, a Rust WebGPU sibling renderer, modern CMake,
+  testing, packaging, and Rust integration.</h4>
 </div>
 
 <!-- readme-badges:start -->
@@ -21,17 +22,20 @@
 
 [**Docs site**](https://beschleunigerballette.jonasheinle.de/)
 
-BeschleunigerBallett is a renderer and graphics-engine playground used to explore modern graphics APIs and the surrounding engineering workflow. The repository combines a C++23-modules Vulkan engine, a companion Rust WebGPU renderer (native + browser), build automation, packaging, testing, documentation, and Rust integration.
+BeschleunigerBallett is a renderer and graphics-engine playground used to explore modern graphics APIs and the
+surrounding engineering workflow. The repository combines a C++23-modules Vulkan engine, a companion Rust WebGPU
+renderer (native + browser), build automation, packaging, testing, documentation, and Rust integration.
 
 ## Highlights
 
-- **Vulkan renderer in C++23 modules:** forward and deferred rasterization, ray tracing, path tracing, PBR, cascaded shadow maps, skybox, volumetric clouds, FXAA.
-- **A docked Dear ImGui editor:** scene outliner and model library, an inspector per object, a profiler with per-pass GPU timings, a DPI-aware graphite theme; F1 hides it.
+- **Vulkan renderer in C++23 modules:** forward and deferred, ray and path tracing, PBR, cascaded shadows, skybox, clouds, FXAA.
+- **A docked Dear ImGui editor:** outliner, model library, inspector, a profiler with per-pass GPU timings, DPI-aware; F1 hides it.
 - **Fail-fast engine plumbing:** VMA memory, fence-synced uploads, a persisted `VkPipelineCache`, exceptions disabled project-wide.
-- **A Rust WebGPU sibling renderer** from [OxidANT](https://github.com/Kataglyphis/OxidANT), native and [in the browser](https://beschleunigerballette.jonasheinle.de/webgpu_demo.html), sharing the shader math owned in OxidANT's pinned `shaders/` tree.
+- **A Rust WebGPU sibling renderer** from [OxidANT](https://github.com/Kataglyphis/OxidANT), native and
+  [in the browser](https://beschleunigerballette.jonasheinle.de/webgpu_demo.html), sharing OxidANT's shader math.
 - **OBJ and glTF 2.0/GLB scenes** from [AssetANT](https://github.com/Kataglyphis/AssetANT), pinned by SHA-256 in `Resources/assets.lock`.
 - **Five CI lanes:** Linux x64, arm64 and riscv64, Windows x64 and arm64; the GPU suites render on llvmpipe and lavapipe.
-- **Tooling:** CMake presets, coverage, benchmarks, fuzzing, CPack and MSIX packages, Sphinx and Doxygen docs; packages include the project license and the default scene's CC BY 3.0 terms, and selected MSIX builds verify these texts. Windows packages and the executable carry the project icon.
+- **Tooling:** CMake presets, coverage, benchmarks, fuzzing, CPack and MSIX packages with every licence text, Sphinx and Doxygen.
 
 ## Quick start
 
@@ -42,7 +46,8 @@ bash third_party/ANTfrastructure/linux/scripts/run-in-ci-image.sh . -- bash -c \
   'bash scripts/linux/cmake-configure-build.sh --preset linux-debug-clang && bash scripts/linux/run-ctest.sh'
 ```
 
-This runs in the family's Linux CI image through Docker or nerdctl. The wrapper compiles the Slang shaders before the build; a bare `cmake --build` compiles none.
+This runs in the family's Linux CI image through Docker or nerdctl. The wrapper compiles the Slang shaders before
+the build; a bare `cmake --build` compiles none.
 On Windows, build in the toolchain container instead (Stevedore):
 `pwsh -ExecutionPolicy Bypass -File .\scripts\windows\Build-Windows-Container.ps1`.
 Prerequisites, both platforms, the scenes, packaging and troubleshooting:
@@ -52,7 +57,7 @@ Prerequisites, both platforms, the scenes, packaging and troubleshooting:
 
 | Topic | Read |
 | --- | --- |
-| Getting started: prerequisites, Linux, Windows, the container build, packaging, troubleshooting | [docs/source/getting_started.md](docs/source/getting_started.md) |
+| Getting started: prerequisites, Linux, Windows, containers, packaging, troubleshooting | [docs/source/getting_started.md](docs/source/getting_started.md) |
 | The scenes, how they are fetched, and their licences | [docs/source/getting_started.md § Scenes](docs/source/getting_started.md#scenes) |
 | Project overview: scope, repository map, roadmap | [docs/source/README.md](docs/source/README.md) |
 | Building the docs site, the C++ API reference, Graphviz | [docs/source/documentation_workflow.md](docs/source/documentation_workflow.md) |
@@ -66,11 +71,11 @@ Prerequisites, both platforms, the scenes, packaging and troubleshooting:
 | Volumetric clouds | [docs/source/clouds.md](docs/source/clouds.md) |
 | GPU golden tests, failure logs, pixel checks and synchronization validation | [docs/source/gpu-golden-testing.md](docs/source/gpu-golden-testing.md) |
 | clang-format, clang-tidy, cmake-format and Windows test fixtures | [docs/source/code-quality.md](docs/source/code-quality.md) |
-| CI quality reports, Ruff/ty, reusable PowerShell lint with pinned module setup, and refactor previews | [Shared quality tooling](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/code-quality-tooling.md) |
+| Quality reports, Ruff, ty, PowerShell lint | [quality tooling](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/code-quality-tooling.md) |
 | The container build's transports and caches | [docs/source/container-build-caching.md](docs/source/container-build-caching.md) |
 | The C++ engine's change log | [docs/source/cpp-renderer-improvements.md](docs/source/cpp-renderer-improvements.md) |
 | Colour-space audit | [docs/source/webgpu-srgb-audit.md](docs/source/webgpu-srgb-audit.md) |
-| The Rust WebGPU renderer's roadmap (OxidANT) | [webgpu-renderer-roadmap.md](https://github.com/Kataglyphis/OxidANT/blob/develop/crates/webgpu_renderer/docs/webgpu-renderer-roadmap.md) |
+| The Rust renderer's roadmap | [OxidANT](https://github.com/Kataglyphis/OxidANT/blob/develop/crates/webgpu_renderer/docs/webgpu-renderer-roadmap.md) |
 | Third-party licences | [docs/source/LICENSES-README.md](docs/source/LICENSES-README.md) |
 | Literature: tutorials and papers behind the renderer | [docs/source/literature.md](docs/source/literature.md) |
 | Rules for agents and contributors, including shared Bash/PowerShell and Windows build reuse | [AGENTS.md](AGENTS.md) |
