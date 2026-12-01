@@ -2122,6 +2122,8 @@ TEST(Integration, AFillWhoseVulkanCallFailsReportsItAndLeavesNothingPending)
     } };
     Kataglyphis::UploadQueue &queue = harness.renderer->getUploadQueue();
     for (const Case &tested : cases) {
+        // An upload family always splits: there an unsplit fill, which records no acquire, cannot be made.
+        if (!tested.split && queue.usesUploadFamily()) { continue; }
         SCOPED_TRACE(tested.name);
         queue.splitSubmitsForTesting(tested.split);
         const Kataglyphis::TestSupport::ScopedLogCapture capture;
