@@ -19,7 +19,7 @@ project-specific values as arguments; new shared behaviour goes to [the hub](#ru
 | Refactoring the renderer / device path | The verification loop in [`gpu-golden-testing.md`](docs/source/gpu-golden-testing.md); log it in [`cpp-renderer-improvements.md`](docs/source/cpp-renderer-improvements.md) |
 | "My build produced nothing" / "my deleted file still builds" | `-FreshContainer` ([containers](#containerized-windows-builds-stevedore)) |
 | Writing a script, module, or general-purpose doc | Probably upstream ([the reuse rule](#rule-reusable-work-belongs-in-antfrastructure)) |
-| Bumping a submodule pin, or any dependency | `bash ./scripts/linux/renovate-local.sh` from WSL ([Renovate](#dependency-upgrades-renovate-as-a-local-cli)), never a bare `git submodule update --remote` |
+| Bumping a submodule pin, or any dependency | Merge the App's PR or run `bash ./scripts/linux/renovate-local.sh` from WSL ([Renovate](#dependency-upgrades-renovate-as-a-local-cli)), never a bare `git submodule update --remote` |
 | Pushing and expecting CI to tell you something; releasing | [CI](#what-ci-runs-and-what-it-does-not). Before a push to `main`, raise `VERSION.txt` and give it a `CHANGELOG.md` section |
 | Changing the Rust WebGPU renderer | `third_party/OxidANT/crates/webgpu_renderer`, which owns its docs ([roadmap](third_party/OxidANT/crates/webgpu_renderer/docs/webgpu-renderer-roadmap.md)) |
 | Touching the clouds subsystem | [`clouds.md`](docs/source/clouds.md) |
@@ -219,10 +219,10 @@ work on the newest code, use the hub's `git-sync-branches.sh` ([how](third_party
 
 ### Dependency upgrades: Renovate as a local CLI
 
-`bash ./scripts/linux/renovate-local.sh` lists what is behind, `--apply --dry-run` shows the plan. Run it from WSL
-(no node on the Windows host). `--apply` moves every direct submodule, FUZZTEST included, to its remote default
-branch tip and rewrites the other pins it reports; it stages nothing. Only this CLI reads `.github/renovate.json`:
-no Renovate GitHub App, and CI never applies upgrades ([how](third_party/ANTfrastructure/docs/dependency-updates.md)).
+The Renovate GitHub App opens PRs; merge them after review. `bash ./scripts/linux/renovate-local.sh` lists what is
+behind, `--apply --dry-run` shows the plan. Run it from WSL. `--apply` moves every direct submodule, FUZZTEST included, to
+its remote default branch tip and rewrites the other pins it reports; it stages nothing. CI never applies upgrades
+([how](third_party/ANTfrastructure/docs/dependency-updates.md)).
 
 ## Running on the Host (Windows)
 
