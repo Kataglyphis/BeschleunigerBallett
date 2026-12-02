@@ -1214,6 +1214,8 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
     }
     frameSerials.markSlotComplete(frameSync.currentFrame());
     releaseRetiredSceneResources();
+    // Before this frame records: a BLAS compaction submits ahead of it, and finished builds give their scratch back.
+    asManager.collect(scene);
     // Reset for this frame's submit below, so the copies it guarded are marked finished first.
     frameCapture.fenceWaited(frameSync.inFlightFence());
     hdrCapture.fenceWaited(frameSync.inFlightFence());

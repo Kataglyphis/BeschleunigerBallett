@@ -199,7 +199,7 @@ TEST(BuildIntegrity, AppRunTearsDownByScopeAlone)
          "LossEndsTheRunAsAFailureAndTearsDownCleanly).";
 }
 
-// The device-loss, failed-bake, missing-TLAS and library-row seams are test instrumentation: no engine code arms them.
+// The device-loss, failed-bake, missing-TLAS, build-gate and library-row seams are test instrumentation only.
 TEST(BuildIntegrity, DeviceLossSimulationIsArmedOnlyByTests)
 {
     const fs::path repo_root = repoRoot();
@@ -207,7 +207,7 @@ TEST(BuildIntegrity, DeviceLossSimulationIsArmedOnlyByTests)
 
     const fs::path renderer_dir = repo_root / "Src" / "GraphicsEngineVulkan" / "renderer";
     const fs::path scene_dir = repo_root / "Src" / "GraphicsEngineVulkan" / "scene";
-    const std::array<std::pair<std::string_view, std::set<fs::path>>, 5> seams = {
+    const std::array<std::pair<std::string_view, std::set<fs::path>>, 6> seams = {
         std::pair<std::string_view, std::set<fs::path>>{
           "simulateDeviceLossForTesting", { renderer_dir / "VulkanRenderer.ixx" } },
         std::pair<std::string_view, std::set<fs::path>>{ "simulateFailedAmbientBakeForTesting",
@@ -216,6 +216,8 @@ TEST(BuildIntegrity, DeviceLossSimulationIsArmedOnlyByTests)
           { renderer_dir / "VulkanRenderer.ixx",
             renderer_dir / "VulkanRenderer.cpp",
             renderer_dir / "accelerationStructures" / "ASManager.ixx" } },
+        std::pair<std::string_view, std::set<fs::path>>{
+          "gateSubmitsForTesting", { renderer_dir / "accelerationStructures" / "ASManager.ixx" } },
         std::pair<std::string_view, std::set<fs::path>>{
           "addModelRowForTesting", { scene_dir / "SceneConfig.ixx", scene_dir / "SceneConfig.cpp" } },
         std::pair<std::string_view, std::set<fs::path>>{

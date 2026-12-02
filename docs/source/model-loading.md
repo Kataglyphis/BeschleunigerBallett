@@ -360,6 +360,17 @@ meshes feeds the systems that were already mesh-aware:
   as a load does. It does not drain
   (`GoldenRender.PathTracingRebuildsAMissingTlasOnAMove`,
   `GoldenRender.ALightCountChangeOnAMoveRetiresInsteadOfDrainingInForward`).
+- **No build waits for the GPU** — one command buffer records the new BLAS and
+  the TLAS. A barrier after each BLAS build orders the TLAS build after it. The
+  graphics queue runs it without a fence, so every later frame orders after it. A
+  timeline semaphore tells when it is done. Then `ASManager::collect`, once a
+  frame, frees its scratch, staging and command buffer and the models it read.
+  The same submit writes the compacted BLAS sizes into a query pool. A later
+  `collect` reads them without a wait. It copies each BLAS compacted and updates
+  the TLAS in place to point at the copies, in one submit. The originals go once
+  that submit is done. A reload that drops a BLAS drops its pending compaction too
+  (`Integration.ALoadOnARayTracingDeviceBuildsItsAccelerationStructuresWithoutACpuWait`,
+  `Integration.ABlasBuildKeepsItsScratchUntilTheGpuIsDone`).
 
 ## Material fields and where they come from
 

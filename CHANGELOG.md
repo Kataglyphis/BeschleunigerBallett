@@ -273,6 +273,18 @@ the GitHub releases themselves.
   `Integration.AFillWhoseRingWaitEndsEarlyTakesANewRingInsteadOfWaitingAgain`,
   `Integration.AFillWhoseVulkanCallFailsReportsItAndLeavesNothingPending`,
   `Integration.TheStartupLogNamesTheUploadRouteAndBothQueueFamilies`, `UploadRouteUnit`.
+- A ray-tracing device's model load no longer waits for its acceleration structures (BACKLOG P3). `ASManager` built
+  the new BLAS, queried their compacted sizes, copied them compacted, uploaded the TLAS instances and built the TLAS in
+  five fence-waited submits on the graphics queue, so the landing frame waited out the frames in flight and every
+  build. The object-description and light uploads before them still wait (a follow-up). The BLAS and the TLAS now
+  share one submit without a fence, a barrier between them, and a timeline semaphore tells when it is done; its scratch,
+  staging and command buffer are freed then (`collect`, once a frame). The compaction follows in a later frame, once
+  the sizes are readable without a wait: the copies and an in-place TLAS update that points the instances at them
+  share one submit, and the originals go once it is done. Every host wait goes through one counted helper. Tests:
+  `Integration.ALoadOnARayTracingDeviceBuildsItsAccelerationStructuresWithoutACpuWait` counts the submits and waits
+  and in-place TLAS updates and compares the landing frame with a compacted one; `Integration.ABlasBuildKeepsItsScratchUntilTheGpuIsDone`
+  holds a build behind a gate, sees the load return with it unfinished and checks its scratch stays; `BuildIntegrity.AccelerationStructureBuildsNeverWaitOnTheCpu`
+  keeps the waits out of `ASManager.cpp`.
 - The rest of the scene targets exist only while their feature draws (BACKLOG P3), as Rust's pool backs what a frame
   declares: the path tracer's history and the traced depth while a traced mode draws, the clouds' two targets while
   the clouds do, the forward path's SSAO prepass depth while SSAO runs in a raster frame. A raster frame without

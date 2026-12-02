@@ -159,6 +159,8 @@ class VulkanRenderer
     // Test instrumentation: a transform change updates the TLAS in the frame's command buffer, without a device drain.
     [[nodiscard]] std::uint64_t topLevelBuildCount() const { return asManager.getTlasBuildCount(); }
     [[nodiscard]] std::uint64_t topLevelUpdateCount() const { return asManager.getTlasUpdateCount(); }
+    /// What every scene change builds its acceleration structures through, so a test counts its submits and waits.
+    [[nodiscard]] Kataglyphis::VulkanRendererInternals::ASManager &accelerationStructures() { return asManager; }
     [[nodiscard]] std::uint64_t deviceIdleWaitCount() const { return deviceIdleWaits; }
     // Test instrumentation: what a scene change replaced and the frames in flight may still read.
     [[nodiscard]] std::size_t retiredSceneResourceCount() const { return sceneRetireQueue.size(); }
