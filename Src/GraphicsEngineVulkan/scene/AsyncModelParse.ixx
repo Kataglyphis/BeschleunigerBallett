@@ -44,9 +44,11 @@ class AsyncModelParse
         finished.store(false, std::memory_order_release);
         succeeded.store(false, std::memory_order_release);
         path = modelFile;
+        failure.clear();
         loader = std::make_unique<GltfLoader>();// device-free
         worker = std::thread([this, options] {
             const bool ok = loader->parseCpu(path, options);
+            if (!ok) { failure = loader->getParseError(); }
             succeeded.store(ok, std::memory_order_release);
             // Release LAST: a reader that sees finished == true must also see
             // every write the parse made, including `succeeded`.
@@ -62,6 +64,13 @@ class AsyncModelParse
     [[nodiscard]] bool isFinished() const { return finished.load(std::memory_order_acquire); }
 
     [[nodiscard]] bool wasSuccessful() const { return succeeded.load(std::memory_order_acquire); }
+
+    /// Why the finished parse failed; empty while one runs or after one that succeeded.
+    [[nodiscard]] const std::string &error() const
+    {
+        static const std::string kNone;
+        return isFinished() ? failure : kNone;
+    }
 
     /// Joins the worker and hands over the parsed loader, leaving this object
     /// idle. Returns nullptr if nothing was started or the parse failed.
@@ -90,6 +99,7 @@ class AsyncModelParse
     std::atomic<bool> succeeded{ false };
     std::unique_ptr<GltfLoader> loader;
     std::string path;
+    std::string failure;
 };
 
 }// namespace Kataglyphis

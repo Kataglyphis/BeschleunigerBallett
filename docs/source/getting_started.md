@@ -130,6 +130,7 @@ BeschleunigerBallett [model] [--adapter=<name>] [--gpu=auto|dedicated|integrated
 - `model`: a `.gltf`, `.glb` or `.obj` to start with, ahead of `KATAGLYPHIS_MODEL_OVERRIDE` and the
   build's default scene. A missing or unusable file is logged and the start goes on without it.
   The status bar says so in amber until the next load. It does the same for missing scenes.
+  A pick or a drop that does not load says why in red, and a load in flight shows its progress.
 - `--adapter=<name>`: the Vulkan device whose Renderer-tab entry (`llvmpipe (LLVM 21.1.8, 256 bits) (Vulkan)`)
   is `<name>`, else the best-ranked usable one that contains it, ignoring case; `KATAGLYPHIS_ADAPTER=<name>` does the same, and the
   flag wins. Two devices with the same entry are `... (Vulkan) #1` and `#2`, in the order Vulkan lists them. A name

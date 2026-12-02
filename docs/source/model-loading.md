@@ -262,6 +262,14 @@ is logged, and the chain goes on without it. The status bar shows the same notes
 load starts. That is Rust's `Notice::Hint`, built by `startupNotice`. It names a missing model file.
 An override that names no file is still tried, with no fallback. A missing default scene gets Rust's fetch hint.
 
+The status bar shows a load in flight, then a failed one. While a parse runs, the line reads
+`Loading <file stem>  ·  parsing`, muted, ahead of any notice (`Scene::pendingModelLoadPath`). A
+load that fails leaves `Could not load <file stem>: <reason>` in red until the next load starts
+(`Scene::takeModelLoadFailure`). The reason is OxidANT's parse error, else `it holds no triangles`
+or `the upload failed`. A dropped file that is no model fails the same way. A failed startup load keeps
+the startup notes when it has them, since Rust never opens a model they call missing. Both texts are
+OxidANT's `render_core::load_notice`, through the bridge. C++ has no fetch or upload stage to show.
+
 **A dropped file replaces the scene through the same split.** `Window`'s drop callback queues the
 paths; the renderer takes the last model of a drop and `Scene::beginModelReplaceAsync` parses it on
 the worker while the old scene draws. A drop while a parse runs, the startup load's or an earlier

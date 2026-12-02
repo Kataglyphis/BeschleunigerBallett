@@ -219,6 +219,9 @@ TEST(BuildIntegrity, EveryRendererFeedbackFieldReachesTheEditor)
         { "publishedShadowDistance", "applyRendererFeedback writes it into the Sun tab's shadow Distance slider" },
         { "publishedFov", "applyRendererFeedback writes it into the Camera tab's Field of view slider" },
         { "publishedFlySpeed", "applyRendererFeedback writes it into the Camera tab's Fly speed slider" },
+        { "notice", "noticeLine puts it on the status bar, which GUI::renderStatusBar draws" },
+        { "noticeKind", "noticeLine colours the status bar's notice by it" },
+        { "loadProgress", "noticeLine puts it on the status bar ahead of the notice" },
     };
     expect_every_member_has_a_gui_control("RendererFeedback",
       "Src/GraphicsEngineVulkan/renderer/GUIRendererSharedVars.ixx",

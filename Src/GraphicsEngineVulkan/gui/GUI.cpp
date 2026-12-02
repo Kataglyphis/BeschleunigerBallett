@@ -83,6 +83,7 @@ struct GUI::StudioState
 
     // The status bar's notice as the last frame drew it, for the tests.
     std::string drawnNotice;
+    std::optional<VulkanRendererInternals::FrontendShared::NoticeTone> drawnNoticeTone;
 
     bool showScene = true;
     bool showInspector = true;
@@ -159,6 +160,8 @@ using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxSsaoStrength;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMinAutoExposureSpeed;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMinExposureEv;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::GPU_TIMED_PASS_NAMES;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::NoticeLine;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::NoticeTone;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::RasterizationMode;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::SceneViewport;
 
@@ -352,6 +355,20 @@ void drawEllipsized(ImDrawList *drawList, ImVec2 pos, float maxX, std::string_vi
       text.data() + text.size(),
       nullptr);
     ImGui::PopStyleColor();
+}
+
+// Rust's status bar colours for a load in flight, a hint and a failed load.
+ImVec4 noticeColor(NoticeTone tone)
+{
+    switch (tone) {
+    case NoticeTone::Warning:
+        return studio_palette::kWarning;
+    case NoticeTone::Danger:
+        return studio_palette::kDanger;
+    case NoticeTone::Muted:
+        break;
+    }
+    return studio_palette::kTextMuted;
 }
 
 struct RowSpec
@@ -623,6 +640,7 @@ void GUI::render()
         studio->inspectorDrag.active = false;
         studio->profilerDrag.active = false;
         studio->drawnNotice.clear();
+        studio->drawnNoticeTone.reset();
         return;
     }
 
@@ -893,16 +911,18 @@ void GUI::renderStatusBar()
             mutedText(right.data());
         }
         studio->drawnNotice.clear();
+        studio->drawnNoticeTone.reset();
         // Rust's notice line between the device and the frame text, cut to the room that leaves.
-        const std::string &notice = rendererFeedback.notice;
+        const std::optional<NoticeLine> notice = noticeLine(rendererFeedback);
         const float notice_end = (frame_text_fits ? right_x : bar->Pos.x + bar->Size.x) - style.ItemSpacing.x * 2.0F;
-        if (!notice.empty() && notice_end > notice_x) {
+        if (notice.has_value() && notice_end > notice_x) {
             const ImVec2 at(notice_x, bar->Pos.y + (bar->Size.y - ImGui::GetTextLineHeight()) * 0.5F);
-            drawEllipsized(ImGui::GetWindowDrawList(), at, notice_end, notice, studio_palette::kWarning);
+            drawEllipsized(ImGui::GetWindowDrawList(), at, notice_end, notice->text, noticeColor(notice->tone));
             if (ImGui::IsMouseHoveringRect(at, ImVec2(notice_end, at.y + ImGui::GetTextLineHeight()))) {
-                ImGui::SetTooltip("%s", notice.c_str());
+                ImGui::SetTooltip("%.*s", static_cast<int>(notice->text.size()), notice->text.data());
             }
-            studio->drawnNotice = notice;
+            studio->drawnNotice = notice->text;
+            studio->drawnNoticeTone = notice->tone;
         }
         ImGui::EndMenuBar();
     }
@@ -1599,6 +1619,8 @@ void GUI::renderAdapterRows()
 auto GUI::restartAdapter() const -> const std::string & { return studio->restartAdapter; }
 
 auto GUI::drawnNotice() const -> std::string_view { return studio->drawnNotice; }
+
+auto GUI::drawnNoticeTone() const -> std::optional<NoticeTone> { return studio->drawnNoticeTone; }
 
 void GUI::renderProfilerDock(float height)
 {

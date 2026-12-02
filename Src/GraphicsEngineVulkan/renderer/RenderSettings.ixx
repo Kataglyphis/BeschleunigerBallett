@@ -10,6 +10,7 @@ export import kataglyphis.vulkan.gui_scene_shared_vars;
 
 export namespace Kataglyphis {
 
+using VulkanRendererInternals::FrontendShared::NoticeKind;
 using VulkanRendererInternals::FrontendShared::RendererFeedback;
 
 /// Owned by the app: the editor writes it, the renderer reads it by const reference every frame.

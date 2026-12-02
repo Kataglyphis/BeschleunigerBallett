@@ -4,6 +4,7 @@ module;
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -107,6 +108,12 @@ void Scene::startModelParse(std::string modelPath, bool replacesScene)
 
 bool Scene::isModelLoadPending() const { return modelLoadPending; }
 
+std::string_view Scene::pendingModelLoadPath() const
+{
+    if (!modelLoadPending) { return {}; }
+    return queuedReplacePath.has_value() ? std::string_view(*queuedReplacePath) : std::string_view(pendingModelPath);
+}
+
 bool Scene::pollModelLoad(const std::shared_ptr<VulkanDevice> &device, vk::CommandPool commandPool)
 {
     if (!modelLoadPending || !pendingModelParse.isFinished()) { return false; }
@@ -123,9 +130,13 @@ bool Scene::pollModelLoad(const std::shared_ptr<VulkanDevice> &device, vk::Comma
 
     // Only the GPU upload runs here, on the device thread; the worker already parsed.
     std::shared_ptr<Model> new_model;
+    std::string parse_error = pendingModelParse.error();
     std::unique_ptr<GltfLoader> parsed = pendingModelParse.takeResult();
     if (!parsed) {
         spdlog::error("Asynchronous model parse of {} failed; the scene keeps what it holds.", pendingModelPath);
+        loadFailure = ModelLoadFailure{ .modelPath = pendingModelPath,
+            .error = parse_error.empty() ? std::string("the parse failed") : std::move(parse_error),
+            .replacesScene = replaces_scene };
         return false;
     }
     const std::shared_ptr<UploadQueue> queue = uploadQueue.lock();
@@ -135,6 +146,9 @@ bool Scene::pollModelLoad(const std::shared_ptr<VulkanDevice> &device, vk::Comma
     new_model = uploader.uploadParsed();
     if (!new_model) {
         spdlog::error("Uploading the parsed model failed.");
+        loadFailure = ModelLoadFailure{
+            .modelPath = pendingModelPath, .error = "the upload failed", .replacesScene = replaces_scene
+        };
         return false;
     }
 

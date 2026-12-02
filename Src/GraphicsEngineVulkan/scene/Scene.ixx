@@ -5,6 +5,7 @@ module;
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 #include <vulkan/vulkan.hpp>
@@ -27,6 +28,16 @@ import kataglyphis.vulkan.object_description;
 import kataglyphis.vulkan.scene_config;
 
 export namespace Kataglyphis {
+
+/// A load that did not install its model: the model as it was asked for, and OxidANT's reason or the upload's.
+struct ModelLoadFailure
+{
+    std::string modelPath;
+    std::string error;
+    /// A library pick or a drop, which keeps the scene; false for the startup load.
+    bool replacesScene = false;
+};
+
 class Scene
 {
   public:
@@ -201,6 +212,12 @@ class Scene
     /// True between beginModelLoadAsync() and the model being installed.
     [[nodiscard]] bool isModelLoadPending() const;
 
+    /// The model the pending load installs: the queued replace, else the one parsing; empty while none is pending.
+    [[nodiscard]] std::string_view pendingModelLoadPath() const;
+
+    /// The last load that failed since the previous call; the scene it would have replaced stays.
+    [[nodiscard]] std::optional<ModelLoadFailure> takeModelLoadFailure() { return std::exchange(loadFailure, {}); }
+
     /// Finishes a completed async load: uploads on THIS thread (the one that
     /// owns the device) and adds the model. Returns true on the frame the
     /// model becomes available, so the caller can rebuild whatever depends on
@@ -241,6 +258,7 @@ class Scene
     std::optional<std::string> queuedReplacePath{};
     std::string pendingModelPath{};
     std::string loadedModelPath{};
+    std::optional<ModelLoadFailure> loadFailure{};
     std::vector<ObjectDescription> object_descriptions;
     std::vector<std::shared_ptr<Model>> model_list;
     std::vector<std::shared_ptr<Model>> replacedModels;

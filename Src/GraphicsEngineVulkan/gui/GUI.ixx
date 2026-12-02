@@ -1,6 +1,7 @@
 module;
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vulkan/vulkan.hpp>
@@ -44,6 +45,8 @@ class GUI
     [[nodiscard]] std::string adaptedExposureLabel() const;
     // The status bar's notice line as the last frame drew it; empty while there is none or the editor is hidden.
     [[nodiscard]] std::string_view drawnNotice() const;
+    // The colour that line took: muted for a load in flight, amber for a hint, red for a failed load; none undrawn.
+    [[nodiscard]] std::optional<VulkanRendererInternals::FrontendShared::NoticeTone> drawnNoticeTone() const;
     // The Renderer tab's Use, which also closed the window: the adapter's entry label, empty for none.
     [[nodiscard]] const std::string &restartAdapter() const;
 

@@ -6,6 +6,7 @@ module;
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 
 export module kataglyphis.vulkan.gui_renderer_shared_vars;
 
@@ -277,6 +278,12 @@ struct PublishedSun
     std::array<float, 3> color{ 1.0F, 1.0F, 1.0F };
 };
 
+/// Rust's Notice: a hint, such as the startup's notes, or a load that failed.
+enum class NoticeKind : std::uint8_t { Hint, Error };
+
+/// The status bar's colours for its notice line: Rust's TEXT_MUTED, WARNING and DANGER.
+enum class NoticeTone : std::uint8_t { Muted, Warning, Danger };
+
 /// What the renderer reports back for the editor to show, copied out of each per-frame call.
 struct RendererFeedback
 {
@@ -305,8 +312,11 @@ struct RendererFeedback
 
     /// The loaded model's credit, which its licence asks the About window to show; empty for none.
     std::string loadedModelCredit;
-    /// Rust's Notice::Hint: the startup notes the status bar shows until the next load starts; empty for none.
+    /// Rust's Notice: the startup notes or a failed load's error, shown until the next load starts; empty for none.
     std::string notice;
+    NoticeKind noticeKind = NoticeKind::Hint;
+    /// OxidANT's line for the load in flight; empty while none is.
+    std::string loadProgress;
     /// Set by the update a load moved the camera in: the framing's shadow distance becomes the editor's.
     std::optional<float> publishedShadowDistance;
     /// Set by a framed load and by Frame the scene: the start view's field of view becomes the Camera tab's.
@@ -322,6 +332,21 @@ struct RendererFeedback
     /// The EV post applied when this swapchain image last drew, one swapchain cycle ago; unset before one.
     std::optional<float> exposureEv;
 };
+
+/// The status bar's notice line and its tone: Rust's notice_text, the load in flight first, else the notice.
+struct NoticeLine
+{
+    std::string_view text;
+    NoticeTone tone = NoticeTone::Muted;
+};
+
+inline std::optional<NoticeLine> noticeLine(const RendererFeedback &feedback)
+{
+    if (!feedback.loadProgress.empty()) { return NoticeLine{ feedback.loadProgress, NoticeTone::Muted }; }
+    if (feedback.notice.empty()) { return std::nullopt; }
+    return NoticeLine{ feedback.notice,
+        feedback.noticeKind == NoticeKind::Error ? NoticeTone::Danger : NoticeTone::Warning };
+}
 
 // 0 raster, 1 ray traced, 2 path traced: the one rule the renderer draws by and the editor shows.
 constexpr int drawnRenderMode(bool raytracing, bool pathTracing, bool tracingAvailable)

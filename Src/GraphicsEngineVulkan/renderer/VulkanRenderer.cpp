@@ -68,6 +68,7 @@ import kataglyphis.vulkan.object_description;
 import kataglyphis.vulkan.queue_family_indices;
 import kataglyphis.vulkan.debug;
 import kataglyphis.vulkan.scene;
+import kataglyphis.vulkan.gltf_loader;
 import kataglyphis.vulkan.frustum;
 import kataglyphis.vulkan.scene_config;
 import kataglyphis.vulkan.texture;
@@ -553,6 +554,9 @@ void Kataglyphis::VulkanRenderer::updateStateDueToUserInput(const RenderSettings
         // A failed load leaves no model, so no credit may outlive the scene it named; a failed replace keeps both.
         output.loadedModelCredit.clear();
     }
+    if (const std::optional<ModelLoadFailure> failure = scene->takeModelLoadFailure(); failure.has_value()) {
+        reportModelLoadFailure(*failure);
+    }
     handleDroppedFiles();
 
     handleShaderHotReloadRequest(settings.renderer);
@@ -569,6 +573,7 @@ void Kataglyphis::VulkanRenderer::updateStateDueToUserInput(const RenderSettings
     // The load just published resets the inspector, so its pending transform belongs to the replaced model.
     if (!published_load) { handleModelTransformChange(sceneSettings); }
     handleModelReloadRequest(sceneSettings);
+    publishLoadProgress();
     handleFrameSceneRequest(sceneSettings);
 
     // Last: the loads above decide whether a TLAS exists, and with it what this frame draws.
@@ -870,6 +875,21 @@ void Kataglyphis::VulkanRenderer::beginModelReplace(std::string modelPath)
 {
     output.notice.clear();
     scene->beginModelReplaceAsync(std::move(modelPath));
+}
+
+void Kataglyphis::VulkanRenderer::reportModelLoadFailure(const ModelLoadFailure &failure)
+{
+    // Rust opens no startup model its notes call missing, so those notes stay where C++ tried the file anyway.
+    if (!failure.replacesScene && !output.notice.empty()) { return; }
+    setNotice(loadFailedText(failure.modelPath, failure.error), NoticeKind::Error);
+}
+
+void Kataglyphis::VulkanRenderer::publishLoadProgress()
+{
+    const std::string_view loading = scene->pendingModelLoadPath();
+    if (loading == loadProgressPath) { return; }
+    loadProgressPath = std::string(loading);
+    output.loadProgress = loading.empty() ? std::string() : loadParsingText(loadProgressPath);
 }
 
 void Kataglyphis::VulkanRenderer::handleFrameSceneRequest(const GUISceneSharedVars &sceneSettings)
@@ -1909,18 +1929,26 @@ void Kataglyphis::VulkanRenderer::handleDroppedFiles()
     if (window == nullptr) { return; }
     // The last model of a drop wins, as one open after another does in Rust's viewer.
     std::optional<std::string> model;
+    std::optional<std::string> refused;
     for (const std::filesystem::path &dropped : window->take_dropped_paths()) {
         std::optional<std::string> library = sceneConfig::libraryPathFor(dropped);
         if (!library.has_value()) {
             spdlog::warn("Ignoring the dropped {}: the system code page cannot name it.",
               Kataglyphis::Shared::utf8PathText(dropped));
+            refused = loadFailedText(dropped, "the system code page cannot name it");
         } else if (!Kataglyphis::isSupportedModelPath(*library)) {
             spdlog::warn("Ignoring the dropped {}: not a .gltf, .glb or .obj file.", *library);
+            refused = loadFailedText(*library, "not a .gltf, .glb or .obj file");
         } else {
             model = std::move(library);
         }
     }
-    if (model.has_value()) { beginModelReplace(std::move(*model)); }
+    if (model.has_value()) {
+        beginModelReplace(std::move(*model));
+    } else if (refused.has_value()) {
+        // Rust opens every drop, so one that is no model fails as a load does and says so.
+        setNotice(std::move(*refused), NoticeKind::Error);
+    }
 }
 
 void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuffer,

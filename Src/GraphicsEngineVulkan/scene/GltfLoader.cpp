@@ -206,6 +206,7 @@ bool GltfLoader::parseCpu(const std::string &modelFile, const GltfLoadOptions &o
 {
     // A reused loader starts empty, and a failed parse leaves it empty.
     clearParsed();
+    parseError.clear();
     const bool parsed = parseWithRust(modelFile, options);
     if (!parsed) {
         clearParsed();

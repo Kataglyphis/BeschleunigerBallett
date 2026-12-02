@@ -39,6 +39,11 @@ the GitHub releases themselves.
   at their defaults; `Test-GpuTimingBudget.ps1 -Workload post-chain` runs and checks it. The POST panel's **Adapted**
   row shows the auto exposure's EV, which each reduce copies into its image's readback and the renderer reads after
   that image's fence (`GoldenRender.EditorShowsTheAdaptedExposure`).
+- A failed load and the load in flight on the status bar's notice line, as Rust's `notice_text` shows them (BACKLOG
+  ideas, OxidANT pin `4681734`). A library pick or a drop that does not load leaves `Could not load <name>: <error>`
+  in red until the next load starts; a dropped file that is no model says so the same way. While a load runs, its
+  `Loading <name>  ·  parsing` line takes the bar, muted, ahead of any notice. Both texts are OxidANT's
+  `render_core::load_notice`, through the bridge's `load_progress_text` and `load_failed_text`.
 - Rust's Frame the scene and its startup notice line (BACKLOG P3). The Camera tab's **Frame the scene** button and
   View > Frame scene put the camera back at the loaded scene's start view, the bridge's framing or the fixed pose,
   with its field of view and fly speed, as Rust's `FrameScene` does. The status bar shows the startup's notes in

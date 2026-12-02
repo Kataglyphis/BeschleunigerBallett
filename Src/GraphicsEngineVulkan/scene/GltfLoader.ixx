@@ -7,6 +7,7 @@ module;
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -64,6 +65,12 @@ GltfLoadOptions gltfLoadOptionsFromEnvironment();
 /// `ATTRIBUTION.txt` beside the model; empty for none.
 std::string modelCredit(const std::filesystem::path &file);
 
+/// OxidANT's status-bar line while the model at `modelPath` parses: `Loading <file stem>`, then `parsing`.
+std::string loadParsingText(const std::filesystem::path &modelPath);
+
+/// OxidANT's error notice for a load of `modelPath` that failed with `error`: `Could not load <file stem>: <error>`.
+std::string loadFailedText(const std::filesystem::path &modelPath, std::string_view error);
+
 /// Loads `.gltf`, `.glb` and `.obj` geometry into flat CPU-side arrays that plug
 /// into `Model`/`Mesh` and the `AsyncModelParse` worker. Touches no Vulkan - that
 /// is the point, the parse is the expensive part worth moving off the render
@@ -106,6 +113,9 @@ class GltfLoader
     /// OxidANT's Rust loader. Returns false on a missing or malformed file,
     /// leaving the instance empty.
     bool parseCpu(const std::string &modelFile, const GltfLoadOptions &options = {});
+
+    /// Why the last parseCpu failed, OxidANT's reason; empty after a parse that succeeded.
+    const std::string &getParseError() const { return parseError; }
 
     /// The bridge's own arrays, valid while this loader holds the parse; nothing copies them before the upload.
     std::span<const Vertex> getVertices() const { return vertices; }
@@ -195,6 +205,7 @@ class GltfLoader
     SceneMetadata metadata;
     std::thread::id textureDecodeThread;
     std::size_t uploadSubmits = 0;
+    std::string parseError;
 };
 
 }// namespace Kataglyphis

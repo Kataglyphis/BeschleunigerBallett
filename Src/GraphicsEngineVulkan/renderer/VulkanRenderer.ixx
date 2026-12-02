@@ -121,7 +121,7 @@ class VulkanRenderer
     [[nodiscard]] bool isModelLoadPending() const { return scene != nullptr && scene->isModelLoadPending(); }
 
     // The status bar's notice from the next update on, until a load starts: Rust's Notice::Hint, the startup's notes.
-    void setNotice(std::string text) { output.notice = std::move(text); }
+    void setNotice(std::string text) { setNotice(std::move(text), NoticeKind::Hint); }
 
     // Acts on the settings' one-shot requests; the caller spends them with applyRendererFeedback afterwards.
     void updateStateDueToUserInput(const RenderSettings &settings, RendererFeedback &feedback);
@@ -314,6 +314,16 @@ class VulkanRenderer
     void handleModelReloadRequest(const GUISceneSharedVars &sceneSettings);
     // Every replace starts here, which ends the notice, as a load does in Rust.
     void beginModelReplace(std::string modelPath);
+    void setNotice(std::string text, NoticeKind kind)
+    {
+        output.notice = std::move(text);
+        output.noticeKind = kind;
+    }
+    // Rust's Notice::Error for a load that did not install its model, kept until the next load starts.
+    void reportModelLoadFailure(const ModelLoadFailure &failure);
+    // OxidANT's progress line for the load in flight, recomputed when the model it names changes.
+    void publishLoadProgress();
+    std::string loadProgressPath;
     // Frame the scene: the camera back at the loaded scene's start view, its field of view and fly speed published.
     void handleFrameSceneRequest(const GUISceneSharedVars &sceneSettings);
     // Reports what the scene now holds; applyRendererFeedback moves the editor's selection and inspector to it.

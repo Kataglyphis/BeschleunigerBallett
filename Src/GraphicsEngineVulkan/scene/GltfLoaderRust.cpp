@@ -6,7 +6,9 @@ module;
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <vector>
 
@@ -188,6 +190,28 @@ std::string modelCredit(const std::filesystem::path &file)
     return std::string(ox::model_credit(rust::Slice<const std::uint8_t>(path.data(), path.size())));
 }
 
+namespace {
+    // Rust's library leaf for a file: its stem, as UTF-8.
+    std::vector<std::uint8_t> loadName(const std::filesystem::path &modelPath)
+    { return Shared::utf8PathBytes(modelPath.stem()); }
+
+    rust::Slice<const std::uint8_t> bytes(std::span<const std::uint8_t> text) { return { text.data(), text.size() }; }
+}// namespace
+
+std::string loadParsingText(const std::filesystem::path &modelPath)
+{
+    const std::vector<std::uint8_t> name = loadName(modelPath);
+    // The worker counts nothing, so the fraction is the bridge's unknown.
+    return std::string(ox::load_progress_text(bytes(name), ox::LoadStage::Parsing, -1.0F));
+}
+
+std::string loadFailedText(const std::filesystem::path &modelPath, std::string_view error)
+{
+    const std::vector<std::uint8_t> name = loadName(modelPath);
+    const std::span<const std::uint8_t> reason(reinterpret_cast<const std::uint8_t *>(error.data()), error.size());
+    return std::string(ox::load_failed_text(bytes(name), bytes(reason)));
+}
+
 bool GltfLoader::parseWithRust(const std::string &modelFile, const GltfLoadOptions &options)
 {
     const std::vector<std::uint8_t> path = Shared::utf8PathBytes(std::filesystem::path(modelFile));
@@ -200,7 +224,8 @@ bool GltfLoader::parseWithRust(const std::string &modelFile, const GltfLoadOptio
     logOxidantRecords();
     const ox::GltfModel &model = parsed->model;
     if (!model.ok) {
-        spdlog::warn("GltfLoader (Rust): {}", std::string(model.error));
+        parseError = std::string(model.error);
+        spdlog::warn("GltfLoader (Rust): {}", parseError);
         return false;
     }
 
@@ -225,6 +250,8 @@ bool GltfLoader::parseWithRust(const std::string &modelFile, const GltfLoadOptio
     if (model.has_sun) { sun = toSun(model.sun); }
     metadata = toMetadata(model);
     bridge = std::move(parsed);
+    // The engine draws no empty scene, where Rust's would show nothing.
+    if (vertices.empty()) { parseError = "it holds no triangles"; }
     return !vertices.empty();
 }
 

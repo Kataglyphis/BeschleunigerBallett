@@ -34,6 +34,7 @@ import kataglyphis.vulkan.camera;
 import kataglyphis.vulkan.command_line;
 import kataglyphis.vulkan.frame_capture;
 import kataglyphis.vulkan.gltf_loader;
+import kataglyphis.vulkan.gui_renderer_shared_vars;
 import kataglyphis.vulkan.gui_scene_shared_vars;
 import kataglyphis.vulkan.scene;
 import kataglyphis.vulkan.scene_config;
@@ -195,6 +196,91 @@ TEST(CommandLineUnit, TheStartupNoticeReadsTheOverrideAndTheResources)
     const Kataglyphis::TestSupport::ScopedEnvVar override_gone("KATAGLYPHIS_MODEL_OVERRIDE", gone.c_str());
     EXPECT_EQ(Kataglyphis::startupNotice(Kataglyphis::StartupModelArgument{}),
       "KATAGLYPHIS_MODEL_OVERRIDE=" + gone + " names no file");
+}
+
+// OxidANT's load lines through the bridge: the file's stem, as Rust's library leaf names a file, and its wording.
+TEST(LoadNoticeUnit, TheLoadLinesAreOxidantsForTheFilesStem)
+{
+    EXPECT_EQ(
+      Kataglyphis::loadParsingText("Models/GltfTest/two_primitives.gltf"), "Loading two_primitives  \xC2\xB7  parsing");
+    EXPECT_EQ(Kataglyphis::loadParsingText("/abs/Dinosaurs/dinosaurs.obj"), "Loading dinosaurs  \xC2\xB7  parsing");
+    EXPECT_EQ(Kataglyphis::loadFailedText("Models/broken.gltf", "EOF while parsing a value at line 1 column 12"),
+      "Could not load broken: EOF while parsing a value at line 1 column 12");
+    // A dropped name no code page holds arrives as a path, whose stem the bridge reads as UTF-8.
+    EXPECT_EQ(Kataglyphis::loadFailedText(std::filesystem::path(u8"card-\U0001F600.glb"), "x"),
+      "Could not load card-\xF0\x9F\x98\x80: x");
+}
+
+// Rust's notice_text: the load in flight first and muted, else the notice, amber for a hint and red for an error.
+TEST(LoadNoticeUnit, TheLoadInFlightComesBeforeTheNoticeInItsTone)
+{
+    using Kataglyphis::VulkanRendererInternals::FrontendShared::NoticeKind;
+    using Kataglyphis::VulkanRendererInternals::FrontendShared::NoticeTone;
+    using Kataglyphis::VulkanRendererInternals::FrontendShared::noticeLine;
+    Kataglyphis::VulkanRendererInternals::FrontendShared::RendererFeedback feedback;
+    EXPECT_FALSE(noticeLine(feedback).has_value());
+
+    feedback.notice = "No scene fetched";
+    ASSERT_TRUE(noticeLine(feedback).has_value());
+    EXPECT_EQ(noticeLine(feedback)->text, "No scene fetched");
+    EXPECT_EQ(noticeLine(feedback)->tone, NoticeTone::Warning);
+    feedback.noticeKind = NoticeKind::Error;
+    EXPECT_EQ(noticeLine(feedback)->tone, NoticeTone::Danger);
+
+    feedback.loadProgress = "Loading card  \xC2\xB7  parsing";
+    EXPECT_EQ(noticeLine(feedback)->text, feedback.loadProgress) << "the notice came before the load in flight";
+    EXPECT_EQ(noticeLine(feedback)->tone, NoticeTone::Muted);
+    feedback.notice.clear();
+    EXPECT_EQ(noticeLine(feedback)->text, feedback.loadProgress);
+}
+
+// A failed load names its model and OxidANT's reason once, and says whether it would have replaced the scene.
+TEST(LoadNoticeUnit, AFailedLoadNamesItsModelAndItsReasonOnce)
+{
+    const ScopedTempDir dir("load-failure");
+    ASSERT_FALSE(dir.path().empty());
+    const std::string broken = (dir.path() / "broken.gltf").string();
+    {
+        std::ofstream out(broken, std::ios::binary | std::ios::trunc);
+        out << "{ \"asset\": not a glTF";
+        ASSERT_TRUE(static_cast<bool>(out));
+    }
+    const std::string empty = (dir.path() / "empty.gltf").string();
+    {
+        std::ofstream out(empty, std::ios::binary | std::ios::trunc);
+        out << R"({ "asset": { "version": "2.0" }, "scene": 0, "scenes": [ { "nodes": [] } ] })";
+        ASSERT_TRUE(static_cast<bool>(out));
+    }
+    const auto settle = [](Kataglyphis::Scene &scene) {
+        for (int poll = 0; poll < 2000 && scene.isModelLoadPending(); ++poll) {
+            EXPECT_FALSE(scene.pollModelLoad({}, {}));
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        return !scene.isModelLoadPending();
+    };
+
+    Kataglyphis::Scene scene(Kataglyphis::GltfLoadOptions{}, broken);
+    EXPECT_TRUE(scene.pendingModelLoadPath().empty());
+    EXPECT_FALSE(scene.takeModelLoadFailure().has_value());
+    scene.beginModelLoadAsync();
+    EXPECT_EQ(scene.pendingModelLoadPath(), broken);
+    ASSERT_TRUE(settle(scene)) << "the parse of a broken file never ended";
+    EXPECT_TRUE(scene.pendingModelLoadPath().empty());
+    std::optional<Kataglyphis::ModelLoadFailure> failure = scene.takeModelLoadFailure();
+    ASSERT_TRUE(failure.has_value()) << "the startup load failed without a word";
+    EXPECT_EQ(failure->modelPath, broken);
+    EXPECT_FALSE(failure->error.empty()) << "OxidANT's reason did not reach the scene";
+    EXPECT_FALSE(failure->replacesScene);
+    EXPECT_FALSE(scene.takeModelLoadFailure().has_value()) << "one failure was reported twice";
+
+    scene.beginModelReplaceAsync(empty);
+    EXPECT_EQ(scene.pendingModelLoadPath(), empty);
+    ASSERT_TRUE(settle(scene));
+    failure = scene.takeModelLoadFailure();
+    ASSERT_TRUE(failure.has_value()) << "a model with no triangles failed without a word";
+    EXPECT_EQ(failure->modelPath, empty);
+    EXPECT_NE(failure->error.find("triangle"), std::string::npos) << failure->error;
+    EXPECT_TRUE(failure->replacesScene);
 }
 
 // A dropped name the Windows code page cannot hold is refused; path::string() threw there, ending the engine.

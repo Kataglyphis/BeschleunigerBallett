@@ -36,6 +36,7 @@
 import kataglyphis.shared.util.utf8_path;
 import kataglyphis.vulkan.camera;
 import kataglyphis.vulkan.command_line;
+import kataglyphis.vulkan.gltf_loader;
 import kataglyphis.vulkan.gui;
 import kataglyphis.vulkan.gui_renderer_shared_vars;
 import kataglyphis.vulkan.model;
@@ -54,6 +55,8 @@ using Kataglyphis::TestSupport::activeChildWindow;
 using Kataglyphis::TestSupport::ImGuiInputDriver;
 using Kataglyphis::TestSupport::ScopedEnvVar;
 using Kataglyphis::TestSupport::ScopedTempDir;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::NoticeKind;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::NoticeTone;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::RasterizationMode;
 
 // Nothing loads, so frames stay cheap and no library row is the loaded one, which a click could not pick.
@@ -1016,8 +1019,97 @@ TEST(Integration, TheStatusBarShowsTheStartupNoticeUntilTheNextLoad)
     engine.settings.scene.model_reload_requested = true;
     engine.frame();
     EXPECT_TRUE(engine.feedback.notice.empty()) << "the notice outlived the load that followed it";
+    // Rust's notice_text: the load in flight takes the line, muted.
+    const std::string card_progress = Kataglyphis::loadParsingText(CARD_MODEL);
+    EXPECT_EQ(engine.feedback.loadProgress, card_progress);
     input.frames(1);
-    EXPECT_TRUE(engine.gui->drawnNotice().empty());
+    EXPECT_EQ(engine.gui->drawnNotice(), card_progress) << "the status bar did not draw the load in flight";
+    EXPECT_EQ(engine.gui->drawnNoticeTone(), NoticeTone::Muted);
     engine.waitForModel();
     ASSERT_FALSE(engine.renderer->hasDeviceLost());
+    input.frames(1);
+    EXPECT_TRUE(engine.feedback.loadProgress.empty()) << "the load's line outlived the load";
+    EXPECT_TRUE(engine.gui->drawnNotice().empty());
+
+    // The startup's own order: its notes arrive while its load runs, which keeps the line until it lands.
+    engine.settings.scene.selected_model_index = rig_row();
+    engine.settings.scene.model_reload_requested = true;
+    engine.frame();
+    engine.renderer->setNotice(notice);
+    input.frames(1);
+    EXPECT_EQ(engine.gui->drawnNotice(), Kataglyphis::loadParsingText(RIG_MODEL)) << "the notice hid the load";
+    engine.waitForModel();
+    input.frames(1);
+    EXPECT_EQ(engine.gui->drawnNotice(), notice);
+    EXPECT_EQ(engine.gui->drawnNoticeTone(), NoticeTone::Warning);
+    ASSERT_FALSE(engine.renderer->hasDeviceLost());
+}
+
+// Rust's Notice::Error: a pick or a drop that does not load says why, in red, until the next load starts.
+TEST(Integration, TheStatusBarShowsAFailedLoadUntilTheNextLoadStarts)
+{
+    SKIP_WITHOUT_GPU();
+
+    const ScopedTempDir dir("failed-load-notice");
+    ASSERT_FALSE(dir.path().empty());
+    const std::filesystem::path broken = dir.path() / "broken.gltf";
+    const std::filesystem::path notes = dir.path() / "notes.txt";
+    {
+        std::ofstream out(broken, std::ios::binary | std::ios::trunc);
+        out << "{ \"asset\": not a glTF";
+        std::ofstream text(notes, std::ios::binary | std::ios::trunc);
+        text << "no model\n";
+        ASSERT_TRUE(static_cast<bool>(out) && static_cast<bool>(text)) << "could not write " << dir.path();
+    }
+    EditorSession session(RIG_MODEL);
+    auto &engine = session.engine;
+    auto &input = session.input;
+    ASSERT_EQ(engine.scene->getLoadedModelPath(), RIG_MODEL) << "the rig did not load";
+    ASSERT_TRUE(engine.feedback.notice.empty());
+    const ScopedLibraryRow library_row(broken.string());
+    ASSERT_GE(library_row.row(), 0);
+
+    engine.settings.scene.selected_model_index = library_row.row();
+    engine.settings.scene.model_reload_requested = true;
+    engine.frame();
+    EXPECT_EQ(engine.feedback.loadProgress, Kataglyphis::loadParsingText(broken.string()));
+    input.frames(1);
+    EXPECT_EQ(engine.gui->drawnNotice(), Kataglyphis::loadParsingText(broken.string()))
+      << "the status bar did not draw the load in flight";
+    EXPECT_EQ(engine.gui->drawnNoticeTone(), NoticeTone::Muted);
+    engine.waitForModel();
+    input.frames(2);
+    ASSERT_FALSE(engine.renderer->hasDeviceLost());
+    EXPECT_EQ(engine.scene->getLoadedModelPath(), RIG_MODEL) << "the failed pick dropped the rig";
+    EXPECT_TRUE(engine.feedback.loadProgress.empty());
+    EXPECT_EQ(engine.feedback.noticeKind, NoticeKind::Error);
+    const std::string prefix = "Could not load broken: ";
+    EXPECT_TRUE(engine.feedback.notice.starts_with(prefix) && engine.feedback.notice.size() > prefix.size())
+      << "the error notice reads '" << engine.feedback.notice << "'";
+    EXPECT_EQ(engine.gui->drawnNotice(), engine.feedback.notice) << "the status bar did not draw the failed load";
+    EXPECT_EQ(engine.gui->drawnNoticeTone(), NoticeTone::Danger);
+
+    // Rust opens every drop, so a file that is no model fails as a load does; nothing starts.
+    const std::string notes_path = notes.string();
+    const std::array<const char *, 1> dropped{ notes_path.c_str() };
+    input.drop(dropped);
+    EXPECT_FALSE(engine.renderer->isModelLoadPending());
+    input.frames(1);
+    const std::string refused = engine.feedback.notice;
+    EXPECT_EQ(refused, "Could not load notes: not a .gltf, .glb or .obj file");
+    EXPECT_EQ(engine.gui->drawnNotice(), refused);
+    EXPECT_EQ(engine.gui->drawnNoticeTone(), NoticeTone::Danger);
+
+    // The next load ends the error, and its own line takes the bar until it lands.
+    const int card_row = sceneConfig::modelIndexOf(sceneConfig::getAvailableModelPaths(), CARD_MODEL);
+    ASSERT_GE(card_row, 0) << CARD_MODEL << " is not in the model library";
+    engine.settings.scene.selected_model_index = card_row;
+    engine.settings.scene.model_reload_requested = true;
+    engine.frame();
+    EXPECT_TRUE(engine.feedback.notice.empty()) << "the error outlived the load that followed it";
+    engine.waitForModel();
+    input.frames(1);
+    ASSERT_FALSE(engine.renderer->hasDeviceLost());
+    EXPECT_TRUE(engine.gui->drawnNotice().empty());
+    EXPECT_FALSE(engine.gui->drawnNoticeTone().has_value()) << "the cleared line kept its red";
 }
