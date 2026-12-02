@@ -261,6 +261,14 @@ the GitHub releases themselves.
 
 ### Changed
 
+- The punctual lights' shadow cubes draw every caster without a MASK material through a depth-only pipeline too
+  (BACKLOG P3), as the cascades do: `PunctualShadowMaps` ran the alpha-test fragment stage for every caster on six
+  faces per light. Measured on llvmpipe (aarch64, 6 CPUs, Release with the commit suite, `point_light.gltf` with a
+  card, two shadowed lights at 512): `PunctualShadows` 4.2-4.4 ms before, 3.7-4.1 after; the scene has two casters,
+  so the saving grows with the casters a light reaches. Every shadow and punctual-light golden logs the same values.
+  `GoldenRender.MaskCardCastsItsCutoutIntoThePunctualShadowCubes` lays a MASK card under the red point light, holds
+  its shadow to its checkerboard against an OPAQUE twin's and counts the draws the alpha-test pipeline took.
+
 - The sun's cascades draw every caster without a MASK material through a depth-only pipeline (BACKLOG P3). The
   pass ran the alpha-test fragment stage, which fetches the object's material per fragment and may discard, for every
   caster, so llvmpipe shaded and tested depth late on each one. Measured on llvmpipe (aarch64, 6 CPUs, Release with the

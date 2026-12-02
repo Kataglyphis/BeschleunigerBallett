@@ -167,6 +167,8 @@ class VulkanRenderer
     // Test instrumentation: a replace that changes the shadowed lights reallocates the cube array.
     [[nodiscard]] std::weak_ptr<const Kataglyphis::Texture> punctualShadowCubes() const
     { return punctualShadows.cubeArrayLifetime(); }
+    // Test instrumentation: the last punctual shadow pass's casters drawn through the alpha-test pipeline, every light.
+    [[nodiscard]] unsigned int punctualCastersAlphaTested() const { return punctualShadows.getCastersAlphaTested(); }
 
     // -- headless frame capture (test / tooling instrumentation)
     //
