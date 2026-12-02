@@ -215,6 +215,8 @@ class VulkanRenderer
     [[nodiscard]] SceneTargetFootprint sceneTargetFootprint();
     // Test instrumentation: the cascades the last updateUniforms fit, which the shadow pass and the scene UBO read.
     [[nodiscard]] const std::vector<CascadeData> &cascadeFit() const { return dirShadowMap.getCascadeData(); }
+    // Test instrumentation: the last shadow pass's casters drawn through the alpha-test pipeline.
+    [[nodiscard]] unsigned int cascadeCastersAlphaTested() const { return dirShadowMap.getCastersAlphaTested(); }
 
     // A pass added here records, resizes and hot-reloads with the built-in ones, without editing this class.
     RenderStageRegistry::AddResult addRenderStage(RenderStage stage) { return renderStages.add(std::move(stage)); }

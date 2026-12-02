@@ -1448,6 +1448,90 @@ TEST(GoldenRender, BlendSlabCastsAnOpaqueShadowInEveryMode)
     }
 }
 
+namespace {
+
+// What a card added over the rig did to the cascades: its shadow's pixels and summed darkening, the alpha-tested draws.
+struct CardShadow
+{
+    size_t pixels = 0;
+    double darkening = 0.0;
+    unsigned int alphaTested = 0;
+};
+
+// Darkened by the card at shadow intensity 1 and untouched by it at 0: its shadow, never the card itself.
+std::optional<CardShadow> measure_card_shadow(const std::string &card)
+{
+    const ScopedModelOverride use_rig(SHADOW_RIG_MODEL);
+    EngineHarness harness;
+    if (!frameCaptureAvailable(harness)) { return std::nullopt; }
+    harness.useForwardRaster();
+    auto &scene_vars = harness.settings.scene;
+    scene_vars.shadows_enabled = true;
+    harness.render_frames(WARMUP_FRAMES);
+
+    uint32_t width = 0;
+    uint32_t height = 0;
+    const auto capture_at = [&](float intensity) {
+        scene_vars.cascaded_shadow_intensity = intensity;
+        harness.render_frames(SETTLE_FRAMES);
+        return harness.capture_frame(width, height);
+    };
+    const std::vector<uint8_t> before_lit = capture_at(0.0F);
+    const std::vector<uint8_t> before_shadowed = capture_at(1.0F);
+    if (!harness.renderer->addModel(card, panel_free_card_placement()).has_value()) { return std::nullopt; }
+    const std::vector<uint8_t> after_shadowed = capture_at(1.0F);
+    CardShadow shadow;
+    shadow.alphaTested = harness.renderer->cascadeCastersAlphaTested();
+    const std::vector<uint8_t> after_lit = capture_at(0.0F);
+    if (harness.renderer->hasDeviceLost() || before_lit.empty() || after_lit.size() != before_lit.size()
+        || before_shadowed.size() != before_lit.size() || after_shadowed.size() != before_lit.size()) {
+        return std::nullopt;
+    }
+
+    // A sum, not a count: PCF spreads the checkerboard's shadowed cells over the lit ones between them.
+    constexpr double CHANGE_THRESHOLD = 4.0;
+    for (size_t pixel = 0; pixel < before_lit.size() / 4U; ++pixel) {
+        const double darkened = luminance_of(before_shadowed, pixel) - luminance_of(after_shadowed, pixel);
+        if (darkened > 1.0 && channel_delta(before_lit, after_lit, pixel) <= CHANGE_THRESHOLD) {
+            shadow.pixels += darkened > CHANGE_THRESHOLD ? 1U : 0U;
+            shadow.darkening += darkened;
+        }
+    }
+    return shadow;
+}
+
+}// namespace
+
+// Only a MASK caster takes the alpha-test pipeline; the rest draw depth only, and the cut-out still reaches the shadow.
+TEST(GoldenRender, MaskCardCastsItsCutoutIntoTheCascades)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto opaque_card =
+      write_gltf_variant(MASK_CARD_MODEL, "kataglyphis_opaque_shadow_card.gltf", [](nlohmann::json &gltf) {
+          gltf["materials"][0].erase("alphaMode");
+          gltf["materials"][0].erase("alphaCutoff");
+      });
+    ASSERT_TRUE(opaque_card.has_value()) << "could not write the OPAQUE twin of " << MASK_CARD_MODEL;
+
+    const std::optional<CardShadow> masked = measure_card_shadow(sceneConfig::resolveModelPath(MASK_CARD_MODEL));
+    if (!masked.has_value()) { GTEST_SKIP() << "frame capture is unsupported here, or the card did not load"; }
+    const std::optional<CardShadow> opaque = measure_card_shadow(opaque_card->path().string());
+    ASSERT_TRUE(opaque.has_value()) << "the OPAQUE twin did not render";
+
+    GTEST_LOG_(INFO) << "card shadow: MASK " << masked->pixels << " px darkened by " << masked->darkening << ", OPAQUE "
+                     << opaque->pixels << " px by " << opaque->darkening << "; alpha-tested casters "
+                     << masked->alphaTested << " and " << opaque->alphaTested;
+    EXPECT_EQ(masked->alphaTested, 1U) << "the MASK card did not take the alpha-test pipeline";
+    EXPECT_EQ(opaque->alphaTested, 0U) << "an OPAQUE caster took the alpha-test pipeline";
+    ASSERT_GT(opaque->pixels, 300U) << "the OPAQUE card's shadow is not in view; the test measures nothing";
+
+    // A solid quad's ratio is 1; the half-cut checkerboard's, blurred and display-encoded, measured 0.19 on llvmpipe.
+    const double ratio = masked->darkening / opaque->darkening;
+    EXPECT_GT(ratio, 0.05) << "the MASK card casts next to no shadow: its cut-out discards every texel";
+    EXPECT_LT(ratio, 0.6) << "the MASK card casts its solid quad: the shadow pass skipped its alpha test";
+}
+
 // The docks show ground outside the fitted frustum; a point the selected box misses must take a coarser one.
 TEST(GoldenRender, ShadowUnderTheEditorDocksTakesACoarserCascade)
 {

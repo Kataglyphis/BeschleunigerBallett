@@ -141,6 +141,7 @@ void CascadedShadowMap::cleanUp()
     // Idempotent and leaves the object reusable: VulkanRenderer re-inits this stage when shadow settings change.
     if (!device) { return; }
 
+    destroyDepthOnlyPipeline();
     Kataglyphis::destroyPipelineAndLayout(device->getLogicalDevice(), graphicsPipeline, pipelineLayout);
     lightMatricesDescriptors.cleanUp();
     if (shadowMapArray) {
@@ -183,8 +184,17 @@ void CascadedShadowMap::createGraphicsPipeline()
     buildGraphicsPipeline();
 }
 
+void CascadedShadowMap::destroyDepthOnlyPipeline()
+{
+    if (depthOnlyPipeline) {
+        device->getLogicalDevice().destroyPipeline(depthOnlyPipeline);
+        depthOnlyPipeline = nullptr;
+    }
+}
+
 void CascadedShadowMap::shaderHotReload()
 {
+    destroyDepthOnlyPipeline();
     Kataglyphis::destroyPipelineAndLayout(device->getLogicalDevice(), graphicsPipeline, pipelineLayout);
     // Pipeline only: createDescriptorSetAndPipeline() would leak the previous descriptor set and buffers.
     buildGraphicsPipeline();
@@ -256,23 +266,27 @@ void CascadedShadowMap::buildGraphicsPipeline()
       "Failed to create shadow map pipeline layout!");
     debug::nameObject(device->getLogicalDevice(), pipelineLayout, "shadow cascades layout");
 
-    PipelineBuilder pipelineBuilder;
-    graphicsPipeline =
-      pipelineBuilder.setShaderStages({ stages.stages().begin(), stages.stages().end() })
-        .setVertexInput({ vertexInput.binding }, { vertexInput.attributes.begin(), vertexInput.attributes.end() })
-        // No culling: the cascade orthos lack the camera's Y flip, so back-face culling dropped the faces that cast.
-        .setCullMode(vk::CullModeFlagBits::eNone)
-        // Pancake casters in front of the near plane rather than clip them; a wider depth range would scale the bias.
-        .setDepthClamp(device->supportsDepthClamp())
-        // Depth only: no colour attachment, so no colour blend state either.
-        .setRenderingFormats({}, depth_format)
-        // Multiview draws to every cascade layer at once; features11.multiview is requested at device creation.
-        .setViewMask(cascadeViewMask())
-        .setDebugName("shadow cascades")
-        .build(device->getLogicalDevice(),
-          pipelineLayout,
-          device->getPipelineCache(),
-          "Failed to create shadow map graphics pipeline!");
+    const auto buildCasterPipeline = [&](std::span<const vk::PipelineShaderStageCreateInfo> shaderStages,
+                                       const char *name) {
+        PipelineBuilder pipelineBuilder;
+        return pipelineBuilder.setShaderStages({ shaderStages.begin(), shaderStages.end() })
+          .setVertexInput({ vertexInput.binding }, { vertexInput.attributes.begin(), vertexInput.attributes.end() })
+          // No culling: the cascade orthos lack the camera's Y flip, so back-face culling dropped the faces that cast.
+          .setCullMode(vk::CullModeFlagBits::eNone)
+          // Pancake casters in front of the near plane rather than clip them; a wider depth range would scale the bias.
+          .setDepthClamp(device->supportsDepthClamp())
+          // Depth only: no colour attachment, so no colour blend state either.
+          .setRenderingFormats({}, depth_format)
+          // Multiview draws to every cascade layer at once; features11.multiview is requested at device creation.
+          .setViewMask(cascadeViewMask())
+          .setDebugName(name)
+          .build(device->getLogicalDevice(),
+            pipelineLayout,
+            device->getPipelineCache(),
+            "Failed to create shadow map graphics pipeline!");
+    };
+    graphicsPipeline = buildCasterPipeline(stages.stages(), "shadow cascades");
+    depthOnlyPipeline = buildCasterPipeline(stages.stages().first(1), "shadow cascades depth only");
 }
 
 void CascadedShadowMap::recordCommands(vk::CommandBuffer &commandBuffer,
@@ -283,6 +297,7 @@ void CascadedShadowMap::recordCommands(vk::CommandBuffer &commandBuffer,
 {
     castersDrawn = 0;
     castersConsidered = 0;
+    castersAlphaTested = 0;
 
     // Multiview culls against the union of cascade frusta: only geometry outside every cascade's box is skipped.
     if (numCascades > CASCADE_COUNT) {
@@ -332,7 +347,9 @@ void CascadedShadowMap::recordCommands(vk::CommandBuffer &commandBuffer,
       cascadeViewMask());
 
     commandBuffer.beginRendering(rendering_info);
-    commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, graphicsPipeline);
+    // Both pipelines share the layout, so the sets bound below survive a switch between them.
+    vk::Pipeline boundPipeline = depthOnlyPipeline;
+    commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, boundPipeline);
 
     setFullExtentViewportAndScissor(commandBuffer, vk::Extent2D{ shadowWidth, shadowHeight });
 
@@ -365,7 +382,14 @@ void CascadedShadowMap::recordCommands(vk::CommandBuffer &commandBuffer,
           }
           return true;
       },
-      [&](const glm::mat4 &modelMatrix, uint32_t object_index, Mesh * /*mesh*/) {
+      [&](const glm::mat4 &modelMatrix, uint32_t object_index, Mesh *mesh) {
+          const vk::Pipeline wanted =
+            mesh != nullptr && mesh->hasMaskedMaterial() ? graphicsPipeline : depthOnlyPipeline;
+          castersAlphaTested += wanted == graphicsPipeline ? 1U : 0U;
+          if (wanted != boundPipeline) {
+              commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, wanted);
+              boundPipeline = wanted;
+          }
           const ShadowPushConstants push = makeShadowPush(modelMatrix, object_index);
           commandBuffer.pushConstants(pipelineLayout,
             vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment,
@@ -398,6 +422,7 @@ void CascadedShadowMap::recordSkippedPass(vk::CommandBuffer &commandBuffer)
 {
     castersDrawn = 0;
     castersConsidered = 0;
+    castersAlphaTested = 0;
     if (!shadowMapArray) { return; }
 
     // Never read (the scene UBO says zero cascades), so UNDEFINED is safe; it waits out the last frame's sampling.

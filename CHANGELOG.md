@@ -238,6 +238,17 @@ the GitHub releases themselves.
 
 ### Changed
 
+- The sun's cascades draw every caster without a MASK material through a depth-only pipeline (BACKLOG P3). The
+  pass ran the alpha-test fragment stage, which fetches the object's material per fragment and may discard, for every
+  caster, so llvmpipe shaded and tested depth late on each one. Measured on llvmpipe (aarch64, 6 CPUs, Release with the
+  commit suite, `RendersNonBlankFrame` on Dinosaurs, 3 cascades at 2048): `ShadowCascades` 178-182 ms before,
+  110-120 after; Forward stayed 73-87. Each cascade's view costs about 60 ms, vertex and clipping about 35 of the 180,
+  the clear 6, the fragment stage about 65, and every Dinosaurs mesh lies in every cascade, so culling per cascade would
+  skip nothing. `GoldenRender.MaskCardCastsItsCutoutIntoTheCascades` holds a MASK card's shadow to its checkerboard
+  against an OPAQUE twin's and counts the draws each pipeline took. In the Debug ASan build the pass fell from about
+  1350 ms to 456-511, which put Main's share past its 0.37, so `gpu-timing-budgets.json`'s `wsl-aarch64-llvmpipe` is
+  re-derived from five new dumps.
+
 - Model uploads no longer wait for the GPU (BACKLOG P3). Each staging-ring fill is submitted without a fence through
   the renderer's `UploadQueue`, which frees its ring once a timeline semaphore reports the copies done; at most two
   rings are in flight. On a device with a transfer-only (else compute-only) queue family the fills copy there and are

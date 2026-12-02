@@ -2,23 +2,23 @@
   "workload": "commitTestSuite --gtest_filter=GoldenRender.RendersNonBlankFrame with KATAGLYPHIS_GPU_TIMING_JSON: Dinosaurs, forward raster, shadows on, 1200x768",
   "hosts": {
     "wsl-aarch64-llvmpipe": {
-      "device": "llvmpipe (LLVM 21.1.8, 256 bits) in the :latest CI image, aarch64 WSL2, 8 cores",
+      "device": "llvmpipe (LLVM 21.1.8, 256 bits) in the :latest CI image, aarch64 WSL2, the container capped at 6 CPUs and 12 GB",
       "build": "Debug with ASan and UBSan (linux-debug-clang): ASan's interceptors slow llvmpipe's mesh passes 7-9 times, so these bounds fit a sanitized build only, and a Profile dump passes them unproven",
-      "measured": "2026-11-27, linux-debug-clang through run-ctest.sh --virtual-display, 5 runs in one session after a warm-up run that fills Mesa's shader cache, 3 frames each, the load frame among them: Main 474.86-489.51 ms, Forward (nested in Main) 468.23-483.91, Post 2.77-3.32, ExposureReduce 0.69-0.85, ShadowCascades 1335.53-1373.69; shares of the top-level passes 0.26, 0.26, 0.00, 0.00, 0.73-0.74. The exposure reduce runs every frame; the harness pins bloom and SSAO at 0 and auto exposure off, so Bloom, Ssao and Histogram do not. On 2026-11-22, before the exposure reduce: Main 478.47-498.55 ms, Forward 474.25-494.09, Post 2.69-3.02, ShadowCascades 1345.61-1377.68. A cold cache compiled Forward inside the load frame (1028 and 1032 ms) and failed this budget; since 2026-11-28 the export leaves that frame out, so a dump of this workload holds 2 frames, and on aarch64 llvmpipe with 3 CPUs a cold cache dumped Forward 796 ms against 792 and 1031 warm. ASan, not the layer, makes these about 7 times the Profile build's (Forward 76 ms, ShadowCascades 180 in linux-profile-clang). Until 2026-11-21 about 240 sky-only frames drawn while Dinosaurs parsed held Main at 7.43-15.31 ms",
+      "measured": "2026-12-02, after the cascades drew non-MASK casters depth only: linux-debug-clang through run-ctest.sh --virtual-display, 5 runs in one session after a warm-up run that fills Mesa's shader cache, 2 frames each: Main 525.98-562.31 ms, Forward (nested in Main) 520.67-555.22, Post 4.63-7.98, ExposureReduce 0.39-1.48, ShadowCascades 456.01-511.16; shares of the top-level passes 0.52-0.54, 0.51-0.53, 0.00-0.01, 0.00, 0.46-0.47. The depth-only casters took ShadowCascades from 1335.53-1373.69 ms (2026-11-27, 8 cores) to these, so the old shares (Main 0.26, ShadowCascades 0.73-0.74) no longer fit. The exposure reduce runs every frame; the harness pins bloom and SSAO at 0 and auto exposure off, so Bloom, Ssao and Histogram do not. A cold cache compiled Forward inside the load frame (1028 and 1032 ms); since 2026-11-28 the export leaves that frame out, so a dump of this workload holds 2 frames. ASan, not the layer, makes these about 4-7 times the Release build's (Forward 73-87 ms, ShadowCascades 110-120 with the commit suite in linux-release-clang)",
       "rule": "max_ms 1.5x the slowest run, max_share the largest share plus 0.1",
       "max_ms": {
-        "ExposureReduce": 1.3,
-        "Forward": 725.9,
-        "Main": 734.3,
-        "Post": 5.0,
-        "ShadowCascades": 2060.6
+        "ExposureReduce": 2.3,
+        "Forward": 832.9,
+        "Main": 843.5,
+        "Post": 12.0,
+        "ShadowCascades": 766.8
       },
       "max_share": {
         "ExposureReduce": 0.11,
-        "Forward": 0.37,
-        "Main": 0.37,
+        "Forward": 0.63,
+        "Main": 0.64,
         "Post": 0.11,
-        "ShadowCascades": 0.84
+        "ShadowCascades": 0.58
       }
     }
   }

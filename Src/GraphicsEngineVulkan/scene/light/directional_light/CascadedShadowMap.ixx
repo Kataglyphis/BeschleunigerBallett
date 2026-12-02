@@ -190,6 +190,8 @@ class CascadedShadowMap
     /// one mesh considers 3.
     unsigned int getCastersDrawn() const { return castersDrawn; }
     unsigned int getCastersConsidered() const { return castersConsidered; }
+    /// Of the drawn casters, those the alpha-test pipeline drew (a MASK material); the rest drew depth only.
+    unsigned int getCastersAlphaTested() const { return castersAlphaTested; }
 
     void cleanUp();
     ~CascadedShadowMap() { cleanUp(); }
@@ -197,6 +199,7 @@ class CascadedShadowMap
   private:
     unsigned int castersDrawn{ 0 };
     unsigned int castersConsidered{ 0 };
+    unsigned int castersAlphaTested{ 0 };
     std::shared_ptr<VulkanDevice> device{ nullptr };
     uint32_t shadowWidth{ 0 };
     uint32_t shadowHeight{ 0 };
@@ -211,7 +214,10 @@ class CascadedShadowMap
     // nothing changes on current hardware (it is first in the preference list).
     vk::Format depth_format{ vk::Format::eD32Sfloat };
 
+    // MASK casters only: its fragment stage fetches the material per fragment and discards, so llvmpipe tests depth late.
     vk::Pipeline graphicsPipeline{};
+    // Every other caster: no fragment stage, the same layout and state, so the depth it writes is the same.
+    vk::Pipeline depthOnlyPipeline{};
     vk::PipelineLayout pipelineLayout{};
     DescriptorSetGroup lightMatricesDescriptors;
     // Owned by VulkanRenderer's sharedRenderDescriptors, NOT this class - bound as
@@ -229,5 +235,6 @@ class CascadedShadowMap
     [[nodiscard]] uint32_t cascadeViewMask() const { return (1U << numCascades) - 1U; }
     void createDescriptorSetAndPipeline();
     void buildGraphicsPipeline();
+    void destroyDepthOnlyPipeline();
 };
 }// namespace Kataglyphis
