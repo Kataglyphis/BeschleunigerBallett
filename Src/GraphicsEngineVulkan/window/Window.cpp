@@ -123,6 +123,20 @@ auto Window::get_x_change() -> float { return Kataglyphis::Frontend::consume_axi
 
 auto Window::get_y_change() -> float { return Kataglyphis::Frontend::consume_axis_delta(input_state.y_change); }
 
+auto Window::take_orbit_change() -> std::pair<float, float>
+{
+    float scale_x = 1.0F;
+    float scale_y = 1.0F;
+    glfwGetWindowContentScale(main_window, &scale_x, &scale_y);
+    // Rust turns the orbit per logical pixel, so a HiDPI drag turns as far per hand travel as one at 100 %.
+    const float units = Kataglyphis::Frontend::cursor_units_per_point(glfwGetPlatform(), scale_x);
+    return { Kataglyphis::Frontend::consume_axis_delta(input_state.orbit.x_change) / units,
+        Kataglyphis::Frontend::consume_axis_delta(input_state.orbit.y_change) / units };
+}
+
+auto Window::take_scroll_change() -> float
+{ return Kataglyphis::Frontend::consume_axis_delta(input_state.scroll_change); }
+
 auto Window::framebuffer_size_has_changed() const -> bool { return framebuffer_resized; }
 
 void Window::init_callbacks()
@@ -158,6 +172,7 @@ void Window::window_focus_callback(GLFWwindow *window, int focused)
         Kataglyphis::Frontend::handle_focus_lost(the_window->input_state.keys.data(),
           the_window->input_state.mouse_first_moved,
           the_window->input_state.look_mode_active);
+        Kataglyphis::Frontend::handle_orbit_focus_lost(the_window->input_state.orbit);
 
         glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
         if (glfwRawMouseMotionSupported()) { glfwSetInputMode(window, GLFW_RAW_MOUSE_MOTION, GLFW_FALSE); }
@@ -194,6 +209,7 @@ void Window::mouse_callback(GLFWwindow *window, double x_pos, double y_pos)
     ImGui_ImplGlfw_CursorPosCallback(window, x_pos, y_pos);
 
     auto *the_window = static_cast<Window *>(glfwGetWindowUserPointer(window));
+    Kataglyphis::Frontend::handle_orbit_motion(the_window->input_state.orbit, x_pos, y_pos);
     Kataglyphis::Frontend::handle_mouse_callback(window,
       the_window->input_state.last_x,
       the_window->input_state.last_y,
@@ -210,6 +226,8 @@ void Window::mouse_button_callback(GLFWwindow *window, int button, int action, i
     ImGui_ImplGlfw_MouseButtonCallback(window, button, action, mods);
 
     auto *the_window = static_cast<Window *>(glfwGetWindowUserPointer(window));
+    Kataglyphis::Frontend::handle_orbit_button(
+      the_window->input_state.orbit, button, action, Kataglyphis::Frontend::imgui_wants_mouse_capture());
     bool const was_look_mode_active = the_window->input_state.look_mode_active;
     Kataglyphis::Frontend::handle_mouse_button_callback(
       window, the_window->input_state.mouse_first_moved, the_window->input_state.look_mode_active, button, action);
@@ -231,7 +249,13 @@ void Window::mouse_button_callback(GLFWwindow *window, int button, int action, i
 }
 
 void Window::scroll_callback(GLFWwindow *window, double x_offset, double y_offset)
-{ ImGui_ImplGlfw_ScrollCallback(window, x_offset, y_offset); }
+{
+    ImGui_ImplGlfw_ScrollCallback(window, x_offset, y_offset);
+
+    auto *the_window = static_cast<Window *>(glfwGetWindowUserPointer(window));
+    Kataglyphis::Frontend::handle_scroll(
+      the_window->input_state.scroll_change, y_offset, Kataglyphis::Frontend::imgui_wants_mouse_capture());
+}
 
 void Window::char_callback(GLFWwindow *window, unsigned int codepoint)
 { ImGui_ImplGlfw_CharCallback(window, codepoint); }

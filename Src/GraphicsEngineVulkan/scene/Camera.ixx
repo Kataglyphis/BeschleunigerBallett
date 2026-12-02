@@ -18,6 +18,10 @@ export class Camera
 
     void key_control(std::span<const bool> keys, float delta_time);
     void mouse_control(float x_change, float y_change);
+    /// Turns about the orbit's target by a drag of logical points, right and down positive, as Rust's left drag.
+    void orbit_control(float dx_points, float dy_points);
+    /// Moves toward the orbit's target by wheel notches, positive zooming in, with Rust's step and the reach's range.
+    void zoom_control(float notches);
 
     glm::vec3 get_camera_position() const { return camera_state.position; };
     glm::vec3 get_camera_direction() const { return glm::normalize(camera_state.front); };
@@ -29,6 +33,9 @@ export class Camera
     float get_yaw() const { return camera_state.yaw; };
     float get_pitch() const { return camera_state.pitch; };
     float get_movement_speed() const { return camera_state.movement_speed; };
+    const Kataglyphis::OrbitReach &get_orbit() const { return orbit; };
+    /// The point the orbit turns about, which flying carries along.
+    glm::vec3 get_orbit_target() const { return camera_state.position + get_camera_direction() * orbit.radius; };
 
     /// Where the camera stands and looks now, with the caller's shadow distance, which the camera does not hold.
     Kataglyphis::CameraPose pose(float shadowDistance) const;
@@ -36,6 +43,8 @@ export class Camera
     const Kataglyphis::CameraPose &fixed_pose() const { return fixedPose; }
     /// Moves, turns and re-lenses the camera; the pose's shadow distance is the caller's.
     void apply_pose(const Kataglyphis::CameraPose &newPose);
+    /// Orbits `reach` ahead from now on; a reach without a positive finite radius keeps the current one.
+    void set_orbit(const Kataglyphis::OrbitReach &reach);
 
     glm::mat4 calculate_viewmatrix();
 
@@ -53,6 +62,8 @@ export class Camera
   private:
     Kataglyphis::Frontend::CameraState camera_state;
     Kataglyphis::CameraPose fixedPose;
+    Kataglyphis::OrbitReach orbit;
+    float orbitDegreesPerPoint = 0.0F;
 
     void update();
 };

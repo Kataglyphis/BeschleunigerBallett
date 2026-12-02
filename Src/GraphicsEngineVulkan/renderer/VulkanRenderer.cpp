@@ -608,6 +608,8 @@ void Kataglyphis::VulkanRenderer::publishLoadedModel()
         output.publishedFov = start->fov;
         output.publishedFlySpeed = start->movementSpeed;
     }
+    // Rust reframes every load; a view kept here still orbits the new scene, at the depth of its centre ahead.
+    camera->set_orbit(orbitReach(camera->pose(framing.pose.shadowDistance), metadata.bounds));
     lastLoadFramed = framing.framed;
 }
 
@@ -900,6 +902,7 @@ void Kataglyphis::VulkanRenderer::handleFrameSceneRequest(const GUISceneSharedVa
     const CameraPose &fixed = camera->fixed_pose();
     const CameraPose start = startView(frameScene(scene->getLoadedModelMetadata(), fixed), fixed);
     camera->apply_pose(start);
+    camera->set_orbit(orbitReach(start, scene->getLoadedModelMetadata().bounds));
     // Rust's apply_framing leaves the shadow distance the user's.
     output.publishedFov = start.fov;
     output.publishedFlySpeed = start.movementSpeed;

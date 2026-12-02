@@ -45,6 +45,16 @@ the GitHub releases themselves.
 
 ### Added
 
+- The editor orbits and zooms as the Rust one does (BACKLOG P3, plan C9; OxidANT pin `f0c224d`). A left drag over the
+  scene turns the camera about its target at 0.25 degrees per logical point, and the wheel takes a tenth of the
+  distance off per notch within the scene's radius range, both `kataglyphis_render_core::orbit_controls` through
+  the bridge's new `camera.rs`. The target lies ahead at the depth of the scene's centre (`framing::orbit_reach`),
+  set at every load and Frame the scene, and flying carries it along. One table, `KeyBindings.ixx`, is what the
+  CONTROLS list draws and what every handler of its keys, buttons and wheel reads; the list gains Left drag and
+  Wheel. `BuildIntegrity.TheKeyTableIsTheRustEditors` holds it to Rust's `KEY_BINDINGS` row for row, and
+  `OnlyTheKeyTableNamesABoundKey` and `EveryControlInTheKeyTableHasAHandler` hold the handlers to it.
+  `Integration.ALeftDragOrbitsTheTargetAndTheWheelZoomsTowardIt` drives the drag and the wheel through the window's
+  callbacks.
 - A GPU timing budget for the post chain, and the adapted EV in the editor (BACKLOG P3).
   `Test/perf/baselines/gpu-timing-budgets.json` holds workloads now: `frame`, as before, and `post-chain`,
   `GoldenRender.RendersNonBlankFrameThroughThePostChain`'s frame with auto exposure on and bloom, SSAO and the dither

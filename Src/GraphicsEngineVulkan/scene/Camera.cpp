@@ -1,6 +1,5 @@
 module;
 
-#include <GLFW/glfw3.h>
 #include <glm/geometric.hpp>
 
 #include "../../shared/frontend/CameraState.hpp"
@@ -18,7 +17,7 @@ import kataglyphis.shared.frontend.camera_controller;
 
 namespace {
 
-// Kept out of Camera so CameraController.ixx's GLFW include stays out of the module interface.
+// Kept out of Camera's interface, so a module importing the camera does not import the controller.
 auto controllerState(Kataglyphis::Frontend::CameraState &s) -> Kataglyphis::Frontend::CameraControllerState
 {
     return { .position = s.position,
@@ -71,6 +70,10 @@ Camera::Camera()
 {
     update();
     fixedPose = pose(kFixedShadowDistance);
+    // A placeholder 1 m out until the first scene loads, Rust's at_camera without a scene.
+    orbit = Kataglyphis::OrbitReach{ .radius = 1.0F, .radiusMin = 0.0F, .radiusMax = 0.0F };
+    set_orbit(Kataglyphis::orbitReach(fixedPose, Kataglyphis::SceneBounds{}));
+    orbitDegreesPerPoint = Kataglyphis::orbitControls().degreesPerPoint;
 }
 
 void Camera::key_control(std::span<const bool> keys, float delta_time)
@@ -81,6 +84,28 @@ void Camera::key_control(std::span<const bool> keys, float delta_time)
 
 void Camera::mouse_control(float x_change, float y_change)
 { Kataglyphis::Frontend::apply_mouse_input(controllerState(camera_state), x_change, y_change); }
+
+void Camera::orbit_control(float dx_points, float dy_points)
+{
+    // GLFW reports a still cursor too; a non-finite delta would poison the pose for good.
+    if ((dx_points == 0.0F && dy_points == 0.0F) || !std::isfinite(dx_points) || !std::isfinite(dy_points)) { return; }
+    Kataglyphis::Frontend::apply_orbit_drag(
+      controllerState(camera_state), orbit.radius, dx_points, dy_points, orbitDegreesPerPoint);
+}
+
+void Camera::zoom_control(float notches)
+{
+    if (notches == 0.0F) { return; }
+    const float radius = Kataglyphis::zoomedRadius(orbit.radius, notches, orbit);
+    Kataglyphis::Frontend::dolly_to_radius(controllerState(camera_state), orbit.radius, radius);
+    orbit.radius = radius;
+}
+
+void Camera::set_orbit(const Kataglyphis::OrbitReach &reach)
+{
+    const float radius = std::isfinite(reach.radius) && reach.radius > 0.0F ? reach.radius : orbit.radius;
+    orbit = Kataglyphis::OrbitReach{ .radius = radius, .radiusMin = reach.radiusMin, .radiusMax = reach.radiusMax };
+}
 
 auto Camera::pose(float shadowDistance) const -> Kataglyphis::CameraPose
 {

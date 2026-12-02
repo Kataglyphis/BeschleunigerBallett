@@ -5,10 +5,12 @@
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <glm/glm.hpp>
 #include <span>
+#include <utility>
 
 import kataglyphis.shared.frontend.camera_controller;
 
@@ -184,4 +186,57 @@ TEST(CameraControllerUnit, AShortKeySpanIsIgnoredRatherThanReadPastTheEnd)
 
     expect_vec3_near(rig.position, start_position);
     EXPECT_NEAR(rig.yaw, start_yaw, kEpsilon);
+}
+
+namespace {
+
+// Rust's OrbitCamera::eye for an orbit about `target`: yaw and pitch of the offset toward the eye, in degrees.
+glm::vec3 rust_orbit_eye(const glm::vec3 &target, float radius, float yaw_deg, float pitch_deg)
+{
+    const float yaw = glm::radians(yaw_deg);
+    const float pitch = glm::radians(std::clamp(pitch_deg, -89.0F, 89.0F));
+    return target
+           + radius * glm::vec3(std::cos(pitch) * std::cos(yaw), std::sin(pitch), std::cos(pitch) * std::sin(yaw));
+}
+
+}// namespace
+
+TEST(CameraControllerUnit, AnOrbitDragTurnsAboutTheTargetAsRustsOrbitDoes)
+{
+    Rig rig;
+    rig.position = glm::vec3(0.0F, 6.0F, 26.0F);
+    rig.pitch = -10.0F;
+    Kataglyphis::Frontend::update_camera_vectors(state(rig));
+    constexpr float kRadius = 20.0F;
+    constexpr float kDegreesPerPoint = 0.25F;
+    const glm::vec3 target = rig.position + rig.front * kRadius;
+    // The orbit camera's angles point from the target back at the eye.
+    float orbit_yaw = rig.yaw - 180.0F;
+    float orbit_pitch = -rig.pitch;
+
+    // Right 40 and down 20 points, then far enough down to reach the clamp.
+    for (const auto &[dx, dy] : { std::pair{ 40.0F, 0.0F }, std::pair{ 0.0F, 20.0F }, std::pair{ -12.0F, 900.0F } }) {
+        const float height = rig.position.y;
+        Kataglyphis::Frontend::apply_orbit_drag(state(rig), kRadius, dx, dy, kDegreesPerPoint);
+        orbit_yaw += dx * kDegreesPerPoint;
+        orbit_pitch = std::clamp(orbit_pitch + dy * kDegreesPerPoint, -89.0F, 89.0F);
+        expect_vec3_near(rig.position, rust_orbit_eye(target, kRadius, orbit_yaw, orbit_pitch), 1e-3F);
+        expect_vec3_near(rig.position + rig.front * kRadius, target, 1e-3F);
+        if (dy > 0.0F) { EXPECT_GT(rig.position.y, height) << "a drag down lifts the eye over the target"; }
+    }
+    EXPECT_FLOAT_EQ(rig.pitch, -89.0F);
+    EXPECT_NEAR(rig.yaw, -90.0F + 28.0F * kDegreesPerPoint, kEpsilon);
+}
+
+TEST(CameraControllerUnit, ADollyMovesTheEyeAlongItsViewAndKeepsTheTarget)
+{
+    Rig rig;
+    rig.yaw = 30.0F;
+    rig.pitch = 20.0F;
+    Kataglyphis::Frontend::update_camera_vectors(state(rig));
+    const glm::vec3 front = rig.front;
+    const glm::vec3 target = rig.position + front * 8.0F;
+    Kataglyphis::Frontend::dolly_to_radius(state(rig), 8.0F, 3.0F);
+    expect_vec3_near(rig.position + front * 3.0F, target);
+    expect_vec3_near(rig.front, front);
 }
