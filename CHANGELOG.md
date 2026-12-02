@@ -45,7 +45,7 @@ the GitHub releases themselves.
 
 ### Added
 
-- The editor orbits and zooms as the Rust one does (BACKLOG P3, plan C9; OxidANT pin `f0c224d`). A left drag over the
+- The editor orbits and zooms as the Rust one does (BACKLOG P3, plan C9; OxidANT pin `3631fa4`). A left drag over the
   scene turns the camera about its target at 0.25 degrees per logical point, and the wheel takes a tenth of the
   distance off per notch within the scene's radius range, both `kataglyphis_render_core::orbit_controls` through
   the bridge's new `camera.rs`. The target lies ahead at the depth of the scene's centre (`framing::orbit_reach`),
