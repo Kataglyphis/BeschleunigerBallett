@@ -278,6 +278,7 @@ TEST(Integration, SimulatedDeviceLossLogsTheBreadcrumbsOfEachImagesLastFrameOnce
     EXPECT_EQ(countStartingWith(lines, "Device loss fault info: "), 1U);
     const bool fault_line_is_honest = std::ranges::any_of(lines, [](const std::string &line) {
         return line == "Device loss fault info: not queried, the loss is simulated"
+               || line == "Device loss fault info: not queried, the device reports no loss"
                || line == "Device loss fault info: VK_EXT_device_fault is not enabled";
     });
     EXPECT_TRUE(fault_line_is_honest);

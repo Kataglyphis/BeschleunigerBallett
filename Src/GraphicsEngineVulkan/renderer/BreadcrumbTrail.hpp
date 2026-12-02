@@ -318,7 +318,7 @@ inline BreadcrumbPassed passedFromCheckpoints(std::span<const CheckpointSample> 
     return passed;
 }
 
-enum class DeviceFaultQuery : std::uint8_t { NotEnabled, NotQueriedSimulated, Failed, Reported };
+enum class DeviceFaultQuery : std::uint8_t { NotEnabled, NotQueriedSimulated, NotQueriedLive, Failed, Reported };
 
 struct DeviceFaultAddress
 {
@@ -436,6 +436,9 @@ inline std::vector<std::string> formatDeviceLossReport(BreadcrumbBackend backend
         break;
     case DeviceFaultQuery::NotQueriedSimulated:
         lines.push_back(std::format("{} fault info: not queried, the loss is simulated", kDeviceLossReportPrefix));
+        break;
+    case DeviceFaultQuery::NotQueriedLive:
+        lines.push_back(std::format("{} fault info: not queried, the device reports no loss", kDeviceLossReportPrefix));
         break;
     case DeviceFaultQuery::Failed:
         lines.push_back(std::format("{} fault info: vkGetDeviceFaultInfoEXT returned {}",
