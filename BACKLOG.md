@@ -108,7 +108,7 @@ Loader:
 - [ ] `C++` **Switch the adapter in-process** (M). Use restarts the program; rebuilding the device, swapchain and
   every GPU resource on another adapter would keep the scene and the editor's state, as neither renderer does yet.
 - [ ] `C++` **The library scan and the start path survive a name the code page cannot hold** (S, Windows,
-  follows C9). `scanModelsDirectory` (`it->path().string()`, `rel.string()`) and `resolveModelPath`'s
+  follows C9). `scanModelsUnder` (`it->path().string()`, `rel.string()`) and `resolveModelPath`'s
   `current_path().string()` abort the engine when a file under `Resources/Models`, or the working directory, has a
   name the ANSI code page cannot hold. Route them through `Shared::narrowPath` and skip with a warning, as the drop
   and the command line do since C9.
@@ -159,11 +159,11 @@ New in both:
 - [ ] `CI` **Time the four post goldens under QEMU** (S). Phase 26's `goldenRenderPostSuite.cpp` (exposure, auto
   exposure, bloom, SSAO; 24-61 s each on llvmpipe) joined the riscv64 `raster-*` shards unmeasured.
 - [ ] `C++` **A test unit that imports the renderer costs GCC 5-6 GB and 40-65 s** (M). Clang needs about 1 GB.
-  Measured in Phase 22 on arm64 Debug: the import alone holds 4.9 GB under GCC, so the seven golden files cost
-  5.7 GB each however short. The eleven such units (the goldens, `commitSuite`, `deviceLossSuite`,
-  `editorInputSuite`, `renderModesSuite`) compile one at a time under GCC (Ninja pool `kataglyphis_heavy_tests`),
-  about 10 min of GCC CPU in a chain, and a local GCC build stays at -j2. A narrower module surface for the tests
-  (the harness and each subject importing only what it reads) would cut both, and would make a finer golden split
+  Measured in Phase 22 on arm64 Debug: the import alone holds 4.9 GB under GCC, so each golden file costs
+  5.7 GB however short. The thirteen such units (the eight goldens, `commitSuite`, `deviceLossSuite`,
+  `editorInputSuite`, `objectNamesSuite`, `renderModesSuite`) compile one at a time under GCC (Ninja pool
+  `kataglyphis_heavy_tests`), about 10 min of GCC CPU in a chain, and a local GCC build stays at -j2. A narrower
+  module surface for the tests (the harness and each subject importing only what it reads) would cut both, and would make a finer golden split
   cheap. Measure as Phase 22 did: rerun one unit's compile command from `compile_commands.json` alone and read
   `wait4`'s maxrss (the CI image has no `/usr/bin/time`).
 - [ ] `C++` **`CloudCompositeAndTracedSkyAreFreeOfSyncHazards` hung once on aarch64 llvmpipe** (S, needs a repro).
@@ -183,7 +183,8 @@ New in both:
 - [ ] `C++` **Editor parity, part 2: orbit and wheel zoom, one key table** (M, plan C9). Orbit and zoom with
   Rust's constants; one table drives the handlers and the key panel. The adapter choice is its own P2 item.
 - [ ] `CI` **A parity ledger of the GPU tests** (M, plan X18). `Test/parity-ledger.json` maps each of the
-  95 C++ GPU tests to its Rust twin or a reason; BuildIntegrity fails on an unmapped test or a stale row.
+  173 C++ GPU tests (128 `GoldenRender`, 45 `Integration`) to its Rust twin or a reason; BuildIntegrity fails on
+  an unmapped test or a stale row.
 - [ ] `Shared` **Rotate the photo sky with the sun's azimuth** (M, plan X19), on by default in both renderers
   (owner 2026-11-19). The three C++ cube lookups (with post's cloud composite) take a yaw; Rust needs only a
   flag in `sky.slang`. The IBL bake must then read the sky as drawn, turned, so `sun_mask.slang`'s search
