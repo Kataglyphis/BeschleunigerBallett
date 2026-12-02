@@ -201,6 +201,8 @@ class VulkanRenderer
     void setScreenshotDirectory(std::filesystem::path directory) { screenshotDirectory = std::move(directory); }
     // Asked for and not yet rendered; drawFrame renders it after its present.
     [[nodiscard]] bool isScreenshotPending() const { return screenshotQueued; }
+    // Test instrumentation: a shot's copy recorded and not taken, which only a shot in progress holds.
+    [[nodiscard]] bool isScreenshotCopyPending() const { return screenshotCapture.isPending(); }
     // Until every PNG is on disk, or failed as logged.
     void waitForScreenshots();
 

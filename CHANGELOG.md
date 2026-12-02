@@ -14,6 +14,18 @@ the GitHub releases themselves.
 
 ### Fixed
 
+- A frame whose command buffer fails to end reports it (BACKLOG P3). Under `VULKAN_HPP_NO_EXCEPTIONS`
+  vulkan.hpp's enhanced `end()`, `reset()`, `waitIdle()`, `getFenceStatus()`, four-argument
+  `acquireNextImageKHR()` and `setDebugUtilsObjectNameEXT(info)` assert on a failure, so the renderer's checks
+  after them never ran: a swapchain out of date at acquire or a lost device in an idle wait aborted a Debug
+  build. They now take `common/ResultReturningCalls.hpp` or the pointer overload. A frame whose reset, begin or
+  end fails, out of memory, is dropped and the next one draws; a screenshot's drops its copy, and a single-use
+  buffer that never ended is freed, not submitted. `ScopedDispatchFault.hpp` fails the calls through the
+  dispatcher in six `Integration` tests and one `ObjectNamesUnit` test; the screenshot's reset, the frame's two
+  ends on its abort paths and the uncalled `FrameCapture::copyFinished` have no fault test.
+  `BuildIntegrity.CheckedVulkanCallsTakeTheOverloadThatReturnsTheirResult` fails their enhanced spellings and
+  those of `begin`, `submit2`, `submit`, `waitSemaphores`, `waitForFences`, `resetFences` and `presentKHR`,
+  knowing a command buffer by its declaration or by the `vk::Result` its call's result meets.
 - Both renderers credit a scene alike, before a load too (BACKLOG P3, OxidANT pin `1f9c2ac`). A library row's
   tooltip names the scene's credit between its path and the double-click, as OxidANT's does: a glTF's
   `asset.copyright`, else the `ATTRIBUTION.txt` beside the model, through the bridge's `model_credit`, read once per

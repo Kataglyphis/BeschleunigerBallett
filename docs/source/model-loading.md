@@ -205,8 +205,8 @@ images and buffers to the graphics family. A graphics-queue submit waits on the 
 acquires them, so every later graphics command reads the finished fill, the BLAS build included.
 Each queue signals a timeline of its own. The acquire is recorded before the copies are submitted,
 so a failed acquire submits nothing. Every call whose failure a fill reports takes vulkan.hpp's
-count-and-pointer overload, or the raw `vkEndCommandBuffer`, since the enhanced overloads assert on a
-failure under `VULKAN_HPP_NO_EXCEPTIONS`. The startup log names the route and both queue families
+count-and-pointer overload, or `endCommandBuffer` (`common/ResultReturningCalls.hpp`), since the
+enhanced overloads assert on a failure under `VULKAN_HPP_NO_EXCEPTIONS`. The startup log names the route and both queue families
 (`uploadRouteLine`). On one family, llvmpipe's, a fill runs on the graphics queue
 and ends in one barrier that hands its copies to every later command. `Model::cleanUp` waits for a
 fill that has not landed (`UploadTicket`). A loader given no queue, as the tests' own, still waits

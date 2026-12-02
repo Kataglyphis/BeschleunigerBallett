@@ -3,6 +3,7 @@ module;
 #include "common/FrameSubmitHelper.hpp"
 #include "common/GuiModelTransform.hpp"
 #include "common/ImageBarrierHelper.hpp"
+#include "common/ResultReturningCalls.hpp"
 #include "common/SceneUboMarshal.hpp"
 #include "common/Utilities.hpp"
 #include "common/host_device_shared_vars.hpp"
@@ -796,7 +797,7 @@ void Kataglyphis::VulkanRenderer::recordTransformUpdate(vk::CommandBuffer comman
 vk::Result Kataglyphis::VulkanRenderer::waitForDeviceIdle()
 {
     ++deviceIdleWaits;
-    const vk::Result idle = device->getLogicalDevice().waitIdle();
+    const vk::Result idle = Kataglyphis::waitDeviceIdle(device->getLogicalDevice());
     if (idle == vk::Result::eSuccess) {
         frameSerials.markIdle();
         std::ignore = sceneRetireQueue.releaseCompleted(frameSerials.completed());
@@ -829,7 +830,7 @@ void Kataglyphis::VulkanRenderer::pollInFlightFences()
 {
     for (std::size_t slot = 0; slot < frameSync.inFlightFenceCount(); ++slot) {
         const vk::Fence fence = frameSync.inFlightFenceAt(slot);
-        if (fence && device->getLogicalDevice().getFenceStatus(fence) == vk::Result::eSuccess) {
+        if (fence && Kataglyphis::fenceStatus(device->getLogicalDevice(), fence) == vk::Result::eSuccess) {
             frameSerials.markSlotComplete(slot);
         }
     }
@@ -1122,12 +1123,12 @@ bool Kataglyphis::VulkanRenderer::recordCommandsUnsubmittedForBenchmark()
     vk::CommandBuffer commandBuffer = command_buffers[image_index];
     vk::CommandBufferBeginInfo begin_info{};
     begin_info.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit;
-    if (commandBuffer.reset(vk::CommandBufferResetFlags{}) != vk::Result::eSuccess
+    if (Kataglyphis::resetCommandBuffer(commandBuffer) != vk::Result::eSuccess
         || commandBuffer.begin(&begin_info) != vk::Result::eSuccess) {
         return false;
     }
     const bool recorded = record_commands(image_index);
-    const bool ended = commandBuffer.end() == vk::Result::eSuccess;
+    const bool ended = Kataglyphis::endCommandBuffer(commandBuffer) == vk::Result::eSuccess;
     // None of these queries reach the GPU, so the next readback must not read them.
     gpuTiming.clearPassRecordedMask(image_index);
     return recorded && ended;
@@ -1161,6 +1162,13 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
         abandonUnsubmittedCaptures();
         end_imgui_frame_if_needed();
         recreateSwapChain();
+    };
+
+    // Reset, begin and end fail only out of memory, which may pass, so the frame is dropped and the next one tries again.
+    const auto command_buffer_failed = [](const char *call, vk::Result error_code) -> std::string {
+        return fmt::format("Failed to {} the frame's command buffer (vk::Result={}); dropping this frame.",
+          call,
+          static_cast<int>(error_code));
     };
 
     if (frameSync.frameSyncCount() == 0) {
@@ -1222,10 +1230,12 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
     bloomCapture.fenceWaited(frameSync.inFlightFence());
 
     uint32_t image_index = 0;
-    std::tie(result, image_index) = device->getLogicalDevice().acquireNextImageKHR(vulkanSwapChain.getSwapChain(),
+    // The enhanced overload asserts on eErrorOutOfDateKHR, which this frame recovers from.
+    result = device->getLogicalDevice().acquireNextImageKHR(vulkanSwapChain.getSwapChain(),
       std::numeric_limits<uint64_t>::max(),
       frameSync.imageAvailableSemaphore(),
-      nullptr);
+      nullptr,
+      &image_index);
 
     if (result == vk::Result::eErrorOutOfDateKHR) {
         abort_frame_after_acquire("Swapchain out of date at acquire; recreating.");
@@ -1264,9 +1274,9 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
 
     frameSync.imageInFlightFence(image_index) = frameSync.inFlightFence();
 
-    result = command_buffers[image_index].reset(vk::CommandBufferResetFlags{});
+    result = Kataglyphis::resetCommandBuffer(command_buffers[image_index]);
     if (result != vk::Result::eSuccess) {
-        abort_frame_with_fatal_error("Failed to reset command buffer!", result);
+        abort_frame_after_acquire(command_buffer_failed("reset", result).c_str());
         return;
     }
 
@@ -1274,7 +1284,7 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
     buffer_begin_info.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit;
     result = command_buffers[image_index].begin(&buffer_begin_info);
     if (result != vk::Result::eSuccess) {
-        abort_frame_with_fatal_error("Failed to start recording a command buffer!", result);
+        abort_frame_after_acquire(command_buffer_failed("begin", result).c_str());
         return;
     }
 
@@ -1282,7 +1292,7 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
 
     if (!update_uniform_buffers(image_index)) {
         // End recording first: recreateSwapChain() must not free a buffer still recording.
-        std::ignore = command_buffers[image_index].end();
+        std::ignore = Kataglyphis::endCommandBuffer(command_buffers[image_index]);
         abort_frame_after_acquire("Failed to update uniform buffers; dropping this frame.");
         return;
     }
@@ -1293,14 +1303,14 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
       Kataglyphis::VulkanRendererInternals::FrontendShared::renderModeLogName(drawnRenderMode());
 
     if (!record_commands(image_index)) {
-        std::ignore = command_buffers[image_index].end();
+        std::ignore = Kataglyphis::endCommandBuffer(command_buffers[image_index]);
         abort_frame_after_acquire("record_commands failed; dropping this frame.");
         return;
     }
 
-    result = command_buffers[image_index].end();
+    result = Kataglyphis::endCommandBuffer(command_buffers[image_index]);
     if (result != vk::Result::eSuccess) {
-        abort_frame_with_fatal_error("Failed to stop recording a command buffer!", result);
+        abort_frame_after_acquire(command_buffer_failed("end", result).c_str());
         return;
     }
 
@@ -1871,7 +1881,7 @@ bool Kataglyphis::VulkanRenderer::submitScreenshot(Texture &target)
     vk::CommandBuffer commandBuffer = command_buffers[image_index];
     vk::CommandBufferBeginInfo begin_info{};
     begin_info.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit;
-    if (commandBuffer.reset(vk::CommandBufferResetFlags{}) != vk::Result::eSuccess
+    if (Kataglyphis::resetCommandBuffer(commandBuffer) != vk::Result::eSuccess
         || commandBuffer.begin(&begin_info) != vk::Result::eSuccess) {
         return false;
     }
@@ -1892,7 +1902,10 @@ bool Kataglyphis::VulkanRenderer::submitScreenshot(Texture &target)
     }
     // The shot's queries never reach the profiler, which reads this slot again after the next frame on it.
     gpuTiming.clearPassRecordedMask(image_index);
-    if (commandBuffer.end() != vk::Result::eSuccess || !recorded) { return false; }
+    if (Kataglyphis::endCommandBuffer(commandBuffer) != vk::Result::eSuccess || !recorded) {
+        screenshotCapture.abandonUnsubmitted();
+        return false;
+    }
 
     vk::UniqueFence fence = vkCheck(
       device->getLogicalDevice().createFenceUnique(vk::FenceCreateInfo{}), "Failed to create the screenshot's fence!");

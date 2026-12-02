@@ -1,5 +1,6 @@
 module;
 
+#include "common/ResultReturningCalls.hpp"
 #include "common/Utilities.hpp"
 #include "spdlog/spdlog.h"
 #include "vulkan_base/UploadRoute.hpp"
@@ -49,13 +50,6 @@ auto beginOneSubmit(vk::Device device, vk::CommandPool pool, const char *name) -
         return {};
     }
     return buffers[0];
-}
-
-// Under VULKAN_HPP_NO_EXCEPTIONS vk::CommandBuffer::end() asserts on a failure instead of returning it.
-auto endCommands(vk::CommandBuffer commands) -> vk::Result
-{
-    return static_cast<vk::Result>(
-      VULKAN_HPP_DEFAULT_DISPATCHER.vkEndCommandBuffer(static_cast<VkCommandBuffer>(commands)));
 }
 }// namespace
 
@@ -180,7 +174,7 @@ auto Kataglyphis::UploadQueue::submit(vk::CommandBuffer commands,
         acquire = beginOneSubmit(logical, acquire_pool, "upload acquire");
         if (!acquire) { return fail({}); }
         recordHandOver(acquire, uploadAcquire(images, buffers, ownership));
-        if (endCommands(acquire) != vk::Result::eSuccess) {
+        if (endCommandBuffer(acquire) != vk::Result::eSuccess) {
             spdlog::error("UploadQueue: the upload acquire did not end.");
             return fail(acquire);
         }
@@ -188,7 +182,7 @@ auto Kataglyphis::UploadQueue::submit(vk::CommandBuffer commands,
     recordHandOver(commands, uploadRelease(images, buffers, ownership));
     const UploadPoint copied{ last_point.copied + 1, last_point.acquired };
     const vk::SemaphoreSubmitInfo copy_signal{ copy_timeline, copied.copied, vk::PipelineStageFlagBits2::eAllCommands };
-    if (endCommands(commands) != vk::Result::eSuccess) {
+    if (endCommandBuffer(commands) != vk::Result::eSuccess) {
         spdlog::error("UploadQueue: the upload fill did not end.");
         return fail(acquire);
     }

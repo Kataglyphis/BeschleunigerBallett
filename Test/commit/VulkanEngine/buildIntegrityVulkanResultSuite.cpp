@@ -623,9 +623,9 @@ const std::string kIdleResultMarker = "IDLE_RESULT_OK: ";
 // An idle wait whose vk::Result is thrown away: std::ignore, a void cast, or the call as its own statement.
 bool drops_idle_wait_result(const std::string &line)
 {
-    static const std::regex kIdleCall(R"((waitIdle|waitForDeviceIdle)\(\))");
+    static const std::regex kIdleCall(R"((waitIdle|waitForDeviceIdle)\(\)|wait(Device|Queue)Idle\()");
     static const std::regex kDiscarded(
-      R"(^\s*(std::ignore\s*=|\(void\)|static_cast<void>\(|[\w:.>()\-]*(waitIdle|waitForDeviceIdle)\(\)\s*;))");
+      R"(^\s*(std::ignore\s*=|\(void\)|static_cast<void>\(|[\w:.>()\-]*((waitIdle|waitForDeviceIdle)\(\)|wait(Device|Queue)Idle\([^;]*\))\s*;))");
     const std::string code = strip_line_comment(line);
     return std::regex_search(code, kIdleCall) && std::regex_search(code, kDiscarded);
 }
@@ -643,6 +643,9 @@ TEST(BuildIntegrity, EveryIdleWaitResultIsChecked)
     EXPECT_FALSE(drops_idle_wait_result("    vk::Result waitForDeviceIdle();"));
     EXPECT_FALSE(drops_idle_wait_result("    const vk::Result idle = device->getLogicalDevice().waitIdle();"));
     EXPECT_FALSE(drops_idle_wait_result("    // std::ignore = waitForDeviceIdle();"));
+    EXPECT_TRUE(drops_idle_wait_result("    std::ignore = Kataglyphis::waitDeviceIdle(device);"));
+    EXPECT_TRUE(drops_idle_wait_result("    Kataglyphis::waitQueueIdle(queue);"));
+    EXPECT_FALSE(drops_idle_wait_result("    waited = Kataglyphis::waitQueueIdle(queue);"));
 
     const fs::path repo_root = repoRoot();
     ASSERT_FALSE(repo_root.empty()) << "could not locate the repository root";

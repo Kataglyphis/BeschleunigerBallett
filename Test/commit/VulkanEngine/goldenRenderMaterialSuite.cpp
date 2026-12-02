@@ -1,5 +1,6 @@
 // Goldens: emission, texture slots and UVs, alpha masks and blending, and normal maps draw right in every mode.
 
+#include "ScopedDispatchFault.hpp"
 #include "ScopedLogCapture.hpp"
 #include "vulkan_base/PhysicalDeviceChoices.hpp"
 #include "vulkan_base/UploadRoute.hpp"
@@ -1877,106 +1878,8 @@ class QueueGate
 }// namespace
 
 namespace {
-// Fails one call of a dispatcher entry as a driver would, without making it, so the engine's own result check runs.
-namespace upload_faults {
-    int calls = 0;
-    // The call that fails, counted from 1; 0 fails every call.
-    int fail_call = 0;
-    VkResult failure = VK_ERROR_OUT_OF_DEVICE_MEMORY;
-    PFN_vkAllocateCommandBuffers real_allocate = nullptr;
-    PFN_vkBeginCommandBuffer real_begin = nullptr;
-    PFN_vkEndCommandBuffer real_end = nullptr;
-    PFN_vkQueueSubmit2 real_submit = nullptr;
-    PFN_vkWaitSemaphores real_wait = nullptr;
-
-    bool failsNow()
-    {
-        ++calls;
-        return fail_call == 0 || calls == fail_call;
-    }
-    VKAPI_ATTR VkResult VKAPI_CALL allocate(VkDevice device,
-      const VkCommandBufferAllocateInfo *info,
-      VkCommandBuffer *buffers)
-    { return failsNow() ? failure : real_allocate(device, info, buffers); }
-    VKAPI_ATTR VkResult VKAPI_CALL begin(VkCommandBuffer commands, const VkCommandBufferBeginInfo *info)
-    { return failsNow() ? failure : real_begin(commands, info); }
-    VKAPI_ATTR VkResult VKAPI_CALL end(VkCommandBuffer commands) { return failsNow() ? failure : real_end(commands); }
-    VKAPI_ATTR VkResult VKAPI_CALL submit(VkQueue queue, uint32_t count, const VkSubmitInfo2 *submits, VkFence fence)
-    { return failsNow() ? failure : real_submit(queue, count, submits, fence); }
-    VKAPI_ATTR VkResult VKAPI_CALL wait(VkDevice device, const VkSemaphoreWaitInfo *info, uint64_t timeout)
-    { return failsNow() ? failure : real_wait(device, info, timeout); }
-}// namespace upload_faults
-
-enum class UploadFault : std::uint8_t { Allocate, Begin, End, Submit, Wait };
-
-// The fault stays armed for the scope's life, which must end before anything else submits or waits.
-class ScopedUploadFault
-{
-  public:
-    ScopedUploadFault(UploadFault in_fault, int failCall, VkResult failure) : fault(in_fault)
-    {
-        upload_faults::calls = 0;
-        upload_faults::fail_call = failCall;
-        upload_faults::failure = failure;
-        auto &dispatcher = VULKAN_HPP_DEFAULT_DISPATCHER;
-        switch (fault) {
-        case UploadFault::Allocate:
-            upload_faults::real_allocate = std::exchange(dispatcher.vkAllocateCommandBuffers, &upload_faults::allocate);
-            break;
-        case UploadFault::Begin:
-            upload_faults::real_begin = std::exchange(dispatcher.vkBeginCommandBuffer, &upload_faults::begin);
-            break;
-        case UploadFault::End:
-            upload_faults::real_end = std::exchange(dispatcher.vkEndCommandBuffer, &upload_faults::end);
-            break;
-        case UploadFault::Submit:
-            upload_faults::real_submit = std::exchange(dispatcher.vkQueueSubmit2, &upload_faults::submit);
-            break;
-        case UploadFault::Wait:
-            upload_faults::real_wait = std::exchange(dispatcher.vkWaitSemaphores, &upload_faults::wait);
-            break;
-        }
-    }
-    ScopedUploadFault(const ScopedUploadFault &) = delete;
-    ScopedUploadFault &operator=(const ScopedUploadFault &) = delete;
-    ScopedUploadFault(ScopedUploadFault &&) = delete;
-    ScopedUploadFault &operator=(ScopedUploadFault &&) = delete;
-    ~ScopedUploadFault()
-    {
-        auto &dispatcher = VULKAN_HPP_DEFAULT_DISPATCHER;
-        switch (fault) {
-        case UploadFault::Allocate:
-            dispatcher.vkAllocateCommandBuffers = upload_faults::real_allocate;
-            break;
-        case UploadFault::Begin:
-            dispatcher.vkBeginCommandBuffer = upload_faults::real_begin;
-            break;
-        case UploadFault::End:
-            dispatcher.vkEndCommandBuffer = upload_faults::real_end;
-            break;
-        case UploadFault::Submit:
-            dispatcher.vkQueueSubmit2 = upload_faults::real_submit;
-            break;
-        case UploadFault::Wait:
-            dispatcher.vkWaitSemaphores = upload_faults::real_wait;
-            break;
-        }
-    }
-
-    [[nodiscard]] int calls() const { return upload_faults::calls; }
-
-  private:
-    UploadFault fault;
-};
-
-auto countErrors(const Kataglyphis::TestSupport::ScopedLogCapture &capture, std::string_view text) -> std::size_t
-{
-    const std::vector<Kataglyphis::TestSupport::CapturedRecord> records = capture.records();
-    return static_cast<std::size_t>(
-      std::count_if(records.begin(), records.end(), [text](const Kataglyphis::TestSupport::CapturedRecord &record) {
-          return record.level >= spdlog::level::err && record.text.find(text) != std::string::npos;
-      }));
-}
+using Kataglyphis::TestSupport::DispatchFault;
+using Kataglyphis::TestSupport::ScopedDispatchFault;
 }// namespace
 
 // The line a GPU host reads to confirm its route named neither the route nor the two families.
@@ -2049,9 +1952,9 @@ TEST(Integration, AFillWhoseRingWaitEndsEarlyTakesANewRingInsteadOfWaitingAgain)
               });
             Kataglyphis::UploadBatch batch(device, pool.get(), kBytes, &queue);
             {
-                std::optional<ScopedUploadFault> fault;
+                std::optional<ScopedDispatchFault> fault;
                 if (lost) {
-                    fault.emplace(UploadFault::Wait, 0, VK_ERROR_DEVICE_LOST);
+                    fault.emplace(DispatchFault::Wait, 0, VK_ERROR_DEVICE_LOST);
                 } else {
                     queue.waitTimeoutForTesting(0);
                 }
@@ -2071,7 +1974,7 @@ TEST(Integration, AFillWhoseRingWaitEndsEarlyTakesANewRingInsteadOfWaitingAgain)
             EXPECT_EQ(queue.ringsInFlight(), kBuffers) << "a ring was reused while the gate held its copies";
             EXPECT_GE(queue.hostWaitCount() - waits_before, kBuffers - Kataglyphis::UploadQueue::kMaxRingsInFlight)
               << "the fills past the bound did not wait first";
-            EXPECT_GE(countErrors(capture, "UploadQueue: waiting for fill"), 1U) << "the failed wait was not reported";
+            EXPECT_GE(capture.errorCount("UploadQueue: waiting for fill"), 1U) << "the failed wait was not reported";
             queue.waitTimeoutForTesting(std::numeric_limits<std::uint64_t>::max());
             gate.open();
             batch.ticket().wait();
@@ -2103,7 +2006,7 @@ TEST(Integration, AFillWhoseVulkanCallFailsReportsItAndLeavesNothingPending)
     {
         const char *name;
         bool split;
-        UploadFault fault;
+        DispatchFault fault;
         int failCall;
         const char *error;
         // The copies were submitted before the failure.
@@ -2111,14 +2014,14 @@ TEST(Integration, AFillWhoseVulkanCallFailsReportsItAndLeavesNothingPending)
     };
     // Split, finish records the acquire first: its allocate, begin and end, then the copies' end and two submits.
     const std::array<Case, 8> cases{ {
-      { "the acquire's allocate", true, UploadFault::Allocate, 1, "no command buffer for the upload acquire", false },
-      { "the acquire's begin", true, UploadFault::Begin, 1, "the upload acquire did not begin", false },
-      { "the acquire's end", true, UploadFault::End, 1, "the upload acquire did not end", false },
-      { "the split copies' end", true, UploadFault::End, 2, "the upload fill did not end", false },
-      { "the split copies' submit", true, UploadFault::Submit, 1, "a fill's submit failed", false },
-      { "the acquire's submit", true, UploadFault::Submit, 2, "a fill's submit failed", true },
-      { "the copies' end", false, UploadFault::End, 1, "the upload fill did not end", false },
-      { "the copies' submit", false, UploadFault::Submit, 1, "a fill's submit failed", false },
+      { "the acquire's allocate", true, DispatchFault::Allocate, 1, "no command buffer for the upload acquire", false },
+      { "the acquire's begin", true, DispatchFault::Begin, 1, "the upload acquire did not begin", false },
+      { "the acquire's end", true, DispatchFault::End, 1, "the upload acquire did not end", false },
+      { "the split copies' end", true, DispatchFault::End, 2, "the upload fill did not end", false },
+      { "the split copies' submit", true, DispatchFault::Submit, 1, "a fill's submit failed", false },
+      { "the acquire's submit", true, DispatchFault::Submit, 2, "a fill's submit failed", true },
+      { "the copies' end", false, DispatchFault::End, 1, "the upload fill did not end", false },
+      { "the copies' submit", false, DispatchFault::Submit, 1, "a fill's submit failed", false },
     } };
     Kataglyphis::UploadQueue &queue = harness.renderer->getUploadQueue();
     for (const Case &tested : cases) {
@@ -2139,13 +2042,13 @@ TEST(Integration, AFillWhoseVulkanCallFailsReportsItAndLeavesNothingPending)
             Kataglyphis::UploadBatch batch(device, pool.get(), 256, &queue);
             ASSERT_EQ(batch.stageBuffer(target.getBuffer(), 256).size(), 256U);
             {
-                const ScopedUploadFault fault(tested.fault, tested.failCall, VK_ERROR_OUT_OF_DEVICE_MEMORY);
+                const ScopedDispatchFault fault(tested.fault, tested.failCall, VK_ERROR_OUT_OF_DEVICE_MEMORY);
                 EXPECT_FALSE(batch.finish()) << "the failed fill reported success";
                 EXPECT_GE(fault.calls(), tested.failCall) << "the fill never made the failing call";
             }
             EXPECT_TRUE(batch.ticket().point.empty());
         }
-        EXPECT_EQ(countErrors(capture, tested.error), 1U) << "the fill's own error path did not run";
+        EXPECT_EQ(capture.errorCount(tested.error), 1U) << "the fill's own error path did not run";
         EXPECT_EQ(queue.submitCount() - submits_before, tested.copiesSubmitted ? 1U : 0U)
           << "copies were submitted that no acquire follows, or the submitted ones went uncounted";
         if (!tested.copiesSubmitted) {

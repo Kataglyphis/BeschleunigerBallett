@@ -1,5 +1,6 @@
 module;
 
+#include "common/ResultReturningCalls.hpp"
 #include "spdlog/spdlog.h"
 
 #include <array>
@@ -74,8 +75,15 @@ auto Kataglyphis::VulkanRendererInternals::CommandBufferManager::endAndSubmitCom
         return false;
     }
 
-    // end commands
-    static_cast<void>(command_buffer.end());// MSVC ICE workaround: explicit discard of [[nodiscard]] return
+    vk::Result const end_result = Kataglyphis::endCommandBuffer(command_buffer);
+    if (end_result != vk::Result::eSuccess) {
+        spdlog::default_logger_raw()->log(
+          spdlog::level::err, "Failed to end command buffer! (vk::Result={})", static_cast<int>(end_result));
+        // Never submitted, so nothing is pending and freeing it is legal.
+        device.freeCommandBuffers(command_pool, 1, &command_buffer);
+        command_buffer = vk::CommandBuffer{};
+        return false;
+    }
 
     // queue submission information
     vk::SubmitInfo submit_info{};
@@ -113,11 +121,11 @@ auto Kataglyphis::VulkanRendererInternals::CommandBufferManager::endAndSubmitCom
             spdlog::default_logger_raw()->log(spdlog::level::err,
               "Failed to wait for submit fence, falling back to queue.waitIdle()! (vk::Result={})",
               static_cast<int>(waited));
-            waited = queue.waitIdle();
+            waited = Kataglyphis::waitQueueIdle(queue);
         }
         device.destroyFence(fence);
     } else {
-        waited = queue.waitIdle();
+        waited = Kataglyphis::waitQueueIdle(queue);
     }
     if (waited != vk::Result::eSuccess) {
         // The work may still be pending, so the buffer stays allocated; the pool's destruction frees it.
