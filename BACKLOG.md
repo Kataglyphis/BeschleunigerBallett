@@ -151,9 +151,6 @@ New in both:
 - [ ] `C++` **The frame's command-buffer `end()` cannot report a failure** (S). `VulkanRenderer.cpp` ends command
   buffers through the enhanced `end()`, which under `VULKAN_HPP_NO_EXCEPTIONS` asserts instead of returning; take the
   raw `vkEndCommandBuffer` path `UploadQueue` uses and test it with a dispatcher fault.
-- [ ] `C++` **The rest of the scene targets lazily** (S-M), as Rust's pool does: the path tracer's RGBA32F history
-  and the traced depth (20 B/px on a ray-tracing device, held in raster modes), the clouds' two targets (10 B/px,
-  bound with clouds off), and the forward prepass only while SSAO is on (forward 16 -> 12 B/px).
 - [ ] `Shared` **Make the forward SSAO prepass pay for itself** (M, both renderers). Since Phase 26 the forward
   path draws a single-sample depth prepass for SSAO (opaque and MASK), and SSAO defaults to 0.7 as in Rust, so it
   runs by default: on llvmpipe (Dinosaurs, 1200x768) `Ssao` takes 491 ms in forward against 4 ms deferred, as much
@@ -161,9 +158,6 @@ New in both:
   (LessEqual, no depth write; needs invariant positions), or measure on a GPU host first and decide the default.
 - [ ] `CI` **Time the four post goldens under QEMU** (S). Phase 26's `goldenRenderPostSuite.cpp` (exposure, auto
   exposure, bloom, SSAO; 24-61 s each on llvmpipe) joined the riscv64 `raster-*` shards unmeasured.
-- [ ] `C++` **A GPU timing budget for the post chain** (S). The pinned budget workload keeps auto exposure, bloom
-  and SSAO off; with them at their defaults the frame fails `wsl-aarch64-llvmpipe`'s `Main` share (0.40 against
-  0.37). Add a workload with the chain on, and show the adapted EV in the editor.
 - [ ] `C++` **A test unit that imports the renderer costs GCC 5-6 GB and 40-65 s** (M). Clang needs about 1 GB.
   Measured in Phase 22 on arm64 Debug: the import alone holds 4.9 GB under GCC, so the seven golden files cost
   5.7 GB each however short. The eleven such units (the goldens, `commitSuite`, `deviceLossSuite`,
@@ -259,10 +253,10 @@ New in both:
 - [b] `Shared` **Coverage-preserving MASK mips** (M, plan X11; after the texture ingest).
 - [b] `Assets` **The full Rust settings schema as cxx shared structs** (L, plan B10; when the view file
   needs it).
-- [ ] `C++` **Why the shadow cascades dominate the llvmpipe frame** (S). In Profile on llvmpipe ShadowCascades
-  takes about 180 ms against Forward's 76: the four cascade views redo the vertex work. Measure per cascade
-  and the vertex share before a host budgets the pass; a geometry-shader or multiview pass, or culling per
-  cascade, would be the candidates.
+- [ ] `C++` **Depth-only casters for the punctual shadow cubes** (S). Since the cascades draw casters without a
+  MASK material depth only (ShadowCascades 178-182 -> 110-120 ms on llvmpipe), the alpha-test fragment stage is
+  what remains in `PunctualShadowMaps`: it runs `shadow_fs_main` for every caster on six faces per light.
+  `CascadedShadowMap`'s depth-only pipeline applies as is; a MASK card under a point light is its golden.
 - [b] `C++` **`GltfLoader`'s index views back to `std::span` members** (S; **waits for ANTfrastructure
   CON281**). GCC 16.2 crashed on two `std::span<const unsigned int>` data members (f7e9c7fc keeps a pointer
   and a count). Restore the span members once the image's GCC compiles them, checked first under a 4 GB
@@ -339,6 +333,9 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
   past the mip tail").
 - **[P3] Golden-image CI** with reference images per GPU vendor, to catch shader regressions the
   driver-independent structural assertions miss.
+- **[P3] The Rust editor's POST panel shows no adapted EV** (S). The C++ editor's Adapted row reads
+  `RendererFeedback::exposureEv` from a per-image readback; OxidANT's `HistogramPass` has `read_exposure`, for tests
+  only. A per-frame non-blocking map of the exposure buffer would give the Rust editor the same row.
 
 - **[P3] Kulla-Conty's reciprocal multi-scatter.** Owner 2026-11-21: Turquin's view-only diffuse share stays
   (the BRDF is not reciprocal); Kulla-Conty needs an average energy E_avg besides E_ss, worth it once a
@@ -364,9 +361,11 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
 
 ## Testing and performance
 
-- **[P3] A failed load on the notice line** (S): C++ has no `Notice::Error`; a failed library pick or drop only logs,
-  where Rust shows "Could not load <name>: <error>" in red until the next load.
-- **[P3] Load progress in the status bar** (XS): Rust's `notice_text` shows the load in flight first, muted; C++ shows none.
+- **[P3] The load's other stages on the C++ status bar**: C++ shows only `parsing`. Rust also shows `uploading` for
+  one frame, and `downloading` or `NN %` while it fetches a scene. C++ has no fetch, and its upload runs inside one
+  poll; holding the parsed scene for one frame would show the upload stage, at a frame's delay.
+- **[P3] A viewport chip for the load in flight in C++**: Rust's `LoadProgress` feeds both the status bar and a
+  viewport chip with a progress bar; C++ has only the status bar's line.
 - **[P3] A missing model override falls back to the default scene** (S): C++ loads nothing where Rust falls back; the
   editor tests rely on the no-fallback start (`EditorSession`'s `MISSING_MODEL`), so they move to an explicit empty
   start first.
@@ -379,6 +378,9 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
 - **[P3] A `vulkan.hpp` assert under ctest load** (S): `Integration.SceneTargetsAreOneSetOfTheDrawnRasterPath`
   aborted once in `resultCheck` right after the BLAS compaction during a full `run-ctest.sh --virtual-display` on
   llvmpipe (wave 6's local run), and passed six repeats alone; find which call returned the unexpected result.
+  Seen again on 2026-12-02, in a full Integration run and as the first run of a repeat after one, always right after
+  "compacted 1 BLAS" in the first forward frames; it passed 12/12 alone. The CI image has no gdb (lldb only), and
+  gtest-discovered tests ignore `CMAKE_TEST_LAUNCHER`, so a backtrace needs an lldb wrapper.
 - **[P3] The mobile view on a real phone** (S): OxidANT's lane proves the compact editor, the gestures and the PWA
   under Chrome's device emulation only; check them once on Android Chrome and iOS Safari (no
   `devicePixelContentBoxSize`, so winit's size path differs), with Add to Home Screen and an offline start.
@@ -393,12 +395,21 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
 - **[P3] Add the RX 9070 XT to `Test/perf/baselines/gpu-timing-budgets.json`.** Its only
   profile is the aarch64 WSL llvmpipe one; record five `RendersNonBlankFrame` dumps from the
   `clangcl-profile` suite on the host and add an entry by the rule the existing one records, its `build` named.
+  It needs one under both workloads: `-Workload frame` and `-Workload post-chain`.
 
 - **[P3] A photo-sky inversion per tonemapper.** The photo cube stays ACES-inverted under every pick (owner
   2026-11-28); PBR Neutral's closed form holds below 0.76 and would re-bake the IBL on every switch, AgX has none.
 - **[P3] A render-scale step without an idle wait.** `applyRenderScale` drains the GPU as a swapchain recreation
   does, and Auto changes the scale at most once a second, so each step stalls a frame. Rust reallocates its
   transient targets without one; the scene targets could retire through a frame-delayed free list instead.
+- **[P3] The raster-traced switch still drains**, for the clouds' one depth descriptor (`handleCloudDepthSourceChange`).
+  Per-frame cloud sets, or one set per depth source, would let it retire through `FrameRetireQueue` instead.
+- **[P3] The RGBA32F history only while path tracing.** Ray tracing (mode 1) reads no history, so its 16 B/px could
+  exist only in path tracing; the RT pipeline's unused binding must then stay safely unbound.
+- **[P3] The clouds' half-resolution target only at half resolution** (2 B/px): every cloud set binds it now.
+- **[P3] SSAO's two half-resolution targets with SSAO off**: they still exist while its prepass depth does not.
+- **[P3] Per-cascade culling** would need one pass per cascade instead of multiview; every Dinosaurs mesh lies in
+  every cascade, so measure it only on a scene whose meshes miss the near cascades (Sponza).
 - **[P3] The whole GPU suite under GPU-AV, monthly.** The weekly `gpu-av` job (X6) runs eight goldens: 571 s of
   ctest in CI, 607 s against 319 s without GPU-AV on 6 aarch64 cores. The other GPU tests read the same buffers
   through other paths (clouds, sky, picking, hot reload); a monthly dispatch over every GPU test with
