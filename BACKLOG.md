@@ -124,19 +124,19 @@ Loader:
 
 New in both:
 
-- [b] `Shared` **Path-traced reference mode, firefly clamp and .hdr export** (L, plan N7; after the
-  shared integrator). A target sample count with a resolve-only path in C++, `clamp_sample` off by default,
-  a Radiance `.hdr` encoder in a wgpu-free crate returning bytes, EXR natively.
+- [ ] `Shared` **Path-traced reference mode, firefly clamp and .hdr export** (L, plan N7; the shared
+  integrator is in since Phase 18, 66d528d9). A target sample count with a resolve-only path in C++,
+  `clamp_sample` off by default, a Radiance `.hdr` encoder in a wgpu-free crate returning bytes, EXR natively.
 - [ ] `Shared` **Debug views, wireframe, debug lines and a GPU memory panel** (L, plan N5; the leaf modules
   are in since Phase 6). Material and G-buffer channels from a shared `debug_view.slang`, wireframe as a line
   list over an edge index buffer, `vmaGetHeapBudgets` with `VK_EXT_memory_budget`.
-- [b] `Shared` **Cloud shadows** (M-L, plan N3; after the shared shadow Slang and integrator). Bake
+- [ ] `Shared` **Cloud shadows** (M-L, plan N3; the shared shadow Slang (I10) and integrator (Phase 18) are in). Bake
   T = exp(-light_optical_depth) into a light-space map covering the cloud box's projection; raster, RT and
   both path tracers read the same map.
 - [b] `Shared` **A view file shared by both renderers** (L, plan N6; after the settings schema and the
   framing). serde types bridged as `view_to_json`/`view_from_json`, `--view` in both applications and the
   golden dump; it unblocks a per-pixel renderer comparison.
-- [b] `Shared` **Better path-tracer sampling** (XL in seven parts, plan N8; after the shared integrator).
+- [ ] `Shared` **Better path-tracer sampling** (XL in seven parts, plan N8; the shared integrator is in since Phase 18).
   Power-weighted light picks (S), emitter NEE with MIS (L), environment importance sampling (M-L),
   Sobol or blue noise (M), ray cones (M), a thin lens (S), stochastic BLEND (S-M). One GPU-free alias-table
   builder in kataglyphis_assets that survives NaN and zero-sum weights.
