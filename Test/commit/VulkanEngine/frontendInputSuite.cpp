@@ -22,6 +22,9 @@ using Kataglyphis::Frontend::handle_focus_lost;
 using Kataglyphis::Frontend::handle_key_callback;
 using Kataglyphis::Frontend::handle_mouse_button_callback;
 using Kataglyphis::Frontend::handle_mouse_callback;
+using Kataglyphis::Frontend::handle_orbit_button;
+using Kataglyphis::Frontend::handle_orbit_motion;
+using Kataglyphis::Frontend::handle_scroll;
 using Kataglyphis::Frontend::imgui_holds_escape;
 using Kataglyphis::Frontend::reset_window_keys;
 using Kataglyphis::Frontend::should_capture_cursor;
@@ -418,4 +421,72 @@ TEST(WindowInputUnit, CursorInputModeFollowsLookMode)
     reset_window_keys(keys);
     handle_focus_lost(keys, mouse_first_moved, look_mode_active);
     EXPECT_EQ(cursor_input_mode_for(look_mode_active), GLFW_CURSOR_NORMAL);
+}
+
+// Rust's OrbitController: a left press over the scene starts a drag whose first move only takes the cursor.
+TEST(WindowInputUnit, ALeftDragOverTheSceneAccumulatesFromItsFirstMove)
+{
+    Kataglyphis::Frontend::OrbitDragState drag;
+    handle_orbit_motion(drag, 300.0, 200.0);
+    EXPECT_FLOAT_EQ(drag.x_change, 0.0F) << "a move without a press is no drag";
+
+    handle_orbit_button(drag, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, false);
+    ASSERT_TRUE(drag.active);
+    handle_orbit_motion(drag, 640.0, 360.0);
+    EXPECT_FLOAT_EQ(drag.x_change, 0.0F) << "the press's position is no delta";
+    handle_orbit_motion(drag, 650.0, 355.0);
+    handle_orbit_motion(drag, 670.0, 375.0);
+    EXPECT_FLOAT_EQ(consume_axis_delta(drag.x_change), 30.0F);
+    EXPECT_FLOAT_EQ(consume_axis_delta(drag.y_change), 15.0F) << "screen-down is positive, as Rust's drag takes it";
+
+    // The right button is the look's, and a release anywhere ends the drag.
+    handle_orbit_button(drag, GLFW_MOUSE_BUTTON_RIGHT, GLFW_RELEASE, false);
+    EXPECT_TRUE(drag.active);
+    handle_orbit_button(drag, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, true);
+    EXPECT_FALSE(drag.active);
+    handle_orbit_motion(drag, 900.0, 900.0);
+    EXPECT_FLOAT_EQ(drag.x_change, 0.0F);
+}
+
+TEST(WindowInputUnit, APressOverAPanelOrAFocusLossStartsOrEndsNoOrbit)
+{
+    Kataglyphis::Frontend::OrbitDragState drag;
+    handle_orbit_button(drag, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, true);
+    EXPECT_FALSE(drag.active) << "a press over a panel is ImGui's";
+
+    handle_orbit_button(drag, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, false);
+    handle_orbit_motion(drag, 10.0, 10.0);
+    Kataglyphis::Frontend::handle_orbit_focus_lost(drag);
+    handle_orbit_motion(drag, 400.0, 10.0);
+    EXPECT_FALSE(drag.active);
+    EXPECT_FLOAT_EQ(drag.x_change, 0.0F) << "a move after the focus left kept orbiting";
+
+    // A new press re-seeds: the cursor's jump while away is no delta.
+    handle_orbit_button(drag, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, false);
+    handle_orbit_motion(drag, 800.0, 600.0);
+    EXPECT_FLOAT_EQ(drag.x_change, 0.0F);
+    EXPECT_FLOAT_EQ(drag.y_change, 0.0F);
+}
+
+TEST(WindowInputUnit, TheWheelOverTheSceneCountsNotchesAndOverAPanelNone)
+{
+    float scroll = 0.0F;
+    handle_scroll(scroll, 1.0, false);
+    handle_scroll(scroll, 0.5, false);
+    handle_scroll(scroll, 3.0, true);
+    handle_scroll(scroll, std::numeric_limits<double>::infinity(), false);
+    EXPECT_FLOAT_EQ(consume_axis_delta(scroll), 1.5F);
+    EXPECT_FLOAT_EQ(scroll, 0.0F);
+}
+
+// Rust turns per logical pixel: GLFW's Win32 and X11 cursors move in pixels, Cocoa's and Wayland's in points.
+TEST(WindowInputUnit, CursorUnitsPerPointFollowThePlatform)
+{
+    using Kataglyphis::Frontend::cursor_units_per_point;
+    EXPECT_FLOAT_EQ(cursor_units_per_point(GLFW_PLATFORM_WIN32, 1.5F), 1.5F);
+    EXPECT_FLOAT_EQ(cursor_units_per_point(GLFW_PLATFORM_X11, 2.0F), 2.0F);
+    EXPECT_FLOAT_EQ(cursor_units_per_point(GLFW_PLATFORM_WAYLAND, 2.0F), 1.0F);
+    EXPECT_FLOAT_EQ(cursor_units_per_point(GLFW_PLATFORM_COCOA, 2.0F), 1.0F);
+    EXPECT_FLOAT_EQ(cursor_units_per_point(GLFW_PLATFORM_WIN32, 0.0F), 1.0F);
+    EXPECT_FLOAT_EQ(cursor_units_per_point(GLFW_PLATFORM_X11, std::numeric_limits<float>::quiet_NaN()), 1.0F);
 }

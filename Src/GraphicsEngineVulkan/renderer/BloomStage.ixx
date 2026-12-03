@@ -62,8 +62,8 @@ class BloomStage
     [[nodiscard]] vk::Sampler getSampler() const { return sampler; }
     [[nodiscard]] vk::Extent2D getExtent() const { return extent; }
     // Both half-resolution targets, for the scene-target footprint.
-    [[nodiscard]] std::array<vk::Image, 2> targetImages() const
-    { return { output ? output->getImage() : vk::Image{}, scratch ? scratch->getImage() : vk::Image{} }; }
+    [[nodiscard]] std::array<Kataglyphis::Texture *, 2> targetTextures() const
+    { return { output.get(), scratch.get() }; }
 
     void cleanUp();
 

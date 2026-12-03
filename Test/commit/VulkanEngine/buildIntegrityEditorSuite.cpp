@@ -25,6 +25,7 @@
 #include "renderer/PathTracingHistory.hpp"
 #include "vulkan_base/AdapterChoices.hpp"
 
+import kataglyphis.shared.frontend.key_bindings;
 import kataglyphis.vulkan.command_line;
 import kataglyphis.vulkan.gpu_timing;
 import kataglyphis.vulkan.gui_renderer_shared_vars;
@@ -281,71 +282,82 @@ TEST(BuildIntegrity, RendererAndItsStagesDoNotReachTheEditor)
                                     << joinViolations(violations);
 }
 
-// The key-bindings panel is a hand-written literal, so every bound key and button must map to prose in it.
-TEST(BuildIntegrity, KeyBindingsPanelListsEveryBinding)
+namespace {
+
+fs::path keyTablePath() { return repoRoot() / "Src" / "shared" / "frontend" / "KeyBindings.ixx"; }
+
+// Every source that reads an input: the camera's keys, the window's callbacks, the frame's input and the editor.
+std::vector<fs::path> keyHandlerPaths()
 {
-    const fs::path repo_root = repoRoot();
-    ASSERT_FALSE(repo_root.empty()) << "could not locate the repository root";
+    const fs::path frontend = repoRoot() / "Src" / "shared" / "frontend";
+    const fs::path engine = repoRoot() / "Src" / "GraphicsEngineVulkan";
+    return { frontend / "CameraController.ixx",
+        frontend / "WindowInputCallbacks.ixx",
+        frontend / "FrameInput.ixx",
+        frontend / "CommonGuiPanels.ixx",
+        engine / "gui" / "GUI.cpp",
+        engine / "window" / "Window.cpp",
+        engine / "scene" / "Camera.cpp" };
+}
 
-    const fs::path camera_controller_path = repo_root / "Src" / "shared" / "frontend" / "CameraController.ixx";
-    const fs::path window_input_callbacks_path = repo_root / "Src" / "shared" / "frontend" / "WindowInputCallbacks.ixx";
-    const fs::path panel_path = repo_root / "Src" / "shared" / "frontend" / "CommonGuiPanels.ixx";
+}// namespace
 
-    const auto camera_controller_text = readFileText(camera_controller_path);
-    ASSERT_TRUE(camera_controller_text.has_value()) << "could not open " << camera_controller_path.string();
-    const auto window_input_callbacks_text = readFileText(window_input_callbacks_path);
-    ASSERT_TRUE(window_input_callbacks_text.has_value()) << "could not open " << window_input_callbacks_path.string();
-    const auto panel_text = readFileText(panel_path);
-    ASSERT_TRUE(panel_text.has_value()) << "could not open " << panel_path.string();
-
-    static const std::regex kKeyOrButtonPattern(R"(GLFW_(?:KEY|MOUSE_BUTTON)_[A-Z0-9_]+)");
-
-    std::set<std::string> bindings;
-    for (const auto *text : { &*camera_controller_text, &*window_input_callbacks_text }) {
-        for (auto it = std::sregex_iterator(text->begin(), text->end(), kKeyOrButtonPattern);
-          it != std::sregex_iterator();
-          ++it) {
-            bindings.insert(it->str());
+// One table binds the keys: a handler that names a key or button of its own would bypass the CONTROLS list.
+TEST(BuildIntegrity, OnlyTheKeyTableNamesABoundKey)
+{
+    const auto table = readFileText(keyTablePath());
+    ASSERT_TRUE(table.has_value()) << "could not read KeyBindings.ixx";
+    // ImGui's widgets click with its left button, so only its other buttons are a binding's.
+    static const std::regex kBound(
+      R"(GLFW_(?:KEY|MOUSE_BUTTON)_\w+|ImGuiKey_(?:F\d+|Escape|[A-Z])\b|ImGuiMouseButton_(?!Left\b)\w+)");
+    std::vector<std::string> violations;
+    for (const fs::path &handler : keyHandlerPaths()) {
+        const auto text = readFileText(handler);
+        ASSERT_TRUE(text.has_value()) << "could not read " << handler.string();
+        for (auto it = std::sregex_iterator(text->begin(), text->end(), kBound); it != std::sregex_iterator(); ++it) {
+            violations.push_back(handler.filename().string() + ": " + it->str());
         }
     }
-    ASSERT_FALSE(bindings.empty()) << "found no GLFW_KEY_*/GLFW_MOUSE_BUTTON_* usages in "
-                                   << camera_controller_path.string() << " or " << window_input_callbacks_path.string();
+    EXPECT_TRUE(violations.empty()) << "name the Control in KeyBindings.ixx instead:" << joinViolations(violations);
+    // A wrong pattern would find nothing anywhere and pass.
+    EXPECT_TRUE(std::regex_search(*table, kBound)) << "KeyBindings.ixx names no GLFW key - the scan broke";
+    // It catches ImGui's names for the table's inputs and leaves the widgets' Enter and left button.
+    EXPECT_TRUE(std::regex_match(std::string("ImGuiKey_W"), kBound));
+    EXPECT_TRUE(std::regex_match(std::string("ImGuiKey_F12"), kBound));
+    EXPECT_TRUE(std::regex_match(std::string("ImGuiKey_Escape"), kBound));
+    EXPECT_TRUE(std::regex_match(std::string("ImGuiMouseButton_Right"), kBound));
+    EXPECT_FALSE(std::regex_search(std::string("ImGuiKey_Enter"), kBound));
+    EXPECT_FALSE(std::regex_search(std::string("ImGuiMouseButton_Left"), kBound));
+}
 
-    // Symbol -> the exact substring the panel literal must contain for it.
-    static const std::map<std::string, std::string> kSymbolToProse{
-        { "GLFW_KEY_W", "W" },
-        { "GLFW_KEY_A", "A" },
-        { "GLFW_KEY_S", "S" },
-        { "GLFW_KEY_D", "D" },
-        { "GLFW_KEY_Q", "Q" },
-        { "GLFW_KEY_E", "E" },
-        { "GLFW_KEY_ESCAPE", "ESC" },
-        { "GLFW_MOUSE_BUTTON_RIGHT", "Right mouse" },
-    };
-
-    // Bound inputs deliberately not user-facing, each with a reason; none today.
-    static const std::set<std::string> kExemptSymbols{};
-
-    std::vector<std::string> unmapped;
-    std::vector<std::string> missing_from_panel;
-    for (const auto &symbol : bindings) {
-        if (kExemptSymbols.contains(symbol)) { continue; }
-        const auto mapping = kSymbolToProse.find(symbol);
-        if (mapping == kSymbolToProse.end()) {
-            unmapped.push_back(symbol);
-            continue;
-        }
-        if (panel_text->find(mapping->second) == std::string::npos) { missing_from_panel.push_back(symbol); }
+// A control no handler reads would show in the CONTROLS list and do nothing.
+TEST(BuildIntegrity, EveryControlInTheKeyTableHasAHandler)
+{
+    const auto table = readFileText(keyTablePath());
+    ASSERT_TRUE(table.has_value()) << "could not read KeyBindings.ixx";
+    std::smatch body;
+    ASSERT_TRUE(std::regex_search(*table, body, std::regex(R"(enum class Control\b[^{]*\{([^}]*)\})")))
+      << "KeyBindings.ixx declares no enum class Control";
+    std::string handlers;
+    for (const fs::path &handler : keyHandlerPaths()) {
+        const auto text = readFileText(handler);
+        ASSERT_TRUE(text.has_value()) << "could not read " << handler.string();
+        handlers += *text;
     }
-
-    EXPECT_TRUE(unmapped.empty()) << "found GLFW binding(s) with no prose mapping in this test's kSymbolToProse "
-                                     "table - add one, or if the binding is deliberately not user-facing, add it "
-                                     "to kExemptSymbols with a reason:"
-                                  << joinViolations(unmapped);
-    EXPECT_TRUE(missing_from_panel.empty())
-      << panel_path.string()
-      << " does not mention the following key binding(s) - add them to renderCommonKeyBindings():"
-      << joinViolations(missing_from_panel);
+    const std::string enumerators = std::regex_replace(body[1].str(), std::regex(R"(//[^\n]*)"), "");
+    static const std::regex kEnumerator(R"(\b[A-Z]\w*\b)");
+    std::size_t controls = 0;
+    std::vector<std::string> unread;
+    for (auto it = std::sregex_iterator(enumerators.begin(), enumerators.end(), kEnumerator);
+      it != std::sregex_iterator();
+      ++it) {
+        ++controls;
+        if (!std::regex_search(handlers, std::regex("Control::" + it->str() + R"(\b)"))) {
+            unread.push_back(it->str());
+        }
+    }
+    EXPECT_EQ(controls, Kataglyphis::Frontend::kControlCount) << "the scan read a different enum than the table's";
+    EXPECT_TRUE(unread.empty()) << "no handler reads these controls:" << joinViolations(unread);
 }
 
 // Compare-RendererTimings lines the passes up by name and nesting; both GUIs smooth over one window of frames.
@@ -769,29 +781,42 @@ TEST(BuildIntegrity, TheFlySpeedTakesOxidantsDefaultAndRange)
     EXPECT_FLOAT_EQ(number(match[2].str()), kMaxCameraFlySpeed);
 }
 
-// The Rust editor's shortcut keys, F12 among them, are the C++ editor's: handled, and listed with Rust's words.
-TEST(BuildIntegrity, TheEditorsShortcutKeysAreTheRustEditors)
+// The CONTROLS list is the Rust editor's KEY_BINDINGS row for row; ESC's words differ by the hosts' focus models.
+TEST(BuildIntegrity, TheKeyTableIsTheRustEditors)
 {
     const fs::path keys_path =
       repoRoot() / "third_party" / "OxidANT" / "crates" / "webgpu_renderer" / "src" / "ui" / "editor" / "keys.rs";
     if (!sourceExists(keys_path)) { GTEST_SKIP() << "the OxidANT submodule is not checked out here"; }
     const auto rust = readFileText(keys_path);
-    const auto gui = readFileText(repoRoot() / "Src" / "GraphicsEngineVulkan" / "gui" / "GUI.cpp");
-    const auto panel = readFileText(repoRoot() / "Src" / "shared" / "frontend" / "CommonGuiPanels.ixx");
-    ASSERT_TRUE(rust.has_value() && gui.has_value() && panel.has_value()) << "could not read the key sources";
+    ASSERT_TRUE(rust.has_value()) << "could not read " << keys_path.string();
 
-    // `keys: &["F12"], action: "...", shortcut: Some((Key::F12, ...))`; ESC's words differ by the hosts' focus.
-    static const std::regex kRow(R"rx(keys: &\["(F\d+)"\],\s*action: "([^"]+)",\s*shortcut: Some\(\(Key::F\d+)rx");
-    std::size_t rows = 0;
+    // `keys: &["W", "A", "S", "D"],\n action: "Move forward, back and sideways",`
+    static const std::regex kRow(R"rx(keys: &\[((?:"[^"]+",?\s*)+)\],\s*action: "([^"]+)")rx");
+    static const std::regex kKey(R"rx("([^"]+)")rx");
+    std::vector<std::pair<std::vector<std::string>, std::string>> rust_rows;
     for (auto it = std::sregex_iterator(rust->begin(), rust->end(), kRow); it != std::sregex_iterator(); ++it) {
-        ++rows;
-        const std::string key = (*it)[1].str();
-        const std::string action = (*it)[2].str();
-        EXPECT_NE(gui->find("ImGuiKey_" + key + ", false"), std::string::npos) << "GUI.cpp does not handle " << key;
-        EXPECT_NE(panel->find("{ \"" + key + "\" }, \"" + action + "\""), std::string::npos)
-          << "the CONTROLS list does not say \"" << action << "\" for " << key;
+        const std::string keys = (*it)[1].str();
+        std::vector<std::string> labels;
+        for (auto key = std::sregex_iterator(keys.begin(), keys.end(), kKey); key != std::sregex_iterator(); ++key) {
+            labels.push_back((*key)[1].str());
+        }
+        rust_rows.emplace_back(labels, (*it)[2].str());
     }
-    EXPECT_GE(rows, 3U) << "found only " << rows << " function-key shortcut(s) in keys.rs - the scan broke";
+    ASSERT_EQ(rust_rows.size(), Kataglyphis::Frontend::kKeyBindings.size()) << "keys.rs and KeyBindings.ixx list "
+                                                                               "different rows";
+    for (std::size_t row = 0; row < rust_rows.size(); ++row) {
+        const Kataglyphis::Frontend::KeyBinding &binding = Kataglyphis::Frontend::kKeyBindings.at(row);
+        std::vector<std::string> labels;
+        for (const auto &input : binding.inputs) {
+            if (input.label != nullptr) { labels.emplace_back(input.label); }
+        }
+        EXPECT_EQ(labels, rust_rows[row].first) << "row " << row;
+        if (labels != std::vector<std::string>{ "ESC" }) {
+            EXPECT_EQ(std::string(binding.action), rust_rows[row].second) << "row " << row;
+        }
+    }
+    EXPECT_NE(rust->find(R"(action: "Leave the focused field or menu; pressed again, quit")"), std::string::npos)
+      << "Rust's ESC row changed: say the C++ one's way too";
 }
 
 // F12 renders at the Rust viewer's size, which save_screenshot hard-codes; source-reading, so a BuildIntegrity case.
@@ -912,30 +937,25 @@ TEST(BuildIntegrity, AdapterChoicesFollowRustsAdapterRs)
 // getting_started.md lists the keys the CONTROLS list shows, no more and no fewer.
 TEST(BuildIntegrity, GettingStartedListsTheEditorsKeys)
 {
-    const auto panel = readFileText(repoRoot() / "Src" / "shared" / "frontend" / "CommonGuiPanels.ixx");
     const auto guide = readFileText(repoRoot() / "docs" / "source" / "getting_started.md");
-    ASSERT_TRUE(panel.has_value() && guide.has_value()) << "could not read the key list or the guide";
+    ASSERT_TRUE(guide.has_value()) << "could not read the guide";
 
-    // `Binding{ { "W", "A", "S", "D" }, "..." }` reads "W A S D" in the guide's first column.
+    // `{ "W", "A", "S", "D" }` reads "W A S D" in the guide's first column.
     std::set<std::string> listed;
-    static const std::regex kBinding(R"rx(Binding\{ \{ ((?:"[^"]+"(?:, )?)+) \}, ")rx");
-    static const std::regex kKey(R"rx("([^"]+)")rx");
-    for (auto it = std::sregex_iterator(panel->begin(), panel->end(), kBinding); it != std::sregex_iterator(); ++it) {
-        const std::string keys = (*it)[1].str();
+    for (const Kataglyphis::Frontend::KeyBinding &binding : Kataglyphis::Frontend::kKeyBindings) {
         std::vector<std::string> names;
-        for (auto key = std::sregex_iterator(keys.begin(), keys.end(), kKey); key != std::sregex_iterator(); ++key) {
-            names.push_back((*key)[1].str());
+        for (const auto &input : binding.inputs) {
+            if (input.label != nullptr) { names.emplace_back(input.label); }
         }
         listed.insert(joinViolations(names, " ").substr(1));
     }
-    ASSERT_GE(listed.size(), 5U) << "found only " << listed.size()
-                                 << " bindings in CommonGuiPanels.ixx - the scan broke";
 
     std::set<std::string> documented;
     std::istringstream lines(*guide);
     std::string line;
     bool in_table = false;
     while (std::getline(lines, line)) {
+        if (!line.empty() && line.back() == '\r') { line.pop_back(); }
         if (line.starts_with("| Key | Does |")) {
             in_table = true;
         } else if (in_table && line.starts_with("| ") && !line.starts_with("| ---")) {
@@ -944,7 +964,7 @@ TEST(BuildIntegrity, GettingStartedListsTheEditorsKeys)
             break;
         }
     }
-    EXPECT_EQ(documented, listed) << "getting_started.md's key table and renderCommonKeyBindings() disagree";
+    EXPECT_EQ(documented, listed) << "getting_started.md's key table and KeyBindings.ixx disagree";
 }
 
 // --help lists every flag: abseil shows only those of files the usage filter accepts.

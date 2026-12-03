@@ -33,6 +33,9 @@
 #include <utility>
 #include <vector>
 
+import kataglyphis.shared.frontend.frame_input;
+import kataglyphis.shared.frontend.key_bindings;
+import kataglyphis.shared.frontend.window_input_callbacks;
 import kataglyphis.shared.util.utf8_path;
 import kataglyphis.vulkan.camera;
 import kataglyphis.vulkan.command_line;
@@ -139,6 +142,14 @@ int rig_row() { return sceneConfig::modelIndexOf(sceneConfig::getAvailableModelP
 
 bool shows_the_whole_image(const Kataglyphis::VulkanRendererInternals::FrontendShared::SceneViewport &viewport)
 { return viewport.x0 == 0.0F && viewport.y0 == 0.0F && viewport.x1 == 1.0F && viewport.y1 == 1.0F; }
+
+// The middle of the scene view in ImGui's display coordinates, where the cursor callbacks point.
+ImVec2 scene_view_centre(const EditorEngine &engine)
+{
+    const auto &viewport = engine.settings.renderer.scene_viewport;
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    return { (viewport.x0 + viewport.x1) * 0.5F * display.x, (viewport.y0 + viewport.y1) * 0.5F * display.y };
+}
 
 }// namespace
 
@@ -915,7 +926,7 @@ TEST(Integration, TheFlySpeedSetsTheCamerasTravelPerSecond)
     ASSERT_FALSE(engine.renderer->hasDeviceLost());
 }
 
-// Rust's Frame the scene: the Camera tab's button puts the camera back at the start view, its lens and fly speed too.
+// Rust's Frame the scene: the Camera tab's button restores the start view, its lens, fly speed and orbit too.
 TEST(Integration, FrameTheSceneReturnsToTheStartViewAndRefitsTheFlySpeed)
 {
     SKIP_WITHOUT_GPU();
@@ -946,12 +957,16 @@ TEST(Integration, FrameTheSceneReturnsToTheStartViewAndRefitsTheFlySpeed)
         const Kataglyphis::CameraPose start = framing.framed ? framing.pose : fixed;
         Camera expected;
         expected.apply_pose(start);
+        const Kataglyphis::OrbitReach reach =
+          Kataglyphis::orbitReach(start, engine.scene->getLoadedModelMetadata().bounds);
 
-        // Flown away, faster and wider than the start view.
+        // Flown away, zoomed in, faster and wider than the start view.
         engine.settings.scene.camera_fly_speed = start.movementSpeed * 7.0F;
         engine.settings.scene.camera_fov = 70.0F;
         engine.camera->set_camera_position(start.eye + glm::vec3(5.0F, 7.0F, 9.0F));
         engine.camera->set_orientation(start.yaw + 40.0F, 20.0F);
+        engine.camera->zoom_control(3.0F);
+        ASSERT_LT(engine.camera->get_orbit().radius, reach.radius) << "the wheel did not zoom in";
         engine.frame();
 
         const std::optional<ImVec2> camera_row = point_at_outliner_row(input, "Camera");
@@ -978,6 +993,9 @@ TEST(Integration, FrameTheSceneReturnsToTheStartViewAndRefitsTheFlySpeed)
         EXPECT_FLOAT_EQ(engine.settings.scene.camera_fly_speed, Kataglyphis::cameraFlySpeed(start.movementSpeed))
           << "the Camera tab keeps the flown speed";
         EXPECT_FLOAT_EQ(engine.camera->get_movement_speed(), engine.settings.scene.camera_fly_speed);
+        EXPECT_FLOAT_EQ(engine.camera->get_orbit().radius, reach.radius) << "the zoom outlived Frame the scene";
+        EXPECT_FLOAT_EQ(engine.camera->get_orbit().radiusMin, reach.radiusMin);
+        EXPECT_FLOAT_EQ(engine.camera->get_orbit().radiusMax, reach.radiusMax);
         EXPECT_FALSE(engine.settings.scene.frame_scene_requested) << "the press was not spent";
     }
 }
@@ -1112,4 +1130,88 @@ TEST(Integration, TheStatusBarShowsAFailedLoadUntilTheNextLoadStarts)
     ASSERT_FALSE(engine.renderer->hasDeviceLost());
     EXPECT_TRUE(engine.gui->drawnNotice().empty());
     EXPECT_FALSE(engine.gui->drawnNoticeTone().has_value()) << "the cleared line kept its red";
+}
+
+// Rust's left drag and wheel through the window's GLFW callbacks: they orbit and zoom over the scene, not a panel.
+TEST(Integration, ALeftDragOrbitsTheTargetAndTheWheelZoomsTowardIt)
+{
+    SKIP_WITHOUT_GPU();
+
+    EditorSession session(RIG_MODEL);
+    auto &engine = session.engine;
+    auto &input = session.input;
+    ASSERT_TRUE(input.wired()) << "the window installed no GLFW input callbacks";
+    ASSERT_EQ(engine.scene->getModelCount(), 1U) << "the rig did not load";
+    Camera &camera = *engine.camera;
+    // The load took the rig's orbit, at its depth ahead of the view.
+    const Kataglyphis::OrbitReach reach =
+      Kataglyphis::orbitReach(camera.pose(0.0F), engine.scene->getLoadedModelMetadata().bounds);
+    ASSERT_GT(reach.radius, 1.0F) << "the rig lies well ahead of the fixed pose";
+    EXPECT_FLOAT_EQ(camera.get_orbit().radius, reach.radius);
+    const auto consume = [&] { Kataglyphis::Frontend::process_camera_input(engine.window.get(), &camera, 0.0F); };
+    consume();
+
+    const ImVec2 scene = scene_view_centre(engine);
+    float scale_x = 1.0F;
+    float scale_y = 1.0F;
+    glfwGetWindowContentScale(engine.window->get_window(), &scale_x, &scale_y);
+    const float units = Kataglyphis::Frontend::cursor_units_per_point(glfwGetPlatform(), scale_x);
+    const float degrees = Kataglyphis::orbitControls().degreesPerPoint;
+
+    const glm::vec3 target = camera.get_orbit_target();
+    const float yaw = camera.get_yaw();
+    const float pitch = camera.get_pitch();
+    input.moveTo(scene);
+    ASSERT_FALSE(ImGui::GetIO().WantCaptureMouse)
+      << "a panel covers the scene's centre at " << scene.x << ", " << scene.y;
+    input.drag(scene, ImVec2(scene.x + 40.0F, scene.y + 20.0F), 4);
+    consume();
+    // As Rust's controller, the first move after the press only takes the cursor: three of the four steps turn.
+    EXPECT_NEAR(camera.get_yaw() - yaw, 30.0F / units * degrees, 1e-3F);
+    EXPECT_NEAR(camera.get_pitch() - pitch, -15.0F / units * degrees, 1e-3F) << "a drag down looks down at the target";
+    EXPECT_LE(glm::distance(camera.get_orbit_target(), target), 1e-4F * reach.radius);
+
+    input.wheel(scene, 1.0);
+    consume();
+    EXPECT_NEAR(camera.get_orbit().radius, reach.radius * 0.9F, 1e-4F * reach.radius);
+    EXPECT_LE(glm::distance(camera.get_orbit_target(), target), 1e-4F * reach.radius);
+
+    // Over the inspector the wheel scrolls the panel and a drag is ImGui's.
+    const ImGuiWindow *inspector = ImGui::FindWindowByName("##studio_inspector");
+    ASSERT_NE(inspector, nullptr) << "the editor drew no inspector";
+    const ImVec2 panel = inspector->Rect().GetCenter();
+    const glm::vec3 eye = camera.get_camera_position();
+    input.wheel(panel, 3.0);
+    input.drag(panel, ImVec2(panel.x + 40.0F, panel.y), 4);
+    consume();
+    EXPECT_TRUE(camera.get_camera_position() == eye) << "input over a panel moved the camera";
+    EXPECT_FLOAT_EQ(camera.get_orbit().radius, reach.radius * 0.9F);
+    ASSERT_FALSE(engine.renderer->hasDeviceLost());
+}
+
+// ImGui leaves a focused panel only on a left click into the scene; the look's press over the scene leaves it too.
+TEST(Integration, TheLooksPressOverTheSceneLeavesTheFocusedPanel)
+{
+    SKIP_WITHOUT_GPU();
+
+    EditorSession session;
+    auto &engine = session.engine;
+    auto &input = session.input;
+    ASSERT_TRUE(input.wired()) << "the window installed no GLFW input callbacks";
+    const std::optional<ImVec2> camera_row = point_at_outliner_row(input, "Camera");
+    ASSERT_TRUE(camera_row.has_value()) << "no point of the scene dock hovers the outliner's Camera row";
+    input.click(*camera_row);
+    // What the window's key callback asks before ESC quits: a focused panel takes ESC's first press.
+    ASSERT_TRUE(Kataglyphis::Frontend::imgui_holds_escape()) << "the clicked panel took no focus";
+
+    const ImVec2 scene = scene_view_centre(engine);
+    input.moveTo(scene);
+    ASSERT_FALSE(ImGui::GetIO().WantCaptureMouse)
+      << "a panel covers the scene's centre at " << scene.x << ", " << scene.y;
+    // The table's button, so a look bound elsewhere is held to the same drop.
+    const int look = Kataglyphis::Frontend::glfwButtonOf(Kataglyphis::Frontend::Control::Look);
+    input.press(scene, look);
+    EXPECT_FALSE(Kataglyphis::Frontend::imgui_holds_escape()) << "the panel kept its focus through the look";
+    input.release(look);
+    ASSERT_FALSE(engine.renderer->hasDeviceLost());
 }

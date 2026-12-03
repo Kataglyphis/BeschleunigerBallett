@@ -1,9 +1,11 @@
 #pragma once
 
 #include <algorithm>
+#include <cstddef>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <spdlog/sinks/callback_sink.h>
@@ -41,6 +43,16 @@ class ScopedLogCapture
     {
         const std::lock_guard<std::mutex> lock(mutex_);
         return records_;
+    }
+
+    // The error records that name `text`, so a test sees its failure path log once.
+    [[nodiscard]] std::size_t errorCount(std::string_view text) const
+    {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        return static_cast<std::size_t>(
+          std::count_if(records_.begin(), records_.end(), [text](const CapturedRecord &record) {
+              return record.level >= spdlog::level::err && record.text.find(text) != std::string::npos;
+          }));
     }
 
   private:

@@ -64,6 +64,8 @@ struct SceneTargetGroup
 {
     uint32_t images = 0;
     vk::DeviceSize bytes = 0;
+    // Each image's pixels times its format's texel bytes, which the allocator's rounding does not touch.
+    vk::DeviceSize pixelBytes = 0;
 };
 
 // What the extent-sized targets hold right now; instrumentation for the tests and the memory measurement.
@@ -159,12 +161,16 @@ class VulkanRenderer
     // Test instrumentation: a transform change updates the TLAS in the frame's command buffer, without a device drain.
     [[nodiscard]] std::uint64_t topLevelBuildCount() const { return asManager.getTlasBuildCount(); }
     [[nodiscard]] std::uint64_t topLevelUpdateCount() const { return asManager.getTlasUpdateCount(); }
+    /// What every scene change builds its acceleration structures through, so a test counts its submits and waits.
+    [[nodiscard]] Kataglyphis::VulkanRendererInternals::ASManager &accelerationStructures() { return asManager; }
     [[nodiscard]] std::uint64_t deviceIdleWaitCount() const { return deviceIdleWaits; }
     // Test instrumentation: what a scene change replaced and the frames in flight may still read.
     [[nodiscard]] std::size_t retiredSceneResourceCount() const { return sceneRetireQueue.size(); }
     // Test instrumentation: a replace that changes the shadowed lights reallocates the cube array.
     [[nodiscard]] std::weak_ptr<const Kataglyphis::Texture> punctualShadowCubes() const
     { return punctualShadows.cubeArrayLifetime(); }
+    // Test instrumentation: the last punctual shadow pass's casters drawn through the alpha-test pipeline, every light.
+    [[nodiscard]] unsigned int punctualCastersAlphaTested() const { return punctualShadows.getCastersAlphaTested(); }
 
     // -- headless frame capture (test / tooling instrumentation)
     //
@@ -199,6 +205,8 @@ class VulkanRenderer
     void setScreenshotDirectory(std::filesystem::path directory) { screenshotDirectory = std::move(directory); }
     // Asked for and not yet rendered; drawFrame renders it after its present.
     [[nodiscard]] bool isScreenshotPending() const { return screenshotQueued; }
+    // Test instrumentation: a shot's copy recorded and not taken, which only a shot in progress holds.
+    [[nodiscard]] bool isScreenshotCopyPending() const { return screenshotCapture.isPending(); }
     // Until every PNG is on disk, or failed as logged.
     void waitForScreenshots();
 

@@ -32,6 +32,7 @@
 module kataglyphis.vulkan.gui;
 
 import kataglyphis.shared.frontend.common_gui_panels;
+import kataglyphis.shared.frontend.key_bindings;
 import kataglyphis.shared.imgui.fonts;
 import kataglyphis.shared.imgui.layout;
 import kataglyphis.shared.imgui.style;
@@ -613,16 +614,16 @@ void GUI::render()
     if (ImGui::GetFocusID() != studio->libraryPickId) { studio->libraryPickFrame = -1; }
 
     // Read before the hidden early-out, or F1 could hide the editor but never bring it back.
-    if (!io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_F1, false)) {
+    if (!io.WantTextInput && ImGui::IsKeyPressed(imguiKeyOf(Control::ToggleEditor), false)) {
         overlayVisible = !overlayVisible;
         studio->releaseFocus = overlayVisible;
         studio->scrollLibraryToCurrent = overlayVisible;
     }
     // Every build, as Rust's (owner 2026-11-19): a package reloads the SPIR-V it installs.
-    if (!io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_F5, false)) {
+    if (!io.WantTextInput && ImGui::IsKeyPressed(imguiKeyOf(Control::ReloadShaders), false)) {
         guiRendererSharedVars.shader_hot_reload_triggered = true;
     }
-    if (!io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_F12, false)) {
+    if (!io.WantTextInput && ImGui::IsKeyPressed(imguiKeyOf(Control::Screenshot), false)) {
         guiRendererSharedVars.screenshot_requested = true;
     }
 
@@ -656,11 +657,12 @@ void GUI::render()
     }
     // The first stage of the two-stage Esc (WindowInputCallbacks quits on the second); popups close themselves.
     const bool popup_open = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup);
-    if (!io.WantTextInput && !popup_open && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+    if (!io.WantTextInput && !popup_open && ImGui::IsKeyPressed(imguiKeyOf(Control::Quit), false)) {
         ImGui::SetWindowFocus(nullptr);
     }
-    // ImGui only drops focus on a left click into the scene; right-dragging to look around leaves the panel too.
-    if (ImGui::IsMouseClicked(ImGuiMouseButton_Right) && !io.WantCaptureMouse) { ImGui::SetWindowFocus(nullptr); }
+    // ImGui only drops focus on a left click into the scene; the look's press leaves the panel too.
+    static_assert(imguiButtonOf(Control::Look) >= 0, "the table binds the look to a mouse button");
+    if (ImGui::IsMouseClicked(imguiButtonOf(Control::Look)) && !io.WantCaptureMouse) { ImGui::SetWindowFocus(nullptr); }
 }
 
 void GUI::renderDocks(float uiScale)
@@ -1837,7 +1839,8 @@ void GUI::renderFloatingWindows()
         ImGui::Spacing();
         ImGui::TextLinkOpenURL("github.com/Kataglyphis/BeschleunigerBallett", kRepositoryUrl);
         ImGui::Spacing();
-        if (ImGui::Button("Close", ImVec2(font_size * 8.0F, 0.0F)) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+        if (ImGui::Button("Close", ImVec2(font_size * 8.0F, 0.0F))
+            || ImGui::IsKeyPressed(imguiKeyOf(Control::Quit), false)) {
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();

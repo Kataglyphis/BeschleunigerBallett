@@ -9,6 +9,7 @@ module;
 
 #include "common/FormatHelper.hpp"
 #include "common/ImageBarrierHelper.hpp"
+#include "common/ResultReturningCalls.hpp"
 #include "spdlog/spdlog.h"
 
 export module kataglyphis.vulkan.frame_capture;
@@ -120,7 +121,7 @@ class FrameCapture
     [[nodiscard]] bool copyFinished(const VulkanDevice &device) const
     {
         return copyFence.finished(
-          [&device](vk::Fence fence) { return device.getLogicalDevice().getFenceStatus(fence); });
+          [&device](vk::Fence fence) { return Kataglyphis::fenceStatus(device.getLogicalDevice(), fence); });
     }
 
     // Arms a capture for the next recorded frame. Callers are expected to have

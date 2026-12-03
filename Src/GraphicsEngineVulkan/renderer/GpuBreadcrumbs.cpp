@@ -11,6 +11,7 @@ module;
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
+#include "common/ResultReturningCalls.hpp"
 #include "renderer/BreadcrumbTrail.hpp"
 #include "spdlog/spdlog.h"
 #include "vulkan_base/PhysicalDeviceChoices.hpp"
@@ -33,6 +34,17 @@ std::string fixedString(const char *chars, std::size_t size)
 {
     const std::span<const char> text(chars, size);
     return std::string(text.begin(), std::ranges::find(text, '\0'));
+}
+
+// Probes the loss with a fence's status, which reports eErrorDeviceLost only on a lost device, not with an idle wait.
+bool deviceReportsLoss(vk::Device logicalDevice)
+{
+    const vk::ResultValue<vk::Fence> created =
+      logicalDevice.createFence(vk::FenceCreateInfo{ vk::FenceCreateFlagBits::eSignaled });
+    if (created.result != vk::Result::eSuccess) { return created.result == vk::Result::eErrorDeviceLost; }
+    const bool lost = Kataglyphis::fenceStatus(logicalDevice, created.value) == vk::Result::eErrorDeviceLost;
+    logicalDevice.destroyFence(created.value);
+    return lost;
 }
 
 }// namespace
@@ -182,6 +194,11 @@ auto Kataglyphis::GpuBreadcrumbs::queryDeviceFault(bool simulated) const -> Devi
     }
 
     const vk::Device logical_device = device->getLogicalDevice();
+    // The renderer may have flagged a loss the device never reported; the query is invalid on a live device.
+    if (!deviceReportsLoss(logical_device)) {
+        info.query = DeviceFaultQuery::NotQueriedLive;
+        return info;
+    }
     vk::DeviceFaultCountsEXT counts{};
     info.result = logical_device.getFaultInfoEXT(&counts, nullptr);
     if (info.result != vk::Result::eSuccess && info.result != vk::Result::eIncomplete) {

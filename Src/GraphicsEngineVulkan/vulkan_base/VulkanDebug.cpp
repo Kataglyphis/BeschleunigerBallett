@@ -167,7 +167,8 @@ bool setObjectName(vk::Device device, vk::ObjectType type, std::uint64_t handle,
     info.objectType = type;
     info.objectHandle = handle;
     info.pObjectName = name;
-    if (device.setDebugUtilsObjectNameEXT(info) != vk::Result::eSuccess) { return false; }
+    // The enhanced overload asserts on a refused name under VULKAN_HPP_NO_EXCEPTIONS; this one returns it.
+    if (device.setDebugUtilsObjectNameEXT(&info) != vk::Result::eSuccess) { return false; }
     if (ObjectNameObserver *observer = nameObserver.load(std::memory_order_acquire); observer != nullptr) {
         observer->objectNamed(type, handle, name);
     }

@@ -52,8 +52,7 @@ class SsaoStage
     [[nodiscard]] vk::Sampler getSampler() const { return sampler; }
     [[nodiscard]] vk::Extent2D getExtent() const { return extent; }
     // Both half-resolution targets, for the scene-target footprint.
-    [[nodiscard]] std::array<vk::Image, 2> targetImages() const
-    { return { raw ? raw->getImage() : vk::Image{}, blurred ? blurred->getImage() : vk::Image{} }; }
+    [[nodiscard]] std::array<Kataglyphis::Texture *, 2> targetTextures() const { return { raw.get(), blurred.get() }; }
 
     void cleanUp();
 

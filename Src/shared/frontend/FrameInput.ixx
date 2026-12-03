@@ -44,6 +44,9 @@ template<typename WindowType, typename CameraType>
 inline void process_camera_input(WindowType *window, CameraType *camera, float delta_time)
 {
     camera->mouse_control(window->get_x_change(), window->get_y_change());
+    const auto [orbit_x, orbit_y] = window->take_orbit_change();
+    camera->orbit_control(orbit_x, orbit_y);
+    camera->zoom_control(window->take_scroll_change());
     camera->key_control(window->get_keys(), delta_time);
 }
 

@@ -956,6 +956,7 @@ TEST(GoldenRender, DitherBreaksAGradientsBandsAndKeepsItsMean)
     GTEST_LOG_(INFO) << smooth_tiles << " smooth tiles: tile mean error banded " << banded_error << ", dithered "
                      << dithered_error << "; " << moved << " bytes moved, at most " << widest
                      << "; mean against the exact levels: banded " << banded_bias << ", dithered " << shift;
+
     EXPECT_GT(banded_error, 0.08) << "plain rounding shows no bands on the smooth tiles";
     EXPECT_LT(dithered_error, 0.3 * banded_error) << "the dither left the bands";
     EXPECT_LE(widest, 1) << "the dither moved a byte by more than one level";

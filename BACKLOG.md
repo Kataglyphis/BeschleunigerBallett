@@ -144,13 +144,6 @@ New in both:
 ### P3: low
 
 - [b] `Rust` **WebXR** (XL) — parked.
-- [ ] `C++` **BLAS builds without a CPU wait** (S). Uploads no longer wait, but `ASManager::createASForScene` still
-  builds the bottom levels in a fence-waited single-use submit on the graphics queue, so a ray-tracing device's
-  landing frame waits out the frames in flight and the build. Build them in the frame's command buffer or a
-  timeline-tracked submit, retiring scratch behind the frame.
-- [ ] `C++` **The frame's command-buffer `end()` cannot report a failure** (S). `VulkanRenderer.cpp` ends command
-  buffers through the enhanced `end()`, which under `VULKAN_HPP_NO_EXCEPTIONS` asserts instead of returning; take the
-  raw `vkEndCommandBuffer` path `UploadQueue` uses and test it with a dispatcher fault.
 - [ ] `Shared` **Make the forward SSAO prepass pay for itself** (M, both renderers). Since Phase 26 the forward
   path draws a single-sample depth prepass for SSAO (opaque and MASK), and SSAO defaults to 0.7 as in Rust, so it
   runs by default: on llvmpipe (Dinosaurs, 1200x768) `Ssao` takes 491 ms in forward against 4 ms deferred, as much
@@ -180,10 +173,8 @@ New in both:
   1200x768 path-traced frame is 15 dispatches with a global barrier between each, far below 4 M segments. Against
   develop's run before it on llvmpipe, the cheap lone-card path-traced goldens took 1.15-1.33x their time (the
   raster goldens 1.09x, the heavy ones unchanged). Rust's `plan()` tiles the same way: change both or neither.
-- [ ] `C++` **Editor parity, part 2: orbit and wheel zoom, one key table** (M, plan C9). Orbit and zoom with
-  Rust's constants; one table drives the handlers and the key panel. The adapter choice is its own P2 item.
 - [ ] `CI` **A parity ledger of the GPU tests** (M, plan X18). `Test/parity-ledger.json` maps each of the
-  173 C++ GPU tests (128 `GoldenRender`, 45 `Integration`) to its Rust twin or a reason; BuildIntegrity fails on
+  184 C++ GPU tests (129 `GoldenRender`, 55 `Integration`) to its Rust twin or a reason; BuildIntegrity fails on
   an unmapped test or a stale row.
 - [ ] `Shared` **Rotate the photo sky with the sun's azimuth** (M, plan X19), on by default in both renderers
   (owner 2026-11-19). The three C++ cube lookups (with post's cloud composite) take a yaw; Rust needs only a
@@ -254,14 +245,35 @@ New in both:
 - [b] `Shared` **Coverage-preserving MASK mips** (M, plan X11; after the texture ingest).
 - [b] `Assets` **The full Rust settings schema as cxx shared structs** (L, plan B10; when the view file
   needs it).
-- [ ] `C++` **Depth-only casters for the punctual shadow cubes** (S). Since the cascades draw casters without a
-  MASK material depth only (ShadowCascades 178-182 -> 110-120 ms on llvmpipe), the alpha-test fragment stage is
-  what remains in `PunctualShadowMaps`: it runs `shadow_fs_main` for every caster on six faces per light.
-  `CascadedShadowMap`'s depth-only pipeline applies as is; a MASK card under a point light is its golden.
 - [b] `C++` **`GltfLoader`'s index views back to `std::span` members** (S; **waits for ANTfrastructure
   CON281**). GCC 16.2 crashed on two `std::span<const unsigned int>` data members (f7e9c7fc keeps a pointer
   and a count). Restore the span members once the image's GCC compiles them, checked first under a 4 GB
   cgroup.
+- [ ] `C++` **Object descriptions and lights without a CPU wait** (S). A scene change's
+  `create_object_description_buffer` (VulkanRenderer.cpp, called from `rebuildObjectDescriptions` in
+  `refreshAfterSceneChange`) still makes three fence-waited `createBufferAndUploadVectorOnDevice` submits on the
+  graphics queue. So a load's landing frame still waits for the frames in flight before its acceleration structures
+  are recorded. Upload them through UploadQueue or the frame's command buffer, and retire the old buffers behind the
+  frames in flight; count the waits as UploadQueue and ASManager do.
+- [ ] `C++` **Enhanced creation and query calls whose `.result` is checked still assert first** (S). On every
+  swapchain recreation (a resize, an out-of-date acquire, and now every frame dropped for out of memory):
+  `FrameSync::create`'s `createSemaphore(info)` twice and `createFence(info)`, `GpuTimingSubsystem::create`'s
+  `createQueryPool`, and `VulkanDevice::getSwapchainDetails`' `getSurfaceFormatsKHR` and `getSurfacePresentModesKHR`.
+  At startup or shutdown: `VulkanDevice`'s `createPipelineCache` (and its retry), `getPipelineCacheData` and the two
+  `enumerateDeviceExtensionProperties`; `VulkanInstance`'s instance extension and layer enumerations; `ShaderHelper`'s
+  `createShaderModule` (startup and hot reload). Take the pointer overloads (the two-call enumeration with
+  `eIncomplete`), and teach the gate the `.result` reads. Decide what a failed `FrameSync::create` does: today no
+  frame draws again.
+- [ ] `C++` **Pinch and two-finger pan on a touch screen** (S, follows C9 part 2). Rust's OrbitController pinches and
+  pans (`apply_pinch`, `apply_pan`, `PAN_RADII_PER_POINT`); GLFW has no touch events, so the C++ editor has neither.
+  Only on a platform layer that reports touches; otherwise mark it won't-do.
+- [ ] `C++` **A kept camera's orbit after a load** (S). When a load keeps the camera (unframed after unframed), the
+  orbit is set ahead at the new scene's depth along the flown view; Rust reframes every load. Decide whether a kept
+  camera keeps its old radius instead, with a test either way.
+- [ ] `Shared` **The idle auto-orbit** (S). Rust spins a bounds-framed scene until the first drag (`auto_orbit`); the
+  C++ editor never spins. Port it behind the framing's `auto_orbit()`, off in the golden harness.
+- [ ] `CI` **`run-cargo-tests.sh` forwards its arguments** (S). It calls the hub's `cargo_test.sh` without `"$@"`, so
+  `--no-fail-fast` cannot reach cargo, and one crashed binary hides every binary after it.
 
 ---
 
@@ -359,6 +371,11 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
   Slang evaluate it once each, guarded only by review. On lavapipe the hoist changed no frame time (LLVM had
   already moved the fit out of the light loop), so the 1.2-1.35x cost of multi-scatter GGX is not per light; a
   device profile would say where it is.
+- **[P3] The arm64 lib tests still crash at 128-bit llvmpipe** (S). `kataglyphis_webgpu_renderer --lib` died of
+  SIGSEGV after its first `ADAPTER:` line (`LLVM 21.1.8, 128 bits`) with no failed test in 3 of 5 parallel runs of the
+  orbit clone on 2026-12-02 (the bright, web and notice workers saw it too); `--test-threads=1` passes 482/482. Loop
+  it at `--test-threads 4` under gdb and record the stack. OxidANT's `BACKLOG.md` holds the sibling, "An amd64 crash
+  of the GPU tests is unreproduced".
 
 ## Testing and performance
 
@@ -430,6 +447,8 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
 - **[P3] Mesh buffers named by their mesh** (`mesh vertices 3`): `Mesh` has no index, so every mesh shares four names.
 - **[P3] Coplanar pavilion faces in Colosseum.** Faces on the pavilion steps are coplanar, so which one wins flips with
   draw order (1,486 px over 64 in Colosseum-web v2, 255 even unquantized). Fix in the export or offset in AssetANT.
+- **[P3] A frame that keeps failing to reset, begin or end loops on swapchain recreation** (S). Out of memory that
+  does not pass drops every frame and recreates the swapchain each time; end the run after N drops in a row.
 
 ## Recurring validation runs
 
@@ -497,6 +516,7 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
 - **[P3] A build container can survive a successful build** (`wcifs teardown lock`). Compare the
   newest `logs/windows/build-summary-*.json` with the container start before assuming a build
   is still running.
+- **[P3] `FrameCapture::copyFinished` has no caller** (XS): remove it, or use it for a capture that must not block.
 
 ## Recorded non-tasks
 

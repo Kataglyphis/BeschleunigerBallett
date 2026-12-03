@@ -1,17 +1,26 @@
 // Goldens: a frame draws, its stages run in order, timing, culling, framing and presentation hold, sync stays clean.
 
 #include "ImGuiInputDriver.hpp"
+#include "ScopedDispatchFault.hpp"
+#include "ScopedLogCapture.hpp"
 #include "ScopedTempDir.hpp"
 #include "common/Globals.hpp"
+#include "common/ResultReturningCalls.hpp"
 
 // Last: it imports the engine.
 #include "GoldenRenderHarness.hpp"
 
+import kataglyphis.vulkan.command_buffer_manager;
+import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.renderer;
 import kataglyphis.vulkan.screenshot_writer;
 
 using namespace Kataglyphis::TestSupport::GoldenRender;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kDefaultBloomStrength;
+using Kataglyphis::TestSupport::DispatchFault;
+using Kataglyphis::TestSupport::FaultedBuffers;
+using Kataglyphis::TestSupport::ScopedDispatchFault;
+using Kataglyphis::TestSupport::ScopedLogCapture;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kDefaultSsaoStrength;
 
 namespace {
@@ -991,4 +1000,230 @@ TEST(GoldenRender, F12RendersTheSceneOffscreenAtRustsSize)
         }
         stbi_image_free(png);
     }
+}
+
+// vulkan.hpp's enhanced reset() and end() asserted on a failure without exceptions, so the frame's own checks never ran.
+TEST(Integration, AFrameWhoseCommandBufferFailsToResetBeginOrEndIsDroppedAndTheNextOneDraws)
+{
+    SKIP_WITHOUT_GPU();
+
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    harness.useForwardRaster();
+    harness.render_frames(WARMUP_FRAMES);
+    uint32_t width = 0;
+    uint32_t height = 0;
+    const std::vector<uint8_t> before = harness.capture_frame(width, height);
+    ASSERT_FALSE(before.empty());
+
+    struct Case
+    {
+        const char *name;
+        DispatchFault fault;
+        FaultedBuffers buffers;
+        const char *error;
+    };
+    // Out of memory is all these return; the frame's buffer is the first reset, begun and ended in the frame.
+    const std::array<Case, 3> cases{ {
+      { "reset", DispatchFault::Reset, FaultedBuffers::Any, "Failed to reset the frame's command buffer" },
+      { "begin", DispatchFault::Begin, FaultedBuffers::ResetInScope, "Failed to begin the frame's command buffer" },
+      { "end", DispatchFault::End, FaultedBuffers::ResetInScope, "Failed to end the frame's command buffer" },
+    } };
+    for (const Case &tested : cases) {
+        SCOPED_TRACE(tested.name);
+        const ScopedLogCapture capture;
+        {
+            const ScopedDispatchFault fault(tested.fault, 1, VK_ERROR_OUT_OF_DEVICE_MEMORY, tested.buffers);
+            harness.render_frame();
+            EXPECT_GE(fault.calls(), 1) << "the frame never made the failing call";
+        }
+        EXPECT_EQ(capture.errorCount(tested.error), 1U) << "the frame's own error path did not run";
+        EXPECT_FALSE(harness.renderer->hasFatalFrameError()) << "a dropped frame ended the run";
+        EXPECT_FALSE(harness.renderer->hasDeviceLost());
+        harness.render_frames(SETTLE_FRAMES);
+        const std::vector<uint8_t> after = harness.capture_frame(width, height);
+        ASSERT_EQ(after.size(), before.size()) << "no frame drew after the dropped one";
+        EXPECT_NEAR(mean_luminance(after), mean_luminance(before), 20.0) << "the frames after the dropped one differ";
+    }
+
+    // The benchmark seam records image 0 the same way and reports the failure.
+    for (const auto &[fault_at, buffers] : { std::pair{ DispatchFault::Reset, FaultedBuffers::Any },
+           std::pair{ DispatchFault::End, FaultedBuffers::ResetInScope } }) {
+        const ScopedDispatchFault fault(fault_at, 1, VK_ERROR_OUT_OF_DEVICE_MEMORY, buffers);
+        EXPECT_FALSE(harness.renderer->recordCommandsUnsubmittedForBenchmark());
+        EXPECT_EQ(fault.calls(), 1);
+    }
+    EXPECT_TRUE(harness.renderer->recordCommandsUnsubmittedForBenchmark());
+    harness.render_frames(SETTLE_FRAMES);
+    EXPECT_FALSE(harness.renderer->hasFatalFrameError());
+}
+
+// The enhanced acquire asserted on eErrorOutOfDateKHR, the result a resize returns and the frame recovers from.
+TEST(Integration, AnOutOfDateAcquireRecreatesTheSwapchainAndTheNextFrameDraws)
+{
+    SKIP_WITHOUT_GPU();
+
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    harness.useForwardRaster();
+    harness.render_frames(WARMUP_FRAMES);
+    uint32_t width = 0;
+    uint32_t height = 0;
+    const std::vector<uint8_t> before = harness.capture_frame(width, height);
+    ASSERT_FALSE(before.empty());
+
+    const ScopedLogCapture capture;
+    {
+        const ScopedDispatchFault fault(DispatchFault::Acquire, 1, VK_ERROR_OUT_OF_DATE_KHR);
+        harness.render_frame();
+        EXPECT_EQ(fault.calls(), 1);
+    }
+    EXPECT_EQ(capture.errorCount("Swapchain out of date at acquire"), 1U);
+    EXPECT_FALSE(harness.renderer->hasFatalFrameError());
+    harness.render_frames(SETTLE_FRAMES);
+    const std::vector<uint8_t> after = harness.capture_frame(width, height);
+    ASSERT_EQ(after.size(), before.size()) << "no frame drew after the recreation";
+    EXPECT_NEAR(mean_luminance(after), mean_luminance(before), 20.0);
+}
+
+// The shot's enhanced end() asserted; returning, it left its capture recorded for a copy that never ran.
+TEST(Integration, AScreenshotWhoseCommandBufferFailsToEndSavesNothingAndTheNextOneSaves)
+{
+    SKIP_WITHOUT_GPU();
+
+    const Kataglyphis::TestSupport::ScopedTempDir dir("f12-fault");
+    ASSERT_FALSE(dir.path().empty());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    const std::filesystem::path shots = dir.path() / "screenshots";
+    harness.renderer->setScreenshotDirectory(shots);
+    harness.useForwardRaster();
+    harness.render_frames(SETTLE_FRAMES);
+    const auto saved = [&shots] {
+        std::error_code ignored;
+        return std::distance(
+          std::filesystem::directory_iterator(shots, ignored), std::filesystem::directory_iterator{});
+    };
+
+    const ScopedLogCapture capture;
+    {
+        // The frame's own end comes first, the shot's second on the same reused buffers.
+        const ScopedDispatchFault fault(
+          DispatchFault::End, 2, VK_ERROR_OUT_OF_DEVICE_MEMORY, FaultedBuffers::ResetInScope);
+        harness.settings.renderer.screenshot_requested = true;
+        harness.render_frame();
+        EXPECT_GE(fault.calls(), 2) << "the shot never ended its commands";
+    }
+    harness.renderer->waitForScreenshots();
+    EXPECT_EQ(capture.errorCount("The screenshot did not render"), 1U);
+    EXPECT_EQ(saved(), 0) << "a shot whose commands never ended was saved";
+    EXPECT_FALSE(harness.renderer->isScreenshotCopyPending()) << "the failed shot kept a copy that never ran";
+    EXPECT_FALSE(harness.renderer->hasFatalFrameError());
+
+    harness.settings.renderer.screenshot_requested = true;
+    harness.render_frame();
+    harness.renderer->waitForScreenshots();
+    EXPECT_EQ(saved(), 1) << "the shot after the failed one saved nothing";
+    EXPECT_FALSE(harness.renderer->isScreenshotCopyPending());
+    EXPECT_EQ(capture.errorCount("The screenshot did not render"), 1U);
+}
+
+// A single-use buffer that never ended was submitted anyway; one whose submit never finished must stay allocated.
+TEST(Integration, ASingleUseSubmitThatFailsToEndOrFinishReportsItAndFreesOnlyWhatNeverRan)
+{
+    SKIP_WITHOUT_GPU();
+
+    EngineHarness harness;
+    harness.render_frames(2);
+    const std::shared_ptr<Kataglyphis::VulkanDevice> device = harness.renderer->sharedDevice();
+    const vk::Device logical = device->getLogicalDevice();
+    vk::CommandPoolCreateInfo pool_info{};
+    pool_info.queueFamilyIndex = device->getGraphicsQueueFamily();
+    auto [pool_result, pool] = logical.createCommandPoolUnique(pool_info);
+    ASSERT_EQ(pool_result, vk::Result::eSuccess);
+    namespace single_use = Kataglyphis::VulkanRendererInternals::CommandBufferManager;
+
+    {
+        const ScopedLogCapture capture;
+        const Kataglyphis::TestSupport::ScopedFreedCommandBuffers freed;
+        vk::CommandBuffer commands = single_use::beginCommandBuffer(logical, pool.get());
+        ASSERT_TRUE(commands);
+        const std::uint64_t submits_before = single_use::singleUseSubmitCount();
+        {
+            const ScopedDispatchFault fault(DispatchFault::End, 1, VK_ERROR_OUT_OF_DEVICE_MEMORY);
+            EXPECT_FALSE(
+              single_use::endAndSubmitCommandBuffer(logical, pool.get(), device->getGraphicsQueue(), commands));
+        }
+        EXPECT_FALSE(commands) << "the caller still holds the freed buffer";
+        EXPECT_EQ(freed.freed(), 1) << "the buffer that never ended was not freed";
+        EXPECT_EQ(single_use::singleUseSubmitCount(), submits_before) << "a buffer that never ended was submitted";
+        EXPECT_EQ(capture.errorCount("Failed to end command buffer"), 1U);
+    }
+    {
+        const ScopedLogCapture capture;
+        const Kataglyphis::TestSupport::ScopedFreedCommandBuffers freed;
+        vk::CommandBuffer commands = single_use::beginCommandBuffer(logical, pool.get());
+        ASSERT_TRUE(commands);
+        {
+            // No fence, so the submit falls back to the queue's idle wait, which fails as on a lost device.
+            const ScopedDispatchFault no_fence(DispatchFault::CreateFence, 1, VK_ERROR_OUT_OF_DEVICE_MEMORY);
+            const ScopedDispatchFault queue_idle(DispatchFault::QueueIdle, 1, VK_ERROR_DEVICE_LOST);
+            EXPECT_FALSE(
+              single_use::endAndSubmitCommandBuffer(logical, pool.get(), device->getGraphicsQueue(), commands));
+            EXPECT_EQ(queue_idle.calls(), 1) << "the submit without a fence did not wait on the queue";
+        }
+        EXPECT_FALSE(commands);
+        EXPECT_EQ(freed.freed(), 0) << "a buffer the queue may still run was freed";
+        EXPECT_EQ(capture.errorCount("The submit never finished"), 1U);
+    }
+    // The device is live, so the submit did finish; the pool frees the buffer it kept.
+    ASSERT_EQ(Kataglyphis::waitDeviceIdle(logical), vk::Result::eSuccess);
+    harness.render_frame();
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
+}
+
+// The enhanced idle wait asserted on a lost device, so waitForDeviceIdleOrEndRun could never end the run.
+TEST(Integration, AnIdleWaitOnALostDeviceEndsTheRunInsteadOfAborting)
+{
+    SKIP_WITHOUT_GPU();
+
+    EngineHarness harness;
+    harness.render_frames(2);
+    const ScopedLogCapture capture;
+    {
+        const ScopedDispatchFault fault(DispatchFault::DeviceIdle, 1, VK_ERROR_DEVICE_LOST);
+        EXPECT_FALSE(harness.renderer->removeRenderStage("post"));
+        EXPECT_EQ(fault.calls(), 1);
+    }
+    EXPECT_EQ(capture.errorCount("Failed to wait for the device before removing a render stage!"), 1U);
+    EXPECT_TRUE(harness.renderer->hasDeviceLost());
+    EXPECT_TRUE(harness.renderer->hasFatalFrameError());
+    const std::vector<std::string> stages = harness.renderer->renderStageRegistry().names();
+    EXPECT_NE(std::find(stages.begin(), stages.end(), "post"), stages.end()) << "a stage was removed on a lost device";
+}
+
+// The enhanced getFenceStatus asserted on a lost device; a poll that fails must release nothing a frame may still read.
+TEST(Integration, AFencePollThatFailsReleasesNothingEarlyAndTheFramesGoOn)
+{
+    SKIP_WITHOUT_GPU();
+
+    EngineHarness harness;
+    auto &renderer_vars = harness.useForwardRaster();
+    // SSAO's prepass depth retires behind the frames in flight when SSAO turns off, and the next frame polls them.
+    renderer_vars.ssao_strength = 0.5F;
+    harness.render_frames(SETTLE_FRAMES);
+    ASSERT_EQ(harness.renderer->retiredSceneResourceCount(), 0U);
+    const ScopedLogCapture capture;
+    renderer_vars.ssao_strength = 0.0F;
+    {
+        const ScopedDispatchFault fault(DispatchFault::FenceStatus, 0, VK_ERROR_DEVICE_LOST);
+        harness.render_frame();
+        EXPECT_GE(fault.calls(), 1) << "the frame polled no fence";
+    }
+    EXPECT_GE(harness.renderer->retiredSceneResourceCount(), 1U) << "a failed poll released a depth a frame may read";
+    harness.render_frames(Kataglyphis::MAX_FRAME_DRAWS);
+    EXPECT_EQ(harness.renderer->retiredSceneResourceCount(), 0U) << "the depth outlived the frames that read it";
+    EXPECT_FALSE(harness.renderer->hasFatalFrameError());
+    EXPECT_FALSE(harness.renderer->hasDeviceLost()) << "a failed poll alone declared the device lost";
+    EXPECT_EQ(capture.errorCount(""), 0U);
 }

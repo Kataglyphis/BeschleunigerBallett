@@ -436,7 +436,7 @@ an image transition, or the loader upload path:
    plus every `Integration` test; the counts are in the machine-readable marker below, which
    `BuildIntegrity.GoldenTestCountsInDocsMatchTheSuite` pins against the suite source.
 
-<!-- golden-counts: defined=128 runnable=126 integration=45 total=171 excluded=3 -->
+<!-- golden-counts: defined=129 runnable=127 integration=55 total=182 excluded=3 -->
 
 This makes what the container can only compile-check (device creation, image barriers, the
 deferred/forward command streams, path/ray tracing) verifiable.
@@ -783,6 +783,38 @@ VMA packs buffers side by side into shared blocks (`VulkanBuffer::create`). Plan
   `Get-VulkanGpuAvLayerSetting` (`gpuav_enable`, `gpuav_safe_mode`) to the staged
   `vk_layer_settings.txt` for that run; pass `-GtestFilter` with the list's names joined by `:` to
   run the same goldens.
+
+## A failed Vulkan call in the frame
+
+Under `VULKAN_HPP_NO_EXCEPTIONS` vulkan.hpp's enhanced `end()`, `reset()`, `waitIdle()`,
+`getFenceStatus()`, four-argument `acquireNextImageKHR()` and `setDebugUtilsObjectNameEXT(info)`
+assert on a failure. A call whose result the renderer checks therefore takes
+`common/ResultReturningCalls.hpp` or the pointer overload. A frame whose command buffer fails to
+reset, begin or end, out of memory, is dropped like an out-of-date acquire
+(`abort_frame_after_acquire`) and the next frame draws.
+
+`BuildIntegrity.CheckedVulkanCallsTakeTheOverloadThatReturnsTheirResult` reads the engine's source
+for these calls and for `begin`, `submit2`, `submit`, `waitSemaphores`, `waitForFences`,
+`resetFences` and `presentKHR`. A `reset()` that is not a statement of its own is a command
+buffer's, since a pointer's returns nothing. For `end()` and `begin()` the gate knows a command
+buffer by its declaration in the file or in the file's interface. Elsewhere it sees one only where
+the call's result meets a `vk::Result`.
+
+A test fails one call through the dispatcher with `ScopedDispatchFault.hpp`. Its
+`FaultedBuffers::ResetInScope` tells the frame's and the screenshot's reused buffers from
+single-use ones:
+
+- `Integration.AFrameWhoseCommandBufferFailsToResetBeginOrEndIsDroppedAndTheNextOneDraws`, the
+  benchmark seam too.
+- `Integration.AnOutOfDateAcquireRecreatesTheSwapchainAndTheNextFrameDraws`.
+- `Integration.AScreenshotWhoseCommandBufferFailsToEndSavesNothingAndTheNextOneSaves`.
+- `Integration.ASingleUseSubmitThatFailsToEndOrFinishReportsItAndFreesOnlyWhatNeverRan`.
+- `Integration.AnIdleWaitOnALostDeviceEndsTheRunInsteadOfAborting`.
+- `Integration.AFencePollThatFailsReleasesNothingEarlyAndTheFramesGoOn`.
+- `ObjectNamesUnit.ANameTheDriverRefusesReturnsFalseAndReachesNoObserver`.
+
+Only the gate covers the screenshot's reset, the frame's two ends on its abort paths and
+`FrameCapture::copyFinished`, which nothing calls.
 
 ## Device loss: breadcrumbs and fault info
 

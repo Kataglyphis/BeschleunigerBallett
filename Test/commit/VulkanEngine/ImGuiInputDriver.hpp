@@ -78,6 +78,27 @@ class ImGuiInputDriver
         }
     }
 
+    /// A left drag from `from` to `to` in `steps` moves of a frame each, then the release.
+    void drag(ImVec2 from, ImVec2 to, int steps)
+    {
+        moveTo(from);
+        button(GLFW_PRESS);
+        for (int step = 1; step <= steps; ++step) {
+            const float t = static_cast<float>(step) / static_cast<float>(steps);
+            moveTo(ImVec2(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t));
+        }
+        button(GLFW_RELEASE);
+    }
+
+    /// Holds `glfwButton` down over `point`, from the frame after the hover until release().
+    void press(ImVec2 point, int glfwButton)
+    {
+        moveTo(point);
+        button(GLFW_PRESS, glfwButton);
+    }
+
+    void release(int glfwButton) { button(GLFW_RELEASE, glfwButton); }
+
     /// The wheel over `point`, `notches` toward the bottom when negative, as GLFW reports a mouse wheel.
     void wheel(ImVec2 point, double notches)
     {
@@ -124,9 +145,9 @@ class ImGuiInputDriver
     }
 
   private:
-    void button(int action)
+    void button(int action, int glfwButton = GLFW_MOUSE_BUTTON_LEFT)
     {
-        mouseButton_(window_, GLFW_MOUSE_BUTTON_LEFT, action, 0);
+        mouseButton_(window_, glfwButton, action, 0);
         frames(1);
     }
 

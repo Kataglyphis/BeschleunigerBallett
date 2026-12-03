@@ -11,6 +11,8 @@
 #include <utility>
 #include <vector>
 
+#include "ScopedDispatchFault.hpp"
+
 // Last: it imports the engine.
 #include "GoldenRenderHarness.hpp"
 
@@ -18,6 +20,8 @@ import kataglyphis.vulkan.debug;
 import kataglyphis.vulkan.renderer;
 
 using namespace Kataglyphis::TestSupport::GoldenRender;
+using Kataglyphis::TestSupport::DispatchFault;
+using Kataglyphis::TestSupport::ScopedDispatchFault;
 
 namespace {
 
@@ -172,4 +176,17 @@ TEST(Integration, EveryObjectOfARenderedFrameCarriesAName)
     collectUnnamedAllocations(map, allocations, unnamed);
     EXPECT_GT(allocations, 20U) << "the walk found almost no allocations, so it no longer reads VMA's map";
     for (const std::string &allocation : unnamed) { ADD_FAILURE() << "an unnamed allocation: " << allocation; }
+}
+
+// The enhanced setDebugUtilsObjectNameEXT asserted on a failure, so a name the driver refused aborted a Debug build.
+TEST(ObjectNamesUnit, ANameTheDriverRefusesReturnsFalseAndReachesNoObserver)
+{
+    NameRecorder recorder;
+    const Kataglyphis::debug::ScopedObjectNameObserver observing(&recorder);
+    // The fault answers every call, so no driver sees the made-up handles.
+    const ScopedDispatchFault refused(DispatchFault::SetObjectName, 0, VK_ERROR_OUT_OF_HOST_MEMORY);
+    const vk::Device device(reinterpret_cast<VkDevice>(std::uintptr_t{ 0x10 }));
+    EXPECT_FALSE(Kataglyphis::debug::setObjectName(device, vk::ObjectType::eBuffer, 0x20U, "refused"));
+    EXPECT_EQ(refused.calls(), 1) << "the name never reached the dispatcher";
+    EXPECT_TRUE(recorder.recorded().empty()) << "the observer heard of a name the driver refused";
 }
