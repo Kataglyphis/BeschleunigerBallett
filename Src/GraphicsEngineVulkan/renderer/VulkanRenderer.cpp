@@ -2150,31 +2150,34 @@ void Kataglyphis::VulkanRenderer::requestHdrCapture() { hdrCapture.request(); }
 auto Kataglyphis::VulkanRenderer::sceneTargetFootprint() -> SceneTargetFootprint
 {
     const vk::Device logical = device->getLogicalDevice();
-    const auto group = [logical](std::span<const vk::Image> images) {
+    const auto group = [logical](std::span<Kataglyphis::Texture *const> targets) {
         SceneTargetGroup result{};
-        for (const vk::Image image : images) {
-            if (!image) { continue; }
+        for (Kataglyphis::Texture *target : targets) {
+            if (!target || !target->getImage()) { continue; }
             ++result.images;
-            result.bytes += logical.getImageMemoryRequirements(image).size;
+            result.bytes += logical.getImageMemoryRequirements(target->getImage()).size;
+            // The image's own create() extent and format, never the allocator's rounded size.
+            const vk::Extent2D pixels = target->getVulkanImage().getImageExtent();
+            const vk::Format texel = target->getVulkanImage().getImageFormat();
+            result.pixelBytes += static_cast<vk::DeviceSize>(pixels.width) * pixels.height * texelBytes(texel);
         }
         return result;
     };
     SceneTargetFootprint footprint{};
     footprint.extent = sceneExtent();
     footprint.outputExtent = vulkanSwapChain.getSwapChainExtent();
-    footprint.color = group(std::array{ sceneColor.getImage() });
-    footprint.forward = group(rasterizer.frameTargetImages());
-    footprint.deferred = group(deferredRasterizer.frameTargetImages());
-    footprint.fxaa = group(std::array{ fxaaStage.intermediateImage() });
+    footprint.color = group(std::array{ &sceneColor });
+    footprint.forward = group(rasterizer.frameTargetTextures());
+    footprint.deferred = group(deferredRasterizer.frameTargetTextures());
+    footprint.fxaa = group(std::array{ fxaaStage.intermediateTexture() });
     if (device->supportsHardwareAcceleratedRRT()) {
-        footprint.traced = group(std::array{ pathTracingAccumulation.getImage(), tracedDepth.getImage() });
+        footprint.traced = group(std::array{ &pathTracingAccumulation, &tracedDepth });
     }
-    const auto bloom = bloomStage.targetImages();
-    const auto ssao = ssaoStage.targetImages();
+    const auto bloom = bloomStage.targetTextures();
+    const auto ssao = ssaoStage.targetTextures();
     footprint.post = group(std::array{ bloom[0], bloom[1], ssao[0], ssao[1] });
     if (clouds.hasFrameTargets()) {
-        footprint.clouds =
-          group(std::array{ clouds.getCloudOutputTexture()->getImage(), clouds.getCloudHalfTexture()->getImage() });
+        footprint.clouds = group(std::array{ clouds.getCloudOutputTexture(), clouds.getCloudHalfTexture() });
     }
     return footprint;
 }

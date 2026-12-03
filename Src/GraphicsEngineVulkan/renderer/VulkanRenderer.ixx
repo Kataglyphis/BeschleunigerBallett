@@ -64,6 +64,8 @@ struct SceneTargetGroup
 {
     uint32_t images = 0;
     vk::DeviceSize bytes = 0;
+    // Each image's pixels times its format's texel bytes, which the allocator's rounding does not touch.
+    vk::DeviceSize pixelBytes = 0;
 };
 
 // What the extent-sized targets hold right now; instrumentation for the tests and the memory measurement.

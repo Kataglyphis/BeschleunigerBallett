@@ -492,7 +492,7 @@ TEST(Integration, SceneTargetsFollowTheRenderScale)
     renderer_vars.ssao_strength = 0.7F;
     scene_vars.clouds_enabled = true;
 
-    // Each path's targets at full scale, which a scaled group is measured against: no format or alignment is assumed.
+    // Each path's targets at full scale, which a scaled group is measured against: the same pixel bytes, unrounded.
     renderer_vars.rasterizationMode = RasterizationMode::Forward;
     run_frames(engine, 2, "forward at full scale");
     const Kataglyphis::SceneTargetFootprint full_forward = engine.renderer->sceneTargetFootprint();
@@ -518,17 +518,22 @@ TEST(Integration, SceneTargetsFollowTheRenderScale)
         EXPECT_EQ(footprint.outputExtent, output) << when;
         const double share = (static_cast<double>(scene.width) * static_cast<double>(scene.height))
                              / (static_cast<double>(output.width) * static_cast<double>(output.height));
-        // A group left at the output's extent keeps its full-scale bytes: 4x the scaled ones at 0.5, 1.8x at 0.75.
+        // A group left at the output's extent keeps its full-scale pixel bytes: 4x the scaled at 0.5, 1.8x at 0.75.
         const auto expect_group = [&when](const char *name,
                                     const Kataglyphis::SceneTargetGroup &scaled,
                                     const Kataglyphis::SceneTargetGroup &unscaled,
                                     double expected_share) {
             EXPECT_EQ(scaled.images, unscaled.images) << when << ": " << name;
-            const double expected = expected_share * static_cast<double>(unscaled.bytes);
-            EXPECT_NEAR(static_cast<double>(scaled.bytes),
+            // A format without a texel size measures 0, which the comparison below would pass.
+            if (unscaled.images > 0) {
+                EXPECT_GT(unscaled.pixelBytes, 0U) << when << ": " << name << " has no texel size";
+            }
+            const double expected = expected_share * static_cast<double>(unscaled.pixelBytes);
+            EXPECT_NEAR(static_cast<double>(scaled.pixelBytes),
               expected,
               0.05 * expected + 65536.0 * static_cast<double>(scaled.images))
-              << when << ": " << name << " hold " << scaled.bytes << " B of " << unscaled.bytes << " at full scale";
+              << when << ": " << name << " hold " << scaled.pixelBytes << " pixel bytes of " << unscaled.pixelBytes
+              << " at full scale";
         };
         expect_group("the HDR target", footprint.color, full.color, share);
         expect_group("the forward depths", footprint.forward, full.forward, share);

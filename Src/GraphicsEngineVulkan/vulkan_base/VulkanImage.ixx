@@ -53,6 +53,9 @@ class VulkanImage
 
     void setImage(vk::Image image);
     vk::Image &getImage() { return image; };
+    // The footprint measures pixels, not the allocator's rounded bytes; a wrapped image reports none.
+    vk::Extent2D getImageExtent() const { return image_extent; }
+    vk::Format getImageFormat() const { return image_format; }
 
     void cleanUp();
 
@@ -68,5 +71,8 @@ class VulkanImage
     // False for wrapped external images (setImage, e.g. swapchain images),
     // whose lifetime belongs to their creator. Mirrors VulkanBuffer's flag.
     bool owns_image{ false };
+    // Set by create() and cleared with the image, for the footprint's pixel measure.
+    vk::Extent2D image_extent{};
+    vk::Format image_format{ vk::Format::eUndefined };
 };
 }// namespace Kataglyphis

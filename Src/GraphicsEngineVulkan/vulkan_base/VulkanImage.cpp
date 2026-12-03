@@ -21,12 +21,15 @@ import kataglyphis.vulkan.command_buffer_manager;
 Kataglyphis::VulkanImage::VulkanImage() = default;
 
 Kataglyphis::VulkanImage::VulkanImage(VulkanImage &&other) noexcept
-  : device(other.device), image(other.image), allocation(other.allocation), owns_image(other.owns_image)
+  : device(other.device), image(other.image), allocation(other.allocation), owns_image(other.owns_image),
+    image_extent(other.image_extent), image_format(other.image_format)
 {
     other.device = nullptr;
     other.image = nullptr;
     other.allocation = VK_NULL_HANDLE;
     other.owns_image = false;
+    other.image_extent = {};
+    other.image_format = vk::Format::eUndefined;
 }
 
 auto Kataglyphis::VulkanImage::operator=(VulkanImage &&other) noexcept -> VulkanImage &
@@ -38,11 +41,15 @@ auto Kataglyphis::VulkanImage::operator=(VulkanImage &&other) noexcept -> Vulkan
         image = other.image;
         allocation = other.allocation;
         owns_image = other.owns_image;
+        image_extent = other.image_extent;
+        image_format = other.image_format;
 
         other.device = nullptr;
         other.image = nullptr;
         other.allocation = VK_NULL_HANDLE;
         other.owns_image = false;
+        other.image_extent = {};
+        other.image_format = vk::Format::eUndefined;
     }
 
     return *this;
@@ -66,6 +73,8 @@ void Kataglyphis::VulkanImage::create(const std::shared_ptr<VulkanDevice> &in_de
 
     this->device = in_device;
     this->owns_image = true;
+    this->image_extent = vk::Extent2D{ width, height };
+    this->image_format = format;
     vk::ImageCreateInfo image_create_info{};
     image_create_info.imageType = image_type;// type of image (1D, 2D, 3D)
     image_create_info.extent.width = width;// width if image extent
@@ -150,6 +159,8 @@ void Kataglyphis::VulkanImage::setImage(vk::Image in_image)
     this->image = in_image;
     // Wrapped images (swapchain images, say) belong to their creator; destroying them here would double free.
     this->owns_image = false;
+    this->image_extent = {};
+    this->image_format = vk::Format::eUndefined;
 }
 
 void Kataglyphis::VulkanImage::cleanUp()
@@ -161,6 +172,8 @@ void Kataglyphis::VulkanImage::cleanUp()
     image = nullptr;
     allocation = VK_NULL_HANDLE;
     owns_image = false;
+    image_extent = {};
+    image_format = vk::Format::eUndefined;
 }
 
 Kataglyphis::VulkanImage::~VulkanImage() { cleanUp(); }

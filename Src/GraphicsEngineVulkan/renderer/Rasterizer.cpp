@@ -312,12 +312,13 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::createFrameTargets(vk::Ex
     if (withPrepassDepth) { createPrepassDepth(commandPool); }
 }
 
-auto Kataglyphis::VulkanRendererInternals::Rasterizer::frameTargetImages() const -> std::vector<vk::Image>
+auto Kataglyphis::VulkanRendererInternals::Rasterizer::frameTargetTextures() const
+  -> std::vector<Kataglyphis::Texture *>
 {
     if (!hasFrameTargets()) { return {}; }
-    std::vector<vk::Image> images{ depthBufferImage->getImage() };
-    if (hasPrepassDepth()) { images.push_back(prepassDepthImage->getImage()); }
-    return images;
+    std::vector<Kataglyphis::Texture *> textures{ depthBufferImage.get() };
+    if (hasPrepassDepth()) { textures.push_back(prepassDepthImage.get()); }
+    return textures;
 }
 
 void Kataglyphis::VulkanRendererInternals::Rasterizer::createPushConstantRange()
