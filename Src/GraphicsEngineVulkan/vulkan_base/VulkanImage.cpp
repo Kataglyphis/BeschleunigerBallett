@@ -28,7 +28,7 @@ Kataglyphis::VulkanImage::VulkanImage(VulkanImage &&other) noexcept
     other.image = nullptr;
     other.allocation = VK_NULL_HANDLE;
     other.owns_image = false;
-    other.image_extent = {};
+    other.image_extent = vk::Extent2D{};
     other.image_format = vk::Format::eUndefined;
 }
 
@@ -48,7 +48,7 @@ auto Kataglyphis::VulkanImage::operator=(VulkanImage &&other) noexcept -> Vulkan
         other.image = nullptr;
         other.allocation = VK_NULL_HANDLE;
         other.owns_image = false;
-        other.image_extent = {};
+        other.image_extent = vk::Extent2D{};
         other.image_format = vk::Format::eUndefined;
     }
 
@@ -159,7 +159,7 @@ void Kataglyphis::VulkanImage::setImage(vk::Image in_image)
     this->image = in_image;
     // Wrapped images (swapchain images, say) belong to their creator; destroying them here would double free.
     this->owns_image = false;
-    this->image_extent = {};
+    this->image_extent = vk::Extent2D{};
     this->image_format = vk::Format::eUndefined;
 }
 
@@ -172,7 +172,7 @@ void Kataglyphis::VulkanImage::cleanUp()
     image = nullptr;
     allocation = VK_NULL_HANDLE;
     owns_image = false;
-    image_extent = {};
+    image_extent = vk::Extent2D{};
     image_format = vk::Format::eUndefined;
 }
 
