@@ -97,6 +97,8 @@ class PunctualShadowMaps
     [[nodiscard]] std::weak_ptr<const Texture> cubeArrayLifetime() const { return cubeArray; }
     unsigned int getCastersDrawn() const { return castersDrawn; }
     unsigned int getCastersConsidered() const { return castersConsidered; }
+    /// Of the drawn casters, those the alpha-test pipeline drew (a MASK material); the rest drew depth only.
+    unsigned int getCastersAlphaTested() const { return castersAlphaTested; }
 
     void cleanUp();
     ~PunctualShadowMaps() { cleanUp(); }
@@ -108,6 +110,7 @@ class PunctualShadowMaps
     uint32_t resolution{ 1 };
     unsigned int castersDrawn{ 0 };
     unsigned int castersConsidered{ 0 };
+    unsigned int castersAlphaTested{ 0 };
 
     std::vector<PunctualShadowSlot> slots;
     std::array<glm::mat4, MAX_SHADOWED_PUNCTUAL_LIGHTS * 6> faceMatrices{};
@@ -118,7 +121,10 @@ class PunctualShadowMaps
     uint32_t cubeCount{ 0 };
     Retired retired;
 
+    // MASK casters only: its fragment stage fetches the material per fragment and discards, so llvmpipe tests depth late.
     vk::Pipeline graphicsPipeline{};
+    // Every other caster: no fragment stage, the same layout and state, so the depth it writes is the same.
+    vk::Pipeline depthOnlyPipeline{};
     vk::PipelineLayout pipelineLayout{};
     DescriptorSetGroup faceMatrixDescriptors;
     // Owned by VulkanRenderer's sharedRenderDescriptors; bound at set 0 for the alpha test, never destroyed here.
@@ -128,6 +134,7 @@ class PunctualShadowMaps
     void createCubeArray(uint32_t cubes, uint32_t size);
     void releaseCubeArray();
     void buildGraphicsPipeline();
+    void destroyDepthOnlyPipeline();
     void recordLight(vk::CommandBuffer commandBuffer,
       uint32_t slot,
       Scene *scene,

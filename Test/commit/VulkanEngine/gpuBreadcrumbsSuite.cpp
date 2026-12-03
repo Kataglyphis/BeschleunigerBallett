@@ -396,6 +396,9 @@ TEST(GpuBreadcrumbsUnit, TheReportCarriesTheFaultDescriptionAddressesAndVendorIn
     fault = faultOf(DeviceFaultQuery::NotQueriedSimulated);
     EXPECT_EQ(formatDeviceLossReport(BreadcrumbBackend::None, false, {}, fault).back(),
       "Device loss fault info: not queried, the loss is simulated");
+    fault = faultOf(DeviceFaultQuery::NotQueriedLive);
+    EXPECT_EQ(formatDeviceLossReport(BreadcrumbBackend::None, false, {}, fault).back(),
+      "Device loss fault info: not queried, the device reports no loss");
 }
 
 TEST(GpuBreadcrumbsUnit, ACutTrailSaysWhereItStops)

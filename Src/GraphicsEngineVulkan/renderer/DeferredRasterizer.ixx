@@ -37,8 +37,8 @@ class DeferredRasterizer
     void createFrameTargets(vk::Extent2D extent);
     void releaseFrameTargets() { releaseFrameTextures(); }
     [[nodiscard]] bool hasFrameTargets() const { return depthBufferImage != nullptr; }
-    // The images createFrameTargets made, none while released.
-    [[nodiscard]] std::vector<vk::Image> frameTargetImages() const;
+    // The textures createFrameTargets made, none while released.
+    [[nodiscard]] std::vector<Kataglyphis::Texture *> frameTargetTextures() const;
 
     vk::ImageView getGBufferNormal() const { return gBufferNormal->getImageView(); }
     vk::ImageView getGBufferAlbedo() const { return gBufferAlbedo->getImageView(); }

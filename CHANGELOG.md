@@ -14,6 +14,18 @@ the GitHub releases themselves.
 
 ### Fixed
 
+- A frame whose command buffer fails to end reports it (BACKLOG P3). Under `VULKAN_HPP_NO_EXCEPTIONS`
+  vulkan.hpp's enhanced `end()`, `reset()`, `waitIdle()`, `getFenceStatus()`, four-argument
+  `acquireNextImageKHR()` and `setDebugUtilsObjectNameEXT(info)` assert on a failure, so the renderer's checks
+  after them never ran: a swapchain out of date at acquire or a lost device in an idle wait aborted a Debug
+  build. They now take `common/ResultReturningCalls.hpp` or the pointer overload. A frame whose reset, begin or
+  end fails, out of memory, is dropped and the next one draws; a screenshot's drops its copy, and a single-use
+  buffer that never ended is freed, not submitted. `ScopedDispatchFault.hpp` fails the calls through the
+  dispatcher in six `Integration` tests and one `ObjectNamesUnit` test; the screenshot's reset, the frame's two
+  ends on its abort paths and the uncalled `FrameCapture::copyFinished` have no fault test.
+  `BuildIntegrity.CheckedVulkanCallsTakeTheOverloadThatReturnsTheirResult` fails their enhanced spellings and
+  those of `begin`, `submit2`, `submit`, `waitSemaphores`, `waitForFences`, `resetFences` and `presentKHR`,
+  knowing a command buffer by its declaration or by the `vk::Result` its call's result meets.
 - Both renderers credit a scene alike, before a load too (BACKLOG P3, OxidANT pin `1f9c2ac`). A library row's
   tooltip names the scene's credit between its path and the double-click, as OxidANT's does: a glTF's
   `asset.copyright`, else the `ATTRIBUTION.txt` beside the model, through the bridge's `model_credit`, read once per
@@ -33,6 +45,16 @@ the GitHub releases themselves.
 
 ### Added
 
+- The editor orbits and zooms as the Rust one does (BACKLOG P3, plan C9; OxidANT pin `3631fa4`). A left drag over the
+  scene turns the camera about its target at 0.25 degrees per logical point, and the wheel takes a tenth of the
+  distance off per notch within the scene's radius range, both `kataglyphis_render_core::orbit_controls` through
+  the bridge's new `camera.rs`. The target lies ahead at the depth of the scene's centre (`framing::orbit_reach`),
+  set at every load and Frame the scene, and flying carries it along. One table, `KeyBindings.ixx`, is what the
+  CONTROLS list draws and what every handler of its keys, buttons and wheel reads; the list gains Left drag and
+  Wheel. `BuildIntegrity.TheKeyTableIsTheRustEditors` holds it to Rust's `KEY_BINDINGS` row for row, and
+  `OnlyTheKeyTableNamesABoundKey` and `EveryControlInTheKeyTableHasAHandler` hold the handlers to it.
+  `Integration.ALeftDragOrbitsTheTargetAndTheWheelZoomsTowardIt` drives the drag and the wheel through the window's
+  callbacks.
 - A GPU timing budget for the post chain, and the adapted EV in the editor (BACKLOG P3).
   `Test/perf/baselines/gpu-timing-budgets.json` holds workloads now: `frame`, as before, and `post-chain`,
   `GoldenRender.RendersNonBlankFrameThroughThePostChain`'s frame with auto exposure on and bloom, SSAO and the dither
@@ -249,6 +271,14 @@ the GitHub releases themselves.
 
 ### Changed
 
+- The punctual lights' shadow cubes draw every caster without a MASK material through a depth-only pipeline too
+  (BACKLOG P3), as the cascades do: `PunctualShadowMaps` ran the alpha-test fragment stage for every caster on six
+  faces per light. Measured on llvmpipe (aarch64, 6 CPUs, Release with the commit suite, `point_light.gltf` with a
+  card, two shadowed lights at 512): `PunctualShadows` 4.2-4.4 ms before, 3.7-4.1 after; the scene has two casters,
+  so the saving grows with the casters a light reaches. Every shadow and punctual-light golden logs the same values.
+  `GoldenRender.MaskCardCastsItsCutoutIntoThePunctualShadowCubes` lays a MASK card under the red point light, holds
+  its shadow to its checkerboard against an OPAQUE twin's and counts the draws the alpha-test pipeline took.
+
 - The sun's cascades draw every caster without a MASK material through a depth-only pipeline (BACKLOG P3). The
   pass ran the alpha-test fragment stage, which fetches the object's material per fragment and may discard, for every
   caster, so llvmpipe shaded and tested depth late on each one. Measured on llvmpipe (aarch64, 6 CPUs, Release with the
@@ -273,6 +303,18 @@ the GitHub releases themselves.
   `Integration.AFillWhoseRingWaitEndsEarlyTakesANewRingInsteadOfWaitingAgain`,
   `Integration.AFillWhoseVulkanCallFailsReportsItAndLeavesNothingPending`,
   `Integration.TheStartupLogNamesTheUploadRouteAndBothQueueFamilies`, `UploadRouteUnit`.
+- A ray-tracing device's model load no longer waits for its acceleration structures (BACKLOG P3). `ASManager` built
+  the new BLAS, queried their compacted sizes, copied them compacted, uploaded the TLAS instances and built the TLAS in
+  five fence-waited submits on the graphics queue, so the landing frame waited out the frames in flight and every
+  build. The object-description and light uploads before them still wait (a follow-up). The BLAS and the TLAS now
+  share one submit without a fence, a barrier between them, and a timeline semaphore tells when it is done; its scratch,
+  staging and command buffer are freed then (`collect`, once a frame). The compaction follows in a later frame, once
+  the sizes are readable without a wait: the copies and an in-place TLAS update that points the instances at them
+  share one submit, and the originals go once it is done. Every host wait goes through one counted helper. Tests:
+  `Integration.ALoadOnARayTracingDeviceBuildsItsAccelerationStructuresWithoutACpuWait` counts the submits and waits
+  and in-place TLAS updates and compares the landing frame with a compacted one; `Integration.ABlasBuildKeepsItsScratchUntilTheGpuIsDone`
+  holds a build behind a gate, sees the load return with it unfinished and checks its scratch stays; `BuildIntegrity.AccelerationStructureBuildsNeverWaitOnTheCpu`
+  keeps the waits out of `ASManager.cpp`.
 - The rest of the scene targets exist only while their feature draws (BACKLOG P3), as Rust's pool backs what a frame
   declares: the path tracer's history and the traced depth while a traced mode draws, the clouds' two targets while
   the clouds do, the forward path's SSAO prepass depth while SSAO runs in a raster frame. A raster frame without

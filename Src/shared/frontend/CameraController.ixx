@@ -1,15 +1,17 @@
 module;
 
-#include <GLFW/glfw3.h>
 #include <glm/geometric.hpp>
 #include <glm/glm.hpp>
 #include <glm/trigonometric.hpp>
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <span>
 
 export module kataglyphis.shared.frontend.camera_controller;
+
+import kataglyphis.shared.frontend.key_bindings;
 
 export namespace Kataglyphis::Frontend {
 
@@ -47,18 +49,23 @@ inline void apply_keyboard_input(CameraControllerState state, std::span<const bo
     float const velocity = state.movement_speed * delta_time;
     float const turn = kKeyboardTurnDegreesPerSecond * delta_time;
 
-    auto pressed = [keys](
-                     int k) { return static_cast<std::size_t>(k) < keys.size() && keys[static_cast<std::size_t>(k)]; };
+    // A control without a key reads -1, which no key array reaches.
+    auto pressed = [keys](int k) {
+        return k >= 0 && static_cast<std::size_t>(k) < keys.size() && keys[static_cast<std::size_t>(k)];
+    };
 
-    if (pressed(GLFW_KEY_W)) { state.position += state.front * velocity; }
-    if (pressed(GLFW_KEY_D)) { state.position += state.right * velocity; }
-    if (pressed(GLFW_KEY_A)) { state.position += -state.right * velocity; }
-    if (pressed(GLFW_KEY_S)) { state.position += -state.front * velocity; }
-    if (pressed(GLFW_KEY_Q)) { state.yaw += -turn; }
-    if (pressed(GLFW_KEY_E)) { state.yaw += turn; }
+    if (pressed(glfwKeyOf(Control::MoveForward))) { state.position += state.front * velocity; }
+    if (pressed(glfwKeyOf(Control::MoveRight))) { state.position += state.right * velocity; }
+    if (pressed(glfwKeyOf(Control::MoveLeft))) { state.position += -state.right * velocity; }
+    if (pressed(glfwKeyOf(Control::MoveBack))) { state.position += -state.front * velocity; }
+    if (pressed(glfwKeyOf(Control::TurnLeft))) { state.yaw += -turn; }
+    if (pressed(glfwKeyOf(Control::TurnRight))) { state.yaw += turn; }
 
     update_camera_vectors(state);
 }
+
+// Rust's OrbitController and fly camera clamp the pitch alike, which keeps the view off the poles.
+inline constexpr float kPitchLimitDegrees = 89.0F;
 
 inline void apply_mouse_input(CameraControllerState state, float x_change, float y_change)
 {
@@ -68,10 +75,25 @@ inline void apply_mouse_input(CameraControllerState state, float x_change, float
     state.yaw += x_change;
     state.pitch += y_change;// Y-axis aligned for look behavior
 
-    state.pitch = std::min(state.pitch, 89.0F);
-    state.pitch = std::max(state.pitch, -89.0F);
+    state.pitch = std::clamp(state.pitch, -kPitchLimitDegrees, kPitchLimitDegrees);
 
     update_camera_vectors(state);
 }
+
+/// Rust's orbit drag: `dx_points` right and `dy_points` down turn the eye about the target `radius` ahead of it.
+inline void
+  apply_orbit_drag(CameraControllerState state, float radius, float dx_points, float dy_points, float degrees_per_point)
+{
+    const glm::vec3 target = state.position + state.front * radius;
+    // Rust's orbit yaw is this yaw - 180 and its pitch this one negated: a drag right adds yaw, one down takes pitch.
+    state.yaw += dx_points * degrees_per_point;
+    state.pitch = std::clamp(state.pitch - dy_points * degrees_per_point, -kPitchLimitDegrees, kPitchLimitDegrees);
+    update_camera_vectors(state);
+    state.position = target - state.front * radius;
+}
+
+/// Moves the eye along its view from `radius` to `new_radius` ahead of the target, which stays put.
+inline void dolly_to_radius(CameraControllerState state, float radius, float new_radius)
+{ state.position += state.front * (radius - new_radius); }
 
 }// namespace Kataglyphis::Frontend

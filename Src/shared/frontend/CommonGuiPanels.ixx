@@ -11,29 +11,15 @@ module;
 
 export module kataglyphis.shared.frontend.common_gui_panels;
 
+import kataglyphis.shared.frontend.key_bindings;
 import kataglyphis.shared.imgui.style;
 import kataglyphis.shared.imgui.widgets;
 
 export namespace Kataglyphis::Frontend {
 
-// Every GLFW binding needs its prose here: BuildIntegrity.KeyBindingsPanelListsEveryBinding reads this file.
+// The CONTROLS list, one row per row of the table the input handlers read.
 inline void renderCommonKeyBindings()
 {
-    struct Binding
-    {
-        std::array<const char *, 4> keys;
-        const char *action;
-    };
-    static constexpr std::array kBindings = {
-        Binding{ { "W", "A", "S", "D" }, "Move forward, back and sideways" },
-        Binding{ { "Q", "E" }, "Turn left and right" },
-        Binding{ { "Right mouse" }, "Hold to look around" },
-        Binding{ { "ESC" }, "Leave the focused panel; pressed again, quit" },
-        Binding{ { "F1" }, "Show or hide the editor" },
-        Binding{ { "F5" }, "Reload all shaders" },
-        Binding{ { "F12" }, "Save a screenshot" },
-    };
-
     if (!ImGui::BeginTable("##key_bindings", 2, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoSavedSettings)) {
         return;
     }
@@ -41,12 +27,12 @@ inline void renderCommonKeyBindings()
     ImGui::TableSetupColumn("action", ImGuiTableColumnFlags_WidthStretch);
     const float gap = std::max(2.0F, std::round(ImGui::GetStyle().ItemInnerSpacing.x * 0.75F));
     ImGui::PushStyleColor(ImGuiCol_Text, studio_palette::kTextMuted);
-    for (const Binding &binding : kBindings) {
+    for (const KeyBinding &binding : kKeyBindings) {
         ImGui::TableNextRow();
         ImGui::TableSetColumnIndex(0);
-        for (std::size_t index = 0; index < binding.keys.size() && binding.keys[index] != nullptr; ++index) {
+        for (std::size_t index = 0; index < binding.inputs.size() && binding.inputs[index].label != nullptr; ++index) {
             if (index > 0) { ImGui::SameLine(0.0F, gap); }
-            studioKeycap(binding.keys[index]);
+            studioKeycap(binding.inputs[index].label);
         }
         ImGui::TableSetColumnIndex(1);
         ImGui::PushTextWrapPos(0.0F);

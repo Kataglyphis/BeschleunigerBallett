@@ -294,6 +294,47 @@ TEST(BuildIntegrity, DescriptorBudgetsNameOnlyFilesThatStillHaveTriads)
     }
 }
 
+// A fence-waited build made a ray-tracing device's landing frame wait out the frames in flight and the build itself.
+TEST(BuildIntegrity, AccelerationStructureBuildsNeverWaitOnTheCpu)
+{
+    const fs::path repo_root = repoRoot();
+    ASSERT_FALSE(repo_root.empty()) << "could not locate the repository root";
+
+    const auto as_manager =
+      readFileText(repo_root / "Src/GraphicsEngineVulkan/renderer/accelerationStructures/ASManager.cpp");
+    ASSERT_TRUE(as_manager.has_value()) << "could not open ASManager.cpp";
+    ASSERT_NE(as_manager->find("submit2("), std::string::npos) << "ASManager no longer submits its builds; update this";
+    static const std::array<const char *, 5> kWaits = { "endAndSubmitCommandBuffer(",
+        "QueryResultFlagBits::eWait",
+        "waitForFences(",
+        "waitIdle(",
+        "createBufferAndUpload" };
+    for (const char *wait : kWaits) {
+        EXPECT_EQ(as_manager->find(wait), std::string::npos)
+          << "ASManager.cpp calls " << wait << ", which waits for the GPU; submit on the build timeline instead";
+    }
+    // Every timeline wait goes through waitForBuild, which counts it, so hostWaitCount sees each one.
+    const std::size_t helper = as_manager->find("ASManager::waitForBuild(std::uint64_t value)");
+    ASSERT_NE(helper, std::string::npos) << "waitForBuild is gone; update this";
+    const std::size_t helper_end = as_manager->find("\n}", helper);
+    const std::size_t timeline_wait = as_manager->find("waitSemaphores(");
+    ASSERT_NE(timeline_wait, std::string::npos) << "the teardown no longer waits for an unfinished build";
+    EXPECT_EQ(as_manager->find("waitSemaphores(", timeline_wait + 1), std::string::npos)
+      << "a second timeline wait in ASManager.cpp";
+    EXPECT_TRUE(helper < timeline_wait && timeline_wait < helper_end) << "a timeline wait outside waitForBuild";
+    const std::size_t counted = as_manager->find("++hostWaits;", helper);
+    EXPECT_TRUE(counted < timeline_wait) << "waitForBuild does not count its wait";
+    // Only cleanUp calls it: a call anywhere else is a wait in a build.
+    std::size_t calls = 0;
+    for (std::size_t at = as_manager->find("waitForBuild("); at != std::string::npos;
+      at = as_manager->find("waitForBuild(", at + 1)) {
+        ++calls;
+    }
+    EXPECT_EQ(calls, 2U) << "waitForBuild is called outside cleanUp";
+    EXPECT_LT(as_manager->find("ASManager::cleanUp()"), as_manager->rfind("waitForBuild(lastBuildValue)"))
+      << "cleanUp no longer waits through waitForBuild";
+}
+
 // AS rebuilds must use refreshAfterSceneChange, or descriptors keep a destroyed TLAS (VUID-vkCmdDispatch-None-08114).
 TEST(BuildIntegrity, AccelerationStructureRebuildsGoThroughTheSceneChangeHelper)
 {

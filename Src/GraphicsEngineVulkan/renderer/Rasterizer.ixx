@@ -44,8 +44,8 @@ class Rasterizer
     void createFrameTargets(vk::Extent2D extent, vk::CommandPool commandPool, bool withPrepassDepth);
     void releaseFrameTargets() { releaseFrameTextures(); }
     [[nodiscard]] bool hasFrameTargets() const { return depthBufferImage != nullptr; }
-    // The images createFrameTargets made, none while released.
-    [[nodiscard]] std::vector<vk::Image> frameTargetImages() const;
+    // The textures createFrameTargets made, none while released.
+    [[nodiscard]] std::vector<Kataglyphis::Texture *> frameTargetTextures() const;
 
     // SSAO's prepass depth exists only while SSAO runs, as Rust's graph declares it only then.
     [[nodiscard]] bool hasPrepassDepth() const { return prepassDepthImage != nullptr; }

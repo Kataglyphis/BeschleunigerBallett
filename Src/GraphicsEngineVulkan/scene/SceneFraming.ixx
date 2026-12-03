@@ -69,6 +69,33 @@ struct SceneFraming
     CameraPose pose;
 };
 
+/// Where the camera orbits, `radius` ahead of its eye, and the radius the wheel keeps to.
+struct OrbitReach
+{
+    float radius = 0.0F;
+    float radiusMin = 0.0F;
+    float radiusMax = 0.0F;
+};
+
+/// How a drag turns the orbit and the wheel zooms it: the Rust editor's OrbitController.
+struct OrbitControls
+{
+    float degreesPerPoint = 0.0F;
+    float zoomStep = 0.0F;
+    /// The wheel's range while a camera has none of its own.
+    float defaultRadiusMin = 0.0F;
+    float defaultRadiusMax = 0.0F;
+};
+
+/// OxidANT's orbit_controls, through the bridge.
+OrbitControls orbitControls();
+
+/// OxidANT's orbit_reach: a camera at `pose` orbits ahead at the depth of the centre of `bounds`, as an authored one.
+OrbitReach orbitReach(const CameraPose &pose, const SceneBounds &bounds);
+
+/// The radius after `notches` of the wheel, positive zooming in, with Rust's step within `reach`'s range.
+float zoomedRadius(float radius, float notches, const OrbitReach &reach);
+
 /// OxidANT's framing: at the scene's own camera, at its bounds past `fixed`'s depth range, else `fixed` (owner rule).
 SceneFraming frameScene(const SceneMetadata &metadata, const CameraPose &fixed);
 

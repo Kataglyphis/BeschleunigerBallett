@@ -32,7 +32,7 @@ class FxaaStage
     // Post's target while FXAA filters the frame, in the swapchain's UNORM format.
     Kataglyphis::Texture &getIntermediate() { return *intermediate; }
     // The one intermediate, for the scene-target footprint; null before init.
-    [[nodiscard]] vk::Image intermediateImage() const { return intermediate ? intermediate->getImage() : vk::Image{}; }
+    [[nodiscard]] Kataglyphis::Texture *intermediateTexture() const { return intermediate.get(); }
 
     // Whether recordCommands can filter a frame; fxaaFilters asks, so post keeps the swapchain image otherwise.
     [[nodiscard]] bool ready() const

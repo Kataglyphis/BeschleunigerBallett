@@ -150,14 +150,18 @@ BeschleunigerBallett [model] [--adapter=<name>] [--gpu=auto|dedicated|integrated
 The Camera tab's Frame the scene button returns to the scene's start view. View > Frame scene does
 the same. The field of view and the fly speed go back too, as in Rust.
 
-The keys, which the Camera tab's CONTROLS list repeats (`BuildIntegrity.GettingStartedListsTheEditorsKeys`
-holds the two together):
+The keys follow. One table binds them: `Src/shared/frontend/KeyBindings.ixx`, the Rust editor's
+`KEY_BINDINGS` row for row. The Camera tab's CONTROLS list shows it, and
+`BuildIntegrity.GettingStartedListsTheEditorsKeys` holds this list to it. The drag and the wheel act over the
+scene only, with the Rust editor's speeds:
 
 | Key | Does |
 | --- | --- |
 | W A S D | Move forward, back and sideways, at the Camera tab's Fly speed (units per second) |
 | Q E | Turn left and right |
 | Right mouse | Hold to look around |
+| Left drag | Orbit around the target: a point ahead, as deep as the scene's centre |
+| Wheel | Zoom in and out, a tenth of the distance per notch |
 | ESC | Leave the focused panel; pressed again, quit |
 | F1 | Show or hide the editor |
 | F5 | Reload all shaders |

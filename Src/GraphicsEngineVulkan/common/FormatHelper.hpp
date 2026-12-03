@@ -82,6 +82,21 @@ constexpr uint32_t capturedTexelBytes(vk::Format format)
     return format == vk::Format::eR16G16B16A16Sfloat ? 8U : 0U;
 }
 
+// Bytes per texel of the scene targets' formats, so the footprint measures pixels; 0 for any other format.
+constexpr vk::DeviceSize texelBytes(vk::Format format)
+{
+    if (format == vk::Format::eR8Unorm) { return 1; }
+    if (format == vk::Format::eR8G8B8A8Unorm || format == vk::Format::eR8G8B8A8Srgb
+        || format == vk::Format::eB8G8R8A8Unorm || format == vk::Format::eB8G8R8A8Srgb
+        || format == vk::Format::eR32Sfloat || format == vk::Format::eD32Sfloat
+        || format == vk::Format::eD24UnormS8Uint) {
+        return 4;
+    }
+    if (format == vk::Format::eR16G16B16A16Sfloat || format == vk::Format::eD32SfloatS8Uint) { return 8; }
+    if (format == vk::Format::eR32G32B32A32Sfloat) { return 16; }
+    return 0;
+}
+
 // The BGRA formats FrameCapture::take() must swizzle back to RGBA.
 constexpr bool capturedFormatIsBgra(vk::Format format)
 {

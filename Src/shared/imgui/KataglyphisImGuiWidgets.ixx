@@ -511,7 +511,10 @@ inline void studioKeycap(const char *key)
           bb.Min, ImVec2(bb.Max.x, bb.Max.y - lip), ImGui::GetColorU32(studio_palette::kRaised), rounding);
         const ImVec2 textPos(std::round(bb.Min.x + (width - textSize.x) * 0.5F),
           std::round(bb.Min.y + (height - lip - textSize.y) * 0.5F));
-        window->DrawList->AddText(textPos, ImGui::GetColorU32(studio_palette::kText), key);
+        // RenderText, not the draw list's AddText, so ImGui's log captures the key as the list's text.
+        ImGui::PushStyleColor(ImGuiCol_Text, studio_palette::kText);
+        ImGui::RenderText(textPos, key);
+        ImGui::PopStyleColor();
     }
     ImGui::PopFont();
 }

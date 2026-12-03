@@ -6,6 +6,7 @@ module;
 
 #include <filesystem>
 #include <span>
+#include <utility>
 #include <vector>
 
 export module kataglyphis.vulkan.window;
@@ -25,6 +26,10 @@ class Window
     bool get_should_close() const { return glfwWindowShouldClose(main_window); }
     float get_x_change();
     float get_y_change();
+    /// The orbit drag since the last call in logical points, right and down positive.
+    std::pair<float, float> take_orbit_change();
+    /// Wheel notches over the scene since the last call, positive away from the user.
+    float take_scroll_change();
     GLFWwindow *get_window() const { return main_window; }
 
     std::span<const bool> get_keys() const { return input_state.keys; }

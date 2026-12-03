@@ -1532,6 +1532,94 @@ TEST(GoldenRender, MaskCardCastsItsCutoutIntoTheCascades)
     EXPECT_LT(ratio, 0.6) << "the MASK card casts its solid quad: the shadow pass skipped its alpha test";
 }
 
+namespace {
+
+// What a card laid between the red point light and the plane did to the red pool, and the alpha-tested cube draws.
+struct PunctualCardShadow
+{
+    size_t pixels = 0;
+    double darkening = 0.0;
+    unsigned int alphaTested = 0;
+};
+
+// The red the cube shadows take from pixels the card leaves unchanged in view: its shadow, never the card itself.
+std::optional<PunctualCardShadow> measure_punctual_card_shadow(const std::string &card)
+{
+    const std::string lit_scene = punctual_lights_model();
+    const ScopedModelOverride scene(lit_scene.c_str());
+    EngineHarness harness;
+    if (!frame_punctual_scene(harness, PunctualMode::Forward, false)) { return std::nullopt; }
+    harness.render_frames(WARMUP_FRAMES);
+
+    uint32_t width = 0;
+    uint32_t height = 0;
+    const auto capture_with = [&](bool lightShadows) {
+        harness.settings.scene.punctual_shadows_enabled = lightShadows;
+        harness.render_frames(SETTLE_FRAMES);
+        return harness.capture_frame(width, height);
+    };
+    const std::vector<uint8_t> bare = capture_with(false);
+    // Flat, halfway between the red point light at (-1.2, 1, 0) and the plane, so its shadow doubles in size.
+    const glm::mat4 flat_under_the_light =
+      glm::translate(glm::mat4(1.0F), glm::vec3(-1.2F, 0.5F, 0.0F))
+      * glm::rotate(glm::mat4(1.0F), glm::radians(-90.0F), glm::vec3(1.0F, 0.0F, 0.0F))
+      * glm::scale(glm::mat4(1.0F), glm::vec3(0.8F));
+    if (!harness.renderer->addModel(card, flat_under_the_light).has_value()) { return std::nullopt; }
+    const std::vector<uint8_t> unshadowed = capture_with(false);
+    const std::vector<uint8_t> shadowed = capture_with(true);
+    PunctualCardShadow shadow;
+    shadow.alphaTested = harness.renderer->punctualCastersAlphaTested();
+    if (harness.renderer->hasDeviceLost() || bare.empty() || unshadowed.size() != bare.size()
+        || shadowed.size() != bare.size()) {
+        return std::nullopt;
+    }
+
+    // A sum, not a count: the cube's 2x2 PCF spreads the shadowed cells over the lit ones between them.
+    constexpr int CHANGE_THRESHOLD = 4;
+    for (size_t pixel = 0; pixel < bare.size() / 4U; ++pixel) {
+        const int darkened = int(unshadowed[pixel * 4U]) - int(shadowed[pixel * 4U]);
+        if (darkened > 1 && channel_delta(bare, unshadowed, pixel) <= CHANGE_THRESHOLD) {
+            shadow.pixels += darkened > CHANGE_THRESHOLD ? 1U : 0U;
+            shadow.darkening += darkened;
+        }
+    }
+    return shadow;
+}
+
+}// namespace
+
+// Only a MASK caster takes the cubes' alpha-test pipeline; the rest draw depth only, and the cut-out reaches the plane.
+TEST(GoldenRender, MaskCardCastsItsCutoutIntoThePunctualShadowCubes)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto opaque_card =
+      write_gltf_variant(MASK_CARD_MODEL, "kataglyphis_opaque_punctual_card.gltf", [](nlohmann::json &gltf) {
+          gltf["materials"][0].erase("alphaMode");
+          gltf["materials"][0].erase("alphaCutoff");
+      });
+    ASSERT_TRUE(opaque_card.has_value()) << "could not write the OPAQUE twin of " << MASK_CARD_MODEL;
+
+    const std::optional<PunctualCardShadow> masked =
+      measure_punctual_card_shadow(sceneConfig::resolveModelPath(MASK_CARD_MODEL));
+    if (!masked.has_value()) { GTEST_SKIP() << "frame capture is unsupported here, or the card did not load"; }
+    const std::optional<PunctualCardShadow> opaque = measure_punctual_card_shadow(opaque_card->path().string());
+    ASSERT_TRUE(opaque.has_value()) << "the OPAQUE twin did not render";
+
+    GTEST_LOG_(INFO) << "punctual card shadow: MASK " << masked->pixels << " px darkened by " << masked->darkening
+                     << ", OPAQUE " << opaque->pixels << " px by " << opaque->darkening
+                     << "; alpha-tested cube casters " << masked->alphaTested << " and " << opaque->alphaTested;
+    // Both lights reach the card, so it takes the alpha-test pipeline once per light; the plane never does.
+    EXPECT_EQ(masked->alphaTested, 2U) << "the MASK card did not take the alpha-test pipeline for each light alone";
+    EXPECT_EQ(opaque->alphaTested, 0U) << "an OPAQUE caster took the alpha-test pipeline";
+    ASSERT_GT(opaque->pixels, 10000U) << "the OPAQUE card's shadow is not in view; the test measures nothing";
+
+    // A solid quad's ratio is 1 (1.10 with the alpha test skipped); the checkerboard's measured 0.56 on llvmpipe.
+    const double ratio = masked->darkening / opaque->darkening;
+    EXPECT_GT(ratio, 0.05) << "the MASK card casts next to no shadow: its cut-out discards every texel";
+    EXPECT_LT(ratio, 0.75) << "the MASK card casts its solid quad: the cube pass skipped its alpha test";
+}
+
 // The docks show ground outside the fitted frustum; a point the selected box misses must take a coarser one.
 TEST(GoldenRender, ShadowUnderTheEditorDocksTakesACoarserCascade)
 {

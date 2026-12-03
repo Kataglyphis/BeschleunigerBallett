@@ -2,10 +2,15 @@
 
 #include "ScopedLogCapture.hpp"
 #include "ScopedTempDir.hpp"
+#include "common/Globals.hpp"
 #include "renderer/PathTracingDispatch.hpp"
+
+#include <functional>
 
 #include "GoldenRenderHarness.hpp"
 
+import kataglyphis.vulkan.as_manager;
+import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.renderer;
 
 using namespace Kataglyphis::TestSupport::GoldenRender;
@@ -57,6 +62,44 @@ std::vector<std::string> dispatch_plan_lines(const Kataglyphis::TestSupport::Sco
         if (record.text.starts_with("path tracer: ")) { lines.push_back(record.text); }
     }
     return lines;
+}
+
+// A replace's model to trace and to build acceleration structures for.
+constexpr const char *TRACED_CUBE_MODEL = "Models/GltfTest/cube_textured.gltf";
+
+// Frames until every submit before them is done and collected: each waits for its slot's last fence first.
+constexpr int RETIRE_FRAMES = 2 * (Kataglyphis::MAX_FRAME_DRAWS + 1);
+
+// Calls `on_landing` between the update a replace lands in and its frame; that frame's HDR, or none if it never lands.
+std::vector<float> land_replace(EngineHarness &harness, const char *model, const std::function<void()> &on_landing)
+{
+    const std::string replaced = harness.scene->getLoadedModelPath();
+    harness.scene->beginModelReplaceAsync(model);
+    constexpr int kMaxFrames = 600;
+    for (int frame = 0; frame < kMaxFrames; ++frame) {
+        glfwPollEvents();
+        harness.gui->render();
+        harness.renderer->updateStateDueToUserInput(harness.settings, harness.feedback);
+        const std::string &loaded = harness.scene->getLoadedModelPath();
+        const bool landed = !loaded.empty() && loaded != replaced;
+        if (landed) {
+            on_landing();
+            harness.renderer->requestHdrCapture();
+        }
+        applyRendererFeedback(harness.settings, harness.feedback);
+        harness.renderer->updateUniforms(harness.scene.get(), harness.camera.get(), harness.settings);
+        harness.renderer->drawFrame(harness.settings, harness.feedback);
+        if (!landed) { continue; }
+        uint32_t width = 0;
+        uint32_t height = 0;
+        const std::vector<uint8_t> raw = harness.renderer->takeCapturedHdrFrame(width, height);
+        std::vector<float> rgba(raw.size() / 2U);
+        for (std::size_t i = 0; i < rgba.size(); ++i) {
+            rgba[i] = glm::unpackHalf1x16(static_cast<uint16_t>(raw[2U * i] | (raw[2U * i + 1U] << 8U)));
+        }
+        return rgba;
+    }
+    return {};
 }
 
 // Four float32 VEC3 normals (sin 70, 0, cos 70): a card facing +Z whose vertex normals lean 70 degrees toward +X.
@@ -1731,4 +1774,114 @@ TEST(GoldenRender, RaytracedLargeMeshDoesNotLoseTheDevice)
     EXPECT_GT(fraction_above(frame, 8.0), 0.05)
       << "Captured frame looks blank - the large-mesh RT diagnostic needs a real image to "
          "trust the no-device-lost result.";
+}
+
+// The landing frame waited out the frames in flight and five fence-waited submits: BLAS, sizes, compaction, TLAS twice.
+TEST(Integration, ALoadOnARayTracingDeviceBuildsItsAccelerationStructuresWithoutACpuWait)
+{
+    SKIP_WITHOUT_GPU();
+
+    ScopedModelOverride rig(SHADOW_RIG_MODEL);
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    if (!harness.renderer->supportsHardwareRaytracing()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
+    auto &renderer_vars = harness.settings.renderer;
+    renderer_vars.raytracing = true;
+    renderer_vars.pathTracing = false;
+    renderer_vars.rasterizationMode = RasterizationMode::Forward;
+    harness.render_frames(WARMUP_FRAMES);
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+
+    auto &structures = harness.renderer->accelerationStructures();
+    const std::uint64_t submits = structures.getBuildSubmitCount();
+    const std::uint64_t waits = structures.hostWaitCount();
+    const std::uint64_t blas_builds = structures.getBlasBuildCount();
+    const std::uint64_t tlas_builds = structures.getTlasBuildCount();
+    const std::uint64_t compactions = structures.getBlasCompactionCount();
+    const std::uint64_t rewrites = structures.getInstanceRewriteCount() - structures.getTlasUpdateCount();
+    const std::uint64_t drains = harness.renderer->deviceIdleWaitCount();
+    ScopedValidationErrorCounter validation_errors;
+    const std::vector<float> landing = land_replace(harness, TRACED_CUBE_MODEL, [&] {
+        EXPECT_EQ(structures.getBuildSubmitCount() - submits, 1U) << "the BLAS and the TLAS did not share one submit";
+        EXPECT_EQ(structures.getBlasBuildCount() - blas_builds, 1U);
+        EXPECT_EQ(structures.getTlasBuildCount() - tlas_builds, 1U);
+        EXPECT_GE(structures.buildsInFlight(), 1U) << "the build's scratch was freed at its submit";
+    });
+    ASSERT_FALSE(landing.empty()) << "the replace never landed";
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+
+    // The compaction lands in a later frame, and every build's scratch is freed once the GPU is done with it.
+    harness.render_frames(RETIRE_FRAMES);
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+    EXPECT_EQ(structures.getBlasCompactionCount() - compactions, 1U) << "the cube's BLAS was never compacted";
+    // Freed originals still hold their bytes on llvmpipe, so only the update shows the TLAS left them for the copies.
+    EXPECT_EQ(structures.getInstanceRewriteCount() - structures.getTlasUpdateCount() - rewrites, 1U)
+      << "the compaction did not point the TLAS at its copies";
+    EXPECT_EQ(structures.buildsInFlight(), 0U) << "a finished build still holds its scratch";
+    EXPECT_EQ(structures.hostWaitCount(), waits) << "a build waited for the GPU";
+    EXPECT_EQ(harness.renderer->deviceIdleWaitCount(), drains) << "the load drained the device";
+
+    // The landing frame traced a TLAS built after its BLAS, so it shows what the compacted copies show.
+    uint32_t width = 0;
+    uint32_t height = 0;
+    const std::vector<float> settled = harness.capture_hdr_frame(width, height);
+    ASSERT_EQ(settled.size(), landing.size());
+    const HdrDifference difference = hdr_difference(landing, settled);
+    GTEST_LOG_(INFO) << "landing vs compacted frame: largest " << difference.largest << ", mean " << difference.mean;
+    EXPECT_LT(difference.mean, 1.0e-3) << "the landing frame traced another world than the compacted BLAS hold";
+    EXPECT_EQ(validation_errors.errorCount(), 0) << "a build, compaction or traced frame logged an error";
+}
+
+// Scratch freed at the submit is memory the GPU may still write, which no pixel shows on an in-order llvmpipe queue.
+TEST(Integration, ABlasBuildKeepsItsScratchUntilTheGpuIsDone)
+{
+    SKIP_WITHOUT_GPU();
+
+    ScopedModelOverride rig(SHADOW_RIG_MODEL);
+    EngineHarness harness;
+    if (!harness.renderer->supportsHardwareRaytracing()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
+    harness.settings.renderer.raytracing = true;
+    harness.render_frames(WARMUP_FRAMES);
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+
+    const std::shared_ptr<Kataglyphis::VulkanDevice> device = harness.renderer->sharedDevice();
+    vk::SemaphoreTypeCreateInfo type_info{ vk::SemaphoreType::eTimeline, 0 };
+    vk::SemaphoreCreateInfo create_info{};
+    create_info.pNext = &type_info;
+    auto [gate_result, gate] = device->getLogicalDevice().createSemaphoreUnique(create_info);
+    ASSERT_EQ(gate_result, vk::Result::eSuccess);
+
+    auto &structures = harness.renderer->accelerationStructures();
+    const std::uint64_t waits = structures.hostWaitCount();
+    const std::uint64_t compactions = structures.getBlasCompactionCount();
+    const std::uint64_t rewrites = structures.getInstanceRewriteCount() - structures.getTlasUpdateCount();
+    ScopedValidationErrorCounter validation_errors;
+    // The build cannot start before the gate opens, so the CPU sees it unfinished for as long as it looks.
+    structures.gateSubmitsForTesting(gate.get(), 1);
+    const glm::mat4 beside = glm::translate(glm::mat4(1.0F), glm::vec3(3.0F, 1.0F, 8.0F));
+    ASSERT_TRUE(harness.renderer->addModel(TRACED_CUBE_MODEL, beside).has_value()) << "adding the cube failed";
+    // A wait for the build cannot end before the gate opens, so the load returning with it unfinished means none ran.
+    EXPECT_TRUE(structures.buildsUnfinished()) << "the load returned only after its build ran";
+    const std::size_t held = structures.buildsInFlight();
+    EXPECT_GE(held, 1U) << "the build's scratch was freed at its submit";
+    for (int poll = 0; poll < 3; ++poll) {
+        structures.collect(harness.scene.get());
+        EXPECT_TRUE(structures.buildsUnfinished()) << "the gated build ran before the gate opened";
+        EXPECT_EQ(structures.buildsInFlight(), held) << "a collect freed the scratch of a build the GPU has not run";
+    }
+    EXPECT_EQ(structures.getBlasCompactionCount(), compactions) << "the BLAS was compacted before it was built";
+    EXPECT_EQ(structures.hostWaitCount(), waits) << "the gated build was waited for";
+
+    const vk::SemaphoreSignalInfo open{ gate.get(), 1 };
+    ASSERT_EQ(device->getLogicalDevice().signalSemaphore(&open), vk::Result::eSuccess);
+    structures.gateSubmitsForTesting({}, 0);
+    harness.render_frames(RETIRE_FRAMES);
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+    EXPECT_FALSE(structures.buildsUnfinished());
+    EXPECT_EQ(structures.buildsInFlight(), 0U) << "the build's scratch outlived the GPU's use of it";
+    EXPECT_EQ(structures.getBlasCompactionCount() - compactions, 1U) << "the cube's BLAS was never compacted";
+    EXPECT_EQ(structures.getInstanceRewriteCount() - structures.getTlasUpdateCount() - rewrites, 1U)
+      << "the compaction did not point the TLAS at its copies";
+    EXPECT_EQ(structures.hostWaitCount(), waits);
+    EXPECT_EQ(validation_errors.errorCount(), 0) << "the gated build or its compaction logged an error";
 }

@@ -205,8 +205,8 @@ images and buffers to the graphics family. A graphics-queue submit waits on the 
 acquires them, so every later graphics command reads the finished fill, the BLAS build included.
 Each queue signals a timeline of its own. The acquire is recorded before the copies are submitted,
 so a failed acquire submits nothing. Every call whose failure a fill reports takes vulkan.hpp's
-count-and-pointer overload, or the raw `vkEndCommandBuffer`, since the enhanced overloads assert on a
-failure under `VULKAN_HPP_NO_EXCEPTIONS`. The startup log names the route and both queue families
+count-and-pointer overload, or `endCommandBuffer` (`common/ResultReturningCalls.hpp`), since the
+enhanced overloads assert on a failure under `VULKAN_HPP_NO_EXCEPTIONS`. The startup log names the route and both queue families
 (`uploadRouteLine`). On one family, llvmpipe's, a fill runs on the graphics queue
 and ends in one barrier that hands its copies to every later command. `Model::cleanUp` waits for a
 fill that has not landed (`UploadTicket`). A loader given no queue, as the tests' own, still waits
@@ -360,6 +360,17 @@ meshes feeds the systems that were already mesh-aware:
   as a load does. It does not drain
   (`GoldenRender.PathTracingRebuildsAMissingTlasOnAMove`,
   `GoldenRender.ALightCountChangeOnAMoveRetiresInsteadOfDrainingInForward`).
+- **No build waits for the GPU** — one command buffer records the new BLAS and
+  the TLAS. A barrier after each BLAS build orders the TLAS build after it. The
+  graphics queue runs it without a fence, so every later frame orders after it. A
+  timeline semaphore tells when it is done. Then `ASManager::collect`, once a
+  frame, frees its scratch, staging and command buffer and the models it read.
+  The same submit writes the compacted BLAS sizes into a query pool. A later
+  `collect` reads them without a wait. It copies each BLAS compacted and updates
+  the TLAS in place to point at the copies, in one submit. The originals go once
+  that submit is done. A reload that drops a BLAS drops its pending compaction too
+  (`Integration.ALoadOnARayTracingDeviceBuildsItsAccelerationStructuresWithoutACpuWait`,
+  `Integration.ABlasBuildKeepsItsScratchUntilTheGpuIsDone`).
 
 ## Material fields and where they come from
 

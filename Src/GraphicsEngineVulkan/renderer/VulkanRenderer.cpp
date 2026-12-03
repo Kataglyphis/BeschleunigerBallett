@@ -3,6 +3,7 @@ module;
 #include "common/FrameSubmitHelper.hpp"
 #include "common/GuiModelTransform.hpp"
 #include "common/ImageBarrierHelper.hpp"
+#include "common/ResultReturningCalls.hpp"
 #include "common/SceneUboMarshal.hpp"
 #include "common/Utilities.hpp"
 #include "common/host_device_shared_vars.hpp"
@@ -607,6 +608,8 @@ void Kataglyphis::VulkanRenderer::publishLoadedModel()
         output.publishedFov = start->fov;
         output.publishedFlySpeed = start->movementSpeed;
     }
+    // Rust reframes every load; a view kept here still orbits the new scene, at the depth of its centre ahead.
+    camera->set_orbit(orbitReach(camera->pose(framing.pose.shadowDistance), metadata.bounds));
     lastLoadFramed = framing.framed;
 }
 
@@ -796,7 +799,7 @@ void Kataglyphis::VulkanRenderer::recordTransformUpdate(vk::CommandBuffer comman
 vk::Result Kataglyphis::VulkanRenderer::waitForDeviceIdle()
 {
     ++deviceIdleWaits;
-    const vk::Result idle = device->getLogicalDevice().waitIdle();
+    const vk::Result idle = Kataglyphis::waitDeviceIdle(device->getLogicalDevice());
     if (idle == vk::Result::eSuccess) {
         frameSerials.markIdle();
         std::ignore = sceneRetireQueue.releaseCompleted(frameSerials.completed());
@@ -829,7 +832,7 @@ void Kataglyphis::VulkanRenderer::pollInFlightFences()
 {
     for (std::size_t slot = 0; slot < frameSync.inFlightFenceCount(); ++slot) {
         const vk::Fence fence = frameSync.inFlightFenceAt(slot);
-        if (fence && device->getLogicalDevice().getFenceStatus(fence) == vk::Result::eSuccess) {
+        if (fence && Kataglyphis::fenceStatus(device->getLogicalDevice(), fence) == vk::Result::eSuccess) {
             frameSerials.markSlotComplete(slot);
         }
     }
@@ -899,6 +902,7 @@ void Kataglyphis::VulkanRenderer::handleFrameSceneRequest(const GUISceneSharedVa
     const CameraPose &fixed = camera->fixed_pose();
     const CameraPose start = startView(frameScene(scene->getLoadedModelMetadata(), fixed), fixed);
     camera->apply_pose(start);
+    camera->set_orbit(orbitReach(start, scene->getLoadedModelMetadata().bounds));
     // Rust's apply_framing leaves the shadow distance the user's.
     output.publishedFov = start.fov;
     output.publishedFlySpeed = start.movementSpeed;
@@ -1122,12 +1126,12 @@ bool Kataglyphis::VulkanRenderer::recordCommandsUnsubmittedForBenchmark()
     vk::CommandBuffer commandBuffer = command_buffers[image_index];
     vk::CommandBufferBeginInfo begin_info{};
     begin_info.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit;
-    if (commandBuffer.reset(vk::CommandBufferResetFlags{}) != vk::Result::eSuccess
+    if (Kataglyphis::resetCommandBuffer(commandBuffer) != vk::Result::eSuccess
         || commandBuffer.begin(&begin_info) != vk::Result::eSuccess) {
         return false;
     }
     const bool recorded = record_commands(image_index);
-    const bool ended = commandBuffer.end() == vk::Result::eSuccess;
+    const bool ended = Kataglyphis::endCommandBuffer(commandBuffer) == vk::Result::eSuccess;
     // None of these queries reach the GPU, so the next readback must not read them.
     gpuTiming.clearPassRecordedMask(image_index);
     return recorded && ended;
@@ -1161,6 +1165,13 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
         abandonUnsubmittedCaptures();
         end_imgui_frame_if_needed();
         recreateSwapChain();
+    };
+
+    // Reset, begin and end fail only out of memory, which may pass, so the frame is dropped and the next one tries again.
+    const auto command_buffer_failed = [](const char *call, vk::Result error_code) -> std::string {
+        return fmt::format("Failed to {} the frame's command buffer (vk::Result={}); dropping this frame.",
+          call,
+          static_cast<int>(error_code));
     };
 
     if (frameSync.frameSyncCount() == 0) {
@@ -1214,16 +1225,20 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
     }
     frameSerials.markSlotComplete(frameSync.currentFrame());
     releaseRetiredSceneResources();
+    // Before this frame records: a BLAS compaction submits ahead of it, and finished builds give their scratch back.
+    asManager.collect(scene);
     // Reset for this frame's submit below, so the copies it guarded are marked finished first.
     frameCapture.fenceWaited(frameSync.inFlightFence());
     hdrCapture.fenceWaited(frameSync.inFlightFence());
     bloomCapture.fenceWaited(frameSync.inFlightFence());
 
     uint32_t image_index = 0;
-    std::tie(result, image_index) = device->getLogicalDevice().acquireNextImageKHR(vulkanSwapChain.getSwapChain(),
+    // The enhanced overload asserts on eErrorOutOfDateKHR, which this frame recovers from.
+    result = device->getLogicalDevice().acquireNextImageKHR(vulkanSwapChain.getSwapChain(),
       std::numeric_limits<uint64_t>::max(),
       frameSync.imageAvailableSemaphore(),
-      nullptr);
+      nullptr,
+      &image_index);
 
     if (result == vk::Result::eErrorOutOfDateKHR) {
         abort_frame_after_acquire("Swapchain out of date at acquire; recreating.");
@@ -1262,9 +1277,9 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
 
     frameSync.imageInFlightFence(image_index) = frameSync.inFlightFence();
 
-    result = command_buffers[image_index].reset(vk::CommandBufferResetFlags{});
+    result = Kataglyphis::resetCommandBuffer(command_buffers[image_index]);
     if (result != vk::Result::eSuccess) {
-        abort_frame_with_fatal_error("Failed to reset command buffer!", result);
+        abort_frame_after_acquire(command_buffer_failed("reset", result).c_str());
         return;
     }
 
@@ -1272,7 +1287,7 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
     buffer_begin_info.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit;
     result = command_buffers[image_index].begin(&buffer_begin_info);
     if (result != vk::Result::eSuccess) {
-        abort_frame_with_fatal_error("Failed to start recording a command buffer!", result);
+        abort_frame_after_acquire(command_buffer_failed("begin", result).c_str());
         return;
     }
 
@@ -1280,7 +1295,7 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
 
     if (!update_uniform_buffers(image_index)) {
         // End recording first: recreateSwapChain() must not free a buffer still recording.
-        std::ignore = command_buffers[image_index].end();
+        std::ignore = Kataglyphis::endCommandBuffer(command_buffers[image_index]);
         abort_frame_after_acquire("Failed to update uniform buffers; dropping this frame.");
         return;
     }
@@ -1291,14 +1306,14 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
       Kataglyphis::VulkanRendererInternals::FrontendShared::renderModeLogName(drawnRenderMode());
 
     if (!record_commands(image_index)) {
-        std::ignore = command_buffers[image_index].end();
+        std::ignore = Kataglyphis::endCommandBuffer(command_buffers[image_index]);
         abort_frame_after_acquire("record_commands failed; dropping this frame.");
         return;
     }
 
-    result = command_buffers[image_index].end();
+    result = Kataglyphis::endCommandBuffer(command_buffers[image_index]);
     if (result != vk::Result::eSuccess) {
-        abort_frame_with_fatal_error("Failed to stop recording a command buffer!", result);
+        abort_frame_after_acquire(command_buffer_failed("end", result).c_str());
         return;
     }
 
@@ -1869,7 +1884,7 @@ bool Kataglyphis::VulkanRenderer::submitScreenshot(Texture &target)
     vk::CommandBuffer commandBuffer = command_buffers[image_index];
     vk::CommandBufferBeginInfo begin_info{};
     begin_info.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit;
-    if (commandBuffer.reset(vk::CommandBufferResetFlags{}) != vk::Result::eSuccess
+    if (Kataglyphis::resetCommandBuffer(commandBuffer) != vk::Result::eSuccess
         || commandBuffer.begin(&begin_info) != vk::Result::eSuccess) {
         return false;
     }
@@ -1890,7 +1905,10 @@ bool Kataglyphis::VulkanRenderer::submitScreenshot(Texture &target)
     }
     // The shot's queries never reach the profiler, which reads this slot again after the next frame on it.
     gpuTiming.clearPassRecordedMask(image_index);
-    if (commandBuffer.end() != vk::Result::eSuccess || !recorded) { return false; }
+    if (Kataglyphis::endCommandBuffer(commandBuffer) != vk::Result::eSuccess || !recorded) {
+        screenshotCapture.abandonUnsubmitted();
+        return false;
+    }
 
     vk::UniqueFence fence = vkCheck(
       device->getLogicalDevice().createFenceUnique(vk::FenceCreateInfo{}), "Failed to create the screenshot's fence!");
@@ -2132,31 +2150,34 @@ void Kataglyphis::VulkanRenderer::requestHdrCapture() { hdrCapture.request(); }
 auto Kataglyphis::VulkanRenderer::sceneTargetFootprint() -> SceneTargetFootprint
 {
     const vk::Device logical = device->getLogicalDevice();
-    const auto group = [logical](std::span<const vk::Image> images) {
+    const auto group = [logical](std::span<Kataglyphis::Texture *const> targets) {
         SceneTargetGroup result{};
-        for (const vk::Image image : images) {
-            if (!image) { continue; }
+        for (Kataglyphis::Texture *target : targets) {
+            if (!target || !target->getImage()) { continue; }
             ++result.images;
-            result.bytes += logical.getImageMemoryRequirements(image).size;
+            result.bytes += logical.getImageMemoryRequirements(target->getImage()).size;
+            // The image's own create() extent and format, never the allocator's rounded size.
+            const vk::Extent2D pixels = target->getVulkanImage().getImageExtent();
+            const vk::Format texel = target->getVulkanImage().getImageFormat();
+            result.pixelBytes += static_cast<vk::DeviceSize>(pixels.width) * pixels.height * texelBytes(texel);
         }
         return result;
     };
     SceneTargetFootprint footprint{};
     footprint.extent = sceneExtent();
     footprint.outputExtent = vulkanSwapChain.getSwapChainExtent();
-    footprint.color = group(std::array{ sceneColor.getImage() });
-    footprint.forward = group(rasterizer.frameTargetImages());
-    footprint.deferred = group(deferredRasterizer.frameTargetImages());
-    footprint.fxaa = group(std::array{ fxaaStage.intermediateImage() });
+    footprint.color = group(std::array{ &sceneColor });
+    footprint.forward = group(rasterizer.frameTargetTextures());
+    footprint.deferred = group(deferredRasterizer.frameTargetTextures());
+    footprint.fxaa = group(std::array{ fxaaStage.intermediateTexture() });
     if (device->supportsHardwareAcceleratedRRT()) {
-        footprint.traced = group(std::array{ pathTracingAccumulation.getImage(), tracedDepth.getImage() });
+        footprint.traced = group(std::array{ &pathTracingAccumulation, &tracedDepth });
     }
-    const auto bloom = bloomStage.targetImages();
-    const auto ssao = ssaoStage.targetImages();
+    const auto bloom = bloomStage.targetTextures();
+    const auto ssao = ssaoStage.targetTextures();
     footprint.post = group(std::array{ bloom[0], bloom[1], ssao[0], ssao[1] });
     if (clouds.hasFrameTargets()) {
-        footprint.clouds =
-          group(std::array{ clouds.getCloudOutputTexture()->getImage(), clouds.getCloudHalfTexture()->getImage() });
+        footprint.clouds = group(std::array{ clouds.getCloudOutputTexture(), clouds.getCloudHalfTexture() });
     }
     return footprint;
 }

@@ -195,8 +195,17 @@ void PunctualShadowMaps::uploadFaceMatrices(uint32_t image_index)
 
 void PunctualShadowMaps::createGraphicsPipeline() { buildGraphicsPipeline(); }
 
+void PunctualShadowMaps::destroyDepthOnlyPipeline()
+{
+    if (depthOnlyPipeline) {
+        device->getLogicalDevice().destroyPipeline(depthOnlyPipeline);
+        depthOnlyPipeline = nullptr;
+    }
+}
+
 void PunctualShadowMaps::shaderHotReload()
 {
+    destroyDepthOnlyPipeline();
     Kataglyphis::destroyPipelineAndLayout(device->getLogicalDevice(), graphicsPipeline, pipelineLayout);
     buildGraphicsPipeline();
 }
@@ -223,19 +232,23 @@ void PunctualShadowMaps::buildGraphicsPipeline()
       "Failed to create the punctual shadow pipeline layout!");
     debug::nameObject(device->getLogicalDevice(), pipelineLayout, "punctual shadows layout");
 
-    PipelineBuilder pipelineBuilder;
-    graphicsPipeline =
-      pipelineBuilder.setShaderStages({ stages.stages().begin(), stages.stages().end() })
-        .setVertexInput({ vertexInput.binding }, { vertexInput.attributes.begin(), vertexInput.attributes.end() })
-        // Both sides cast: a closed caster's back faces are what the light sees through an open one.
-        .setCullMode(vk::CullModeFlagBits::eNone)
-        .setRenderingFormats({}, depthFormat)
-        .setViewMask(kCubeViewMask)
-        .setDebugName("punctual shadows")
-        .build(device->getLogicalDevice(),
-          pipelineLayout,
-          device->getPipelineCache(),
-          "Failed to create the punctual shadow pipeline!");
+    const auto buildCasterPipeline = [&](std::span<const vk::PipelineShaderStageCreateInfo> shaderStages,
+                                       const char *name) {
+        PipelineBuilder pipelineBuilder;
+        return pipelineBuilder.setShaderStages({ shaderStages.begin(), shaderStages.end() })
+          .setVertexInput({ vertexInput.binding }, { vertexInput.attributes.begin(), vertexInput.attributes.end() })
+          // Both sides cast: a closed caster's back faces are what the light sees through an open one.
+          .setCullMode(vk::CullModeFlagBits::eNone)
+          .setRenderingFormats({}, depthFormat)
+          .setViewMask(kCubeViewMask)
+          .setDebugName(name)
+          .build(device->getLogicalDevice(),
+            pipelineLayout,
+            device->getPipelineCache(),
+            "Failed to create the punctual shadow pipeline!");
+    };
+    graphicsPipeline = buildCasterPipeline(stages.stages(), "punctual shadows");
+    depthOnlyPipeline = buildCasterPipeline(stages.stages().first(1), "punctual shadows depth only");
 }
 
 void PunctualShadowMaps::recordCommands(vk::CommandBuffer commandBuffer,
@@ -246,6 +259,7 @@ void PunctualShadowMaps::recordCommands(vk::CommandBuffer commandBuffer,
 {
     castersDrawn = 0;
     castersConsidered = 0;
+    castersAlphaTested = 0;
     if (slots.empty() || !cubeArray || image_index >= faceMatrixDescriptors.sets().size()) {
         recordSkippedPass(commandBuffer);
         return;
@@ -304,7 +318,9 @@ void PunctualShadowMaps::recordLight(vk::CommandBuffer commandBuffer,
       extent, std::span<const vk::RenderingAttachmentInfo>{}, &depth_attachment, kCubeViewMask);
 
     commandBuffer.beginRendering(rendering_info);
-    commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, graphicsPipeline);
+    // Both pipelines share the layout, so the sets bound below survive a switch between them.
+    vk::Pipeline boundPipeline = depthOnlyPipeline;
+    commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, boundPipeline);
     setFullExtentViewportAndScissor(commandBuffer, extent);
     const std::array<uint32_t, 1> dynamicOffsets = { static_cast<uint32_t>(slot * PUNCTUAL_SHADOW_SLOT_STRIDE) };
     commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pipelineLayout, 0, sets, dynamicOffsets);
@@ -317,7 +333,14 @@ void PunctualShadowMaps::recordLight(vk::CommandBuffer commandBuffer,
       [&](const AABB &casterBounds, const Mesh * /*mesh*/) {
           return cullingEnabled && !castsIntoPunctualShadow(casterBounds, light.position, light.farPlane);
       },
-      [&](const glm::mat4 &modelMatrix, uint32_t object_index, Mesh * /*mesh*/) {
+      [&](const glm::mat4 &modelMatrix, uint32_t object_index, Mesh *mesh) {
+          const vk::Pipeline wanted =
+            mesh != nullptr && mesh->hasMaskedMaterial() ? graphicsPipeline : depthOnlyPipeline;
+          castersAlphaTested += wanted == graphicsPipeline ? 1U : 0U;
+          if (wanted != boundPipeline) {
+              commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, wanted);
+              boundPipeline = wanted;
+          }
           const ShadowPushConstants push = makeShadowPush(modelMatrix, object_index);
           commandBuffer.pushConstants(pipelineLayout,
             vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment,
@@ -334,6 +357,7 @@ void PunctualShadowMaps::recordSkippedPass(vk::CommandBuffer commandBuffer)
 {
     castersDrawn = 0;
     castersConsidered = 0;
+    castersAlphaTested = 0;
     if (!cubeArray) { return; }
     // Never read (the scene UBO counts no cubes), so UNDEFINED is safe; it waits out the last frame's sampling.
     Kataglyphis::recordImageBarrier(commandBuffer,
@@ -355,6 +379,7 @@ void PunctualShadowMaps::cleanUp()
 {
     // Idempotent and reusable: the renderer re-inits this when the swapchain's image count changes.
     if (!device) { return; }
+    destroyDepthOnlyPipeline();
     Kataglyphis::destroyPipelineAndLayout(device->getLogicalDevice(), graphicsPipeline, pipelineLayout);
     faceMatrixDescriptors.cleanUp();
     for (auto &buffer : faceMatrixBuffers) { buffer.cleanUp(); }
