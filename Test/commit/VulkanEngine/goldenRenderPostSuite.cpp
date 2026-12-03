@@ -956,6 +956,99 @@ TEST(GoldenRender, DitherBreaksAGradientsBandsAndKeepsItsMean)
     GTEST_LOG_(INFO) << smooth_tiles << " smooth tiles: tile mean error banded " << banded_error << ", dithered "
                      << dithered_error << "; " << moved << " bytes moved, at most " << widest
                      << "; mean against the exact levels: banded " << banded_bias << ", dithered " << shift;
+
+    // DIAG-only: tonemappers.slang's dither_offset for a pixel, the 8x8 rank in 1/64 steps; no assertion reads it.
+    const auto bayer_offset = [](uint32_t x, uint32_t y) {
+        const uint32_t row = y & 7U;
+        const uint32_t v = (x & 7U) ^ row;
+        const uint32_t rank = ((v & 1U) << 5U) | ((row & 1U) << 4U) | ((v & 2U) << 2U) | ((row & 2U) << 1U)
+                              | ((v & 4U) >> 1U) | ((row & 4U) >> 2U);
+        return (static_cast<double>(rank) + 0.5) / 64.0 - 0.5;
+    };
+    double diag_tile_sum = 0.0;
+    for (uint32_t y = 0; y < 8U; ++y) {
+        for (uint32_t x = 0; x < 8U; ++x) { diag_tile_sum += bayer_offset(x, y); }
+    }
+    GTEST_LOG_(INFO) << "DIAG-bayer tile sum " << diag_tile_sum << " (zero when the 64 ranks are a permutation)";
+
+    // DIAG-only: the first top-row pixels, the gradient the offset is checked on, one line a pixel.
+    for (uint32_t x = 0; x < std::min<uint32_t>(16U, width); ++x) {
+        const std::size_t pixel = x;
+        const double offset = bayer_offset(x, 0U);
+        GTEST_LOG_(INFO) << "DIAG-px x=" << x << " y=0 in=" << hdr[pixel * 4U] << "/" << hdr[pixel * 4U + 1U] << "/"
+                         << hdr[pixel * 4U + 2U] << " exact=" << exact[pixel][0] << "/" << exact[pixel][1] << "/"
+                         << exact[pixel][2] << " bayer=" << offset
+                         << " predicted=" << std::round(exact[pixel][0] + offset) << "/"
+                         << std::round(exact[pixel][1] + offset) << "/" << std::round(exact[pixel][2] + offset)
+                         << " device=" << +dithered[pixel * 4U] << "/" << +dithered[pixel * 4U + 1U] << "/"
+                         << +dithered[pixel * 4U + 2U] << " banded=" << +banded[pixel * 4U] << "/"
+                         << +banded[pixel * 4U + 1U] << "/" << +banded[pixel * 4U + 2U];
+    }
+
+    // DIAG-only: the device against the exact levels and against the CPU model, on the channels the shift uses.
+    double diag_model_bias = 0.0;
+    double diag_device_model = 0.0;
+    std::size_t diag_channels = 0;
+    std::size_t diag_device_off = 0;
+    std::size_t diag_device_up = 0;
+    std::size_t diag_banded_off = 0;
+    for (std::size_t i = 0; i < banded.size(); ++i) {
+        if (i % 4U == 3U) { continue; }
+        const std::size_t pixel = i / 4U;
+        const double level = exact[pixel][i % 4U];
+        if (level < 1.0 || level > 254.0) { continue; }
+        const double offset = bayer_offset(static_cast<uint32_t>(pixel % width), static_cast<uint32_t>(pixel / width));
+        const double model = std::round(level + offset);
+        const double device = static_cast<double>(dithered[i]);
+        ++diag_channels;
+        diag_model_bias += model - level;
+        diag_device_model += device - model;
+        diag_device_off += std::abs(device - model) > 0.5 ? 1U : 0U;
+        diag_device_up += device - model > 0.5 ? 1U : 0U;
+        diag_banded_off += std::abs(static_cast<double>(banded[i]) - std::round(level)) > 0.5 ? 1U : 0U;
+    }
+    const auto diag_n = static_cast<double>(diag_channels);
+    GTEST_LOG_(INFO) << "DIAG-means over " << diag_channels << " channels: device-exact " << shift << ", model-exact "
+                     << diag_model_bias / diag_n << ", device-model " << diag_device_model / diag_n << ", banded-exact "
+                     << banded_bias;
+    GTEST_LOG_(INFO) << "DIAG-device off the model at " << diag_device_off << " channels, " << diag_device_up
+                     << " of them above; banded off round(exact) at " << diag_banded_off;
+
+    // DIAG-only: the smooth tiles again, with the CPU model's levels in place of the device's.
+    double diag_model_tile = 0.0;
+    std::size_t diag_tiles = 0;
+    for (uint32_t ty = 0; ty + 8U <= height; ty += 8U) {
+        for (uint32_t tx = 0; tx + 8U <= width; tx += 8U) {
+            std::array<double, 3> diag_low{ 255.0, 255.0, 255.0 };
+            std::array<double, 3> diag_high{ 0.0, 0.0, 0.0 };
+            std::array<double, 3> diag_want{};
+            std::array<double, 3> diag_model{};
+            for (uint32_t k = 0; k < 64U; ++k) {
+                const uint32_t x = tx + k % 8U;
+                const uint32_t y = ty + k / 8U;
+                const std::size_t pixel = static_cast<std::size_t>(y) * width + x;
+                const double offset = bayer_offset(x, y);
+                for (std::size_t c = 0; c < 3U; ++c) {
+                    diag_low[c] = std::min(diag_low[c], exact[pixel][c]);
+                    diag_high[c] = std::max(diag_high[c], exact[pixel][c]);
+                    diag_want[c] += exact[pixel][c];
+                    diag_model[c] += std::round(exact[pixel][c] + offset);
+                }
+            }
+            bool diag_smooth = true;
+            for (std::size_t c = 0; c < 3U; ++c) {
+                diag_smooth =
+                  diag_smooth && diag_high[c] - diag_low[c] < 1.0 && diag_low[c] > 1.0 && diag_high[c] < 254.0;
+            }
+            if (!diag_smooth) { continue; }
+            ++diag_tiles;
+            for (std::size_t c = 0; c < 3U; ++c) { diag_model_tile += std::abs(diag_model[c] - diag_want[c]) / 64.0; }
+        }
+    }
+    GTEST_LOG_(INFO) << "DIAG-tile error over " << diag_tiles << " smooth tiles (the test counted " << smooth_tiles
+                     << "): model " << diag_model_tile / (3.0 * static_cast<double>(diag_tiles)) << ", device "
+                     << dithered_error << ", banded " << banded_error;
+
     EXPECT_GT(banded_error, 0.08) << "plain rounding shows no bands on the smooth tiles";
     EXPECT_LT(dithered_error, 0.3 * banded_error) << "the dither left the bands";
     EXPECT_LE(widest, 1) << "the dither moved a byte by more than one level";
