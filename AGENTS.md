@@ -206,7 +206,7 @@ copy the hub's templates: re-copy them after an upstream change, never edit them
 
 ## Critical Invariant: Submodule Pins
 
-Builds are only supported against the **recorded submodule gitlinks**; `git submodule update --checkout --recursive`
+Code builds are only supported against the **recorded submodule gitlinks**; `git submodule update --checkout --recursive`
 restores them. To keep a drifted submodule, update the gitlink AND fix the fallout in the same change. For local
 work on the newest code, use the hub's `git-sync-branches.sh` ([how](third_party/ANTfrastructure/docs/adopting-in-a-new-project.md#putting-every-checkout-on-its-branch)).
 
@@ -274,8 +274,8 @@ whose row stays: fix, never silence
 
 A push or PR runs Linux x64 (not on a docs-only commit) and the gates. The other lanes run on `[ci windows]`,
 `[ci arm64]` or `[ci riscv64]` in a commit message, or by hand. Every push to `main` is a release. No lane has a
-GPU: the GPU suites run on llvmpipe and lavapipe. The job bodies come unpinned from the hub's `develop`, so a hub
-push changes this CI on its next run. Every lane and <a id="the-riscv64-lane"></a>the riscv64 GPU shards:
+GPU: the GPU suites run on llvmpipe and lavapipe. The CI workflows follow the hub's `develop` by owner directive, so a hub
+push changes them at once. Every lane and <a id="the-riscv64-lane"></a>the riscv64 GPU shards:
 [`docs/source/ci.md`](docs/source/ci.md).
 
 ## Code Conventions (C++ engine)
