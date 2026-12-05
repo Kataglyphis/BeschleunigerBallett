@@ -139,3 +139,52 @@ TEST(OrbitCameraUnit, TheCameraStartsOneUnitOutAndKeepsAPositiveRadius)
         EXPECT_FLOAT_EQ(camera.get_orbit().radius, 1.0F) << broken;
     }
 }
+
+// Rust's idle spin: 30 degrees a second about the orbit's target, which stays put at the orbit's radius.
+TEST(OrbitCameraUnit, TheIdleSpinTurnsAboutTheTargetAtRustsRate)
+{
+    Camera camera;
+    camera.set_orbit(Kataglyphis::OrbitReach{ .radius = 10.0F, .radiusMin = 1.0F, .radiusMax = 20.0F });
+    const glm::vec3 target = camera.get_orbit_target();
+    const float yaw = camera.get_yaw();
+
+    camera.advance_auto_orbit(1.0F);
+    EXPECT_FLOAT_EQ(camera.get_yaw(), yaw) << "off until a load turns it on";
+
+    camera.set_auto_orbit(true);
+    camera.advance_auto_orbit(1.0F);
+    EXPECT_NEAR(camera.get_yaw(), yaw + 30.0F, 1e-3F);
+    expect_near(camera.get_orbit_target(), target, 1e-3F);
+    EXPECT_NEAR(glm::distance(camera.get_camera_position(), target), 10.0F, 1e-3F);
+    for (const float broken : { 0.0F, -1.0F, std::numeric_limits<float>::quiet_NaN() }) {
+        camera.advance_auto_orbit(broken);
+        EXPECT_NEAR(camera.get_yaw(), yaw + 30.0F, 1e-3F) << broken;
+    }
+}
+
+// As Rust's: a drag, a look and a fly key end the spin; the wheel and a still cursor do not.
+TEST(OrbitCameraUnit, ADragALookOrAFlyKeyEndsTheIdleSpin)
+{
+    Camera camera;
+    camera.set_orbit(Kataglyphis::OrbitReach{ .radius = 10.0F, .radiusMin = 1.0F, .radiusMax = 20.0F });
+    std::array<bool, GLFW_KEY_LAST + 1> keys{};
+
+    camera.set_auto_orbit(true);
+    camera.zoom_control(1.0F);
+    camera.orbit_control(0.0F, 0.0F);
+    camera.mouse_control(0.0F, 0.0F);
+    camera.key_control(keys, 0.5F);
+    EXPECT_TRUE(camera.auto_orbit());
+
+    camera.orbit_control(4.0F, 0.0F);
+    EXPECT_FALSE(camera.auto_orbit()) << "a drag";
+
+    camera.set_auto_orbit(true);
+    camera.mouse_control(1.0F, 0.0F);
+    EXPECT_FALSE(camera.auto_orbit()) << "a look";
+
+    camera.set_auto_orbit(true);
+    keys[GLFW_KEY_W] = true;
+    camera.key_control(keys, 0.5F);
+    EXPECT_FALSE(camera.auto_orbit()) << "a fly key";
+}

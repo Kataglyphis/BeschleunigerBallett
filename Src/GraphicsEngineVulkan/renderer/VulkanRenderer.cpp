@@ -609,6 +609,7 @@ void Kataglyphis::VulkanRenderer::publishLoadedModel()
     output.publishedFov = start.fov;
     output.publishedFlySpeed = start.movementSpeed;
     camera->set_orbit(orbitReach(start, metadata.bounds));
+    camera->set_auto_orbit(autoOrbit(framing));
 }
 
 auto Kataglyphis::VulkanRenderer::cloudDepthSourceForThisFrame() const -> CloudDepthSource
@@ -901,6 +902,8 @@ void Kataglyphis::VulkanRenderer::handleFrameSceneRequest(const GUISceneSharedVa
     const CameraPose start = startView(frameScene(scene->getLoadedModelMetadata(), fixed), fixed);
     camera->apply_pose(start);
     camera->set_orbit(orbitReach(start, scene->getLoadedModelMetadata().bounds));
+    // The user asked for the start view, so it stays still, as Rust's frame_scene.
+    camera->set_auto_orbit(false);
     // Rust's apply_framing leaves the shadow distance the user's.
     output.publishedFov = start.fov;
     output.publishedFlySpeed = start.movementSpeed;

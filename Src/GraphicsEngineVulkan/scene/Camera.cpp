@@ -78,17 +78,33 @@ Camera::Camera()
 
 void Camera::key_control(std::span<const bool> keys, float delta_time)
 {
+    const glm::vec3 before = camera_state.position;
     Kataglyphis::Frontend::apply_keyboard_input(controllerState(camera_state), keys, delta_time);
+    // Rust's fly controls end the idle spin once they move the eye.
+    if (camera_state.position != before) { autoOrbit = false; }
     update();
 }
 
 void Camera::mouse_control(float x_change, float y_change)
-{ Kataglyphis::Frontend::apply_mouse_input(controllerState(camera_state), x_change, y_change); }
+{
+    if (x_change != 0.0F || y_change != 0.0F) { autoOrbit = false; }
+    Kataglyphis::Frontend::apply_mouse_input(controllerState(camera_state), x_change, y_change);
+}
+
+void Camera::advance_auto_orbit(float delta_time)
+{
+    // Rust's AUTO_ORBIT_DEG_PER_S; a non-positive or NaN step turns nothing.
+    constexpr float kAutoOrbitDegreesPerSecond = 30.0F;
+    if (!autoOrbit || !(delta_time > 0.0F)) { return; }
+    Kataglyphis::Frontend::apply_orbit_drag(
+      controllerState(camera_state), orbit.radius, kAutoOrbitDegreesPerSecond * delta_time, 0.0F, 1.0F);
+}
 
 void Camera::orbit_control(float dx_points, float dy_points)
 {
     // GLFW reports a still cursor too; a non-finite delta would poison the pose for good.
     if ((dx_points == 0.0F && dy_points == 0.0F) || !std::isfinite(dx_points) || !std::isfinite(dy_points)) { return; }
+    autoOrbit = false;
     Kataglyphis::Frontend::apply_orbit_drag(
       controllerState(camera_state), orbit.radius, dx_points, dy_points, orbitDegreesPerPoint);
 }
