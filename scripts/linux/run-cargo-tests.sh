@@ -28,5 +28,5 @@ info "cargo: $(command -v cargo) ($(cargo --version 2>/dev/null || echo 'version
 export KATAGLYPHIS_REQUIRE_GPU=1
 
 info "=== OxidANT workspace test suite (cargo test --all) ==="
-# A child, not exec: xvfb-run as PID 1 omits its readiness signal.
-( cd "${RUST_PROJECT_DIR}" && xvfb-run -a bash "${CARGO_TEST_SH}" )
+# A child, not exec (xvfb-run as PID 1 omits its readiness signal); "$@" carries CI's --no-fail-fast to cargo.
+( cd "${RUST_PROJECT_DIR}" && xvfb-run -a bash "${CARGO_TEST_SH}" "$@" )
