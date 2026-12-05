@@ -12,6 +12,13 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Changed
+
+- `AGENTS.md` follows the family template's six numbered sections, as every other code repository's
+  does: what the project is, what the hub owns, submodule pins, pitfalls, build-run-test, docs. The
+  content is unchanged; former top-level sections are subsections, so their anchors still resolve.
+  `lint-gates.yml` and `scripts/linux/run-lint-gates.sh` turn on the hub's `agents-drift` gate.
+
 ### Fixed
 
 - A frame whose command buffer fails to end reports it (BACKLOG P3). Under `VULKAN_HPP_NO_EXCEPTIONS`

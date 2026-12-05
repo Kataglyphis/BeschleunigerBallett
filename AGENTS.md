@@ -7,7 +7,9 @@ with a Rust WebGPU sibling renderer: C++23/C17, CMake presets, Rust through Corr
 `third_party/ANTfrastructure`, for an existing implementation. Call or extend its canonical owner, passing
 project-specific values as arguments; new shared behaviour goes to [the hub](#rule-reusable-work-belongs-in-antfrastructure).
 
-## Start here: routing
+## 1. What this project is
+
+### Start here: routing
 
 | If you are doing this | Start with |
 | --- | --- |
@@ -18,7 +20,7 @@ project-specific values as arguments; new shared behaviour goes to [the hub](#ru
 | Touching render passes, barriers, frames-in-flight | Golden suites on the host GPU **and** `Invoke-SyncValidation.ps1` ([Testing](#testing)) |
 | Refactoring the renderer / device path | The verification loop in [`gpu-golden-testing.md`](docs/source/gpu-golden-testing.md); log it in [`cpp-renderer-improvements.md`](docs/source/cpp-renderer-improvements.md) |
 | "My build produced nothing" / "my deleted file still builds" | `-FreshContainer` ([containers](#containerized-windows-builds-stevedore)) |
-| Writing a script, module, or general-purpose doc | Probably upstream ([the reuse rule](#rule-reusable-work-belongs-in-antfrastructure)) |
+| Writing a script, module or general doc | Probably upstream ([the reuse rule](#rule-reusable-work-belongs-in-antfrastructure)) |
 | Bumping a submodule pin, or any dependency | Merge the App's PR or run `bash ./scripts/linux/renovate-local.sh` from WSL ([Renovate](#dependency-upgrades-renovate-as-a-local-cli)), never a bare `git submodule update --remote` |
 | Pushing and expecting CI to tell you something; releasing | [CI](#what-ci-runs-and-what-it-does-not). Before a push to `main`, raise `VERSION.txt` and give it a `CHANGELOG.md` section |
 | Changing the Rust WebGPU renderer | `third_party/OxidANT/crates/webgpu_renderer`, which owns its docs ([roadmap](third_party/OxidANT/crates/webgpu_renderer/docs/webgpu-renderer-roadmap.md)) |
@@ -46,9 +48,9 @@ archives pinned by SHA-256 in `Resources/assets.lock` and `Resources/skyboxes.lo
 AssetANT release and a new lock line: never commit a scene, and LFS is out
 ([what stays tracked, stamps, fixtures](docs/source/getting_started.md#scenes)).
 
-## What ANTfrastructure owns — links only
+## 2. What ANTfrastructure owns — links only
 
-These topics live in `third_party/ANTfrastructure`. **This file does not restate them**: it links
+This file links these hub topics and never restates them
 ([the consumer rule](third_party/ANTfrastructure/docs/INDEX.md#if-you-are-about-to-write-a-procedure-in-a-consumer-repo)).
 [`INDEX.md`](third_party/ANTfrastructure/docs/INDEX.md) maps every other topic to its owner.
 
@@ -66,93 +68,7 @@ These topics live in `third_party/ANTfrastructure`. **This file does not restate
 | Dependency upgrades; branch tips; a rewritten history | [`dependency-updates.md`](third_party/ANTfrastructure/docs/dependency-updates.md), [adopting § Submodules](third_party/ANTfrastructure/docs/adopting-in-a-new-project.md#submodule-maintenance) |
 | Lint and format rules; the shared CMake modules | [`code-quality-tooling.md`](third_party/ANTfrastructure/docs/code-quality-tooling.md), [`cmake/README.md`](third_party/ANTfrastructure/cmake/README.md) |
 
-## Fast path: Windows build, run, verify
-
-**On Windows, always build in Stevedore (Docker) through the container build script**: the host toolchain is not
-the one CI builds with.
-
-1. Build (default: all three clang-cl configurations; `-RunTests` adds the CPU suites):
-   `pwsh -ExecutionPolicy Bypass -File .\scripts\windows\Build-Windows-Container.ps1 -Configurations "clangcl-debug"`
-2. The artifacts stream back from the container `bb-build-persistent` into `build-clangcl-<config>\`: the
-   executables, `compile_commands.json`, `logs\`, the ASAN DLL in `bin\`.
-3. Run on the host from the **repo root** (no swapchain in a container; `Resources/` loads cwd-relative):
-   `scripts\windows\Invoke-ClangClDebug.ps1`, `Invoke-ClangClProfile.ps1`, `Invoke-ClangClRelease.ps1`.
-4. Changed rendering or the device path? The GPU suites *skip* in the container: run them on the host.
-
-## Build System Overview
-
-`CMakePresets.json` drives everything: pick a preset, never an ad-hoc CMake command line. **Trap:** host
-`cmake --list-presets` fails with `Unrecognized "version" field`: only the container's CMake reads these presets.
-
-- **The program is `BeschleunigerBallett`.** The MSI's `WIX_UPGRADE_GUID` and the MSIX `Identity Name`
-  (`GraphicsEngine`, `Msix.IdentityNameDefault`) keep the old value so an upgrade works; the .deb replaces `graphicsengine`. Keep the old
-  spelling in `Src/GraphicsEngineVulkan/` and its logger.
-- **An installed program finds its files from its own location** (`Src/shared/util/InstallPaths.hpp`), never the
-  working directory; every package lane proves it with `--check_resources`.
-- **The version is `VERSION.txt`.** Bump it with `bash ./scripts/linux/bump-version.sh <x.y.z>` and nothing else.
-- **Every build links OxidANT's cxx bridge through Corrosion, `--locked`.** Every configuration but Debug uses
-  `[profile.bridge]` (`panic = "unwind"`), so `guarded()` turns a loader panic into an error value, not an abort.
-
-### Windows configurations (Build-Windows.ps1)
-
-`scripts/windows/Build-Windows.ps1` is the single entry point, which the container script runs.
-`Build-Windows.config.psd1` maps its `-Configurations` to presets:
-
-| Configuration | Preset | Build dir | What you get |
-| --- | --- | --- | --- |
-| `clangcl-debug` | `x64-ClangCL-Windows-Debug` | `build-clangcl-debug` | Debug + **ASAN** + UBSan, FuzzTest fuzzing mode |
-| `clangcl-profile` | `x64-ClangCL-Windows-Profile` | `build-clangcl-profile` | RelWithDebInfo + tests/benchmarks |
-| `clangcl-release` | `x64-ClangCL-Windows-Release` | `build-clangcl-release` | Release + CPack packaging |
-| `msvc-debug`, `msvc-release` | `x64-MSVC-Windows-{Debug,Release}` | `build-msvc-{debug,release}` | MSVC (cl) builds, optional steps |
-
-- **Coverage stays OFF for the ClangCL presets**: with ASan the profile runtime comes from Microsoft's ASan DLL
-  and crashes the suites at exit after every test passed. Linux measures coverage.
-- **No `find`/`count`/`remove` on a defaulted-`==` struct under ClangCL**: the image's MSVC STL `static_assert`s
-  in its vectorized path ([`failure-modes.md`](third_party/ANTfrastructure/docs/failure-modes.md#static_assert-failed-unexpected-size-from-stdfind-under-clang-cl)).
-  Use `find_if` with a predicate until the image's VC Tools carry microsoft/STL#6298.
-
-### Sanitizer semantics
-
-The modules' behaviour is [the hub's](third_party/ANTfrastructure/cmake/README.md#sanitizers-what-the-modules-actually-do).
-`cmake/ProjectOptions.cmake` applies them for every build type on purpose; the MSVC Debug preset turns ASAN off.
-
-- <a id="there-is-no-windows-threadsanitizer"></a>**Only `linux-debug-tsan-clang` and `linux-debug-tsan-GNU` detect
-  data races.** There is no Windows ThreadSanitizer.
-- **With ASAN on, three places move the clang-cl Debug build to the release CRT**: the hub's `/MDd` strip, the
-  `CMAKE_MSVC_RUNTIME_LIBRARY` override and the Rust bridge's `CXXFLAGS`. Keep UBSan beside ASAN on Windows.
-
-## Containerized Windows Builds (Stevedore)
-
-Builds run in `ghcr.io/kataglyphis/kataglyphis_beschleuniger:winamd64`, as CI does
-([the mechanism](third_party/ANTfrastructure/docs/windows-container-build-performance.md#transports-how-to-set-up-both),
-[this repo's numbers](docs/source/container-build-caching.md); `-UseBindMount` is slower than the default tar-pipe here).
-The script takes `-Configurations`, **not** `-Preset`.
-
-- **`-FreshContainer` after a file deleted at the repo root** (the prune removes stale top-level directories only)
-  **and after ANY C++23 module-interface change**. `docker rm -f bb-build-persistent` resets a wedged build.
-- The script **fails the build** when the container produced no executables or one did not reach the host. Do
-  not "fix" that check.
-
-## Linux Builds
-
-- `scripts/linux/cmake-configure-build.sh --preset linux-debug-clang --build-dir build` configures and builds
-  ([`getting_started.md`](docs/source/getting_started.md#linux-workflow)). TSan is selected by preset only:
-  `--use-thread-sanitizer` errors out.
-- The Slang precompile is the pre-build hook, and its failure is **fatal**, so CI never goes green without SPIR-V.
-  Use `--allow-prebuild-failure` only deliberately.
-- Locally, pass `--build-dir /tmp/...` (a build dir on the bind-mounted tree breaks FetchContent and cargo) and a
-  named volume as `--cargo-cache-dir` ([the recipe](third_party/ANTfrastructure/docs/rancher-desktop-linux-containers.md#persisting-the-cargo-cache)).
-- A GCC build fits a 12 GB container at `--parallel 2`, not more: a GCC unit importing the renderer holds 5-6 GB.
-
-## Shaders: Slang (unified SPIR-V + WGSL)
-
-Vulkan entry points and material modules live under `Resources/ShadersSlang/`; shared math and WebGPU sources
-belong to `third_party/OxidANT/shaders/`, so make those changes in OxidANT and move its pin. Compiled output is
-gitignored, so a fresh clone compiles first
-([`shader-build-pipeline.md`](docs/source/shader-build-pipeline.md), [`shader-sharing.md`](docs/source/shader-sharing.md)).
-Keep the cloud-volume module named `noise_volume.slang`: `noise.slang` would shadow OxidANT's noise module.
-
-## Rule: Reusable Work Belongs in ANTfrastructure
+### Rule: Reusable Work Belongs in ANTfrastructure
 
 **Before writing a script, module, or doc here, ask whether another project could use it. If yes, it goes into
 `third_party/ANTfrastructure` and this repo consumes it — never a copy**
@@ -162,7 +78,7 @@ code, shaders, presets, the *payload* the shared drivers execute, and `Resolve-B
 <a id="shipping-a-change-that-spans-both-repos"></a>**A change spanning both repos** ships together, ANTfrastructure
 pushed **first** (CI resolves its actions at `@develop`), with the submodule pin bumped in the same change.
 
-### The wrapper map
+#### The wrapper map
 
 **To know what a wrapper does, read the upstream driver**; the wrapper only supplies the payload.
 
@@ -186,7 +102,7 @@ pushed **first** (CI resolves its actions at `@develop`), with the submodule pin
 `Invoke-ClangClDebug.ps1` keeps its own flow (CTest and the fuzz executables before launching) but takes
 `Resolve-AppExecutablePath` from `WindowsAppRunner.Common`.
 
-### CMake modules (local first, then ANTfrastructure)
+#### CMake modules (local first, then ANTfrastructure)
 
 `cmake/` comes before `third_party/ANTfrastructure/cmake/` on `CMAKE_MODULE_PATH`, so a same-named local file
 overrides an upstream one ([how](third_party/ANTfrastructure/cmake/README.md#consuming-them)). The local
@@ -196,7 +112,7 @@ always off, C++ modules mandatory as a hard `FATAL_ERROR`; it composes the upstr
 `-fms-compatibility-version` pin is upstream (`MYPROJECT_CLANG_CL_MS_COMPATIBILITY_VERSION`) and names the image's
 VC Tools: bump them together.
 
-### PowerShell module resolution
+#### PowerShell module resolution
 
 `scripts/windows/Resolve-BuildModule.ps1` imports the hub's `windows/scripts/modules/` first, then
 `scripts/windows/modules/`, which holds `Compare-Renderer.Common.psm1` only (a Pester case enforces it). It and `scripts/linux/lib/antfrastructure.sh`
@@ -204,7 +120,7 @@ copy the hub's templates: re-copy them after an upstream change, never edit them
 ([the template trees](third_party/ANTfrastructure/shared/config/README.md#the-template-trees-are-owners-too)).
 `Import-BuildModule` imports `WindowsScripts.Shared` unconditionally: a module's own imports stay private to it.
 
-## Critical Invariant: Submodule Pins
+## 3. Critical invariant: submodule pins
 
 Code builds are only supported against the **recorded submodule gitlinks**; `git submodule update --checkout --recursive`
 restores them. To keep a drifted submodule, update the gitlink AND fix the fallout in the same change. For local
@@ -224,7 +140,82 @@ behind, `--apply --dry-run` shows the plan. Run it from WSL. `--apply` moves eve
 its remote default branch tip and rewrites the other pins it reports; it stages nothing. CI never applies upgrades
 ([how](third_party/ANTfrastructure/docs/dependency-updates.md)).
 
-## Running on the Host (Windows)
+## 4. Pitfalls specific to this project
+
+### Build System Overview
+
+`CMakePresets.json` drives everything: pick a preset, never an ad-hoc CMake command line. **Trap:** host
+`cmake --list-presets` fails with `Unrecognized "version" field`: only the container's CMake reads these presets.
+
+- **The program is `BeschleunigerBallett`.** The MSI's `WIX_UPGRADE_GUID` and the MSIX `Identity Name`
+  (`GraphicsEngine`, `Msix.IdentityNameDefault`) keep the old value so an upgrade works; the .deb replaces `graphicsengine`. Keep the old
+  spelling in `Src/GraphicsEngineVulkan/` and its logger.
+- **An installed program finds its files from its own location** (`Src/shared/util/InstallPaths.hpp`), never the
+  working directory; every package lane proves it with `--check_resources`.
+- **The version is `VERSION.txt`.** Bump it with `bash ./scripts/linux/bump-version.sh <x.y.z>` and nothing else.
+- **Every build links OxidANT's cxx bridge through Corrosion, `--locked`.** Every configuration but Debug uses
+  `[profile.bridge]` (`panic = "unwind"`), so `guarded()` turns a loader panic into an error value, not an abort.
+
+#### Windows configurations (Build-Windows.ps1)
+
+`scripts/windows/Build-Windows.ps1` is the single entry point, which the container script runs.
+`Build-Windows.config.psd1` maps its `-Configurations` to presets:
+
+| Configuration | Preset | Build dir | What you get |
+| --- | --- | --- | --- |
+| `clangcl-debug` | `x64-ClangCL-Windows-Debug` | `build-clangcl-debug` | Debug + **ASAN** + UBSan, FuzzTest fuzzing mode |
+| `clangcl-profile` | `x64-ClangCL-Windows-Profile` | `build-clangcl-profile` | RelWithDebInfo + tests/benchmarks |
+| `clangcl-release` | `x64-ClangCL-Windows-Release` | `build-clangcl-release` | Release + CPack packaging |
+| `msvc-debug`, `msvc-release` | `x64-MSVC-Windows-{Debug,Release}` | `build-msvc-{debug,release}` | MSVC (cl) builds, optional steps |
+
+- **Coverage stays OFF for the ClangCL presets**: with ASan the profile runtime comes from Microsoft's ASan DLL
+  and crashes the suites at exit after every test passed. Linux measures coverage.
+- **No `find`/`count`/`remove` on a defaulted-`==` struct under ClangCL**: the image's MSVC STL `static_assert`s
+  in its vectorized path ([`failure-modes.md`](third_party/ANTfrastructure/docs/failure-modes.md#static_assert-failed-unexpected-size-from-stdfind-under-clang-cl)).
+  Use `find_if` with a predicate until the image's VC Tools carry microsoft/STL#6298.
+
+#### Sanitizer semantics
+
+The modules' behaviour is [the hub's](third_party/ANTfrastructure/cmake/README.md#sanitizers-what-the-modules-actually-do).
+`cmake/ProjectOptions.cmake` applies them for every build type on purpose; the MSVC Debug preset turns ASAN off.
+
+- <a id="there-is-no-windows-threadsanitizer"></a>**Only `linux-debug-tsan-clang` and `linux-debug-tsan-GNU` detect
+  data races.** There is no Windows ThreadSanitizer.
+- **With ASAN on, three places move the clang-cl Debug build to the release CRT**: the hub's `/MDd` strip, the
+  `CMAKE_MSVC_RUNTIME_LIBRARY` override and the Rust bridge's `CXXFLAGS`. Keep UBSan beside ASAN on Windows.
+
+### Containerized Windows Builds (Stevedore)
+
+Builds run in `ghcr.io/kataglyphis/kataglyphis_beschleuniger:winamd64`, as CI does
+([the mechanism](third_party/ANTfrastructure/docs/windows-container-build-performance.md#transports-how-to-set-up-both),
+[this repo's numbers](docs/source/container-build-caching.md); `-UseBindMount` is slower than the default tar-pipe here).
+The script takes `-Configurations`, **not** `-Preset`.
+
+- **`-FreshContainer` after a file deleted at the repo root** (the prune removes stale top-level directories only)
+  **and after ANY C++23 module-interface change**. `docker rm -f bb-build-persistent` resets a wedged build.
+- The script **fails the build** when the container produced no executables or one did not reach the host. Do
+  not "fix" that check.
+
+### Linux Builds
+
+- `scripts/linux/cmake-configure-build.sh --preset linux-debug-clang --build-dir build` configures and builds
+  ([`getting_started.md`](docs/source/getting_started.md#linux-workflow)). TSan is selected by preset only:
+  `--use-thread-sanitizer` errors out.
+- The Slang precompile is the pre-build hook, and its failure is **fatal**, so CI never goes green without SPIR-V.
+  Use `--allow-prebuild-failure` only deliberately.
+- Locally, pass `--build-dir /tmp/...` (a build dir on the bind-mounted tree breaks FetchContent and cargo) and a
+  named volume as `--cargo-cache-dir` ([the recipe](third_party/ANTfrastructure/docs/rancher-desktop-linux-containers.md#persisting-the-cargo-cache)).
+- A GCC build fits a 12 GB container at `--parallel 2`, not more: a GCC unit importing the renderer holds 5-6 GB.
+
+### Shaders: Slang (unified SPIR-V + WGSL)
+
+Vulkan entry points and material modules live under `Resources/ShadersSlang/`; shared math and WebGPU sources
+belong to `third_party/OxidANT/shaders/`, so make those changes in OxidANT and move its pin. Compiled output is
+gitignored, so a fresh clone compiles first
+([`shader-build-pipeline.md`](docs/source/shader-build-pipeline.md), [`shader-sharing.md`](docs/source/shader-sharing.md)).
+Keep the cloud-volume module named `noise_volume.slang`: `noise.slang` would shadow OxidANT's noise module.
+
+### Running on the Host (Windows)
 
 **Debug builds require the Vulkan validation layers**; without them the app dies at startup with `-1073740791`
 (`0xC0000409`). Install the Vulkan SDK (`winget install VulkanSDK`) or point `VK_LAYER_PATH` at
@@ -233,7 +224,50 @@ Profile/Release need them only with `KATAGLYPHIS_VULKAN_VALIDATION` set. The run
 relative `log_path` ([why](third_party/ANTfrastructure/docs/agentic-loop-build-matrix.md#windows-asan-note)). VSync is
 on by default (Fifo); the golden harness pins it off.
 
-## Testing
+### Code Conventions (C++ engine)
+
+- **Exceptions are disabled** (`-fno-exceptions`, `/EHs-`, `VULKAN_HPP_NO_EXCEPTIONS`). On creation and
+  allocation calls, `x = vkCheck(device.createX(info), "msg")` (`common/Utilities.hpp`) unwraps a
+  `ResultValue` and `vkCheck(result, "msg")` checks a bare result; both log and abort. `ASSERT_VULKAN` is retired.
+- Build graphics pipelines with `kataglyphis.vulkan.pipeline_builder`, naming the pass's attachment formats
+  (`setRenderingFormats`, `setViewMask`), never a hand-rolled create-info chain.
+- Every pass uses dynamic rendering (`common/RenderingHelper.hpp`) and sync2 barriers
+  (`common/ImageBarrierHelper.hpp`) and owns the layout transitions around it; there is no `VkRenderPass` or
+  `VkFramebuffer`. A device without `dynamicRendering` and `synchronization2` is rejected at selection.
+- The scene targets are one set for every frame in flight, so a pass's first barrier on one waits out the previous
+  frame's use. A scene pass takes `VulkanRenderer::sceneExtent()`, never the swapchain's
+  ([`post-processing.md`](docs/source/post-processing.md#the-scene-targets)).
+- Memory goes through VMA; `VulkanBuffer`/`VulkanImage` are move-only and release in the destructor (`cleanUp()`
+  is idempotent, for early teardown). `pipeline_cache/kataglyphis_pipeline.cache` is written on graceful shutdown only.
+- Slang emits `"main"` as the SPIR-V entry point, so every `pName` is `"main"`. Clip-space y is down in Vulkan and
+  up in WebGPU: a fullscreen pass inverts its uv with `fullscreen_uv_to_ndc` (`common/fullscreen.slang`), never by hand.
+- The editor docks beside the scene and `projection` centres the camera in the free rect: screen-space code must
+  derive from `projection`/`inv_projection`. The golden harness hides the editor (`setOverlayVisible(false)`).
+
+### Code Conventions (PowerShell scripts)
+
+- **Every `.ps1` and `.psm1` outside `third_party/` declares `#requires -Version 7.0`**
+  ([why](third_party/ANTfrastructure/docs/adopting-in-a-new-project.md#8-calling-conventions-what-every-consumer-looks-like)).
+- **Scripts are PascalCase `Verb-Noun`** with a `Get-Verb`-approved verb. Spell the case exactly when referencing
+  one: git pathspecs, ripgrep globs and the Linux lane are case-sensitive.
+- Pester suites are `<Subject>.Tests.ps1`, modules `<Area>.Common.psm1` with an explicit `Export-ModuleMember`.
+  Bash stays kebab-case (except `Run-AgenticLoop.sh`, beside its PowerShell twin).
+
+## 5. Build, run, test
+
+### Fast path: Windows build, run, verify
+
+**On Windows, always build in the Stevedore container**: the host toolchain is not CI's.
+
+1. Build (default: all three clang-cl configurations; `-RunTests` adds CPU suites):
+   `pwsh -ExecutionPolicy Bypass -File .\scripts\windows\Build-Windows-Container.ps1 -Configurations "clangcl-debug"`
+2. The artifacts stream back from the container `bb-build-persistent` into `build-clangcl-<config>\`: the
+   executables, `compile_commands.json`, `logs\`, the ASAN DLL in `bin\`.
+3. Run `BeschleunigerBallett` on the host from the **repo root** (no swapchain in a container):
+   `scripts\windows\Invoke-ClangClDebug.ps1`, `Invoke-ClangClProfile.ps1`, `Invoke-ClangClRelease.ps1`.
+4. GPU suites *skip* in the container: after a rendering change, run them on the host.
+
+### Testing
 
 - **C++ tests:** `ctest --test-dir <build-dir> --output-on-failure`. Host `ctest` cannot read a container-generated
   tree: run `.\build-clangcl-debug\commitTestSuite.exe` directly.
@@ -247,7 +281,7 @@ on by default (Fifo); the golden harness pins it off.
   Preserve `Compare-RendererPixels.ps1`'s three thresholds, messages and failure exit code; its exit 2 is never a pass.
 - **Pester** (`scripts/windows/tests/`) holds project-specific suites only; an upstream module's suite goes upstream.
   After an upstream change, run the hub's `windows/scripts/tests/Invoke-Tests.ps1`.
-- Periodically run more than the debug loop: `clangcl-profile`, sync validation, `Test-AllConfigs.ps1`.
+- Now and then also run `clangcl-profile`, sync validation, `Test-AllConfigs.ps1`.
 
 **Adding tests is always in scope.** A behaviour fix arrives with a test that would have caught it. Prefer
 assertions that survive driver and machine differences (structural pixel properties, invariants) over exact
@@ -270,54 +304,29 @@ whose row stays: fix, never silence
 - Keep them out of ctest discovery, which executes the binaries. The two abseil random headers come before
   `fuzztest.h`; a force-include breaks the module compile.
 
-## What CI runs, and what it does not
+### What CI runs, and what it does not
 
-A push or PR runs Linux x64 (not on a docs-only commit) and the gates. The other lanes run on `[ci windows]`,
-`[ci arm64]` or `[ci riscv64]` in a commit message, or by hand. Every push to `main` is a release. No lane has a
-GPU: the GPU suites run on llvmpipe and lavapipe. The CI workflows follow the hub's `develop` by owner directive, so a hub
-push changes them at once. Every lane and <a id="the-riscv64-lane"></a>the riscv64 GPU shards:
-[`docs/source/ci.md`](docs/source/ci.md).
+- A push or PR runs `linux-x64.yml` (not on a docs-only commit) and the gates.
+- `on-request.yml` starts `windows-x64.yml`, `windows-arm64-cross.yml`, `linux-arm64.yml` or `linux-riscv64.yml`
+  on `[ci windows]`, `[ci arm64]` or `[ci riscv64]`. `release.yml` runs on every push to `main`.
+- The gates: `lint-gates.yml`, `powershell-quality.yml`, `python-static.yml`, `python-refactor.yml`,
+  `mutation-gates.yml`, `code-quality-report.yml`, `security-audit.yml`, `submodule-pins.yml`, `renovate-entrypoint.yml`.
+- `reusable-linux.yml` is the Linux lanes' body; `retry-disk-refusal.yml` re-runs a disk refusal.
+- No lane has a GPU: the GPU suites run on llvmpipe and lavapipe. Workflows follow the hub's `develop`.
 
-## Code Conventions (C++ engine)
+Every lane and <a id="the-riscv64-lane"></a>the riscv64 GPU shards: [`docs/source/ci.md`](docs/source/ci.md).
 
-- **Exceptions are disabled** (`-fno-exceptions`, `/EHs-`, `VULKAN_HPP_NO_EXCEPTIONS`). On creation and
-  allocation calls, `x = vkCheck(device.createX(info), "msg")` (`common/Utilities.hpp`) unwraps a
-  `ResultValue` and `vkCheck(result, "msg")` checks a bare result; both log and abort. `ASSERT_VULKAN` is retired.
-- Build graphics pipelines with `kataglyphis.vulkan.pipeline_builder`, naming the pass's attachment formats
-  (`setRenderingFormats`, `setViewMask`), never a hand-rolled create-info chain.
-- Every pass uses dynamic rendering (`common/RenderingHelper.hpp`) and sync2 barriers
-  (`common/ImageBarrierHelper.hpp`) and owns the layout transitions around it; there is no `VkRenderPass` or
-  `VkFramebuffer`. A device without `dynamicRendering` and `synchronization2` is rejected at selection.
-- The scene targets are one set for every frame in flight, so a pass's first barrier on one waits out the previous
-  frame's use. A scene pass takes `VulkanRenderer::sceneExtent()`, never the swapchain's
-  ([`post-processing.md`](docs/source/post-processing.md#the-scene-targets)).
-- Memory goes through VMA; `VulkanBuffer`/`VulkanImage` are move-only and release in the destructor (`cleanUp()`
-  is idempotent, for early teardown). `pipeline_cache/kataglyphis_pipeline.cache` is written on graceful shutdown only.
-- Slang emits `"main"` as the SPIR-V entry point, so every `pName` is `"main"`. Clip-space y is down in Vulkan and
-  up in WebGPU: a fullscreen pass inverts its uv with `fullscreen_uv_to_ndc` (`common/fullscreen.slang`), never by hand.
-- The editor docks beside the scene and `projection` centres the camera in the free rect: screen-space code must
-  derive from `projection`/`inv_projection`. The golden harness hides the editor (`setOverlayVisible(false)`).
+### Agentic Loop
 
-## Code Conventions (PowerShell scripts)
-
-- **Every `.ps1` and `.psm1` outside `third_party/` declares `#requires -Version 7.0`**
-  ([why](third_party/ANTfrastructure/docs/adopting-in-a-new-project.md#8-calling-conventions-what-every-consumer-looks-like)).
-- **Scripts are PascalCase `Verb-Noun`** with a `Get-Verb`-approved verb. Spell the case exactly when referencing
-  one: git pathspecs, ripgrep globs and the Linux lane are case-sensitive.
-- Pester suites are `<Subject>.Tests.ps1`, modules `<Area>.Common.psm1` with an explicit `Export-ModuleMember`.
-  Bash stays kebab-case (except `Run-AgenticLoop.sh`, beside its PowerShell twin).
-
-## Agentic Loop
-
-A planner writes tasks to `BACKLOG.md`; an executor drains them one at a time. The planner adds tasks only to a
-drained queue; blocked `- [b]` tasks do not count. The loop and its prompts are
-[upstream's](third_party/ANTfrastructure/docs/windows-agentic-loop.md); this repo owns `scripts/agentic-loop/prompts/`.
+A planner adds tasks to a drained `BACKLOG.md` (blocked `- [b]` tasks do not count); an executor drains them one
+at a time. The loop is [upstream's](third_party/ANTfrastructure/docs/windows-agentic-loop.md); this repo owns
+`scripts/agentic-loop/prompts/`.
 **`.opencode/agents/` is generated: edit the overlay, never the generated file** ([README](scripts/agentic-loop/README.md)).
 
-## Docs
+## 6. Docs owned by this repo
 
 **Docs are short and precise**, written by [the hub's rules](third_party/ANTfrastructure/docs/writing-docs.md).
-Each topic has exactly one home here or in the hub; link, do not copy.
+Each topic has one home, here or in the hub: link it.
 
 | Where | Owns |
 | --- | --- |
@@ -334,5 +343,5 @@ Each topic has exactly one home here or in the hub; link, do not copy.
 | `docs/source/` | The site; a new page goes into `index.rst`'s toctree |
 | `scripts/agentic-loop/README.md` | The agentic loop's config, runners and prompt overlays |
 
-When you change build behaviour, update `docs/source/getting_started.md` and this file in the same change, and
-`README.md` only when its quick start or highlights change.
+A build change updates `docs/source/getting_started.md` and this file in the same commit, and `README.md` only
+when its quick start or highlights change.
