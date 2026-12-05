@@ -353,7 +353,6 @@ class VulkanRenderer
     Scene *scene;
     Camera *camera;
     // Whether the last load moved the camera, so a scene that keeps the fixed pose after it gets that pose back.
-    bool lastLoadFramed = false;
 
     // A copy of the settings the last per-frame call passed, for the paths that run outside one (addModel, resizes).
     RenderSettings frameSettings;
@@ -493,7 +492,7 @@ class VulkanRenderer
     // render_finished_by_image/images_in_flight_fences) live in FrameSync; see
     // kataglyphis.vulkan.frame_sync for why the sizing split is load-bearing.
     FrameSync frameSync;
-    void createSynchronization();
+    bool createSynchronization();
 
     // -- per-pass GPU timing (timestamp query pool); see
     // kataglyphis.vulkan.gpu_timing for the layout invariants (the per-image

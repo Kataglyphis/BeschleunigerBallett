@@ -602,15 +602,13 @@ void Kataglyphis::VulkanRenderer::publishLoadedModel()
     output.loadedModelCredit = metadata.credit;
     const CameraPose &fixed = camera->fixed_pose();
     const SceneFraming framing = frameScene(metadata, fixed);
-    if (const std::optional<CameraPose> start = startPose(framing, fixed, lastLoadFramed); start.has_value()) {
-        camera->apply_pose(*start);
-        output.publishedShadowDistance = start->shadowDistance;
-        output.publishedFov = start->fov;
-        output.publishedFlySpeed = start->movementSpeed;
-    }
-    // Rust reframes every load; a view kept here still orbits the new scene, at the depth of its centre ahead.
-    camera->set_orbit(orbitReach(camera->pose(framing.pose.shadowDistance), metadata.bounds));
-    lastLoadFramed = framing.framed;
+    // As Rust, every load starts at its start view, so no flown camera or its orbit carries over (owner, 2026-12-05).
+    const CameraPose start = startView(framing, fixed);
+    camera->apply_pose(start);
+    output.publishedShadowDistance = start.shadowDistance;
+    output.publishedFov = start.fov;
+    output.publishedFlySpeed = start.movementSpeed;
+    camera->set_orbit(orbitReach(start, metadata.bounds));
 }
 
 auto Kataglyphis::VulkanRenderer::cloudDepthSourceForThisFrame() const -> CloudDepthSource
@@ -1455,8 +1453,7 @@ bool Kataglyphis::VulkanRenderer::recreateSwapChain()
     bindCloudSceneDepth();
 
     create_command_buffers();
-    createSynchronization();
-    return true;
+    return createSynchronization();
 }
 
 bool Kataglyphis::VulkanRenderer::update_uniform_buffers(uint32_t image_index)
@@ -2601,11 +2598,21 @@ void Kataglyphis::VulkanRenderer::create_command_buffers()
     }
 }
 
-void Kataglyphis::VulkanRenderer::createSynchronization()
+bool Kataglyphis::VulkanRenderer::createSynchronization()
 {
-    frameSync.create(device->getLogicalDevice(), vulkanSwapChain.getNumberSwapChainImages());
+    vk::Result const result = createWithRetries(FRAME_SYNC_CREATE_ATTEMPTS,
+      [this] { return frameSync.create(device->getLogicalDevice(), vulkanSwapChain.getNumberSwapChainImages()); });
+    if (result != vk::Result::eSuccess) {
+        // No frame draws without them, so the run ends the way a lost device ends it.
+        spdlog::error(fmt::format("Frame synchronization failed {} times (last vk::Result={})",
+          FRAME_SYNC_CREATE_ATTEMPTS,
+          static_cast<int>(result)));
+        endRunOnVulkanError("Failed to create the frame synchronization objects!", vk::Result::eErrorDeviceLost);
+        return false;
+    }
     // Only ever after a drain or before the first frame, so every submit so far is complete.
     frameSerials.reset(frameSync.inFlightFenceCount());
+    return true;
 }
 
 void Kataglyphis::VulkanRenderer::create_uniform_buffers()
