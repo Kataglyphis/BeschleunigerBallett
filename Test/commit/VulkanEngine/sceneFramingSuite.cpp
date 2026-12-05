@@ -8,7 +8,6 @@
 #include <fstream>
 #include <glm/geometric.hpp>
 #include <glm/glm.hpp>
-#include <optional>
 #include <string>
 #include <system_error>
 
@@ -145,22 +144,31 @@ TEST(SceneFramingUnit, AnEightKilometreSceneIsFittedToItsBoundsFromTheFixedPoses
     EXPECT_LE(framing.pose.farPlane / framing.pose.nearPlane, 50000.0F * 1.001F);
 }
 
-// A load moves the camera only when it is framed, or back to the fixed pose after a framed one.
-TEST(SceneFramingUnit, TheStartPoseIsTheFramingOrTheFixedPoseAfterAFramedScene)
+// As Rust, every load starts at its start view: the framing, else the fixed pose, never the flown camera.
+TEST(SceneFramingUnit, EveryLoadStartsAtTheFramingOrTheFixedPose)
 {
     const CameraPose fixed{ .eye = glm::vec3(0.0F, 2.0F, 0.0F) };
-    const Kataglyphis::SceneFraming kept{ .framed = false, .source = FramingSource::FixedPose, .pose = fixed };
+    const Kataglyphis::SceneFraming unframed{ .framed = false, .source = FramingSource::FixedPose, .pose = fixed };
     CameraPose arena = fixed;
     arena.eye = arenaCamera().eye;
     const Kataglyphis::SceneFraming framed{ .framed = true, .source = FramingSource::ActiveCamera, .pose = arena };
 
-    const std::optional<CameraPose> at_arena = Kataglyphis::startPose(framed, fixed, false);
-    ASSERT_TRUE(at_arena.has_value());
-    EXPECT_EQ(at_arena->eye, arena.eye);
-    EXPECT_FALSE(Kataglyphis::startPose(kept, fixed, false).has_value()) << "the camera stays where the user flew";
-    const std::optional<CameraPose> back = Kataglyphis::startPose(kept, fixed, true);
-    ASSERT_TRUE(back.has_value()) << "a scene after a framed one gets the fixed pose and planes back";
-    EXPECT_EQ(back->eye, fixed.eye);
+    EXPECT_EQ(Kataglyphis::startView(framed, fixed).eye, arena.eye);
+    EXPECT_EQ(Kataglyphis::startView(unframed, fixed).eye, fixed.eye) << "an unframed load returns to the fixed pose";
+}
+
+// Rust's Framing::auto_orbit: a bounds fit spins, an authored camera and the fixed pose C++ keeps do not.
+TEST(SceneFramingUnit, OnlyABoundsFitSpins)
+{
+    const CameraPose fixed{};
+    const auto framing = [&fixed](bool framed, FramingSource source) {
+        return Kataglyphis::SceneFraming{ .framed = framed, .source = source, .pose = fixed };
+    };
+    EXPECT_TRUE(Kataglyphis::autoOrbit(framing(true, FramingSource::Bounds)));
+    EXPECT_TRUE(Kataglyphis::autoOrbit(framing(true, FramingSource::FixedPose))) << "Rust's Unchanged";
+    EXPECT_FALSE(Kataglyphis::autoOrbit(framing(true, FramingSource::ActiveCamera)));
+    EXPECT_FALSE(Kataglyphis::autoOrbit(framing(true, FramingSource::FirstCamera)));
+    EXPECT_FALSE(Kataglyphis::autoOrbit(framing(false, FramingSource::FixedPose))) << "kept at the fixed pose";
 }
 
 // Frame the scene: Rust's start view for an 8 km scene, fly speed and all, and the fixed pose for one C++ keeps there.

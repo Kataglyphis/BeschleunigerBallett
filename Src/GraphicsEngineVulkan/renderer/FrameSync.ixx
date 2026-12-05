@@ -13,6 +13,20 @@ export module kataglyphis.vulkan.frame_sync;
 import kataglyphis.vulkan.debug;
 
 export namespace Kataglyphis {
+// A failed FrameSync::create is tried this often before the run ends as a lost device (owner, 2026-12-05).
+inline constexpr int FRAME_SYNC_CREATE_ATTEMPTS = 3;
+
+// Calls create until it succeeds or the attempts run out, and returns its last result.
+template<typename Create> vk::Result createWithRetries(int attempts, Create &&create)
+{
+    vk::Result result = vk::Result::eErrorUnknown;
+    for (int attempt = 0; attempt < attempts; ++attempt) {
+        result = create();
+        if (result == vk::Result::eSuccess) { break; }
+    }
+    return result;
+}
+
 
 // Owns the renderer's frame-synchronization primitives, extracted verbatim
 // from VulkanRenderer. The deliberate split in sizing is the whole point of
@@ -37,9 +51,9 @@ class FrameSync
     // Allocates image_available/in_flight_fences sized frame_sync_count and
     // render_finished_by_image/images_in_flight_fences sized imageCount,
     // recreating from scratch (destroys any existing set first). On any
-    // creation failure frame_sync_count is set to 0 and the function returns
-    // early, exactly as the renderer did inline.
-    void create(vk::Device logicalDevice, uint32_t imageCount)
+    // creation failure frame_sync_count is set to 0 and the failing result is
+    // returned; the renderer retries it (createWithRetries).
+    [[nodiscard]] vk::Result create(vk::Device logicalDevice, uint32_t imageCount)
     {
         resetAndSize(logicalDevice, imageCount);
 
@@ -49,50 +63,52 @@ class FrameSync
         fence_create_info.flags = vk::FenceCreateFlagBits::eSignaled;
 
         for (uint32_t i = 0; i < frame_sync_count; i++) {
-            auto image_available_result_value = logicalDevice.createSemaphore(semaphore_create_info);
-            auto image_available_result = image_available_result_value.result;
-            auto image_available_handle = image_available_result_value.value;
-            auto in_flight_fence_result_value = logicalDevice.createFence(fence_create_info);
-            auto in_flight_fence_result = in_flight_fence_result_value.result;
-            auto in_flight_fence_handle = in_flight_fence_result_value.value;
+            // The pointer overloads return the failure, where the enhanced ones assert first.
+            vk::Semaphore image_available_handle{};
+            vk::Fence in_flight_fence_handle{};
+            vk::Result const image_available_result =
+              logicalDevice.createSemaphore(&semaphore_create_info, nullptr, &image_available_handle);
+            vk::Result const in_flight_fence_result =
+              logicalDevice.createFence(&fence_create_info, nullptr, &in_flight_fence_handle);
+            // A failed call leaves its handle undefined, so only a successful one is kept for cleanUp.
+            if (image_available_result == vk::Result::eSuccess) { image_available[i] = image_available_handle; }
+            if (in_flight_fence_result == vk::Result::eSuccess) { in_flight_fences[i] = in_flight_fence_handle; }
 
-            if (image_available_result != vk::Result::eSuccess || in_flight_fence_result != vk::Result::eSuccess
-                || !image_available_handle || !in_flight_fence_handle) {
+            if (image_available_result != vk::Result::eSuccess || in_flight_fence_result != vk::Result::eSuccess) {
                 spdlog::error(
                   fmt::format("Failed to create synchronization objects for frame {} (imageAvailable={}, fence={}).",
                     i,
                     static_cast<int>(image_available_result),
                     static_cast<int>(in_flight_fence_result)));
                 cleanUp(logicalDevice);
-                return;
+                return image_available_result != vk::Result::eSuccess ? image_available_result : in_flight_fence_result;
             }
 
-            image_available[i] = image_available_handle;
-            in_flight_fences[i] = in_flight_fence_handle;
-            debug::nameObject(logicalDevice, image_available_handle, debug::ObjectName("image available", i));
-            debug::nameObject(logicalDevice, in_flight_fence_handle, debug::ObjectName("frame in flight", i));
+            debug::nameObject(logicalDevice, image_available[i], debug::ObjectName("image available", i));
+            debug::nameObject(logicalDevice, in_flight_fences[i], debug::ObjectName("frame in flight", i));
         }
 
         for (uint32_t image = 0; image < imageCount; ++image) {
-            auto render_finished_result_value = logicalDevice.createSemaphore(semaphore_create_info);
-            auto render_finished_result = render_finished_result_value.result;
-            auto render_finished_handle = render_finished_result_value.value;
+            vk::Semaphore render_finished_handle{};
+            vk::Result const render_finished_result =
+              logicalDevice.createSemaphore(&semaphore_create_info, nullptr, &render_finished_handle);
 
-            if (render_finished_result != vk::Result::eSuccess || !render_finished_handle) {
+            if (render_finished_result != vk::Result::eSuccess) {
                 spdlog::error(fmt::format("Failed to create render-finished semaphore for swapchain image {} ({}).",
                   image,
                   static_cast<int>(render_finished_result)));
                 cleanUp(logicalDevice);
-                return;
+                return render_finished_result;
             }
 
             render_finished_by_image[image] = render_finished_handle;
-            debug::nameObject(logicalDevice, render_finished_handle, debug::ObjectName("render finished", image));
+            debug::nameObject(logicalDevice, render_finished_by_image[image], debug::ObjectName("render finished", image));
         }
 
         for (uint32_t image = 0; image < imageCount; ++image) { images_in_flight_fences[image] = nullptr; }
 
         current_frame = 0;
+        return vk::Result::eSuccess;
     }
 
     // Device-free half of create(): tears down any existing set, computes the

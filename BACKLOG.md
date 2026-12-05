@@ -255,21 +255,12 @@ New in both:
   frames in flight; count the waits as UploadQueue and ASManager do.
 - [ ] `C++` **Enhanced creation and query calls whose `.result` is checked still assert first** (S). On every
   swapchain recreation (a resize, an out-of-date acquire, and now every frame dropped for out of memory):
-  `FrameSync::create`'s `createSemaphore(info)` twice and `createFence(info)`, `GpuTimingSubsystem::create`'s
+  `GpuTimingSubsystem::create`'s
   `createQueryPool`, and `VulkanDevice::getSwapchainDetails`' `getSurfaceFormatsKHR` and `getSurfacePresentModesKHR`.
   At startup or shutdown: `VulkanDevice`'s `createPipelineCache` (and its retry), `getPipelineCacheData` and the two
   `enumerateDeviceExtensionProperties`; `VulkanInstance`'s instance extension and layer enumerations; `ShaderHelper`'s
   `createShaderModule` (startup and hot reload). Take the pointer overloads (the two-call enumeration with
-  `eIncomplete`), and teach the gate the `.result` reads. Decide what a failed `FrameSync::create` does: today no
-  frame draws again.
-- [ ] `C++` **Pinch and two-finger pan on a touch screen** (S, follows C9 part 2). Rust's OrbitController pinches and
-  pans (`apply_pinch`, `apply_pan`, `PAN_RADII_PER_POINT`); GLFW has no touch events, so the C++ editor has neither.
-  Only on a platform layer that reports touches; otherwise mark it won't-do.
-- [ ] `C++` **A kept camera's orbit after a load** (S). When a load keeps the camera (unframed after unframed), the
-  orbit is set ahead at the new scene's depth along the flown view; Rust reframes every load. Decide whether a kept
-  camera keeps its old radius instead, with a test either way.
-- [ ] `Shared` **The idle auto-orbit** (S). Rust spins a bounds-framed scene until the first drag (`auto_orbit`); the
-  C++ editor never spins. Port it behind the framing's `auto_orbit()`, off in the golden harness.
+  `eIncomplete`), and teach the gate the `.result` reads. `FrameSync::create` already takes them (2026-12-05).
 - [ ] `CI` **`run-cargo-tests.sh` forwards its arguments** (S). It calls the hub's `cargo_test.sh` without `"$@"`, so
   `--no-fail-fast` cannot reach cargo, and one crashed binary hides every binary after it.
 
@@ -286,6 +277,10 @@ committed to.
 - **Panics come back through the bridge in every build** (2026-11-18). OxidANT's `bridge` cargo profile
   (release with `panic = "unwind"`) serves BB's non-Debug configurations, so `guarded()` turns a panic
   into an error there too.
+- **Every load starts at its start view, as in Rust** (2026-12-05): the framing, else the fixed pose; a flown
+  camera and its orbit never carry over to the next scene.
+- **A failed `FrameSync::create` is retried, then ends the run as a lost device** (2026-12-05): three attempts,
+  then `endRunOnVulkanError(..., eErrorDeviceLost)`, since no frame draws without the objects.
 - **C++ adopts a glTF's first directional light as the Sun** (2026-11-18), as Rust does: direction and
   colour from the file, the intensity stays the GUI's.
 - **The vendored KTX tree, toml++ and the configure-time `cargo install` of cxxbridge are gone**
@@ -519,6 +514,9 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
 ## Recorded non-tasks
 
 So the next sweep stops here instead of re-deriving them.
+
+- Pinch and two-finger pan in the C++ editor (owner 2026-12-05): won't do. GLFW reports no touch events, so Rust's
+  `apply_pinch` and `apply_pan` have no input to read; only a platform layer with touches would bring them back.
 
 - Colosseum-web v3 (gltfpack `-cz`, owner 2026-12-01): not published. Against v2 it saves 0.65 MB of GLB and
   38 KB of archive with identical frames in both renderers, not worth a release; the decoder costs the wasm 4,274

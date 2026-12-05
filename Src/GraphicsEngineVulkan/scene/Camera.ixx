@@ -22,6 +22,10 @@ export class Camera
     void orbit_control(float dx_points, float dy_points);
     /// Moves toward the orbit's target by wheel notches, positive zooming in, with Rust's step and the reach's range.
     void zoom_control(float notches);
+    /// Rust's idle spin about the orbit's target, which a drag, a look or a fly key ends; the wheel does not.
+    void set_auto_orbit(bool on) { autoOrbit = on; }
+    [[nodiscard]] bool auto_orbit() const { return autoOrbit; }
+    void advance_auto_orbit(float delta_time);
 
     glm::vec3 get_camera_position() const { return camera_state.position; };
     glm::vec3 get_camera_direction() const { return glm::normalize(camera_state.front); };
@@ -64,6 +68,7 @@ export class Camera
     Kataglyphis::CameraPose fixedPose;
     Kataglyphis::OrbitReach orbit;
     float orbitDegreesPerPoint = 0.0F;
+    bool autoOrbit = false;
 
     void update();
 };

@@ -2,7 +2,6 @@ module;
 
 #include <glm/glm.hpp>
 
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -99,15 +98,12 @@ float zoomedRadius(float radius, float notches, const OrbitReach &reach);
 /// OxidANT's framing: at the scene's own camera, at its bounds past `fixed`'s depth range, else `fixed` (owner rule).
 SceneFraming frameScene(const SceneMetadata &metadata, const CameraPose &fixed);
 
+/// Rust's Framing::auto_orbit: only a bounds fit spins, never an authored camera or the fixed pose C++ keeps.
+inline bool autoOrbit(const SceneFraming &framing)
+{ return framing.framed && (framing.source == FramingSource::Bounds || framing.source == FramingSource::FixedPose); }
+
 /// The scene's start view, which Frame the scene returns to: its framing, else `fixed`, fly speed included.
 CameraPose startView(const SceneFraming &framing, const CameraPose &fixed)
 { return framing.framed ? framing.pose : fixed; }
-
-/// The pose a newly loaded scene starts at: its framing, else `fixed` after a framed scene, else none (the camera stays).
-std::optional<CameraPose> startPose(const SceneFraming &framing, const CameraPose &fixed, bool previousFramed)
-{
-    if (framing.framed || previousFramed) { return startView(framing, fixed); }
-    return std::nullopt;
-}
 
 }// namespace Kataglyphis
