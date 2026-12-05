@@ -149,8 +149,6 @@ New in both:
   runs by default: on llvmpipe (Dinosaurs, 1200x768) `Ssao` takes 491 ms in forward against 4 ms deferred, as much
   as the forward draw (`Main` 1012 ms against 516 for `Forward`). Reuse the prepass as the forward pass's depth
   (LessEqual, no depth write; needs invariant positions), or measure on a GPU host first and decide the default.
-- [ ] `CI` **Time the four post goldens under QEMU** (S). Phase 26's `goldenRenderPostSuite.cpp` (exposure, auto
-  exposure, bloom, SSAO; 24-61 s each on llvmpipe) joined the riscv64 `raster-*` shards unmeasured.
 - [ ] `C++` **A test unit that imports the renderer costs GCC 5-6 GB and 40-65 s** (M). Clang needs about 1 GB.
   Measured in Phase 22 on arm64 Debug: the import alone holds 4.9 GB under GCC, so each golden file costs
   5.7 GB however short. The thirteen such units (the eight goldens, `commitSuite`, `deviceLossSuite`,
