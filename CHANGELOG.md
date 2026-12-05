@@ -14,6 +14,14 @@ the GitHub releases themselves.
 
 ### Fixed
 
+- A failed `FrameSync::create` no longer leaves a run that never draws again (BACKLOG, owner 2026-12-05). It takes
+  the pointer overloads of `createSemaphore` and `createFence`, which return the failure where the enhanced ones
+  asserted, and returns it. The renderer tries it three times (`createWithRetries`), then ends the run as a lost
+  device. Tests: three `FrameSyncUnit` cases.
+- Every load starts at its start view, as Rust reframes every load (BACKLOG, owner 2026-12-05). An unframed scene
+  after an unframed one kept the flown camera and set its orbit ahead at the new scene's depth; it now returns to
+  the fixed pose. `startPose` and `lastLoadFramed` are gone. Test: `SceneFramingUnit.EveryLoadStartsAtTheFramingOrTheFixedPose`.
+- Pinch and two-finger pan are recorded as won't-do (owner 2026-12-05): GLFW reports no touch events.
 - The four post goldens are timed under QEMU (BACKLOG): 282-615 s each in run 47463511555, against a median
   of about 360 s for the raster tests around them. They need no shard of their own. `docs/source/ci.md` records
   the times.

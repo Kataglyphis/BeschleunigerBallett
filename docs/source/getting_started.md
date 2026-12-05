@@ -147,8 +147,9 @@ BeschleunigerBallett [model] [--adapter=<name>] [--gpu=auto|dedicated|integrated
 - A source build runs from the repository root, which holds `Resources/`; an installed one finds its
   files beside itself.
 
-The Camera tab's Frame the scene button returns to the scene's start view. View > Frame scene does
-the same. The field of view and the fly speed go back too, as in Rust.
+Each load starts at the scene's start view, as in Rust. That is its framing, else the fixed pose.
+The Camera tab's Frame the scene button returns to it. View > Frame scene does the same. The field
+of view and the fly speed go back too.
 
 The keys follow. One table binds them: `Src/shared/frontend/KeyBindings.ixx`, the Rust editor's
 `KEY_BINDINGS` row for row. The Camera tab's CONTROLS list shows it, and

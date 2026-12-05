@@ -2,7 +2,6 @@ module;
 
 #include <glm/glm.hpp>
 
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -102,12 +101,5 @@ SceneFraming frameScene(const SceneMetadata &metadata, const CameraPose &fixed);
 /// The scene's start view, which Frame the scene returns to: its framing, else `fixed`, fly speed included.
 CameraPose startView(const SceneFraming &framing, const CameraPose &fixed)
 { return framing.framed ? framing.pose : fixed; }
-
-/// The pose a newly loaded scene starts at: its framing, else `fixed` after a framed scene, else none (the camera stays).
-std::optional<CameraPose> startPose(const SceneFraming &framing, const CameraPose &fixed, bool previousFramed)
-{
-    if (framing.framed || previousFramed) { return startView(framing, fixed); }
-    return std::nullopt;
-}
 
 }// namespace Kataglyphis
