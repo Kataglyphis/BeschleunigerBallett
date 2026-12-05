@@ -14,6 +14,9 @@ the GitHub releases themselves.
 
 ### Fixed
 
+- The four post goldens are timed under QEMU (BACKLOG): 282-615 s each in run 47463511555, against a median
+  of about 360 s for the raster tests around them. They need no shard of their own. `docs/source/ci.md` records
+  the times.
 - A frame whose command buffer fails to end reports it (BACKLOG P3). Under `VULKAN_HPP_NO_EXCEPTIONS`
   vulkan.hpp's enhanced `end()`, `reset()`, `waitIdle()`, `getFenceStatus()`, four-argument
   `acquireNextImageKHR()` and `setDebugUtilsObjectNameEXT(info)` assert on a failure, so the renderer's checks
