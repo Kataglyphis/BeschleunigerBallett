@@ -34,8 +34,8 @@ renderer (native + browser), build automation, packaging, testing, documentation
 - **A Rust WebGPU sibling renderer** from [OxidANT](https://github.com/Kataglyphis/OxidANT), native and
   [in the browser](https://beschleunigerballette.jonasheinle.de/webgpu_demo.html), sharing OxidANT's shader math.
 - **OBJ and glTF 2.0/GLB scenes** from [AssetANT](https://github.com/Kataglyphis/AssetANT), pinned by SHA-256 in `Resources/assets.lock`.
-- **Five CI lanes:** Linux x64, arm64 and riscv64, Windows x64 and arm64; the GPU suites render on llvmpipe and lavapipe.
-- **Tooling:** CMake presets, coverage, benchmarks, fuzzing, CPack and MSIX packages with every licence text, Sphinx and Doxygen.
+- **Five CI lanes and the tooling:** Linux x64, arm64, riscv64, Windows x64, arm64. GPU suites render on llvmpipe and
+  lavapipe. CMake presets, coverage, benchmarks, fuzzing, CPack and MSIX with every licence, Sphinx and Doxygen.
 
 ## Quick start
 

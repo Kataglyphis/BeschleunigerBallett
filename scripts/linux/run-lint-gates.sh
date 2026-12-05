@@ -9,4 +9,4 @@ source "${SCRIPT_DIR}/lib/antfrastructure.sh"
 # The workflow conventions lint-gates.yml enforces; a caller's own value wins.
 export WORKFLOW_CONVENTIONS_GATE="${WORKFLOW_CONVENTIONS_GATE-sha-pin,permissions,job-timeout,artifact-error}"
 # Explicit root (one derived upstream grades the hub's tree), and --ratchets as lint-gates.yml passes it.
-antfrastructure_exec linux/scripts/run-lint-gates.sh "${KATAGLYPHIS_REPO_ROOT}" --ratchets "$@"
+antfrastructure_exec linux/scripts/run-lint-gates.sh "${KATAGLYPHIS_REPO_ROOT}" --ratchets --agents-drift "$@"

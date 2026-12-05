@@ -26,6 +26,8 @@ jobs:
     with:
       submodules: 'recursive'
       ratchets: true
+      # AGENTS.md keeps the template's six sections and names every workflow and Src module.
+      agents-drift: true
       # All four measured clean (0 findings); scripts/linux/run-lint-gates.sh enforces the same set.
       workflow-conventions: 'sha-pin,permissions,job-timeout,artifact-error'
 
