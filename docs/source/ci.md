@@ -114,7 +114,8 @@ the same steps. A push runs the merged jobs, whose matrix is the single part `al
 
 - **Tests.** The `static-analysis` job runs `scripts/linux/run-cargo-tests.sh` over the whole
   OxidANT workspace on both arches. The hub's `cargo_test.sh` runs `cargo test --all`, which
-  overrides a `-p`. It runs under Xvfb with `KATAGLYPHIS_REQUIRE_GPU=1`, as OxidANT's own lane
+  overrides a `-p`. The script forwards its arguments, and CI passes `--no-fail-fast`, so a crashed test
+  binary no longer hides the binaries after it. It runs under Xvfb with `KATAGLYPHIS_REQUIRE_GPU=1`, as OxidANT's own lane
   does, so a GPU test that finds no lavapipe fails instead of skipping. The variable's readers are
   the renderer's and `kataglyphis_gui`'s headless devices and the CLI's GUI test, which also needs
   `KATAGLYPHIS_REQUIRE_GST`.

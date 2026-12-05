@@ -256,6 +256,8 @@ TEST(BuildIntegrity, LinuxGpuRunsRequireTheGpuBeforeTheirVirtualDisplay)
     ASSERT_TRUE(cargo_display.has_value()) << cargo_path.string() << " runs OxidANT's tests under no xvfb-run";
     EXPECT_NE((*cargo)[*cargo_display].find("CARGO_TEST_SH"), std::string::npos)
       << cargo_path.string() << "'s xvfb-run must run the hub's cargo_test.sh";
+    EXPECT_NE((*cargo)[*cargo_display].find(R"("$@")"), std::string::npos)
+      << cargo_path.string() << "'s xvfb-run must forward its arguments, or CI's --no-fail-fast never reaches cargo";
     EXPECT_TRUE(requires_gpu_before(*cargo, 0, *cargo_display, true))
       << cargo_path.string() << " must export KATAGLYPHIS_REQUIRE_GPU=1 at top level before its xvfb-run";
 }

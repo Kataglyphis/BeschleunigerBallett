@@ -29,4 +29,5 @@ export KATAGLYPHIS_REQUIRE_GPU=1
 
 info "=== OxidANT workspace test suite (cargo test --all) ==="
 # A child, not exec: xvfb-run as PID 1 omits its readiness signal.
-( cd "${RUST_PROJECT_DIR}" && xvfb-run -a bash "${CARGO_TEST_SH}" )
+# The arguments reach cargo test, so CI's --no-fail-fast runs every binary past a crashed one.
+( cd "${RUST_PROJECT_DIR}" && xvfb-run -a bash "${CARGO_TEST_SH}" "$@" )
