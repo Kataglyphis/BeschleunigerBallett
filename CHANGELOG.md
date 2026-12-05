@@ -14,6 +14,7 @@ the GitHub releases themselves.
 
 ### Changed
 
+- The README's CI-lanes and tooling highlights merge, so it has six, as the family's README rule asks.
 - `AGENTS.md` follows the family template's six numbered sections, as every other code repository's
   does: what the project is, what the hub owns, submodule pins, pitfalls, build-run-test, docs. The
   content is unchanged; former top-level sections are subsections, so their anchors still resolve.
