@@ -258,7 +258,9 @@ weekly, in shards, never on a push.
   `RISCV64_GPU_SHARD=all` is the serial lane (CPU suites, then every GPU test), for a local host.
 - **The shards:**
   - `raster-1` to `raster-4`: every GPU test in no other shard, every fourth by ctest number in
-    each (`-I k,,4`, which intersects with the filter); 90 min per test.
+    each (`-I k,,4`, which intersects with the filter); 90 min per test. Phase 26's four post goldens
+    take 5-10 min each. Run 47463511555 timed exposure at 282 s and auto exposure at 615 s.
+    Bloom took 417 s and SSAO 384 s.
   - `clouds`: the cloud goldens; 150 min per test.
   - one solo shard each, 300 min, for the heavy path-traced tests (eight of the ten
     `GoldenRender.PathTracing*`, `PathTracedMaskCardShowsItsCutout`,
