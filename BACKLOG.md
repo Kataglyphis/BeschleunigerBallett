@@ -261,8 +261,6 @@ New in both:
   `enumerateDeviceExtensionProperties`; `VulkanInstance`'s instance extension and layer enumerations; `ShaderHelper`'s
   `createShaderModule` (startup and hot reload). Take the pointer overloads (the two-call enumeration with
   `eIncomplete`), and teach the gate the `.result` reads. `FrameSync::create` already takes them (2026-12-05).
-- [ ] `Shared` **The idle auto-orbit** (S). Rust spins a bounds-framed scene until the first drag (`auto_orbit`); the
-  C++ editor never spins. Port it behind the framing's `auto_orbit()`, off in the golden harness.
 - [ ] `CI` **`run-cargo-tests.sh` forwards its arguments** (S). It calls the hub's `cargo_test.sh` without `"$@"`, so
   `--no-fail-fast` cannot reach cargo, and one crashed binary hides every binary after it.
 

@@ -48,6 +48,8 @@ inline void process_camera_input(WindowType *window, CameraType *camera, float d
     camera->orbit_control(orbit_x, orbit_y);
     camera->zoom_control(window->take_scroll_change());
     camera->key_control(window->get_keys(), delta_time);
+    // After the input, so a frame that starts a drag or a look does not spin first; the golden harness never comes here.
+    camera->advance_auto_orbit(delta_time);
 }
 
 }// namespace Kataglyphis::Frontend

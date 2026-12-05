@@ -22,6 +22,14 @@ the GitHub releases themselves.
   after an unframed one kept the flown camera and set its orbit ahead at the new scene's depth; it now returns to
   the fixed pose. `startPose` and `lastLoadFramed` are gone. Test: `SceneFramingUnit.EveryLoadStartsAtTheFramingOrTheFixedPose`.
 - Pinch and two-finger pan are recorded as won't-do (owner 2026-12-05): GLFW reports no touch events.
+
+### Added
+
+- The C++ editor spins a bounds-framed scene until the first drag, as Rust does (BACKLOG). A load turns the spin on
+  when `autoOrbit(framing)` says so, Rust's `Framing::auto_orbit`. `Camera::advance_auto_orbit` then turns 30 degrees
+  a second about the orbit's target. A drag, a look or a fly key ends it, as do path tracing and Frame the scene;
+  the wheel does not. Only `App::run` advances it, so goldens never spin. Tests: two `OrbitCameraUnit` cases and
+  `SceneFramingUnit.OnlyABoundsFitSpins`.
 - The four post goldens are timed under QEMU (BACKLOG): 282-615 s each in run 47463511555, against a median
   of about 360 s for the raster tests around them. They need no shard of their own. `docs/source/ci.md` records
   the times.
