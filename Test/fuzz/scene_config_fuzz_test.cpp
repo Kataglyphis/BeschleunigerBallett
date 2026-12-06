@@ -1,9 +1,5 @@
 // GUI model selection reaches these, so hostile paths must not crash, hang or escape the resource tree.
 
-// Must precede fuzztest.h, which friend-declares them unincluded; a force-include would break module BMI synthesis.
-#include "absl/random/internal/distribution_caller.h"// IWYU pragma: keep
-#include "absl/random/internal/mock_helpers.h"// IWYU pragma: keep
-
 #include <algorithm>
 #include <filesystem>
 #include <string>

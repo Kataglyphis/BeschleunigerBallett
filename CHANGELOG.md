@@ -14,6 +14,17 @@ the GitHub releases themselves.
 
 ### Changed
 
+- The five fuzz executables become one `fuzzTestSuite`, built by ANTfrastructure's
+  `cmake/KataglyphisFuzzTest.cmake` as in AccelerANTgine, and registered with ctest: the ASan lane runs
+  its tests through ctest instead of a loop, and the Windows lanes start the one executable. The abseil
+  force-include and the Windows ASan helpers go; abseil and FuzzTest build with the tree's ASan.
+  `KATAGLYPHIS_RELEASE_COMMIT_TESTS` and `RELEASE_FUZZ_TESTS` become `KATAGLYPHIS_RELEASE_TESTS`, which
+  also builds the fuzz suite in the arm64 cross and riscv64 Release trees (unit mode).
+- New `fuzz.yml`: coverage-guided fuzzing (`linux-fuzz-clang`) of every fuzz target on Tuesdays and
+  Fridays and by hand, from a corpus kept in the Actions cache, through the hub's reusable lane.
+- Two build-integrity tests that matched the per-target fuzz lists give way to two that check the
+  Windows runners start the fuzz suite and that no Linux ctest exclude drops a fuzz test.
+
 - The README's CI-lanes and tooling highlights merge, so it has six, as the family's README rule asks.
 - `AGENTS.md` follows the family template's six numbered sections, as every other code repository's
   does: what the project is, what the hub owns, submodule pins, pitfalls, build-run-test, docs. The
@@ -22,6 +33,8 @@ the GitHub releases themselves.
 
 ### Fixed
 
+- `MyTestSuite.IntegerAdditionCommutes` overflowed `int` on large inputs; UBSan stops it under ctest, so it
+  adds in 64 bits.
 - A failed `FrameSync::create` no longer leaves a run that never draws again (BACKLOG, owner 2026-12-05). It takes
   the pointer overloads of `createSemaphore` and `createFence`, which return the failure where the enhanced ones
   asserted, and returns it. The renderer tries it three times (`createWithRetries`), then ends the run as a lost

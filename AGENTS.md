@@ -93,7 +93,7 @@ pushed **first** (CI resolves its actions at `@develop`), with the submodule pin
 | `scripts/linux/run-static-analysis-format.sh` / `build-coverage-{gcovr,llvm}.sh` | `linux/scripts/lib/code-quality.sh` / `coverage.sh` |
 | `scripts/linux/wasm-size-budget.sh` / `scripts/windows/Test-WasmSizeBudget.ps1` | `linux/scripts/lib/wasm-opt.sh` / `windows/scripts/modules/WindowsWasmOpt.Common.psm1` |
 | `scripts/linux/run-cargo-tests.sh` / `run-cargo-lints.sh` | `linux/scripts/02-toolchain/rust/cargo_test.sh` / `cargo_fmt_clippy.sh` |
-| `scripts/linux/run-lint-gates.sh`, `renovate-local.sh`, `ci-image-ref.sh` | the `linux/scripts/` files of the same names |
+| `scripts/linux/run-lint-gates.sh`, `renovate-local.sh` | the `linux/scripts/` files of the same names |
 | `scripts/windows/Invoke-SyncValidation.ps1` / `Test-AllConfigs.ps1` | `windows/scripts/modules/WindowsVulkanValidation.Common.psm1` / `WindowsBuildSweep.Common.psm1` |
 | `scripts/agentic-loop/Invoke-AgenticLoop.ps1` / `Run-AgenticLoop.sh` | `windows/scripts/modules/WindowsAgenticLoop.Common.psm1` / `linux/scripts/lib/agentic-loop.sh` |
 | `scripts/windows/generated-artifacts.txt` (pathspecs) | `shared/windows/tests/Repo.GeneratedArtifacts.Tests.ps1` |
@@ -299,12 +299,11 @@ whose row stays: fix, never silence
 `kataglyphis_add_fuzz_test(` by substring and looks around `return;`, `.value` and filesystem calls. Grep
 `buildIntegrity*Suite.cpp` and `BuildIntegrityScan.*` for a file's name before rewording a comment in it.
 
-**Fuzz targets** (`Test/fuzz/`):
-- On Linux the whole project builds with ASan (`linux-debug-asan-clang`): Abseil's `raw_hash_set` layout follows
-  ASan, so ASan on the targets alone is an ODR violation that crashes at startup.
+**Fuzz suite** (`Test/fuzz/`): one `fuzzTestSuite` from every `Test/fuzz/*.cpp`, built and registered with ctest
+by the hub's `KataglyphisFuzzTest.cmake`, which also gives abseil and FuzzTest the tree's ASan.
 - Never link `VulkanEngineCore`: the renderer's static initializers crash a bare fuzztest main.
-- Keep them out of ctest discovery, which executes the binaries. The two abseil random headers come before
-  `fuzztest.h`; a force-include breaks the module compile.
+- `linux-fuzz-clang` is coverage-guided fuzzing (`KATAGLYPHIS_FUZZING_MODE`); every other clang Debug tree runs
+  the seeds in unit mode.
 
 ### What CI runs, and what it does not
 

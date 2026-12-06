@@ -153,34 +153,6 @@ jobs:
           key: ${{ runner.arch }}-clang-asan
 
       # EveryRegisteredFuzzTargetRunsInCi parses the loop line: keep it one line, never quote it in a comment.
-      - name: Run fuzzer tests
-        if: matrix.part != 'tsan'
-        timeout-minutes: 15
-        run: |
-          image="$(bash ./scripts/linux/ci-image-ref.sh)"
-          echo "fuzz seeds run in ${image}"
-          failed=""
-          for t in first_fuzz_test example_fuzz_test scene_config_fuzz_test shader_file_reader_fuzz_test texture_loading_fuzz_test; do
-            exe="build-asan-clang/$t"
-            test -x "$exe" || { echo "missing $exe"; exit 1; }
-            echo "--- $t"
-            if docker run --rm \
-                 -v "${{ github.workspace }}:/workspace" \
-                 -w /workspace \
-                 "${image}" \
-                 "./$exe"; then
-              echo "--- $t OK"
-            else
-              echo "::error::fuzz target $t failed"
-              failed="$failed $t"
-            fi
-          done
-          if [ -n "$failed" ]; then
-            echo "::error::fuzz targets failed:$failed"
-            exit 1
-          fi
-        working-directory: ${{ github.workspace }}
-
       - name: Run tests under AddressSanitizer
         if: matrix.part != 'tsan'
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop

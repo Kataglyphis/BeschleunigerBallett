@@ -1,6 +1,7 @@
 {
  "workflows": {
   "code-quality-report.yml": {"label": "Code quality"},
+  "fuzz.yml": {"label": "Fuzzing", "group": "Quality"},
   "powershell-quality.yml": {"label": "PowerShell"},
   "python-refactor.yml": {"label": "Refactor preview"},
   "python-static.yml": {"label": "Python static"},
