@@ -3,11 +3,11 @@
 .opencode/commands/quality.md | long-share | 14.3
 .opencode/commands/quality.md | ids-per-k | 0.0
 .opencode/commands/quality.md | bold-per-k | 2.0
-AGENTS.md | avg-sentence | 15.1
+AGENTS.md | avg-sentence | 15.0
 AGENTS.md | long-share | 1.5
 AGENTS.md | ids-per-k | 0.0
 AGENTS.md | bold-per-k | 17.8
-AGENTS.md | words | 2986
+AGENTS.md | words | 2990
 README.md | avg-sentence | 13.7
 README.md | long-share | 0.0
 README.md | ids-per-k | 0.0
