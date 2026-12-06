@@ -18,7 +18,8 @@ CI runs in the family's three tiers
 - Tier 2, `nightly.yml` at 01:47 UTC, only when `develop` moved: the full Linux x64 round, the
   mutation gates, the code quality report and Windows x64. It publishes the docs site, and its
   `Nightly verdict` grades the commit.
-- Tier 3, a push to `main`: `release.yml` runs every lane, riscv64 included.
+- Tier 3, a push to `main`: `release.yml` runs every lane, riscv64 included, and `fuzz.yml`; a fuzz finding
+  stops the release.
 - CodeQL: `codeql.yml` runs on Sundays at 03:47 UTC and on every push to `main`. It analyses
   `actions` and `c-cpp`.
 
@@ -41,6 +42,7 @@ hand. Linux x64 skips a docs-only commit through `paths-ignore` (`'**.md'`, `doc
 | Security audit (osv-scanner over `uv.lock`; a new HIGH or CRITICAL advisory fails a push) | `security-audit.yml`: one `uses:` of the hub's lane | push and PR on `main`/`develop`, Mondays 07:50 UTC (report only), by hand |
 | Code quality measurements (`quality-report.sh` against the newest develop record; a regression is reported, an incomplete run fails) | `code-quality-report.yml`, with `quality-report: true` | nightly, by hand |
 | Mutation gates | `mutation-gates.yml`: one `uses:` of the hub's lane | nightly, by hand |
+| Coverage-guided fuzzing (`linux-fuzz-clang`, every target of the fuzz suite from a kept corpus) | `fuzz.yml`: one `uses:` of the hub's lane | Tuesdays and Fridays 04:17 UTC, by hand, before a release |
 | Python static analysis, PowerShell quality, Renovate entrypoint | `python-static.yml`, `powershell-quality.yml`, `renovate-entrypoint.yml`: one `uses:` each of the hub's lane | push and PR |
 | Linux x86_64 tier 1 (script suites, `clang-tests`, format check) | `linux-x64.yml` → `reusable-linux.yml` | push to `develop` minus docs-only commits, PR |
 | Linux x86_64 full round (every job, packages on a clean host, docs) | `linux-x64.yml` → `reusable-linux.yml` | nightly, release, by hand |
@@ -84,7 +86,7 @@ The workflows here are mostly wiring. The steps come from ANTfrastructure's comp
 (`prepare-linux-ci-host`, `run-in-linux-container`, `compiler-cache-restore`,
 `compiler-cache-save`, `clean-host-package-check`, `requested-lanes`, `run-pester-suite`,
 `retry-disk-refusal`) and reusable workflows (`lint-gates.yml`, `submodule-pins.yml`,
-`container-ci-windows.yml`, `container-ci-riscv64.yml`, `build-docs.yml`, `security-audit.yml`,
+`container-ci-windows.yml`, `container-ci-riscv64.yml`, `build-docs.yml`, `fuzz.yml`, `security-audit.yml`,
 `code-quality-report.yml` and others), resolved at its `develop` branch; `main` lags it.
 
 - There is no pin: a push to the hub's `develop` changes this repo's CI on the next run. That is
@@ -108,7 +110,7 @@ builds, so each architecture runs six jobs. Tier 1 runs only `clang-tests`
   logs `SYNC-HAZARD` or `VUID-` (the hub's `--fail-on-log-pattern`). The GUI input sweep is left out. It is also the only build
   of `Src/KomputePlayground` ([below](#rust-and-kompute-in-the-linux-jobs)).
 - `gcc`: the GCC build, its tests and coverage (Codecov's `gcc` flag).
-- `sanitizers`: ASan with the fuzz seeds, then TSan. It empties the compiler-cache directory
+- `sanitizers`: ASan (the fuzz suite's seeds included, through ctest), then TSan. It empties the compiler-cache directory
   between the halves, so `X64-clang-asan` and `X64-clang-tsan` stay apart.
 - `static-analysis`: the clang-format check (`run-static-analysis-format.sh --only-format-check`),
   one `linux-debug-clang` build for coverage (Codecov's `clang` flag) and the analyzers, the
@@ -167,8 +169,8 @@ the same steps. A push runs the merged jobs, whose matrix is the single part `al
 - `Build-Windows.ps1 -Configurations clangcl-debug,clangcl-profile,clangcl-release`, with the
   clang-format gate and the warning census (`-WarningCensus`).
 - The CPU-only suites (the GPU suites excluded by name), `compileTestSuite.exe`, the perf suite
-  (`perfTestSuite.exe` from the repo root, as ctest's `perf_suite_runs`), every fuzz target's seed
-  corpus (ten minutes each), and the renderer timing and pixel comparisons in validation-only mode.
+  (`perfTestSuite.exe` from the repo root, as ctest's `perf_suite_runs`), `fuzzTestSuite.exe` over its seeds
+  (ten minutes at most), and the renderer timing and pixel comparisons in validation-only mode.
   A comparison exits 2 when it found nothing to check: a warning on a GPU-less runner, never a pass.
 - Every check after the build runs, and the lane fails if any did.
 - `-StageTests` leaves the Release commit suite in `dist/windows-x64-tests`. The hub's
@@ -219,8 +221,8 @@ runs in the family image's arm64 bundle (`:winarm64`). On a cross build it:
 
 On `windows-11-arm` the commit suite runs whole, in two halves:
 
-- **Staged tests.** `-StageTests` builds the Release commit suite with
-  `KATAGLYPHIS_RELEASE_COMMIT_TESTS` and stages it in `dist\windows-arm64-tests` with compiled and
+- **Staged tests.** `-StageTests` builds the Release commit and fuzz suites with
+  `KATAGLYPHIS_RELEASE_TESTS` and stages it in `dist\windows-arm64-tests` with compiled and
   local Slang sources, OxidANT's pinned sources at their canonical `third_party` path, and test
   models (`Dinosaurs` included, which two `ObjParseUnit` tests parse). The hub's run job runs
   `tests.json` through its `Invoke-StagedTests.ps1`: the CPU suites (the commit suite minus the
@@ -261,7 +263,7 @@ the host, builds the `linux-riscv64-cross` preset (Debug,
   are disabled.
 - **No sanitizers, coverage or cargo suite.** The cross clang has no riscv64 compiler-rt. That is
   why `VulkanEngineCore`'s hard-wired Linux Debug `-fsanitize=address` skips a cross build
-  (`CMAKE_CROSSCOMPILING`) and the fuzz targets, which need ASan, skip themselves. OxidANT's own
+  (`CMAKE_CROSSCOMPILING`); the fuzz suite runs its seeds in unit mode without one. OxidANT's own
   riscv64 lane tests its crates.
 - **The Vulkan hook is off.** `source_vulkan_env` would source the x86_64 SDK's `setup-env.sh` and
   undo `riscv64_cross_env`'s `/opt/vulkan/active` paths.

@@ -1,9 +1,5 @@
 // Callers memcpy image_size bytes, so a size that disagrees with width * height * 4 is a heap overflow.
 
-// Must precede fuzztest.h, which friend-declares them unincluded; a force-include would break module BMI synthesis.
-#include "absl/random/internal/distribution_caller.h"// IWYU pragma: keep
-#include "absl/random/internal/mock_helpers.h"// IWYU pragma: keep
-
 #include <cstdint>
 #include <filesystem>
 #include <fstream>

@@ -12,6 +12,27 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Changed (2026-12-17, the fuzz suite comes from the hub)
+
+- The five fuzz executables become one `fuzzTestSuite`, built by ANTfrastructure's
+  `cmake/KataglyphisFuzzTest.cmake` as in AccelerANTgine, and registered with ctest: the ASan lane runs
+  its tests through ctest instead of a loop, and the Windows lanes start the one executable. The abseil
+  force-include and the Windows ASan helpers go; abseil and FuzzTest build with the tree's ASan. The module
+  fails the configure when `ABSL_TAG` is below FuzzTest's `absl_TAG`.
+  `KATAGLYPHIS_RELEASE_COMMIT_TESTS` and `RELEASE_FUZZ_TESTS` become `KATAGLYPHIS_RELEASE_TESTS`, which
+  also builds the fuzz suite in the arm64 cross and riscv64 Release trees (unit mode).
+- New `fuzz.yml`: coverage-guided fuzzing (`linux-fuzz-clang`) of every fuzz target on Tuesdays and
+  Fridays and by hand, from a corpus kept in the Actions cache, through the hub's reusable lane.
+  `release.yml` waits for it, so a finding stops the release.
+- Two build-integrity tests that matched the per-target fuzz lists give way to two that check the
+  Windows runners start the fuzz suite and that no Linux ctest exclude drops a fuzz test.
+- `scripts/linux/ci-image-ref.sh` goes with the fuzz-seed loop, its last caller.
+
+### Fixed (2026-12-17)
+
+- `MyTestSuite.IntegerAdditionCommutes` overflowed `int` on large inputs; UBSan stops it under ctest, so it
+  adds in 64 bits.
+
 ## [1.8.0] - 2026-12-16
 
 ### Added
