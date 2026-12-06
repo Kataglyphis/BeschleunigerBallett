@@ -270,8 +270,6 @@ New in both:
   camera keeps its old radius instead, with a test either way.
 - [ ] `Shared` **The idle auto-orbit** (S). Rust spins a bounds-framed scene until the first drag (`auto_orbit`); the
   C++ editor never spins. Port it behind the framing's `auto_orbit()`, off in the golden harness.
-- [ ] `CI` **`run-cargo-tests.sh` forwards its arguments** (S). It calls the hub's `cargo_test.sh` without `"$@"`, so
-  `--no-fail-fast` cannot reach cargo, and one crashed binary hides every binary after it.
 
 ---
 
