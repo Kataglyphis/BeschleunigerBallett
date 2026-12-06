@@ -16,7 +16,7 @@ hand. Linux x64 skips a docs-only commit through `paths-ignore` (`'**.md'`, `doc
 
 | Lane | Workflow | Trigger |
 | --- | --- | --- |
-| Lint gates (`lint` + `powershell-lint`) | `lint-gates.yml`: `lint` is one `uses:` of the hub's reusable lane, with `ratchets: true` | always, docs-only commits included; no `paths-ignore` |
+| Lint gates (`lint` + `powershell-lint`) | `lint-gates.yml`: `lint` is one `uses:` of the hub's reusable lane, with `ratchets: true` and `agents-drift: true` | always, docs-only commits included; no `paths-ignore` |
 | Submodule pins | `submodule-pins.yml`: one `uses:` of the hub's lane | always; no `paths-ignore` |
 | Security audit (osv-scanner over `uv.lock`; a new HIGH or CRITICAL advisory fails a push) | `security-audit.yml`: one `uses:` of the hub's lane | push and PR on `main`/`develop`, Mondays 07:50 UTC (report only), by hand |
 | Code quality measurements (`quality-report.sh` against the newest develop record; a regression is reported, an incomplete run fails) | `code-quality-report.yml`, with `quality-report: true` | every push and PR |
@@ -330,8 +330,9 @@ Building the site and the WebGPU demo locally:
 cannot: `yaml.safe_load` proves a workflow is valid YAML, not valid Actions, and a bash quoting or
 undefined-function bug only surfaces when that line runs, an hour into a gcc build.
 
-- **`lint`** is one `uses:` of the hub's reusable lane, with `submodules: 'recursive'` and
-  `ratchets: true`. Its `workflow-conventions` enforces all four of the hub's conventions
+- **`lint`** is one `uses:` of the hub's reusable lane, with `submodules: 'recursive'`,
+  `ratchets: true` and `agents-drift: true`. The last holds `AGENTS.md` to the template's six sections.
+  Section 1 names each `Src/` module. Section 5 names each workflow and the program. Its `workflow-conventions` enforces all four of the hub's conventions
   (`sha-pin`, `permissions`, `job-timeout`, `artifact-error`), and `run-lint-gates.sh` sets the
   same.
 - **`powershell-lint`** calls the hub's reusable `powershell-quality.yml` on `windows-2025`. Its
