@@ -149,6 +149,8 @@ struct EngineHarness
     {
         if (!Kataglyphis::environmentFlag("KATAGLYPHIS_MODEL_OVERRIDE")) { golden_scene.emplace(GOLDEN_SCENE_MODEL); }
         frame_golden_view(*camera);
+        // Every load starts at its start view, so an unframed scene returns to the golden view, not the build's own.
+        camera->set_fixed_pose(camera->pose(camera->fixed_pose().shadowDistance));
         // The goldens frame the whole image; the docked editor would shrink the scene into its viewport.
         gui->setOverlayVisible(false);
         // The goldens grade pixels FXAA would move; FxaaSmoothsTheRasterStaircaseAndLeavesFlatRegionsAlone turns it on.
@@ -167,6 +169,8 @@ struct EngineHarness
         renderer =
           std::make_unique<Kataglyphis::VulkanRenderer>(window.get(), scene.get(), camera.get(), settings, feedback);
         Kataglyphis::TestSupport::attachEditor(*gui, *renderer);
+        // The startup scene lands before a test places the camera, since a landing load reframes it.
+        wait_for_model();
     }
 
     EngineHarness(const EngineHarness &) = delete;

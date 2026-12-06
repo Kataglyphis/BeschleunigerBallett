@@ -21,6 +21,8 @@ the GitHub releases themselves.
 - Every load starts at its start view, as Rust reframes every load (BACKLOG, owner 2026-12-05). An unframed scene
   after an unframed one kept the flown camera and set its orbit ahead at the new scene's depth; it now returns to
   the fixed pose. `startPose` and `lastLoadFramed` are gone. Test: `SceneFramingUnit.EveryLoadStartsAtTheFramingOrTheFixedPose`.
+  The golden harness pins its view as the fixed pose (`Camera::set_fixed_pose`) and waits for the startup scene
+  before a test places the camera, since the landing load now reframes it.
 - Pinch and two-finger pan are recorded as won't-do (owner 2026-12-05): GLFW reports no touch events.
 
 ### Added

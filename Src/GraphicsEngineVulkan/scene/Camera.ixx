@@ -47,6 +47,8 @@ export class Camera
     const Kataglyphis::CameraPose &fixed_pose() const { return fixedPose; }
     /// Moves, turns and re-lenses the camera; the pose's shadow distance is the caller's.
     void apply_pose(const Kataglyphis::CameraPose &newPose);
+    /// The pose an unframed load returns to; the golden harness pins its own view in every build type.
+    void set_fixed_pose(const Kataglyphis::CameraPose &newFixedPose) { fixedPose = newFixedPose; }
     /// Orbits `reach` ahead from now on; a reach without a positive finite radius keeps the current one.
     void set_orbit(const Kataglyphis::OrbitReach &reach);
 
