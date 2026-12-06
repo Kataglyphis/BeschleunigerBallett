@@ -19,7 +19,8 @@ the GitHub releases themselves.
   its tests through ctest instead of a loop, and the Windows lanes start the one executable. The abseil
   force-include and the Windows ASan helpers go; abseil and FuzzTest build with the tree's ASan.
   `KATAGLYPHIS_RELEASE_COMMIT_TESTS` and `RELEASE_FUZZ_TESTS` become `KATAGLYPHIS_RELEASE_TESTS`, which
-  also builds the fuzz suite in the arm64 cross and riscv64 Release trees (unit mode).
+  also builds the fuzz suite in the Windows arm64 cross Release tree. The riscv64 Debug tree, which has no
+  sanitizer, now builds the fuzz suite too and runs its seeds under QEMU in unit mode.
 - New `fuzz.yml`: coverage-guided fuzzing (`linux-fuzz-clang`) of every fuzz target on Tuesdays and
   Fridays and by hand, from a corpus kept in the Actions cache, through the hub's reusable lane.
 - Two build-integrity tests that matched the per-target fuzz lists give way to two that check the

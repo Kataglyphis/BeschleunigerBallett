@@ -299,8 +299,8 @@ whose row stays: fix, never silence
 `kataglyphis_add_fuzz_test(` by substring and looks around `return;`, `.value` and filesystem calls. Grep
 `buildIntegrity*Suite.cpp` and `BuildIntegrityScan.*` for a file's name before rewording a comment in it.
 
-**Fuzz suite** (`Test/fuzz/`): one `fuzzTestSuite` from every `Test/fuzz/*.cpp`, built and registered with ctest
-by the hub's `KataglyphisFuzzTest.cmake`, which also gives abseil and FuzzTest the tree's ASan.
+**Fuzz suite** (`Test/fuzz/`): every `Test/fuzz/*.cpp` goes into one `fuzzTestSuite`. The hub's
+`KataglyphisFuzzTest.cmake` builds it and registers it with ctest. Abseil and FuzzTest get the tree's ASan.
 - Never link `VulkanEngineCore`: the renderer's static initializers crash a bare fuzztest main.
 - `linux-fuzz-clang` is coverage-guided fuzzing (`KATAGLYPHIS_FUZZING_MODE`); every other clang Debug tree runs
   the seeds in unit mode.
@@ -313,6 +313,7 @@ by the hub's `KataglyphisFuzzTest.cmake`, which also gives abseil and FuzzTest t
 - The gates: `lint-gates.yml`, `powershell-quality.yml`, `python-static.yml`, `python-refactor.yml`,
   `mutation-gates.yml`, `code-quality-report.yml`, `security-audit.yml`, `submodule-pins.yml`, `renovate-entrypoint.yml`.
 - `reusable-linux.yml` is the Linux lanes' body; `retry-disk-refusal.yml` re-runs a disk refusal.
+- `fuzz.yml` fuzzes twice a week and by hand.
 - No lane has a GPU: the GPU suites run on llvmpipe and lavapipe. Workflows follow the hub's `develop`.
 
 Every lane and <a id="the-riscv64-lane"></a>the riscv64 GPU shards: [`docs/source/ci.md`](docs/source/ci.md).

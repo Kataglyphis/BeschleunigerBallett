@@ -20,7 +20,7 @@ hand. Linux x64 skips a docs-only commit through `paths-ignore` (`'**.md'`, `doc
 | Submodule pins | `submodule-pins.yml`: one `uses:` of the hub's lane | always; no `paths-ignore` |
 | Security audit (osv-scanner over `uv.lock`; a new HIGH or CRITICAL advisory fails a push) | `security-audit.yml`: one `uses:` of the hub's lane | push and PR on `main`/`develop`, Mondays 07:50 UTC (report only), by hand |
 | Code quality measurements (`quality-report.sh` against the newest develop record; a regression is reported, an incomplete run fails) | `code-quality-report.yml`, with `quality-report: true` | every push and PR |
-| Coverage-guided fuzzing (`linux-fuzz-clang`, every target of the fuzz suite from a kept corpus) | `fuzz.yml`: one `uses:` of the hub's lane | Tuesdays and Fridays 04:17 UTC, by hand |
+| Coverage-guided fuzzing from a kept corpus | `fuzz.yml`: the hub's lane | Tuesdays and Fridays 04:17 UTC, by hand |
 | Mutation gates, Python static analysis, PowerShell quality, Renovate entrypoint | `mutation-gates.yml`, `python-static.yml`, `powershell-quality.yml`, `renovate-entrypoint.yml`: one `uses:` each of the hub's lane | push and PR |
 | Linux x86_64 (build, test, coverage, docs) | `linux-x64.yml` → `reusable-linux.yml` | push to `develop` minus docs-only commits, PR, by hand |
 | Linux x86_64 GUI input sweep (`gui-sweep`: the debug build, then only `GuiInputSweepNeverCrashesOrLosesTheDevice` on llvmpipe) | `linux-x64.yml` | Sundays 03:17 UTC, or by hand with `gui-sweep`; skips the lane's push jobs |
@@ -86,7 +86,7 @@ builds, so each architecture runs six jobs:
   logs `SYNC-HAZARD` or `VUID-` (the hub's `--fail-on-log-pattern`). The GUI input sweep is left out. It is also the only build
   of `Src/KomputePlayground` ([below](#rust-and-kompute-in-the-linux-jobs)).
 - `gcc`: the GCC build, its tests and coverage (Codecov's `gcc` flag).
-- `sanitizers`: ASan (the fuzz suite's seeds included, through ctest), then TSan. It empties the compiler-cache directory
+- `sanitizers`: ASan, then TSan. The fuzz seeds run in the ASan ctest. It empties the compiler-cache directory
   between the halves, so `X64-clang-asan` and `X64-clang-tsan` stay apart.
 - `static-analysis`: the clang-format check (`run-static-analysis-format.sh --only-format-check`),
   one `linux-debug-clang` build for coverage (Codecov's `clang` flag) and the analyzers, the

@@ -124,10 +124,11 @@ reads no clang 23 module file), and writes `logs/code-quality/iwyu.txt`. The
 
 Hub CON295 (c), owner decision D11 (fix first, then errors).
 
-**A warning in the product, a suite or the fuzz suite is an error.** `VulkanEngineCore` and `BeschleunigerBallett`
-(`Src/GraphicsEngineVulkan/CMakeLists.txt`), the suites and the fuzz suite (`Test/cmake/CommonTestBuild.cmake`)
-set CMake's `COMPILE_WARNING_AS_ERROR`, which CMake spells `-Werror`, or `/WX` under clang-cl. The suites take the
-project's warnings from `VulkanEngineCore`; the fuzz suite links `myproject_warnings` and `myproject_options` itself.
+**A warning in the product, a suite or the fuzz suite is an error.** The product's two targets set CMake's
+`COMPILE_WARNING_AS_ERROR` in `Src/GraphicsEngineVulkan/CMakeLists.txt`, and every suite sets it in
+`Test/cmake/CommonTestBuild.cmake`. CMake spells it `-Werror`, or `/WX` under clang-cl. The suites take the
+project's warnings from the engine library. The fuzz suite does not link that library, so it links the warnings
+and the options itself.
 `cmake --compile-no-warning-as-error` lifts the errors for one configure, say to try a compiler the image does not
 ship yet. The Kompute playground links no warning set and keeps the compiler's defaults.
 
@@ -174,7 +175,8 @@ functions a TU-local entity they exposed (`-WTU-local-entity-exposure`). clang-c
 `getenv` at eight sites, which `common/EnvironmentVariable.hpp` now reads through `getenv_s`.
 
 **riscv64 has the errors, not the census.** The lane cross-builds the same CMake, so its product, suites and fuzz suite
-build with `-Werror` too.
+build with `-Werror` too. Its Debug tree has no sanitizer, so the fuzz suite builds there too and runs its seeds in unit mode, as
+AccelerANTgine's riscv64 lane does.
 
 ## Known state (2026-10-06)
 
