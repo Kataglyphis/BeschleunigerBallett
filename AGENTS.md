@@ -255,6 +255,8 @@ on by default (Fifo); the golden harness pins it off.
 
 ## 5. Build, run, test
 
+Prefer local runs: [how](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/consumer-image-contract.md#run-it-locally-first).
+
 ### Fast path: Windows build, run, verify
 
 **On Windows, always build in the Stevedore container**: the host toolchain is not CI's.
