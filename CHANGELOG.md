@@ -22,6 +22,24 @@ the GitHub releases themselves.
 
 ### Fixed
 
+- A failed `FrameSync::create` no longer leaves a run that never draws again (BACKLOG, owner 2026-12-05). It takes
+  the pointer overloads of `createSemaphore` and `createFence`, which return the failure where the enhanced ones
+  asserted, and returns it. The renderer tries it three times (`createWithRetries`), then ends the run as a lost
+  device. Tests: three `FrameSyncUnit` cases.
+- Every load starts at its start view, as Rust reframes every load (BACKLOG, owner 2026-12-05). An unframed scene
+  after an unframed one kept the flown camera and set its orbit ahead at the new scene's depth; it now returns to
+  the fixed pose. `startPose` and `lastLoadFramed` are gone. Test: `SceneFramingUnit.EveryLoadStartsAtTheFramingOrTheFixedPose`.
+  The golden harness pins its view as the fixed pose (`Camera::set_fixed_pose`) and waits for the startup scene
+  before a test places the camera, since the landing load now reframes it.
+- Pinch and two-finger pan are recorded as won't-do (owner 2026-12-05): GLFW reports no touch events.
+
+### Added
+
+- The C++ editor spins a bounds-framed scene until the first drag, as Rust does (BACKLOG). A load turns the spin on
+  when `autoOrbit(framing)` says so, Rust's `Framing::auto_orbit`. `Camera::advance_auto_orbit` then turns 30 degrees
+  a second about the orbit's target. A drag, a look or a fly key ends it, as do path tracing and Frame the scene;
+  the wheel does not. Only `App::run` advances it, so goldens never spin. Tests: two `OrbitCameraUnit` cases and
+  `SceneFramingUnit.OnlyABoundsFitSpins`.
 - The four post goldens are timed under QEMU (BACKLOG): 282-615 s each in run 47463511555, against a median
   of about 360 s for the raster tests around them. They need no shard of their own. `docs/source/ci.md` records
   the times.

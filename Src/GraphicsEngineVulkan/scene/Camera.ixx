@@ -22,6 +22,10 @@ export class Camera
     void orbit_control(float dx_points, float dy_points);
     /// Moves toward the orbit's target by wheel notches, positive zooming in, with Rust's step and the reach's range.
     void zoom_control(float notches);
+    /// Rust's idle spin about the orbit's target, which a drag, a look or a fly key ends; the wheel does not.
+    void set_auto_orbit(bool on) { autoOrbit = on; }
+    [[nodiscard]] bool auto_orbit() const { return autoOrbit; }
+    void advance_auto_orbit(float delta_time);
 
     glm::vec3 get_camera_position() const { return camera_state.position; };
     glm::vec3 get_camera_direction() const { return glm::normalize(camera_state.front); };
@@ -43,6 +47,8 @@ export class Camera
     const Kataglyphis::CameraPose &fixed_pose() const { return fixedPose; }
     /// Moves, turns and re-lenses the camera; the pose's shadow distance is the caller's.
     void apply_pose(const Kataglyphis::CameraPose &newPose);
+    /// The pose an unframed load returns to; the golden harness pins its own view in every build type.
+    void set_fixed_pose(const Kataglyphis::CameraPose &newFixedPose) { fixedPose = newFixedPose; }
     /// Orbits `reach` ahead from now on; a reach without a positive finite radius keeps the current one.
     void set_orbit(const Kataglyphis::OrbitReach &reach);
 
@@ -64,6 +70,7 @@ export class Camera
     Kataglyphis::CameraPose fixedPose;
     Kataglyphis::OrbitReach orbit;
     float orbitDegreesPerPoint = 0.0F;
+    bool autoOrbit = false;
 
     void update();
 };

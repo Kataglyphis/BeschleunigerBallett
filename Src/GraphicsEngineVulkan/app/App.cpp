@@ -80,6 +80,8 @@ auto Kataglyphis::App::run(const AppOptions &options) -> AppOutcome
 
         Kataglyphis::Frontend::update_frame_timing(delta_time, last_time);
 
+        // A spin restarts the path tracer's mean every frame, so path tracing stops it as Rust does.
+        if (settings.renderer.pathTracing) { camera->set_auto_orbit(false); }
         // handle events for the camera
         Kataglyphis::Frontend::process_camera_input(window.get(), camera.get(), delta_time);
 

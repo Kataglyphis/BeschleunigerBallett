@@ -53,6 +53,39 @@ TEST(FrameSyncUnit, AdvanceFrameIsSafeWhenSyncCreationFailed)
     EXPECT_EQ(frame_sync.currentFrame(), 0U);
 }
 
+TEST(FrameSyncUnit, CreateIsRetriedUntilItSucceeds)
+{
+    int calls = 0;
+    vk::Result const result = Kataglyphis::createWithRetries(Kataglyphis::FRAME_SYNC_CREATE_ATTEMPTS, [&calls] {
+        return ++calls < Kataglyphis::FRAME_SYNC_CREATE_ATTEMPTS ? vk::Result::eErrorOutOfDeviceMemory
+                                                                 : vk::Result::eSuccess;
+    });
+    EXPECT_EQ(result, vk::Result::eSuccess);
+    EXPECT_EQ(calls, Kataglyphis::FRAME_SYNC_CREATE_ATTEMPTS) << "the last attempt still counts";
+}
+
+TEST(FrameSyncUnit, CreateStopsAfterTheAttemptsAndKeepsTheLastFailure)
+{
+    int calls = 0;
+    vk::Result const result = Kataglyphis::createWithRetries(Kataglyphis::FRAME_SYNC_CREATE_ATTEMPTS, [&calls] {
+        ++calls;
+        return vk::Result::eErrorOutOfHostMemory;
+    });
+    EXPECT_EQ(result, vk::Result::eErrorOutOfHostMemory) << "the renderer logs it before ending as a lost device";
+    EXPECT_EQ(calls, Kataglyphis::FRAME_SYNC_CREATE_ATTEMPTS);
+}
+
+TEST(FrameSyncUnit, CreateIsNotRepeatedAfterASuccess)
+{
+    int calls = 0;
+    vk::Result const result = Kataglyphis::createWithRetries(Kataglyphis::FRAME_SYNC_CREATE_ATTEMPTS, [&calls] {
+        ++calls;
+        return vk::Result::eSuccess;
+    });
+    EXPECT_EQ(result, vk::Result::eSuccess);
+    EXPECT_EQ(calls, 1);
+}
+
 TEST(FrameSyncUnit, ResetAndSizeSurvivesCleanUpsCounterReset)
 {
     Kataglyphis::FrameSync frame_sync;
