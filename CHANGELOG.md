@@ -36,6 +36,10 @@ the GitHub releases themselves.
 
 - `MyTestSuite.IntegerAdditionCommutes` overflowed `int` on large inputs; UBSan stops it under ctest, so it
   adds in 64 bits.
+- FuzzTest moves from `704efb3` (`release_2026-06-29`) to `9a8a033` on `main`, which `.gitmodules` now
+  tracks; the Renovate App had followed the release line back. The release reads an empty
+  `std::vector<uint8_t>` corpus entry past its buffer, which stopped both byte-vector targets on their first
+  coverage-guided run; upstream fixed it in `39e5d58`.
 - A failed `FrameSync::create` no longer leaves a run that never draws again (BACKLOG, owner 2026-12-05). It takes
   the pointer overloads of `createSemaphore` and `createFence`, which return the failure where the enhanced ones
   asserted, and returns it. The renderer tries it three times (`createWithRetries`), then ends the run as a lost

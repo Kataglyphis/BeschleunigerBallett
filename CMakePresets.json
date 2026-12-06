@@ -185,7 +185,7 @@
 		{
 			"name": "linux-fuzz-clang",
 			"displayName": "Linux Fuzz Clang",
-			"description": "FuzzTest's coverage-guided fuzzing mode with its own ASan, at -O1; the project's sanitizers and coverage off",
+			"description": "FuzzTest's coverage-guided fuzzing mode with its own ASan, at -O1 (the hub's KataglyphisFuzzTest.cmake); the project's sanitizers and coverage off",
 			"generator": "Ninja",
 			"binaryDir": "${sourceDir}/build-fuzz/",
 			"installDir": "${sourceDir}/build-fuzz/",
