@@ -48,7 +48,7 @@ inline auto executable_path() -> std::optional<std::filesystem::path>
 #endif
 }
 
-/// The folder of the running program's file; a Linux package starts it, or its bundled loader, in lib/<name>/.
+/// The folder of the running program's file; a Linux package starts it, or its bundled loader, in `lib/<name>/`.
 inline auto executable_directory() -> std::optional<std::filesystem::path>
 {
     const auto executable = executable_path();
@@ -56,7 +56,7 @@ inline auto executable_directory() -> std::optional<std::filesystem::path>
     return executable->parent_path();
 }
 
-/// bin/.. for every package, the program's own folder for a flat copy, lib/<name>/../.. for a Linux bundle.
+/// `bin/..` for every package, the program's own folder for a flat copy, `lib/<name>/../..` for a Linux bundle.
 inline auto executable_root_candidates(const std::filesystem::path &executable_dir)
   -> std::vector<std::filesystem::path>
 {
@@ -125,7 +125,7 @@ inline auto absolute_or_nothing(const std::optional<std::filesystem::path> &valu
     return value;
 }
 
-/// %LOCALAPPDATA%\<app>\cache|logs on Windows; $XDG_CACHE_HOME/<app> and $XDG_STATE_HOME/<app> elsewhere.
+/// `%LOCALAPPDATA%\<app>\cache|logs` on Windows; `$XDG_CACHE_HOME/<app>` and `$XDG_STATE_HOME/<app>` elsewhere.
 inline auto per_user_directory(UserDirectoryKind kind,
   const UserDirectoryEnvironment &environment,
   bool windows,

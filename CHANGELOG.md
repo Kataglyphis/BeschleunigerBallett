@@ -14,6 +14,9 @@ the GitHub releases themselves.
 
 ### Changed
 
+- The UTF-8 path conversions (`utf8PathText`, `utf8PathBytes`, `narrowPath`) are the hub's
+  `shared/native/utf8_path.hpp` (asset `utf8-path-native`), which AccelerANTgine shares; `Utf8Path.ixx` keeps
+  their names.
 - The install-path lookup is the hub's `shared/native/install_paths.hpp` (asset `install-paths-native`), which
   AccelerANTgine shares. `Src/shared/util/InstallPaths.hpp` keeps this project's app name and the `Resources`
   marker. `test-install-paths.sh` and its six mutations moved to the hub.

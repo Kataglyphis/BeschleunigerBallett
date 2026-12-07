@@ -17,5 +17,6 @@ antfrastructure-sh
 renovate-git-mode-sh
 resolve-build-module
 install-paths-native Src/shared/util/install_paths.hpp
+utf8-path-native Src/shared/util/utf8_path.hpp
 agentic-loop-sh
 agentic-loop-ps1
