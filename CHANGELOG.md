@@ -14,6 +14,11 @@ the GitHub releases themselves.
 
 ### Changed
 
+- The file reader's guards (Windows device names, regular files only, an `exists` that cannot throw) and its
+  byte read are the hub's `shared/native/file_read.hpp` (asset `file-read-native`), which AccelerANTgine
+  shares; `FileReader.ixx` keeps their names and its line-by-line text read.
+- The hub pin brings its fixed clang-cl test `PATH`: `kataglyphis_register_gtest_target` no longer collapses
+  `PATH` to the suite's own folder.
 - The UTF-8 path conversions (`utf8PathText`, `utf8PathBytes`, `narrowPath`) are the hub's
   `shared/native/utf8_path.hpp` (asset `utf8-path-native`), which AccelerANTgine shares; `Utf8Path.ixx` keeps
   their names.
