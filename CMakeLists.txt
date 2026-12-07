@@ -13,6 +13,10 @@ project(
 
 # Make version available to C++ code globally
 add_compile_definitions(PROJECT_VERSION="${PROJECT_VERSION_STR}")
+# windows.h's min and max macros break std::min in FuzzTest (9a8a0332) under clang-cl, so every target defines NOMINMAX.
+if(WIN32)
+  add_compile_definitions(NOMINMAX)
+endif()
 
 set(AUTHOR "Jonas Heinle")
 

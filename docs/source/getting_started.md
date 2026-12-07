@@ -146,6 +146,9 @@ BeschleunigerBallett [model] [--adapter=<name>] [--gpu=auto|dedicated|integrated
   after a load still running.
 - A source build runs from the repository root, which holds `Resources/`; an installed one finds its
   files beside itself.
+- `KATAGLYPHIS_LOG_LEVEL=<trace|debug|info|warning|error|off>` sets the level, ignoring case, for the log file and
+  the console. Unset, a release build logs warnings and a debug build everything, and the console shows info and
+  above in a debug build. A value no level matches is ignored.
 
 Each load starts at the scene's start view, as in Rust. That is its framing, else the fixed pose.
 The Camera tab's Frame the scene button returns to it. View > Frame scene does the same. The field

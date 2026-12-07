@@ -14,6 +14,13 @@ the GitHub releases themselves.
 
 ### Changed
 
+- The Cargo licence bundle's stager command comes from the hub's `cmake/CargoLicenseStager.cmake`
+  (`kataglyphis_cargo_license_command`). `cmake/CargoLicenses.cmake` keeps its forbidden packages and its budget.
+- Every Windows target defines `NOMINMAX`: FuzzTest at its 9a8a0332 pin includes `windows.h` before its `std::min`
+  calls, and clang-cl rejected the expanded `min` macro.
+- `KATAGLYPHIS_LOG_LEVEL` sets the log level for a run. The policy is the hub's `shared/native/log_level.hpp`
+  (asset `log-level-native`), which AccelerANTgine shares; `app/LogPolicy.hpp` maps it to spdlog. Without the
+  variable nothing changes: a release build logs warnings, a debug build everything, the console info and above.
 - The file reader's guards (Windows device names, regular files only, an `exists` that cannot throw) and its
   byte read are the hub's `shared/native/file_read.hpp` (asset `file-read-native`), which AccelerANTgine
   shares; `FileReader.ixx` keeps their names and its line-by-line text read.
