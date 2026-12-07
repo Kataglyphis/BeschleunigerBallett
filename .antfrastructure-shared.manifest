@@ -16,5 +16,6 @@ pre-commit
 antfrastructure-sh
 renovate-git-mode-sh
 resolve-build-module
+install-paths-native Src/shared/util/install_paths.hpp
 agentic-loop-sh
 agentic-loop-ps1

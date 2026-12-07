@@ -85,7 +85,8 @@ inline auto cachedResourceRootsAbove(const std::filesystem::path &cwd) -> std::v
 
 inline auto cachedExecutableDirectory() -> const std::optional<std::filesystem::path> &
 {
-    static const std::optional<std::filesystem::path> directory = executableDirectory();
+    static const std::optional<std::filesystem::path> directory =
+      antfrastructure::install_paths::executable_directory();
     return directory;
 }
 
@@ -120,17 +121,23 @@ inline auto installSearchRoots(const std::optional<std::filesystem::path> &execu
 {
     std::error_code current_path_ec;
     const std::filesystem::path cwd = std::filesystem::current_path(current_path_ec);
-    return orderedSearchRoots(installRootsFromExecutable(executableDir),
+    return antfrastructure::install_paths::ordered_search_roots(installRootsFromExecutable(executableDir),
       current_path_ec ? std::vector<std::filesystem::path>{} : workingDirectoryRoots(cwd));
 }
 
 // `relative` names a path below the install root, e.g. "Resources/ShadersSlang/build/spirv/post/post.vs_main.spv".
 inline auto resolveInstalledPath(std::string_view relative) -> std::optional<std::filesystem::path>
-{ return resolveUnderRoots(installSearchRoots(cachedExecutableDirectory()), std::filesystem::path(relative)); }
+{
+    return antfrastructure::install_paths::resolve_under_roots(
+      installSearchRoots(cachedExecutableDirectory()), std::filesystem::path(relative));
+}
 
 inline auto resolveResourceRelativePathFrom(const std::optional<std::filesystem::path> &executableDir,
   std::string_view relative) -> std::optional<std::filesystem::path>
-{ return resolveUnderRoots(installSearchRoots(executableDir), std::filesystem::path("Resources") / relative); }
+{
+    return antfrastructure::install_paths::resolve_under_roots(
+      installSearchRoots(executableDir), std::filesystem::path(kInstallMarker) / relative);
+}
 
 // `relative` is below Resources/, as model and skybox paths are.
 inline auto resolveResourceRelativePath(std::string_view relative) -> std::optional<std::filesystem::path>

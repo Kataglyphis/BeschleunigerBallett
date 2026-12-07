@@ -14,6 +14,9 @@ the GitHub releases themselves.
 
 ### Changed
 
+- The install-path lookup is the hub's `shared/native/install_paths.hpp` (asset `install-paths-native`), which
+  AccelerANTgine shares. `Src/shared/util/InstallPaths.hpp` keeps this project's app name and the `Resources`
+  marker. `test-install-paths.sh` and its six mutations moved to the hub.
 - The README's CI-lanes and tooling highlights merge, so it has six, as the family's README rule asks.
 - `AGENTS.md` follows the family template's six numbered sections, as every other code repository's
   does: what the project is, what the hub owns, submodule pins, pitfalls, build-run-test, docs. The

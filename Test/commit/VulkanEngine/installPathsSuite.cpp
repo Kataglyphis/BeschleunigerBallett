@@ -182,7 +182,7 @@ TEST(InstallPathsUnit, ASourceTreeRunFallsBackToTheWorkingDirectory)
 TEST(InstallPathsUnit, TheRunningExecutableHasADirectory)
 {
 #if defined(_WIN32) || defined(__linux__)
-    const auto directory = Kataglyphis::Shared::executableDirectory();
+    const auto directory = antfrastructure::install_paths::executable_directory();
     ASSERT_TRUE(directory.has_value());
     std::error_code error;
     EXPECT_TRUE(fs::is_directory(*directory, error));
@@ -195,8 +195,8 @@ TEST(InstallPathsUnit, TheRunningExecutableHasADirectory)
 TEST(InstallPathsUnit, WindowsKeepsCacheAndLogsUnderLocalAppData)
 {
     UserDirectoryEnvironment environment;
-    environment.localAppData = fs::temp_directory_path() / "Local";
-    const fs::path base = *environment.localAppData / "BeschleunigerBallett";
+    environment.local_app_data = fs::temp_directory_path() / "Local";
+    const fs::path base = *environment.local_app_data / "BeschleunigerBallett";
     EXPECT_EQ(perUserDirectory(UserDirectoryKind::Cache, environment, true), base / "cache");
     EXPECT_EQ(perUserDirectory(UserDirectoryKind::Logs, environment, true), base / "logs");
     EXPECT_EQ(perUserDirectory(UserDirectoryKind::Cache, UserDirectoryEnvironment{}, true), std::nullopt);
@@ -206,8 +206,8 @@ TEST(InstallPathsUnit, LinuxFollowsTheXdgBaseDirectories)
 {
     const fs::path absolute = fs::temp_directory_path();
     UserDirectoryEnvironment environment;
-    environment.xdgCacheHome = absolute / "cache";
-    environment.xdgStateHome = absolute / "state";
+    environment.xdg_cache_home = absolute / "cache";
+    environment.xdg_state_home = absolute / "state";
     environment.home = absolute / "home";
     EXPECT_EQ(
       perUserDirectory(UserDirectoryKind::Cache, environment, false), absolute / "cache" / "BeschleunigerBallett");
@@ -215,8 +215,8 @@ TEST(InstallPathsUnit, LinuxFollowsTheXdgBaseDirectories)
       perUserDirectory(UserDirectoryKind::Logs, environment, false), absolute / "state" / "BeschleunigerBallett");
 
     // Unset or relative XDG values mean the defaults under HOME.
-    environment.xdgCacheHome = fs::path("relative/cache");
-    environment.xdgStateHome = std::nullopt;
+    environment.xdg_cache_home = fs::path("relative/cache");
+    environment.xdg_state_home = std::nullopt;
     EXPECT_EQ(perUserDirectory(UserDirectoryKind::Cache, environment, false),
       absolute / "home" / ".cache" / "BeschleunigerBallett");
     EXPECT_EQ(perUserDirectory(UserDirectoryKind::Logs, environment, false),
