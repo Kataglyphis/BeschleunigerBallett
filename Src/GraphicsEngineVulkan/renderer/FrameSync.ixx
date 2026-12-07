@@ -102,7 +102,8 @@ class FrameSync
             }
 
             render_finished_by_image[image] = render_finished_handle;
-            debug::nameObject(logicalDevice, render_finished_by_image[image], debug::ObjectName("render finished", image));
+            debug::nameObject(
+              logicalDevice, render_finished_by_image[image], debug::ObjectName("render finished", image));
         }
 
         for (uint32_t image = 0; image < imageCount; ++image) { images_in_flight_fences[image] = nullptr; }
