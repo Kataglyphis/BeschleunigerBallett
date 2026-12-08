@@ -452,7 +452,7 @@ run the compile script once before the engine has anything to load
 
 A new `GoldenRender` or `Integration` test raises the `golden-counts` marker above in the same
 change: `BuildIntegrity.GoldenTestCountsInDocsMatchTheSuite` fails until it matches the suite. It
-goes into the file of its subject; a helper a second file needs moves into `GoldenRenderHarness.hpp`.
+goes into the file of its subject; a helper a second file needs moves into `GoldenRenderHarness.hpp`. It also needs its row in `Test/parity-ledger.json`: the OxidANT test that covers it, or the reason it has none (`gap: `, `Vulkan only: ` or `C++ only: `). `BuildIntegrity.EveryGpuTestHasOneParityRowAndNoStaleRow` fails until it has one.
 
 The single home for these instrument cautions; `docs/source/cpp-renderer-improvements.md`,
 `docs/source/path-tracing.md` and the suite's one-line comments link here. The expensive mistakes:
