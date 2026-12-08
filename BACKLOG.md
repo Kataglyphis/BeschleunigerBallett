@@ -253,14 +253,6 @@ New in both:
   graphics queue. So a load's landing frame still waits for the frames in flight before its acceleration structures
   are recorded. Upload them through UploadQueue or the frame's command buffer, and retire the old buffers behind the
   frames in flight; count the waits as UploadQueue and ASManager do.
-- [ ] `C++` **Enhanced creation and query calls whose `.result` is checked still assert first** (S). On every
-  swapchain recreation (a resize, an out-of-date acquire, and now every frame dropped for out of memory):
-  `GpuTimingSubsystem::create`'s
-  `createQueryPool`, and `VulkanDevice::getSwapchainDetails`' `getSurfaceFormatsKHR` and `getSurfacePresentModesKHR`.
-  At startup or shutdown: `VulkanDevice`'s `createPipelineCache` (and its retry), `getPipelineCacheData` and the two
-  `enumerateDeviceExtensionProperties`; `VulkanInstance`'s instance extension and layer enumerations; `ShaderHelper`'s
-  `createShaderModule` (startup and hot reload). Take the pointer overloads (the two-call enumeration with
-  `eIncomplete`), and teach the gate the `.result` reads. `FrameSync::create` already takes them (2026-12-05).
 
 ---
 

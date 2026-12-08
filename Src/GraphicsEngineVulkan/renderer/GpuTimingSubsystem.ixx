@@ -109,15 +109,18 @@ class GpuTimingSubsystem
         query_pool_info.queryType = vk::QueryType::eTimestamp;
         query_pool_info.queryCount = QUERIES_PER_IMAGE * imageCount;
 
-        auto pool_result = device.getLogicalDevice().createQueryPool(query_pool_info);
-        if (pool_result.result != vk::Result::eSuccess) {
+        // The pointer overload returns the failure, where the enhanced one asserts first.
+        vk::QueryPool query_pool_handle{};
+        const vk::Result pool_result =
+          device.getLogicalDevice().createQueryPool(&query_pool_info, nullptr, &query_pool_handle);
+        if (pool_result != vk::Result::eSuccess) {
             spdlog::warn("Failed to create the GPU timing query pool (result {}); per-pass GPU timings disabled.",
-              static_cast<int>(pool_result.result));
+              static_cast<int>(pool_result));
             gpu_timings_supported = false;
             timings.supported = false;
             return;
         }
-        gpu_timing_query_pool = pool_result.value;
+        gpu_timing_query_pool = query_pool_handle;
         debug::nameObject(device.getLogicalDevice(), gpu_timing_query_pool, "gpu pass timestamps");
         query_pool_device = device.getLogicalDevice();
         sizeSlices(imageCount);
