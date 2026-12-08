@@ -242,12 +242,6 @@ New in both:
   CON281**). GCC 16.2 crashed on two `std::span<const unsigned int>` data members (f7e9c7fc keeps a pointer
   and a count). Restore the span members once the image's GCC compiles them, checked first under a 4 GB
   cgroup.
-- [ ] `C++` **Object descriptions and lights without a CPU wait** (S). A scene change's
-  `create_object_description_buffer` (VulkanRenderer.cpp, called from `rebuildObjectDescriptions` in
-  `refreshAfterSceneChange`) still makes three fence-waited `createBufferAndUploadVectorOnDevice` submits on the
-  graphics queue. So a load's landing frame still waits for the frames in flight before its acceleration structures
-  are recorded. Upload them through UploadQueue or the frame's command buffer, and retire the old buffers behind the
-  frames in flight; count the waits as UploadQueue and ASManager do.
 
 ---
 

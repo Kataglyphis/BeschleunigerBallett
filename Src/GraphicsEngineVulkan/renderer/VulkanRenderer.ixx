@@ -528,6 +528,8 @@ class VulkanRenderer
     VulkanBuffer objectDescriptionBuffer;
     // The scene's packed punctual lights; rebuilt with the object descriptions on every scene change.
     VulkanBuffer punctualLightBuffer;
+    // The last fill of the two buffers above. Releasing either waits for it, since a fill may still write it.
+    UploadTicket objectDescriptionTicket;
     std::size_t punctualLightRowCount{ 0 };
     void create_object_description_buffer();
     // Discards and re-uploads the object-description buffer. The scene-changed

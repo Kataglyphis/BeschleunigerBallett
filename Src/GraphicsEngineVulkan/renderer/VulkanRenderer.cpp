@@ -2383,9 +2383,12 @@ void Kataglyphis::VulkanRenderer::createTracedDepthResources()
 
 void Kataglyphis::VulkanRenderer::rebuildObjectDescriptions()
 {
-    // Frames in flight still read both through their sets.
+    // Frames in flight still read both through their sets, and a fill that has not run yet still writes them: the
+    // release waits for the last fill first.
     retireBehindFramesInFlight([descriptions = std::make_shared<VulkanBuffer>(std::move(objectDescriptionBuffer)),
-                                 lights = std::make_shared<VulkanBuffer>(std::move(punctualLightBuffer))] {
+                                 lights = std::make_shared<VulkanBuffer>(std::move(punctualLightBuffer)),
+                                 fill = std::exchange(objectDescriptionTicket, UploadTicket{})] {
+        fill.wait();
         descriptions->cleanUp();
         lights->cleanUp();
     });
@@ -2400,44 +2403,58 @@ void Kataglyphis::VulkanRenderer::create_object_description_buffer()
     Kataglyphis::assignTextureOffsets(
       objectDescriptions, scene->getMeshCountPerModel(), scene->getTextureCountPerModel());
 
-    if (!objectDescriptions.empty()) {
-        if (!vulkanBufferManager.createBufferAndUploadVectorOnDevice(device,
-              graphics_command_pool.get(),
-              objectDescriptionBuffer,
-              "object descriptions",
-              vk::BufferUsageFlagBits::eTransferDst | vk::BufferUsageFlagBits::eStorageBuffer,
-              vk::MemoryPropertyFlagBits::eDeviceLocal,
-              objectDescriptions)) {
-            spdlog::error(
-              "VulkanRenderer::create_object_description_buffer: upload failed; object-description buffer left "
-              "unwritten.");
-        }
-    } else {
-        // Create an empty buffer (1 byte) if no object descriptions are present to avoid validation error
-        if (!vulkanBufferManager.createBufferAndUploadVectorOnDevice(device,
-              graphics_command_pool.get(),
-              objectDescriptionBuffer,
-              "object descriptions",
-              vk::BufferUsageFlagBits::eTransferDst | vk::BufferUsageFlagBits::eStorageBuffer,
-              vk::MemoryPropertyFlagBits::eDeviceLocal,
-              std::vector<uint32_t>{ 0 })) {
-            spdlog::error("VulkanRenderer::create_object_description_buffer: empty placeholder buffer upload failed.");
-        }
-    }
-
     // Never empty: the count row is always there, so a scene without lights reads zero.
     std::vector<glm::vec4> packedLights = scene->packPunctualLights();
     applyPunctualShadowSlots(packedLights);
     punctualLightRowCount = packedLights.size();
-    if (!vulkanBufferManager.createBufferAndUploadVectorOnDevice(device,
-          graphics_command_pool.get(),
-          punctualLightBuffer,
-          "punctual lights",
-          vk::BufferUsageFlagBits::eTransferDst | vk::BufferUsageFlagBits::eStorageBuffer,
-          vk::MemoryPropertyFlagBits::eDeviceLocal,
-          packedLights)) {
-        spdlog::error("VulkanRenderer::create_object_description_buffer: punctual-light upload failed.");
+
+    // A scene without objects keeps one zero word, so no binding names a zero-byte buffer.
+    constexpr auto placeholderBytes = static_cast<vk::DeviceSize>(sizeof(uint32_t));
+    const auto descriptionBytes =
+      objectDescriptions.empty() ? placeholderBytes
+                                 : static_cast<vk::DeviceSize>(sizeof(ObjectDescription) * objectDescriptions.size());
+    const auto lightBytes = static_cast<vk::DeviceSize>(sizeof(glm::vec4) * packedLights.size());
+    const vk::BufferUsageFlags bufferUsage =
+      vk::BufferUsageFlagBits::eTransferDst | vk::BufferUsageFlagBits::eStorageBuffer;
+    objectDescriptionBuffer.create(device,
+      "object descriptions",
+      std::max(descriptionBytes, placeholderBytes),
+      bufferUsage,
+      vk::MemoryPropertyFlagBits::eDeviceLocal);
+    punctualLightBuffer.create(device,
+      "punctual lights",
+      std::max(lightBytes, placeholderBytes),
+      bufferUsage,
+      vk::MemoryPropertyFlagBits::eDeviceLocal);
+
+    // Both fills share one batch. On the upload queue the CPU does not wait for the frames in flight: each frame
+    // after a fill waits for it on the GPU. Without a queue, the batch waits on the graphics queue as it did before.
+    UploadBatch batch(device, graphics_command_pool.get(), descriptionBytes + lightBytes, uploadQueue.get());
+
+    if (auto region = batch.stageBuffer(objectDescriptionBuffer.getBuffer(), descriptionBytes); !region.empty()) {
+        if (objectDescriptions.empty()) {
+            const uint32_t placeholder = 0;
+            std::memcpy(region.data(), &placeholder, sizeof(placeholder));
+        } else {
+            std::memcpy(region.data(), objectDescriptions.data(), static_cast<std::size_t>(descriptionBytes));
+        }
+    } else {
+        spdlog::error("VulkanRenderer::create_object_description_buffer: no staging room for the object descriptions.");
     }
+
+    if (!packedLights.empty()) {
+        if (auto region = batch.stageBuffer(punctualLightBuffer.getBuffer(), lightBytes); !region.empty()) {
+            std::memcpy(region.data(), packedLights.data(), static_cast<std::size_t>(lightBytes));
+        } else {
+            spdlog::error("VulkanRenderer::create_object_description_buffer: no staging room for the punctual lights.");
+        }
+    }
+
+    if (!batch.finish()) {
+        spdlog::error(
+          "VulkanRenderer::create_object_description_buffer: upload failed; the buffers are left unwritten.");
+    }
+    objectDescriptionTicket = batch.ticket();
 }
 
 void Kataglyphis::VulkanRenderer::updateObjectDescriptionDescriptorSets()
