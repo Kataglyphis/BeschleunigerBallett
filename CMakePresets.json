@@ -271,57 +271,6 @@
 			}
 		},
 		{
-			"name": "x64-MSVC-Windows-Debug",
-			"description": "Windows and standard MSVC - Debug",
-			"generator": "Visual Studio 18 2026",
-			"binaryDir": "${sourceDir}/build-msvc-debug/",
-			"installDir": "${sourceDir}/build-msvc-debug/",
-			"cacheVariables": {
-				"CMAKE_VERBOSE_MAKEFILE": "ON",
-				"CMAKE_C_COMPILER": "cl",
-				"CMAKE_CXX_COMPILER": "cl",
-				"CMAKE_BUILD_TYPE": "Debug",
-				"BUILD_TESTING": "TRUE",
-				"COMPILER_CACHE": "sccache",
-				"myproject_ENABLE_COVERAGE": "OFF",
-				"myproject_ENABLE_SANITIZER_ADDRESS": "OFF"
-			},
-			"condition": {
-				"type": "equals",
-				"lhs": "${hostSystemName}",
-				"rhs": "Windows"
-			},
-			"architecture": {
-				"value": "x64",
-				"strategy": "set"
-			}
-		},
-		{
-			"name": "x64-MSVC-Windows-Release",
-			"description": "Windows and standard MSVC - Release",
-			"generator": "Visual Studio 18 2026",
-			"binaryDir": "${sourceDir}/build-msvc-release/",
-			"installDir": "${sourceDir}/build-msvc-release/",
-			"cacheVariables": {
-				"CMAKE_VERBOSE_MAKEFILE": "ON",
-				"CMAKE_C_COMPILER": "cl",
-				"CMAKE_CXX_COMPILER": "cl",
-				"CMAKE_BUILD_TYPE": "Release",
-				"COMPILER_CACHE": "sccache",
-				"BUILD_TESTING": "FALSE",
-				"myproject_ENABLE_COVERAGE": "OFF"
-			},
-			"condition": {
-				"type": "equals",
-				"lhs": "${hostSystemName}",
-				"rhs": "Windows"
-			},
-			"architecture": {
-				"value": "x64",
-				"strategy": "set"
-			}
-		},
-		{
 			"name": "x64-ClangCL-Windows-Base",
 			"hidden": true,
 			"description": "Windows and Clang",
@@ -490,18 +439,6 @@
 			"name": "x64-ClangCL-Windows-Profile",
 			"inherits": "x64-ClangCL-Windows-Build",
 			"configurePreset": "x64-ClangCL-Windows-Profile"
-		},
-		{
-			"name": "x64-MSVC-Windows-Debug",
-			"jobs": 0,
-			"configurePreset": "x64-MSVC-Windows-Debug",
-			"configuration": "Debug"
-		},
-		{
-			"name": "x64-MSVC-Windows-Release",
-			"jobs": 0,
-			"configurePreset": "x64-MSVC-Windows-Release",
-			"configuration": "Release"
 		},
 		{
 			"name": "x64-ClangCL-Windows-Debug",

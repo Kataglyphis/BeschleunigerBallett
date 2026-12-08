@@ -166,7 +166,6 @@ its remote default branch tip and rewrites the other pins it reports; it stages 
 | `clangcl-debug` | `x64-ClangCL-Windows-Debug` | `build-clangcl-debug` | Debug + **ASAN** + UBSan, FuzzTest fuzzing mode |
 | `clangcl-profile` | `x64-ClangCL-Windows-Profile` | `build-clangcl-profile` | RelWithDebInfo + tests/benchmarks |
 | `clangcl-release` | `x64-ClangCL-Windows-Release` | `build-clangcl-release` | Release + CPack packaging |
-| `msvc-debug`, `msvc-release` | `x64-MSVC-Windows-{Debug,Release}` | `build-msvc-{debug,release}` | MSVC (cl) builds, optional steps |
 
 - **Coverage stays OFF for the ClangCL presets**: with ASan the profile runtime comes from Microsoft's ASan DLL
   and crashes the suites at exit after every test passed. Linux measures coverage.
@@ -177,7 +176,7 @@ its remote default branch tip and rewrites the other pins it reports; it stages 
 #### Sanitizer semantics
 
 The modules' behaviour is [the hub's](third_party/ANTfrastructure/cmake/README.md#sanitizers-what-the-modules-actually-do).
-`cmake/ProjectOptions.cmake` applies them for every build type on purpose; the MSVC Debug preset turns ASAN off.
+`cmake/ProjectOptions.cmake` applies them for every build type on purpose.
 
 - <a id="there-is-no-windows-threadsanitizer"></a>**Only `linux-debug-tsan-clang` and `linux-debug-tsan-GNU` detect
   data races.** There is no Windows ThreadSanitizer.
