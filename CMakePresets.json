@@ -16,6 +16,7 @@
 			"cacheVariables": {
 				"CMAKE_VERBOSE_MAKEFILE": "ON",
 				"CMAKE_BUILD_TYPE": "Debug",
+				"myproject_ENABLE_COVERAGE": "ON",
 				"CMAKE_C_COMPILER": "clang",
 				"CMAKE_CXX_COMPILER": "clang++",
 				"COMPILER_CACHE": "sccache",
@@ -124,6 +125,7 @@
 			"cacheVariables": {
 				"CMAKE_VERBOSE_MAKEFILE": "ON",
 				"CMAKE_BUILD_TYPE": "Debug",
+				"myproject_ENABLE_COVERAGE": "ON",
 				"CMAKE_C_COMPILER": "gcc",
 				"CMAKE_CXX_COMPILER": "g++",
 				"COMPILER_CACHE": "ccache",

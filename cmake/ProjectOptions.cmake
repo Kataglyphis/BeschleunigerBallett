@@ -17,8 +17,8 @@ endif()
 
 macro(myproject_setup_options)
   option(myproject_ENABLE_HARDENING "Enable hardening" ON)
-  option(myproject_ENABLE_COVERAGE "Enable coverage reporting" ON)
-  option(myproject_ENABLE_GPROF "Enable profiling with gprof (adds -pg flags)" ON)
+  option(myproject_ENABLE_COVERAGE "Enable coverage reporting" OFF)
+  option(myproject_ENABLE_GPROF "Enable profiling with gprof (adds -pg flags)" OFF)
   option(myproject_ENABLE_GLOBAL_HARDENING "Enable global hardening" OFF)
 
   myproject_supports_sanitizers()
