@@ -107,11 +107,6 @@ Loader:
   integrated one.
 - [ ] `C++` **Switch the adapter in-process** (M). Use restarts the program; rebuilding the device, swapchain and
   every GPU resource on another adapter would keep the scene and the editor's state, as neither renderer does yet.
-- [ ] `C++` **The library scan and the start path survive a name the code page cannot hold** (S, Windows,
-  follows C9). `scanModelsUnder` (`it->path().string()`, `rel.string()`) and `resolveModelPath`'s
-  `current_path().string()` abort the engine when a file under `Resources/Models`, or the working directory, has a
-  name the ANSI code page cannot hold. Route them through `Shared::narrowPath` and skip with a warning, as the drop
-  and the command line do since C9.
 - [b] `C++` **See the device-loss breadcrumbs on a marker GPU** (S, follows C10; **waits for a host run**). No CI
   device lists `VK_AMD_buffer_marker`, `VK_NV_device_diagnostic_checkpoints` or `VK_EXT_device_fault`, so the
   marker writes, their readback, the bottom-marker analysis and the fault query never ran. On the RX 9070 XT the

@@ -225,6 +225,7 @@ validation-layer-clean runtime check where rendering changed.
 | Commits | Theme | Notes |
 | --- | --- | --- |
 | (fix) | **Vulkan creation and query calls return their result instead of asserting** | BACKLOG P3, the enhanced `ResultValue` calls. Under `VULKAN_HPP_NO_EXCEPTIONS` a failed enhanced call asserts before its `.result` check runs, so an out-of-memory swapchain recreation or a lost device aborted instead of logging. The swapchain's formats and present modes, `createQueryPool`, the pipeline cache and its data, the device and instance extension and layer enumerations, `createShaderModule` (still aborts, after its log) and `GpuBreadcrumbs`' loss-probe fence take the pointer overloads. `vkEnumerate` in `common/Utilities.hpp` runs the two-call enumeration with `eIncomplete`. `BuildIntegrity.VulkanCreationResultsAreChecked` now scans `.ixx` and no longer accepts a `.result` read after an enhanced call. |
+| (fix) | **The library scan and the start path skip a name the code page cannot hold** | BACKLOG P2, on Windows, follows C9. `scanModelsUnder` and `resolveModelPath` built the working directory and each model's name with `.string()`, which aborts when the ANSI code page cannot hold the name. Both take `Shared::narrowPath` now and skip such a model with a warning, as a drop does. `SceneConfigUnit.ScanSkipsAModelWhoseNameTheCodePageCannotHold` lists it where the name converts. |
 
 ## In progress
 

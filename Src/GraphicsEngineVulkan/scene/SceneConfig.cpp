@@ -15,6 +15,7 @@ module;
 #include <vector>
 
 #include "common/EnvironmentVariable.hpp"
+#include "spdlog/spdlog.h"
 
 module kataglyphis.vulkan.scene_config;
 
@@ -26,9 +27,12 @@ namespace sceneConfig {
 
 auto resolveModelPath(const std::string &relativeModelPath) -> std::string
 {
+    // The loaders take the narrow name: a path the ANSI code page cannot hold is skipped with a warning.
     if (const auto resolved = Kataglyphis::Shared::resolveResourceRelativePath(relativeModelPath);
       resolved.has_value()) {
-        return resolved->string();
+        if (const auto narrow = Kataglyphis::Shared::narrowPath(*resolved); narrow.has_value()) { return *narrow; }
+        spdlog::warn("Skipping the model '{}': its path is not representable in the ANSI code page.",
+          Kataglyphis::Shared::utf8PathText(*resolved));
     }
 
     // Nothing matched: return the build-relative candidate so the loaders log a full path.
@@ -36,7 +40,13 @@ auto resolveModelPath(const std::string &relativeModelPath) -> std::string
     const std::filesystem::path current_path = std::filesystem::current_path(filesystem_error);
     if (filesystem_error) { return relativeModelPath; }
 
-    return (std::filesystem::path(current_path.string() + RELATIVE_RESOURCE_PATH) / relativeModelPath).string();
+    const std::optional<std::string> narrow_current = Kataglyphis::Shared::narrowPath(current_path);
+    if (!narrow_current.has_value()) {
+        spdlog::warn("The working directory '{}' is not representable in the ANSI code page; the model stays relative.",
+          Kataglyphis::Shared::utf8PathText(current_path));
+        return relativeModelPath;
+    }
+    return (std::filesystem::path(*narrow_current + RELATIVE_RESOURCE_PATH) / relativeModelPath).string();
 }
 
 namespace {
@@ -87,13 +97,20 @@ auto scanModelsUnder(const std::filesystem::path &resourcesRoot) -> ModelScanRes
     for (; !ec && it != end; it.increment(ec)) {
         std::error_code entry_ec;
         if (!it->is_regular_file(entry_ec) || entry_ec) { continue; }
-        if (!Kataglyphis::isSupportedModelPath(it->path().string())) { continue; }
+        if (!Kataglyphis::isSupportedModelPath(Kataglyphis::Shared::utf8PathText(it->path()))) { continue; }
 
         std::error_code rel_ec;
         const std::filesystem::path rel = std::filesystem::relative(it->path(), resourcesRoot, rel_ec);
         if (rel_ec) { continue; }
-        result.paths.push_back(rel.string());
-        result.displayNames.push_back(computeModelDisplayName(rel.string()));
+        // The loaders take the narrow name: a model the ANSI code page cannot hold is skipped, with a warning.
+        const std::optional<std::string> narrow = Kataglyphis::Shared::narrowPath(rel);
+        if (!narrow.has_value()) {
+            spdlog::warn("Skipping the model '{}': its name is not representable in the ANSI code page.",
+              Kataglyphis::Shared::utf8PathText(rel));
+            continue;
+        }
+        result.paths.push_back(*narrow);
+        result.displayNames.push_back(computeModelDisplayName(*narrow));
     }
 
     result.complete = !ec;
