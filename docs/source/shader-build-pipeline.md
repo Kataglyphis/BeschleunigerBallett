@@ -20,9 +20,8 @@ The build scripts (`scripts/windows/Build-SlangShaders.ps1`,
 
 **The compile is wired into the builds**, no opt-in flag:
 `scripts/linux/cmake-configure-build.sh` compiles the Slang manifest before
-every Linux build, and `Build-Windows.ps1` before its `clangcl-debug`,
-`clangcl-release` and `msvc-release` builds (not `clangcl-profile` or
-`msvc-debug`), so a `.slang` edit reaches the Vulkan engine on the next such
+every Linux build, and `Build-Windows.ps1` before its `clangcl-debug` and
+`clangcl-release` builds (not `clangcl-profile`), so a `.slang` edit reaches the Vulkan engine on the next such
 build. A bare `cmake --build` compiles no shaders. `slangc` is resolved from
 `VULKAN_SDK\Bin`, then `PATH` (the Vulkan SDK ships it; verified against
 1.4.350.0).

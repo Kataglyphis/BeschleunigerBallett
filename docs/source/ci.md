@@ -184,7 +184,7 @@ over `dist/windows-arm64`, the upload and the run job are the hub's
 `Build-Windows.ps1 -TargetArch arm64 -Configurations clangcl-release,clangcl-profile,clangcl-debug -SkipPerfTests`
 runs in the family image's arm64 bundle (`:winarm64`). On a cross build it:
 
-- refuses every other configuration, since the MSVC presets pin x64;
+- refuses every other configuration, since the presets pin x64;
 - builds clangcl-profile only with `-SkipPerfTests` (its benchmarks cannot run on the amd64 host),
   into `build-clangcl-profile-arm64`, for `-StageTests` to stage `perfTestSuite.exe`;
 - builds clangcl-debug into `build-clangcl-debug-arm64`, for `-StageTests` to stage the Debug (ASan)

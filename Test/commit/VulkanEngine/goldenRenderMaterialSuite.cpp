@@ -1779,7 +1779,9 @@ TEST(Integration, AnAsyncLoadLandsWithoutTheCpuWaitingForItsUpload)
     harness.wait_for_model();
     ASSERT_FALSE(harness.renderer->hasDeviceLost());
     ASSERT_EQ(harness.scene->getModelCount(), 1U) << "the replace did not land";
-    EXPECT_EQ(queue.submitCount() - submits_before, 1U) << "the replace did not upload through the renderer's queue";
+    // Two submits: the model, then its object descriptions and lights (create_object_description_buffer).
+    EXPECT_EQ(queue.submitCount() - submits_before, 2U)
+      << "the replace did not upload its model and descriptions through the renderer's queue";
     EXPECT_EQ(queue.hostWaitCount() - waits_before, 0U) << "the replace waited for the GPU";
     // Past the frames in flight the replaced rig is released, and with it nothing the upload still writes.
     harness.render_frames(4);
@@ -1811,8 +1813,9 @@ TEST(Integration, AFillHandedOverInASubmitOfItsOwnDrawsAsAFenceWaitedFillDoes)
         const std::uint64_t waits_before = queue.hostWaitCount();
         EXPECT_TRUE(harness.renderer->addModel(UV_TRANSFORM_MODEL, panel_free_card_placement()).has_value())
           << "the textured card did not load";
-        EXPECT_EQ(queue.submitCount() - submits_before, through_queue ? 1U : 0U)
-          << (through_queue ? "the card did not upload through the queue" : "the fenced card used the queue");
+        // Through the queue: the model, then the object descriptions. Fenced: the object descriptions only.
+        EXPECT_EQ(queue.submitCount() - submits_before, through_queue ? 2U : 1U)
+          << (through_queue ? "the card did not upload through the queue" : "the fenced card's model used the queue");
         EXPECT_EQ(queue.hostWaitCount(), waits_before) << "the split submit waited for the GPU";
         harness.render_frames(3);
         EXPECT_FALSE(harness.renderer->hasDeviceLost());

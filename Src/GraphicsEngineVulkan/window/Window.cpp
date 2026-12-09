@@ -169,10 +169,12 @@ void Window::window_focus_callback(GLFWwindow *window, int focused)
 
     if (focused == GLFW_FALSE) {
         auto *the_window = static_cast<Window *>(glfwGetWindowUserPointer(window));
-        Kataglyphis::Frontend::handle_focus_lost(the_window->input_state.keys.data(),
-          the_window->input_state.mouse_first_moved,
-          the_window->input_state.look_mode_active);
-        Kataglyphis::Frontend::handle_orbit_focus_lost(the_window->input_state.orbit);
+        if (the_window != nullptr) {
+            Kataglyphis::Frontend::handle_focus_lost(the_window->input_state.keys.data(),
+              the_window->input_state.mouse_first_moved,
+              the_window->input_state.look_mode_active);
+            Kataglyphis::Frontend::handle_orbit_focus_lost(the_window->input_state.orbit);
+        }
 
         glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
         if (glfwRawMouseMotionSupported()) { glfwSetInputMode(window, GLFW_RAW_MOUSE_MOTION, GLFW_FALSE); }

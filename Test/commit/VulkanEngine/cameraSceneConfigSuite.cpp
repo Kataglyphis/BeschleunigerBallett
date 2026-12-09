@@ -8,8 +8,10 @@
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -17,11 +19,13 @@
 #include <vector>
 
 #include "RepoFiles.hpp"
+#include "ScopedTempDir.hpp"
 #include "common/EnvironmentVariable.hpp"
 
 import kataglyphis.vulkan.camera;
 import kataglyphis.vulkan.scene_config;
 import kataglyphis.vulkan.model_file_kind;
+import kataglyphis.shared.util.utf8_path;
 
 namespace {
 
@@ -318,6 +322,30 @@ TEST(SceneConfigUnit, ScanningTheRepoResourcesFindsTheDefaultDebugModel)
     EXPECT_TRUE(result.complete);
     ASSERT_EQ(result.paths.size(), result.displayNames.size());
     EXPECT_GE(sceneConfig::modelIndexOf(result.paths, sceneConfig::defaultModelRelativePath()), 0);
+}
+
+TEST(SceneConfigUnit, ScanSkipsAModelWhoseNameTheCodePageCannotHold)
+{
+    // Listed where the name converts (a UTF-8 system); skipped with a warning where the ANSI code page cannot hold it.
+    const Kataglyphis::TestSupport::ScopedTempDir root("scan-odd-model-name");
+    ASSERT_FALSE(root.path().empty()) << "could not create a temp folder";
+    std::filesystem::create_directories(root.path() / "Models");
+    std::ofstream(root.path() / "Models" / "plain.gltf").close();
+    std::ofstream(root.path() / "Models" / std::filesystem::path(u8"card-\U0001F600.gltf")).close();
+
+    const auto result = sceneConfig::scanModelsUnder(root.path());
+    EXPECT_TRUE(result.complete);
+    ASSERT_EQ(result.paths.size(), result.displayNames.size());
+    EXPECT_GE(sceneConfig::modelIndexOf(result.paths, "Models/plain.gltf"), 0);
+
+    const std::filesystem::path odd_relative =
+      std::filesystem::path("Models") / std::filesystem::path(u8"card-\U0001F600.gltf");
+    const int odd_row = sceneConfig::modelIndexOf(result.paths, Kataglyphis::Shared::utf8PathText(odd_relative));
+    if (Kataglyphis::Shared::narrowPath(odd_relative).has_value()) {
+        EXPECT_GE(odd_row, 0) << "a name the code page holds is listed";
+    } else {
+        EXPECT_EQ(odd_row, -1) << "a name the code page cannot hold is skipped, not converted";
+    }
 }
 
 TEST(CameraSceneConfigUnit, ModelMatrixIsIdentityInEveryConfiguration)

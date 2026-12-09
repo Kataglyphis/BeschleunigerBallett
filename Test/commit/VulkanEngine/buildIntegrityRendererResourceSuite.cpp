@@ -664,3 +664,37 @@ TEST(BuildIntegrity, ScenePassesTakeTheSceneExtentNeverTheSwapchains)
       renderer->substr(update->first, update->second - update->first).find("renderScaleExtent("), std::string::npos)
       << "the scene extent must come from the swapchain's through OxidANT's render scale";
 }
+
+// A scene change's object descriptions and lights upload through the upload queue. A fence-waited upload on the
+// graphics queue would make the landing frame wait for the frames in flight before its acceleration structures.
+TEST(BuildIntegrity, SceneChangeObjectUploadsNeverWaitOnTheCpu)
+{
+    const fs::path repo_root = repoRoot();
+    ASSERT_FALSE(repo_root.empty()) << "could not locate the repository root";
+    const fs::path renderer_path = repo_root / "Src/GraphicsEngineVulkan/renderer/VulkanRenderer.cpp";
+    const auto renderer = readFileText(renderer_path);
+    ASSERT_TRUE(renderer.has_value()) << "could not open " << renderer_path.string();
+
+    const auto build = function_body_span(*renderer, "Kataglyphis::VulkanRenderer::create_object_description_buffer");
+    ASSERT_TRUE(build.has_value()) << "create_object_description_buffer was not found";
+    const std::string build_body = renderer->substr(build->first, build->second - build->first);
+    EXPECT_NE(build_body.find("UploadBatch batch("), std::string::npos)
+      << "the object descriptions and lights no longer upload through a batch";
+    EXPECT_NE(build_body.find("uploadQueue.get()"), std::string::npos) << "the batch is not on the upload queue";
+    static const std::array<const char *, 4> kWaits = {
+        "createBufferAndUpload", "endAndSubmitCommandBuffer(", "waitForFences(", "waitIdle("
+    };
+    for (const char *wait : kWaits) {
+        EXPECT_EQ(build_body.find(wait), std::string::npos)
+          << "create_object_description_buffer calls " << wait << ", which waits for the GPU";
+    }
+    EXPECT_NE(build_body.find("objectDescriptionTicket = batch.ticket();"), std::string::npos)
+      << "the last fill is not kept for the release to wait for";
+
+    // The old pair is freed only after its last fill, so a fill that has not run yet never writes freed memory.
+    const auto rebuild = function_body_span(*renderer, "Kataglyphis::VulkanRenderer::rebuildObjectDescriptions");
+    ASSERT_TRUE(rebuild.has_value()) << "rebuildObjectDescriptions was not found";
+    EXPECT_NE(
+      renderer->substr(rebuild->first, rebuild->second - rebuild->first).find("fill.wait();"), std::string::npos)
+      << "the release of the old buffers does not wait for their last fill";
+}

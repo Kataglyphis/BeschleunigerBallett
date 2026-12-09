@@ -1058,6 +1058,40 @@ TEST(Integration, AFrameWhoseCommandBufferFailsToResetBeginOrEndIsDroppedAndTheN
     EXPECT_FALSE(harness.renderer->hasFatalFrameError());
 }
 
+// Each drop recreates the swapchain, so a fault that never passes ends the run at the limit; a frame that draws starts the count over.
+TEST(Integration, ADroppedFrameStreakEndsTheRunAtTheLimitAndADrawnFrameStartsItOver)
+{
+    SKIP_WITHOUT_GPU();
+
+    EngineHarness harness;
+    harness.useForwardRaster();
+    harness.render_frames(WARMUP_FRAMES);
+    const int limit = static_cast<int>(Kataglyphis::VulkanRenderer::kMaxConsecutiveDroppedFrames);
+    const ScopedLogCapture capture;
+    // Every reset fails, so each frame drops; the drops in a row are what the limit counts.
+    {
+        const ScopedDispatchFault fault(DispatchFault::Reset, 0, VK_ERROR_OUT_OF_DEVICE_MEMORY, FaultedBuffers::Any);
+        harness.render_frames(limit - 1);
+        EXPECT_FALSE(harness.renderer->hasFatalFrameError()) << "the run ended one drop short of the limit";
+    }
+    // A frame that draws in between starts the count over.
+    harness.render_frame();
+    {
+        const ScopedDispatchFault fault(DispatchFault::Reset, 0, VK_ERROR_OUT_OF_DEVICE_MEMORY, FaultedBuffers::Any);
+        harness.render_frames(limit - 1);
+        EXPECT_FALSE(harness.renderer->hasFatalFrameError()) << "a drawn frame did not start the count over";
+    }
+    {
+        const ScopedDispatchFault fault(DispatchFault::Reset, 0, VK_ERROR_OUT_OF_DEVICE_MEMORY, FaultedBuffers::Any);
+        harness.render_frame();
+    }
+    EXPECT_TRUE(harness.renderer->hasFatalFrameError()) << "the limit did not end the run";
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
+    EXPECT_EQ(
+      capture.errorCount("Failed to reset the frame's command buffer"), static_cast<std::size_t>(2 * limit - 1));
+    EXPECT_EQ(capture.errorCount("frames in a row were dropped"), 1U);
+}
+
 // The enhanced acquire asserted on eErrorOutOfDateKHR, the result a resize returns and the frame recovers from.
 TEST(Integration, AnOutOfDateAcquireRecreatesTheSwapchainAndTheNextFrameDraws)
 {

@@ -436,7 +436,7 @@ an image transition, or the loader upload path:
    plus every `Integration` test; the counts are in the machine-readable marker below, which
    `BuildIntegrity.GoldenTestCountsInDocsMatchTheSuite` pins against the suite source.
 
-<!-- golden-counts: defined=129 runnable=127 integration=55 total=182 excluded=3 -->
+<!-- golden-counts: defined=129 runnable=127 integration=56 total=183 excluded=3 -->
 
 This makes what the container can only compile-check (device creation, image barriers, the
 deferred/forward command streams, path/ray tracing) verifiable.
@@ -452,7 +452,7 @@ run the compile script once before the engine has anything to load
 
 A new `GoldenRender` or `Integration` test raises the `golden-counts` marker above in the same
 change: `BuildIntegrity.GoldenTestCountsInDocsMatchTheSuite` fails until it matches the suite. It
-goes into the file of its subject; a helper a second file needs moves into `GoldenRenderHarness.hpp`.
+goes into the file of its subject; a helper a second file needs moves into `GoldenRenderHarness.hpp`. It also needs its row in `Test/parity-ledger.json`: the OxidANT test that covers it, or the reason it has none (`gap: `, `Vulkan only: ` or `C++ only: `). `BuildIntegrity.EveryGpuTestHasOneParityRowAndNoStaleRow` fails until it has one.
 
 The single home for these instrument cautions; `docs/source/cpp-renderer-improvements.md`,
 `docs/source/path-tracing.md` and the suite's one-line comments link here. The expensive mistakes:
@@ -791,7 +791,9 @@ Under `VULKAN_HPP_NO_EXCEPTIONS` vulkan.hpp's enhanced `end()`, `reset()`, `wait
 assert on a failure. A call whose result the renderer checks therefore takes
 `common/ResultReturningCalls.hpp` or the pointer overload. A frame whose command buffer fails to
 reset, begin or end, out of memory, is dropped like an out-of-date acquire
-(`abort_frame_after_acquire`) and the next frame draws.
+(`abort_frame_after_acquire`) and the next frame draws. The uniform update and the recording drop a frame the same
+way. `drop_frame_after_acquire` counts these drops: `kMaxConsecutiveDroppedFrames` (60) in a row, with no frame
+drawn between, end the run, since each drop recreates the swapchain.
 
 `BuildIntegrity.CheckedVulkanCallsTakeTheOverloadThatReturnsTheirResult` reads the engine's source
 for these calls and for `begin`, `submit2`, `submit`, `waitSemaphores`, `waitForFences`,
@@ -813,8 +815,7 @@ single-use ones:
 - `Integration.AFencePollThatFailsReleasesNothingEarlyAndTheFramesGoOn`.
 - `ObjectNamesUnit.ANameTheDriverRefusesReturnsFalseAndReachesNoObserver`.
 
-Only the gate covers the screenshot's reset, the frame's two ends on its abort paths and
-`FrameCapture::copyFinished`, which nothing calls.
+Only the gate covers the screenshot's reset and the frame's two ends on its abort paths.
 
 ## Device loss: breadcrumbs and fault info
 
