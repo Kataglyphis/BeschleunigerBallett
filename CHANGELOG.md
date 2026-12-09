@@ -163,9 +163,10 @@ the GitHub releases themselves.
   `DescriptorSetGroup::create` take a name (`debug::ObjectName`, a literal or a literal with an index such as `global ubo 1`), which buffers and images also
   give their VMA allocation; acceleration structures (`blas N`, `tlas`), samplers, pipeline layouts, shader modules,
   command pools and buffers, fences, semaphores, query pools, queues, the swapchain and the pipeline cache are named
-  where they are made, each pipeline layout once by its pass. The instance and surface are named once the
-  device exists; the debug messenger stays unnamed (the loader owns it, and llvmpipe crashes naming it); ImGui's backend
-  objects stay unnamed. Without `VK_EXT_debug_utils` a name costs one pointer test.
+  where they are made, each pipeline layout once by its pass. The instance is named once the
+  device exists; the surface and the debug messenger stay unnamed (llvmpipe allocates a name for a surface and never
+  frees it, and it crashes naming the loader's messenger); ImGui's backend objects stay unnamed. Without
+  `VK_EXT_debug_utils` a name costs one pointer test.
   `Integration.EveryObjectOfARenderedFrameCarriesAName` renders every mode and finds a named object of each kind, no
   pipeline layout named twice and no unnamed VMA allocation;
   `BuildIntegrity.EveryBufferCreationPassesAName` fails a buffer creation without a non-empty name.

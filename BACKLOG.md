@@ -395,6 +395,7 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
   and tighten further if they hold; a shared view file would let the comparison go per pixel.
 - **[P3] Name ImGui's backend objects** (font image, sampler, buffers, pipeline). `ImGui_ImplVulkan` creates them
   itself, so a capture shows them unnamed: a walk over `ImGui_ImplVulkan_Data` after init, or a hook upstream.
+- **[P3] Name the surface and the debug messenger** once a device exists. The instance is named now. Under llvmpipe a surface's name leaks (LeakSanitizer), and naming the loader's messenger crashes llvmpipe.
 - **[P3] Mesh buffers named by their mesh** (`mesh vertices 3`): `Mesh` has no index, so every mesh shares four names.
 - **[P3] Coplanar pavilion faces in Colosseum.** Faces on the pavilion steps are coplanar, so which one wins flips with
   draw order (1,486 px over 64 in Colosseum-web v2, 255 even unquantized). Fix in the export or offset in AssetANT.
