@@ -535,7 +535,9 @@ TEST(BuildIntegrity, EveryPostAcquireEarlyReturnRetiresTheAcquireSemaphore)
         for (std::size_t w = i; w-- > 0 && checked < kLookback;) {
             if (trim(lines[w]).empty()) { continue; }
             ++checked;
+            // drop_frame_after_acquire wraps abort_frame_after_acquire, so a drop retires the semaphore too.
             if (lines[w].find("abort_frame_after_acquire(") != std::string::npos
+                || lines[w].find("drop_frame_after_acquire(") != std::string::npos
                 || lines[w].find("abort_frame_with_fatal_error(") != std::string::npos) {
                 retires_semaphore = true;
                 break;
