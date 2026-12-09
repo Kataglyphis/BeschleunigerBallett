@@ -791,7 +791,9 @@ Under `VULKAN_HPP_NO_EXCEPTIONS` vulkan.hpp's enhanced `end()`, `reset()`, `wait
 assert on a failure. A call whose result the renderer checks therefore takes
 `common/ResultReturningCalls.hpp` or the pointer overload. A frame whose command buffer fails to
 reset, begin or end, out of memory, is dropped like an out-of-date acquire
-(`abort_frame_after_acquire`) and the next frame draws.
+(`abort_frame_after_acquire`) and the next frame draws. The uniform update and the recording drop a frame the same
+way. `drop_frame_after_acquire` counts these drops: `kMaxConsecutiveDroppedFrames` (60) in a row, with no frame
+drawn between, end the run, since each drop recreates the swapchain.
 
 `BuildIntegrity.CheckedVulkanCallsTakeTheOverloadThatReturnsTheirResult` reads the engine's source
 for these calls and for `begin`, `submit2`, `submit`, `waitSemaphores`, `waitForFences`,

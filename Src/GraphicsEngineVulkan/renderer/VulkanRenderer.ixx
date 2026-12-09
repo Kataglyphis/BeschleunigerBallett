@@ -136,6 +136,8 @@ class VulkanRenderer
     // that App::run() still tears down normally, but the run itself must
     // still be reported as a failure.
     [[nodiscard]] bool hasFatalFrameError() const { return fatal_frame_error; }
+    // Drops in a row, with no frame drawn between, that end the run; each drop recreates the swapchain.
+    static constexpr uint32_t kMaxConsecutiveDroppedFrames = 60;
     // Test seam, called by no production code: later fence and idle waits report eErrorDeviceLost, as after a loss.
     void simulateDeviceLossForTesting() { device_loss_simulated = true; }
     // Test seam, called by no production code: fresh ambient maps whose bake bails, as after a failed skybox upload.
@@ -588,6 +590,8 @@ class VulkanRenderer
     bool checkChangedFramebufferSize();
     bool device_lost_detected{ false };
     bool fatal_frame_error{ false };
+    // Frames dropped since the last submit; kMaxConsecutiveDroppedFrames of them end the run.
+    uint32_t consecutive_dropped_frames{ 0 };
     bool device_loss_simulated{ false };
 };
 }// namespace Kataglyphis

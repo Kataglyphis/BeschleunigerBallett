@@ -397,8 +397,6 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
   itself, so a capture shows them unnamed: a walk over `ImGui_ImplVulkan_Data` after init, or a hook upstream.
 - **[P3] Coplanar pavilion faces in Colosseum.** Faces on the pavilion steps are coplanar, so which one wins flips with
   draw order (1,486 px over 64 in Colosseum-web v2, 255 even unquantized). Fix in the export or offset in AssetANT.
-- **[P3] A frame that keeps failing to reset, begin or end loops on swapchain recreation** (S). Out of memory that
-  does not pass drops every frame and recreates the swapchain each time; end the run after N drops in a row.
 
 ## Recurring validation runs
 

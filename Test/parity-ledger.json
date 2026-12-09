@@ -56,6 +56,7 @@
   {"test": "GoldenRender.ASceneWithItsOwnCameraIsDrawnFromIt", "reason": "gap: a scene's own glTF camera is the start view (Rust tests only the camera read)"},
   {"test": "GoldenRender.F12RendersTheSceneOffscreenAtRustsSize", "reason": "gap: F12 offscreen render at 1920x1080 with the full-frame camera"},
   {"test": "Integration.AFrameWhoseCommandBufferFailsToResetBeginOrEndIsDroppedAndTheNextOneDraws", "reason": "Vulkan only: command buffer reset, begin or end failure drops the frame"},
+  {"test": "Integration.ADroppedFrameStreakEndsTheRunAtTheLimitAndADrawnFrameStartsItOver", "reason": "Vulkan only: a streak of dropped frames ends the run at the limit, and a drawn frame starts the count over"},
   {"test": "Integration.AnOutOfDateAcquireRecreatesTheSwapchainAndTheNextFrameDraws", "reason": "Vulkan only: VK_ERROR_OUT_OF_DATE_KHR on acquire recreates the swapchain"},
   {"test": "Integration.AScreenshotWhoseCommandBufferFailsToEndSavesNothingAndTheNextOneSaves", "reason": "Vulkan only: screenshot command buffer end failure saves nothing"},
   {"test": "Integration.ASingleUseSubmitThatFailsToEndOrFinishReportsItAndFreesOnlyWhatNeverRan", "reason": "Vulkan only: single-use submit that fails to end or finish frees only what never ran"},

@@ -57,6 +57,10 @@ the GitHub releases themselves.
   with `Already initialized a platform backend` (BACKLOG P2, RX 9070 XT run of 2026-12-01).
 - `SceneConfig` resolves a model through `resolveResourceRelativePath`, not the working directory, so a run from the
   repo root finds it (BACKLOG P2).
+- A streak of dropped frames ends the run. A frame whose command buffer fails to reset, begin or end, or whose uniform
+  update or recording fails, is dropped and recreates the swapchain, so out of memory that never passed looped on that
+  forever. After 60 drops in a row, with no frame drawn between, the run ends as a fatal frame error (BACKLOG P3).
+  Test: `Integration.ADroppedFrameStreakEndsTheRunAtTheLimitAndADrawnFrameStartsItOver`.
 
 ### Added
 

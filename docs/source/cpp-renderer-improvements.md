@@ -5,7 +5,7 @@ a three-way analysis (architecture/complexity, testing, performance). Each
 unit ships only after: container debug build green, the full commit suite
 (72 tests at campaign start, 697 as of 2026-10-01), and a
 validation-layer-clean runtime check where rendering changed.
-<!-- commit-suite-test-count: 1110 -->
+<!-- commit-suite-test-count: 1111 -->
 
 ## Shipped
 
@@ -235,6 +235,7 @@ validation-layer-clean runtime check where rendering changed.
 | --- | --- | --- |
 | (refactor) | **`FrameCapture::copyFinished` goes; the instance, surface and mesh buffers get names** | BACKLOG P3, two naming items. `copyFinished` had no caller. The instance and the surface are named once the device exists, since `vkSetDebugUtilsObjectNameEXT` takes a device. The debug messenger stays unnamed: the loader owns it, and llvmpipe crashes naming it. Each mesh names its four buffers by its index in the model (`mesh vertices 3`), through a last `Mesh` constructor argument that defaults to 0. |
 | (test) | **The GGX energy fit has one call site per lighting pass** | BACKLOG P3. `BuildIntegrity.GgxEnergyIsEvaluatedOnceInEachLightingPass` counts `ggx_energy(` over the Slang tree: once each in `deferred`, `rasterizer` and `raytrace.rchit`, and nowhere else. `path_tracing` does not call it. |
+| (fix) | **A streak of dropped frames ends the run** | BACKLOG P3. A frame whose command buffer fails to reset, begin or end, or whose uniform update or recording fails, is dropped and recreates the swapchain, so out-of-memory that never passed looped forever. The renderer counts the drops with no drawn frame between; the sixtieth in a row ends the run as a fatal frame error. Test: `Integration.ADroppedFrameStreakEndsTheRunAtTheLimitAndADrawnFrameStartsItOver`. |
 
 ## In progress
 

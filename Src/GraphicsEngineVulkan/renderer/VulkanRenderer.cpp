@@ -1167,6 +1167,18 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
         end_imgui_frame_if_needed();
         recreateSwapChain();
     };
+    // A drop recreates the swapchain like any recovery, so a streak of drops that never passes ends the run.
+    const auto drop_frame_after_acquire = [&](const char *message) -> void {
+        abort_frame_after_acquire(message);
+        ++consecutive_dropped_frames;
+        if (consecutive_dropped_frames >= kMaxConsecutiveDroppedFrames) {
+            spdlog::error(fmt::format("{} frames in a row were dropped; ending the run.", consecutive_dropped_frames));
+            fatal_frame_error = true;
+            if (window != nullptr && window->get_window() != nullptr) {
+                glfwSetWindowShouldClose(window->get_window(), GLFW_TRUE);
+            }
+        }
+    };
 
     // Reset, begin and end fail only out of memory, which may pass, so the frame is dropped and the next one tries again.
     const auto command_buffer_failed = [](const char *call, vk::Result error_code) -> std::string {
@@ -1280,7 +1292,7 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
 
     result = Kataglyphis::resetCommandBuffer(command_buffers[image_index]);
     if (result != vk::Result::eSuccess) {
-        abort_frame_after_acquire(command_buffer_failed("reset", result).c_str());
+        drop_frame_after_acquire(command_buffer_failed("reset", result).c_str());
         return;
     }
 
@@ -1288,7 +1300,7 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
     buffer_begin_info.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit;
     result = command_buffers[image_index].begin(&buffer_begin_info);
     if (result != vk::Result::eSuccess) {
-        abort_frame_after_acquire(command_buffer_failed("begin", result).c_str());
+        drop_frame_after_acquire(command_buffer_failed("begin", result).c_str());
         return;
     }
 
@@ -1297,7 +1309,7 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
     if (!update_uniform_buffers(image_index)) {
         // End recording first: recreateSwapChain() must not free a buffer still recording.
         std::ignore = Kataglyphis::endCommandBuffer(command_buffers[image_index]);
-        abort_frame_after_acquire("Failed to update uniform buffers; dropping this frame.");
+        drop_frame_after_acquire("Failed to update uniform buffers; dropping this frame.");
         return;
     }
 
@@ -1308,13 +1320,13 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
 
     if (!record_commands(image_index)) {
         std::ignore = Kataglyphis::endCommandBuffer(command_buffers[image_index]);
-        abort_frame_after_acquire("record_commands failed; dropping this frame.");
+        drop_frame_after_acquire("record_commands failed; dropping this frame.");
         return;
     }
 
     result = Kataglyphis::endCommandBuffer(command_buffers[image_index]);
     if (result != vk::Result::eSuccess) {
-        abort_frame_after_acquire(command_buffer_failed("end", result).c_str());
+        drop_frame_after_acquire(command_buffer_failed("end", result).c_str());
         return;
     }
 
@@ -1352,6 +1364,7 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
     }
     breadcrumbs.markSubmitted(image_index);
     std::ignore = frameSerials.markSubmitted(frameSync.currentFrame());
+    consecutive_dropped_frames = 0;
     // Submitted: the frames after this one see the moved transforms in place.
     pendingLightRows.clear();
     tlasUpdatePending = false;
