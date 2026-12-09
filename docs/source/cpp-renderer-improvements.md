@@ -5,7 +5,7 @@ a three-way analysis (architecture/complexity, testing, performance). Each
 unit ships only after: container debug build green, the full commit suite
 (72 tests at campaign start, 697 as of 2026-10-01), and a
 validation-layer-clean runtime check where rendering changed.
-<!-- commit-suite-test-count: 1109 -->
+<!-- commit-suite-test-count: 1110 -->
 
 ## Shipped
 
@@ -234,6 +234,8 @@ validation-layer-clean runtime check where rendering changed.
 | Commits | Theme | Notes |
 | --- | --- | --- |
 | (refactor) | **`FrameCapture::copyFinished` goes; the instance, surface, debug messenger and mesh buffers get names** | BACKLOG P3, two naming items. `copyFinished` had no caller. The instance, the surface and the debug messenger are named once the device exists, since `vkSetDebugUtilsObjectNameEXT` takes a device. Each mesh names its four buffers by its index in the model (`mesh vertices 3`), through a last `Mesh` constructor argument that defaults to 0. |
+| (test) | **The GGX energy fit has one call site per lighting pass** | BACKLOG P3. `BuildIntegrity.GgxEnergyIsEvaluatedOnceInEachLightingPass` counts `ggx_energy(` over the Slang tree: once each in `deferred`, `rasterizer` and `raytrace.rchit`, and nowhere else. `path_tracing` does not call it. |
+
 ## In progress
 
 (nothing: renderer-level RAII, the last item, shipped; see the table.)
