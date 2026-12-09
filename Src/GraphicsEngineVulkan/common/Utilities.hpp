@@ -33,8 +33,7 @@ template<typename T> [[nodiscard]] auto vkCheck(vk::ResultValue<T> &&resultValue
     return std::move(resultValue.value);
 }
 
-// Two-call enumeration through the pointer overloads, which return the failure where the enhanced ones assert first.
-// The list can grow between the calls, so eIncomplete repeats the pair. A failed call yields its result and no entries.
+// Pointer overloads return the failure the enhanced ones assert on; eIncomplete repeats the pair as the list grows.
 template<typename T, typename Count = uint32_t, typename Enumerate>
 [[nodiscard]] auto vkEnumerate(Enumerate &&enumerate) -> std::pair<vk::Result, std::vector<T>>
 {

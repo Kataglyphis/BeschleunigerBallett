@@ -125,8 +125,7 @@ bool reads_value_member(const std::string &line)
 
 }// namespace
 
-// Exceptions are off. A ".value" read needs vkCheck in a window on both sides; a ".result" read after an enhanced
-// call is never a check, because the call has already asserted.
+// Exceptions are off: a ".value" read needs vkCheck on both sides; ".result" after an enhanced call is no check.
 TEST(BuildIntegrity, VulkanCreationResultsAreChecked)
 {
     // Prove the matcher fires first, so a neutered one cannot report zero violations forever.

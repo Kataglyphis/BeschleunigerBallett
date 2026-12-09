@@ -665,8 +665,7 @@ TEST(BuildIntegrity, ScenePassesTakeTheSceneExtentNeverTheSwapchains)
       << "the scene extent must come from the swapchain's through OxidANT's render scale";
 }
 
-// A scene change's object descriptions and lights upload through the upload queue. A fence-waited upload on the
-// graphics queue would make the landing frame wait for the frames in flight before its acceleration structures.
+// Scene-change uploads go through the upload queue; a fence wait on the graphics queue stalls the landing frame.
 TEST(BuildIntegrity, SceneChangeObjectUploadsNeverWaitOnTheCpu)
 {
     const fs::path repo_root = repoRoot();

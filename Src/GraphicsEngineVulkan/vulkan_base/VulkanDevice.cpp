@@ -593,8 +593,7 @@ void Kataglyphis::VulkanDevice::create_logical_device()
     debug::deviceLoaded(logical_device);
     debug::nameObject(logical_device, logical_device, "device");
     debug::nameObject(logical_device, instance->getVulkanInstance(), "instance");
-    // The surface stays unnamed: llvmpipe allocates a name for it and never frees it (LeakSanitizer).
-    // The debug messenger stays unnamed: the loader owns it, and llvmpipe crashes naming a loader handle.
+    // The surface and the messenger stay unnamed: llvmpipe leaks a surface name and crashes on a loader handle.
 
     graphics_queue = logical_device.getQueue(static_cast<uint32_t>(indices.graphics_family), 0);
     presentation_queue = logical_device.getQueue(static_cast<uint32_t>(indices.presentation_family), 0);
