@@ -813,8 +813,7 @@ single-use ones:
 - `Integration.AFencePollThatFailsReleasesNothingEarlyAndTheFramesGoOn`.
 - `ObjectNamesUnit.ANameTheDriverRefusesReturnsFalseAndReachesNoObserver`.
 
-Only the gate covers the screenshot's reset, the frame's two ends on its abort paths and
-`FrameCapture::copyFinished`, which nothing calls.
+Only the gate covers the screenshot's reset and the frame's two ends on its abort paths.
 
 ## Device loss: breadcrumbs and fault info
 

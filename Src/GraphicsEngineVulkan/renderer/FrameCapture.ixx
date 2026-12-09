@@ -117,13 +117,6 @@ class FrameCapture
     // A copy is recorded and take() has not handed it over yet.
     [[nodiscard]] bool isPending() const { return copyFence.pending(); }
 
-    // True once take() would not wait: the copy's own frame has finished. Never blocks.
-    [[nodiscard]] bool copyFinished(const VulkanDevice &device) const
-    {
-        return copyFence.finished(
-          [&device](vk::Fence fence) { return Kataglyphis::fenceStatus(device.getLogicalDevice(), fence); });
-    }
-
     // Arms a capture for the next recorded frame. Callers are expected to have
     // already checked supportsCapture() (VulkanRenderer::requestFrameCapture
     // logs a warning and skips arming when unsupported - this class stays

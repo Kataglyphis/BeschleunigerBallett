@@ -592,6 +592,9 @@ void Kataglyphis::VulkanDevice::create_logical_device()
     VULKAN_HPP_DEFAULT_DISPATCHER.init(logical_device);
     debug::deviceLoaded(logical_device);
     debug::nameObject(logical_device, logical_device, "device");
+    debug::nameObject(logical_device, instance->getVulkanInstance(), "instance");
+    debug::nameObject(logical_device, surface, "surface");
+    debug::nameDebugMessenger(logical_device);
 
     graphics_queue = logical_device.getQueue(static_cast<uint32_t>(indices.graphics_family), 0);
     presentation_queue = logical_device.getQueue(static_cast<uint32_t>(indices.presentation_family), 0);

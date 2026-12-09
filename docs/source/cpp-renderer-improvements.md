@@ -5,7 +5,7 @@ a three-way analysis (architecture/complexity, testing, performance). Each
 unit ships only after: container debug build green, the full commit suite
 (72 tests at campaign start, 697 as of 2026-10-01), and a
 validation-layer-clean runtime check where rendering changed.
-<!-- commit-suite-test-count: 1105 -->
+<!-- commit-suite-test-count: 1109 -->
 
 ## Shipped
 
@@ -229,6 +229,11 @@ validation-layer-clean runtime check where rendering changed.
 | (fix) | **A scene change uploads its object descriptions and lights without a CPU wait** | BACKLOG C++ (S). `create_object_description_buffer` filled its buffers with fence-waited `createBufferAndUploadVectorOnDevice` submits on the graphics queue, so a load's landing frame waited for the frames in flight before its acceleration structures were recorded. Both buffers now take one `UploadBatch` on the upload queue; the frames after the fill wait for it on the GPU. The release of the old pair waits for their last fill (`objectDescriptionTicket`) before freeing them, a host wait counted by `UploadQueue::hostWaitCount()`. `BuildIntegrity.SceneChangeObjectUploadsNeverWaitOnTheCpu` pins the path. |
 | (feature) | **A parity ledger maps each GPU test to its OxidANT twin or a reason** | BACKLOG CI (M), plan X18. `Test/parity-ledger.json` has one row for each `GoldenRender` and `Integration` test: the OxidANT test that covers the same behaviour, or the reason it has none (`gap: `, `Vulkan only: ` or `C++ only: `). `BuildIntegrity.EveryGpuTestHasOneParityRowAndNoStaleRow` fails on a test without a row, a stale row, a row with both or neither of `twin` and `reason`, or a reason without a known prefix. `BuildIntegrity.EveryParityTwinNamesAnOxidantTest` resolves each twin where the OxidANT submodule is checked out and skips elsewhere. |
 
+### 2026-12-09
+
+| Commits | Theme | Notes |
+| --- | --- | --- |
+| (refactor) | **`FrameCapture::copyFinished` goes; the instance, surface, debug messenger and mesh buffers get names** | BACKLOG P3, two naming items. `copyFinished` had no caller. The instance, the surface and the debug messenger are named once the device exists, since `vkSetDebugUtilsObjectNameEXT` takes a device. Each mesh names its four buffers by its index in the model (`mesh vertices 3`), through a last `Mesh` constructor argument that defaults to 0. |
 ## In progress
 
 (nothing: renderer-level RAII, the last item, shipped; see the table.)

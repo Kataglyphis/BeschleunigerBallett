@@ -41,7 +41,8 @@ Mesh::Mesh(const std::shared_ptr<VulkanDevice> &in_device,
   std::span<const unsigned int> materialIndex,
   std::span<const ObjMaterial> materials,
   uint32_t firstVertex,
-  UploadBatch *batch)
+  UploadBatch *batch,
+  uint32_t meshIndex)
   : vertex_count(static_cast<uint32_t>(vertices.size())), index_count(static_cast<uint32_t>(indices.size())),
     device(in_device), uploadBatch(batch)
 {
@@ -58,6 +59,7 @@ Mesh::Mesh(const std::shared_ptr<VulkanDevice> &in_device,
 
     has_masked_material = Kataglyphis::blasGeometryNeedsAnyHit(materials);
 
+    nameIndex = meshIndex;
     object_description = ObjectDescription{};
     createVertexBuffer(transfer_command_pool, vertices);
     createIndexBuffer(transfer_command_pool, indices, firstVertex);
@@ -92,9 +94,10 @@ Mesh::~Mesh() = default;
 
 void Mesh::createVertexBuffer(vk::CommandPool transfer_command_pool, std::span<const Vertex> vertices)
 {
+    const std::string name = "mesh vertices " + std::to_string(nameIndex);
     if (!uploadDeviceLocalBuffer(transfer_command_pool,
           vertexBuffer,
-          "mesh vertices",
+          name.c_str(),
           vk::BufferUsageFlagBits::eVertexBuffer | vk::BufferUsageFlagBits::eStorageBuffer,
           vertices)) {
         spdlog::error("Mesh::createVertexBuffer: upload failed; vertex buffer left unwritten.");
@@ -108,9 +111,10 @@ void Mesh::createIndexBuffer(vk::CommandPool transfer_command_pool,
     const auto rebase = [indices, firstVertex](void *staging) {
         rebaseIndices(indices, firstVertex, std::span(static_cast<uint32_t *>(staging), indices.size()));
     };
+    const std::string name = "mesh indices " + std::to_string(nameIndex);
     if (!uploadDeviceLocalBuffer(transfer_command_pool,
           indexBuffer,
-          "mesh indices",
+          name.c_str(),
           vk::BufferUsageFlagBits::eIndexBuffer | vk::BufferUsageFlagBits::eStorageBuffer,
           indices.size_bytes(),
           rebase)) {
@@ -121,9 +125,10 @@ void Mesh::createIndexBuffer(vk::CommandPool transfer_command_pool,
 void Mesh::createMaterialIDBuffer(vk::CommandPool transfer_command_pool, std::span<const unsigned int> materialIndex)
 {
     // Read as a storage buffer, never bound as an index buffer.
+    const std::string name = "mesh material ids " + std::to_string(nameIndex);
     if (!uploadDeviceLocalBuffer(transfer_command_pool,
           materialIdsBuffer,
-          "mesh material ids",
+          name.c_str(),
           vk::BufferUsageFlagBits::eStorageBuffer,
           materialIndex)) {
         spdlog::error("Mesh::createMaterialIDBuffer: upload failed; material-ID buffer left unwritten.");
@@ -133,11 +138,9 @@ void Mesh::createMaterialIDBuffer(vk::CommandPool transfer_command_pool, std::sp
 void Mesh::createMaterialBuffer(vk::CommandPool transfer_command_pool, std::span<const ObjMaterial> materials)
 {
     // Read as a storage buffer, never bound as an index buffer.
-    if (!uploadDeviceLocalBuffer(transfer_command_pool,
-          materialsBuffer,
-          "mesh materials",
-          vk::BufferUsageFlagBits::eStorageBuffer,
-          materials)) {
+    const std::string name = "mesh materials " + std::to_string(nameIndex);
+    if (!uploadDeviceLocalBuffer(
+          transfer_command_pool, materialsBuffer, name.c_str(), vk::BufferUsageFlagBits::eStorageBuffer, materials)) {
         spdlog::error("Mesh::createMaterialBuffer: upload failed; materials buffer left unwritten.");
     }
 }

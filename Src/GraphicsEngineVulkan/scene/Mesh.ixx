@@ -26,6 +26,7 @@ class Mesh
   public:
     /// `indices` count from vertex `firstVertex` of the array `vertices` was cut from; the upload re-bases them. With a
     /// `batch` the four buffers' copies are only recorded, and written once the batch is finished.
+    /// `meshIndex` numbers the mesh within its model; its four buffers are named after it, as `mesh vertices 3`.
     Mesh(const std::shared_ptr<VulkanDevice> &device,
       vk::CommandPool transfer_command_pool,
       std::span<const Vertex> vertices,
@@ -33,7 +34,8 @@ class Mesh
       std::span<const unsigned int> materialIndex,
       std::span<const ObjMaterial> materials,
       uint32_t firstVertex = 0,
-      UploadBatch *batch = nullptr);
+      UploadBatch *batch = nullptr,
+      uint32_t meshIndex = 0);
 
     Mesh();
     Mesh(const Mesh &) = delete;
@@ -110,6 +112,8 @@ class Mesh
     std::shared_ptr<VulkanDevice> device{ nullptr };
     // Only during the constructor: the batch the buffers stage through, or none for a submit each.
     UploadBatch *uploadBatch{ nullptr };
+    // The mesh's index in its model: its buffers are named after it, as `mesh vertices 3`.
+    uint32_t nameIndex{ 0 };
 
     void createVertexBuffer(vk::CommandPool transfer_command_pool, std::span<const Vertex> vertices);
 
