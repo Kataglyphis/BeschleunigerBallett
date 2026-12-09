@@ -164,7 +164,5 @@ VKAPI_ATTR VkBool32 VKAPI_CALL messageCallback(VkDebugReportFlagsEXT flags,
 
 void setupDebugging(vk::Instance instance, vk::DebugReportFlagsEXT flags, vk::DebugReportCallbackEXT callBack);
 void freeDebugCallback(vk::Instance instance);
-// Names the messenger once a device exists; the instance creates it earlier, and a null one names nothing.
-void nameDebugMessenger(vk::Device device);
 
 }// namespace Kataglyphis::debug

@@ -82,8 +82,6 @@ void setupDebugging(vk::Instance instance, vk::DebugReportFlagsEXT /*flags*/, vk
       instance.createDebugUtilsMessengerEXT(debugUtilsMessengerCI, nullptr), "Failed to create debug messenger");
 }
 
-void nameDebugMessenger(vk::Device device) { nameObject(device, debugUtilsMessenger, "debug messenger"); }
-
 void freeDebugCallback(vk::Instance instance)
 {
     if (debugUtilsMessenger) {

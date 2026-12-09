@@ -233,7 +233,7 @@ validation-layer-clean runtime check where rendering changed.
 
 | Commits | Theme | Notes |
 | --- | --- | --- |
-| (refactor) | **`FrameCapture::copyFinished` goes; the instance, surface, debug messenger and mesh buffers get names** | BACKLOG P3, two naming items. `copyFinished` had no caller. The instance, the surface and the debug messenger are named once the device exists, since `vkSetDebugUtilsObjectNameEXT` takes a device. Each mesh names its four buffers by its index in the model (`mesh vertices 3`), through a last `Mesh` constructor argument that defaults to 0. |
+| (refactor) | **`FrameCapture::copyFinished` goes; the instance, surface and mesh buffers get names** | BACKLOG P3, two naming items. `copyFinished` had no caller. The instance and the surface are named once the device exists, since `vkSetDebugUtilsObjectNameEXT` takes a device. The debug messenger stays unnamed: the loader owns it, and llvmpipe crashes naming it. Each mesh names its four buffers by its index in the model (`mesh vertices 3`), through a last `Mesh` constructor argument that defaults to 0. |
 | (test) | **The GGX energy fit has one call site per lighting pass** | BACKLOG P3. `BuildIntegrity.GgxEnergyIsEvaluatedOnceInEachLightingPass` counts `ggx_energy(` over the Slang tree: once each in `deferred`, `rasterizer` and `raytrace.rchit`, and nowhere else. `path_tracing` does not call it. |
 
 ## In progress
