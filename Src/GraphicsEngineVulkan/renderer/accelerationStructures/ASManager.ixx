@@ -188,6 +188,12 @@ class ASManager
 
     // Copies the BLAS `pending` queried compacted and points the TLAS at the copies, once their sizes are readable.
     void compactBLAS(Kataglyphis::Scene *scene, PendingCompaction &&pending);
+    // Creates blas[index]'s compacted copy into `copy`, recording the copy into `batch`; the caller swaps it in.
+    void createCompactedCopy(vk::Device logical,
+      std::size_t index,
+      vk::DeviceSize compacted_size,
+      BottomLevelAccelerationStructure &copy,
+      BuildBatch &batch);
 
     [[nodiscard]] bool ensureBuildTimeline();
     [[nodiscard]] bool beginBatch(BuildBatch &batch) const;

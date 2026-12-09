@@ -106,6 +106,41 @@ Kataglyphis::PipelineBuilder &Kataglyphis::PipelineBuilder::setDebugName(const c
     return *this;
 }
 
+namespace {
+
+// The color blend the builder's flags ask for; with none of them set, the attachment writes every channel unblended.
+vk::PipelineColorBlendAttachmentState makeColorBlendAttachment(bool fill_uncovered,
+  bool alpha_blending,
+  bool coverage_accumulation)
+{
+    vk::PipelineColorBlendAttachmentState color_state;
+    color_state.colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG
+                                 | vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA;
+    if (fill_uncovered) {
+        color_state.blendEnable = VK_TRUE;
+        color_state.srcColorBlendFactor = vk::BlendFactor::eOneMinusDstAlpha;
+        color_state.dstColorBlendFactor = vk::BlendFactor::eDstAlpha;
+        color_state.colorBlendOp = vk::BlendOp::eAdd;
+        color_state.srcAlphaBlendFactor = vk::BlendFactor::eOne;
+        color_state.dstAlphaBlendFactor = vk::BlendFactor::eZero;
+        color_state.alphaBlendOp = vk::BlendOp::eAdd;
+    } else if (alpha_blending) {
+        color_state.blendEnable = VK_TRUE;
+        color_state.srcColorBlendFactor = vk::BlendFactor::eSrcAlpha;
+        color_state.dstColorBlendFactor = vk::BlendFactor::eOneMinusSrcAlpha;
+        color_state.colorBlendOp = vk::BlendOp::eAdd;
+        color_state.srcAlphaBlendFactor = vk::BlendFactor::eOne;
+        color_state.dstAlphaBlendFactor =
+          coverage_accumulation ? vk::BlendFactor::eOneMinusSrcAlpha : vk::BlendFactor::eZero;
+        color_state.alphaBlendOp = vk::BlendOp::eAdd;
+    } else {
+        color_state.blendEnable = VK_FALSE;
+    }
+    return color_state;
+}
+
+}// namespace
+
 Kataglyphis::GraphicsPipelineState Kataglyphis::PipelineBuilder::buildState() const
 {
     GraphicsPipelineState state;
@@ -151,29 +186,8 @@ Kataglyphis::GraphicsPipelineState Kataglyphis::PipelineBuilder::buildState() co
     state.depth_stencil_create_info.depthBoundsTestEnable = VK_FALSE;
     state.depth_stencil_create_info.stencilTestEnable = VK_FALSE;
 
-    vk::PipelineColorBlendAttachmentState color_state;
-    color_state.colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG
-                                 | vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA;
-    if (fill_uncovered) {
-        color_state.blendEnable = VK_TRUE;
-        color_state.srcColorBlendFactor = vk::BlendFactor::eOneMinusDstAlpha;
-        color_state.dstColorBlendFactor = vk::BlendFactor::eDstAlpha;
-        color_state.colorBlendOp = vk::BlendOp::eAdd;
-        color_state.srcAlphaBlendFactor = vk::BlendFactor::eOne;
-        color_state.dstAlphaBlendFactor = vk::BlendFactor::eZero;
-        color_state.alphaBlendOp = vk::BlendOp::eAdd;
-    } else if (alpha_blending) {
-        color_state.blendEnable = VK_TRUE;
-        color_state.srcColorBlendFactor = vk::BlendFactor::eSrcAlpha;
-        color_state.dstColorBlendFactor = vk::BlendFactor::eOneMinusSrcAlpha;
-        color_state.colorBlendOp = vk::BlendOp::eAdd;
-        color_state.srcAlphaBlendFactor = vk::BlendFactor::eOne;
-        color_state.dstAlphaBlendFactor =
-          coverage_accumulation ? vk::BlendFactor::eOneMinusSrcAlpha : vk::BlendFactor::eZero;
-        color_state.alphaBlendOp = vk::BlendOp::eAdd;
-    } else {
-        color_state.blendEnable = VK_FALSE;
-    }
+    const vk::PipelineColorBlendAttachmentState color_state =
+      makeColorBlendAttachment(fill_uncovered, alpha_blending, coverage_accumulation);
 
     state.color_states.assign(color_formats.size(), color_state);
 

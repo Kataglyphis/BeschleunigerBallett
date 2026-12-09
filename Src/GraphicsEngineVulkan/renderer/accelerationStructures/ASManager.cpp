@@ -212,6 +212,35 @@ void Kataglyphis::VulkanRendererInternals::ASManager::collect(Kataglyphis::Scene
     }
 }
 
+void Kataglyphis::VulkanRendererInternals::ASManager::createCompactedCopy(vk::Device logical,
+  std::size_t index,
+  vk::DeviceSize compacted_size,
+  BottomLevelAccelerationStructure &copy,
+  BuildBatch &batch)
+{
+    copy.vulkanBuffer.create(vulkanDevice,
+      debug::ObjectName("blas", index),
+      compacted_size,
+      vk::BufferUsageFlagBits::eAccelerationStructureStorageKHR | vk::BufferUsageFlagBits::eShaderDeviceAddress
+        | vk::BufferUsageFlagBits::eTransferDst,
+      vk::MemoryPropertyFlagBits::eDeviceLocal,
+      vk::MemoryAllocateFlagBits::eDeviceAddress);
+
+    vk::AccelerationStructureCreateInfoKHR create_info{};
+    create_info.type = vk::AccelerationStructureTypeKHR::eBottomLevel;
+    create_info.size = compacted_size;
+    create_info.buffer = copy.vulkanBuffer.getBuffer();
+    copy.vulkanAS = vkCheck(
+      logical.createAccelerationStructureKHR(create_info), "Failed to create compacted acceleration structure!");
+    debug::nameObject(logical, copy.vulkanAS, debug::ObjectName("blas", index));
+
+    vk::CopyAccelerationStructureInfoKHR copy_info{};
+    copy_info.src = blas[index].vulkanAS;
+    copy_info.dst = copy.vulkanAS;
+    copy_info.mode = vk::CopyAccelerationStructureModeKHR::eCompact;
+    batch.commands.copyAccelerationStructureKHR(copy_info);
+}
+
 void Kataglyphis::VulkanRendererInternals::ASManager::compactBLAS(Kataglyphis::Scene *scene,
   PendingCompaction &&pending)
 {
@@ -259,28 +288,7 @@ void Kataglyphis::VulkanRendererInternals::ASManager::compactBLAS(Kataglyphis::S
     vk::DeviceSize total_compacted = 0;
     for (std::size_t i = 0; i < count; ++i) {
         total_compacted += compacted_sizes[i];
-
-        swapped[i].vulkanBuffer.create(vulkanDevice,
-          debug::ObjectName("blas", first + i),
-          compacted_sizes[i],
-          vk::BufferUsageFlagBits::eAccelerationStructureStorageKHR | vk::BufferUsageFlagBits::eShaderDeviceAddress
-            | vk::BufferUsageFlagBits::eTransferDst,
-          vk::MemoryPropertyFlagBits::eDeviceLocal,
-          vk::MemoryAllocateFlagBits::eDeviceAddress);
-
-        vk::AccelerationStructureCreateInfoKHR create_info{};
-        create_info.type = vk::AccelerationStructureTypeKHR::eBottomLevel;
-        create_info.size = compacted_sizes[i];
-        create_info.buffer = swapped[i].vulkanBuffer.getBuffer();
-        swapped[i].vulkanAS = vkCheck(
-          logical.createAccelerationStructureKHR(create_info), "Failed to create compacted acceleration structure!");
-        debug::nameObject(logical, swapped[i].vulkanAS, debug::ObjectName("blas", first + i));
-
-        vk::CopyAccelerationStructureInfoKHR copy_info{};
-        copy_info.src = blas[first + i].vulkanAS;
-        copy_info.dst = swapped[i].vulkanAS;
-        copy_info.mode = vk::CopyAccelerationStructureModeKHR::eCompact;
-        batch.commands.copyAccelerationStructureKHR(copy_info);
+        createCompactedCopy(logical, first + i, compacted_sizes[i], swapped[i], batch);
     }
     // The update reads the instances' new addresses, so the copies take their slots first; swapped holds the originals.
     for (std::size_t i = 0; i < count; ++i) {
