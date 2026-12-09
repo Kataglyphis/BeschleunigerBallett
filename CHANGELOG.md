@@ -169,9 +169,6 @@ the GitHub releases themselves.
   `Integration.EveryObjectOfARenderedFrameCarriesAName` renders every mode and finds a named object of each kind, no
   pipeline layout named twice and no unnamed VMA allocation;
   `BuildIntegrity.EveryBufferCreationPassesAName` fails a buffer creation without a non-empty name.
-- A mesh's four buffers are named by its place in its model, as `mesh vertices 3`, `mesh indices 3`,
-  `mesh material ids 3` and `mesh materials 3`; every mesh shared four names before (BACKLOG P3). The index is per
-  model, so two models name their meshes alike.
 - `BuildIntegrity.GgxEnergyIsEvaluatedOnceInEachLightingPass` pins the GGX energy fit to one call in each lighting
   shader, `deferred/deferred.slang`, `rasterizer/rasterizer.slang` and `raytracing/raytrace.rchit.slang`, three in
   all (BACKLOG P3).

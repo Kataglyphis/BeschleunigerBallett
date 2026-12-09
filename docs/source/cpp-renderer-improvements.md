@@ -233,7 +233,7 @@ validation-layer-clean runtime check where rendering changed.
 
 | Commits | Theme | Notes |
 | --- | --- | --- |
-| (refactor) | **`FrameCapture::copyFinished` goes; the instance, surface and mesh buffers get names** | BACKLOG P3, two naming items. `copyFinished` had no caller. The instance and the surface are named once the device exists, since `vkSetDebugUtilsObjectNameEXT` takes a device. The debug messenger stays unnamed: the loader owns it, and llvmpipe crashes naming it. Each mesh names its four buffers by its index in the model (`mesh vertices 3`), through a last `Mesh` constructor argument that defaults to 0. |
+| (refactor) | **`FrameCapture::copyFinished` goes; the instance and surface get names** | BACKLOG P3. `copyFinished` had no caller. The instance and the surface are named once the device exists, since `vkSetDebugUtilsObjectNameEXT` takes a device. The debug messenger stays unnamed: the loader owns it, and llvmpipe crashes naming it. |
 | (test) | **The GGX energy fit has one call site per lighting pass** | BACKLOG P3. `BuildIntegrity.GgxEnergyIsEvaluatedOnceInEachLightingPass` counts `ggx_energy(` over the Slang tree: once each in `deferred`, `rasterizer` and `raytrace.rchit`, and nowhere else. `path_tracing` does not call it. |
 | (fix) | **A streak of dropped frames ends the run** | BACKLOG P3. A frame whose command buffer fails to reset, begin or end, or whose uniform update or recording fails, is dropped and recreates the swapchain, so out-of-memory that never passed looped forever. The renderer counts the drops with no drawn frame between; the sixtieth in a row ends the run as a fatal frame error. Test: `Integration.ADroppedFrameStreakEndsTheRunAtTheLimitAndADrawnFrameStartsItOver`. |
 
