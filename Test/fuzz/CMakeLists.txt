@@ -106,7 +106,8 @@ target_sources(
          ${CMAKE_SOURCE_DIR}/Src/GraphicsEngineVulkan/scene/ModelFileKind.ixx
          ${CMAKE_SOURCE_DIR}/Src/shared/util/ResourcePaths.ixx
          ${CMAKE_SOURCE_DIR}/Src/shared/util/Utf8Path.ixx)
-target_link_libraries(scene_config_fuzz_test PRIVATE glm)
+# SceneConfig.cpp logs a model it skips, so this target links spdlog as VulkanEngineCore does.
+target_link_libraries(scene_config_fuzz_test PRIVATE glm spdlog::spdlog)
 # SceneConfig.cpp names the engine's common/ headers from its root.
 target_include_directories(scene_config_fuzz_test PRIVATE ${CMAKE_SOURCE_DIR}/Src/GraphicsEngineVulkan)
 # Same values kataglyphis_apply_runtime_compile_definitions gives the engine, so paths and clip conventions match.
