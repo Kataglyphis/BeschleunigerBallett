@@ -2396,8 +2396,7 @@ void Kataglyphis::VulkanRenderer::createTracedDepthResources()
 
 void Kataglyphis::VulkanRenderer::rebuildObjectDescriptions()
 {
-    // Frames in flight still read both through their sets, and a fill that has not run yet still writes them: the
-    // release waits for the last fill first.
+    // Frames in flight still read both, and an unfinished fill still writes them, so the release waits for the fill.
     retireBehindFramesInFlight([descriptions = std::make_shared<VulkanBuffer>(std::move(objectDescriptionBuffer)),
                                  lights = std::make_shared<VulkanBuffer>(std::move(punctualLightBuffer)),
                                  fill = std::exchange(objectDescriptionTicket, UploadTicket{})] {
@@ -2440,8 +2439,7 @@ void Kataglyphis::VulkanRenderer::create_object_description_buffer()
       bufferUsage,
       vk::MemoryPropertyFlagBits::eDeviceLocal);
 
-    // Both fills share one batch. On the upload queue the CPU does not wait for the frames in flight: each frame
-    // after a fill waits for it on the GPU. Without a queue, the batch waits on the graphics queue as it did before.
+    // Both fills share one batch; on the upload queue the CPU never waits, a frame after a fill waits on the GPU.
     UploadBatch batch(device, graphics_command_pool.get(), descriptionBytes + lightBytes, uploadQueue.get());
 
     if (auto region = batch.stageBuffer(objectDescriptionBuffer.getBuffer(), descriptionBytes); !region.empty()) {
