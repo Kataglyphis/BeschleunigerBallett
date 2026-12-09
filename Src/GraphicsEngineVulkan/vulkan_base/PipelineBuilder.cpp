@@ -109,9 +109,8 @@ Kataglyphis::PipelineBuilder &Kataglyphis::PipelineBuilder::setDebugName(const c
 namespace {
 
 // The color blend the builder's flags ask for; with none of them set, the attachment writes every channel unblended.
-vk::PipelineColorBlendAttachmentState makeColorBlendAttachment(bool fill_uncovered,
-  bool alpha_blending,
-  bool coverage_accumulation)
+vk::PipelineColorBlendAttachmentState
+  makeColorBlendAttachment(bool fill_uncovered, bool alpha_blending, bool coverage_accumulation)
 {
     vk::PipelineColorBlendAttachmentState color_state;
     color_state.colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG
