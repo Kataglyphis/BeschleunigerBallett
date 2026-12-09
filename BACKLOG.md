@@ -4,7 +4,7 @@ The single list of open work across the project, sized commitments and unsized i
 together. Per-area status lives in `docs/source/` (`cpp-renderer-improvements.md`,
 `shader-sharing.md`) and, for the Rust WebGPU renderer, in OxidANT's
 `third_party/OxidANT/crates/webgpu_renderer/docs/webgpu-renderer-roadmap.md`; this file is
-what is still to do. Finished work leaves this file; its history is in git.
+what is still to do. Finished work leaves this file for the `[Unreleased]` section of `CHANGELOG.md`; git keeps the history.
 
 Sizes: S (< half a day), M (a day-ish), L (multi-day), XL (multi-week).
 Checkbox items are sized and agreed; the prose sections below the fold are unsized
@@ -18,7 +18,7 @@ priority. Below the fold every section is sorted the same way, each idea tagged 
 Checkbox states: `- [ ]` actionable (the agentic loop's executor picks these up), `- [b]`
 blocked/parked (waiting on a prerequisite or an owner decision; the loop skips these and
 they do not count toward its pending-task queue), `- [x]` done (pruned automatically;
-history lives in git).
+the CHANGELOG records it).
 
 **GPU verification is no longer blocked on the host.** Several entries used to wait for a
 console session on the RX 9070 XT. Since 2026-09-29 the Linux lane runs `GoldenRender.*` and
@@ -87,7 +87,7 @@ takes UTF-8 paths and runs inside `guarded()`.
 
 Loader:
 
-- [ ] `Assets` **Texture ingest in Rust, the rest** (S each; step 3 is in since Phase 23). A stored ETC2 or ASTC KTX2
+- [ ] `Assets` **Texture ingest in Rust, the rest** (the ETC2 decoder is L, the rest S; step 3 is in since Phase 23). A stored ETC2 or ASTC KTX2
   is still refused: passing it through needs an ETC2 CPU decoder (T, H and planar modes; basisu has none) for the
   devices without ETC2, which are most desktop GPUs; ASTC could decode through basisu, and `KHR_texture_basisu`
   allows Basis payloads only anyway. Streaming chains per slot is not needed: no scene's chains reach the 1 GiB
@@ -105,7 +105,7 @@ Loader:
   device (`Selected Vulkan physical device:`) with the scene argument kept, on Windows (`CreateProcessW`) and Linux
   (`posix_spawnp` of argv[0], also from the .deb's launcher); the status bar's Integrated GPU hint shows on the
   integrated one.
-- [ ] `C++` **Switch the adapter in-process** (M). Use restarts the program; rebuilding the device, swapchain and
+- [ ] `C++` **Switch the adapter in-process** (L: every GPU resource rebuilds). Use restarts the program; rebuilding the device, swapchain and
   every GPU resource on another adapter would keep the scene and the editor's state, as neither renderer does yet.
 - [b] `C++` **See the device-loss breadcrumbs on a marker GPU** (S, follows C10; **waits for a host run**). No CI
   device lists `VK_AMD_buffer_marker`, `VK_NV_device_diagnostic_checkpoints` or `VK_EXT_device_fault`, so the
@@ -114,7 +114,7 @@ Loader:
   `Integration.SimulatedDeviceLossLogsTheBreadcrumbsOfEachImagesLastFrameOnce` must log `from VK_AMD_buffer_marker`
   with `completed` frames, and `Invoke-SyncValidation.ps1` must stay free of SYNC-HAZARD and VUID with the markers
   recorded. An env-gated endless loop in a compute pass would show a real `first unfinished` and the fault info.
-- [b] `C++` **4x MSAA on the forward path** (L, plan C3 step 2; after FXAA). PipelineBuilder hard-codes one
+- [ ] `C++` **4x MSAA on the forward path** (L, plan C3 step 2). PipelineBuilder hard-codes one
   sample; a depth resolve for the clouds.
 
 New in both:
@@ -192,10 +192,9 @@ New in both:
 - [ ] `C++` **GPU occlusion culling, then multi-draw indirect** (L + L, plan C12). A Hi-Z pyramid
   (R32Float over single-mip storage views), not occlusion queries (owner 2026-11-19; the Rust roadmap's
   queries row changes with it). GPU frustum culling alone gains nothing over the exact CPU cull.
-- [b] `C++` **Tiled punctual lights from the bridged tile grid** (M, plan C13; after the shared lighting
-  Slang).
-- [b] `C++` **A compute-BVH fallback for the ray-traced mode** (L, plan C14 step 2; **after a device
-  without ray tracing runs the raster path at all**). The RT pipeline stays as the showcase and the A/B
+- [ ] `C++` **Tiled punctual lights from the bridged tile grid** (M, plan C13; the shared lighting Slang is in).
+- [ ] `C++` **A compute-BVH fallback for the ray-traced mode** (L, plan C14 step 2; a device without ray
+  tracing already runs the raster path). The RT pipeline stays as the showcase and the A/B
   against ray query (owner 2026-11-19), so step 1, the ray-query kernel, is dropped.
 - [b] `C++` **Runtime-sized texture descriptor arrays** (L, plan C15; **waits for a host run**).
   `PARTIALLY_BOUND` with a capacity from the device limits; the fixed 128 slots stay as the fallback (owner
@@ -203,7 +202,8 @@ New in both:
   stage and no `descriptorBindingPartiallyBound` (next item).
 - [ ] `C++` **Material shaders the Raspberry Pi 5 can load** (L, plan C15 step 2; the owner keeps the Pi as a
   target, 2026-11-19). The uniform-index twins are not enough. `vulkaninfo` on the Pi 5 (V3D 7.1.7, Mesa 26.2.7)
-  reports `shaderInt64` false, though every twin declares `Int64`; `shaderSampledImageArrayDynamicIndexing`
+  reports `shaderInt64` false, and only `common/scene_types.slang` declares 64-bit integers (its `uint64_t` buffer
+  addresses) in BB's Slang tree (re-measured 2026-12-09); `shaderSampledImageArrayDynamicIndexing`
   false, so no variable `textures[]` index is valid and the selection logs `None`; 16 sampled images and 24
   samplers per stage against `MAX_TEXTURE_COUNT` 128; and `descriptorIndexing`, `runtimeDescriptorArray` and
   `descriptorBindingPartiallyBound` false. Three steps: material modules without `Int64` (find what emits it
@@ -211,14 +211,14 @@ New in both:
   a dynamic index; and at most 16 sampled images per stage on such a device. Then a run of the forward path on
   a Pi 5 under the validation layer.
 - [ ] `Shared` **HDR output and a grading LUT** (L, plan N2; the tonemapper choice is in).
-- [b] `Shared` **PCSS with an angular sun, cascade blending, contact shadows** (plan N3; after one shared
-  cascade selection; contact shadows need a forward depth prepass).
-- [b] `C++` **glTF instancing** (L, plan N4). A BLAS per instanced range, TLAS instances, instanced draws.
+- [ ] `Shared` **PCSS with an angular sun, cascade blending, contact shadows** (plan N3; the shared cascade
+  selection and the forward depth prepass are in).
+- [ ] `C++` **glTF instancing** (L, plan N4). A BLAS per instanced range, TLAS instances, instanced draws.
 - [b] `Shared` **Preferences, camera bookmarks and flythroughs** (M + L, plan N6; after the view file).
 - [ ] `Shared` **Temporal anti-aliasing, upscaling, specular anti-aliasing** (XL, plan N9; FXAA and the render
   scale are in).
-- [b] `Shared` **KHR_materials extensions** (XL, plan N10; after the shared material Slang, N1 and the
-  texture ingest). ior and specular first.
+- [ ] `Shared` **KHR_materials extensions** (XL, plan N10; N1 is in). ior and specular first; their texture
+  slots wait for the texture ingest.
 - [b] `Shared` **Editor scene tools: outline, GPU picking, light and material inspectors, gizmo, undo**
   (XL, plan N11; after the settings schema and the framing).
 - [ ] `Shared` **Hillaire atmosphere with aerial perspective and height fog** (L, plan N12). A third sky
@@ -234,7 +234,7 @@ New in both:
   yes, photometric light units no. Moves depth-reading goldens and passes on each side.
 - [b] `Shared` **Coverage-preserving MASK mips** (M, plan X11; after the texture ingest).
 - [b] `Assets` **The full Rust settings schema as cxx shared structs** (L, plan B10; when the view file
-  needs it).
+  needs it). The view file waits for this entry, so the owner orders the two.
 - [b] `C++` **`GltfLoader`'s index views back to `std::span` members** (S; **waits for ANTfrastructure
   CON281**). GCC 16.2 crashed on two `std::span<const unsigned int>` data members (f7e9c7fc keeps a pointer
   and a count). Restore the span members once the image's GCC compiles them, checked first under a 4 GB
@@ -322,24 +322,12 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
 - **[P3] Kulla-Conty's reciprocal multi-scatter.** Owner 2026-11-21: Turquin's view-only diffuse share stays
   (the BRDF is not reciprocal); Kulla-Conty needs an average energy E_avg besides E_ss, worth it once a
   bidirectional method arrives.
-- **[P3] Pick the path tracer's specular lobe by E_spec.** Phase 6 measured it against the unbiased F(n.v)
-  split on lavapipe (128x128, a 1024 spp reference): the MSE ratio F/E was at most 1.064 in the furnace and
-  0.997-1.006 on the shadow rig, at the same cost per sample, since the 0.1 floor clamps both at most angles
-  and NEE dominates the rig. `path_estimator` keeps F(n.v) (owner 2026-11-21); revisit if the floor goes or
-  the path-traced goldens are re-baked anyway.
 - **[P3] The GGX energy as a bound table.** A buffer or texture is the cheapest lookup per evaluation, but
   changes `brdf_direct`/`brdf_sampled` and adds bindings to two OxidANT and five BB pipelines; Slang's
   `var<private>` table cost lavapipe 2.3-2.9x. Only if the spline shows up on a device profile.
 
-- **[P3] The ray tracer's miss returns `sky_with_sun`**, which the sky pass draws over anyway (Phase 18's
-  review): drop it, or return the drawn sky as the path tracer's camera miss does.
 - **[P3] A C++ furnace golden with the Sun on.** BB's furnace goldens set the Sun's radiance to 0, so NEE coming
   back into the furnace would pass them; only OxidANT's `path_integrator.json` furnace case catches it today.
-- **[P3] Count BB's GGX energy evaluations in BuildIntegrity.** OxidANT's `tests/brdf.rs` counts `ggx_energy`
-  call sites in its WGSL since Phase 4; BB's `rasterizer`, `deferred`, `raytrace.rchit` and `path_tracing`
-  Slang evaluate it once each, guarded only by review. On lavapipe the hoist changed no frame time (LLVM had
-  already moved the fit out of the light loop), so the 1.2-1.35x cost of multi-scatter GGX is not per light; a
-  device profile would say where it is.
 - **[P3] The arm64 lib tests still crash at 128-bit llvmpipe** (S). `kataglyphis_webgpu_renderer --lib` died of
   SIGSEGV after its first `ADAPTER:` line (`LLVM 21.1.8, 128 bits`) with no failed test in 3 of 5 parallel runs of the
   orbit clone on 2026-12-02 (the bright, web and notice workers saw it too); `--test-threads=1` passes 482/482. Loop
@@ -353,9 +341,6 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
   poll; holding the parsed scene for one frame would show the upload stage, at a frame's delay.
 - **[P3] A viewport chip for the load in flight in C++**: Rust's `LoadProgress` feeds both the status bar and a
   viewport chip with a progress bar; C++ has only the status bar's line.
-- **[P3] A missing model override falls back to the default scene** (S): C++ loads nothing where Rust falls back; the
-  editor tests rely on the no-fallback start (`EditorSession`'s `MISSING_MODEL`), so they move to an explicit empty
-  start first.
 - **[P3] F12's resizes on a GPU host** (XS): on llvmpipe the 1920x1080 shot's two resizes take 13-25 ms against a
   2 s Dinosaurs shot, so the renderer keeps them; time them once on a discrete GPU before anyone adds a second set of
   scene targets.
@@ -375,7 +360,7 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
   (256 px); render `logo.svg` at 512 with a safe-zone variant for `purpose: maskable`.
 - **[P3] Pinch and pan from one two-finger event** (XS): winit reports each finger's move on its own, so a pan swings
   the spread by a fraction of a percent per move; average both fingers per frame.
-- **[P3] Refresh the nine placeholder perf baseline rows** (`BM_ObjLoaderParseCpu_Suzanne`,
+- **[P3] Refresh the 18 placeholder perf baseline rows** (`BM_ObjLoaderParseCpu_Suzanne`,
   `BM_GltfLoaderParseCpu_CubeTextured`, `BM_UploadCpuHalf/*`, `BM_RecordCommands*`, their `label`
   says so): they come from an aarch64 WSL host (the last four on llvmpipe under Xvfb), not the
   RX 9070 XT host the file is named for.
@@ -384,15 +369,14 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
   `clangcl-profile` suite on the host and add an entry by the rule the existing one records, its `build` named.
   It needs one under both workloads: `-Workload frame` and `-Workload post-chain`.
 
-- **[P3] A photo-sky inversion per tonemapper.** The photo cube stays ACES-inverted under every pick (owner
-  2026-11-28); PBR Neutral's closed form holds below 0.76 and would re-bake the IBL on every switch, AgX has none.
 - **[P3] A render-scale step without an idle wait.** `applyRenderScale` drains the GPU as a swapchain recreation
   does, and Auto changes the scale at most once a second, so each step stalls a frame. Rust reallocates its
   transient targets without one; the scene targets could retire through a frame-delayed free list instead.
 - **[P3] The raster-traced switch still drains**, for the clouds' one depth descriptor (`handleCloudDepthSourceChange`).
   Per-frame cloud sets, or one set per depth source, would let it retire through `FrameRetireQueue` instead.
-- **[P3] The RGBA32F history only while path tracing.** Ray tracing (mode 1) reads no history, so its 16 B/px could
-  exist only in path tracing; the RT pipeline's unused binding must then stay safely unbound.
+- **[P3] The RGBA32F history only while path tracing.** `tracedTargetsNeeded()` allocates it in both traced modes
+  on a device with hardware ray tracing, so ray tracing (mode 1) pays 16 B/px for history no RT shader reads;
+  limit it to path tracing, and the RT pipeline's unused binding must then stay safely unbound.
 - **[P3] The clouds' half-resolution target only at half resolution** (2 B/px): every cloud set binds it now.
 - **[P3] SSAO's two half-resolution targets with SSAO off**: they still exist while its prepass depth does not.
 - **[P3] Per-cascade culling** would need one pass per cascade instead of multiview; every Dinosaurs mesh lies in
@@ -411,9 +395,6 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
   and tighten further if they hold; a shared view file would let the comparison go per pixel.
 - **[P3] Name ImGui's backend objects** (font image, sampler, buffers, pipeline). `ImGui_ImplVulkan` creates them
   itself, so a capture shows them unnamed: a walk over `ImGui_ImplVulkan_Data` after init, or a hook upstream.
-- **[P3] Name the instance-level objects** (instance, surface, debug messenger) once a device exists;
-  `vkSetDebugUtilsObjectNameEXT` takes a device, so they stay unnamed today.
-- **[P3] Mesh buffers named by their mesh** (`mesh vertices 3`): `Mesh` has no index, so every mesh shares four names.
 - **[P3] Coplanar pavilion faces in Colosseum.** Faces on the pavilion steps are coplanar, so which one wins flips with
   draw order (1,486 px over 64 in Colosseum-web v2, 255 even unquantized). Fix in the export or offset in AssetANT.
 - **[P3] A frame that keeps failing to reset, begin or end loops on swapchain recreation** (S). Out of memory that
@@ -437,12 +418,10 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
 
 ## Toolchain and CI notes
 
-- **[P2] Windows GPU-host findings** (RX 9070 XT, 2026-12-01, all already on develop): the
-  `EmissiveOnTexCoord1*` golden dies with SEH 0xc0000005, and the next test's ImGui init then fails with
-  "Already initialized a platform backend"; `SceneConfig` resolves models from `cwd/../../Resources`, so a run from
-  the repo root finds none; the Stevedore build does not stream `Resources/ShadersSlang/build` back; the editor,
-  render-scale and library goldens fail in a small RDP window.
-- **[P3] clang-tidy on the module TUs does not fit a CI runner** (measured 2026-10-06). Peak
+- **[P2] Windows GPU-host findings** (RX 9070 XT, 2026-12-01): the `EmissiveOnTexCoord1*` golden dies with SEH
+  0xc0000005 (goldenRenderMaterialSuite.cpp:898; no commit targets it yet, so it needs a host run). The Stevedore build streams
+  back the logs and `build-clangcl-*` only (`Build-Windows-Container.ps1:80`), not `Resources/ShadersSlang/build`.
+  The editor, render-scale and library goldens fail in a small RDP window; no guard in code, a host note only.- **[P3] clang-tidy on the module TUs does not fit a CI runner** (measured 2026-10-06). Peak
   working set per TU reaches 10.4 GB (`VulkanRenderer.cpp`), and the 16 GB `windows-2025`
   runner died with `LLVM ERROR: out of memory` on `App.cpp` (run 37466488394), so
   `Build-Windows.ps1` keeps the hub's default skip. A host with RAM to spare can tidy them with
@@ -457,14 +436,6 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
   (`buildIntegrityLightingSuite.cpp`, `ShadowLightMatricesAreProvisionedInOnePlace`'s `reinit_span->first`);
   the other 67 finish, with 100 findings, every one behind an `ASSERT`. Re-enable it, and rewrite
   those, once an LLVM release fixes the crash.
-- **[P3] The GUI input sweep runs weekly, on x64 only** (`linux-x64.yml`'s `gui-sweep`, since
-  2026-11-16; 862 s of a 22 min job on its first run, 43948778560, so ctest stops it at 3600 s and
-  the job at 120 min). Every other suite runs on every arch lane
-  and every push. By design, not gaps: TSan is Linux-only (clang-cl has
-  none), coverage is measured on Linux only, the Pester suites test Windows scripts on Windows x64,
-  `FileReaderUnit.ReadersRefuseCharacterDevicesInsteadOfBlocking` is POSIX-only, and riscv64 runs
-  four path-traced goldens in their light variant ([`ci.md` § The riscv64 lane](docs/source/ci.md#the-riscv64-lane)). OxidANT's own
-  lanes run the Rust renderer tests on Windows x64, arm64 and riscv64; this repo's on Linux.
 
 ## Build-time costs and papercuts
 
@@ -485,7 +456,6 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
 - **[P3] A build container can survive a successful build** (`wcifs teardown lock`). Compare the
   newest `logs/windows/build-summary-*.json` with the container start before assuming a build
   is still running.
-- **[P3] `FrameCapture::copyFinished` has no caller** (XS): remove it, or use it for a capture that must not block.
 
 ## Recorded non-tasks
 
@@ -524,3 +494,22 @@ So the next sweep stops here instead of re-deriving them.
   `--target package` on the same `x64-ClangCL-Windows-Release` tree runs the same CPack generators
   (NSIS, ZIP and WIX, the hub's `CPackCommon` with `WIX_DEFAULT ON`), and the Windows x64 lane's
   MSI lands in `dist/windows-x64` from it.
+- The path tracer's specular lobe stays F(n.v), not E_spec (owner 2026-11-21). Phase 6 measured it against the
+  unbiased split on lavapipe (128x128, a 1024 spp reference): the MSE ratio F/E was at most 1.064 in the furnace
+  and 0.997-1.006 on the shadow rig, at the same cost per sample, since the 0.1 floor clamps both at most angles
+  and NEE dominates the rig. Revisit if the floor goes or the path-traced goldens are re-baked anyway.
+- The photo sky stays ACES-inverted under every tonemapper pick (owner 2026-11-28). PBR Neutral's closed form
+  holds below 0.76 and would re-bake the IBL on every switch; AgX has none.
+- A missing model override stays empty in C++, where Rust falls back to the default scene. Decided 2026-12-09 as
+  the recommended option, reversible: the `MISSING_MODEL` editor suites assert the empty start on purpose, and a
+  silent fallback would hide a mistyped override.
+- The GGX energy fit's cost is not per light: the hoist changed no lavapipe frame time, since LLVM had already
+  moved the fit out of the light loop. The 1.2-1.35x cost of multi-scatter GGX needs a device profile to locate.
+  `BuildIntegrity.GgxEnergyIsEvaluatedOnceInEachLightingPass` pins the call sites.
+- The GUI input sweep runs weekly, on x64 only (`linux-x64.yml`'s `gui-sweep`, since 2026-11-16; 862 s of a 22 min
+  job on its first run, 43948778560, so ctest stops it at 3600 s and the job at 120 min). Every other suite runs
+  on every arch lane and every push. By design, not gaps: TSan is Linux-only (clang-cl has none), coverage is
+  measured on Linux only, the Pester suites test Windows scripts on Windows x64,
+  `FileReaderUnit.ReadersRefuseCharacterDevicesInsteadOfBlocking` is POSIX-only, and riscv64 runs four path-traced
+  goldens in their light variant ([`ci.md` § The riscv64 lane](docs/source/ci.md#the-riscv64-lane)). OxidANT's own
+  lanes run the Rust renderer tests on Windows x64, arm64 and riscv64; this repo's on Linux.
