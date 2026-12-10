@@ -80,7 +80,7 @@ pushed **first** (CI resolves its actions at `@develop`), with the submodule pin
 
 #### The wrapper map
 
-**To know what a wrapper does, read the upstream driver**; the wrapper only supplies the payload.
+**To know what a wrapper does, read the upstream driver**.
 
 | This repo | Upstream driver (in `third_party/ANTfrastructure/`) |
 | --- | --- |
@@ -93,7 +93,7 @@ pushed **first** (CI resolves its actions at `@develop`), with the submodule pin
 | `scripts/linux/run-static-analysis-format.sh` / `build-coverage-{gcovr,llvm}.sh` | `linux/scripts/lib/code-quality.sh` / `coverage.sh` |
 | `scripts/linux/wasm-size-budget.sh` / `scripts/windows/Test-WasmSizeBudget.ps1` | `linux/scripts/lib/wasm-opt.sh` / `windows/scripts/modules/WindowsWasmOpt.Common.psm1` |
 | `scripts/linux/run-cargo-tests.sh` / `run-cargo-lints.sh` | `linux/scripts/02-toolchain/rust/cargo_test.sh` / `cargo_fmt_clippy.sh` |
-| `scripts/linux/run-lint-gates.sh`, `renovate-local.sh` | the `linux/scripts/` files of the same names |
+| `scripts/linux/run-lint-gates.sh`, `renovate-local.sh`, `ci-image-ref.sh` | the `linux/scripts/` files of the same names |
 | `scripts/windows/Invoke-SyncValidation.ps1` / `Test-AllConfigs.ps1` | `windows/scripts/modules/WindowsVulkanValidation.Common.psm1` / `WindowsBuildSweep.Common.psm1` |
 | `scripts/agentic-loop/Invoke-AgenticLoop.ps1` / `Run-AgenticLoop.sh` | `windows/scripts/modules/WindowsAgenticLoop.Common.psm1` / `linux/scripts/lib/agentic-loop.sh` |
 | `scripts/windows/generated-artifacts.txt` (pathspecs) | `shared/windows/tests/Repo.GeneratedArtifacts.Tests.ps1` |
@@ -127,7 +127,7 @@ restores them. To keep a drifted submodule, update the gitlink AND fix the fallo
 work on the newest code, use the hub's `git-sync-branches.sh` ([how](third_party/ANTfrastructure/docs/adopting-in-a-new-project.md#putting-every-checkout-on-its-branch)).
 
 - **Abseil coupling:** `ABSL_TAG` in `third_party/CMakeLists.txt` is declared first and wins, so it must stay >=
-  FuzzTest's `absl_TAG` or configure fails with missing `absl::*` targets. They are equal, so the next FuzzTest Abseil
+  FuzzTest's `absl_TAG` or configure fails with missing `absl::*` targets. The next FuzzTest Abseil
   bump moves `ABSL_TAG` in the same change. No gate checks it.
 - **The drift guard** is the hub's `Submodule.Pins.Tests.ps1` in the always-on `submodule-pins.yml`. Do not re-add a
   local fork. By hand:
@@ -187,10 +187,10 @@ The modules' behaviour is [the hub's](third_party/ANTfrastructure/cmake/README.m
 
 Builds run in `ghcr.io/kataglyphis/kataglyphis_beschleuniger:winamd64`, as CI does
 ([the mechanism](third_party/ANTfrastructure/docs/windows-container-build-performance.md#transports-how-to-set-up-both),
-[this repo's numbers](docs/source/container-build-caching.md); `-UseBindMount` is slower than the default tar-pipe here).
+[this repo's numbers](docs/source/container-build-caching.md)).
 The script takes `-Configurations`, **not** `-Preset`.
 
-- **`-FreshContainer` after a file deleted at the repo root** (the prune removes stale top-level directories only)
+- **`-FreshContainer` after a file deleted at the repo root**
   **and after ANY C++23 module-interface change**. `docker rm -f bb-build-persistent` resets a wedged build.
 - The script **fails the build** when the container produced no executables or one did not reach the host. Do
   not "fix" that check.
@@ -266,7 +266,7 @@ Prefer local runs: [how](https://github.com/Kataglyphis/ANTfrastructure/blob/dev
    executables, `compile_commands.json`, `logs\`, the ASAN DLL in `bin\`.
 3. Run `BeschleunigerBallett` on the host from the **repo root** (no swapchain in a container):
    `scripts\windows\Invoke-ClangClDebug.ps1`, `Invoke-ClangClProfile.ps1`, `Invoke-ClangClRelease.ps1`.
-4. GPU suites *skip* in the container: after a rendering change, run them on the host.
+4. After a rendering change, run the GPU suites on the host.
 
 ### Testing
 
@@ -282,7 +282,7 @@ Prefer local runs: [how](https://github.com/Kataglyphis/ANTfrastructure/blob/dev
   Preserve `Compare-RendererPixels.ps1`'s three thresholds, messages and failure exit code; its exit 2 is never a pass.
 - **Pester** (`scripts/windows/tests/`) holds project-specific suites only; an upstream module's suite goes upstream.
   After an upstream change, run the hub's `windows/scripts/tests/Invoke-Tests.ps1`.
-- Now and then also run `clangcl-profile`, sync validation, `Test-AllConfigs.ps1`.
+- Now and then run `clangcl-profile`, sync validation, `Test-AllConfigs.ps1`.
 
 **Adding tests is always in scope.** A behaviour fix arrives with a test that would have caught it. Prefer
 assertions that survive driver and machine differences (structural pixel properties, invariants) over exact
@@ -295,11 +295,13 @@ whose row stays: fix, never silence
 `git config blame.ignoreRevsFile .git-blame-ignore-revs` once per clone.
 
 **`BuildIntegrity` reads raw source, comments included.** It matches `[shader(`, `BENCHMARK(` and
-`kataglyphis_add_fuzz_test(` by substring and looks around `return;`, `.value` and filesystem calls. Grep
+`kataglyphis_add_fuzz_suite(` by substring and looks around `return;`, `.value` and filesystem calls. Grep
 `buildIntegrity*Suite.cpp` and `BuildIntegrityScan.*` for a file's name before rewording a comment in it.
 
-**Fuzz suite** (`Test/fuzz/`): every `Test/fuzz/*.cpp` goes into one `fuzzTestSuite`. The hub's
+Fuzz suite (`Test/fuzz/`): every `Test/fuzz/*.cpp` goes into one `fuzzTestSuite`. The hub's
 `KataglyphisFuzzTest.cmake` builds it and registers it with ctest. Abseil and FuzzTest get the tree's ASan.
+- On Linux the whole project builds with ASan (`linux-debug-asan-clang`): Abseil's `raw_hash_set` layout follows
+  ASan, so ASan on the targets alone is an ODR violation that crashes at startup.
 - Never link `VulkanEngineCore`: the renderer's static initializers crash a bare fuzztest main.
 - `linux-fuzz-clang` is coverage-guided fuzzing (`KATAGLYPHIS_FUZZING_MODE`); every other clang Debug tree runs
   the seeds in unit mode.
