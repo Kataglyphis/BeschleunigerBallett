@@ -27,7 +27,7 @@ Created in the repository on request. Verification history:
 - **2026-11-19 (evening)**: OxidANT moved to `d44af00`, the bridge foundations. `LICENSE` is unchanged across the range (`git diff` empty). The bridge links the new workspace crate `kataglyphis_render_core` (MIT, the workspace `LICENSE`, which the license policy adds) and names `glam`, already in its graph through `kataglyphis_assets`; `Cargo.lock` adds only those lines, `criterion`, already in the lock, as `kataglyphis_assets`' dev-dependency, and `image` 0.25.10, already in the bridge's graph through `gltf`, as its direct dependency. The hub stager, run in the CI image, stages 130 crates for `aarch64-unknown-linux-gnu` and counts 56 runtime packages on all five bridge targets (55 before, plus `kataglyphis_render_core`), the budget `cmake/CargoLicenses.cmake` now passes it. The docs site's wasm demo grows from 264 to 265, `kataglyphis_render_core@3.0.0`, which the renderer now depends on and the policy covers. `licenses/third-party-licenses.txt` is unchanged.
 - **2026-11-24**: OxidANT moved to `d83dca1`, textures decoded in Rust, on top of OxidANT's shared bridge crate. `LICENSE` and `Cargo.lock` are unchanged by the texture commit (`git diff` empty). `kataglyphis_assets` turns on `image`'s `gif`, `pnm` and `hdr` features, which bring `gif` 0.14.2 (MIT OR Apache-2.0), `weezl` 0.1.12 (MIT OR Apache-2.0) and `color_quant` 1.1.0 (MIT), all already in the lock, into the bridge's graph; the bridge also links the new workspace crate `kataglyphis_bridge_support` (MIT, the workspace `LICENSE`, which OxidANT's license policy adds). The hub stager, run in the CI image, counts 60 runtime packages on all five bridge targets and stages their own texts, and `cmake/CargoLicenses.cmake`'s budget moves from 56 to 60. `licenses/third-party-licenses.txt` is unchanged.
 - **2026-11-27**: OxidANT moved to `12ff01e`, WebP textures. `LICENSE`, `Cargo.lock` and the license policy are unchanged across the range (`git diff` empty). `kataglyphis_assets` turns on `image`'s `webp` feature, which brings `image-webp` 0.2.4 (MIT OR Apache-2.0) and `quick-error` 2.0.1 (MIT/Apache-2.0), both already in the lock, into the bridge's graph; each ships its own `LICENSE-APACHE` and `LICENSE-MIT`, so the policy needs no entry. The hub stager, run in the CI image, counts 62 runtime packages on all five bridge targets and stages their own texts, and `cmake/CargoLicenses.cmake`'s budget moves from 60 to 62. The renderer's `wasm32-unknown-unknown` graph gains the same two crates, so the docs site's wasm demo stages their texts too. `licenses/third-party-licenses.txt` is unchanged.
-- **2026-11-28**: OxidANT moved to `354ea61`, `EXT_meshopt_compression` decoded in `kataglyphis_assets`. `LICENSE`, `Cargo.lock` and every `Cargo.toml` are unchanged across the range (`git diff` empty), so the bridge keeps its 62 runtime packages. `meshopt_codec.rs` decodes as meshoptimizer 1.3's scalar decoder does (MIT, Arseny Kapoulkine), so the license policy adds that release's `LICENSE.md` (`packaging/licenses/cargo/zeux-meshoptimizer-9e1f07b159d3/LICENSE.md`, SHA-256 `f03037ca7bad1e3eb7f4a63fa6084a8baabd5ba30d3c239a9a7f35705d873e26`) to `kataglyphis_assets@3.0.0`'s texts: every package's `cargo/` carries it beside the crate's own `LICENSE`, and so does the docs site's wasm demo, which links the crate. `licenses/third-party-licenses.txt` is unchanged.
+- **2026-11-28**: OxidANT moved to `354ea61`, `EXT_meshopt_compression` decoded in `kataglyphis_assets`. `LICENSE`, `Cargo.lock` and every `Cargo.toml` are unchanged across the range (`git diff` empty), so the bridge keeps its 62 runtime packages. `meshopt_codec.rs` decodes as meshoptimizer 1.3's scalar decoder does (MIT, Arseny Kapoulkine), so the license policy adds that release's `LICENSE.md` (`third_party/OxidANT/packaging/licenses/cargo/zeux-meshoptimizer-9e1f07b159d3/LICENSE.md`, SHA-256 `f03037ca7bad1e3eb7f4a63fa6084a8baabd5ba30d3c239a9a7f35705d873e26`) to `kataglyphis_assets@3.0.0`'s texts: every package's `cargo/` carries it beside the crate's own `LICENSE`, and so does the docs site's wasm demo, which links the crate. `licenses/third-party-licenses.txt` is unchanged.
 
 ## What every package ships
 
@@ -43,7 +43,7 @@ Every package (DEB, TGZ, AppImage, ZIP, MSI, NSIS, MSIX) installs these under
   for the Rust target Corrosion builds, plus any text OxidANT's policy adds to a crate for
   code it follows (meshoptimizer's with `kataglyphis_assets`), with a `manifest.json` of
   names, versions, sources and SHA-256s. `cmake/CargoLicenses.cmake` stages them with ANTfrastructure's
-  `stage-cargo-licenses.py` and OxidANT's reviewed `packaging/cargo-license-policy.json`.
+  `stage-cargo-licenses.py` and OxidANT's reviewed `third_party/OxidANT/packaging/cargo-license-policy.json`.
   A Windows checkout made before OxidANT pinned `LICENSE` to LF fails with
   `policy source SHA-256 mismatch`; re-checkout `third_party/OxidANT/LICENSE`.
 
@@ -55,7 +55,7 @@ carries its `ATTRIBUTION.txt` and `LICENSES/` in `Resources/Textures/Skybox/kloo
 `licenses/CC0-1.0.txt` and `licenses/kloofendal_43d_clear_puresky.NOTICE` (the same files) go under `share/licenses/` too. Not covered yet: the GCC runtime and glibc copy that the Linux packages carry
 for older hosts; that belongs to ANTfrastructure's closure helpers. For the MSVC runtime DLLs,
 every Windows package (ZIP, MSI, NSIS, the portable bundle and the MSIX staged from it) carries
-`licenses/msvc-runtime/Redist.txt` and `README.txt` at the install root beside `bin/`, not under
+licenses/msvc-runtime/Redist.txt (generated, not in the tree) and `README.txt` at the install root beside `bin/`, not under
 `share/licenses/BeschleunigerBallett/`. ANTfrastructure's `CPackCommon` installs both and appends the
 notice to the MSI licence page, and its `New-PortableBundle` checks the CPack MSI and ZIP for
 them; the wording is the hub's draft
@@ -88,7 +88,7 @@ which file was actually read.
 | googletest (only with `BUILD_TESTING`) | https://github.com/google/googletest | v1.18.0 (tag archive) | BSD-3-Clause licence text (Copyright Google Inc.) | `build-clangcl-profile/_deps/googletest-src/LICENSE` |
 | Microsoft GSL | https://github.com/microsoft/GSL | v5.0.1 | MIT | `build-clangcl-profile/_deps/gsl-src/LICENSE` |
 | Corrosion (build tool) | https://github.com/corrosion-rs/corrosion | c4786e7a (a commit; v0.6.1 lacks later fixes) | MIT | `build-clangcl-profile/_deps/corrosion-src/LICENSE` |
-| ANTLR4 C++ runtime (transitive, via FuzzTest) | https://github.com/antlr/antlr4 | pinned by FuzzTest | BSD-3-Clause licence text (The ANTLR Project) | `build-linux-local/_deps/antlr_cpp-src/LICENSE.txt` |
+| ANTLR4 C++ runtime (transitive, via FuzzTest) | https://github.com/antlr/antlr4 | pinned by FuzzTest | BSD-3-Clause licence text (The ANTLR Project) | build-linux-local/_deps/antlr_cpp-src/LICENSE.txt (generated, not in the tree) |
 | RE2 (transitive, via FuzzTest) | https://github.com/google/re2 | pinned by FuzzTest | BSD-3-Clause licence text (The RE2 Authors) | `build-linux-local/_deps/re2-src/LICENSE` |
 
 ## Internal, project-specific submodules
@@ -96,7 +96,7 @@ which file was actually read.
 | Project | URL | Pin | Licence | Source checked |
 |---|---|---|---|---|
 | OxidANT | https://github.com/Kataglyphis/OxidANT | 398021a (develop) | MIT (`LICENSE`, Copyright (c) 2025 Kataglyphis; `license = "MIT"` in `[workspace.package]`) | `third_party/OxidANT/LICENSE` + `third_party/OxidANT/Cargo.toml` |
-| ANTfrastructure | https://github.com/Kataglyphis/ANTfrastructure | 2c81ef49 (develop) | MIT per `LICENSE` (Copyright (c) 2024 Jonas Heinle); all 589 of its own files with an SPDX header carry `SPDX-License-Identifier: MIT`; OCI label `org.opencontainers.image.licenses="MIT"` in the three image definitions that set one (`linux/Dockerfile.torch`, `windows/Dockerfile`, `windows/Dockerfile.torch`) | `third_party/ANTfrastructure/LICENSE` + SPDX headers + OCI labels |
+| ANTfrastructure | https://github.com/Kataglyphis/ANTfrastructure | 2c81ef49 (develop) | MIT per `LICENSE` (Copyright (c) 2024 Jonas Heinle); all 589 of its own files with an SPDX header carry `SPDX-License-Identifier: MIT`; OCI label `org.opencontainers.image.licenses="MIT"` in the three image definitions that set one (`third_party/ANTfrastructure/linux/Dockerfile.torch`, `windows/Dockerfile`, `third_party/ANTfrastructure/windows/Dockerfile.torch`) | `third_party/ANTfrastructure/LICENSE` + SPDX headers + OCI labels |
 
 ## Rust crate dependencies (`third_party/OxidANT/crates/webgpu_renderer/Cargo.toml`, `[dependencies]`)
 
@@ -163,9 +163,9 @@ third-party works beside it that no package carries:
 
 | Work | Licence | Where its texts go |
 |---|---|---|
-| Colosseum (`Colosseum-web.glb`, AssetANT release `Colosseum-web-v2`): Colosseum by Sulo456 (https://github.com/Sulo456), converted to glTF by AssetANT and its meshes compressed with gltfpack | CC BY 4.0 (AssetANT's `assets/Colosseum-web/asset.json`) | the archive's `ATTRIBUTION.txt` and `LICENSES/` (`CC-BY-4.0.txt`, `NOTICE.txt` listing both steps' changes), copied to `webgpu-demo/Colosseum-web/` |
-| The skybox (`kloofendal_43d_clear_puresky`, AssetANT release `kloofendal_43d_clear_puresky-v1`): six cube faces from Greg Zaal's Poly Haven HDRI, which the demo fetches beside its page | CC0 1.0 (AssetANT's `assets/kloofendal_43d_clear_puresky/asset.json`) | the archive's `ATTRIBUTION.txt` and `LICENSES/` (`CC0-1.0.txt`, `NOTICE.txt`), copied with the faces to `webgpu-demo/kloofendal_43d_clear_puresky/`; the packages install the same texts from `licenses/` |
-| Roboto Medium, Cousine Regular (embedded in the wasm by `crates/webgpu_renderer/src/ui/fonts.rs`) | Apache-2.0 and OFL-1.1, per each font's name table | OxidANT's `crates/webgpu_renderer/assets/fonts/{NOTICE,Apache-2.0.txt,OFL-1.1.txt}`, copied to `webgpu-demo/fonts/`; the same texts as `licenses/fonts/` |
+| Colosseum (`Colosseum-web.glb`, AssetANT release `Colosseum-web-v2`): Colosseum by Sulo456 (https://github.com/Sulo456), converted to glTF by AssetANT and its meshes compressed with gltfpack | CC BY 4.0 (AssetANT's assets/Colosseum-web/asset.json (not in the tree)) | the archive's `ATTRIBUTION.txt` and `LICENSES/` (`CC-BY-4.0.txt`, `NOTICE.txt` listing both steps' changes), copied to `webgpu-demo/Colosseum-web/` |
+| The skybox (`kloofendal_43d_clear_puresky`, AssetANT release `kloofendal_43d_clear_puresky-v1`): six cube faces from Greg Zaal's Poly Haven HDRI, which the demo fetches beside its page | CC0 1.0 (AssetANT's assets/kloofendal_43d_clear_puresky/asset.json (not in the tree)) | the archive's `ATTRIBUTION.txt` and `LICENSES/` (`CC0-1.0.txt`, `NOTICE.txt`), copied with the faces to `webgpu-demo/kloofendal_43d_clear_puresky/`; the packages install the same texts from `licenses/` |
+| Roboto Medium, Cousine Regular (embedded in the wasm by `third_party/OxidANT/crates/webgpu_renderer/src/ui/fonts.rs`) | Apache-2.0 and OFL-1.1, per each font's name table | OxidANT's `crates/webgpu_renderer/assets/fonts/{NOTICE,Apache-2.0.txt,OFL-1.1.txt}`, copied to `webgpu-demo/fonts/`; the same texts as `licenses/fonts/` |
 | Noto Emoji and emoji-icon-font symbol subsets (`NotoEmoji-Subset.ttf`, `EmojiIcon-Subset.ttf`, embedded by the same `fonts.rs`), cut from egui's `epaint_default_fonts` 0.37.0 | OFL-1.1 (Noto Emoji, a Modified Version keeping its name) and MIT (emoji-icon-font) | the same `NOTICE`, which carries the MIT text, and `OFL-1.1.txt`, copied to `webgpu-demo/fonts/` |
 
 `licenses/third-party-licenses.txt` lists what the packages install, so the Colosseum and the fonts' demo copies have no row there; the skybox's row is the packages' own.
@@ -187,7 +187,7 @@ Resolved on 2026-11-15:
 - **The docs site's wasm demo ships its crates' texts**: `scripts/linux/docs-build-web.sh` stages
   the original licence files of the renderer's 258 `wasm32-unknown-unknown` crates into
   `webgpu-demo/licenses/cargo/` with the hub's `stage-cargo-licenses.py`, since OxidANT's policy
-  reviews `bevy_mikktspace@1.0.0` (`Zlib AND (MIT OR Apache-2.0)`, its Zlib notice in `src/lib.rs`).
+  reviews `bevy_mikktspace@1.0.0` (`Zlib AND (MIT OR Apache-2.0)`, its Zlib notice in the crate's `lib.rs`).
 
 - **ANTfrastructure, the MIT/Apache contradiction, open since 2026-09-25**: at
   `2c81ef49` its last two files, `.claude/hooks/guard-destructive-deletes.ps1`
@@ -210,7 +210,7 @@ Resolved on 2026-08-07:
   `SPDX-License-Identifier: Apache-2.0` and two of the three image definitions
   set the OCI label `Apache-2.0`. All three places say MIT now, and the phrase
   "All rights reserved.", which contradicts MIT, left the headers. Not touched:
-  `linux/webserver/dist/assets/NOTICES` and `docs/deps/deps.json`, which state
+  `linux/webserver/dist/assets/NOTICES` and `third_party/ANTfrastructure/docs/deps/deps.json`, which state
   third-party licences (among them Apache 2.0 for LLVM, TVM, OpenCV, Vulkan
   SDK) and stay correct.
 

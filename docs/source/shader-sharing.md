@@ -66,8 +66,8 @@ emit, so sharing goes through Slang's module system, not textual `#include`:
 - Where the passes genuinely differ (they composite differently), each
   renderer keeps its own entry points over the same imported math.
 - **Target-local modules** sit beside their entry points, not under `common/`:
-  `forward/forward_lighting.slang` (the WebGPU forward and G-buffer lighting)
-  and `tracer/bvh_traverse.slang`, `tracer/trace_shading.slang` (the WebGPU
+  `third_party/OxidANT/shaders/forward/forward_lighting.slang` (the WebGPU forward and G-buffer lighting)
+  and `third_party/OxidANT/shaders/tracer/bvh_traverse.slang`, `third_party/OxidANT/shaders/tracer/trace_shading.slang` (the WebGPU
   compute ray and path tracer). Slang
   finds them in the importer's own directory; they compile to WGSL only, and
   the reachable-function gate follows those imports as it does `common/`.
@@ -76,19 +76,19 @@ emit, so sharing goes through Slang's module system, not textual `#include`:
 
 **Shared math modules** (imported by entry points, never emitted directly):
 
-- `common/aces.slang` — ACES filmic tonemap (Narkowicz 2015), its inverse
+- `third_party/OxidANT/shaders/common/aces.slang` — ACES filmic tonemap (Narkowicz 2015), its inverse
   `aces_tonemap_inverse` (the sky's photo faces enter as the radiance whose
   tonemap shows them) and the exact IEC 61966-2-1 sRGB encode. The five
   coefficients are `ACES_A` to `ACES_E`; `CloudAmbient.hpp`'s CPU pair takes
   `kAcesCoefficients`, which `BuildIntegrity.CloudAmbientAcesCurveIsAcesSlangs`
   holds to them.
-- `common/tonemappers.slang` (plan N2) — the tonemapper both post passes pick,
+- `third_party/OxidANT/shaders/common/tonemappers.slang` (plan N2) — the tonemapper both post passes pick,
   `apply_tonemapper` over ACES, Khronos PBR Neutral and AgX (`TONEMAPPER_*`, the
   editors' order), and `encode_display`, the sRGB encode with the 8x8 Bayer
   dither after it; `srgb_to_linear` undoes it for the Rust renderer's sRGB
   targets. The photo sky stays `aces_tonemap_inverse`'s under every pick
   ([`post-processing.md`](post-processing.md#the-tonemap-and-the-dither)).
-- `common/ambient.slang` (OxidANT's, 2026-11-23) — the sky's share of a
+- `third_party/OxidANT/shaders/common/ambient.slang` (OxidANT's, 2026-11-23) — the sky's share of a
   surface's light: `ambient_split_sum` (an irradiance and a reflection by
   `brdf_direct`'s compensated albedo) and `analytic_ambient` (`sky_model`'s
   hemisphere irradiance and its reflected gradient, blurred towards it by
@@ -96,21 +96,21 @@ emit, so sharing goes through Slang's module system, not textual `#include`:
   and must stay in its shadow), and `sky_ambient<M : IAmbientMaps>`, which
   takes the split sum from a renderer's baked maps when it has them, else
   `analytic_ambient`. Here `rasterizer`, `deferred` and `raytrace.rchit` add it
-  after the sun's shadow through `common/ambient_maps.slang`'s
+  after the sun's shadow through `Resources/ShadersSlang/common/ambient_maps.slang`'s
   `scene_sky_ambient` over `AmbientMaps`'s bake of the drawn skybox (OxidANT's
   `ibl.slang`, its `fs_skybox_to_cube` untonemapping the faces as `sky.slang`
   draws them, without the sun `fs_find_sun` finds in them: OxidANT's
-  `common/sun_mask.slang` caps 10 degrees around it at the 12-degree ring and
+  `third_party/OxidANT/shaders/common/sun_mask.slang` caps 10 degrees around it at the 12-degree ring and
   fades the cap out by the ring, so the directional Sun alone lights with it),
   scaled by `dirLight.direction.w` (the Sky tab's Ambient slider) and the
   occlusion map; a switched-off skybox lights with the analytic sky. In
   OxidANT `forward_lighting.slang` and the tracer's `trace_shading.slang` call
   it over their own maps. The path tracers get the sky through their bounces'
   misses. Both.
-- `common/constants.slang` — `PI` and `MIN_ROUGHNESS` (0.045), for `brdf`,
+- `third_party/OxidANT/shaders/common/constants.slang` — `PI` and `MIN_ROUGHNESS` (0.045), for `brdf`,
   `path_estimator`, `volumetric_clouds`, `material_rules.slang` and the path
   tracer's furnace card. Both.
-- `common/camera_ray.slang` — the camera's ray: `camera_ray(clip_to_world,
+- `third_party/OxidANT/shaders/common/camera_ray.slang` — the camera's ray: `camera_ray(clip_to_world,
   ndc)` unprojects the near and far plane, so a traced camera ray starts on the
   near plane, where raster clips (owner 2026-11-19), with the far plane as its
   length; `camera_ray_through_pixel` takes a pixel through
@@ -119,12 +119,12 @@ emit, so sharing goes through Slang's module system, not textual `#include`:
   eye), over `scene_types.slang`'s `clip_to_world(GlobalUBO)`, the product of the
   two inverses the UBO carries; in OxidANT the tracer, the sky and the cloud
   march. Both.
-- `common/trace_constants.slang` — every secondary ray's bounds:
+- `third_party/OxidANT/shaders/common/trace_constants.slang` — every secondary ray's bounds:
   `TRACE_TMIN` 0.001, `TRACE_TMAX` 10000, `TRACE_SURFACE_OFFSET` 0.0001 along
   the face normal, and `TRACE_LIGHT_SPAN` (1 - 1e-4), where a punctual light's
   shadow ray stops. `raytrace.rgen`, `raytrace.rchit`, `path_tracing` and
   OxidANT's tracer. Both.
-- `common/brdf.slang` — the Epic Games / Unreal 4 microfacet PBR model
+- `third_party/OxidANT/shaders/common/brdf.slang` — the Epic Games / Unreal 4 microfacet PBR model
   (`distribution_ggx`, `geometry_smith_k`, `fresnel_schlick`, `brdf_direct`),
   used by both renderers' forward/RT shading and next-event estimation, and
   `brdf_sampled`, the same BRDF with Epic's Smith remap for sampled light
@@ -134,41 +134,41 @@ emit, so sharing goes through Slang's module system, not textual `#include`:
   `1 + f0 (1 / E_ss - 1)`, and the diffuse term takes `1 - specular_albedo`
   (E_spec(mu)) instead of `1 - F`, times `1 - metallic`, so a white surface
   returns all of a uniform sky. `ggx_energy` reads E_ss, split by Fresnel,
-  from `common/brdf_energy_fit.slang`, a generated 14 x 14 cubic B-spline
+  from `third_party/OxidANT/shaders/common/brdf_energy_fit.slang`, a generated 14 x 14 cubic B-spline
   fitted to `brdf_sampled`'s single-scatter albedo; both remaps take it. A
   shading point evaluates it once, `ggx_energy(dot(n, v), roughness)`, and hands
   it to `brdf_direct`, `brdf_sampled`, `brdf_smith_k` and `sample_bounce` as
   `energy`, so a light costs no fit of its own.
-- `common/path_estimator.slang` — both path tracers' estimator: the PCG RNG
+- `third_party/OxidANT/shaders/common/path_estimator.slang` — both path tracers' estimator: the PCG RNG
   and per-pixel seed (`rng_next`, `path_rng_seed`), Russian roulette
   (`russian_roulette_survives`) and `sample_bounce`, the one-sample MIS over
   the GGX visible-normal and cosine lobes. The C++ `path_tracing.slang`
-  imports it; OxidANT's `tracer/traced.slang` too, and
-  `tests/path_estimator_test.slang` emits every function to both targets.
-- `common/shadow_pcf.slang` — the PCF kernel over a cascaded shadow map with a
+  imports it; OxidANT's `third_party/OxidANT/shaders/tracer/traced.slang` too, and
+  `third_party/OxidANT/shaders/tests/path_estimator_test.slang` emits every function to both targets.
+- `third_party/OxidANT/shaders/common/shadow_pcf.slang` — the PCF kernel over a cascaded shadow map with a
   receiver-plane depth bias (`receiver_plane_depth_slope`, `pcf_visibility`):
   each tap compares at the depth of the receiver's plane beneath it, the slope
   taken from the shading normal and the affine light matrix, so no derivatives
   are needed. Taps go through the `IShadowTaps` interface, whose
   implementations bounds-check in the sampling statement:
   `cascaded_shadow.slang`'s `CombinedTaps` (the C++ forward and deferred
-  paths) and OxidANT's `forward/forward_lighting.slang`. Both.
-- `common/punctual_light.slang` — `KHR_lights_punctual` as both renderers
-  shade it. The C++ engine reads it through `common/punctual_lights.slang`,
+  paths) and OxidANT's `third_party/OxidANT/shaders/forward/forward_lighting.slang`. Both.
+- `third_party/OxidANT/shaders/common/punctual_light.slang` — `KHR_lights_punctual` as both renderers
+  shade it. The C++ engine reads it through `Resources/ShadersSlang/common/punctual_lights.slang`,
   which owns set 0's `PUNCTUAL_LIGHTS_BINDING` (a count row, then the four
   rows per light) and `PUNCTUAL_SHADOW_MAP_BINDING` (one depth cube per
   shadowed light): forward and deferred shadow the first four point and
   spot lights by their cubes and add the rest unshadowed, the closest-hit
   shader traces one shadow ray per light, and the path tracer samples one
   light per bounce. Both.
-- `common/punctual_shadow.slang` — both renderers' cube shadows: the row-3
+- `third_party/OxidANT/shaders/common/punctual_shadow.slang` — both renderers' cube shadows: the row-3
   unpack, the depth formula and `punctual_shadow_visibility`, five taps
   through the `IPunctualShadowTaps` interface. This engine taps its cube
   array (`punctual_lights.slang`'s `CubeTaps`); the WebGPU renderer keeps its
   cubes as layers of one 2D depth array (slot * 6 + face) and taps them through
   the face selection and `punctual_shadow_face_coord`. A face-picked uv cannot
   leave [0,1], so neither tap needs a range check. Both.
-- `common/cascade_visibility.slang` — the sun's cascades for both: the split
+- `third_party/OxidANT/shaders/common/cascade_visibility.slang` — the sun's cascades for both: the split
   selection, a cascade's hit (map uv through `fullscreen_ndc_to_uv`, depth and
   whether its box holds the point), `find_cascade`'s search (the selected
   cascade, else the first coarser box that holds the point, through each
@@ -177,18 +177,18 @@ emit, so sharing goes through Slang's module system, not textual `#include`:
   the cascades to the scene rect's frustum, not the whole image's: the docks
   are opaque, and the image's would cost every shown pixel 1.6-1.7x the texel
   size (the default docks at 1200x768), so only ground under them is retried.
-- `common/surface_lighting.slang` and `common/gbuffer.slang` — the
+- `third_party/OxidANT/shaders/common/surface_lighting.slang` and `third_party/OxidANT/shaders/common/gbuffer.slang` — the
   `SurfacePoint`, its f0, how a lit point combines the shadowed sun with the
   punctual, ambient and emissive terms, and the G-buffer both deferred paths
   write and read: rgba16f normal and metallic, whose sign -1 marks unlit;
   rgba8 sRGB albedo and occlusion; rgba16f roughness and emissive. Both.
-- `common/cloud_upsample.slang` — the half-resolution cloud march's nearest
+- `third_party/OxidANT/shaders/common/cloud_upsample.slang` — the half-resolution cloud march's nearest
   half-texel depth and its depth-weighted four-texel upsample, behind
   `ICloudUpsampleTexels`, which each renderer's pass implements. Both.
-- `common/noise.slang` — 3D simplex noise + fractal Brownian motion, checked
-  on both targets by OxidANT's `tests/noise_test.slang`; no production shader
+- `third_party/OxidANT/shaders/common/noise.slang` — 3D simplex noise + fractal Brownian motion, checked
+  on both targets by OxidANT's `third_party/OxidANT/shaders/tests/noise_test.slang`; no production shader
   imports it yet.
-- `common/fullscreen.slang` — the fullscreen-triangle vertex trick
+- `third_party/OxidANT/shaders/common/fullscreen.slang` — the fullscreen-triangle vertex trick
   (`vid/2*4-1`), used by every fullscreen pass on both sides. Its `uv` is the
   one per-target difference in shared code: uv (0,0) is always the target's
   top-left texel, but clip-space y = -1 is the top row in Vulkan and the bottom
@@ -203,21 +203,21 @@ emit, so sharing goes through Slang's module system, not textual `#include`:
   hand-written copy in a `fullscreen` importer. A wrong V mirrors the frame
   about its horizontal centre line, which a vertically symmetric test scene
   cannot show; `GoldenRender.WorldUpIsScreenUp` (C++) and
-  `world_up_is_screen_up` (OxidANT `tests/headless.rs`) pin it.
-- `common/material_fetch.slang` — the `objectDescription` binding and the
+  `world_up_is_screen_up` (OxidANT `third_party/OxidANT/crates/webgpu_renderer/tests/headless.rs`) pin it.
+- `Resources/ShadersSlang/common/material_fetch.slang` — the `objectDescription` binding and the
   `fetch_object_description`/`fetch_material` lookups on it. Spirv only: the
   raster (`rasterizer.slang`, `deferred.slang`, `shadow_map.slang`),
   closest-hit/any-hit ray tracing (`raytrace.rchit.slang`,
   `raytrace.rahit.slang`) and path tracing (`path_tracing.slang`) entry points.
-- `common/material_rules.slang` — the binding-free glue from the fetched
-  `ObjMaterial` to OxidANT's `common/gltf_material.slang` (below):
+- `Resources/ShadersSlang/common/material_rules.slang` — the binding-free glue from the fetched
+  `ObjMaterial` to OxidANT's `third_party/OxidANT/shaders/common/gltf_material.slang` (below):
   `roughness_factor` (the OBJ shininess fallback), `material_metallic_roughness`
   (glTF SS3.9.2 G=roughness/B=metallic channel swizzle), `material_masked_out`
   (alphaMode MASK, decided by `ObjMaterial::alphaMode`) and `blend_coverage`.
   Split out of `material_fetch.slang` so `path_tracing.slang` can call them, as
   with `base_color.slang` below. Spirv only, every C++ shading path (raster,
   deferred, shadow map, ray tracing, path tracing).
-- `common/material_textures.slang` — the one declaration of the
+- `Resources/ShadersSlang/common/material_textures.slang` — the one declaration of the
   `textures[]`/`textureSamplers[]` arrays (`TEXTURES_BINDING`/
   `SAMPLER_BINDING`), plus explicit-LOD (`SampleLevel`) and implicit-LOD
   (`Sample`) helpers for the alpha (map_d), normal, metallic-roughness and
@@ -228,50 +228,50 @@ emit, so sharing goes through Slang's module system, not textual `#include`:
   slot is not here: its sampling stays inline at each call site, next to the
   per-shader control flow (albedo assembly, discard, G-buffer packing). Spirv
   only: `rasterizer.slang`, `deferred.slang`,
-  `rasterizer/shadows/shadow_map.slang`, `common/traced_hit.slang` and
+  `Resources/ShadersSlang/rasterizer/shadows/shadow_map.slang`, `Resources/ShadersSlang/common/traced_hit.slang` and
   `alpha_test.slang`; `raytrace.rchit.slang` and `path_tracing.slang` get it
   through `traced_hit.slang`, the traced modes' one hit fetch.
-- `common/path_integrator.slang` — both renderers' path tracer: `trace_path`
+- `third_party/OxidANT/shaders/common/path_integrator.slang` — both renderers' path tracer: `trace_path`
   walks one path over an `ITracedScene`, which gives the closest hit, the
   shadow ray, the camera and bounce skies, the sun, the punctual lights and the
   furnace. `path_tracing.slang` implements it over ray queries
-  (`EnginePathScene`), OxidANT's `tracer/trace_shading.slang` over
+  (`EnginePathScene`), OxidANT's `third_party/OxidANT/shaders/tracer/trace_shading.slang` over
   `bvh_traverse` (`TracerScene`). One closest-hit and one shadow-ray call site
   per kernel, because SwiftShader inlines a whole traversal per site; the
   clouds' depth ray takes the path loop's first pass (`PathDepth`). Both.
-- `common/drawn_sky.slang` — the sky both renderers draw per direction:
-  `sky/sky.slang`'s fragment and both path tracers' camera misses read it,
+- `third_party/OxidANT/shaders/common/drawn_sky.slang` — the sky both renderers draw per direction:
+  `third_party/OxidANT/shaders/sky/sky.slang`'s fragment and both path tracers' camera misses read it,
   with the disabled sky's navy (`SKYBOX_DISABLED`), which
   `BuildIntegrity.CloudAmbientNavyIsTheDisabledSkyRadiance` holds to
   `CloudAmbient.hpp`'s. Both.
-- `common/traced_hit.slang` — this engine's ray-traced hit:
+- `Resources/ShadersSlang/common/traced_hit.slang` — this engine's ray-traced hit:
   `traced_surface` fetches a committed triangle's vertices and material at
   level 0 for both `raytrace.rchit.slang` and `path_tracing.slang`, and
   `commit_unmasked_candidates` is the ray queries' MASK test, which an any-hit
   stage does for the ray-tracing pipeline. Spirv only;
   `BuildIntegrity.TracedModesShareOneHitFetchAndOneIntegrator` keeps both
   callers on it.
-- `common/cascaded_shadow.slang` — this engine's map binding and
+- `Resources/ShadersSlang/common/cascaded_shadow.slang` — this engine's map binding and
   `calc_cascaded_shadow` over OxidANT's `cascade_visibility.slang`. Spirv only:
   the raster and deferred lighting paths (`rasterizer.slang`, `deferred.slang`).
-- `common/base_color.slang` — `base_color` (glTF base colour =
+- `Resources/ShadersSlang/common/base_color.slang` — `base_color` (glTF base colour =
   `baseColorFactor * sampled texture`) and the per-slot UV accessors over
   `gltf_material.slang`'s `transform_uv` (KHR_texture_transform), in a
-  bindingless module so every spirv shading path can import it. It keeps `rasterizer/rasterizer.slang`,
-  `deferred/deferred.slang`, `raytracing/raytrace.rchit.slang` and
-  `path_tracing/path_tracing.slang` in agreement with the reference
-  `prim.base_color * baseSample` in `forward/forward.slang` (wgsl, not an
+  bindingless module so every spirv shading path can import it. It keeps `Resources/ShadersSlang/rasterizer/rasterizer.slang`,
+  `Resources/ShadersSlang/deferred/deferred.slang`, `Resources/ShadersSlang/raytracing/raytrace.rchit.slang` and
+  `Resources/ShadersSlang/path_tracing/path_tracing.slang` in agreement with the reference
+  `prim.base_color * baseSample` in `third_party/OxidANT/shaders/forward/forward.slang` (wgsl, not an
   importer); before it, those four dropped `baseColorFactor` whenever a
   material also had a texture. The alpha half travels separately:
   the glTF loader puts `baseColorFactor[0..2]` in `diffuse` and
   `baseColorFactor[3]` in `dissolve`, which `material_masked_out()` multiplies
   into the sampled alpha (the `ObjMaterial` table in
   [`model-loading.md`](model-loading.md)). Spirv only.
-- `common/emission.slang` — the glTF emissive rule (`material_emission`:
+- `Resources/ShadersSlang/common/emission.slang` — the glTF emissive rule (`material_emission`:
   `emissiveFactor` \* sampled `emissiveTexture`, or the factor alone without a
   texture). Spirv only, all four raster/RT shading paths (`rasterizer.slang`,
   `deferred.slang`, `raytrace.rchit.slang`, `path_tracing.slang`).
-- OxidANT's `common/gltf_material.slang` (both targets) — the material rules
+- OxidANT's `third_party/OxidANT/shaders/common/gltf_material.slang` (both targets) — the material rules
   both renderers sample with, once: `transform_uv` (KHR_texture_transform),
   `tangent_space_normal` (the texel to tangent space, z rebuilt from xy for a
   two-channel BC5 map) and `apply_normal_map` (glTF SS3.9.3; on a doubleSided
@@ -281,104 +281,104 @@ emit, so sharing goes through Slang's module system, not textual `#include`:
   transform from, so the push constants carry only the model matrix),
   `material_metallic` (held in [0, 1]), `material_roughness` (floored) and
   `alpha_masked_out` (an explicit alpha mode plus cutoff,
-  `common/alpha_mode.slang`'s `ALPHA_OPAQUE`/`ALPHA_MASK`/`ALPHA_BLEND`, which
+  `third_party/OxidANT/shaders/common/alpha_mode.slang`'s `ALPHA_OPAQUE`/`ALPHA_MASK`/`ALPHA_BLEND`, which
   `ObjMaterial.hpp` includes). Its vector kernel checks every function on both
   targets. The C++ shading paths reach it through `material_rules.slang`,
   `material_textures.slang`, `base_color.slang` and `raster_geometry.slang`;
   the Rust renderer's `forward.slang` and tracer call it directly.
-- `common/hdr_safe.slang` (OxidANT's since 2026-11-23) — `hdr_safe`, the clamp
+- `third_party/OxidANT/shaders/common/hdr_safe.slang` (OxidANT's since 2026-11-23) — `hdr_safe`, the clamp
   every write to an RGBA16F HDR target ends in: radiance to `[0, HDR_MAX]` with
   `HDR_MAX = 65000`, under fp16's 65504, and NaN to 0, found by its bits
   because WGSL may assume floats are finite. Here: the forward and deferred
   outputs and the deferred G-buffer's emission, the ray-generation store, and
   the path tracer's per-sample sum and output store; in OxidANT the forward
   pass, the sky, bloom and the tracer. Both.
-- `common/alpha_test.slang` — the glTF MASK alpha test for ray queries:
+- `Resources/ShadersSlang/common/alpha_test.slang` — the glTF MASK alpha test for ray queries:
   `raytrace.rahit.slang`'s any-hit shader and `traced_hit.slang`'s
   `commit_unmasked_candidates`, the ray-query candidate loop the path tracer
   runs for want of an any-hit stage. Spirv only.
-- `common/volumetric_clouds.slang` — the volumetric clouds: the noise
+- `third_party/OxidANT/shaders/common/volumetric_clouds.slang` — the volumetric clouds: the noise
   volume's texel (`noise_volume_texel`), `cloud_unpack` of the SceneUBO's four
   cloud `vec4`s, the axis-aligned box test, density, the light's optical
   depth (`light_optical_depth`), the sun's multiple-scattering octaves, the
   sky ambient (`CloudAmbient`) and `march_clouds`, which stops at the scene
   depth (`cloud_scene_distance`) and steps a long path more often. Every
   caller passes the ambient its host averaged from the sky it draws (C++:
-  `compute/clouds.slang`, from the `SceneUBO`'s
+  `Resources/ShadersSlang/compute/clouds.slang`, from the `SceneUBO`'s
   `cloudAmbientTop`/`cloudAmbientBottom`). The noise comes in through the `ICloudNoise`
-  interface, which Slang specializes per caller: the C++ `compute/clouds.slang`
-  passes its combined `Sampler3D`, OxidANT's `clouds/cloud_march.slang` a
+  interface, which Slang specializes per caller: the C++ `Resources/ShadersSlang/compute/clouds.slang`
+  passes its combined `Sampler3D`, OxidANT's `third_party/OxidANT/shaders/clouds/cloud_march.slang` a
   texture plus a sampler. Both. [`clouds.md`](clouds.md) owns the behaviour.
-- `common/sky_model.slang` — the analytic sky's horizon/zenith/ground gradient
+- `third_party/OxidANT/shaders/common/sky_model.slang` — the analytic sky's horizon/zenith/ground gradient
   (`sky_gradient`), sun disk (`sun_disk`) and diffuse hemisphere irradiance
-  approximation (`hemisphere_irradiance`), shared by `sky/sky.slang` (both
-  renderers' background), `common/ambient.slang` (the analytic ambient, whose
+  approximation (`hemisphere_irradiance`), shared by `third_party/OxidANT/shaders/sky/sky.slang` (both
+  renderers' background), `third_party/OxidANT/shaders/common/ambient.slang` (the analytic ambient, whose
   reflections and irradiance must agree with the background) and the WebGPU
-  tracer's miss shading (`tracer/trace_shading.slang`). The C++
+  tracer's miss shading (`third_party/OxidANT/shaders/tracer/trace_shading.slang`). The C++
   engine never draws `sky.slang`'s procedural mode: without faces its cube map
-  holds the same gradient, baked by `scene/sky_box/AnalyticSky.hpp`, which copies
+  holds the same gradient, baked by `Src/GraphicsEngineVulkan/scene/sky_box/AnalyticSky.hpp`, which copies
   the three colours `BuildIntegrity.AnalyticSkyMatchesOxidantsSkyModel` pins.
   There is deliberately no combined `sky_radiance`: each caller takes its
   light direction and intensity from its own uniform block or, in
-  `analytic_ambient`, as arguments, over `sky_gradient` + `sun_disk`. `tests/sky_constants.rs`
+  `analytic_ambient`, as arguments, over `sky_gradient` + `sun_disk`. `third_party/OxidANT/crates/webgpu_renderer/tests/sky_constants.rs`
   pins the three gradient constants a third time on the Rust CPU side
   (`render::ibl::SKY_ZENITH`/`SKY_HORIZON`/`SKY_GROUND`, consumed by
   `EnvironmentImage::sky`'s panorama).
 
 **Entry-point shader targets:** five entry-point sources serve both renderers.
-`sky/sky.slang` is the sky each draws into its HDR target: the C++ engine
+`third_party/OxidANT/shaders/sky/sky.slang` is the sky each draws into its HDR target: the C++ engine
 compiles its `vs_vulkan_main` (`SV_VulkanVertexID`, since `SV_VertexID` needs
 draw parameters a Raspberry Pi 5's v3dv lacks) and `fs_main` to SPIR-V through
 OxidANT's manifest rows, which build them in its CI too, and fills
-`SkyUniforms` from `scene/sky_box/SkyUniforms.hpp`; the combined
-`sky.wgsl` carries the extra entry unused. `fxaa/fxaa.slang` is FXAA after the
+`SkyUniforms` from `Src/GraphicsEngineVulkan/scene/sky_box/SkyUniforms.hpp`; the combined
+`sky.wgsl` carries the extra entry unused. `third_party/OxidANT/shaders/fxaa/fxaa.slang` is FXAA after the
 tonemap: the C++ engine compiles only its `fs_main`, behind `post.slang`'s
 `SV_VulkanVertexID` vertex, and fills `FxaaUniforms` from
-`renderer/FxaaUniforms.hpp` (z 0: post's intermediate holds sRGB-encoded
-bytes). `histogram/histogram.slang` is auto exposure: the C++ engine dispatches its three kernels as they are,
-over the same two-float exposure buffer `post.slang` reads, and `bloom/bloom.slang` is bloom, whose three fragment
-entries the C++ engine compiles behind `post.slang`'s vertex, as `ssao/ssao.slang`'s occlusion and blur
-([`post-processing.md`](post-processing.md)). Every other source compiles to one target. `tonemap/tonemap.slang` (WGSL) and `post/post.slang` (SPIR-V) look
-like one pass but are separate sources: the C++ side's `post/post.slang`
+`Src/GraphicsEngineVulkan/renderer/FxaaUniforms.hpp` (z 0: post's intermediate holds sRGB-encoded
+bytes). `third_party/OxidANT/shaders/histogram/histogram.slang` is auto exposure: the C++ engine dispatches its three kernels as they are,
+over the same two-float exposure buffer `post.slang` reads, and `third_party/OxidANT/shaders/bloom/bloom.slang` is bloom, whose three fragment
+entries the C++ engine compiles behind `post.slang`'s vertex, as `third_party/OxidANT/shaders/ssao/ssao.slang`'s occlusion and blur
+([`post-processing.md`](post-processing.md)). Every other source compiles to one target. `third_party/OxidANT/shaders/tonemap/tonemap.slang` (WGSL) and `Resources/ShadersSlang/post/post.slang` (SPIR-V) look
+like one pass but are separate sources: the C++ side's `Resources/ShadersSlang/post/post.slang`
 also composites clouds via push constants, so it never merged with the Rust
 tonemap shader.
 
 <!-- shader-targets:begin -->
 | File | Target |
 | --- | --- |
-| `bloom/bloom.slang` | both |
-| `clouds/cloud_march.slang` | wgsl |
-| `clouds/cloud_noise.slang` | wgsl |
-| `compute/clouds.slang` | spirv |
-| `compute/noise_volume.slang` | spirv |
-| `deferred/deferred.slang` | spirv |
-| `deferred/deferred_uniform_index.slang` | spirv |
-| `depth_resolve/depth_resolve.slang` | wgsl |
-| `draw_cull/draw_cull.slang` | wgsl |
-| `forward/forward.slang` | wgsl |
-| `fxaa/fxaa.slang` | both |
-| `gpu_cull/gpu_cull.slang` | wgsl |
-| `histogram/histogram.slang` | both |
-| `ibl/ibl.slang` | both |
-| `occlusion_bbox/occlusion_bbox.slang` | wgsl |
-| `path_tracing/path_tracing.slang` | spirv |
-| `post/post.slang` | spirv |
-| `rasterizer/rasterizer.slang` | spirv |
-| `rasterizer/rasterizer_uniform_index.slang` | spirv |
-| `rasterizer/shadows/shadow_map.slang` | spirv |
-| `rasterizer/shadows/shadow_map_uniform_index.slang` | spirv |
-| `raytracing/raytrace.rahit.slang` | spirv |
-| `raytracing/raytrace.rchit.slang` | spirv |
-| `raytracing/raytrace.rgen.slang` | spirv |
-| `raytracing/raytrace.rmiss.slang` | spirv |
-| `raytracing/shadow.rmiss.slang` | spirv |
-| `sky/sky.slang` | both |
-| `ssao/ssao.slang` | both |
-| `tex_quad/tex_quad.slang` | wgsl |
-| `tonemap/tonemap.slang` | wgsl |
-| `tracer/trace_debug.slang` | wgsl |
-| `tracer/trace_resolve.slang` | wgsl |
-| `tracer/traced.slang` | wgsl |
+| `third_party/OxidANT/shaders/bloom/bloom.slang` | both |
+| `third_party/OxidANT/shaders/clouds/cloud_march.slang` | wgsl |
+| `third_party/OxidANT/shaders/clouds/cloud_noise.slang` | wgsl |
+| `Resources/ShadersSlang/compute/clouds.slang` | spirv |
+| `Resources/ShadersSlang/compute/noise_volume.slang` | spirv |
+| `Resources/ShadersSlang/deferred/deferred.slang` | spirv |
+| `Resources/ShadersSlang/deferred/deferred_uniform_index.slang` | spirv |
+| `third_party/OxidANT/shaders/depth_resolve/depth_resolve.slang` | wgsl |
+| `third_party/OxidANT/shaders/draw_cull/draw_cull.slang` | wgsl |
+| `third_party/OxidANT/shaders/forward/forward.slang` | wgsl |
+| `third_party/OxidANT/shaders/fxaa/fxaa.slang` | both |
+| `third_party/OxidANT/shaders/gpu_cull/gpu_cull.slang` | wgsl |
+| `third_party/OxidANT/shaders/histogram/histogram.slang` | both |
+| `third_party/OxidANT/shaders/ibl/ibl.slang` | both |
+| `third_party/OxidANT/shaders/occlusion_bbox/occlusion_bbox.slang` | wgsl |
+| `Resources/ShadersSlang/path_tracing/path_tracing.slang` | spirv |
+| `Resources/ShadersSlang/post/post.slang` | spirv |
+| `Resources/ShadersSlang/rasterizer/rasterizer.slang` | spirv |
+| `Resources/ShadersSlang/rasterizer/rasterizer_uniform_index.slang` | spirv |
+| `Resources/ShadersSlang/rasterizer/shadows/shadow_map.slang` | spirv |
+| `Resources/ShadersSlang/rasterizer/shadows/shadow_map_uniform_index.slang` | spirv |
+| `Resources/ShadersSlang/raytracing/raytrace.rahit.slang` | spirv |
+| `Resources/ShadersSlang/raytracing/raytrace.rchit.slang` | spirv |
+| `Resources/ShadersSlang/raytracing/raytrace.rgen.slang` | spirv |
+| `Resources/ShadersSlang/raytracing/raytrace.rmiss.slang` | spirv |
+| `Resources/ShadersSlang/raytracing/shadow.rmiss.slang` | spirv |
+| `third_party/OxidANT/shaders/sky/sky.slang` | both |
+| `third_party/OxidANT/shaders/ssao/ssao.slang` | both |
+| `third_party/OxidANT/shaders/tex_quad/tex_quad.slang` | wgsl |
+| `third_party/OxidANT/shaders/tonemap/tonemap.slang` | wgsl |
+| `third_party/OxidANT/shaders/tracer/trace_debug.slang` | wgsl |
+| `third_party/OxidANT/shaders/tracer/trace_resolve.slang` | wgsl |
+| `third_party/OxidANT/shaders/tracer/traced.slang` | wgsl |
 <!-- shader-targets:end -->
 
 **CI guards:** OxidANT's vector kernels, `tests/<module>_test.slang` for
@@ -388,7 +388,7 @@ tonemap shader.
 `path_integrator`, `sun_mask`, `exposure`, `bloom_filter` and `tonemappers`, run every
 public function of their `common/` module once per case of
 `tests/vectors/<module>.json` (inputs, f64 references, a tolerance per output;
-OxidANT's `docs/shaders.md` § Vector kernels). Both targets are checked on a
+OxidANT's `third_party/OxidANT/docs/shaders.md` § Vector kernels). Both targets are checked on a
 device: OxidANT's `shader_vectors.rs` dispatches the WGSL, and
 `Integration.SharedSlangKernelsMeetTheirVectors`
 (`Test/commit/VulkanEngine/sharedShaderVectorsSuite.cpp`) the SPIR-V this
@@ -398,24 +398,24 @@ vector file, so the next module's kernel needs no edit here. The first two
 were this engine's compile-only guards until 2026-11-21. The table above
 excludes them (see its gating test). A spirv-only module has nothing to guard until it gains a real wgsl
 consumer, which the table below makes checkable. OxidANT's
-`tests/volumetric_clouds_test.slang` and `tests/shadow_pcf_test.slang` are the
+`third_party/OxidANT/shaders/tests/volumetric_clouds_test.slang` and `third_party/OxidANT/shaders/tests/shadow_pcf_test.slang` are the
 reverse guards: SPIR-V only, they import `volumetric_clouds` with a
 `Sampler3D` and `shadow_pcf` with a `Sampler2DArrayShadow` the way the C++
 engine does, so OxidANT's own CI proves both still emit for this engine;
-`tests/constants_test.slang` does the same for `constants` and
+`third_party/OxidANT/shaders/tests/constants_test.slang` does the same for `constants` and
 `trace_constants`. `BuildIntegrity.NoShaderCopiesASharedLeafModule` fails a
 file in either tree that keeps a private copy of a leaf module's constant,
-literal or function (OxidANT's `scripts/check-shared-shader-copies.py` holds
+literal or function (OxidANT's `third_party/OxidANT/scripts/check-shared-shader-copies.py` holds
 its own tree to the same rules).
 
-The local cloud-volume shader is `compute/noise_volume.slang` so Slang's
-`import noise;` resolves OxidANT's `common/noise.slang`. A local file named
+The local cloud-volume shader is `Resources/ShadersSlang/compute/noise_volume.slang` so Slang's
+`import noise;` resolves OxidANT's `third_party/OxidANT/shaders/common/noise.slang`. A local file named
 `noise.slang` shadowed that shared module in the compiler's include order;
 the dual-target test then failed with `E30015 undefined identifier` on
 `snoise` and `fbm` before it could test the shared math.
 `BuildIntegrity.NoVulkanShaderShadowsASharedModule` now fails on any local
 `.slang` named like a file in OxidANT's `shaders/`, which is why this repo's
-`common/hdr_safe.slang` went in the pin bump that brought OxidANT's.
+`third_party/OxidANT/shaders/common/hdr_safe.slang` went in the pin bump that brought OxidANT's.
 
 **Shared-module targets:** the per-`common/`-module counterpart of the table
 above, computed the same way (an import-graph walk over `shader-manifest.json`)
@@ -427,62 +427,62 @@ imports.
 <!-- shared-module-targets:begin -->
 | Module | Target |
 | --- | --- |
-| `common/aces.slang` | both |
-| `common/alpha_mode.slang` | both |
-| `common/alpha_test.slang` | spirv |
-| `common/ambient.slang` | both |
-| `common/ambient_maps.slang` | spirv |
-| `common/base_color.slang` | spirv |
-| `common/bloom_filter.slang` | both |
-| `common/brdf.slang` | both |
-| `common/brdf_energy_fit.slang` | both |
-| `common/camera_ray.slang` | both |
-| `common/cascade_visibility.slang` | both |
-| `common/cascaded_shadow.slang` | spirv |
-| `common/cloud_upsample.slang` | both |
-| `common/constants.slang` | both |
-| `common/drawn_sky.slang` | both |
-| `common/emission.slang` | spirv |
-| `common/exposure.slang` | both |
-| `common/fullscreen.slang` | both |
-| `common/gbuffer.slang` | both |
-| `common/gltf_material.slang` | both |
-| `common/hdr_safe.slang` | both |
-| `common/limits.slang` | both |
-| `common/material_fetch.slang` | spirv |
-| `common/material_rules.slang` | spirv |
-| `common/material_textures.slang` | spirv |
-| `common/noise.slang` | both |
-| `common/path_estimator.slang` | both |
-| `common/path_integrator.slang` | both |
-| `common/punctual_light.slang` | both |
-| `common/punctual_shadow.slang` | both |
-| `common/punctual_lights.slang` | spirv |
-| `common/push_constants.slang` | spirv |
-| `common/raster_geometry.slang` | spirv |
-| `common/scene_types.slang` | spirv |
-| `common/screen_occlusion.slang` | spirv |
-| `common/shared_constants.slang` | spirv |
-| `common/shadow_pcf.slang` | both |
-| `common/sky_model.slang` | both |
-| `common/sun_mask.slang` | both |
-| `common/surface_lighting.slang` | both |
-| `common/tonemappers.slang` | both |
-| `common/trace_constants.slang` | both |
-| `common/traced_hit.slang` | spirv |
-| `common/uv1_slots.slang` | spirv |
-| `common/volumetric_clouds.slang` | both |
+| `third_party/OxidANT/shaders/common/aces.slang` | both |
+| `third_party/OxidANT/shaders/common/alpha_mode.slang` | both |
+| `Resources/ShadersSlang/common/alpha_test.slang` | spirv |
+| `third_party/OxidANT/shaders/common/ambient.slang` | both |
+| `Resources/ShadersSlang/common/ambient_maps.slang` | spirv |
+| `Resources/ShadersSlang/common/base_color.slang` | spirv |
+| `third_party/OxidANT/shaders/common/bloom_filter.slang` | both |
+| `third_party/OxidANT/shaders/common/brdf.slang` | both |
+| `third_party/OxidANT/shaders/common/brdf_energy_fit.slang` | both |
+| `third_party/OxidANT/shaders/common/camera_ray.slang` | both |
+| `third_party/OxidANT/shaders/common/cascade_visibility.slang` | both |
+| `Resources/ShadersSlang/common/cascaded_shadow.slang` | spirv |
+| `third_party/OxidANT/shaders/common/cloud_upsample.slang` | both |
+| `third_party/OxidANT/shaders/common/constants.slang` | both |
+| `third_party/OxidANT/shaders/common/drawn_sky.slang` | both |
+| `Resources/ShadersSlang/common/emission.slang` | spirv |
+| `third_party/OxidANT/shaders/common/exposure.slang` | both |
+| `third_party/OxidANT/shaders/common/fullscreen.slang` | both |
+| `third_party/OxidANT/shaders/common/gbuffer.slang` | both |
+| `third_party/OxidANT/shaders/common/gltf_material.slang` | both |
+| `third_party/OxidANT/shaders/common/hdr_safe.slang` | both |
+| `third_party/OxidANT/shaders/common/limits.slang` | both |
+| `Resources/ShadersSlang/common/material_fetch.slang` | spirv |
+| `Resources/ShadersSlang/common/material_rules.slang` | spirv |
+| `Resources/ShadersSlang/common/material_textures.slang` | spirv |
+| `third_party/OxidANT/shaders/common/noise.slang` | both |
+| `third_party/OxidANT/shaders/common/path_estimator.slang` | both |
+| `third_party/OxidANT/shaders/common/path_integrator.slang` | both |
+| `third_party/OxidANT/shaders/common/punctual_light.slang` | both |
+| `third_party/OxidANT/shaders/common/punctual_shadow.slang` | both |
+| `Resources/ShadersSlang/common/punctual_lights.slang` | spirv |
+| `Resources/ShadersSlang/common/push_constants.slang` | spirv |
+| `Resources/ShadersSlang/common/raster_geometry.slang` | spirv |
+| `Resources/ShadersSlang/common/scene_types.slang` | spirv |
+| `Resources/ShadersSlang/common/screen_occlusion.slang` | spirv |
+| `Resources/ShadersSlang/common/shared_constants.slang` | spirv |
+| `third_party/OxidANT/shaders/common/shadow_pcf.slang` | both |
+| `third_party/OxidANT/shaders/common/sky_model.slang` | both |
+| `third_party/OxidANT/shaders/common/sun_mask.slang` | both |
+| `third_party/OxidANT/shaders/common/surface_lighting.slang` | both |
+| `third_party/OxidANT/shaders/common/tonemappers.slang` | both |
+| `third_party/OxidANT/shaders/common/trace_constants.slang` | both |
+| `Resources/ShadersSlang/common/traced_hit.slang` | spirv |
+| `Resources/ShadersSlang/common/uv1_slots.slang` | spirv |
+| `third_party/OxidANT/shaders/common/volumetric_clouds.slang` | both |
 <!-- shared-module-targets:end -->
 
 **Status:** all C++ shaders are on Slang SPIR-V (all 8 loading sites), and all
 Rust shaders on Slang-emitted WGSL, every WebGPU pass written target-neutral
-(OxidANT's `docs/shaders.md`); a pass gains its SPIR-V row with the C++ change
+(OxidANT's `third_party/OxidANT/docs/shaders.md`); a pass gains its SPIR-V row with the C++ change
 that binds it.
 
 ## Known glTF loader divergences (not shader-shared, but the two renderers must stay honest about it)
 
 Both renderers parse glTF with OxidANT's loader since 2026-11-18; the C++ column is what its cxx
-bridge flattens (`crates/assets/src/flat.rs`) and `GltfLoaderRust.cpp` copies into `ObjMaterial`
+bridge flattens (`third_party/OxidANT/crates/assets/src/flat.rs`) and `GltfLoaderRust.cpp` copies into `ObjMaterial`
 and `Vertex`.
 
 | Feature | C++ `GltfLoader` | Rust `gltf_loader` | Note |
@@ -493,7 +493,7 @@ and `Vertex`.
 | Per-slot `KHR_texture_transform` | the flat material gives every slot its own transform (`uv_transform_row0`/`_row1`, `normal_uv_transform_row0`/`_row1`, `metallic_roughness_uv_transform_row0`/`_row1`, `emissive_uv_transform_row0`/`_row1`, `occlusion_uv_transform_row0`/`_row1`) | the same five slots | Parity. |
 | `alphaMode` `BLEND` | the flat model sets `ObjMaterial::alphaMode` to `ALPHA_BLEND` and `MeshRange::alphaBlended`; forward and deferred skip the mesh, then draw it last, farthest first by its bounds centre's distance to the eye, src-alpha blended with depth test on and writes off (deferred shades it forward after the lighting pass); the tracers render it opaque | `AlphaMode::Blend` drives the same sorted pass (the `alpha_blend` primitive flag and its distance sort), forward and deferred; the tracer carries `ALPHA_BLEND` but shades it opaque too | Parity in raster. Neither renderer sorts within a mesh, so a self-overlapping BLEND mesh composites in index order. |
 | Roughness default when `Pr` is unauthored (OBJ path) | OxidANT's one OBJ reader (`kataglyphis_assets::obj`, `material.rs`) sets `ObjMaterial::roughness` from `Ns` through `roughness_factor()`'s `sqrt(2/(Ns+2))` curve, clamped `[0.045, 1.0]`; without `Pr` and `Ns` it is 1 (owner, 2026-11-19) | the same reader, through the glTF it writes | Parity: one rule for both renderers. |
-| `map_d` (OBJ per-texel opacity map) | the reader's flat model hands `map_d` over as its own linear slot, `ObjMaterial::alphaTextureID`, a `MASK` cut-out at `alphaCutoff = 0.5`, honoured in `rasterizer.slang`, `deferred.slang`, `shadow_map.slang` and `common/alpha_test.slang` | the in-memory GLB the native app opens an OBJ through (`obj::obj_to_glb`, `apply_masks`) composites the mask's red channel into the base colour's alpha and emits `alphaMode: MASK` at the same 0.5 cutoff | Parity in what is cut; C++ samples the mask at its own resolution, Rust resizes it to the base colour's. |
+| `map_d` (OBJ per-texel opacity map) | the reader's flat model hands `map_d` over as its own linear slot, `ObjMaterial::alphaTextureID`, a `MASK` cut-out at `alphaCutoff = 0.5`, honoured in `rasterizer.slang`, `deferred.slang`, `shadow_map.slang` and `Resources/ShadersSlang/common/alpha_test.slang` | the in-memory GLB the native app opens an OBJ through (`obj::obj_to_glb`, `apply_masks`) composites the mask's red channel into the base colour's alpha and emits `alphaMode: MASK` at the same 0.5 cutoff | Parity in what is cut; C++ samples the mask at its own resolution, Rust resizes it to the base colour's. |
 
 ## Which C++ shading path reads which `ObjMaterial` field
 
@@ -502,7 +502,7 @@ A new `ObjMaterial` field is not done when *one* shading path reads it:
 `.slang` source mentions `material.<field>`, so a field read by
 `rasterizer.slang` and silently dropped by `path_tracing.slang` still passes.
 This table is the per-path answer: one row per `ObjMaterial` member
-(`common/scene_types.slang`), one column per C++ shading path
+(`Resources/ShadersSlang/common/scene_types.slang`), one column per C++ shading path
 (`deferred.slang`'s is `geometry_fs_main`, `raytrace.rchit.slang`'s
 `rchit_main`, `path_tracing.slang`'s `path_tracing_main`); the two alpha-only
 consumers `shadow_map.slang`/`alpha_test.slang` share a column, since neither
@@ -571,7 +571,7 @@ translated the Rust renderer's hand-written WGSL into SPIR-V/GLSL for the C++
 side, opt-in via a `-ExportWgslShaders` flag on `Build-Windows.ps1` /
 `Build-Windows-Container.ps1`, output to the gitignored
 `Resources/Shaders/generated/`. It shared *functions* (a
-`Resources/Shaders/generated/aces.glsl`/`brdf.glsl` `#include` POC worked) but
+Resources/Shaders/generated/aces.glsl (generated, not in the tree) and `brdf.glsl` `#include` POC worked). It
 never *entry points*, for the binding-model mismatch above; that limit
 motivated the Slang migration.
 

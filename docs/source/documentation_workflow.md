@@ -44,8 +44,8 @@ the hub's nested DocumANTation, so run `git submodule update --init --recursive`
 the brand CSS, the logo and favicon, and the link handling: a Markdown link to a page, with or
 without a `#heading`, resolves to the built page as it does on GitHub, and a link to a repository
 file the site does not publish goes to that file on GitHub. Rules only this site has go into
-`_static/css/beschleunigerballett.css`, in brand tokens. What the theme does:
-[`sphinx-book/README.md`](https://github.com/Kataglyphis/DocumANTation/blob/develop/docs-tooling/source_templates/sphinx-book/README.md).
+`docs/source/_static/css/beschleunigerballett.css`, in brand tokens. What the theme does:
+[sphinx-book/README.md](https://github.com/Kataglyphis/DocumANTation/blob/develop/docs-tooling/source_templates/sphinx-book/README.md).
 
 ## Optional C++ API Reference
 
@@ -58,7 +58,7 @@ file the site does not publish goes to that file on GitHub. Rules only this site
 - `build-clangcl-release/xml`
 - `build-clangcl-profile/xml`
 
-Without one, `conf.py` writes a placeholder `api/library_root.rst` that says so, and the rest of the docs still builds.
+Without one, `conf.py` writes a placeholder api/library_root.rst (generated, not in the tree) that says so. The rest of the docs still builds.
 
 ## Graphviz Include Graphs
 

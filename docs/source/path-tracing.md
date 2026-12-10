@@ -6,7 +6,7 @@ Everything here is **shipped** behaviour; the PT survey's status is at the end.
 ## Pipeline shape
 
 One compute kernel, `Resources/ShadersSlang/path_tracing/path_tracing.slang`,
-over OxidANT's `common/path_integrator.slang`, the path tracer both renderers
+over OxidANT's `third_party/OxidANT/shaders/common/path_integrator.slang`, the path tracer both renderers
 run: `trace_path` walks a path over an `ITracedScene`, which this kernel
 implements with ray queries (`EnginePathScene`) and OxidANT's tracer over its
 compute BVH. It is dispatched by `PathTracing::recordCommands` between two image barriers that
@@ -18,8 +18,8 @@ command buffer, so no queue-family ownership transfer is involved. The post
 pass samples that target like any other mode: path tracing replaces the
 *lighting*, not the presentation path.
 
-A frame is several dispatches, Rust's `plan()` (`render/tracer/modes/dispatch.rs`)
-ported to `planPathTracingDispatches` (`renderer/PathTracingDispatch.hpp`): 256 px
+A frame is several dispatches, Rust's `plan()` (`third_party/OxidANT/crates/webgpu_renderer/src/render/tracer/modes/dispatch.rs`)
+ported to `planPathTracingDispatches` (`Src/GraphicsEngineVulkan/renderer/PathTracingDispatch.hpp`): 256 px
 tiles, and the frame's samples in chunks, so one dispatch traces at most
 `kPathTracingDispatchSegments` (4 M) path segments, `max_bounces` per sample.
 The chunks run in order, each over every tile, and a compute barrier orders
@@ -41,7 +41,7 @@ where the raster goldens took 1.09 times theirs, and the cheap lone-card ones
 1.15-1.33 times; Windows x64's lavapipe showed the same split.
 
 Every sample's radiance and the kernel's output pass through `hdr_safe`
-(`common/hdr_safe.slang`): radiance past fp16's 65504 would store as +Inf in
+(`third_party/OxidANT/shaders/common/hdr_safe.slang`): radiance past fp16's 65504 would store as +Inf in
 the `rgba16f` target, ACES would turn that into NaN, and one NaN sample would
 stay in the running mean until the next reset.
 
@@ -69,7 +69,7 @@ Neither the bounce ray nor the NEE shadow ray traces `RAY_FLAG_FORCE_OPAQUE`.
 A ray query has no any-hit stage, so glTF MASK cut-outs are alpha-tested in
 the queries' one candidate loop, `commit_unmasked_candidates`
 (`Resources/ShadersSlang/common/traced_hit.slang`), via the `ray_hit_masked_out`
-helper shared with `raytracing/raytrace.rahit.slang` (`common/alpha_test.slang`).
+helper shared with `Resources/ShadersSlang/raytracing/raytrace.rahit.slang` (`Resources/ShadersSlang/common/alpha_test.slang`).
 A candidate triangle is committed with `CommitNonOpaqueTriangleHit()` only when
 the test passes; not committing is the discard. The shadow ray keeps
 `RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH`: it ends the search at the first
@@ -88,7 +88,7 @@ the same way since the 2026-12-01 pin, where it seeded a dispatch from its
 first sample's index and let the chunk continue that stream.
 
 - **Primary ray** from OxidANT's `camera_ray_through_pixel`
-  (`common/camera_ray.slang`) over `clip_to_world(globalUBO)`, the product of
+  (`third_party/OxidANT/shaders/common/camera_ray.slang`) over `clip_to_world(globalUBO)`, the product of
   the precomputed `inv_view` and `inv_projection` (the kernel used to invert
   both matrices *per sample*: 24 4x4 inversions per pixel per frame). It starts
   on the near plane and ends on the far plane, where raster clips (owner
@@ -98,7 +98,7 @@ first sample's index and let the chunk continue that stream.
   pixel's unit square (a box filter) instead of always through the exact centre,
   so `samples_per_pixel` and the temporal running mean anti-alias geometric edges
   rather than just denoise a point-sampled image.
-- **Hit**: `traced_surface` (`common/traced_hit.slang`), the one fetch
+- **Hit**: `traced_surface` (`Resources/ShadersSlang/common/traced_hit.slang`), the one fetch
   `raytrace.rchit.slang` reads too: the albedo (texture, or `material.diffuse` when `textureID` is
   -1, times the vertex colour), metallic and roughness as every raster path
   reads them: the factors times the metallic-roughness texture's B and G
@@ -116,7 +116,7 @@ first sample's index and let the chunk continue that stream.
   triangle's winding picks the side (`CommittedTriangleFrontFace()`, as
   `SV_IsFrontFace` in raster and `HitKind()` in the RT closest-hit): a back
   face negates the interpolated normal, and a normal map's whole frame with it
-  (OxidANT's `common/gltf_material.slang`). The face normal is the triangle's own, from its
+  (OxidANT's `third_party/OxidANT/shaders/common/gltf_material.slang`). The face normal is the triangle's own, from its
   three positions, turned to oppose the ray. Until 2026-11 both came from the
   interpolated normal, which near a smooth low-poly silhouette faces away from
   a camera the triangle faces. `GoldenRender.TracedHitsTakeTheirSideFromTheTriangleWinding`
@@ -149,7 +149,7 @@ first sample's index and let the chunk continue that stream.
   connection to the GUI light; before it, the mode's sole light source was an
   accidental radiance-1 "white furnace" on miss.
 - **Bounce**: the RNG, the per-pixel seed, Russian roulette and the bounce
-  are OxidANT's `common/path_estimator.slang` (`rng_next`, `path_rng_seed`,
+  are OxidANT's `third_party/OxidANT/shaders/common/path_estimator.slang` (`rng_next`, `path_rng_seed`,
   `russian_roulette_survives`, `sample_bounce`), which the Rust compute path
   tracer imports too, so a fix lands in both. One-sample MIS over the two
   lobes. With probability `p`, the
@@ -177,7 +177,7 @@ first sample's index and let the chunk continue that stream.
   (unbiased).
 - **Miss**: ends the path (`path_miss`). A camera ray sees the sky the sky
   pass draws (owner decision 2026-11-19): OxidANT's `drawn_sky`
-  (`common/drawn_sky.slang`, which `sky/sky.slang` draws with), the skybox's
+  (`third_party/OxidANT/shaders/common/drawn_sky.slang`, which `third_party/OxidANT/shaders/sky/sky.slang` draws with), the skybox's
   cube map untonemapped while it is on, the disabled sky's navy otherwise. A
   bounce gets the light the raster's ambient term gets: the baked IBL's
   prefiltered map at its sharpest level, which leaves the photo's sun to NEE

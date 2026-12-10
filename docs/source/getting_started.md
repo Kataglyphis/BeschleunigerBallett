@@ -172,7 +172,7 @@ scene only, with the Rust editor's speeds:
 | ESC | Leave the focused panel; pressed again, quit |
 | F1 | Show or hide the editor |
 | F5 | Reload all shaders |
-| F12 | Save the scene at 1920x1080, without the editor, as `screenshots/screenshot-NNN.png` below the working directory |
+| F12 | Save the scene at 1920x1080, without the editor, as screenshots/screenshot-NNN.png (generated, not in the tree) below the working directory |
 
 ## Linux Workflow
 
@@ -288,7 +288,7 @@ bash ./scripts/linux/cmake-configure-build.sh \
   --build-target package
 ```
 
-The Vulkan SDK environment defaults to the image's `/opt/vulkan/<VULKAN_VERSION>/setup-env.sh`, with the version read from ANTfrastructure's `linux/scripts/01-core/versions.env`; `--vulkan-setup-script` points it elsewhere.
+The Vulkan SDK environment defaults to the image's `/opt/vulkan/<VULKAN_VERSION>/setup-env.sh`, with the version read from ANTfrastructure's `third_party/ANTfrastructure/linux/scripts/01-core/versions.env`; `--vulkan-setup-script` points it elsewhere.
 
 Artifacts land in the build directory: a TGZ, a DEB and an AppImage (`CPACK_ENABLE_APPIMAGE` defaults to `ON`; `-DCPACK_ENABLE_APPIMAGE=OFF` skips it). CPack uses a readable `appimagetool` from `PATH`, or downloads the release pinned with its SHA256 in ANTfrastructure's `versions.env`; a configure that cannot get a verified tool fails instead of silently dropping the AppImage.
 
@@ -307,7 +307,7 @@ package verifier reads the completed MSIX to check the project license, the
 Crytek Sponza CC BY 3.0 text and its provenance notice, every mapped
 third-party text, GSL's and abseil's, and the crate manifest.
 
-CI fetches the certificate over WebDAV instead of committing it: `Build-Windows.ps1 -WebDavHostname/-WebDavUsername/-WebDavPassword/-RemoteBasePath` (the "Build, test, package (x64)" job of `.github/workflows/windows-x64.yml`, which passes the `WEBDAV_*` secrets) drives ANTfrastructure's `windows/scripts/certificates/download_webdav_files.py` through the `WindowsWebDav.Common` module (`--extension .pfx`). Generating and importing certificates: ANTfrastructure `windows/scripts/certificates/README.md`.
+CI fetches the certificate over WebDAV instead of committing it: `Build-Windows.ps1 -WebDavHostname/-WebDavUsername/-WebDavPassword/-RemoteBasePath` (the "Build, test, package (x64)" job of `.github/workflows/windows-x64.yml`, which passes the `WEBDAV_*` secrets) drives ANTfrastructure's `third_party/ANTfrastructure/windows/scripts/certificates/download_webdav_files.py` through the `WindowsWebDav.Common` module (`--extension .pfx`). Generating and importing certificates: ANTfrastructure `third_party/ANTfrastructure/windows/scripts/certificates/README.md`.
 
 ## Shader Include Workflow
 

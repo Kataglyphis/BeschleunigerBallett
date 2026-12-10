@@ -42,7 +42,7 @@ Open the demo full-page ↗
   warning. Since v2 its meshes are compressed by gltfpack (`EXT_meshopt_compression`), 25.1 MB
   against v1's 61.2. Colosseum by [Sulo456](https://github.com/Sulo456), CC BY 4.0, converted to glTF by
   AssetANT; its `ATTRIBUTION.txt` and `LICENSES/` sit in `webgpu-demo/Colosseum-web/`.
-- **Offline**: OxidANT's `scripts/linux/webgpu-demo-stage.sh` stages the page, `manifest.json`, the icons
+- **Offline**: OxidANT's `third_party/OxidANT/scripts/linux/webgpu-demo-stage.sh` stages the page, `manifest.json`, the icons
   (OxidANT's logo) and `sw.js`, stamped with one content hash of the build. The worker precaches the page, the
   module and the wasm under that hash and the sky, and caches `Colosseum-web.glb` when it loads. The hash covers
   the scene, the sky and the notices too, which `docs-build-web.sh` stages first, so a new build or a new scene is a
@@ -53,5 +53,5 @@ Open the demo full-page ↗
   `webgpu-demo/fonts/`.
 - **Crates**: the wasm is the renderer's crate graph for `wasm32-unknown-unknown`. The hub's
   `stage-cargo-licenses.py` stages each crate's original texts, reviewed by OxidANT's
-  `packaging/cargo-license-policy.json`, into `webgpu-demo/licenses/cargo/` with a `manifest.json`;
+  `third_party/OxidANT/packaging/cargo-license-policy.json`, into `webgpu-demo/licenses/cargo/` with a `manifest.json`;
   a crate the policy has not reviewed stops the stager, and the docs then publish without the demo.
