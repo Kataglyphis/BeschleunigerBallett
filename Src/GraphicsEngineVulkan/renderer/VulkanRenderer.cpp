@@ -2421,11 +2421,10 @@ void Kataglyphis::VulkanRenderer::create_object_description_buffer()
     punctualLightRowCount = packedLights.size();
 
     // A scene without objects keeps one zero word, so no binding names a zero-byte buffer.
-    constexpr auto placeholderBytes = static_cast<vk::DeviceSize>(sizeof(uint32_t));
-    const auto descriptionBytes =
-      objectDescriptions.empty() ? placeholderBytes
-                                 : static_cast<vk::DeviceSize>(sizeof(ObjectDescription) * objectDescriptions.size());
-    const auto lightBytes = static_cast<vk::DeviceSize>(sizeof(glm::vec4) * packedLights.size());
+    constexpr vk::DeviceSize placeholderBytes = sizeof(uint32_t);
+    const vk::DeviceSize descriptionBytes =
+      objectDescriptions.empty() ? placeholderBytes : sizeof(ObjectDescription) * objectDescriptions.size();
+    const vk::DeviceSize lightBytes = sizeof(glm::vec4) * packedLights.size();
     const vk::BufferUsageFlags bufferUsage =
       vk::BufferUsageFlagBits::eTransferDst | vk::BufferUsageFlagBits::eStorageBuffer;
     objectDescriptionBuffer.create(device,
