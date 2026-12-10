@@ -28,8 +28,8 @@ docs/source/code-quality.md | avg-sentence | 23.1
 docs/source/code-quality.md | long-share | 24.3
 docs/source/code-quality.md | ids-per-k | 10.6
 docs/source/code-quality.md | bold-per-k | 8.2
-docs/source/container-build-caching.md | avg-sentence | 19.8
-docs/source/container-build-caching.md | long-share | 19.0
+docs/source/container-build-caching.md | avg-sentence | 19.5
+docs/source/container-build-caching.md | long-share | 18.2
 docs/source/container-build-caching.md | ids-per-k | 1.0
 docs/source/container-build-caching.md | bold-per-k | 8.0
 docs/source/cpp-renderer-improvements.md | avg-sentence | 26.8
