@@ -262,7 +262,7 @@ KATAGLYPHIS_PT_GOLDEN_VARIANT=light bash ./scripts/linux/run-ctest.sh --virtual-
 The shared procedure is in [Windows GPU test runs](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/windows-gpu-test-runs.md). It covers the fresh container build, the rebuild without the cache, the run in the interactive session, the session facts and the approvals.
 
 The container build delivers the test executable into the working tree at
-`build-clangcl-debug/commitTestSuite.exe`; on a host with a GPU it runs the golden tests for real.
+build-clangcl-debug/commitTestSuite.exe (generated, not in the tree); on a host with a GPU it runs the golden tests for real.
 Invoke it directly (the host's `ctest` cannot read the container-generated CMake tree), **from the
 repository root**:
 
@@ -397,7 +397,7 @@ host's entry under the workload in `Test/perf/baselines/gpu-timing-budgets.json`
 ## Shared Slang kernels against one vector file
 
 `Integration.SharedSlangKernelsMeetTheirVectors` (`sharedShaderVectorsSuite.cpp`, plan X3, 2026-11-21) is
-the C++ half of OxidANT's vector kernels (OxidANT `docs/shaders.md` § Vector kernels). For every
+the C++ half of OxidANT's vector kernels (OxidANT `third_party/OxidANT/docs/shaders.md` § Vector kernels). For every
 `third_party/OxidANT/shaders/tests/vectors/*.json` it loads its kernel's SPIR-V from
 `Resources/ShadersSlang/build/spirv/tests/`, dispatches it once per case on a compute device of its own
 (no surface, no validation layer), and checks every component against its f64 reference within
@@ -606,7 +606,7 @@ beside them, failed only the first):
 `MAX_PCF_RADIUS` (the GUI slider's upper bound, and the clamp in both `clampPcfRadius` and
 `cascaded_shadow.slang`) is 5, down from 20 on 2026-10-06. The default radius stays 2, so no
 golden moved. The number comes from `GoldenRender.DISABLED_PcfRadiusSweepMeasuresTheShadowRig`,
-which renders the shadow rig (`Models/ShadowTest/shadow_rig.obj`, forward raster, shadow
+which renders the shadow rig (`Resources/Models/ShadowTest/shadow_rig.obj`, forward raster, shadow
 intensity 1) at every radius from 0 to `MAX_PCF_RADIUS`, 35 frames each, and prints a table:
 
 ```sh
@@ -623,7 +623,7 @@ while the harness still showed it). The rest of the frame splits in two:
 
 Measured 2026-11-16 in `:latest` on aarch64 llvmpipe, Debug build, 1200x768 with the editor
 hidden; two runs agreed exactly on the pixel columns. Each cell: the receiver-plane kernel
-(OxidANT's `common/shadow_pcf.slang`, since the 2026-11-16 pin), then in brackets the kernel
+(OxidANT's `third_party/OxidANT/shaders/common/shadow_pcf.slang`, since the 2026-11-16 pin), then in brackets the kernel
 before it, which compared every tap against the centre texel's depth:
 
 | Radius | Taps | Near: pixels a +1 step moves >= 3 levels | Near: mean step change (levels) | Far-lit: mean darkening (levels) | Far-lit: darkened >= 3 levels | Main pass (ms) |
@@ -732,9 +732,9 @@ The layer comes from `-VulkanSdkBin`, else `VULKAN_SDK\Bin`, else the newest
 ### GPU-assisted validation of buffer-device-address reads
 
 The raster passes (forward, deferred, the shadow map's alpha test) read an object's material IDs
-and materials through raw buffer device addresses (`common/material_fetch.slang`); the traced
+and materials through raw buffer device addresses (`Resources/ShadersSlang/common/material_fetch.slang`); the traced
 paths (ray-traced hits and any-hit, path tracing) read its vertices and indices that way too
-(`common/traced_hit.slang`, `common/alpha_test.slang`). `robustBufferAccess` bounds none of these
+(`Resources/ShadersSlang/common/traced_hit.slang`, `Resources/ShadersSlang/common/alpha_test.slang`). `robustBufferAccess` bounds none of these
 reads. The layer's GPU-assisted validation (GPU-AV, `khronos_validation.gpuav_enable`) instruments
 every pipeline to check each such read against the buffers the device created, and reports a read
 that falls in none of them as `VUID-RuntimeSpirv-PhysicalStorageBuffer64-11819` ("Out of bounds:
@@ -789,7 +789,7 @@ VMA packs buffers side by side into shared blocks (`VulkanBuffer::create`). Plan
 Under `VULKAN_HPP_NO_EXCEPTIONS` vulkan.hpp's enhanced `end()`, `reset()`, `waitIdle()`,
 `getFenceStatus()`, four-argument `acquireNextImageKHR()` and `setDebugUtilsObjectNameEXT(info)`
 assert on a failure. A call whose result the renderer checks therefore takes
-`common/ResultReturningCalls.hpp` or the pointer overload. A frame whose command buffer fails to
+`Src/GraphicsEngineVulkan/common/ResultReturningCalls.hpp` or the pointer overload. A frame whose command buffer fails to
 reset, begin or end, out of memory, is dropped like an out-of-date acquire
 (`abort_frame_after_acquire`) and the next frame draws. The uniform update and the recording drop a frame the same
 way. `drop_frame_after_acquire` counts these drops: `kMaxConsecutiveDroppedFrames` (60) in a row, with no frame
@@ -870,7 +870,7 @@ Device loss fault info: <the driver's description>
 `GoldenRender.GuiInputSweepNeverCrashesOrLosesTheDevice` and
 `Integration.RenderModesSelectableInGui` hard-aborted (`VK_ERROR_DEVICE_LOST`, zero preceding
 validation errors) on the RX 9070 XT when path tracing ran against the shipped debug scene
-(`Models/Dinosaurs/dinosaurs.obj`, hundreds of thousands of vertices); GPU capture tooling
+(Models/Dinosaurs/dinosaurs.obj (not in the tree), hundreds of thousands of vertices); GPU capture tooling
 (RenderDoc/PIX/AMD crash dumps) was not available here; a recurrence now logs the
 [device-loss block](#device-loss-breadcrumbs-and-fault-info), which names the scope it hit. The
 cause was found 2026-08-05 and the three now pass on llvmpipe in CI. What is left is the

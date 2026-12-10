@@ -31,15 +31,15 @@ Slang source root, SPIR-V/WGSL output roots, and the repository root the
 manifest's `wgslMap` destinations resolve against). The driver (slangc
 resolution, `-I` expansion, the manifest walk, staleness checking, the combined
 WGSL emit with its patch table, the toolchain floor and the varying-location
-validator below) lives in ANTfrastructure (`linux/scripts/lib/slang-compile.sh`
-and `windows/scripts/modules/WindowsSlang.Common.psm1`), so every Slang project
+validator below) lives in ANTfrastructure (`third_party/ANTfrastructure/linux/scripts/lib/slang-compile.sh`
+and `third_party/ANTfrastructure/windows/scripts/modules/WindowsSlang.Common.psm1`), so every Slang project
 gets the same guarantees. Change behaviour there, in both twins, and keep the
 `BuildIntegrity` tests in step.
 
 Slang imports a module by filename basename. Keep local basenames distinct
-from OxidANT's shared modules: `compute/noise_volume.slang` produces the cloud
-volume, while OxidANT's `tests/noise_test.slang`, which this manifest compiles
-through its import, imports `common/noise.slang`.
+from OxidANT's shared modules: `Resources/ShadersSlang/compute/noise_volume.slang` produces the cloud
+volume, while OxidANT's `third_party/OxidANT/shaders/tests/noise_test.slang`, which this manifest compiles
+through its import, imports `third_party/OxidANT/shaders/common/noise.slang`.
 If the local file is called `noise.slang`, the include path selects it first
 and compilation reports `E30015 undefined identifier` for the shared
 `snoise` and `fbm` functions. The manifest compiles the test to both targets,
@@ -52,7 +52,7 @@ point name (not the Slang function name), so every `pName` in pipeline
 creation is `"main"`.
 
 `histogram.wgsl` in the Rust crate is generated from OxidANT's
-`histogram/histogram.slang` since 2026-11-23, the last hand-written WGSL.
+`third_party/OxidANT/shaders/histogram/histogram.slang` since 2026-11-23, the last hand-written WGSL.
 `InterlockedAdd` does not compile for the WGSL target, on a `RWStructuredBuffer`
 or on `groupshared` memory alike, but slangc 2026.17 emits `Atomic<uint>` as
 `atomic<u32>` in both: the global `array<atomic<u32>>` bins and the per-workgroup
@@ -173,7 +173,7 @@ slangc `2026.13.1`, above the floor. Whether the published
 ## Uniform-index twins for a device without non-uniform indexing
 
 Every `textures[]` and `textureSamplers[]` subscript goes through
-`material_texture_index` in `common/material_textures.slang`, which returns
+`material_texture_index` in `Resources/ShadersSlang/common/material_textures.slang`, which returns
 `NonUniformResourceIndex(slot)`. For that slangc declares `ShaderNonUniform`
 and `SampledImageArrayNonUniformIndexing`. On a device without
 `shaderSampledImageArrayNonUniformIndexing` such a module is invalid usage,
@@ -201,7 +201,7 @@ material shader has a twin without the decoration:
 - `VulkanDevice` calls `materialTextureIndexingFor` once at device creation and
   logs the choice in one line. Each material pipeline loads
   `materialShaderPath(path, device->materialTextureIndexing())`
-  (`vulkan_base/PhysicalDeviceChoices.hpp`), which names the twin on such a
+  (`Src/GraphicsEngineVulkan/vulkan_base/PhysicalDeviceChoices.hpp`), which names the twin on such a
   device and the base everywhere else.
 - A variable index into `textures[]` needs `shaderSampledImageArrayDynamicIndexing`,
   uniform or not. Without it neither variant is valid. The choice is then

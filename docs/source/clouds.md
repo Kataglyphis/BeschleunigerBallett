@@ -8,10 +8,10 @@ four-`vec4` `SceneUBO` block and its own GUI section. Everything here is
 ## Pipeline shape
 
 Three compute kernels, all Slang-authored and SPIR-V-only
-(`Resources/ShadersSlang/compute/noise_volume.slang`, and `compute/clouds.slang` with two entries). Both only bind
+(`Resources/ShadersSlang/compute/noise_volume.slang`, and `Resources/ShadersSlang/compute/clouds.slang` with two entries). Both only bind
 the engine's resources: the noise texel, the box, the density and the march are OxidANT's
 shared `third_party/OxidANT/shaders/common/volumetric_clouds.slang`, which the Rust WebGPU
-renderer's clouds (`clouds/cloud_noise.slang`, `clouds/cloud_march.slang`) import too, so the two
+renderer's clouds (`third_party/OxidANT/shaders/clouds/cloud_noise.slang`, `third_party/OxidANT/shaders/clouds/cloud_march.slang`) import too, so the two
 renderers' clouds cannot drift apart ([`shader-sharing.md`](shader-sharing.md)). The noise
 reaches the shared code through its `ICloudNoise` interface; `clouds.slang`'s `CombinedNoise`
 samples the combined `Sampler3D` with an explicit LOD. A local copy of the math fails
@@ -144,10 +144,10 @@ in both the primary and the light march. Each step:
 fills every frame from the skybox switch:
 
 - **Skybox on**: the cube map's mean radiance over the upper and the lower
-  hemisphere, as `sky/sky.slang` writes it into the HDR target: each texel
+  hemisphere, as `third_party/OxidANT/shaders/sky/sky.slang` writes it into the HDR target: each texel
   sRGB-decoded, then through the ACES inverse (`untonemapped`, so post's tonemap
   shows the photo's colour). `SkyBox::loadCubeMap` computes it once per load
-  (`cloudAmbientOfCubemap` in `scene/sky_box/CloudAmbient.hpp`), from at most 64 texels per
+  (`cloudAmbientOfCubemap` in `Src/GraphicsEngineVulkan/scene/sky_box/CloudAmbient.hpp`), from at most 64 texels per
   face edge; `+Y` counts toward the top, `-Y` toward the bottom, and a side face's
   rows above its middle toward the top (the middle row toward both). Without faces the
   cube map is the baked analytic sky (`AnalyticSky.hpp`), whose means come out the same way. OxidANT's `CloudAmbient::of_cubemap` is the same average.
@@ -303,7 +303,7 @@ validation).
 `volumetric_clouds.slang`'s `cloud_unpack` (the shader-side consumer; `clouds_main`
 copies the four `SceneUBO` vectors into its `CloudParams`, and OxidANT's host packs the same
 layout) are two hand-written mirrors of the same ten-value layout; the two ambient rows are
-`fillSceneUboCloudAmbient`'s, unpacked in `compute/clouds.slang`. The table maps
+`fillSceneUboCloudAmbient`'s, unpacked in `Resources/ShadersSlang/compute/clouds.slang`. The table maps
 each GUI control (the CLOUDS section of the inspector's Sky tab, `GUI.cpp`) -> shader field ->
 `SceneUBO` field/component; both sides must agree on it.
 `BuildIntegrity.CloudUboPackingMatchesTheShaderUnpack` pins the shader half,
@@ -375,12 +375,12 @@ values.
 ## Compositing contract
 
 `clouds_main` writes `float4(cloudColor, 1.0 - transmittance)`: premultiplied
-colour, alpha = one minus the accumulated transmittance. `post/post.slang`'s
+colour, alpha = one minus the accumulated transmittance. `Resources/ShadersSlang/post/post.slang`'s
 `fs_main` is the sole consumer. While `pc_post.clouds_enabled` is set, it
 composites every pixel in **linear HDR, before the tonemap**, premultiplied-over
 the scene: `color = cloud.rgb + scene.rgb * (1 - cloud.a)`.
 
-Since 2026-11-21 the sky is in the scene: `sky/sky.slang` fills the HDR target
+Since 2026-11-21 the sky is in the scene: `third_party/OxidANT/shaders/sky/sky.slang` fills the HDR target
 wherever no surface wrote depth (forward between the opaque and BLEND draws,
 deferred after its lighting, ray-traced frames where the primary ray missed),
 as the cube map's radiance whose ACES tonemap shows the photo, or the navy's.

@@ -52,8 +52,8 @@ on every fixture and fetched OBJ scene before the switch
 ### The glTF parser
 
 `GltfLoader::parseCpu` is OxidANT's loader, the one the WebGPU renderer uses,
-called over the cxx bridge (`load_gltf_flat` in `crates/cxx_bridge/src/gltf.rs`,
-flattened by `crates/assets/src/flat.rs`). `GltfLoaderRust.cpp` keeps the
+called over the cxx bridge (`load_gltf_flat` in `third_party/OxidANT/crates/cxx_bridge/src/gltf.rs`,
+flattened by `third_party/OxidANT/crates/assets/src/flat.rs`). `GltfLoaderRust.cpp` keeps the
 returned `GltfModel` alive through an untyped `std::shared_ptr` and views its
 vertices, indices, material ids and texture chains in place (`std::span` over
 `data()`/`size()`; `GltfVertex` and `Vertex` agree field by field): nothing is
@@ -65,7 +65,7 @@ normal, keeps only the vertices a primitive's indices use, and hands textures
 over decoded, deduped on `(image sources, sampler settings, srgb)`.
 
 **`EXT_` and `KHR_meshopt_compression` views are decoded before an accessor reads
-them** (`crates/assets/src/meshopt.rs`, plan N4): gltfpack's `-c`, `-cc` and
+them** (`third_party/OxidANT/crates/assets/src/meshopt.rs`, plan N4): gltfpack's `-c`, `-cc` and
 `-cz` output loads, in both renderers. Each compressed bufferView's stream is
 decoded in safe Rust (`meshopt_codec.rs`: the attribute codec's versions 0 and 1,
 the triangle and index codecs, the octahedral, quaternion, exponential and colour
@@ -89,7 +89,7 @@ the WebGPU renderer's filter (sRGB averaged in linear space). A `KHR_texture_bas
 KTX2 is preferred over the core `source`, then an `EXT_texture_webp` image; one that
 does not decode falls back to the next, the core `source` last. **A KTX2 arrives as the
 blocks the device samples** (plan B5 step 3): `VulkanDevice` enables `textureCompressionBC`, `ETC2` and
-`ASTC_LDR` where offered and counts a family (`BlockSupport`, `scene/TextureFit.hpp`)
+`ASTC_LDR` where offered and counts a family (`BlockSupport`, `Src/GraphicsEngineVulkan/scene/TextureFit.hpp`)
 when every one of its formats, in both colour spaces, samples, filters linearly and
 takes a copy with optimal tiling; the renderer hands that and `maxImageDimension2D`
 to the scene before its first load, and the options carry them to the bridge. A Basis
@@ -134,7 +134,7 @@ options. The fixtures both renderers load are OxidANT's
 `crates/assets/tests/assets`; `GltfFixtureRoundTrip.*` checks each one's
 mapping into `Vertex`, `MeshRange` and `ObjMaterial`. What the parser decides
 (slots, material defaults, the scene walk) is tested in OxidANT's
-`crates/assets/tests/flat.rs`; `GltfParseUnit.*` keeps what the C++ side decides.
+`third_party/OxidANT/crates/assets/tests/flat.rs`; `GltfParseUnit.*` keeps what the C++ side decides.
 
 An error, or a panic in any build, comes back as a failed parse, never an
 exception or an abort: every bridged call runs inside OxidANT's `guarded()`,
@@ -148,7 +148,7 @@ OxidANT's `take_log_records()` into spdlog.
 
 It walks a single scene, not every node in the document: the default scene if
 the document names one, else the first of `scenes` (`walk_nodes` in
-`crates/assets/src/gltf_loader.rs`). Only nodes reachable from that scene's
+`third_party/OxidANT/crates/assets/src/gltf_loader.rs`). Only nodes reachable from that scene's
 roots are loaded. A document with no `scenes` array at all falls back to every
 node, with a warning, since that is the only geometry available.
 
@@ -176,15 +176,15 @@ editor's, since glTF gives lux. A direction its node scales to nothing is no Sun
 The parse is device-free and dominates load time (2802 ms of a 2818 ms load on
 the bundled 27 MB `dinosaurs.obj`), so it runs off the render thread:
 
-1. `AsyncModelParse` (`scene/AsyncModelParse.ixx`) runs `parseCpu` on a worker
+1. `AsyncModelParse` (`Src/GraphicsEngineVulkan/scene/AsyncModelParse.ixx`) runs `parseCpu` on a worker
    thread against a fresh device-free `GltfLoader{}`.
-2. When the worker finishes, `Scene::pollModelLoad` (`scene/Scene.cpp`) hands
+2. When the worker finishes, `Scene::pollModelLoad` (`Src/GraphicsEngineVulkan/scene/Scene.cpp`) hands
    the worker's loader to a **device-owning** uploader via `adoptParsed` and
    calls `uploadParsed`, the only ~15 ms the frame loop pays.
 
 Every texture is decoded by then, PSD and PIC included, so the device thread only copies.
 `uploadParsed` records the model's textures and every mesh's vertex, index, material-id and
-material buffers into one command buffer through an `UploadBatch` (`scene/Texture.ixx`): a
+material buffers into one command buffer through an `UploadBatch` (`Src/GraphicsEngineVulkan/scene/Texture.ixx`): a
 staging ring, one host-visible buffer of the upload's size up to 64 MiB, filled front to back.
 A model pays one submit per fill instead of one per texture and four per mesh (`Colosseum-gltf`'s
 760 MB about 12 instead of 69 for the textures alone;
@@ -194,18 +194,18 @@ through `CommandBufferManager::singleUseSubmitCount`); a failed submit empties t
 held, each slot getting the default texture, and leaves the buffers unwritten.
 
 **No fill waits for the GPU.** Every scene load uploads through the renderer's `UploadQueue`
-(`vulkan_base/UploadQueue.ixx`). It submits a fill without a fence and keeps its ring and command
+(`Src/GraphicsEngineVulkan/vulkan_base/UploadQueue.ixx`). It submits a fill without a fence and keeps its ring and command
 buffers until a timeline semaphore reports its copies done. The next fill takes another ring. At
 most two rings are in flight, so only a load past two fills waits, for the oldest one's copies. If
 that wait ends without them, as on a lost device, the fill takes a ring past the bound.
 
 The fills copy on a transfer-only queue family where the device has one, else on a compute one
-without graphics (`pickUploadFamily`, `vulkan_base/UploadRoute.hpp`). Each fill then releases its
+without graphics (`pickUploadFamily`, `Src/GraphicsEngineVulkan/vulkan_base/UploadRoute.hpp`). Each fill then releases its
 images and buffers to the graphics family. A graphics-queue submit waits on the copies' timeline and
 acquires them, so every later graphics command reads the finished fill, the BLAS build included.
 Each queue signals a timeline of its own. The acquire is recorded before the copies are submitted,
 so a failed acquire submits nothing. Every call whose failure a fill reports takes vulkan.hpp's
-count-and-pointer overload, or `endCommandBuffer` (`common/ResultReturningCalls.hpp`), since the
+count-and-pointer overload, or `endCommandBuffer` (`Src/GraphicsEngineVulkan/common/ResultReturningCalls.hpp`), since the
 enhanced overloads assert on a failure under `VULKAN_HPP_NO_EXCEPTIONS`. The startup log names the route and both queue families
 (`uploadRouteLine`). On one family, llvmpipe's, a fill runs on the graphics queue
 and ends in one barrier that hands its copies to every later command. `Model::cleanUp` waits for a
@@ -228,7 +228,7 @@ Tests:
 them, the old object-description and punctual-light buffers, the punctual shadow cubes a changed
 shadowed-light count reallocated (`PunctualShadowMaps::takeRetired`) and the BLAS and TLAS the
 rebuild replaced (`ASManager::takeRetired`) to the renderer's `FrameRetireQueue`
-(`renderer/FrameRetireQueue.hpp`). Each frame submit is numbered; a retired resource waits for the
+(`Src/GraphicsEngineVulkan/renderer/FrameRetireQueue.hpp`). Each frame submit is numbered; a retired resource waits for the
 last frame submitted before it, and is released once an in-flight fence covering that frame has
 signaled (a fence signal covers every earlier submit on the queue). Every image's descriptor sets
 still name the replaced resources until its last frame is done, so the refresh only marks them
@@ -291,7 +291,7 @@ synchronous: a drain, the load, the refresh.
 
 ## One file, many meshes
 
-A `Model` holds `std::vector<Mesh>` (`scene/Model.ixx`). One file becomes a
+A `Model` holds `std::vector<Mesh>` (`Src/GraphicsEngineVulkan/scene/Model.ixx`). One file becomes a
 multi-mesh model through a per-mesh **`MeshRange`**, a slice of the flat arrays:
 
 ```
@@ -304,7 +304,7 @@ struct MeshRange {
 hands it to `add_new_mesh` and the raster pass can disable back-face culling
 for that mesh alone. `alphaBlended` carries `alphaMode` `BLEND` the same way
 (`Mesh::isAlphaBlended`): the opaque forward and deferred draws skip the mesh,
-and `collectBlendDraws` (`renderer/MeshDrawRecorder.cpp`) draws it after them,
+and `collectBlendDraws` (`Src/GraphicsEngineVulkan/renderer/MeshDrawRecorder.cpp`) draws it after them,
 farthest first by the squared distance from the eye to its world-bounds centre,
 through `buildTransparentScenePipeline` (src-alpha blending that accumulates
 coverage, depth test on, depth writes off). Deferred shades it forward after
@@ -312,7 +312,7 @@ the lighting pass, against the geometry pass's depth. An OBJ is never
 double-sided; its `d` below 1 or `Tr` above 0 blends.
 
 The type lives in its own module, `kataglyphis.vulkan.mesh_range`
-(`scene/MeshRange.ixx`), `export import`ed by `GltfLoader`. It exports
+(`Src/GraphicsEngineVulkan/scene/MeshRange.ixx`), `export import`ed by `GltfLoader`. It exports
 `MeshRange` and the two pieces the upload uses: `meshRangeFits`, which decides
 whether a range gets its mesh or an empty one, and `rebaseIndices`.
 
@@ -376,8 +376,8 @@ meshes feeds the systems that were already mesh-aware:
 
 `ObjMaterial` (`Src/shared/scene/ObjMaterial.hpp`) is the single struct both
 loaders fill and every shader reads. OxidANT's `load_material`
-(`crates/assets/src/gltf_loader.rs`), flattened by `flat.rs` and copied by
-`toObjMaterial` (`GltfLoaderRust.cpp`), is the glTF mapping; OxidANT's `obj/flat.rs` and `obj/material.rs` are the `.mtl` mapping, which writes `roughness` itself.
+(`third_party/OxidANT/crates/assets/src/gltf_loader.rs`), flattened by `flat.rs` and copied by
+`toObjMaterial` (`GltfLoaderRust.cpp`), is the glTF mapping; OxidANT's `third_party/OxidANT/crates/assets/src/obj/flat.rs` and `third_party/OxidANT/crates/assets/src/obj/material.rs` are the `.mtl` mapping, which writes `roughness` itself.
 A `—` means that format has no source for the field, so the struct keeps its
 default (documented on the member in `ObjMaterial.hpp`). "Read by" names the
 shading paths at a glance; the exact per-path expression, or "not read" and
@@ -388,25 +388,25 @@ field"](shader-sharing.md#which-c-shading-path-reads-which-objmaterial-field).
 | Member | glTF source | `.mtl` source | Read by |
 | --- | --- | --- | --- |
 | `diffuse` | `pbrMetallicRoughness.baseColorFactor.rgb`; glTF's default `(1, 1, 1)` if the material has no `pbrMetallicRoughness` block, and for the no-material fallback (owner decision 2026-11-17) | `Kd`; white without it (owner 2026-11-19) | `rasterizer.slang`, `deferred.slang`, `raytrace.rchit.slang`, `path_tracing.slang` (untextured fallback / `base_color()` blend) |
-| `emission` | `emissiveFactor`, scaled by `KHR_materials_emissive_strength` when present (`1.0` otherwise) | `Ke`; `(1, 1, 1)` for a `map_Ke` without any `Ke` | all four shading paths, via `common/emission.slang`'s `material_emission()` |
+| `emission` | `emissiveFactor`, scaled by `KHR_materials_emissive_strength` when present (`1.0` otherwise) | `Ke`; `(1, 1, 1)` for a `map_Ke` without any `Ke` | all four shading paths, via `Resources/ShadersSlang/common/emission.slang`'s `material_emission()` |
 | `shininess` | — (pinned to `1.0`, the OBJ-only fallback `roughness_factor()` falls back to; glTF's `roughness_factor` is not read here) | — (pinned to `1.0`; the reader folds `Ns` into `roughness`) | `material_rules.slang`'s `roughness_factor()`, OBJ materials only |
 | `dissolve` | `baseColorFactor.a` | `d` | `material_rules.slang`'s `material_masked_out()` and, for BLEND, `blend_coverage()` |
-| `textureID` | dedup'd slot into `getTextures()` (`flat.rs`'s `Slots`, keyed on `(image sources, sampler settings, srgb)`) | dedup'd slot into `getTextures()` (`obj/flat.rs`'s `Slots`, keyed on `(canonical file, srgb)`); `-1` without `map_Kd` or with an unreadable file | all five entry points, via `texture_offset + material.textureID` (see below) |
-| `sampler` (not an `ObjMaterial` field — tracked separately, index-parallel with `getTextures()`, via `GltfLoader::getTextureSamplerDescs()`) | `textures[].sampler`'s wrap modes and mag/min/mipmap filters, mapped to `GltfSamplerDesc` (`vulkan_base/SamplerBuilder.ixx`) | — (OBJ has no sampler concept; every OBJ texture keeps the repeat/linear/linear default) | `Model::addSampler`, when building the texture's `vk::Sampler` |
+| `textureID` | dedup'd slot into `getTextures()` (`flat.rs`'s `Slots`, keyed on `(image sources, sampler settings, srgb)`) | dedup'd slot into `getTextures()` (`third_party/OxidANT/crates/assets/src/obj/flat.rs`'s `Slots`, keyed on `(canonical file, srgb)`); `-1` without `map_Kd` or with an unreadable file | all five entry points, via `texture_offset + material.textureID` (see below) |
+| `sampler` (not an `ObjMaterial` field — tracked separately, index-parallel with `getTextures()`, via `GltfLoader::getTextureSamplerDescs()`) | `textures[].sampler`'s wrap modes and mag/min/mipmap filters, mapped to `GltfSamplerDesc` (`Src/GraphicsEngineVulkan/vulkan_base/SamplerBuilder.ixx`) | — (OBJ has no sampler concept; every OBJ texture keeps the repeat/linear/linear default) | `Model::addSampler`, when building the texture's `vk::Sampler` |
 | `srgb` (not an `ObjMaterial` field — tracked separately, index-parallel with `getTextures()`, via `GltfLoader::getTextureSrgbFlags()`) | `true` for base-colour/emissive views, `false` for the normal and metallic-roughness views | `true` for `map_Kd`/`map_Ke`, `false` for `norm`/`map_Bump`/`map_d` | `Texture::createFromLevels`/`createFromFile`, selecting `eR8G8B8A8Srgb` vs. `eR8G8B8A8Unorm` |
 | `alphaCutoff` | `material.alpha_cutoff` when `alphaMode == MASK`, else `-1` (never read then: `alphaMode` decides) | `0.5` with `map_d`, else `-1` | `material_rules.slang`'s `material_masked_out()` |
 | `uv_transform_row0` / `uv_transform_row1` | `KHR_texture_transform`'s T\*R\*S rows on the base-colour texture (the extension is per-slot — see the normal/metallic-roughness/emissive row pairs below for the other three); identity rows if the extension is absent on this slot | — | `base_color.slang`'s `base_color_uv()` |
 | `metallic` | `pbrMetallicRoughness.metallicFactor`, clamped `[0,1]`; glTF's default `1` without the block and for the no-material fallback | `Pm`, else `0` | `rasterizer.slang`/`raytrace.rchit.slang` (`f0`, `brdf_direct`), `deferred.slang` (G-buffer normal's `.a`), `path_tracing.slang` (`f0` and `brdf_direct`, for NEE and the sampled lobes) |
 | `roughness` | `pbrMetallicRoughness.roughnessFactor`, clamped `[0,1]`; glTF's default `1` without the block and for the no-material fallback, so a glTF material never reaches the `-1` ("unauthored") sentinel | `Pr`; without it `Ns` through `sqrt(2/(Ns+2))`, clamped `[0.045, 1]`; without either `1` | `material_rules.slang`'s `roughness_factor()`, then `gltf_material.slang`'s `material_roughness()` |
-| `emissiveTextureID` | dedup'd slot into `getTextures()` (same `Slots` key as `textureID` — an emissive view with the same image and sampler settings as the base-colour view lands on the same slot); `-1` if the material has no `emissiveTexture` | dedup'd slot (same `Slots` as `textureID`, sRGB); `-1` without `map_Ke` | all four shading paths, via `common/emission.slang`'s `material_emission()` |
-| `normalTextureID` | dedup'd slot into `getTextures()` (same `Slots` key as `textureID`/`emissiveTextureID`); `-1` if the material has no `normalTexture` | dedup'd slot (same `Slots`, linear); `norm` preferred over `map_Bump`/`map_bump`/`bump`; `-1` without either | all four shading paths, via OxidANT's `common/gltf_material.slang` (`tangent_space_normal()`, `apply_normal_map()`), using `Vertex::tangent` for the TBN basis |
+| `emissiveTextureID` | dedup'd slot into `getTextures()` (same `Slots` key as `textureID` — an emissive view with the same image and sampler settings as the base-colour view lands on the same slot); `-1` if the material has no `emissiveTexture` | dedup'd slot (same `Slots` as `textureID`, sRGB); `-1` without `map_Ke` | all four shading paths, via `Resources/ShadersSlang/common/emission.slang`'s `material_emission()` |
+| `normalTextureID` | dedup'd slot into `getTextures()` (same `Slots` key as `textureID`/`emissiveTextureID`); `-1` if the material has no `normalTexture` | dedup'd slot (same `Slots`, linear); `norm` preferred over `map_Bump`/`map_bump`/`bump`; `-1` without either | all four shading paths, via OxidANT's `third_party/OxidANT/shaders/common/gltf_material.slang` (`tangent_space_normal()`, `apply_normal_map()`), using `Vertex::tangent` for the TBN basis |
 | `normalScale` | `normalTexture.scale`; `1.0` if the material has no `normalTexture` | the winning normal-directive's own `-bm` option (`norm`'s if present, else `map_Bump`/`map_bump`/`bump`'s); `1.0` if neither directive is present | `gltf_material.slang`'s `tangent_space_normal()` |
 | `metallicRoughnessTextureID` | dedup'd slot into `getTextures()` (same `Slots` key as `textureID`/`emissiveTextureID`/`normalTextureID`), uploaded linear; `-1` if the material has no `pbrMetallicRoughness` block or no `metallicRoughnessTexture` | — | `material_rules.slang`'s `material_metallic_roughness()` in all four shading paths; `path_tracing.slang` uses the metallic (`.x`) half only, having no roughness term |
 | `normal_uv_transform_row0` / `_row1` | `KHR_texture_transform`'s T\*R\*S rows on the `normalTexture`; identity rows if the extension is absent on this slot | — | the normal sample in all four shading paths, via `base_color.slang`'s `normal_uv()` |
 | `metallic_roughness_uv_transform_row0` / `_row1` | `KHR_texture_transform`'s T\*R\*S rows on `pbrMetallicRoughness.metallicRoughnessTexture`; identity rows if the extension is absent on this slot | — | the metallic-roughness sample in all four shading paths, via `base_color.slang`'s `metallic_roughness_uv()` |
 | `emissive_uv_transform_row0` / `_row1` | `KHR_texture_transform`'s T\*R\*S rows on `emissiveTexture`; identity rows if the extension is absent on this slot | — | the emissive sample in all four shading paths, via `base_color.slang`'s `emissive_uv()` |
 | `unlit` | `1` if the material declares `KHR_materials_unlit`, else `0` | — (`.mtl` has no unlit concept) | all four shading paths return the base colour unshaded when set: `rasterizer.slang`/`raytrace.rchit.slang` return early, `deferred.slang` carries it as OxidANT's `gbuffer.slang` packs it, a metallic of -1, `path_tracing.slang` terminates the path at the hit |
-| `alphaTextureID` | — (glTF carries opacity in `baseColorTexture.a`, not a separate texture slot) | dedup'd slot (same `Slots`, linear); `-1` without `map_d` | `rasterizer.slang`, `deferred.slang`, `shadow_map.slang`, `common/alpha_test.slang`, sampled `.r` at the base-colour UV and folded into the alpha `material_rules.slang`'s `material_masked_out()` tests |
+| `alphaTextureID` | — (glTF carries opacity in `baseColorTexture.a`, not a separate texture slot) | dedup'd slot (same `Slots`, linear); `-1` without `map_d` | `rasterizer.slang`, `deferred.slang`, `shadow_map.slang`, `Resources/ShadersSlang/common/alpha_test.slang`, sampled `.r` at the base-colour UV and folded into the alpha `material_rules.slang`'s `material_masked_out()` tests |
 | `uv1SlotMask` | bit per slot (0 base colour, 1 metallic-roughness, 2 normal, 3 emissive, 4 occlusion) whose `texCoord` is 1; `KHR_texture_transform`'s `texCoord` overrides the textureInfo's; TEXCOORD_2+ warns and stays on 0 | — (`0`: the OBJ reader copies UV0 into `texture_coords1`, so either set samples the same) | every texture sample, via `base_color.slang`'s `slot_uv()`; `map_d` follows the base-colour bit |
 | `alphaMode` | `alphaMode`'s `alpha_mode.slang` code (`ALPHA_OPAQUE`, `ALPHA_MASK`, `ALPHA_BLEND`), across the bridge as `GltfMaterial::alpha_mode` | `ALPHA_MASK` with `map_d`; else `ALPHA_BLEND` when `d` is below 1 or `Tr` above 0; else `ALPHA_OPAQUE` | `material_rules.slang`'s `material_masked_out()` (MASK) and `blend_coverage()` (BLEND, the forward shader's output alpha), `shadow_map.slang` and `alpha_test.slang`'s MASK guard, `BlasGeometryLimits.hpp`'s any-hit flag; the tracers render BLEND opaque |
 | `occlusionTextureID` | dedup'd slot into `getTextures()` (same `Slots` key, linear, so an ORM image shares the metallic-roughness slot); `-1` if the material has no `occlusionTexture` | — (`-1`: `.mtl` has no occlusion map) | `material_textures.slang`'s `resolved_occlusion()` in `rasterizer.slang`, `deferred.slang` (into the G-buffer's albedo alpha) and `raytrace.rchit.slang`; it scales the ambient term only |
@@ -420,7 +420,7 @@ field"](shader-sharing.md#which-c-shading-path-reads-which-objmaterial-field).
 Every texture from every loaded model lands in one flat, fixed-size global
 array bound at `TEXTURES_BINDING`/`SAMPLER_BINDING`, sized by
 `Resources/ShadersSlang/common/shared_constants.slang`'s `MAX_TEXTURE_COUNT`, which
-`common/host_device_shared_vars.hpp` includes: `static const int MAX_TEXTURE_COUNT = 128;`. The loader economises against that
+`Src/GraphicsEngineVulkan/common/host_device_shared_vars.hpp` includes: `static const int MAX_TEXTURE_COUNT = 128;`. The loader economises against that
 budget:
 
 - **glTF dedup by image, sampler settings and colour space** —
@@ -438,7 +438,7 @@ budget:
   **two** slots, one uploaded sRGB (`Texture.cpp`'s `uploadRgba` picks
   `eR8G8B8A8Srgb`), the other UNORM (`eR8G8B8A8Unorm`): glTF normal maps are
   linear tangent-space data, not gamma-encoded colour.
-- **OBJ dedup by file and colour space** — OxidANT's `obj/flat.rs` (`Slots`)
+- **OBJ dedup by file and colour space** — OxidANT's `third_party/OxidANT/crates/assets/src/obj/flat.rs` (`Slots`)
   keys on the resolved file's canonical path and the sRGB flag, so two
   materials naming one file through different `.mtl` spellings (`tex.png` vs
   `./tex.png`) share a slot, and a file used as colour and as a normal map
@@ -451,12 +451,12 @@ budget:
   the default texture instead of skipping the slot, so every later
   `textureID` keeps its meaning.
 - **Sampler dedup by mip level and glTF sampler description** —
-  `Model::addSampler` (`scene/Model.cpp`) keys on a
+  `Model::addSampler` (`Src/GraphicsEngineVulkan/scene/Model.cpp`) keys on a
   `SamplerKey{ mipLevel, GltfSamplerDesc }` via `findSampler`
-  (`vulkan_base/SamplerBuilder.cpp`): N textures share one `vk::Sampler` only
+  (`Src/GraphicsEngineVulkan/vulkan_base/SamplerBuilder.cpp`): N textures share one `vk::Sampler` only
   when both their mip count and their wrap/filter settings match.
 - **Flattening into the global array** — `assignTextureOffsets`
-  (`scene/ObjectDescription.ixx`) stamps each mesh's `texture_offset` with its
+  (`Src/GraphicsEngineVulkan/scene/ObjectDescription.ixx`) stamps each mesh's `texture_offset` with its
   model's running offset into the flattened array, advancing by that model's
   texture count once its meshes are done; `planFlattenedTextureSlots` (same
   module) is the mirror image that builds the array, in model order, capped at
@@ -506,7 +506,7 @@ warn and draw the material untextured (slot -1).**
   instead of failing the whole load, with a warning naming the file: the only
   signal a wrong or missing texture leaves.
 
-Where: `obj::texture_source` (`crates/assets/src/obj/paths.rs` in OxidANT),
+Where: `obj::texture_source` (`third_party/OxidANT/crates/assets/src/obj/paths.rs` in OxidANT),
 which the engine's flat model, the in-memory GLB and `obj2gltf`'s
 `convert_file` all call. `convert_file` emits the path relative to the OBJ's
 folder as the glTF `uri` and copies the texture to the same place beside the
@@ -526,4 +526,4 @@ glTF, never outside its folder.
 - Each mesh currently shares the full `materials` array (its `materialIndex`
   holds the original indices). Trimming to a per-mesh material subset would be
   an optional optimisation, which no backlog entry tracks; it would go into
-  `addMeshesForRangesInPlace` in `scene/ModelAssembly.ixx`.
+  `addMeshesForRangesInPlace` in `Src/GraphicsEngineVulkan/scene/ModelAssembly.ixx`.
