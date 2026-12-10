@@ -16,12 +16,12 @@ SSAO records inside `main`, before the pass that lights the scene (below). Each 
 | `bloom` | 450 | bloom strength above 0 | three half-resolution fullscreen passes: bright pass, horizontal and vertical blur |
 | `post` | 500 | every frame | clouds over the HDR radiance, times `2^EV`, plus the bloom, the tonemapper, sRGB, the dither |
 
-The shaders are OxidANT's: `histogram/histogram.slang`'s `cs_clear_histogram`, `cs_build_histogram` and
+The shaders are OxidANT's: `third_party/OxidANT/shaders/histogram/histogram.slang`'s `cs_clear_histogram`, `cs_build_histogram` and
 `cs_reduce_exposure` compile to SPIR-V through its manifest rows, and the maths they share with the Rust
-renderer's tonemap and bloom is `common/exposure.slang` ([`shader-sharing.md`](shader-sharing.md)). Bloom's three
-passes are `bloom/bloom.slang`'s fragment entries behind `post.slang`'s `SV_VulkanVertexID` vertex, their threshold
-and taps `common/bloom_filter.slang`; the tonemappers and the dither are `common/tonemappers.slang`. The three
-modules' vector files, `tests/vectors/exposure.json`, `bloom_filter.json` and `tonemappers.json`, run on both
+renderer's tonemap and bloom is `third_party/OxidANT/shaders/common/exposure.slang` ([`shader-sharing.md`](shader-sharing.md)). Bloom's three
+passes are `third_party/OxidANT/shaders/bloom/bloom.slang`'s fragment entries behind `post.slang`'s `SV_VulkanVertexID` vertex, their threshold
+and taps `third_party/OxidANT/shaders/common/bloom_filter.slang`; the tonemappers and the dither are `third_party/OxidANT/shaders/common/tonemappers.slang`. The three
+modules' vector files, `third_party/OxidANT/shaders/tests/vectors/exposure.json`, `bloom_filter.json` and `tonemappers.json`, run on both
 targets (`Integration.SharedSlangKernelsMeetTheirVectors`).
 
 ## The scene targets
@@ -70,7 +70,7 @@ all at `VulkanRenderer::sceneExtent()`, the one scene extent: the swapchain's at
 
 The scene renders at a share of the output, OxidANT's `RenderScale` (`kataglyphis_render_core::render_scale`), which
 both renderers read through the same code: the C++ engine through the bridge's `render_scale.rs`
-(`renderer/RenderScale.ixx`), so the rule, the ranges and the Auto controller exist once.
+(`Src/GraphicsEngineVulkan/renderer/RenderScale.ixx`), so the rule, the ranges and the Auto controller exist once.
 
 | Setting | Default | Range | What it does |
 | --- | --- | --- | --- |
@@ -110,7 +110,7 @@ both renderers read through the same code: the C++ engine through the bridge's `
 ## The quality presets
 
 The Renderer tab's QUALITY row is Rust's: OxidANT's `QualityPreset` table (`kataglyphis_render_core::quality`),
-which the C++ editor reads through the bridge's `quality.rs` (`gui/QualityPreset.ixx`), so both editors set the
+which the C++ editor reads through the bridge's `quality.rs` (`Src/GraphicsEngineVulkan/gui/QualityPreset.ixx`), so both editors set the
 same knobs. A preset sets only these; every other setting, Auto's target included, keeps its value.
 
 | Preset | Raster path | FXAA | SSAO | Bloom | Shadow map | Cascades | PCF radius | Render scale |
@@ -134,7 +134,7 @@ same knobs. A preset sets only these; every other setting, Auto's target include
 ## The exposure buffer
 
 One device-local storage buffer of two floats, `[adapted EV, target EV]`, as the Rust renderer's
-`HistogramPass` keeps it (`renderer/ExposureStage.cpp`). `post.slang` reads `exposureState[0]` and scales the
+`HistogramPass` keeps it (`Src/GraphicsEngineVulkan/renderer/ExposureStage.cpp`). `post.slang` reads `exposureState[0]` and scales the
 composited radiance by `exposure_scale`, `exp2`, before the tonemap, whichever is picked.
 
 - The editor's Adapted row shows the adapted EV with auto exposure on. Each reduce copies the buffer into its
@@ -154,12 +154,12 @@ composited radiance by `exposure_scale`, `exp2`, before the tonemap, whichever i
 - A new scene (`refreshAfterSceneChange` with new geometry) restarts the adaptation from the manual EV, as
   OxidANT's `upload_scene` does. The first frame writes the starting value, since a new buffer holds garbage.
 - One buffer serves every frame in flight, so each reduce waits for the previous frames' reads in post and their
-  writes (`buildBufferMemoryBarrier`, `common/ImageBarrierHelper.hpp`); the HDR target's barriers name the
+  writes (`buildBufferMemoryBarrier`, `Src/GraphicsEngineVulkan/common/ImageBarrierHelper.hpp`); the HDR target's barriers name the
   histogram's compute stage beside post's fragment stage in every mode.
 
 ## Bloom
 
-`renderer/BloomStage.cpp`, at half the scene extent rounded down (`postHalfExtent`, OxidANT's `post_half`), into
+`Src/GraphicsEngineVulkan/renderer/BloomStage.cpp`, at half the scene extent rounded down (`postHalfExtent`, OxidANT's `post_half`), into
 two RGBA16F targets with one linear clamp-to-edge sampler:
 
 - **Bright pass**: the HDR target sampled at the half-resolution texel's centre, the 2x2 average, with the clouds
@@ -198,7 +198,7 @@ dithers (`encode_display`, `PushConstantPost::dither`), as `tonemap.slang` does 
 
 ## SSAO
 
-`renderer/SsaoStage.cpp` runs OxidANT's `ssao/ssao.slang` at half resolution into two R8 targets: 12 hemisphere taps
+`Src/GraphicsEngineVulkan/renderer/SsaoStage.cpp` runs OxidANT's `third_party/OxidANT/shaders/ssao/ssao.slang` at half resolution into two R8 targets: 12 hemisphere taps
 around the normal rebuilt from the depth's neighbours (radius 0.6, bias 0.02, intensity 1, the Rust renderer's), then a
 3x3 box blur. It darkens the **ambient and IBL light only**, never the direct light, in both renderers, so it must read
 a depth before the scene is lit:
@@ -210,7 +210,7 @@ a depth before the scene is lit:
   the forward pass does not share, so its depth test is unchanged. It exists only while SSAO runs.
 - The forward and deferred lighting read the blurred occlusion at their pixel through `SSAO_BINDING` and
   `SceneUBO::screenOcclusion` (strength, 1 / extent) and multiply OxidANT's `screen_space_occlusion` into the ambient
-  term (`common/screen_occlusion.slang`); a BLEND surface takes none, as its texel belongs to the surface behind it.
+  term (`Resources/ShadersSlang/common/screen_occlusion.slang`); a BLEND surface takes none, as its texel belongs to the surface behind it.
   The traced modes run no SSAO.
 - The occlusion starts white and sampleable; at strength 0 neither the prepass nor SSAO records and the factor is 1.
 - `KATAGLYPHIS_GPU_TIMING_JSON` names the scope `Ssao`, nested in `Main` as in the Rust renderer, prepass included.
