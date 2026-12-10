@@ -13,6 +13,10 @@ project(
 
 # Make version available to C++ code globally
 add_compile_definitions(PROJECT_VERSION="${PROJECT_VERSION_STR}")
+# windows.h's min and max macros break std::min in FuzzTest (9a8a0332) under clang-cl, so every target defines NOMINMAX.
+if(WIN32)
+  add_compile_definitions(NOMINMAX)
+endif()
 
 set(AUTHOR "Jonas Heinle")
 
@@ -51,6 +55,7 @@ if(KATAGLYPHIS_FETCH_ASSETS)
 endif()
 
 include(ProjectOptions)
+include(MsvcRuntime)
 
 myproject_setup_options()
 
@@ -141,6 +146,10 @@ foreach(_myproject_resource_dir IN LISTS _myproject_runtime_resource_dirs)
     DESTINATION ${_myproject_resource_dir}/
     PATTERN ".assetant-sha256" EXCLUDE)
 endforeach()
+
+# Every target gets the project's runtime, dependencies included: lld-link refuses a mix (hub MsvcRuntime).
+kataglyphis_force_msvc_runtime("${CMAKE_CURRENT_SOURCE_DIR}")
+kataglyphis_check_msvc_runtime("${CMAKE_CURRENT_SOURCE_DIR}")
 
 include(cmake/SponzaLicenses.cmake)
 include(cmake/ThirdPartyLicenses.cmake)

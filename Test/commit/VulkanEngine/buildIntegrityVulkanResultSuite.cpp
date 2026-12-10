@@ -24,7 +24,7 @@ struct AllowlistEntry
     std::string marker;
 };
 
-// Empty: an explicit ".result" check near a ".value" read already satisfies the gate.
+// Empty: no exemption. A ".value" read needs vkCheck, and an enhanced call's ".result" is never a check.
 const std::vector<AllowlistEntry> kCheckedResultAllowlist = {};
 
 const std::string kUncheckedResultMarkerPrefix = "UNCHECKED_VULKAN_RESULT_OK: ";
@@ -88,14 +88,55 @@ bool looks_like_query_call(const std::string &line)
     return false;
 }
 
+// An enhanced creation or query call binds its ResultValue to `auto name`; the pointer overloads bind a vk::Result.
+std::string enhanced_result_binding(const std::string &line)
+{
+    static const std::regex kAutoBinding(R"(\bauto\s+([A-Za-z_]\w*)\s*=)");
+    std::smatch match;
+    if (!std::regex_search(line, match, kAutoBinding)) { return {}; }
+    if (!looks_like_creation_call(line) && !looks_like_query_call(line)) { return {}; }
+    return match[1].str();
+}
+
+// True when `line` reads `name.member` on that name itself, not on `other.name.member` or through `->`.
+bool reads_member(const std::string &line, const std::string &name, const std::string &member)
+{
+    const std::string needle = name + "." + member;
+    for (std::size_t pos = line.find(needle); pos != std::string::npos; pos = line.find(needle, pos + 1)) {
+        const bool left_ok =
+          pos == 0 || (!is_identifier_char(line[pos - 1]) && line[pos - 1] != '.' && line[pos - 1] != '>');
+        const std::size_t end = pos + needle.size();
+        const bool right_ok = end >= line.size() || !is_identifier_char(line[end]);
+        if (left_ok && right_ok) { return true; }
+    }
+    return false;
+}
+
+// True when `line` reads the ".value" member itself, not a longer one such as ".value_or(".
+bool reads_value_member(const std::string &line)
+{
+    const std::string needle = ".value";
+    for (std::size_t pos = line.find(needle); pos != std::string::npos; pos = line.find(needle, pos + 1)) {
+        const std::size_t end = pos + needle.size();
+        if (end >= line.size() || !is_identifier_char(line[end])) { return true; }
+    }
+    return false;
+}
+
 }// namespace
 
-// Exceptions are off, so each ".value" read needs a vkCheck in a window on both sides (else-branches sit below).
+// Exceptions are off: a ".value" read needs vkCheck on both sides; ".result" after an enhanced call is no check.
 TEST(BuildIntegrity, VulkanCreationResultsAreChecked)
 {
     // Prove the matcher fires first, so a neutered one cannot report zero violations forever.
     EXPECT_TRUE(looks_like_query_call("  auto x = d.getSurfaceFormatsKHR(*s).value;"));
     EXPECT_FALSE(looks_like_query_call("  auto x = getter(y).value;"));
+    EXPECT_EQ(enhanced_result_binding("  auto pool_result = device.createQueryPool(info);"), "pool_result");
+    EXPECT_TRUE(enhanced_result_binding("  vk::Result r = device.createQueryPool(&info, nullptr, &pool);").empty());
+    EXPECT_TRUE(reads_member("  if (pool_result.result != vk::Result::eSuccess) {", "pool_result", "result"));
+    EXPECT_FALSE(reads_member("  if (old_pool_result.result != vk::Result::eSuccess) {", "pool_result", "result"));
+    EXPECT_TRUE(reads_value_member("  auto v = r.value;"));
+    EXPECT_FALSE(reads_value_member("  return x.value_or(y);"));
 
     const fs::path repo_root = repoRoot();
     ASSERT_FALSE(repo_root.empty()) << "could not locate the repository root";
@@ -104,20 +145,21 @@ TEST(BuildIntegrity, VulkanCreationResultsAreChecked)
     ASSERT_TRUE(sourceExists(engine_root)) << "missing " << engine_root.string();
 
     constexpr int kWindow = 8;
+    constexpr std::size_t kEnhancedLookAhead = 12;
     std::vector<std::string> violations;
     std::vector<bool> allowlist_entry_matched(kCheckedResultAllowlist.size(), false);
     std::error_code error;
     for (fs::recursive_directory_iterator it(engine_root, error), end; it != end; it.increment(error)) {
         if (error) { break; }
         const fs::path &path = it->path();
-        if (!it->is_regular_file(error) || path.extension() != ".cpp") { continue; }
+        if (!it->is_regular_file(error) || (path.extension() != ".cpp" && path.extension() != ".ixx")) { continue; }
 
         const auto lines_opt = readFileLines(path);
         if (!lines_opt) { continue; }
         const auto &lines = *lines_opt;
 
         for (std::size_t i = 0; i < lines.size(); ++i) {
-            if (lines[i].find(".value") == std::string::npos) { continue; }
+            if (!reads_value_member(lines[i])) { continue; }
 
             const std::size_t window_begin = (i >= static_cast<std::size_t>(kWindow)) ? i - kWindow : 0;
             const std::size_t window_end = std::min(lines.size() - 1, i + static_cast<std::size_t>(kWindow));
@@ -129,8 +171,6 @@ TEST(BuildIntegrity, VulkanCreationResultsAreChecked)
                     triggered = true;
                 }
                 if (lines[w].find("vkCheck(") != std::string::npos) { asserted = true; }
-                // Queries may check ".result" explicitly, but never on the ".value" line itself.
-                if (w != i && lines[w].find(".result") != std::string::npos) { asserted = true; }
             }
             if (!triggered || asserted) { continue; }
 
@@ -143,16 +183,28 @@ TEST(BuildIntegrity, VulkanCreationResultsAreChecked)
 
             violations.push_back(relative_file + ":" + std::to_string(i + 1) + ": " + lines[i]);
         }
+
+        // An enhanced call asserts before returning, so a ".result" read after it never sees a failure.
+        for (std::size_t i = 0; i < lines.size(); ++i) {
+            const std::string name = enhanced_result_binding(lines[i]);
+            if (name.empty()) { continue; }
+            const std::size_t look_end = std::min(lines.size(), i + kEnhancedLookAhead + 1);
+            for (std::size_t w = i + 1; w < look_end; ++w) {
+                if (!reads_member(lines[w], name, "result")) { continue; }
+                violations.push_back(
+                  fs::relative(path, engine_root).generic_string() + ":" + std::to_string(w + 1) + ": " + lines[w]);
+                break;
+            }
+        }
     }
 
     EXPECT_TRUE(violations.empty())
       << violations.size()
-      << " Vulkan creation/allocation/query result(s) read via .value with no vkCheck and no "
-         "\".result\" check nearby (exceptions are disabled project-wide, so a failed call must either "
-         "abort via vkCheck or be handled explicitly via an `if (x.result != ...)` check rather "
-         "than continue with a silently default/empty value; or, for a deliberate exception, add a "
+      << " Vulkan creation/allocation/query result(s) read through .value with no vkCheck nearby, or through "
+         ".result after an enhanced call, which asserts before the check. Take the pointer overload, which returns "
+         "the vk::Result, and check that; or, for a deliberate exception, add a "
          "\"// UNCHECKED_VULKAN_RESULT_OK: <marker>\" comment on the line and a justified entry "
-         "to kCheckedResultAllowlist above):"
+         "to kCheckedResultAllowlist above:"
       << joinViolations(violations);
 
     std::vector<std::string> dead_exemptions;
@@ -482,7 +534,9 @@ TEST(BuildIntegrity, EveryPostAcquireEarlyReturnRetiresTheAcquireSemaphore)
         for (std::size_t w = i; w-- > 0 && checked < kLookback;) {
             if (trim(lines[w]).empty()) { continue; }
             ++checked;
+            // drop_frame_after_acquire wraps abort_frame_after_acquire, so a drop retires the semaphore too.
             if (lines[w].find("abort_frame_after_acquire(") != std::string::npos
+                || lines[w].find("drop_frame_after_acquire(") != std::string::npos
                 || lines[w].find("abort_frame_with_fatal_error(") != std::string::npos) {
                 retires_semaphore = true;
                 break;

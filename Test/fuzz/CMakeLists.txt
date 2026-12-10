@@ -6,7 +6,7 @@ file(
   _kataglyphis_fuzz_sources
   CONFIGURE_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp")
-# No VulkanEngineCore: the suite compiles the modules it fuzzes, so it needs no Vulkan loader to start.
+# No VulkanEngineCore: the suite compiles its modules; SceneConfig.cpp's skip log needs spdlog.
 kataglyphis_add_fuzz_suite(
   fuzzTestSuite
   SOURCES
@@ -17,6 +17,7 @@ kataglyphis_add_fuzz_suite(
   myproject_warnings
   glm
   stb
+  spdlog::spdlog
   WORKING_DIRECTORY
   ${CMAKE_SOURCE_DIR})
 kataglyphis_configure_common_test_target(fuzzTestSuite)

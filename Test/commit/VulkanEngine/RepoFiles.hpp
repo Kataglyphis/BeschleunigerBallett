@@ -11,6 +11,8 @@
 #include <system_error>
 #include <vector>
 
+#include "shared/util/file_read.hpp"
+
 namespace Kataglyphis::TestSupport {
 
 /// Walks up at most six levels to the directory holding Resources/ShadersSlang; an empty path if none does.
@@ -79,13 +81,9 @@ inline std::vector<std::filesystem::path> shaderSourceFiles(const std::filesyste
 /// slangRoot()'s compiled-SPIR-V output directory.
 inline std::filesystem::path spirvRoot() { return slangRoot() / "build" / "spirv"; }
 
-/// True only for a regular file; a directory opens fine on Linux and would read as empty.
-/// The error_code overload, because exceptions are disabled and the throwing form would terminate.
+/// True only for a regular file; the hub's file_read.hpp, which also refuses a Windows device name.
 inline bool isReadableRegularFile(const std::filesystem::path &path)
-{
-    std::error_code ec;
-    return std::filesystem::is_regular_file(shaderSourcePath(path), ec);
-}
+{ return antfrastructure::file_read::is_readable_regular_file(shaderSourcePath(path)); }
 
 /// Reads `path` in full, or std::nullopt if it is not a readable regular file.
 inline std::optional<std::string> readFileText(const std::filesystem::path &path)

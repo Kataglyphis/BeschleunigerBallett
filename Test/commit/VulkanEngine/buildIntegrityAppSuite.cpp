@@ -505,14 +505,18 @@ TEST(BuildIntegrity, TheBridgeCrateGraphForbidsTheHeavyFamiliesAndHasABudget)
       { "\"wgpu*\"", "\"naga*\"", "\"winit*\"", "\"egui*\"", "\"tokio*\"", "\"gstreamer*\"", "\"ort-*\"" }) {
         if (cmake->find(pattern) == std::string::npos) { missing.push_back(pattern); }
     }
-    // ort itself, unquoted: the bare name, not a prefix of another.
-    static const std::regex kOrt(R"(--forbid-package\s+ort(\s|\)))");
+    // ort itself, unquoted: a line of its own in the FORBID list, not a prefix of another.
+    static const std::regex kOrt(R"(\n\s*ort\s*\n)");
     if (!std::regex_search(*cmake, kOrt)) { missing.push_back("ort"); }
     EXPECT_TRUE(missing.empty()) << cmake_path.string() << " no longer forbids:" << joinViolations(missing);
-    EXPECT_NE(cmake->find("--max-runtime-packages ${_myproject_cargo_runtime_budget}"), std::string::npos)
+    // The hub owns the stager's flag names; this file passes the budget as the command's MAX_RUNTIME_PACKAGES.
+    static const std::regex kBudget(R"(MAX_RUNTIME_PACKAGES\s+62\s*\))");
+    EXPECT_TRUE(std::regex_search(*cmake, kBudget))
       << cmake_path.string() << " passes the stager no runtime package budget";
-    EXPECT_NE(cmake->find("${_myproject_cargo_forbidden}"), std::string::npos)
+    EXPECT_NE(cmake->find("FORBID"), std::string::npos)
       << cmake_path.string() << " passes the stager no forbidden list";
+    EXPECT_NE(cmake->find("kataglyphis_cargo_license_command("), std::string::npos)
+      << cmake_path.string() << " does not build the stager's command through the hub";
 }
 
 // Rust's start_preset in App::run alone: after the device exists, before the first frame; the harness pins its own.

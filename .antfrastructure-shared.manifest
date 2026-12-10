@@ -16,5 +16,9 @@ pre-commit
 antfrastructure-sh
 renovate-git-mode-sh
 resolve-build-module
+install-paths-native Src/shared/util/install_paths.hpp
+utf8-path-native Src/shared/util/utf8_path.hpp
+file-read-native Src/shared/util/file_read.hpp
+log-level-native Src/shared/util/log_level.hpp
 agentic-loop-sh
 agentic-loop-ps1

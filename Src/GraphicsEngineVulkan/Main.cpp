@@ -22,6 +22,8 @@
 #include "absl/flags/usage.h"
 #include "absl/flags/usage_config.h"
 #include "absl/strings/string_view.h"
+#include "app/LogPolicy.hpp"
+#include "common/EnvironmentVariable.hpp"
 #include "shared/util/InstallPaths.hpp"
 #include "spdlog/common.h"
 #include "spdlog/logger.h"
@@ -146,13 +148,15 @@ void initialize_logging()
 {
     // Release keeps warnings and errors in the file, so a failed start leaves a trace; Debug keeps everything.
 #ifdef NDEBUG
-    constexpr auto kKeptLevel = spdlog::level::warn;
+    constexpr bool kRelease = true;
     auto console_sink = std::make_shared<spdlog::sinks::stderr_color_sink_mt>();
 #else
-    constexpr auto kKeptLevel = spdlog::level::trace;
+    constexpr bool kRelease = false;
     auto console_sink = std::make_shared<spdlog::sinks::stdout_color_sink_mt>();
 #endif
-    console_sink->set_level(std::max(kKeptLevel, spdlog::level::info));
+    const std::optional<std::string> levelOverride = Kataglyphis::environmentVariable("KATAGLYPHIS_LOG_LEVEL");
+    const auto kKeptLevel = Kataglyphis::loggerLevel(levelOverride, kRelease);
+    console_sink->set_level(Kataglyphis::consoleLevel(levelOverride, kRelease));
     last_error_sink = std::make_shared<LastErrorSink>();
     std::vector<spdlog::sink_ptr> sinks{ console_sink, last_error_sink };
 

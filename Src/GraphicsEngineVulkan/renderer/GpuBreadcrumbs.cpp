@@ -39,11 +39,13 @@ std::string fixedString(const char *chars, std::size_t size)
 // Probes the loss with a fence's status, which reports eErrorDeviceLost only on a lost device, not with an idle wait.
 bool deviceReportsLoss(vk::Device logicalDevice)
 {
-    const vk::ResultValue<vk::Fence> created =
-      logicalDevice.createFence(vk::FenceCreateInfo{ vk::FenceCreateFlagBits::eSignaled });
-    if (created.result != vk::Result::eSuccess) { return created.result == vk::Result::eErrorDeviceLost; }
-    const bool lost = Kataglyphis::fenceStatus(logicalDevice, created.value) == vk::Result::eErrorDeviceLost;
-    logicalDevice.destroyFence(created.value);
+    const vk::FenceCreateInfo fence_create_info{ vk::FenceCreateFlagBits::eSignaled };
+    // The pointer overload returns the failure, where the enhanced one asserts first.
+    vk::Fence fence{};
+    const vk::Result created = logicalDevice.createFence(&fence_create_info, nullptr, &fence);
+    if (created != vk::Result::eSuccess) { return created == vk::Result::eErrorDeviceLost; }
+    const bool lost = Kataglyphis::fenceStatus(logicalDevice, fence) == vk::Result::eErrorDeviceLost;
+    logicalDevice.destroyFence(fence);
     return lost;
 }
 

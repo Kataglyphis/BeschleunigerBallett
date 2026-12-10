@@ -112,25 +112,27 @@ void Kataglyphis::VulkanDevice::create_pipeline_cache()
     pipeline_cache_create_info.initialDataSize = initial_data.size();
     pipeline_cache_create_info.pInitialData = initial_data.empty() ? nullptr : initial_data.data();
 
-    auto cache_result = logical_device.createPipelineCache(pipeline_cache_create_info);
-    if (cache_result.result != vk::Result::eSuccess && !initial_data.empty()) {
+    // The pointer overloads return the failure; the enhanced ones assert before the checks below.
+    vk::PipelineCache created{};
+    vk::Result cache_result = logical_device.createPipelineCache(&pipeline_cache_create_info, nullptr, &created);
+    if (cache_result != vk::Result::eSuccess && !initial_data.empty()) {
         // Stale on-disk data (say, after a driver update) must never be fatal: retry once empty.
         spdlog::warn("Creating the pipeline cache from '{}' failed (result {}); retrying with an empty cache.",
           cache_file.string(),
-          static_cast<int>(cache_result.result));
+          static_cast<int>(cache_result));
         pipeline_cache_create_info.initialDataSize = 0;
         pipeline_cache_create_info.pInitialData = nullptr;
-        cache_result = logical_device.createPipelineCache(pipeline_cache_create_info);
+        cache_result = logical_device.createPipelineCache(&pipeline_cache_create_info, nullptr, &created);
     }
 
-    if (cache_result.result != vk::Result::eSuccess) {
+    if (cache_result != vk::Result::eSuccess) {
         spdlog::warn("Failed to create a Vulkan pipeline cache (result {}); continuing without one.",
-          static_cast<int>(cache_result.result));
+          static_cast<int>(cache_result));
         pipeline_cache = nullptr;
         return;
     }
 
-    pipeline_cache = cache_result.value;
+    pipeline_cache = created;
     debug::nameObject(logical_device, pipeline_cache, "pipeline cache");
     if (initial_data.empty()) {
         spdlog::info("Created an empty Vulkan pipeline cache (no cache file at '{}').", cache_file.string());
@@ -144,10 +146,12 @@ void Kataglyphis::VulkanDevice::save_and_destroy_pipeline_cache()
 {
     if (!pipeline_cache) { return; }
 
-    auto cache_data = logical_device.getPipelineCacheData(pipeline_cache);
-    const bool cache_data_ok = cache_data.result == vk::Result::eSuccess;
+    // Two calls, as for any vkGet* with a count: the size, then the bytes. eIncomplete asks again.
+    auto [cache_data_result, cache_bytes] = vkEnumerate<uint8_t, size_t>(
+      [&](size_t *size, uint8_t *bytes) { return logical_device.getPipelineCacheData(pipeline_cache, size, bytes); });
+    const bool cache_data_ok = cache_data_result == vk::Result::eSuccess;
     const std::filesystem::path cache_file = pipelineCacheFilePath();
-    if (cache_data_ok && !cache_data.value.empty() && !cache_file.empty()) {
+    if (cache_data_ok && !cache_bytes.empty() && !cache_file.empty()) {
         std::error_code dir_error;
         std::filesystem::create_directories(cache_file.parent_path(), dir_error);
         if (dir_error) {
@@ -157,18 +161,18 @@ void Kataglyphis::VulkanDevice::save_and_destroy_pipeline_cache()
         } else {
             std::ofstream cache_stream(cache_file, std::ios::binary | std::ios::trunc);
             if (cache_stream
-                && cache_stream.write(reinterpret_cast<const char *>(cache_data.value.data()),
-                  static_cast<std::streamsize>(cache_data.value.size()))) {
+                && cache_stream.write(reinterpret_cast<const char *>(cache_bytes.data()),
+                  static_cast<std::streamsize>(cache_bytes.size()))) {
                 spdlog::info(
-                  "Persisted Vulkan pipeline cache ({} bytes) to '{}'.", cache_data.value.size(), cache_file.string());
+                  "Persisted Vulkan pipeline cache ({} bytes) to '{}'.", cache_bytes.size(), cache_file.string());
             } else {
                 spdlog::warn(
                   "Failed to write pipeline cache file '{}'. Pipeline cache not persisted.", cache_file.string());
             }
         }
-    } else if (cache_data.result != vk::Result::eSuccess) {
+    } else if (cache_data_result != vk::Result::eSuccess) {
         spdlog::warn("vkGetPipelineCacheData failed (result {}). Pipeline cache not persisted.",
-          static_cast<int>(cache_data.result));
+          static_cast<int>(cache_data_result));
     }
 
     logical_device.destroyPipelineCache(pipeline_cache);
@@ -371,15 +375,17 @@ void Kataglyphis::VulkanDevice::create_logical_device()
     std::vector<const char *> extensions(device_extensions);
 
     // Query available extensions for the physical device
-    auto available_extensions_result = physical_device.enumerateDeviceExtensionProperties();
-    if (available_extensions_result.result != vk::Result::eSuccess) {
+    auto [available_extensions_result, availableExtensions] =
+      vkEnumerate<vk::ExtensionProperties>([&](uint32_t *count, vk::ExtensionProperties *entries) {
+          return physical_device.enumerateDeviceExtensionProperties(nullptr, count, entries);
+      });
+    if (available_extensions_result != vk::Result::eSuccess) {
         spdlog::warn(
           "vkEnumerateDeviceExtensionProperties failed for device '{}' (result {}); treating as no "
           "supported extensions.",
           device_properties.deviceName.data(),
-          static_cast<int>(available_extensions_result.result));
+          static_cast<int>(available_extensions_result));
     }
-    std::vector<vk::ExtensionProperties> availableExtensions = available_extensions_result.value;
 
     const bool hasBufferDeviceAddressFeature = available_features12.bufferDeviceAddress == VK_TRUE;
     deviceSupportsBufferDeviceAddress = hasBufferDeviceAddressFeature;
@@ -586,6 +592,8 @@ void Kataglyphis::VulkanDevice::create_logical_device()
     VULKAN_HPP_DEFAULT_DISPATCHER.init(logical_device);
     debug::deviceLoaded(logical_device);
     debug::nameObject(logical_device, logical_device, "device");
+    debug::nameObject(logical_device, instance->getVulkanInstance(), "instance");
+    // The surface and the messenger stay unnamed: llvmpipe leaks a surface name and crashes on a loader handle.
 
     graphics_queue = logical_device.getQueue(static_cast<uint32_t>(indices.graphics_family), 0);
     presentation_queue = logical_device.getQueue(static_cast<uint32_t>(indices.presentation_family), 0);
@@ -661,26 +669,32 @@ auto Kataglyphis::VulkanDevice::getSwapchainDetails(vk::PhysicalDevice device)
       vkCheck(device.getSurfaceCapabilitiesKHR(surface), "Failed to query surface capabilities!");
 
     // get list of formats
-    auto formats_result = device.getSurfaceFormatsKHR(surface);
-    if (formats_result.result != vk::Result::eSuccess) {
+    auto [formats_result, formats] =
+      vkEnumerate<vk::SurfaceFormatKHR>([&](uint32_t *count, vk::SurfaceFormatKHR *entries) {
+          return device.getSurfaceFormatsKHR(surface, count, entries);
+      });
+    if (formats_result != vk::Result::eSuccess) {
         spdlog::warn(
           "vkGetPhysicalDeviceSurfaceFormatsKHR failed for device '{}' (result {}); treating as no "
           "supported formats.",
           device.getProperties().deviceName.data(),
-          static_cast<int>(formats_result.result));
+          static_cast<int>(formats_result));
     }
-    swapchain_details.formats = formats_result.value;
+    swapchain_details.formats = std::move(formats);
 
     // get list of presentation modes
-    auto presentation_modes_result = device.getSurfacePresentModesKHR(surface);
-    if (presentation_modes_result.result != vk::Result::eSuccess) {
+    auto [presentation_modes_result, presentation_modes] =
+      vkEnumerate<vk::PresentModeKHR>([&](uint32_t *count, vk::PresentModeKHR *entries) {
+          return device.getSurfacePresentModesKHR(surface, count, entries);
+      });
+    if (presentation_modes_result != vk::Result::eSuccess) {
         spdlog::warn(
           "vkGetPhysicalDeviceSurfacePresentModesKHR failed for device '{}' (result {}); treating as no "
           "supported presentation modes.",
           device.getProperties().deviceName.data(),
-          static_cast<int>(presentation_modes_result.result));
+          static_cast<int>(presentation_modes_result));
     }
-    swapchain_details.presentation_mode = presentation_modes_result.value;
+    swapchain_details.presentation_mode = std::move(presentation_modes);
 
     return swapchain_details;
 }
@@ -719,15 +733,17 @@ auto Kataglyphis::VulkanDevice::unusable_reason(vk::PhysicalDevice device) -> st
 
 auto Kataglyphis::VulkanDevice::check_device_extension_support(vk::PhysicalDevice device) -> bool
 {
-    auto extensions_result = device.enumerateDeviceExtensionProperties();
-    if (extensions_result.result != vk::Result::eSuccess) {
+    auto [extensions_result, extensions] =
+      vkEnumerate<vk::ExtensionProperties>([&](uint32_t *count, vk::ExtensionProperties *entries) {
+          return device.enumerateDeviceExtensionProperties(nullptr, count, entries);
+      });
+    if (extensions_result != vk::Result::eSuccess) {
         spdlog::warn(
           "vkEnumerateDeviceExtensionProperties failed for device '{}' (result {}); treating as no "
           "supported extensions.",
           device.getProperties().deviceName.data(),
-          static_cast<int>(extensions_result.result));
+          static_cast<int>(extensions_result));
     }
-    std::vector<vk::ExtensionProperties> extensions = extensions_result.value;
 
     return firstMissingExtension(extensions, device_extensions) == nullptr;
 }

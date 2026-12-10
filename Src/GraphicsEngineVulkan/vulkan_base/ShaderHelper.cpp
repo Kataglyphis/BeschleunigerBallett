@@ -34,15 +34,17 @@ auto createShaderModuleFromBytes(const std::shared_ptr<Kataglyphis::VulkanDevice
     shader_module_create_info.codeSize = code.size();// size of code
     shader_module_create_info.pCode = reinterpret_cast<const uint32_t *>(code.data());// pointer to code
 
-    auto shader_module_result = device->getLogicalDevice().createShaderModule(shader_module_create_info);
-    if (shader_module_result.result != vk::Result::eSuccess) {
+    // The pointer overload returns the failure; the enhanced one asserts before the log below.
+    vk::ShaderModule shader_module{};
+    const vk::Result result =
+      device->getLogicalDevice().createShaderModule(&shader_module_create_info, nullptr, &shader_module);
+    if (result != vk::Result::eSuccess) {
         spdlog::default_logger_raw()->log(spdlog::level::critical,
-          std::string("Failed to create shader module (result ")
-            + std::to_string(static_cast<int>(shader_module_result.result)) + ")");
+          std::string("Failed to create shader module (result ") + std::to_string(static_cast<int>(result)) + ")");
         std::abort();
     }
 
-    return shader_module_result.value;
+    return shader_module;
 }
 
 // The SPIR-V file's stem, "clouds.clouds_main", is the entry point a capture shows.

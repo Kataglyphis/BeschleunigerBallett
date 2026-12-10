@@ -13,7 +13,6 @@ param(
   [switch]$VerboseBuild,
   [int]$ParallelJobs = 0,
   [switch]$DisableSccache,
-  [switch]$DisableIntegrationTestsMsvcDebug,
   # WebDAV: prefer explicit script parameters (these match CLI flags), fall back to env vars
   [string]$WebDavHostname,
   [string]$WebDavUsername,
@@ -94,16 +93,12 @@ $workspacePath = Resolve-WorkspacePath -Path $buildSettings.WorkspaceRoot
 
 $logDir = Get-OrDefault $env:BUILD_LOG_DIR (Get-ConfigValue -Config $config -Path 'Build.LogDir')
 
-$availableConfigurations = @('msvc-debug', 'msvc-release', 'clangcl-debug', 'clangcl-profile', 'clangcl-release')
+$availableConfigurations = @('clangcl-debug', 'clangcl-profile', 'clangcl-release')
 $rows = @{}
 foreach ($configurationName in $availableConfigurations) {
   $rows[$configurationName] = Get-BuildConfigurationRow -Config $config -Name $configurationName -ConfigPath $configPath
 }
 
-$buildPathMsvcDebug = Join-Path $workspacePath $rows['msvc-debug'].BuildDir
-$presetMsvcDebug = $rows['msvc-debug'].Preset
-$buildPathMsvcRelease = Join-Path $workspacePath $rows['msvc-release'].BuildDir
-$presetMsvcRelease = $rows['msvc-release'].Preset
 $buildPathClangDebug = Join-Path $workspacePath $rows['clangcl-debug'].BuildDir
 $presetClangDebug = $rows['clangcl-debug'].Preset
 $buildPathClangProfile = Join-Path $workspacePath $rows['clangcl-profile'].BuildDir
@@ -113,7 +108,7 @@ $presetClangRelease = $rows['clangcl-release'].Preset
 
 $selectedConfigurations = Get-SelectedConfigurations -Configurations $Configurations -AvailableConfigurations $availableConfigurations
 
-# Cross builds clangcl-release, clangcl-debug (its ASan runtime exists for aarch64 since 2026-10-03) and clangcl-profile with -SkipPerfTests; MSVC pins x64.
+# Cross builds clangcl-release, clangcl-debug (its ASan runtime exists for aarch64 since 2026-10-03) and clangcl-profile with -SkipPerfTests.
 if ($isCross) {
   $notCross = @($selectedConfigurations | Where-Object { $_ -notin 'clangcl-release', 'clangcl-debug' -and -not ($_ -eq 'clangcl-profile' -and $SkipPerfTests) })
   if ($notCross.Count -gt 0) {
@@ -282,34 +277,6 @@ try {
       Invoke-BuildStep -Context $context -StepName 'clang-format check' -Critical -Script {
         Invoke-ClangFormatCheck -Context $context -WorkspacePath $workspacePath -FailOnDeviation
       } | Out-Null
-    }
-  }
-
-  if (Test-ConfigurationSelected -Name 'msvc-debug' -SelectedConfigurations $selectedConfigurations) {
-    # Make MSVC debug configure/build optional so failures here don't fail the whole orchestration
-    Invoke-BuildOptional -Context $context -Name "Configure/Build: $presetMsvcDebug (MSVC Debug - optional)" -Script {
-      Invoke-CmakeConfigureAndBuild -Context $context -BuildPath $buildPathMsvcDebug -Preset $presetMsvcDebug -Configuration 'Debug' -CleanBuildRoot -ParallelJobs $ParallelJobs -VerboseOutput:$VerboseBuild -DisableSccache:$DisableSccache
-    }
-
-    if (-not $SkipTests) {
-      # Make MSVC debug tests optional as well
-      Invoke-BuildOptional -Context $context -Name 'Test: MSVC Debug (optional)' -Script {
-        $excludeRegex = @()
-        if ($DisableIntegrationTestsMsvcDebug) {
-          Write-BuildLogWarning -Context $context -Message 'MSVC Debug integration tests disabled via -DisableIntegrationTestsMsvcDebug.'
-          $excludeRegex += '^Integration\.'
-        }
-
-        Invoke-CtestDiscoveredTests -Context $context -BuildRoot $buildPathMsvcDebug -Configuration 'Debug' -ExcludeRegex $excludeRegex -RuntimeFlavor 'Msvc'
-      }
-    }
-  }
-
-  if (Test-ConfigurationSelected -Name 'msvc-release' -SelectedConfigurations $selectedConfigurations) {
-    # Make MSVC release configure/build optional so failures here don't fail the whole orchestration
-    Invoke-BuildOptional -Context $context -Name "Configure/Build: $presetMsvcRelease (MSVC Release - optional)" -Script {
-      Invoke-SlangShaderPrecompile -BuildLabel 'MSVC Release'
-      Invoke-ConfiguredBuild -BuildPath $buildPathMsvcRelease -Preset $presetMsvcRelease -Configuration 'Release'
     }
   }
 

@@ -53,8 +53,8 @@ inline auto addKataglyphisFontIfAvailable(ImFontAtlas *fonts, const std::filesys
 // The installed tree beside the executable first; the working directory only finds a source tree.
 inline auto kataglyphisImGuiFontDirectory() -> std::filesystem::path
 {
-    if (const auto installed = Kataglyphis::Shared::resolveUnderRoots(
-          Kataglyphis::Shared::installRootsFromExecutable(Kataglyphis::Shared::executableDirectory()),
+    if (const auto installed = antfrastructure::install_paths::resolve_under_roots(
+          Kataglyphis::Shared::installRootsFromExecutable(antfrastructure::install_paths::executable_directory()),
           "third_party/IMGUI/misc/fonts");
       installed.has_value()) {
         return *installed;

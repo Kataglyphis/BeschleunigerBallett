@@ -19,14 +19,17 @@ import kataglyphis.vulkan.debug;
 namespace {
 std::vector<vk::ExtensionProperties> listedInstanceExtensions()
 {
-    auto extensions_result = vk::enumerateInstanceExtensionProperties();
-    if (extensions_result.result != vk::Result::eSuccess) {
+    auto [result, extensions] =
+      Kataglyphis::vkEnumerate<vk::ExtensionProperties>([](uint32_t *count, vk::ExtensionProperties *entries) {
+          return vk::enumerateInstanceExtensionProperties(nullptr, count, entries);
+      });
+    if (result != vk::Result::eSuccess) {
         spdlog::warn(
           "vkEnumerateInstanceExtensionProperties failed (result {}); treating as no supported "
           "instance extensions.",
-          static_cast<int>(extensions_result.result));
+          static_cast<int>(result));
     }
-    return extensions_result.value;
+    return std::move(extensions);
 }
 }// namespace
 
@@ -104,14 +107,16 @@ Kataglyphis::VulkanInstance::VulkanInstance(bool validation) : validation_enable
 
 auto Kataglyphis::VulkanInstance::check_validation_layer_support() -> bool
 {
-    auto available_layers_result = vk::enumerateInstanceLayerProperties();
-    if (available_layers_result.result != vk::Result::eSuccess) {
+    auto [result, availableLayers] =
+      vkEnumerate<vk::LayerProperties>([](uint32_t *count, vk::LayerProperties *entries) {
+          return vk::enumerateInstanceLayerProperties(count, entries);
+      });
+    if (result != vk::Result::eSuccess) {
         spdlog::warn(
           "vkEnumerateInstanceLayerProperties failed (result {}); treating as no supported "
           "validation layers.",
-          static_cast<int>(available_layers_result.result));
+          static_cast<int>(result));
     }
-    std::vector<vk::LayerProperties> availableLayers = available_layers_result.value;
 
     for (const char *layerName : validationLayers) {
         if (!supportsLayer(availableLayers, layerName)) { return false; }

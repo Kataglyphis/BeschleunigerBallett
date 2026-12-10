@@ -91,6 +91,7 @@ cat > "${work}/cargo/CMakeLists.txt" <<CMAKE
 cmake_minimum_required(VERSION 3.24)
 project(BeschleunigerBallett NONE)
 add_subdirectory(rust)
+list(APPEND CMAKE_MODULE_PATH "$(native "${root}")/third_party/ANTfrastructure/cmake")
 include("$(native "${root}")/cmake/CargoLicenses.cmake")
 set(CPACK_PACKAGE_FILE_NAME cargo)
 set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY OFF)

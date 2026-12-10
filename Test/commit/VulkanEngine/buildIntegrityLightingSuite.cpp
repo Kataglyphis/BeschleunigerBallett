@@ -592,3 +592,33 @@ TEST(BuildIntegrity, CascadedShadowMapDoesNotStageThroughABufferManager)
       << "CascadedShadowMap.cpp should seed lightMatricesBuffers directly through getMappedData(), not a "
          "VulkanBufferManager staging round trip";
 }
+
+// The GGX energy fit runs once per shading point in each lighting pass; a second call costs frame time on every light.
+TEST(BuildIntegrity, GgxEnergyIsEvaluatedOnceInEachLightingPass)
+{
+    const fs::path shader_root = slangRoot();
+    ASSERT_TRUE(fs::is_directory(shader_root)) << "missing " << shader_root.string();
+
+    std::set<std::string> callers;
+    std::size_t total_calls = 0;
+    std::error_code error;
+    for (fs::recursive_directory_iterator it(shader_root, error), end; it != end; it.increment(error)) {
+        if (!it->is_regular_file() || it->path().extension() != ".slang") { continue; }
+        const auto contentOpt = readFileText(it->path());
+        ASSERT_TRUE(contentOpt.has_value()) << "could not open " << it->path().string();
+
+        std::size_t calls = 0;
+        for (auto at = contentOpt->find("ggx_energy("); at != std::string::npos;
+          at = contentOpt->find("ggx_energy(", at + 1)) {
+            ++calls;
+        }
+        if (calls > 0) { callers.insert(fs::relative(it->path(), shader_root).generic_string()); }
+        total_calls += calls;
+    }
+    ASSERT_FALSE(error) << error.message();
+
+    EXPECT_EQ(total_calls, std::size_t{ 3 });
+    EXPECT_EQ(callers,
+      (std::set<std::string>{
+        "deferred/deferred.slang", "rasterizer/rasterizer.slang", "raytracing/raytrace.rchit.slang" }));
+}

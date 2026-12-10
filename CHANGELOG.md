@@ -26,11 +26,33 @@ the GitHub releases themselves.
 - Two build-integrity tests that matched the per-target fuzz lists give way to two that check the
   Windows runners start the fuzz suite and that no Linux ctest exclude drops a fuzz test.
 
+
+- The Cargo licence bundle's stager command comes from the hub's `cmake/CargoLicenseStager.cmake`
+  (`kataglyphis_cargo_license_command`). `cmake/CargoLicenses.cmake` keeps its forbidden packages and its budget.
+- Every Windows target defines `NOMINMAX`: FuzzTest at its 9a8a0332 pin includes `windows.h` before its `std::min`
+  calls, and clang-cl rejected the expanded `min` macro.
+- `KATAGLYPHIS_LOG_LEVEL` sets the log level for a run. The policy is the hub's `shared/native/log_level.hpp`
+  (asset `log-level-native`), which AccelerANTgine shares; `app/LogPolicy.hpp` maps it to spdlog. Without the
+  variable nothing changes: a release build logs warnings, a debug build everything, the console info and above.
+- The file reader's guards (Windows device names, regular files only, an `exists` that cannot throw) and its
+  byte read are the hub's `shared/native/file_read.hpp` (asset `file-read-native`), which AccelerANTgine
+  shares; `FileReader.ixx` keeps their names and its line-by-line text read.
+- The hub pin brings its fixed clang-cl test `PATH`: `kataglyphis_register_gtest_target` no longer collapses
+  `PATH` to the suite's own folder.
+- The UTF-8 path conversions (`utf8PathText`, `utf8PathBytes`, `narrowPath`) are the hub's
+  `shared/native/utf8_path.hpp` (asset `utf8-path-native`), which AccelerANTgine shares; `Utf8Path.ixx` keeps
+  their names.
+- The install-path lookup is the hub's `shared/native/install_paths.hpp` (asset `install-paths-native`), which
+  AccelerANTgine shares. `Src/shared/util/InstallPaths.hpp` keeps this project's app name and the `Resources`
+  marker. `test-install-paths.sh` and its six mutations moved to the hub.
 - The README's CI-lanes and tooling highlights merge, so it has six, as the family's README rule asks.
 - `AGENTS.md` follows the family template's six numbered sections, as every other code repository's
   does: what the project is, what the hub owns, submodule pins, pitfalls, build-run-test, docs. The
   content is unchanged; former top-level sections are subsections, so their anchors still resolve.
   `lint-gates.yml` and `scripts/linux/run-lint-gates.sh` turn on the hub's `agents-drift` gate.
+- `FrameCapture::copyFinished` had no caller, so it is gone (BACKLOG P3).
+- The tracer's camera miss returns the drawn sky, not `sky_with_sun`, which the sky pass drew over anyway (BACKLOG P3,
+  OxidANT pin `3f938d2`).
 
 ### Fixed
 
@@ -50,6 +72,14 @@ the GitHub releases themselves.
   The golden harness pins its view as the fixed pose (`Camera::set_fixed_pose`) and waits for the startup scene
   before a test places the camera, since the landing load now reframes it.
 - Pinch and two-finger pan are recorded as won't-do (owner 2026-12-05): GLFW reports no touch events.
+- `GUI::cleanUp` destroys the ImGui context even when no device is left, so a later test's ImGui init no longer fails
+  with `Already initialized a platform backend` (BACKLOG P2, RX 9070 XT run of 2026-12-01).
+- `SceneConfig` resolves a model through `resolveResourceRelativePath`, not the working directory, so a run from the
+  repo root finds it (BACKLOG P2).
+- A streak of dropped frames ends the run. A frame whose command buffer fails to reset, begin or end, or whose uniform
+  update or recording fails, is dropped and recreates the swapchain, so out of memory that never passed looped on that
+  forever. After 60 drops in a row, with no frame drawn between, the run ends as a fatal frame error (BACKLOG P3).
+  Test: `Integration.ADroppedFrameStreakEndsTheRunAtTheLimitAndADrawnFrameStartsItOver`.
 
 ### Added
 
@@ -71,8 +101,8 @@ the GitHub releases themselves.
   build. They now take `common/ResultReturningCalls.hpp` or the pointer overload. A frame whose reset, begin or
   end fails, out of memory, is dropped and the next one draws; a screenshot's drops its copy, and a single-use
   buffer that never ended is freed, not submitted. `ScopedDispatchFault.hpp` fails the calls through the
-  dispatcher in six `Integration` tests and one `ObjectNamesUnit` test; the screenshot's reset, the frame's two
-  ends on its abort paths and the uncalled `FrameCapture::copyFinished` have no fault test.
+  dispatcher in six `Integration` tests and one `ObjectNamesUnit` test; the screenshot's reset and the frame's two
+  ends on its abort paths have no fault test.
   `BuildIntegrity.CheckedVulkanCallsTakeTheOverloadThatReturnsTheirResult` fails their enhanced spellings and
   those of `begin`, `submit2`, `submit`, `waitSemaphores`, `waitForFences`, `resetFences` and `presentKHR`,
   knowing a command buffer by its declaration or by the `vk::Result` its call's result meets.
@@ -152,11 +182,16 @@ the GitHub releases themselves.
   `DescriptorSetGroup::create` take a name (`debug::ObjectName`, a literal or a literal with an index such as `global ubo 1`), which buffers and images also
   give their VMA allocation; acceleration structures (`blas N`, `tlas`), samplers, pipeline layouts, shader modules,
   command pools and buffers, fences, semaphores, query pools, queues, the swapchain and the pipeline cache are named
-  where they are made, each pipeline layout once by its pass. The instance, surface and debug messenger, and ImGui's
-  backend objects, stay unnamed. Without `VK_EXT_debug_utils` a name costs one pointer test.
+  where they are made, each pipeline layout once by its pass. The instance is named once the
+  device exists; the surface and the debug messenger stay unnamed (llvmpipe allocates a name for a surface and never
+  frees it, and it crashes naming the loader's messenger); ImGui's backend objects stay unnamed. Without
+  `VK_EXT_debug_utils` a name costs one pointer test.
   `Integration.EveryObjectOfARenderedFrameCarriesAName` renders every mode and finds a named object of each kind, no
   pipeline layout named twice and no unnamed VMA allocation;
   `BuildIntegrity.EveryBufferCreationPassesAName` fails a buffer creation without a non-empty name.
+- `BuildIntegrity.GgxEnergyIsEvaluatedOnceInEachLightingPass` pins the GGX energy fit to one call in each lighting
+  shader, `deferred/deferred.slang`, `rasterizer/rasterizer.slang` and `raytracing/raytrace.rchit.slang`, three in
+  all (BACKLOG P3).
 - Rust's quality presets in the C++ Renderer tab (BACKLOG P3, OxidANT pin `67ae598`): a QUALITY row first, Low, Medium, High and Ultra over
   the knobs both renderers have (Low and Medium deferred with FXAA Always and Auto render scale at 0.75 and 1, Low
   without SSAO and bloom; 1024, 2048 or 4096 shadow texels, one to three cascades, PCF radius 1 to 3), and Custom,

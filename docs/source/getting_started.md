@@ -146,6 +146,9 @@ BeschleunigerBallett [model] [--adapter=<name>] [--gpu=auto|dedicated|integrated
   after a load still running.
 - A source build runs from the repository root, which holds `Resources/`; an installed one finds its
   files beside itself.
+- `KATAGLYPHIS_LOG_LEVEL=<trace|debug|info|warning|error|off>` sets the level, ignoring case, for the log file and
+  the console. Unset, a release build logs warnings and a debug build everything, and the console shows info and
+  above in a debug build. A value no level matches is ignored.
 
 Each load starts at the scene's start view, as in Rust. That is its framing, else the fixed pose.
 The Camera tab's Frame the scene button returns to it. View > Frame scene does the same. The field
@@ -196,7 +199,7 @@ Other helpers: `scripts/linux/run-ctest.sh`, `scripts/linux/build-coverage-gcovr
 
 ## Windows Workflow
 
-`Build-Windows.ps1` runs configuration, build, formatting, clang-tidy, tests and packaging from one entry point. Configurations: `msvc-debug`, `msvc-release`, `clangcl-debug` (Debug with ASAN/UBSan), `clangcl-profile` (RelWithDebInfo with benchmarks), `clangcl-release`.
+`Build-Windows.ps1` runs configuration, build, formatting, clang-tidy, tests and packaging from one entry point. Configurations: `clangcl-debug` (Debug with ASAN/UBSan), `clangcl-profile` (RelWithDebInfo with benchmarks), `clangcl-release`.
 
 ANTfrastructure's `Get-BuildWorkspaceConfig` chooses `BUILD_WINDOWS_CONFIG` and the
 workspace-root environment override; this driver still validates the selected root with
@@ -331,6 +334,6 @@ Install the validation packages from your operating system or the Vulkan SDK, th
 sudo apt install libvulkan1 vulkan-tools vulkan-validationlayers
 ```
 
-On Windows, Debug builds abort at startup with exit code `-1073740791` (`0xC0000409`) right after logging `Validation layers requested, but not available!`. Install the Vulkan SDK (`winget install VulkanSDK`), or set `VK_LAYER_PATH` to a directory containing `VkLayer_khronos_validation.dll`/`.json`. Profile and Release builds run without validation layers, but still enable `VK_EXT_debug_utils` where the loader lists it, so a RenderDoc or Nsight capture shows the pass labels and a short name on every object the engine creates on its device (buffers and images, which VMA's statistics list by the same name, views, samplers, descriptor sets and their layouts and pools, pipelines and their layouts, shader modules, acceleration structures, command pools and buffers, fences, semaphores and query pools); ImGui's own objects and the instance-level ones (instance, surface, debug messenger) stay unnamed. Running the AddressSanitizer Debug build by hand, keep the `ASAN_OPTIONS` `log_path` relative: an absolute `C:\...` path breaks ASAN option parsing at the drive-letter colon. The `Invoke-ClangClDebug.ps1` helper already does this.
+On Windows, Debug builds abort at startup with exit code `-1073740791` (`0xC0000409`) right after logging `Validation layers requested, but not available!`. Install the Vulkan SDK (`winget install VulkanSDK`), or set `VK_LAYER_PATH` to a directory containing `VkLayer_khronos_validation.dll`/`.json`. Profile and Release builds run without validation layers, but still enable `VK_EXT_debug_utils` where the loader lists it, so a RenderDoc or Nsight capture shows the pass labels and a short name on every object the engine creates on its device (buffers and images, which VMA's statistics list by the same name, views, samplers, descriptor sets and their layouts and pools, pipelines and their layouts, shader modules, acceleration structures, command pools and buffers, fences, semaphores and query pools); ImGui's own objects stay unnamed; the instance, surface and debug messenger are named once the device exists. Running the AddressSanitizer Debug build by hand, keep the `ASAN_OPTIONS` `log_path` relative: an absolute `C:\...` path breaks ASAN option parsing at the drive-letter colon. The `Invoke-ClangClDebug.ps1` helper already does this.
 
 In WSL2, a run that shows only `llvmpipe` (Mesa's software renderer) is missing the NVIDIA Vulkan ICD. Installing it and restarting WSL (`wsl --shutdown`), step by step: [WSL2 — Vulkan (NVIDIA)](wsl2_vulkan.rst).
