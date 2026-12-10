@@ -124,11 +124,11 @@ reads no clang 23 module file), and writes `logs/code-quality/iwyu.txt`. The
 
 Hub CON295 (c), owner decision D11 (fix first, then errors).
 
-**A warning in the product, a suite or a fuzz target is an error.** `VulkanEngineCore` and `BeschleunigerBallett`
-(`Src/GraphicsEngineVulkan/CMakeLists.txt`), the three suites (`Test/cmake/CommonTestBuild.cmake`) and the fuzz
-targets (`Test/fuzz/CMakeLists.txt`) set CMake's `COMPILE_WARNING_AS_ERROR`, which CMake spells `-Werror`, or `/WX`
-under clang-cl. The suites take the project's warnings from `VulkanEngineCore`; the fuzz targets link
-`myproject_warnings` themselves, not `myproject_options`, whose sanitizers the preset decides for them.
+**A warning in the product, a suite or the fuzz suite is an error.** The product's two targets set CMake's
+`COMPILE_WARNING_AS_ERROR` in `Src/GraphicsEngineVulkan/CMakeLists.txt`, and every suite sets it in
+`Test/cmake/CommonTestBuild.cmake`. CMake spells it `-Werror`, or `/WX` under clang-cl. The suites take the
+project's warnings from the engine library. The fuzz suite does not link that library, so it links the warnings
+and the options itself.
 `cmake --compile-no-warning-as-error` lifts the errors for one configure, say to try a compiler the image does not
 ship yet. The Kompute playground links no warning set and keeps the compiler's defaults.
 
@@ -174,8 +174,9 @@ in clang's Profile and Release, where `_FORTIFY_SOURCE` made the `snprintf` of `
 functions a TU-local entity they exposed (`-WTU-local-entity-exposure`). clang-cl added the CRT's deprecation of
 `getenv` at eight sites, which `common/EnvironmentVariable.hpp` now reads through `getenv_s`.
 
-**riscv64 has the errors, not the census.** The lane cross-builds the same CMake, so its product and suites build
-with `-Werror` too; its fuzz targets skip themselves, as they need ASan.
+**riscv64 has the errors, not the census.** The lane cross-builds the same CMake, so its product, suites and fuzz suite
+build with `-Werror` too. Its Debug tree has no sanitizer, so the fuzz suite builds there too and runs its seeds in unit mode, as
+AccelerANTgine's riscv64 lane does.
 
 ## Known state (2026-10-06)
 

@@ -13,25 +13,6 @@ function(_myproject_collect_targets_recursive dir out_var)
   set(${out_var} "${_targets}" PARENT_SCOPE)
 endfunction()
 
-function(_myproject_append_link_library target dependency)
-  if(NOT TARGET "${target}" OR NOT TARGET "${dependency}")
-    return()
-  endif()
-
-  get_target_property(_target_type "${target}" TYPE)
-  if(NOT _target_type MATCHES "^(STATIC_LIBRARY|SHARED_LIBRARY|MODULE_LIBRARY|OBJECT_LIBRARY|EXECUTABLE)$")
-    return()
-  endif()
-
-  get_target_property(_existing_link_libraries "${target}" LINK_LIBRARIES)
-  list(FIND _existing_link_libraries "${dependency}" _dependency_index)
-  if(_dependency_index EQUAL -1)
-    # Append directly to LINK_LIBRARIES so we can extend third-party targets
-    # regardless of whether they used the plain or keyword TLL signature.
-    set_property(TARGET "${target}" APPEND PROPERTY LINK_LIBRARIES "${dependency}")
-  endif()
-endfunction()
-
 function(_myproject_add_system_interface_library target)
   add_library(${target} INTERFACE)
   target_include_directories(${target} SYSTEM INTERFACE ${ARGN})
@@ -65,39 +46,6 @@ function(_myproject_set_msvc_runtime_if_linkable target runtime_library)
   endif()
 
   set_property(TARGET "${target}" PROPERTY MSVC_RUNTIME_LIBRARY "${runtime_library}")
-endfunction()
-
-function(_myproject_append_link_library_to_targets dependency)
-  if(NOT TARGET "${dependency}")
-    return()
-  endif()
-
-  foreach(_target IN LISTS ARGN)
-    _myproject_append_link_library("${_target}" "${dependency}")
-  endforeach()
-endfunction()
-
-function(_myproject_append_link_library_to_matching_targets dependency target_regex)
-  if(NOT TARGET "${dependency}")
-    return()
-  endif()
-
-  _myproject_collect_external_targets(_external_targets)
-  foreach(_external_target IN LISTS _external_targets)
-    if(_external_target MATCHES "${target_regex}")
-      _myproject_append_link_library("${_external_target}" "${dependency}")
-    endif()
-  endforeach()
-endfunction()
-
-function(_myproject_configure_windows_antlr_target target)
-  if(NOT TARGET "${target}")
-    return()
-  endif()
-
-  _myproject_set_msvc_runtime_if_linkable("${target}" "MultiThreadedDLL")
-  # ANTLR 4.13.2 misses <chrono> in ProfilingATNSimulator.cpp.
-  target_compile_options("${target}" PRIVATE /FIchrono)
 endfunction()
 
 function(_myproject_resolve_kompute_vulkan_version out_var)
@@ -192,19 +140,6 @@ set(BUILD_TESTING OFF)
 FetchContent_MakeAvailable(abseil-cpp)
 set(BUILD_TESTING "${BUILD_TESTING_OLD}")
 
-set(_MYPROJECT_WINDOWS_FUZZTEST_ASAN OFF)
-if(WIN32 AND MSVC AND KATAGLYPHIS_ENABLE_FUZZTEST_FUZZING_MODE)
-  set(_MYPROJECT_WINDOWS_FUZZTEST_ASAN ON)
-endif()
-
-if(_MYPROJECT_WINDOWS_FUZZTEST_ASAN)
-  add_library(kataglyphis_fuzztest_windows_asan INTERFACE)
-  myproject_enable_sanitizers(kataglyphis_fuzztest_windows_asan ON OFF OFF OFF OFF)
-
-  # Keep Windows STL annotation mode consistent across the external fuzz build.
-  add_compile_definitions(_DISABLE_VECTOR_ANNOTATION _DISABLE_STRING_ANNOTATION _DISABLE_OPTIONAL_ANNOTATION)
-endif()
-
 if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang"
    AND MSVC
    AND myproject_ENABLE_SANITIZER_ADDRESS)
@@ -214,10 +149,6 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang"
   foreach(_external_target IN LISTS _external_targets)
     if(_external_target MATCHES "^absl_")
       _myproject_set_msvc_runtime_if_linkable("${_external_target}" "MultiThreadedDLL")
-
-      if(TARGET kataglyphis_fuzztest_windows_asan)
-        _myproject_append_link_library("${_external_target}" kataglyphis_fuzztest_windows_asan)
-      endif()
     endif()
   endforeach()
 endif()
@@ -247,121 +178,9 @@ endif()
 # SYSTEM, like the suites' other foreign headers: the perf suite builds with the project's warnings.
 add_subdirectory(GOOGLE_BENCHMARK SYSTEM)
 
-# The arm64 cross lane's Release build runs the fuzz targets in FuzzTest unit mode, with ASan nowhere.
-set(_MYPROJECT_FUZZTEST_RELEASE_UNIT_MODE OFF)
-if(MSVC
-   AND KATAGLYPHIS_RELEASE_FUZZ_TESTS
-   AND CMAKE_BUILD_TYPE STREQUAL "Release")
-  set(_MYPROJECT_FUZZTEST_RELEASE_UNIT_MODE ON)
-endif()
-
-if(BUILD_TESTING
-   AND ((NOT (CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo") AND NOT (CMAKE_BUILD_TYPE STREQUAL "Release"))
-        OR _MYPROJECT_FUZZTEST_RELEASE_UNIT_MODE))
-
-  if(CMAKE_CXX_COMPILER_ID MATCHES ".*Clang"
-     AND (CMAKE_SYSTEM_NAME STREQUAL "Linux"
-          OR _MYPROJECT_WINDOWS_FUZZTEST_ASAN
-          OR _MYPROJECT_FUZZTEST_RELEASE_UNIT_MODE))
-    set(RE2_INSTALL OFF)
-    _myproject_force_cache_bool(ANTLR_BUILD_CPP_TESTS OFF "Disable vendored ANTLR runtime tests.")
-
-    message("Adding Fuzztest")
-
-    # EXCLUDE_FROM_ALL also drops its install rules (ANTLR's names a runtime nobody builds) from the packaged tree.
-    # SYSTEM: the fuzz targets build with the project's warnings, and FuzzTest's headers and fetches are not ours.
-    add_subdirectory(FUZZTEST EXCLUDE_FROM_ALL SYSTEM)
-
-    # ANTLR's install rule reads LICENSE.txt two levels above its source (a monorepo-layout assumption) - stage it at the build root.
-    if(EXISTS "${CMAKE_BINARY_DIR}/_deps/antlr_cpp-src/LICENSE.txt"
-       AND NOT EXISTS "${CMAKE_BINARY_DIR}/LICENSE.txt")
-      file(COPY_FILE "${CMAKE_BINARY_DIR}/_deps/antlr_cpp-src/LICENSE.txt"
-           "${CMAKE_BINARY_DIR}/LICENSE.txt")
-    endif()
-
-    # json_grammar runs a target-arch generator at build time, which a cross build's host cannot; nothing here links it.
-    if(CMAKE_CROSSCOMPILING AND TARGET json_grammar)
-      set_target_properties(json_grammar PROPERTIES EXCLUDE_FROM_ALL ON)
-    endif()
-
-    # FuzzTest at main (ad66c13) does not compile against the abseil LTS it
-    # itself pins (20260526.0): fuzzing_bit_gen.h friend-declares
-    # absl::random_internal::{DistributionCaller, MockHelpers} without
-    # including their headers, and in this LTS bit_gen_ref.h no longer pulls
-    # them in transitively. Upstream's Bazel build layers includes differently,
-    # which is why their CI does not notice. Broke BOTH lanes here - Linux CI
-    # outright, Windows only after a truly fresh rebuild, because the reused
-    # container had stale objects compiled against an older abseil.
-    #
-    # Force-include the two headers into every fuzztest_* target. Applied per
-    # TARGET, not per directory: GLFW, SPDLOG and friends are declared later in
-    # this same scope, and a directory-scoped flag would hand them a header
-    # they have no include path for. Both headers are ordinary guarded
-    # headers, so force-including them where they are not needed is harmless.
-    # Drop this when upstream adds the includes.
-    # Absolute paths on purpose. The relative form compiled under clang-cl's
-    # /FI on Windows but failed under clang's -include on Linux CI with "no
-    # such file or directory": an absolute path resolves under every compiler,
-    # wrapper and cwd, and the headers' own includes still travel the -I chain.
-    #
-    # The SHELL: prefix is load-bearing on the clang path. Without it, CMake
-    # de-duplicates the repeated `-include` flag and emits
-    # `-include A.h B.h` - so B.h is parsed as a SECOND input file, and clang
-    # dies with "cannot specify -o when generating multiple output files".
-    # SHELL: keeps each flag+path group intact and exempt from de-duplication.
-    # clang-cl's /FI needs no such help: /FIpath is one token that never
-    # collides.
-    if(MSVC)
-      set(_myproject_fuzztest_absl_fix
-          "/FI${abseil-cpp_SOURCE_DIR}/absl/random/internal/distribution_caller.h"
-          "/FI${abseil-cpp_SOURCE_DIR}/absl/random/internal/mock_helpers.h")
-    else()
-      set(_myproject_fuzztest_absl_fix
-          "SHELL:-include ${abseil-cpp_SOURCE_DIR}/absl/random/internal/distribution_caller.h"
-          "SHELL:-include ${abseil-cpp_SOURCE_DIR}/absl/random/internal/mock_helpers.h")
-    endif()
-    _myproject_collect_external_targets(_fuzztest_fix_targets)
-    foreach(_fuzztest_fix_target IN LISTS _fuzztest_fix_targets)
-      if(_fuzztest_fix_target MATCHES "^fuzztest_")
-        get_target_property(_fix_target_type "${_fuzztest_fix_target}" TYPE)
-        # Only targets that link abseil get the force-include. Any TU that
-        # includes the broken header necessarily links absl (it uses absl
-        # types), while targets like fuzztest_sha1 link no absl, have no absl
-        # include path, and fail to RESOLVE the forced header - which is
-        # exactly how the first version of this fix broke the Linux build.
-        get_target_property(_fix_target_libs "${_fuzztest_fix_target}" LINK_LIBRARIES)
-        if(NOT _fix_target_type STREQUAL "INTERFACE_LIBRARY" AND "${_fix_target_libs}" MATCHES "absl")
-          target_compile_options("${_fuzztest_fix_target}" PRIVATE ${_myproject_fuzztest_absl_fix})
-        endif()
-      endif()
-    endforeach()
-    unset(_myproject_fuzztest_absl_fix)
-    unset(_fuzztest_fix_targets)
-
-    if(_MYPROJECT_WINDOWS_FUZZTEST_ASAN)
-      _myproject_append_link_library_to_targets(
-        kataglyphis_fuzztest_windows_asan
-        antlr_frontend
-        backend
-        code_generation
-        generated_antlr_parser
-        grammar_domain_code_generator)
-
-      _myproject_append_link_library_to_matching_targets(kataglyphis_fuzztest_windows_asan "^fuzztest_")
-
-      if(TARGET re2 AND TARGET kataglyphis_fuzztest_windows_asan)
-        target_link_libraries(re2 PRIVATE kataglyphis_fuzztest_windows_asan)
-      endif()
-
-      foreach(_antlr_target IN ITEMS antlr4_static antlr4_shared)
-        _myproject_configure_windows_antlr_target("${_antlr_target}")
-      endforeach()
-    elseif(_MYPROJECT_FUZZTEST_RELEASE_UNIT_MODE)
-      foreach(_antlr_target IN ITEMS antlr4_static antlr4_shared)
-        _myproject_configure_windows_antlr_target("${_antlr_target}")
-      endforeach()
-    endif()
-  endif()
+kataglyphis_fuzztest_enabled(_myproject_fuzz)
+if(_myproject_fuzz)
+  kataglyphis_add_fuzztest("${CMAKE_CURRENT_SOURCE_DIR}/FUZZTEST")
 endif()
 
 FetchContent_Declare(

@@ -1,0 +1,34 @@
+name: Linux x64 · coverage-guided fuzzing (twice a week, by hand)
+
+# The hub's fuzz lane over linux-fuzz-clang, resuming from the corpus the last run kept.
+on:
+  # Twice a week keeps the kept corpus inside the Actions cache's 7 unused days.
+  schedule:
+    - cron: '17 4 * * 2,5'
+  workflow_dispatch:
+    inputs:
+      duration:
+        description: How long each fuzz target runs (90s, 3m, 1h)
+        required: false
+        default: 3m
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  fuzz:
+    permissions:
+      contents: read
+      packages: read
+      # cache/save writes the kept corpus.
+      actions: write
+    uses: Kataglyphis/ANTfrastructure/.github/workflows/fuzz.yml@develop
+    with:
+      # A scheduled run has no inputs: 5 minutes a target.
+      duration: ${{ inputs.duration || '5m' }}
+    secrets:
+      GHCR_PAT: ${{ secrets.GHCR_PAT }}

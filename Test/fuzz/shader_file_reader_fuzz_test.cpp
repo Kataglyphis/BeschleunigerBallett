@@ -1,9 +1,5 @@
 // Shader bytes reach VkShaderModule unvalidated, so the round trip must be byte-exact, not merely crash-free.
 
-// Must precede fuzztest.h, which friend-declares them unincluded; a force-include would break module BMI synthesis.
-#include "absl/random/internal/distribution_caller.h"// IWYU pragma: keep
-#include "absl/random/internal/mock_helpers.h"// IWYU pragma: keep
-
 #include <cstdint>
 #include <filesystem>
 #include <fstream>

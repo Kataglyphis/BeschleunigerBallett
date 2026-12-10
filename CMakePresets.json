@@ -185,6 +185,32 @@
 			}
 		},
 		{
+			"name": "linux-fuzz-clang",
+			"displayName": "Linux Fuzz Clang",
+			"description": "FuzzTest's coverage-guided fuzzing mode with its own ASan, at -O1 (the hub's KataglyphisFuzzTest.cmake); the project's sanitizers and coverage off",
+			"generator": "Ninja",
+			"binaryDir": "${sourceDir}/build-fuzz/",
+			"installDir": "${sourceDir}/build-fuzz/",
+			"cacheVariables": {
+				"CMAKE_VERBOSE_MAKEFILE": "ON",
+				"CMAKE_BUILD_TYPE": "Debug",
+				"CMAKE_C_COMPILER": "clang",
+				"CMAKE_CXX_COMPILER": "clang++",
+				"COMPILER_CACHE": "sccache",
+				"BUILD_TESTING": "TRUE",
+				"KATAGLYPHIS_FUZZING_MODE": "ON",
+				"myproject_ENABLE_SANITIZER_THREAD": "OFF",
+				"myproject_ENABLE_SANITIZER_ADDRESS": "OFF",
+				"myproject_ENABLE_SANITIZER_UNDEFINED": "OFF",
+				"myproject_ENABLE_COVERAGE": "OFF"
+			},
+			"condition": {
+				"type": "equals",
+				"lhs": "${hostSystemName}",
+				"rhs": "Linux"
+			}
+		},
+		{
 			"name": "linux-debug-tsan-GNU",
 			"displayName": "Linux Debug GNU (ThreadSanitizer)",
 			"description": "Linux Debug with ThreadSanitizer",
@@ -338,10 +364,7 @@
 			"name": "x64-ClangCL-Windows-Debug",
 			"inherits": "x64-ClangCL-Windows-Debug-Base",
 			"binaryDir": "${sourceDir}/build-clangcl-debug/",
-			"installDir": "${sourceDir}/build-clangcl-debug/",
-			"cacheVariables": {
-				"KATAGLYPHIS_ENABLE_FUZZTEST_FUZZING_MODE": "ON"
-			}
+			"installDir": "${sourceDir}/build-clangcl-debug/"
 		},
 		{
 			"name": "x64-ClangCL-Windows-Debug-ASan",
@@ -459,6 +482,11 @@
 			"name": "linux-debug-asan-clang",
 			"jobs": 0,
 			"configurePreset": "linux-debug-asan-clang"
+		},
+		{
+			"name": "linux-fuzz-clang",
+			"jobs": 0,
+			"configurePreset": "linux-fuzz-clang"
 		}
 	],
 	"testPresets": [
