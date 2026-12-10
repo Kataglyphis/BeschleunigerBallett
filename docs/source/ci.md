@@ -168,7 +168,7 @@ the same steps. A push runs the merged jobs, whose matrix is the single part `al
   A wildcard ending in `/` matches nothing in git: write `**/__pycache__/*`.
   `Compare-PerfBaseline.Tests.ps1` allocates its fixture with the hub's `New-TestDir` and releases
   it with `Remove-TestDir` in `AfterAll`; keep the cleanup suite-scoped.
-- The hub's own Pester suites (`windows/scripts/tests/Invoke-Tests.ps1`) fail without Pester >= 5:
+- The hub's own Pester suites (`third_party/ANTfrastructure/windows/scripts/tests/Invoke-Tests.ps1`) fail without Pester >= 5:
   `Install-Module Pester -MinimumVersion 5.7 -Scope CurrentUser -Force -SkipPublisherCheck`. The
   hub's CI runs them too, so a break there shows without this repo's Windows lane.
 
@@ -190,7 +190,7 @@ runs in the family image's arm64 bundle (`:winarm64`). On a cross build it:
 - builds clangcl-debug into `build-clangcl-debug-arm64`, for `-StageTests` to stage the Debug (ASan)
   suite, and Release into `build-clangcl-release-arm64`;
 - configures with the hub's `Get-CrossConfigureArgs -Corrosion -Vulkan`, so Corrosion targets
-  aarch64 and FindVulkan takes `Lib-ARM64/vulkan-1.lib` instead of the x64 `Lib`;
+  aarch64 and FindVulkan takes Lib-ARM64/vulkan-1.lib (not in the tree) instead of the x64 `Lib`;
 - writes `dist/windows-arm64`: the portable bundle (the install tree plus its DLL closure), the
   `aarch64` MSI and ZIP, and the arm64 MSIX (manifest token `__MSIX_ARCH__`).
 
@@ -346,7 +346,7 @@ One command, the same one CI runs:
 bash ./scripts/linux/run-lint-gates.sh   # the always-on gates, then --ratchets
 ```
 
-The wrapper hands this repo's root to the hub's `linux/scripts/run-lint-gates.sh`, which owns the
+The wrapper hands this repo's root to the hub's `third_party/ANTfrastructure/linux/scripts/run-lint-gates.sh`, which owns the
 gates, their pinned binaries and their contracts
 ([`code-quality-tooling.md`](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/code-quality-tooling.md#the-scan-root-contract)).
 The always-on gates are shellcheck, shell line endings, actionlint with the CI image refs, gitleaks,

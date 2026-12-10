@@ -149,7 +149,7 @@ unflagged macro redefinitions, 7 `-Wuseless-cast`, 7 `-Wdouble-promotion`), coun
 were six suites re-defining `GLM_FORCE_*`, which `VulkanEngineCore` already passes; the missing fields were the
 Vulkan structs of `sharedShaderVectorsSuite`'s compute harness, which now name every member. With the project's
 warnings the fuzz targets added `example_fuzz_test.cpp`'s `int` indices. The CRT deprecates `getenv` under
-clang-cl, so the suites' 24 reads go through `common/EnvironmentVariable.hpp`, as the engine's do; with that, the
+clang-cl, so the suites' 24 reads go through `Src/GraphicsEngineVulkan/common/EnvironmentVariable.hpp`, as the engine's do; with that, the
 Windows x64 lane's three clang-cl builds read none (run 45775919309, before the errors).
 
 **Every Linux build and both Windows lanes hold their own warnings in a census.** Each build step of
@@ -172,7 +172,7 @@ own warnings over six flags in both GCC builds (25 `-Wshadow`, 5 `-Wuseless-cast
 macro redefinitions, `-Wclass-memaccess`, `-Wmissing-field-initializers`), 11 in the four clang Debug builds and 13
 in clang's Profile and Release, where `_FORTIFY_SOURCE` made the `snprintf` of `CommonGuiPanels.ixx`'s inline
 functions a TU-local entity they exposed (`-WTU-local-entity-exposure`). clang-cl added the CRT's deprecation of
-`getenv` at eight sites, which `common/EnvironmentVariable.hpp` now reads through `getenv_s`.
+`getenv` at eight sites, which `Src/GraphicsEngineVulkan/common/EnvironmentVariable.hpp` now reads through `getenv_s`.
 
 **riscv64 has the errors, not the census.** The lane cross-builds the same CMake, so its product and suites build
 with `-Werror` too; its fuzz targets skip themselves, as they need ASan.

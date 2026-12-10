@@ -61,12 +61,12 @@ This file links these hub topics and never restates them
 | Adopting the hub; `Resolve-BuildModule.ps1` | [`adopting-in-a-new-project.md`](third_party/ANTfrastructure/docs/adopting-in-a-new-project.md), [the one file](third_party/ANTfrastructure/docs/adopting-in-a-new-project.md#1-the-one-file-that-cannot-live-here), [calling conventions](third_party/ANTfrastructure/docs/adopting-in-a-new-project.md#8-calling-conventions-what-every-consumer-looks-like) |
 | Agentic loop; build matrix | [adopting § 4](third_party/ANTfrastructure/docs/adopting-in-a-new-project.md#4-the-agentic-loop), [`windows-agentic-loop.md`](third_party/ANTfrastructure/docs/windows-agentic-loop.md), [`agentic-loop-build-matrix.md`](third_party/ANTfrastructure/docs/agentic-loop-build-matrix.md) |
 | The Windows image; building inside it | [`windows-builds.md`](third_party/ANTfrastructure/docs/windows-builds.md), [`windows-container-build-performance.md`](third_party/ANTfrastructure/docs/windows-container-build-performance.md) |
-| Shared sccache | [§ Two cache levels](third_party/ANTfrastructure/docs/windows-build-resources.md#two-cache-levels), [`linux/sccache-s3/README.md`](third_party/ANTfrastructure/linux/sccache-s3/README.md) |
+| Shared sccache | [§ Two cache levels](third_party/ANTfrastructure/docs/windows-build-resources.md#two-cache-levels), [`third_party/ANTfrastructure/linux/sccache-s3/README.md`](third_party/ANTfrastructure/linux/sccache-s3/README.md) |
 | Windows arm64 cross builds | [`windows-cross-builds.md`](third_party/ANTfrastructure/docs/windows-cross-builds.md) |
 | The Linux image locally; WSL VM sizing; Windows-on-Arm host | [`rancher-desktop-linux-containers.md`](third_party/ANTfrastructure/docs/rancher-desktop-linux-containers.md), [§ Sizing the VM](third_party/ANTfrastructure/docs/rancher-desktop-linux-containers.md#sizing-the-vm-for-container-builds), [`windows-on-arm-dev-host.md`](third_party/ANTfrastructure/docs/windows-on-arm-dev-host.md) |
 | CI lanes and the release; CI status with `gh` | [`branch-and-release-strategy.md`](third_party/ANTfrastructure/docs/branch-and-release-strategy.md), [`ci-build-triggers.md`](third_party/ANTfrastructure/docs/ci-build-triggers.md), [`github-cli-pipeline-monitoring.md`](third_party/ANTfrastructure/docs/github-cli-pipeline-monitoring.md) |
 | Dependency upgrades; branch tips; a rewritten history | [`dependency-updates.md`](third_party/ANTfrastructure/docs/dependency-updates.md), [adopting § Submodules](third_party/ANTfrastructure/docs/adopting-in-a-new-project.md#submodule-maintenance) |
-| Lint and format rules; the shared CMake modules | [`code-quality-tooling.md`](third_party/ANTfrastructure/docs/code-quality-tooling.md), [`cmake/README.md`](third_party/ANTfrastructure/cmake/README.md) |
+| Lint and format rules; the shared CMake modules | [`code-quality-tooling.md`](third_party/ANTfrastructure/docs/code-quality-tooling.md), [`third_party/ANTfrastructure/cmake/README.md`](third_party/ANTfrastructure/cmake/README.md) |
 
 ### Rule: Reusable Work Belongs in ANTfrastructure
 
@@ -84,19 +84,19 @@ pushed **first** (CI resolves its actions at `@develop`), with the submodule pin
 
 | This repo | Upstream driver (in `third_party/ANTfrastructure/`) |
 | --- | --- |
-| `scripts/windows/Build-Windows-Container.ps1` | `windows/scripts/build/Invoke-RepoContainerBuild.ps1` (→ `WindowsContainerBuild.Reuse.psm1`) |
-| `scripts/linux/cmake-configure-build.sh` / `run-ctest.sh` | `linux/scripts/lib/cmake-build.sh` / `ctest-run.sh` |
-| `scripts/windows/Build-SlangShaders.ps1` / `scripts/linux/compile-slang-shaders.sh` | `windows/scripts/modules/WindowsSlang.Common.psm1` / `linux/scripts/lib/slang-compile.sh` |
-| `scripts/linux/docs-build-web.sh` | `linux/scripts/lib/docs-build.sh`, after this repo's WebGPU demo build |
-| `scripts/windows/Compare-PerfBaseline.ps1` | `windows/scripts/modules/WindowsPerfBaseline.Common.psm1` |
-| `scripts/windows/Invoke-ClangCl{Profile,Release}.ps1` / `scripts/linux/run-{debug,profile,release}.sh` | `windows/scripts/modules/WindowsAppRunner.Common.psm1` / `linux/scripts/lib/app-runner.sh` |
-| `scripts/linux/run-static-analysis-format.sh` / `build-coverage-{gcovr,llvm}.sh` | `linux/scripts/lib/code-quality.sh` / `coverage.sh` |
-| `scripts/linux/wasm-size-budget.sh` / `scripts/windows/Test-WasmSizeBudget.ps1` | `linux/scripts/lib/wasm-opt.sh` / `windows/scripts/modules/WindowsWasmOpt.Common.psm1` |
-| `scripts/linux/run-cargo-tests.sh` / `run-cargo-lints.sh` | `linux/scripts/02-toolchain/rust/cargo_test.sh` / `cargo_fmt_clippy.sh` |
+| `scripts/windows/Build-Windows-Container.ps1` | `third_party/ANTfrastructure/windows/scripts/build/Invoke-RepoContainerBuild.ps1` (→ `WindowsContainerBuild.Reuse.psm1`) |
+| `scripts/linux/cmake-configure-build.sh` / `run-ctest.sh` | `third_party/ANTfrastructure/linux/scripts/lib/cmake-build.sh` / `ctest-run.sh` |
+| `scripts/windows/Build-SlangShaders.ps1` / `scripts/linux/compile-slang-shaders.sh` | `third_party/ANTfrastructure/windows/scripts/modules/WindowsSlang.Common.psm1` / `third_party/ANTfrastructure/linux/scripts/lib/slang-compile.sh` |
+| `scripts/linux/docs-build-web.sh` | `third_party/ANTfrastructure/linux/scripts/lib/docs-build.sh`, after this repo's WebGPU demo build |
+| `scripts/windows/Compare-PerfBaseline.ps1` | `third_party/ANTfrastructure/windows/scripts/modules/WindowsPerfBaseline.Common.psm1` |
+| `scripts/windows/Invoke-ClangCl{Profile,Release}.ps1` / `scripts/linux/run-{debug,profile,release}.sh` | `third_party/ANTfrastructure/windows/scripts/modules/WindowsAppRunner.Common.psm1` / `third_party/ANTfrastructure/linux/scripts/lib/app-runner.sh` |
+| `scripts/linux/run-static-analysis-format.sh` / `build-coverage-{gcovr,llvm}.sh` | `third_party/ANTfrastructure/linux/scripts/lib/code-quality.sh` / `coverage.sh` |
+| `scripts/linux/wasm-size-budget.sh` / `scripts/windows/Test-WasmSizeBudget.ps1` | `third_party/ANTfrastructure/linux/scripts/lib/wasm-opt.sh` / `third_party/ANTfrastructure/windows/scripts/modules/WindowsWasmOpt.Common.psm1` |
+| `scripts/linux/run-cargo-tests.sh` / `run-cargo-lints.sh` | `third_party/ANTfrastructure/linux/scripts/02-toolchain/rust/cargo_test.sh` / `cargo_fmt_clippy.sh` |
 | `scripts/linux/run-lint-gates.sh`, `renovate-local.sh`, `ci-image-ref.sh` | the `linux/scripts/` files of the same names |
-| `scripts/windows/Invoke-SyncValidation.ps1` / `Test-AllConfigs.ps1` | `windows/scripts/modules/WindowsVulkanValidation.Common.psm1` / `WindowsBuildSweep.Common.psm1` |
-| `scripts/agentic-loop/Invoke-AgenticLoop.ps1` / `Run-AgenticLoop.sh` | `windows/scripts/modules/WindowsAgenticLoop.Common.psm1` / `linux/scripts/lib/agentic-loop.sh` |
-| `scripts/windows/generated-artifacts.txt` (pathspecs) | `shared/windows/tests/Repo.GeneratedArtifacts.Tests.ps1` |
+| `scripts/windows/Invoke-SyncValidation.ps1` / `Test-AllConfigs.ps1` | `third_party/ANTfrastructure/windows/scripts/modules/WindowsVulkanValidation.Common.psm1` / `WindowsBuildSweep.Common.psm1` |
+| `scripts/agentic-loop/Invoke-AgenticLoop.ps1` / `Run-AgenticLoop.sh` | `third_party/ANTfrastructure/windows/scripts/modules/WindowsAgenticLoop.Common.psm1` / `third_party/ANTfrastructure/linux/scripts/lib/agentic-loop.sh` |
+| `scripts/windows/generated-artifacts.txt` (pathspecs) | `third_party/ANTfrastructure/shared/windows/tests/Repo.GeneratedArtifacts.Tests.ps1` |
 | `cmake/ProjectOptions.cmake` | `cmake/*.cmake` |
 
 `Invoke-ClangClDebug.ps1` keeps its own flow (CTest and the fuzz executables before launching) but takes
@@ -226,20 +226,20 @@ on by default (Fifo); the golden harness pins it off.
 ### Code Conventions (C++ engine)
 
 - **Exceptions are disabled** (`-fno-exceptions`, `/EHs-`, `VULKAN_HPP_NO_EXCEPTIONS`). On creation and
-  allocation calls, `x = vkCheck(device.createX(info), "msg")` (`common/Utilities.hpp`) unwraps a
+  allocation calls, `x = vkCheck(device.createX(info), "msg")` (`Src/GraphicsEngineVulkan/common/Utilities.hpp`) unwraps a
   `ResultValue` and `vkCheck(result, "msg")` checks a bare result; both log and abort. `ASSERT_VULKAN` is retired.
 - Build graphics pipelines with `kataglyphis.vulkan.pipeline_builder`, naming the pass's attachment formats
   (`setRenderingFormats`, `setViewMask`), never a hand-rolled create-info chain.
-- Every pass uses dynamic rendering (`common/RenderingHelper.hpp`) and sync2 barriers
-  (`common/ImageBarrierHelper.hpp`) and owns the layout transitions around it; there is no `VkRenderPass` or
+- Every pass uses dynamic rendering (`Src/GraphicsEngineVulkan/common/RenderingHelper.hpp`) and sync2 barriers
+  (`Src/GraphicsEngineVulkan/common/ImageBarrierHelper.hpp`) and owns the layout transitions around it; there is no `VkRenderPass` or
   `VkFramebuffer`. A device without `dynamicRendering` and `synchronization2` is rejected at selection.
 - The scene targets are one set for every frame in flight, so a pass's first barrier on one waits out the previous
   frame's use. A scene pass takes `VulkanRenderer::sceneExtent()`, never the swapchain's
   ([`post-processing.md`](docs/source/post-processing.md#the-scene-targets)).
 - Memory goes through VMA; `VulkanBuffer`/`VulkanImage` are move-only and release in the destructor (`cleanUp()`
-  is idempotent, for early teardown). `pipeline_cache/kataglyphis_pipeline.cache` is written on graceful shutdown only.
+  is idempotent, for early teardown). Graceful shutdown alone writes the file pipeline_cache/kataglyphis_pipeline.cache.
 - Slang emits `"main"` as the SPIR-V entry point, so every `pName` is `"main"`. Clip-space y is down in Vulkan and
-  up in WebGPU: a fullscreen pass inverts its uv with `fullscreen_uv_to_ndc` (`common/fullscreen.slang`), never by hand.
+  up in WebGPU: a fullscreen pass inverts its uv with `fullscreen_uv_to_ndc` (`third_party/OxidANT/shaders/common/fullscreen.slang`), never by hand.
 - The editor docks beside the scene and `projection` centres the camera in the free rect: screen-space code must
   derive from `projection`/`inv_projection`. The golden harness hides the editor (`setOverlayVisible(false)`).
 
@@ -281,7 +281,7 @@ Prefer local runs: [how](https://github.com/Kataglyphis/ANTfrastructure/blob/dev
   `Test-GpuTimingBudget.ps1` are local tools ([GPU pass budgets](docs/source/gpu-golden-testing.md#gpu-pass-budgets)).
   Preserve `Compare-RendererPixels.ps1`'s three thresholds, messages and failure exit code; its exit 2 is never a pass.
 - **Pester** (`scripts/windows/tests/`) holds project-specific suites only; an upstream module's suite goes upstream.
-  After an upstream change, run the hub's `windows/scripts/tests/Invoke-Tests.ps1`.
+  After an upstream change, run the hub's `third_party/ANTfrastructure/windows/scripts/tests/Invoke-Tests.ps1`.
 - Now and then also run `clangcl-profile`, sync validation, `Test-AllConfigs.ps1`.
 
 **Adding tests is always in scope.** A behaviour fix arrives with a test that would have caught it. Prefer

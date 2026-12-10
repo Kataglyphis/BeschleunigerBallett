@@ -212,6 +212,16 @@ TEST(BuildIntegrity, ShaderSharingDocCoversEveryKnownLoaderDivergence)
       << joinViolations(missing);
 }
 
+// The doc names sources by repo path; manifest keys are relative to the shader roots.
+std::string strip_doc_root(const std::string &source)
+{
+    static const std::string kRoots[] = { "third_party/OxidANT/shaders/", "Resources/ShadersSlang/" };
+    for (const auto &root : kRoots) {
+        if (source.starts_with(root)) { return source.substr(root.size()); }
+    }
+    return source;
+}
+
 // The shader-targets marker table; std::nullopt without the markers, so an empty map cannot match vacuously.
 std::optional<std::map<std::string, std::string>> parse_shader_targets_marker(const fs::path &doc_path)
 {
@@ -236,7 +246,7 @@ std::optional<std::map<std::string, std::string>> parse_shader_targets_marker(co
         if (!in_block) { continue; }
 
         std::smatch match;
-        if (std::regex_search(line, match, kRowPattern)) { rows[match[1].str()] = match[2].str(); }
+        if (std::regex_search(line, match, kRowPattern)) { rows[strip_doc_root(match[1].str())] = match[2].str(); }
     }
 
     if (!saw_block) { return std::nullopt; }
@@ -249,7 +259,8 @@ std::optional<std::map<std::string, std::string>> parse_shared_module_targets_ma
     const auto lines = readFileLines(doc_path);
     if (!lines) { return std::nullopt; }
 
-    static const std::regex kRowPattern(R"(\|\s*`(common/[^`]+)`\s*\|\s*(spirv|wgsl|both|\(unused\))\s*\|)");
+    static const std::regex kRowPattern(R"(\|\s*`((?:third_party/OxidANT/shaders/|Resources/ShadersSlang/)?)"
+                                        R"(common/[^`]+)`\s*\|\s*(spirv|wgsl|both|\(unused\))\s*\|)");
 
     std::map<std::string, std::string> rows;
     bool in_block = false;
@@ -267,7 +278,7 @@ std::optional<std::map<std::string, std::string>> parse_shared_module_targets_ma
         if (!in_block) { continue; }
 
         std::smatch match;
-        if (std::regex_search(line, match, kRowPattern)) { rows[match[1].str()] = match[2].str(); }
+        if (std::regex_search(line, match, kRowPattern)) { rows[strip_doc_root(match[1].str())] = match[2].str(); }
     }
 
     if (!saw_block) { return std::nullopt; }
