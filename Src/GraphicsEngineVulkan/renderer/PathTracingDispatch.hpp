@@ -56,7 +56,7 @@ constexpr auto pathTracingSamplesPerDispatch(uint32_t samples,
     return std::min(static_cast<uint32_t>(fit), std::max(samples, 1U));
 }
 
-// The frame's dispatches: every pixel gets `samples` more after `accumulated`, chunk by chunk, each over every tile.
+// Every pixel gets `samples` more after `accumulated`: one dispatch if the frame fits the budget, else chunks over tiles.
 inline auto planPathTracingDispatches(uint32_t width,
   uint32_t height,
   uint32_t samples,
@@ -64,15 +64,26 @@ inline auto planPathTracingDispatches(uint32_t width,
   uint64_t accumulated,
   uint64_t budget = kPathTracingDispatchSegments) -> std::vector<PathTracingDispatch>
 {
+    constexpr uint64_t kMaxAccumulated = std::numeric_limits<uint32_t>::max();
     width = std::max(width, 1U);
     height = std::max(height, 1U);
     samples = std::max(samples, 1U);
+    const uint64_t frame_segments =
+      uint64_t{ width } * height * uint64_t{ std::max(segments_per_sample, 1U) } * samples;
+    if (frame_segments <= budget) {
+        return { PathTracingDispatch{ .x = 0,
+          .y = 0,
+          .width = width,
+          .height = height,
+          .first_sample = 0,
+          .samples = samples,
+          .accumulated = static_cast<uint32_t>(std::min(accumulated, kMaxAccumulated)) } };
+    }
     const uint32_t chunk = pathTracingSamplesPerDispatch(samples, segments_per_sample, budget);
     const std::size_t tiles = static_cast<std::size_t>((width + kPathTracingTileSize - 1U) / kPathTracingTileSize)
                               * ((height + kPathTracingTileSize - 1U) / kPathTracingTileSize);
     std::vector<PathTracingDispatch> dispatches;
     dispatches.reserve(static_cast<std::size_t>((samples + chunk - 1U) / chunk) * tiles);
-    constexpr uint64_t kMaxAccumulated = std::numeric_limits<uint32_t>::max();
     for (uint32_t first_sample = 0; first_sample < samples;) {
         const uint32_t count = std::min(chunk, samples - first_sample);
         const uint64_t before = std::min(accumulated, kMaxAccumulated - first_sample) + first_sample;

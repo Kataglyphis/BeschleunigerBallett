@@ -769,8 +769,10 @@ TEST(GoldenRender, PathTracingSplitsAFrameWithoutChangingItsMean)
         return "path tracer: " + std::to_string(dispatches) + " dispatches a frame, up to " + std::to_string(samples)
                + " samples of " + std::to_string(bounces) + " bounces each";
     };
+    // At one bounce the whole frame fits the budget, so the warm-up is one dispatch; at two it splits into tiles.
+    const std::size_t warm_up = Kataglyphis::planPathTracingDispatches(width, height, 4, 1, 0).size();
     const std::vector<std::string> expected_plans = {
-        plan_line(tiles, 4, 1), plan_line(tiles, 4, 2), plan_line(chunks, 1, 2)
+        plan_line(warm_up, 4, 1), plan_line(tiles, 4, 2), plan_line(chunks, 1, 2)
     };
     EXPECT_EQ(dispatch_plan_lines(capture), expected_plans)
       << "the renderer must log the warm-up's, the whole and the split frame's plan, each once";

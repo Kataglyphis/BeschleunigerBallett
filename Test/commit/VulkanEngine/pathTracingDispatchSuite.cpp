@@ -53,6 +53,26 @@ TEST(PathTracingDispatchUnit, EveryPixelGetsEverySampleExactlyOnce)
     }
 }
 
+// A frame whose whole work fits the budget is one dispatch, the work at exactly the budget included.
+TEST(PathTracingDispatchUnit, AFrameThatFitsTheBudgetIsOneDispatch)
+{
+    const std::vector<PathTracingDispatch> small = planPathTracingDispatches(1200, 768, 1, 2, 7);
+    ASSERT_EQ(small.size(), 1U);
+    EXPECT_EQ(small[0].x, 0U);
+    EXPECT_EQ(small[0].width, 1200U);
+    EXPECT_EQ(small[0].height, 768U);
+    EXPECT_EQ(small[0].samples, 1U);
+    EXPECT_EQ(small[0].accumulated, 7U);
+    EXPECT_EQ(coverage(1200, 768, small), std::vector<uint32_t>(1200U * 768U, 1U));
+
+    // 256 x 256 pixels at 64 segments each is exactly one budget: still one dispatch.
+    const std::vector<PathTracingDispatch> exact = planPathTracingDispatches(256, 256, 1, 64, 0);
+    ASSERT_EQ(exact.size(), 1U);
+    EXPECT_EQ(uint64_t{ exact[0].width } * exact[0].height * exact[0].samples * 64U, kPathTracingDispatchSegments);
+    // 512 x 256 is over the budget, so it splits into its two tiles again.
+    EXPECT_EQ(planPathTracingDispatches(512, 256, 1, 64, 0).size(), 2U);
+}
+
 TEST(PathTracingDispatchUnit, NoDispatchTracesPastTheBudget)
 {
     for (const auto &[samples, bounces] :

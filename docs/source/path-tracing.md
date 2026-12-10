@@ -28,7 +28,7 @@ wrote, and sync validation tracks a storage image whole, so it reports even
 disjoint tiles as a write-after-write (wgpu orders Rust's dispatches so
 too). At the editor's maxima, 64 paths of 16 bounces, one unplanned dispatch
 put about 2,000 rays into every pixel, which can outlast Windows' 2 s TDR; planned, a 1200 x 768 frame is 16 chunks of 4
-samples over 15 tiles. At the defaults (8 spp, 8 bounces) a chunk holds the
+samples over 15 tiles. A frame whose whole work fits the budget is one dispatch, with no barrier between tiles. At the defaults (8 spp, 8 bounces) a chunk holds the
 whole frame's samples, so only the tiles split it. The renderer logs the plan
 (`path tracer: N dispatches a frame, up to S samples of B bounces each`)
 whenever one of the three changes, and `KATAGLYPHIS_PT_DISPATCH_SEGMENTS=<n>`,

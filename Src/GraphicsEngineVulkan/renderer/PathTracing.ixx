@@ -47,7 +47,7 @@ class PathTracing
 
     void shaderHotReload(std::span<const vk::DescriptorSetLayout> descriptor_set_layouts);
 
-    // One dispatch per tile and sample chunk of planPathTracingDispatches, each within its segment budget.
+    // One dispatch per tile and sample chunk of planPathTracingDispatches, each within its segment budget; a frame that fits the budget whole is one dispatch.
     void recordCommands(vk::CommandBuffer &commandBuffer,
       VulkanImage &vulkanImage,
       VulkanImage &accumulationImage,
