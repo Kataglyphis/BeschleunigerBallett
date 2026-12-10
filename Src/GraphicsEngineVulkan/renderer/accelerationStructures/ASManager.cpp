@@ -1,6 +1,7 @@
 module;
 #include "common/ImageBarrierHelper.hpp"
 #include "common/Utilities.hpp"
+#include "renderer/FrameRetireQueue.hpp"
 #include "renderer/accelerationStructures/BlasCompaction.hpp"
 #include "renderer/accelerationStructures/BlasGeometryLimits.hpp"
 #include "renderer/accelerationStructures/BlasReuse.hpp"
