@@ -273,12 +273,12 @@ validation-layer-clean runtime check where rendering changed.
 
 ## Verification pattern
 
-The canonical description of the per-unit verification loop - container
+The canonical description of the per-unit verification loop lives in
+[`docs/source/gpu-golden-testing.md`](gpu-golden-testing.md). It covers the container
 build (tar-pipe transport by default), running
 build-clangcl-debug/commitTestSuite.exe (generated, not in the tree) directly from the repo root, the
 fresh-container rule for module-interface and shared-header changes, the
-validation-grep runtime check, and the cheap shader-only iteration path -
-lives in [`docs/source/gpu-golden-testing.md`](gpu-golden-testing.md). `AGENTS.md`
+validation-grep runtime check, and the cheap shader-only iteration path. `AGENTS.md`
 links there rather than restating it.
 
 ## The instrument playbook (earned, not designed)

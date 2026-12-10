@@ -262,7 +262,7 @@ KATAGLYPHIS_PT_GOLDEN_VARIANT=light bash ./scripts/linux/run-ctest.sh --virtual-
 The shared procedure is in [Windows GPU test runs](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/windows-gpu-test-runs.md). It covers the fresh container build, the rebuild without the cache, the run in the interactive session, the session facts and the approvals.
 
 The container build delivers the test executable into the working tree at
-build-clangcl-debug/commitTestSuite.exe (generated, not in the tree); on a host with a GPU it runs the golden tests for real.
+build-clangcl-debug/commitTestSuite.exe (generated, not in the tree). On a host with a GPU it runs the golden tests for real.
 Invoke it directly (the host's `ctest` cannot read the container-generated CMake tree), **from the
 repository root**:
 

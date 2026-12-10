@@ -49,7 +49,7 @@ profile/TSan/sync-validation runs).
 - [Documentation Workflow](documentation_workflow.md): Sphinx, Doxygen, Graphviz
 - [Literature](literature.md): the tutorials and papers behind the renderer
 - **Graphviz Include Graphs** (`graphviz_files.rst`): the stable entry page for generated diagrams
-- **API Reference** (api/library_root.rst, generated, not in the tree): the C++ API landing page; once Doxygen XML has been generated, the generated Exhale output replaces it
+- **API Reference** (api/library_root.rst, generated, not in the tree): the C++ API landing page. Once Doxygen XML has been generated, the generated Exhale output replaces it
 
 The last two pages are **written by the docs build** (`graphviz_generator.py`, and exhale or
 the placeholder `conf.py` writes when no Doxygen XML is present), so they exist in a built

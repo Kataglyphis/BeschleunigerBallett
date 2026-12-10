@@ -571,7 +571,7 @@ translated the Rust renderer's hand-written WGSL into SPIR-V/GLSL for the C++
 side, opt-in via a `-ExportWgslShaders` flag on `Build-Windows.ps1` /
 `Build-Windows-Container.ps1`, output to the gitignored
 `Resources/Shaders/generated/`. It shared *functions* (a
-Resources/Shaders/generated/aces.glsl (generated, not in the tree)/`brdf.glsl` `#include` POC worked) but
+Resources/Shaders/generated/aces.glsl (generated, not in the tree) and `brdf.glsl` `#include` POC worked). It
 never *entry points*, for the binding-model mismatch above; that limit
 motivated the Slang migration.
 

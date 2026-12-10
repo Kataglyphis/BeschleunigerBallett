@@ -237,7 +237,7 @@ on by default (Fifo); the golden harness pins it off.
   frame's use. A scene pass takes `VulkanRenderer::sceneExtent()`, never the swapchain's
   ([`post-processing.md`](docs/source/post-processing.md#the-scene-targets)).
 - Memory goes through VMA; `VulkanBuffer`/`VulkanImage` are move-only and release in the destructor (`cleanUp()`
-  is idempotent, for early teardown). pipeline_cache/kataglyphis_pipeline.cache (generated, not in the tree) is written on graceful shutdown only.
+  is idempotent, for early teardown). Graceful shutdown alone writes the file pipeline_cache/kataglyphis_pipeline.cache.
 - Slang emits `"main"` as the SPIR-V entry point, so every `pName` is `"main"`. Clip-space y is down in Vulkan and
   up in WebGPU: a fullscreen pass inverts its uv with `fullscreen_uv_to_ndc` (`third_party/OxidANT/shaders/common/fullscreen.slang`), never by hand.
 - The editor docks beside the scene and `projection` centres the camera in the free rect: screen-space code must
