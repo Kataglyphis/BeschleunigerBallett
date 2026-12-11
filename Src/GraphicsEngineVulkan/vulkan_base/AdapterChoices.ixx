@@ -232,7 +232,9 @@ struct AdapterChoice
     bool unmatchedRequest = false;
     // --gpu asked for a type and no usable adapter is one.
     bool unmatchedMode = false;
-    friend bool operator==(const AdapterChoice &, const AdapterChoice &) = default;
+    // GCC 16.2 segfaults on a defaulted operator== in an exported struct; this compares the same members.
+    friend bool operator==(const AdapterChoice &a, const AdapterChoice &b)
+    { return a.index == b.index && a.unmatchedRequest == b.unmatchedRequest && a.unmatchedMode == b.unmatchedMode; }
 };
 
 constexpr auto adapterMatchesMode(AdapterClass type, GpuSelectionMode mode) -> bool
