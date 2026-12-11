@@ -3,7 +3,6 @@
 #include "ScopedDispatchFault.hpp"
 #include "ScopedLogCapture.hpp"
 #include "vulkan_base/PhysicalDeviceChoices.hpp"
-#include "vulkan_base/UploadRoute.hpp"
 
 #include <array>
 #include <chrono>
@@ -21,6 +20,7 @@ import kataglyphis.vulkan.gltf_loader;
 import kataglyphis.vulkan.model;
 import kataglyphis.vulkan.renderer;
 import kataglyphis.vulkan.texture;
+import kataglyphis.vulkan.upload_route;
 
 using namespace Kataglyphis::TestSupport::GoldenRender;
 

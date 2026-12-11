@@ -200,7 +200,7 @@ most two rings are in flight, so only a load past two fills waits, for the oldes
 that wait ends without them, as on a lost device, the fill takes a ring past the bound.
 
 The fills copy on a transfer-only queue family where the device has one, else on a compute one
-without graphics (`pickUploadFamily`, `Src/GraphicsEngineVulkan/vulkan_base/UploadRoute.hpp`). Each fill then releases its
+without graphics (`pickUploadFamily`, `Src/GraphicsEngineVulkan/vulkan_base/UploadRoute.ixx`). Each fill then releases its
 images and buffers to the graphics family. A graphics-queue submit waits on the copies' timeline and
 acquires them, so every later graphics command reads the finished fill, the BLAS build included.
 Each queue signals a timeline of its own. The acquire is recorded before the copies are submitted,

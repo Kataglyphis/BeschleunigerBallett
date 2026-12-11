@@ -3,7 +3,6 @@ module;
 #include "common/ResultReturningCalls.hpp"
 #include "common/Utilities.hpp"
 #include "spdlog/spdlog.h"
-#include "vulkan_base/UploadRoute.hpp"
 
 #include <algorithm>
 #include <array>
@@ -19,6 +18,7 @@ module kataglyphis.vulkan.upload_queue;
 import kataglyphis.vulkan.buffer;
 import kataglyphis.vulkan.debug;
 import kataglyphis.vulkan.device;
+import kataglyphis.vulkan.upload_route;
 
 using namespace Kataglyphis;
 

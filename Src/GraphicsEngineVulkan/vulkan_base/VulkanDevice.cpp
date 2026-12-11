@@ -10,7 +10,6 @@ module;
 #include "spdlog/spdlog.h"
 #include "vulkan_base/AdapterChoices.hpp"
 #include "vulkan_base/PhysicalDeviceChoices.hpp"
-#include "vulkan_base/UploadRoute.hpp"
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
@@ -26,6 +25,7 @@ module kataglyphis.vulkan.device;
 
 import kataglyphis.shared.util.resource_paths;
 import kataglyphis.vulkan.debug;
+import kataglyphis.vulkan.upload_route;
 
 namespace {
 

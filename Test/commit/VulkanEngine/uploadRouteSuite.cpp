@@ -1,12 +1,12 @@
 // The upload family's choice and the barriers that hand a fill from it to the graphics queue.
-#include "vulkan_base/UploadRoute.hpp"
-
 #include <array>
 #include <cstdint>
 #include <gtest/gtest.h>
 #include <optional>
 #include <vector>
 #include <vulkan/vulkan.hpp>
+
+import kataglyphis.vulkan.upload_route;
 
 using Kataglyphis::QueueFamilyShape;
 using Kataglyphis::UploadedImage;

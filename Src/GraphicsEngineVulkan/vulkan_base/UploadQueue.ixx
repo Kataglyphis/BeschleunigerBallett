@@ -9,12 +9,12 @@ module;
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
-#include "vulkan_base/UploadRoute.hpp"
-
 export module kataglyphis.vulkan.upload_queue;
 
 import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.buffer;
+// Re-exported: the route and ownership types are part of this module's interface.
+export import kataglyphis.vulkan.upload_route;
 
 export namespace Kataglyphis {
 

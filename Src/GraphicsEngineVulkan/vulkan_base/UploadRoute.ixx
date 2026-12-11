@@ -1,4 +1,4 @@
-#pragma once
+module;
 
 #include "common/ImageBarrierHelper.hpp"
 
@@ -10,7 +10,9 @@
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
-namespace Kataglyphis {
+export module kataglyphis.vulkan.upload_route;
+
+export namespace Kataglyphis {
 
 /// What the upload family's choice reads of one queue family.
 struct QueueFamilyShape
