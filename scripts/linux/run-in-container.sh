@@ -14,6 +14,7 @@ antfrastructure_exec linux/scripts/run-in-ci-image.sh "${REPO_ROOT}" \
   --user 0:0 \
   --env HOME=/tmp/home \
   --env CARGO_HOME=/cargo \
+  --env KATAGLYPHIS_IN_CONTAINER=1 \
   --volume bb-build:/build \
   --volume bb-cargo:/cargo \
   --volume bb-sccache:/var/cache/sccache \

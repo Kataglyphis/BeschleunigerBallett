@@ -200,9 +200,11 @@ bash ./scripts/linux/run-in-container.sh bash ./scripts/linux/cmake-configure-bu
   --preset linux-debug-clang --build-dir /build/debug --build-config Debug
 ```
 
+The build scripts refuse a host run: `require_container_run` in `scripts/linux/lib/common.sh` stops them unless the launcher has set `KATAGLYPHIS_IN_CONTAINER=1`.
+
 The shared S3 level is not wired yet: the hub's runner has no secret mount for `/run/secrets/sccache_s3`.
 
-Other helpers: `scripts/linux/run-ctest.sh`, `scripts/linux/build-coverage-gcovr.sh`,
+Other helpers, also through the launcher: `scripts/linux/run-ctest.sh`, `scripts/linux/build-coverage-gcovr.sh`,
 `scripts/linux/build-coverage-llvm.sh`, `scripts/linux/run-perf-suite.sh`,
 `scripts/linux/compare-renderer-pixels.sh` (both renderers' Dinosaurs frames, graded structurally).
 
