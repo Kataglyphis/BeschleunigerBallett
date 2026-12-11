@@ -20,7 +20,6 @@
 #include "common/host_device_shared_vars.hpp"
 #include "gui/DoubleClickWindow.hpp"
 #include "scene/atmospheric_effects/clouds/CloudDispatch.hpp"
-#include "vulkan_base/AdapterChoices.hpp"
 
 #include <GLFW/glfw3.h>
 #include <imgui.h>
@@ -37,6 +36,7 @@ import kataglyphis.shared.imgui.fonts;
 import kataglyphis.shared.imgui.layout;
 import kataglyphis.shared.imgui.style;
 import kataglyphis.shared.imgui.widgets;
+import kataglyphis.vulkan.adapter_choices;
 
 import kataglyphis.vulkan.debug;
 import kataglyphis.vulkan.device;

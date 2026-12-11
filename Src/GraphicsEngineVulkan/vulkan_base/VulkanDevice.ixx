@@ -2,7 +2,6 @@ module;
 
 #include "renderer/SwapChainDetails.hpp"
 #include "scene/TextureFit.hpp"
-#include "vulkan_base/AdapterChoices.hpp"
 #include "vulkan_base/PhysicalDeviceChoices.hpp"
 #include <cstddef>
 #include <memory>
@@ -13,6 +12,7 @@ module;
 
 export module kataglyphis.vulkan.device;
 
+export import kataglyphis.vulkan.adapter_choices;
 import kataglyphis.vulkan.allocator;
 import kataglyphis.vulkan.instance;
 import kataglyphis.vulkan.queue_family_indices;

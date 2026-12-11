@@ -9,7 +9,6 @@ module;
 
 #include "oxidant_bridge/quality.h"
 #include "spdlog/spdlog.h"
-#include "vulkan_base/AdapterChoices.hpp"
 
 module kataglyphis.vulkan.quality_preset;
 

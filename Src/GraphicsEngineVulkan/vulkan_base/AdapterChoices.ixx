@@ -1,4 +1,4 @@
-#pragma once
+module;
 
 #include <algorithm>
 #include <cctype>
@@ -13,8 +13,10 @@
 
 #include "vulkan_base/PhysicalDeviceChoices.hpp"
 
+export module kataglyphis.vulkan.adapter_choices;
+
 // OxidANT's adapter.rs in Vulkan terms, pure for tests without a GPU; BuildIntegrity.AdapterChoicesFollowRustsAdapterRs.
-namespace Kataglyphis {
+export namespace Kataglyphis {
 
 // The CLI flag and variable that name an adapter by a case-insensitive part of its entry label.
 inline constexpr std::string_view kAdapterFlag = "--adapter";

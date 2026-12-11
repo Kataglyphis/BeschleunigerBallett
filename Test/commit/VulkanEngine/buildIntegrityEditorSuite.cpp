@@ -23,11 +23,10 @@
 #include "BuildIntegrityScan.hpp"
 #include "renderer/PathTracingDispatch.hpp"
 #include "renderer/PathTracingHistory.hpp"
-#include "vulkan_base/AdapterChoices.hpp"
 
 import kataglyphis.shared.frontend.key_bindings;
+import kataglyphis.vulkan.adapter_choices;
 import kataglyphis.vulkan.command_line;
-import kataglyphis.vulkan.gpu_timing;
 import kataglyphis.vulkan.gui_renderer_shared_vars;
 import kataglyphis.vulkan.gui_scene_shared_vars;
 import kataglyphis.vulkan.render_scale;
@@ -431,7 +430,7 @@ TEST(BuildIntegrity, GpuTimingMatchesTheRustRenderersTaxonomy)
     std::smatch window;
     ASSERT_TRUE(std::regex_search(*rust, window, std::regex(R"(const AVERAGE_WINDOW: usize = (\d+);)")))
       << rust_path.string() << " has no AVERAGE_WINDOW";
-    EXPECT_EQ(std::to_string(Kataglyphis::GpuTimingSubsystem::GpuPassAverage::WINDOW), window[1].str())
+    EXPECT_EQ(std::to_string(FrontendShared::GPU_PASS_AVERAGE_WINDOW), window[1].str())
       << "the C++ GUI averages its pass times over another window than the Rust renderer's";
 }
 
@@ -834,7 +833,7 @@ TEST(BuildIntegrity, TheShotIsTheRustViewersSize)
     EXPECT_EQ(std::stoul(size[2].str()), Kataglyphis::kScreenshotHeight);
 }
 
-// AdapterChoices.hpp is adapter.rs in Vulkan terms: its names, texts, label shape, matching and relaunch, and its cases.
+// AdapterChoices.ixx is adapter.rs in Vulkan terms: its names, texts, label shape, matching and relaunch, and its cases.
 TEST(BuildIntegrity, AdapterChoicesFollowRustsAdapterRs)
 {
     const fs::path renderer = repoRoot() / "third_party" / "OxidANT" / "crates" / "webgpu_renderer" / "src";
@@ -879,7 +878,7 @@ TEST(BuildIntegrity, AdapterChoicesFollowRustsAdapterRs)
     }
     EXPECT_GE(vendors, 10U) << "found only " << vendors << " vendor ids in adapter.rs - the scan broke";
 
-    // The rules the header restates; a change to any of them must reach AdapterChoices.hpp and its suite.
+    // The rules the header restates; a change to any of them must reach AdapterChoices.ixx and its suite.
     for (const char *rule : { R"x(format!("{} ({})", label(info, None), api_name(info.backend)))x",
            R"x(wgpu::Backend::Vulkan => "Vulkan")x",
            "let wanted = name.trim().to_lowercase();",

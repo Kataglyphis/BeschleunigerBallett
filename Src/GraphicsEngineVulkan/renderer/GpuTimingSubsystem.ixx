@@ -53,8 +53,7 @@ class GpuTimingSubsystem
     // per-pass milliseconds shown in the GUI.
     struct GpuPassAverage
     {
-        // The Rust renderer's AVERAGE_WINDOW, so both smooth over the same frames.
-        static constexpr uint32_t WINDOW = 32;
+        static constexpr uint32_t WINDOW = FrontendShared::GPU_PASS_AVERAGE_WINDOW;
         std::array<float, WINDOW> samples{};
         uint32_t count{ 0 };
         uint32_t next{ 0 };

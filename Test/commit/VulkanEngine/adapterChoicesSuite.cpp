@@ -11,7 +11,8 @@
 
 #include <vulkan/vulkan.hpp>
 
-#include "vulkan_base/AdapterChoices.hpp"
+#include "vulkan_base/PhysicalDeviceChoices.hpp"
+import kataglyphis.vulkan.adapter_choices;
 
 namespace {
 
