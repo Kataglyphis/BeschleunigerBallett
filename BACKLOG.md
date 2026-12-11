@@ -142,7 +142,7 @@ New in both:
   runs by default: on llvmpipe (Dinosaurs, 1200x768) `Ssao` takes 491 ms in forward against 4 ms deferred, as much
   as the forward draw (`Main` 1012 ms against 516 for `Forward`). Reuse the prepass as the forward pass's depth
   (LessEqual, no depth write; needs invariant positions), or measure on a GPU host first and decide the default.
-- [ ] `C++` **A test unit that imports the renderer costs GCC 5-6 GB and 40-65 s** (M). Clang needs about 1 GB.
+- [b] `C++` **A test unit that imports the renderer costs GCC 5-6 GB and 40-65 s** (M). Clang needs about 1 GB.
   Measured in Phase 22 on arm64 Debug: the import alone holds 4.9 GB under GCC, so each golden file costs
   5.7 GB however short. The thirteen such units (the eight goldens, `commitSuite`, `deviceLossSuite`,
   `editorInputSuite`, `objectNamesSuite`, `renderModesSuite`) compile one at a time under GCC (Ninja pool
@@ -150,6 +150,10 @@ New in both:
   module surface for the tests (the harness and each subject importing only what it reads) would cut both, and would make a finer golden split
   cheap. Measure as Phase 22 did: rerun one unit's compile command from `compile_commands.json` alone and read
   `wait4`'s maxrss (the CI image has no `/usr/bin/time`).
+  Status: the header-unit launcher is ANTfrastructure PR 710, open and not merged. This repo's VMA implementation moved to
+  its own target (c230c895). A local GCC 16.2 run passes (`commitTestSuite`: 957 passed, 182 GPU skips, 0 failed;
+  `compileTestSuite`: 2 of 2), and one test-unit compile (`editorInputSuite`) peaks at 2.4 GB. The header list and the
+  CMake call follow the merge and the submodule pin bump. The time under the launcher is not measured yet.
 - [ ] `C++` **`CloudCompositeAndTracedSkyAreFreeOfSyncHazards` hung once on aarch64 llvmpipe** (S, needs a repro).
   A full local ctest timed out on it at 1500 s, against 20-42 s elsewhere (CI x64 20.1 s, arm64 29.6 s, two solo
   reruns 42 s). Its last line was the BLAS compaction after the model load, so it stalled in the frame loop with
