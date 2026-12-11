@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# run-in-container.sh <command...>: runs the command in the CI image with the build, cargo and sccache disk volumes.
-# The shared S3 level is not wired here: the hub runner has no secret mount for /run/secrets/sccache_s3.
+# run-in-container.sh <command...>; no S3 sccache level: the hub runner has no /run/secrets/sccache_s3 mount.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

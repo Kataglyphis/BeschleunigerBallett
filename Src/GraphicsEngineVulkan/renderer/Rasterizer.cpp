@@ -177,8 +177,7 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
       vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests;
     const vk::AccessFlags2 depth_read_write =
       vk::AccessFlagBits2::eDepthStencilAttachmentRead | vk::AccessFlagBits2::eDepthStencilAttachmentWrite;
-    // The own depth is UNDEFINED and cleared: every frame in flight shares it, so this waits out the last one's reads
-    // and traces. Over the prepass it is read-only, so it waits only for the prepass's SSAO read.
+    // Frames in flight share the depth: this waits out the last frame's use, or only SSAO's read over the prepass.
     const vk::ImageMemoryBarrier2 depth_to_attachment = depthFromPrepass
                                                           ? buildImageMemoryBarrier(depth_image,
                                                               vk::ImageLayout::eShaderReadOnlyOptimal,
@@ -215,8 +214,7 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
       vk::AttachmentLoadOp::eClear,
       vk::AttachmentStoreOp::eStore,
       vk::ClearValue{ vk::ClearColorValue{ std::array<float, 4>{ 0.0F, 0.0F, 0.0F, 0.0F } } });
-    // Stored: the clouds stop their march at it. Over the prepass it is loaded and left as it is: read-only, with no
-    // store, which the validator would count as a write the clouds' transition must wait for.
+    // Stored: the clouds stop their march at it; over the prepass it stays read-only, since a store is a write.
     const vk::RenderingAttachmentInfo depth_attachment =
       depthFromPrepass
         ? buildRenderingAttachmentInfo(
@@ -435,8 +433,7 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::createGraphicsPipeline(
       "Failed to create pipeline layout!");
     debug::nameObject(device->getLogicalDevice(), pipeline_layout, "forward layout");
 
-    // Own depth: Less, written. Over SSAO's prepass depth: LessEqual, never written, since the prepass already holds
-    // exactly this pass's opaque and MASK depth, and a draw passes where that depth is its own.
+    // Over SSAO's prepass: LessEqual and never written, since that depth already holds this pass's draws.
     const auto build_forward = [&](const char *name, bool over_prepass_depth) {
         PipelineBuilder pipeline_builder;
         if (over_prepass_depth) {

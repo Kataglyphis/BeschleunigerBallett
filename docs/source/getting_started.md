@@ -226,7 +226,7 @@ pwsh -ExecutionPolicy Bypass -File .\scripts\windows\Build-Windows.ps1 `
 ```
 
 - `-TargetArch arm64` cross-builds `clangcl-release`, `clangcl-debug` and `clangcl-profile` (the last only with `-SkipPerfTests`) for Windows on Arm inside the container image's arm64 bundle (`:winarm64`). The Release build writes the portable bundle, MSI, ZIP and MSIX to `dist/windows-arm64`; `.github/workflows/windows-arm64-cross.yml` runs that.
-- An x64 build of `clangcl-release` writes the same to `dist/windows-x64`, plus the NSIS installer; `.github/workflows/windows-x64.yml` runs it through `scripts/windows/Invoke-WindowsLane.ps1`, with the CPU tests, the fuzz seeds and the renderer comparisons.
+- An x64 build of `clangcl-release` writes the same to `dist/windows-x64`, plus the NSIS installer. `.github/workflows/windows-x64.yml` runs it through `scripts/windows/Invoke-WindowsLane.ps1`, with the CPU tests, the fuzz seeds and the renderer comparisons.
 - `Build-Windows-Container.ps1` passes `-SkipMsix`, and its default tar transport streams back only `logs` and the build directories, so `dist/` stays in the container. For the packages, push a commit to `develop` whose message carries `[ci windows]` (or run `windows-x64.yml` by hand) and download its `BeschleunigerBallett-windows-x64` artifact.
 - The Release package target uses ANTfrastructure's shared CMake argument builder; `-ParallelJobs` applies to packaging as well as the ordinary build.
 - Sanitizers apply to Debug builds only; `clangcl-debug` enables AddressSanitizer and UBSan by default. There is no Windows TSan preset (clang-cl does not support `-fsanitize=thread` on this target): use `linux-debug-tsan-clang` or `linux-debug-tsan-GNU`.
@@ -301,7 +301,7 @@ bash ./scripts/linux/cmake-configure-build.sh \
 
 The Vulkan SDK environment defaults to the image's `/opt/vulkan/<VULKAN_VERSION>/setup-env.sh`, with the version read from ANTfrastructure's `third_party/ANTfrastructure/linux/scripts/01-core/versions.env`; `--vulkan-setup-script` points it elsewhere.
 
-Artifacts land in the build directory: a TGZ, a DEB and an AppImage (`CPACK_ENABLE_APPIMAGE` defaults to `ON`; `-DCPACK_ENABLE_APPIMAGE=OFF` skips it). CPack uses a readable `appimagetool` from `PATH`, or downloads the release pinned with its SHA256 in ANTfrastructure's `versions.env`; a configure that cannot get a verified tool fails instead of silently dropping the AppImage.
+Artifacts land in the build directory: a TGZ, a DEB and an AppImage (`CPACK_ENABLE_APPIMAGE` defaults to `ON`; `-DCPACK_ENABLE_APPIMAGE=OFF` skips it). CPack uses a readable `appimagetool` from `PATH`, or downloads the release pinned with its SHA256 in ANTfrastructure's `versions.env`. A configure that cannot get a verified tool fails instead of silently dropping the AppImage.
 
 Packages include the original Crytek Sponza CC BY 3.0 text and the scene's source notice beside
 the installed model; the AssetANT archive remains unchanged.
