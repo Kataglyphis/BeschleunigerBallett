@@ -15,10 +15,8 @@ sit under the heading of their priority, an area tag first (`C++`, `Rust`, `Shar
 `Assets`); the executor takes the first `- [ ]` in file order, so the file reads top-down by
 priority. Below the fold every section is sorted the same way, each idea tagged with its level.
 
-Checkbox states: `- [ ]` actionable (the agentic loop's executor picks these up), `- [b]`
-blocked/parked (waiting on a prerequisite or an owner decision; the loop skips these and
-they do not count toward its pending-task queue), `- [x]` done (pruned automatically;
-the CHANGELOG records it).
+Checkbox states: `- [ ]` actionable, `- [b]` blocked/parked (waiting on a prerequisite or an owner decision),
+`- [x]` done (pruned automatically; the CHANGELOG records it).
 
 **GPU verification is no longer blocked on the host.** Several entries used to wait for a
 console session on the RX 9070 XT. Since 2026-09-29 the Linux lane runs `GoldenRender.*` and

@@ -19,7 +19,6 @@ BeschleunigerBallett is a renderer and graphics-engine playground for Vulkan, a 
 | `cmake/` | This project's CMake policy on top of ANTfrastructure's modules |
 | `scripts/linux/` | Linux build, test, coverage, analysis, and docs helpers |
 | `scripts/windows/` | Windows build, run and validation helpers |
-| `scripts/agentic-loop/` | Planner/executor loop config, runners and prompt overlays |
 | `Test/` | Tests |
 | `docs/source/` | This site: the guides, roadmaps, audits and pipeline notes; the Docs table in `AGENTS.md` lists them |
 | `docs/packaging/` | The Linux desktop entry and AppStream file the packages install |

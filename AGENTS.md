@@ -59,7 +59,6 @@ This file links these hub topics and never restates them
 | Which repo a piece of knowledge belongs in | [`INDEX.md` § Where](third_party/ANTfrastructure/docs/INDEX.md#where-does-a-piece-of-knowledge-belong) |
 | Comments; searching with `rg` | [Comments](third_party/ANTfrastructure/AGENTS.md#comments-one-line-only-the-why), [Searching](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/AGENTS.md#searching-the-tree-ripgrep-rg) |
 | Adopting the hub; `Resolve-BuildModule.ps1` | [`adopting-in-a-new-project.md`](third_party/ANTfrastructure/docs/adopting-in-a-new-project.md), [the one file](third_party/ANTfrastructure/docs/adopting-in-a-new-project.md#1-the-one-file-that-cannot-live-here), [calling conventions](third_party/ANTfrastructure/docs/adopting-in-a-new-project.md#8-calling-conventions-what-every-consumer-looks-like) |
-| Agentic loop; build matrix | [adopting § 4](third_party/ANTfrastructure/docs/adopting-in-a-new-project.md#4-the-agentic-loop), [`windows-agentic-loop.md`](third_party/ANTfrastructure/docs/windows-agentic-loop.md), [`agentic-loop-build-matrix.md`](third_party/ANTfrastructure/docs/agentic-loop-build-matrix.md) |
 | The Windows image; building inside it | [`windows-builds.md`](third_party/ANTfrastructure/docs/windows-builds.md), [`windows-container-build-performance.md`](third_party/ANTfrastructure/docs/windows-container-build-performance.md) |
 | Shared sccache | [§ Two cache levels](third_party/ANTfrastructure/docs/windows-build-resources.md#two-cache-levels), [`third_party/ANTfrastructure/linux/sccache-s3/README.md`](third_party/ANTfrastructure/linux/sccache-s3/README.md) |
 | Windows arm64 cross builds | [`windows-cross-builds.md`](third_party/ANTfrastructure/docs/windows-cross-builds.md) |
@@ -94,9 +93,8 @@ pushed **first** (CI resolves its actions at `@develop`), with the submodule pin
 | `scripts/linux/wasm-size-budget.sh` / `scripts/windows/Test-WasmSizeBudget.ps1` | `third_party/ANTfrastructure/linux/scripts/lib/wasm-opt.sh` / `third_party/ANTfrastructure/windows/scripts/modules/WindowsWasmOpt.Common.psm1` |
 | `scripts/linux/run-cargo-tests.sh` / `run-cargo-lints.sh` | `third_party/ANTfrastructure/linux/scripts/02-toolchain/rust/cargo_test.sh` / `cargo_fmt_clippy.sh` |
 | `scripts/linux/run-lint-gates.sh`, `renovate-local.sh`, `ci-image-ref.sh` | the `linux/scripts/` files of the same names |
-| `scripts/linux/run-in-container.sh` | `linux/scripts/run-in-ci-image.sh`: the three named volumes and the image's user; the command after the launcher is the caller's |
+| `scripts/linux/run-in-container.sh` | `third_party/ANTfrastructure/linux/scripts/run-in-ci-image.sh`: the three named volumes and the image's user; the command after the launcher is the caller's |
 | `scripts/windows/Invoke-SyncValidation.ps1` / `Test-AllConfigs.ps1` | `third_party/ANTfrastructure/windows/scripts/modules/WindowsVulkanValidation.Common.psm1` / `WindowsBuildSweep.Common.psm1` |
-| `scripts/agentic-loop/Invoke-AgenticLoop.ps1` / `Run-AgenticLoop.sh` | `third_party/ANTfrastructure/windows/scripts/modules/WindowsAgenticLoop.Common.psm1` / `third_party/ANTfrastructure/linux/scripts/lib/agentic-loop.sh` |
 | `scripts/windows/generated-artifacts.txt` (pathspecs) | `third_party/ANTfrastructure/shared/windows/tests/Repo.GeneratedArtifacts.Tests.ps1` |
 | `cmake/ProjectOptions.cmake` | `cmake/*.cmake` |
 
@@ -107,7 +105,7 @@ pushed **first** (CI resolves its actions at `@develop`), with the submodule pin
 
 `cmake/` comes before `third_party/ANTfrastructure/cmake/` on `CMAKE_MODULE_PATH`, so a same-named local file
 overrides an upstream one ([how](third_party/ANTfrastructure/cmake/README.md#consuming-them)). The local
-modules hold **this project's policy**, never a reusable mechanism: `ProjectOptions.cmake` (C++23, exceptions
+modules hold this project's policy, never a reusable mechanism. `ProjectOptions.cmake` (C++23, exceptions
 always off, C++ modules mandatory as a hard `FATAL_ERROR`; it composes the upstream modules), `CPackOptions.cmake`,
 `SystemLibDependencies.cmake`, `FetchAssets.cmake` and the licence modules. The clang-cl
 `-fms-compatibility-version` pin is upstream (`MYPROJECT_CLANG_CL_MS_COMPATIBILITY_VERSION`) and names the image's
@@ -252,7 +250,7 @@ on by default (Fifo); the golden harness pins it off.
 - **Scripts are PascalCase `Verb-Noun`** with a `Get-Verb`-approved verb. Spell the case exactly when referencing
   one: git pathspecs, ripgrep globs and the Linux lane are case-sensitive.
 - Pester suites are `<Subject>.Tests.ps1`, modules `<Area>.Common.psm1` with an explicit `Export-ModuleMember`.
-  Bash stays kebab-case (except `Run-AgenticLoop.sh`, beside its PowerShell twin).
+  Bash stays kebab-case.
 
 ## 5. Build, run, test
 
@@ -319,13 +317,6 @@ whose row stays: fix, never silence
 
 Every lane and <a id="the-riscv64-lane"></a>the riscv64 GPU shards: [`docs/source/ci.md`](docs/source/ci.md).
 
-### Agentic Loop
-
-A planner adds tasks to a drained `BACKLOG.md` (blocked `- [b]` tasks do not count); an executor drains them one
-at a time. The loop is [upstream's](third_party/ANTfrastructure/docs/windows-agentic-loop.md); this repo owns
-`scripts/agentic-loop/prompts/`.
-**`.opencode/agents/` is generated: edit the overlay, never the generated file** ([README](scripts/agentic-loop/README.md)).
-
 ## 6. Docs owned by this repo
 
 **Docs are short and precise**, written by [the hub's rules](third_party/ANTfrastructure/docs/writing-docs.md).
@@ -344,7 +335,6 @@ Each topic has one home, here or in the hub: link it.
 | `docs/source/code-quality.md`, `container-build-caching.md`, `webgpu-srgb-audit.md`, `LICENSES-README.md` | Format, tidy, warnings; container builds; colour spaces; licences |
 | `docs/source/webgpu-renderer-roadmap.md`, `webgpu-gltf-rust-plan.md`, `renderer-bounds-invariant.md` | **Pointers only**, owned by OxidANT |
 | `docs/source/` | The site; a new page goes into `index.rst`'s toctree |
-| `scripts/agentic-loop/README.md` | The agentic loop's config, runners and prompt overlays |
 
 A build change updates `docs/source/getting_started.md` and this file in the same commit, and `README.md` only
 when its quick start or highlights change.

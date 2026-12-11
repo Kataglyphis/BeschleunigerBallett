@@ -2,4 +2,3 @@
 # Format: <file>	<first comment line>. Two-way: a row whose block is gone or fits is STALE; delete it.
 # third_party/ANTfrastructure/docs/code-quality-tooling.md#comment-size-comment-size
 
-scripts/agentic-loop/Run-AgenticLoop.sh	# ──────────────────────────────────────────────────────────

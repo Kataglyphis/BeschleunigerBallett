@@ -41,6 +41,10 @@ the GitHub releases themselves.
 - The tracer's camera miss returns the drawn sky, not `sky_with_sun`, which the sky pass drew over anyway (BACKLOG P3,
   OxidANT pin `3f938d2`).
 
+### Removed
+
+- The agentic-loop wrappers (`scripts/agentic-loop/`) and the five `.opencode/commands/` files. The coding harnesses (Claude Code, opencode) run the loop now; ANTfrastructure keeps its drivers.
+
 ### Fixed
 
 - A failed `FrameSync::create` no longer leaves a run that never draws again (BACKLOG, owner 2026-12-05). It takes
