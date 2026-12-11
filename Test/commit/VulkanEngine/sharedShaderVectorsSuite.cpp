@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 #include <vulkan/vulkan.h>
+#include <vulkan/vulkan.hpp>
 
 #include <algorithm>
 #include <array>
@@ -229,7 +230,7 @@ struct ComputeDevice
             .applicationVersion = 0,
             .pEngineName = nullptr,
             .engineVersion = 0,
-            .apiVersion = VK_API_VERSION_1_3 };
+            .apiVersion = vk::makeApiVersion(0, 1, 3, 0) };
         const VkInstanceCreateInfo instance_info{ .sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
             .pNext = nullptr,
             .flags = 0,

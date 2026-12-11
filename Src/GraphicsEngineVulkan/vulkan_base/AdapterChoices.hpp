@@ -189,8 +189,8 @@ struct AdapterFacts
 inline auto adapterUnusableReason(const AdapterFacts &facts) -> std::string
 {
     std::vector<const char *> missing;
-    if (VK_API_VERSION_MAJOR(facts.apiVersion) < 1
-        || (VK_API_VERSION_MAJOR(facts.apiVersion) == 1 && VK_API_VERSION_MINOR(facts.apiVersion) < 3)) {
+    if (vk::apiVersionMajor(facts.apiVersion) < 1
+        || (vk::apiVersionMajor(facts.apiVersion) == 1 && vk::apiVersionMinor(facts.apiVersion) < 3)) {
         missing.push_back("Vulkan 1.3");
     }
     if (facts.dynamicRendering != VK_TRUE) { missing.push_back("dynamicRendering"); }

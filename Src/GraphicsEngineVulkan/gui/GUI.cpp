@@ -315,9 +315,12 @@ void mutedWrappedText(const char *text)
 
 void formatApiVersion(std::span<char> out, std::uint32_t version)
 {
-    // VK_API_VERSION_MAJOR and friends are C-style-cast macros; the bit layout is fixed by the spec.
-    std::snprintf(
-      out.data(), out.size(), "Vulkan %u.%u.%u", version >> 22U, (version >> 12U) & 0x3FFU, version & 0xFFFU);
+    std::snprintf(out.data(),
+      out.size(),
+      "Vulkan %u.%u.%u",
+      vk::apiVersionMajor(version),
+      vk::apiVersionMinor(version),
+      vk::apiVersionPatch(version));
 }
 
 // A caption on a frame-height line with a hairline under it; with `enabled`, a switch at its right end.
@@ -1921,7 +1924,7 @@ void GUI::create_gui_context(Window *frontend_window,
     init_info.QueueFamily = static_cast<uint32_t>(indices.graphics_family);
     init_info.Queue = device->getGraphicsQueue();
     // Core 1.3 vkCmdBeginRendering, not the KHR alias: the device requires Vulkan 1.3.
-    init_info.ApiVersion = VK_API_VERSION_1_3;
+    init_info.ApiVersion = vk::makeApiVersion(0, 1, 3, 0);
     // Drawn inside the post pass's vkCmdBeginRendering; imgui deep-copies the format array.
     init_info.UseDynamicRendering = true;
     init_info.PipelineInfoMain.PipelineRenderingCreateInfo = {};
