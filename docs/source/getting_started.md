@@ -193,7 +193,18 @@ is unreachable; the GCC presets use ccache. The commit suite's heavy files compi
 `bash third_party/ANTfrastructure/linux/scripts/run-in-ci-image.sh . -- <command>` runs a command
 there with the checkout mounted at `/workspace`.
 
-Other helpers: `scripts/linux/run-ctest.sh`, `scripts/linux/build-coverage-gcovr.sh`,
+The container route for local builds is `scripts/linux/run-in-container.sh`. It runs the command in the same image with three named volumes: `bb-build` at `/build`, `bb-cargo` at `/cargo`, and `bb-sccache` at the image's `SCCACHE_DIR`, so the sccache disk level survives between runs:
+
+```bash
+bash ./scripts/linux/run-in-container.sh bash ./scripts/linux/cmake-configure-build.sh \
+  --preset linux-debug-clang --build-dir /build/debug --build-config Debug
+```
+
+The build scripts refuse a host run: `require_container_run` in `scripts/linux/lib/common.sh` stops them unless the launcher has set `KATAGLYPHIS_IN_CONTAINER=1`.
+
+The shared S3 level is not wired yet: the hub's runner has no secret mount for `/run/secrets/sccache_s3`.
+
+Other helpers, also through the launcher: `scripts/linux/run-ctest.sh`, `scripts/linux/build-coverage-gcovr.sh`,
 `scripts/linux/build-coverage-llvm.sh`, `scripts/linux/run-perf-suite.sh`,
 `scripts/linux/compare-renderer-pixels.sh` (both renderers' Dinosaurs frames, graded structurally).
 

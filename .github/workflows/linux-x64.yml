@@ -69,6 +69,8 @@ jobs:
 
       - name: docs-build-web.sh's wasm-bindgen pin from LF, CRLF and pin-less Cargo.lock files
         run: bash scripts/linux/tests/test-docs-build-web.sh
+      - name: require_container_run refuses a host run
+        run: bash scripts/linux/tests/test-require-container-run.sh
       - name: Locked documentation environment wrapper
         run: bash scripts/linux/tests/test-uv-sync-project.sh
       - name: The throwing-filesystem row on a planted tree
@@ -151,7 +153,7 @@ jobs:
       - name: Configure/build
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
-          extra-args: ${{ steps.cc.outputs.docker-args }}
+          extra-args: ${{ steps.cc.outputs.docker-args }} -e KATAGLYPHIS_IN_CONTAINER=1
           script: >-
             bash ./scripts/linux/cmake-configure-build.sh
             --preset "linux-debug-clang"
@@ -162,6 +164,7 @@ jobs:
       - name: Run the GUI input sweep
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
+          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1
           script: >-
             bash ./scripts/linux/run-ctest.sh --virtual-display
             --build-dir build
@@ -196,7 +199,7 @@ jobs:
       - name: Configure/build
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
-          extra-args: ${{ steps.cc.outputs.docker-args }}
+          extra-args: ${{ steps.cc.outputs.docker-args }} -e KATAGLYPHIS_IN_CONTAINER=1
           script: >-
             bash ./scripts/linux/cmake-configure-build.sh
             --preset "linux-debug-clang"
@@ -207,7 +210,7 @@ jobs:
       - name: Run the GPU-AV goldens
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
-          extra-args: -e VK_KHRONOS_VALIDATION_GPUAV_ENABLE=1 -e VK_KHRONOS_VALIDATION_GPUAV_SAFE_MODE=1
+          extra-args: -e VK_KHRONOS_VALIDATION_GPUAV_ENABLE=1 -e VK_KHRONOS_VALIDATION_GPUAV_SAFE_MODE=1 -e KATAGLYPHIS_IN_CONTAINER=1
           script: >-
             bash ./scripts/linux/run-ctest.sh --virtual-display
             --build-dir build

@@ -4,6 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/common.sh
 source "${SCRIPT_DIR}/lib/common.sh"
+require_container_run
 
 # The hub's cargo_test.sh runs `cargo test --all`, which overrides a -p: the whole OxidANT workspace, as its own lane.
 

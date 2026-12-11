@@ -37,7 +37,7 @@ jobs:
       actions: write
     with:
       script: bash -lc 'bash ./scripts/linux/run-riscv64-tests.sh'
-      container-args: -e CARGO_HOME=/tmp/cargo-home
+      container-args: -e CARGO_HOME=/tmp/cargo-home -e KATAGLYPHIS_IN_CONTAINER=1
       cache-lane: riscv64-clang-debug
       cache-mounts: 'sccache:/var/cache/sccache cargo-home:/tmp/cargo-home'
       cache-env: 'SCCACHE_CACHE_SIZE=1200M'
@@ -77,7 +77,7 @@ jobs:
       actions: write
     with:
       script: bash -lc 'bash ./scripts/linux/run-riscv64-tests.sh'
-      container-args: -e CARGO_HOME=/tmp/cargo-home -e RISCV64_GPU_SHARD=${{ matrix.shard }}
+      container-args: -e CARGO_HOME=/tmp/cargo-home -e RISCV64_GPU_SHARD=${{ matrix.shard }} -e KATAGLYPHIS_IN_CONTAINER=1
       # The push lane's key: a scheduled run restores its cache and, off a push, never saves.
       cache-lane: riscv64-clang-debug
       cache-mounts: 'sccache:/var/cache/sccache cargo-home:/tmp/cargo-home'

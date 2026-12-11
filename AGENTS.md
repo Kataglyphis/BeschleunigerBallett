@@ -94,6 +94,7 @@ pushed **first** (CI resolves its actions at `@develop`), with the submodule pin
 | `scripts/linux/wasm-size-budget.sh` / `scripts/windows/Test-WasmSizeBudget.ps1` | `third_party/ANTfrastructure/linux/scripts/lib/wasm-opt.sh` / `third_party/ANTfrastructure/windows/scripts/modules/WindowsWasmOpt.Common.psm1` |
 | `scripts/linux/run-cargo-tests.sh` / `run-cargo-lints.sh` | `third_party/ANTfrastructure/linux/scripts/02-toolchain/rust/cargo_test.sh` / `cargo_fmt_clippy.sh` |
 | `scripts/linux/run-lint-gates.sh`, `renovate-local.sh`, `ci-image-ref.sh` | the `linux/scripts/` files of the same names |
+| `scripts/linux/run-in-container.sh` | `linux/scripts/run-in-ci-image.sh`: the three named volumes and the image's user; the command after the launcher is the caller's |
 | `scripts/windows/Invoke-SyncValidation.ps1` / `Test-AllConfigs.ps1` | `third_party/ANTfrastructure/windows/scripts/modules/WindowsVulkanValidation.Common.psm1` / `WindowsBuildSweep.Common.psm1` |
 | `scripts/agentic-loop/Invoke-AgenticLoop.ps1` / `Run-AgenticLoop.sh` | `third_party/ANTfrastructure/windows/scripts/modules/WindowsAgenticLoop.Common.psm1` / `third_party/ANTfrastructure/linux/scripts/lib/agentic-loop.sh` |
 | `scripts/windows/generated-artifacts.txt` (pathspecs) | `third_party/ANTfrastructure/shared/windows/tests/Repo.GeneratedArtifacts.Tests.ps1` |
@@ -197,13 +198,14 @@ The script takes `-Configurations`, **not** `-Preset`.
 
 ### Linux Builds
 
-- `scripts/linux/cmake-configure-build.sh --preset linux-debug-clang --build-dir build` configures and builds
+- `scripts/linux/run-in-container.sh bash ./scripts/linux/cmake-configure-build.sh --preset linux-debug-clang --build-dir /build/debug` configures and builds
   ([`getting_started.md`](docs/source/getting_started.md#linux-workflow)). TSan is selected by preset only:
   `--use-thread-sanitizer` errors out.
 - The Slang precompile is the pre-build hook, and its failure is **fatal**, so CI never goes green without SPIR-V.
   Use `--allow-prebuild-failure` only deliberately.
-- Locally, pass `--build-dir /tmp/...` (a build dir on the bind-mounted tree breaks FetchContent and cargo) and a
-  named volume as `--cargo-cache-dir` ([the recipe](third_party/ANTfrastructure/docs/rancher-desktop-linux-containers.md#persisting-the-cargo-cache)).
+- The build scripts refuse a host run (`require_container_run`): run them through `scripts/linux/run-in-container.sh`,
+  which keeps the build dir (`/build`) and cargo (`/cargo`) on named volumes. A build dir on the bind-mounted tree
+  breaks FetchContent and cargo ([the recipe](third_party/ANTfrastructure/docs/rancher-desktop-linux-containers.md#persisting-the-cargo-cache)).
 - A GCC build fits a 12 GB container at `--parallel 2`, not more: a GCC unit importing the renderer holds 5-6 GB.
 
 ### Shaders: Slang (unified SPIR-V + WGSL)
