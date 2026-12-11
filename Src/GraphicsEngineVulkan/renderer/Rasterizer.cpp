@@ -81,7 +81,7 @@ auto Kataglyphis::VulkanRendererInternals::buildTransparentScenePipeline(const s
 void Kataglyphis::VulkanRendererInternals::Rasterizer::shaderHotReload(
   std::span<const vk::DescriptorSetLayout> descriptor_set_layouts)
 {
-    destroyTransparentPipeline();
+    destroyDerivedPipelines();
     Kataglyphis::destroyPipelineAndLayout(device->getLogicalDevice(), graphics_pipeline, pipeline_layout);
     createGraphicsPipeline(descriptor_set_layouts);
 }
@@ -103,13 +103,14 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordDepthPrepass(vk::Co
     const vk::Image depth_image = prepassDepthImage->getImage();
     const vk::ImageAspectFlags depth_aspect = depthStencilTransitionAspect(depth_format);
 
-    // The last frame's SSAO sampled it; the clear overwrites it.
+    // The last frame's SSAO, forward pass and clouds read it; the clear overwrites it.
     recordImageBarrier(commandBuffer,
       buildImageMemoryBarrier(depth_image,
         vk::ImageLayout::eUndefined,
         vk::ImageLayout::eDepthStencilAttachmentOptimal,
-        vk::PipelineStageFlagBits2::eFragmentShader,
-        vk::AccessFlagBits2::eNone,
+        vk::PipelineStageFlagBits2::eFragmentShader | vk::PipelineStageFlagBits2::eComputeShader
+          | vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests,
+        vk::AccessFlagBits2::eShaderSampledRead | vk::AccessFlagBits2::eDepthStencilAttachmentRead,
         vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests,
         vk::AccessFlagBits2::eDepthStencilAttachmentRead | vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
         depth_aspect));
@@ -152,18 +153,49 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
   std::span<const vk::DescriptorSet> descriptorSets,
   const glm::vec3 &eye,
   const std::optional<FrustumPlanes> &cameraFrustum,
-  const std::function<void(vk::CommandBuffer)> &drawSky)
+  const std::function<void(vk::CommandBuffer)> &drawSky,
+  bool depthFromPrepass)
 {
     // Every draw reads set 0, as Clouds::recordComputeCommands' dispatch does.
     if (descriptorSets.empty()) {
         spdlog::error("Rasterizer::recordCommands called with an empty shared descriptor set span");
         return;
     }
+    if (depthFromPrepass && !hasPrepassDepth()) {
+        spdlog::error("Rasterizer::recordCommands: SSAO's prepass depth was not made; drawing nothing.");
+        return;
+    }
 
     const vk::Image offscreen_image = sceneColor.getImage();
-    const vk::Image depth_image = depthBufferImage->getImage();
+    // Over the prepass, the depth it wrote is this pass's: SSAO sampled it and left it readable.
+    const vk::Image depth_image = depthFromPrepass ? prepassDepthImage->getImage() : depthBufferImage->getImage();
     const vk::ImageAspectFlags depth_aspect = depthStencilTransitionAspect(depth_format);
+    const vk::ImageLayout depth_layout = depthFromPrepass ? vk::ImageLayout::eDepthStencilReadOnlyOptimal
+                                                          : vk::ImageLayout::eDepthStencilAttachmentOptimal;
 
+    const vk::PipelineStageFlags2 depth_tests =
+      vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests;
+    const vk::AccessFlags2 depth_read_write =
+      vk::AccessFlagBits2::eDepthStencilAttachmentRead | vk::AccessFlagBits2::eDepthStencilAttachmentWrite;
+    // The own depth is UNDEFINED and cleared: every frame in flight shares it, so this waits out the last one's reads
+    // and traces. Over the prepass it is read-only, so it waits only for the prepass's SSAO read.
+    const vk::ImageMemoryBarrier2 depth_to_attachment = depthFromPrepass
+                                                          ? buildImageMemoryBarrier(depth_image,
+                                                              vk::ImageLayout::eShaderReadOnlyOptimal,
+                                                              depth_layout,
+                                                              vk::PipelineStageFlagBits2::eFragmentShader,
+                                                              vk::AccessFlagBits2::eShaderSampledRead,
+                                                              depth_tests,
+                                                              vk::AccessFlagBits2::eDepthStencilAttachmentRead,
+                                                              depth_aspect)
+                                                          : buildImageMemoryBarrier(depth_image,
+                                                              vk::ImageLayout::eUndefined,
+                                                              depth_layout,
+                                                              depth_tests | vk::PipelineStageFlagBits2::eComputeShader,
+                                                              vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
+                                                              depth_tests,
+                                                              depth_read_write,
+                                                              depth_aspect);
     // UNDEFINED: both cleared; every frame in flight shares them, so this waits out the last one's reads and traces.
     const std::array<vk::ImageMemoryBarrier2, 2> to_attachment = {
         buildImageMemoryBarrier(offscreen_image,
@@ -174,15 +206,7 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
           vk::AccessFlagBits2::eColorAttachmentWrite,
           vk::PipelineStageFlagBits2::eColorAttachmentOutput,
           vk::AccessFlagBits2::eColorAttachmentRead | vk::AccessFlagBits2::eColorAttachmentWrite),
-        buildImageMemoryBarrier(depth_image,
-          vk::ImageLayout::eUndefined,
-          vk::ImageLayout::eDepthStencilAttachmentOptimal,
-          vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests
-            | vk::PipelineStageFlagBits2::eComputeShader,
-          vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
-          vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests,
-          vk::AccessFlagBits2::eDepthStencilAttachmentRead | vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
-          depth_aspect),
+        depth_to_attachment,
     };
     recordImageBarriers(commandBuffer, to_attachment);
 
@@ -191,12 +215,17 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
       vk::AttachmentLoadOp::eClear,
       vk::AttachmentStoreOp::eStore,
       vk::ClearValue{ vk::ClearColorValue{ std::array<float, 4>{ 0.0F, 0.0F, 0.0F, 0.0F } } });
-    // Stored: the clouds stop their march at it.
-    const vk::RenderingAttachmentInfo depth_attachment = buildRenderingAttachmentInfo(depthBufferImage->getImageView(),
-      vk::ImageLayout::eDepthStencilAttachmentOptimal,
-      vk::AttachmentLoadOp::eClear,
-      vk::AttachmentStoreOp::eStore,
-      vk::ClearValue{ vk::ClearDepthStencilValue{ 1.0F, 0 } });
+    // Stored: the clouds stop their march at it. Over the prepass it is loaded and left as it is: read-only, with no
+    // store, which the validator would count as a write the clouds' transition must wait for.
+    const vk::RenderingAttachmentInfo depth_attachment =
+      depthFromPrepass
+        ? buildRenderingAttachmentInfo(
+            prepassDepthImage->getImageView(), depth_layout, vk::AttachmentLoadOp::eLoad, vk::AttachmentStoreOp::eNone)
+        : buildRenderingAttachmentInfo(depthBufferImage->getImageView(),
+            depth_layout,
+            vk::AttachmentLoadOp::eClear,
+            vk::AttachmentStoreOp::eStore,
+            vk::ClearValue{ vk::ClearDepthStencilValue{ 1.0F, 0 } });
     const vk::RenderingInfo rendering_info = buildRenderingInfo(
       targetExtent, std::span<const vk::RenderingAttachmentInfo>(&color_attachment, 1), &depth_attachment);
 
@@ -204,7 +233,8 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
 
     setFullExtentViewportAndScissor(commandBuffer, targetExtent);
 
-    commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, graphics_pipeline);
+    commandBuffer.bindPipeline(
+      vk::PipelineBindPoint::eGraphics, depthFromPrepass ? graphics_pipeline_prepass_depth : graphics_pipeline);
     // The set is identical for every mesh: bind once, not per draw.
     commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pipeline_layout, 0, descriptorSets, nullptr);
 
@@ -246,10 +276,11 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
           vk::PipelineStageFlagBits2::eFragmentShader | vk::PipelineStageFlagBits2::eComputeShader,
           vk::AccessFlagBits2::eShaderSampledRead),
         buildImageMemoryBarrier(depth_image,
-          vk::ImageLayout::eDepthStencilAttachmentOptimal,
+          depth_layout,
           vk::ImageLayout::eShaderReadOnlyOptimal,
           vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests,
-          vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
+          depthFromPrepass ? vk::AccessFlagBits2::eDepthStencilAttachmentRead
+                           : vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
           vk::PipelineStageFlagBits2::eFragmentShader | vk::PipelineStageFlagBits2::eComputeShader,
           vk::AccessFlagBits2::eShaderSampledRead,
           depth_aspect),
@@ -264,13 +295,13 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::cleanUp()
 
     releaseFrameTextures();
 
-    destroyTransparentPipeline();
+    destroyDerivedPipelines();
     Kataglyphis::destroyPipelineAndLayout(device->getLogicalDevice(), graphics_pipeline, pipeline_layout);
 
     device.reset();
 }
 
-void Kataglyphis::VulkanRendererInternals::Rasterizer::destroyTransparentPipeline()
+void Kataglyphis::VulkanRendererInternals::Rasterizer::destroyDerivedPipelines()
 {
     if (transparent_pipeline) {
         device->getLogicalDevice().destroyPipeline(transparent_pipeline);
@@ -279,6 +310,10 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::destroyTransparentPipelin
     if (prepass_pipeline) {
         device->getLogicalDevice().destroyPipeline(prepass_pipeline);
         prepass_pipeline = nullptr;
+    }
+    if (graphics_pipeline_prepass_depth) {
+        device->getLogicalDevice().destroyPipeline(graphics_pipeline_prepass_depth);
+        graphics_pipeline_prepass_depth = nullptr;
     }
 }
 
@@ -400,16 +435,24 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::createGraphicsPipeline(
       "Failed to create pipeline layout!");
     debug::nameObject(device->getLogicalDevice(), pipeline_layout, "forward layout");
 
-    PipelineBuilder pipeline_builder;
-    graphics_pipeline =
-      pipeline_builder.setShaderStages({ stages.stages().begin(), stages.stages().end() })
-        .setVertexInput({ binding_description }, { attribute_describtions.begin(), attribute_describtions.end() })
-        .setAlphaBlending(true)
-        // Dynamic, so doubleSided glTF meshes skip back-face culling and mirrored models flip their winding per draw.
-        .setDynamicCulling(true)
-        .setRenderingFormats({ OFFSCREEN_FORMAT }, depth_format)
-        .setDebugName("forward")
-        .build(device->getLogicalDevice(), pipeline_layout, device->getPipelineCache());
+    // Own depth: Less, written. Over SSAO's prepass depth: LessEqual, never written, since the prepass already holds
+    // exactly this pass's opaque and MASK depth, and a draw passes where that depth is its own.
+    const auto build_forward = [&](const char *name, bool over_prepass_depth) {
+        PipelineBuilder pipeline_builder;
+        if (over_prepass_depth) {
+            pipeline_builder.setDepthWrite(false).setDepthCompareOp(vk::CompareOp::eLessOrEqual);
+        }
+        return pipeline_builder.setShaderStages({ stages.stages().begin(), stages.stages().end() })
+          .setVertexInput({ binding_description }, { attribute_describtions.begin(), attribute_describtions.end() })
+          .setAlphaBlending(true)
+          // Dynamic, so doubleSided glTF meshes skip back-face culling and mirrored models flip their winding per draw.
+          .setDynamicCulling(true)
+          .setRenderingFormats({ OFFSCREEN_FORMAT }, depth_format)
+          .setDebugName(name)
+          .build(device->getLogicalDevice(), pipeline_layout, device->getPipelineCache());
+    };
+    graphics_pipeline = build_forward("forward", false);
+    graphics_pipeline_prepass_depth = build_forward("forward over the prepass depth", true);
 
     transparent_pipeline = buildTransparentScenePipeline(device, pipeline_layout, OFFSCREEN_FORMAT, depth_format);
 

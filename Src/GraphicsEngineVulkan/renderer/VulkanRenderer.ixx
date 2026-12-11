@@ -262,6 +262,8 @@ class VulkanRenderer
     void ensureTracedTargets();
     [[nodiscard]] bool ensureCloudTargets();
     [[nodiscard]] bool prepassDepthNeeded() const;
+    // The forward pass draws over SSAO's prepass depth this frame, instead of its own depth buffer.
+    [[nodiscard]] bool forwardDepthIsPrepass() const;
     [[nodiscard]] bool ensurePrepassDepth();
     // The last frame submitted while a released target's single sets were bound; they are rewritten after it alone.
     std::uint64_t cloudSetsLastUse{ 0 };
@@ -470,11 +472,15 @@ class VulkanRenderer
     // Baked from skyBox's cube after its init, and again on a shader reload.
     Kataglyphis::AmbientMaps ambientMaps;
     Kataglyphis::Clouds clouds;
-    // The depth image this frame's main pass writes; the clouds' descriptor is rewritten only when it changes.
+    // The depth the drawn path writes; the clouds' drawn-path set is rewritten only when it changes. Over SSAO's
+    // prepass the forward pass draws over that depth instead, and the clouds read it from their other set.
     enum class CloudDepthSource : std::uint8_t { None, ForwardRaster, DeferredRaster, Traced };
     CloudDepthSource boundCloudDepthSource{ CloudDepthSource::None };
     [[nodiscard]] CloudDepthSource cloudDepthSourceForThisFrame() const;
+    [[nodiscard]] Kataglyphis::Clouds::DepthVariant cloudDepthVariantForThisFrame() const;
     void bindCloudSceneDepth();
+    void bindCloudDrawnPathDepth();
+    void bindCloudPrepassDepth();
     [[nodiscard]] bool handleCloudDepthSourceChange();
     Kataglyphis::CascadedShadowMap dirShadowMap;
     // Set at the end of reinitShadowMapForCurrentSettings(): a re-init leaves

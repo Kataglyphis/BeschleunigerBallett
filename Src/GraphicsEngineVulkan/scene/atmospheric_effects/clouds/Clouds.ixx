@@ -27,16 +27,23 @@ class Clouds
       uint32_t in_width,
       uint32_t in_height);
 
+    // The depth a stage stops at. Each variant has its own sets: a frame binds the set of the depth it reads.
+    // DrawnPath: what the drawn path wrote. ForwardPrepass: SSAO's prepass depth, which the forward pass draws over.
+    enum class DepthVariant : uint32_t { DrawnPath, ForwardPrepass };
+
     // Marches into the half-resolution target when halfResolution is set, else into the full-size output.
     void recordComputeCommands(vk::CommandBuffer &commandBuffer,
       std::span<const vk::DescriptorSet> descriptorSets,
-      bool halfResolution);
+      bool halfResolution,
+      DepthVariant variant);
 
     // Fills the full-size output from the half-resolution march, by depth.
-    void recordUpsampleCommands(vk::CommandBuffer &commandBuffer, std::span<const vk::DescriptorSet> descriptorSets);
+    void recordUpsampleCommands(vk::CommandBuffer &commandBuffer,
+      std::span<const vk::DescriptorSet> descriptorSets,
+      DepthVariant variant);
 
-    // The depth the march stops at: what the main pass drew, as NDC depth in `layout` at dispatch time.
-    void setSceneDepth(vk::ImageView sceneDepthView, vk::ImageLayout layout);
+    // The depth a variant's sets read, as NDC depth in `layout` at dispatch time.
+    void setSceneDepth(vk::ImageView sceneDepthView, vk::ImageLayout layout, DepthVariant variant);
 
     void shaderHotReload(vk::DescriptorSetLayout sharedLayout);
 

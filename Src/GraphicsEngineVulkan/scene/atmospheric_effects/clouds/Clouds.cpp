@@ -18,6 +18,12 @@ import kataglyphis.vulkan.command_buffer_manager;
 
 namespace Kataglyphis {
 
+namespace {
+    // The set of `stage` that reads `variant`: the variants' sets follow one another, kCloudStageCount apart.
+    uint32_t cloudSet(uint32_t stage, Clouds::DepthVariant variant)
+    { return static_cast<uint32_t>(variant) * kCloudStageCount + stage; }
+}// namespace
+
 void Clouds::init(const std::shared_ptr<VulkanDevice> &in_device,
   vk::CommandPool commandPool,
   vk::DescriptorSetLayout sharedLayout,
@@ -114,11 +120,15 @@ void Clouds::createFrameTextures(vk::CommandPool commandPool)
 
 void Clouds::writeFrameTextureDescriptors()
 {
-    cloudDescriptors.writeImage(kCloudFullMarchSet, 0, cloudOutputTexture->getImageView(), vk::ImageLayout::eGeneral);
-    cloudDescriptors.writeImage(kCloudHalfMarchSet, 0, cloudHalfTexture->getImageView(), vk::ImageLayout::eGeneral);
-    cloudDescriptors.writeImage(kCloudUpsampleSet, 0, cloudOutputTexture->getImageView(), vk::ImageLayout::eGeneral);
+    const vk::ImageView output_view = cloudOutputTexture->getImageView();
+    const vk::ImageView half_view = cloudHalfTexture->getImageView();
+    for (const DepthVariant variant : { DepthVariant::DrawnPath, DepthVariant::ForwardPrepass }) {
+        cloudDescriptors.writeImage(cloudSet(kCloudFullMarchSet, variant), 0, output_view, vk::ImageLayout::eGeneral);
+        cloudDescriptors.writeImage(cloudSet(kCloudHalfMarchSet, variant), 0, half_view, vk::ImageLayout::eGeneral);
+        cloudDescriptors.writeImage(cloudSet(kCloudUpsampleSet, variant), 0, output_view, vk::ImageLayout::eGeneral);
+    }
     for (uint32_t set = 0; set < kCloudDescriptorSetCount; ++set) {
-        cloudDescriptors.writeImage(set, 3, cloudHalfTexture->getImageView(), vk::ImageLayout::eGeneral);
+        cloudDescriptors.writeImage(set, 3, half_view, vk::ImageLayout::eGeneral);
     }
 }
 
@@ -216,7 +226,8 @@ void Clouds::shaderHotReload(vk::DescriptorSetLayout sharedLayout)
 
 void Clouds::recordComputeCommands(vk::CommandBuffer &commandBuffer,
   std::span<const vk::DescriptorSet> descriptorSets,
-  bool halfResolution)
+  bool halfResolution,
+  DepthVariant variant)
 {
     if (descriptorSets.empty()) {
         spdlog::error("Clouds::recordComputeCommands called with an empty shared descriptor set span");
@@ -224,7 +235,7 @@ void Clouds::recordComputeCommands(vk::CommandBuffer &commandBuffer,
     }
 
     const vk::DescriptorSet cloudDescriptorSet =
-      cloudDescriptors.sets()[halfResolution ? kCloudHalfMarchSet : kCloudFullMarchSet];
+      cloudDescriptors.sets()[cloudSet(halfResolution ? kCloudHalfMarchSet : kCloudFullMarchSet, variant)];
     commandBuffer.bindPipeline(vk::PipelineBindPoint::eCompute, cloudComputePipeline);
     commandBuffer.bindDescriptorSets(
       vk::PipelineBindPoint::eCompute, cloudPipelineLayout, 0, 1, &cloudDescriptorSet, 0, nullptr);
@@ -240,14 +251,16 @@ void Clouds::recordComputeCommands(vk::CommandBuffer &commandBuffer,
       1);
 }
 
-void Clouds::recordUpsampleCommands(vk::CommandBuffer &commandBuffer, std::span<const vk::DescriptorSet> descriptorSets)
+void Clouds::recordUpsampleCommands(vk::CommandBuffer &commandBuffer,
+  std::span<const vk::DescriptorSet> descriptorSets,
+  DepthVariant variant)
 {
     if (descriptorSets.empty()) {
         spdlog::error("Clouds::recordUpsampleCommands called with an empty shared descriptor set span");
         return;
     }
 
-    const vk::DescriptorSet upsampleDescriptorSet = cloudDescriptors.sets()[kCloudUpsampleSet];
+    const vk::DescriptorSet upsampleDescriptorSet = cloudDescriptors.sets()[cloudSet(kCloudUpsampleSet, variant)];
     commandBuffer.bindPipeline(vk::PipelineBindPoint::eCompute, upsampleComputePipeline);
     commandBuffer.bindDescriptorSets(
       vk::PipelineBindPoint::eCompute, upsamplePipelineLayout, 0, 1, &upsampleDescriptorSet, 0, nullptr);
@@ -259,10 +272,10 @@ void Clouds::recordUpsampleCommands(vk::CommandBuffer &commandBuffer, std::span<
       1);
 }
 
-void Clouds::setSceneDepth(vk::ImageView sceneDepthView, vk::ImageLayout layout)
+void Clouds::setSceneDepth(vk::ImageView sceneDepthView, vk::ImageLayout layout, DepthVariant variant)
 {
-    for (uint32_t set = 0; set < kCloudDescriptorSetCount; ++set) {
-        cloudDescriptors.writeImage(set, 2, sceneDepthView, layout);
+    for (uint32_t stage = 0; stage < kCloudStageCount; ++stage) {
+        cloudDescriptors.writeImage(cloudSet(stage, variant), 2, sceneDepthView, layout);
     }
 }
 

@@ -68,13 +68,16 @@ class Rasterizer
     /// `eye` orders the glTF BLEND meshes, drawn after the opaque ones, back to front.
     /// `drawSky` records the sky between the two, inside the pass, with its depth attached.
     /// `sceneColor` is the HDR target every frame in flight shares, so its barrier waits out the last frame's reads.
+    /// `depthFromPrepass` draws over SSAO's prepass depth, read-only, instead of this pass's own depth buffer:
+    /// recordDepthPrepass wrote the same opaque and MASK depth, so the pass tests against it and never writes.
     void recordCommands(vk::CommandBuffer &commandBuffer,
       Kataglyphis::Texture &sceneColor,
       Kataglyphis::Scene *scene,
       std::span<const vk::DescriptorSet> descriptorSets,
       const glm::vec3 &eye,
       const std::optional<FrustumPlanes> &cameraFrustum = std::nullopt,
-      const std::function<void(vk::CommandBuffer)> &drawSky = {});
+      const std::function<void(vk::CommandBuffer)> &drawSky = {},
+      bool depthFromPrepass = false);
 
     /// The opaque and MASK meshes' depth alone, for SSAO before the forward pass shades; culled as recordCommands culls.
     void recordDepthPrepass(vk::CommandBuffer &commandBuffer,
@@ -121,6 +124,8 @@ class Rasterizer
     PushConstantRasterizer pushConstant{ glm::mat4(1.f), 0 };
 
     vk::Pipeline graphics_pipeline{};
+    // The forward pipeline over SSAO's prepass depth: LessEqual, never written; shares pipeline_layout.
+    vk::Pipeline graphics_pipeline_prepass_depth{};
     // glTF BLEND meshes, after the opaque ones; shares pipeline_layout.
     vk::Pipeline transparent_pipeline{};
     // SSAO's depth prepass; shares pipeline_layout.
@@ -130,7 +135,8 @@ class Rasterizer
     void createTextures(vk::CommandPool commandPool);
     void releaseFrameTextures();
     void createGraphicsPipeline(std::span<const vk::DescriptorSetLayout> descriptorSetLayouts);
-    void destroyTransparentPipeline();
+    // Every pipeline made over pipeline_layout but graphics_pipeline: BLEND, the prepass and the forward variant.
+    void destroyDerivedPipelines();
     void createPushConstantRange();
 };
 }// namespace Kataglyphis::VulkanRendererInternals

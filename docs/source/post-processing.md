@@ -206,8 +206,10 @@ a depth before the scene is lit:
 - **Deferred**: the G-buffer's depth, in `DeferredRasterizer`'s `beforeLighting` hook, after the G-buffer turned
   sampleable.
 - **Forward**: a single-sample depth prepass of the opaque and MASK meshes (`Rasterizer::recordDepthPrepass`,
-  `rasterizer.slang`'s `fs_depth_prepass`, the forward pass's culling and draw walk) into its own depth image, which
-  the forward pass does not share, so its depth test is unchanged. It exists only while SSAO runs.
+  `rasterizer.slang`'s `fs_depth_prepass`, the forward pass's culling and draw walk) into its own depth image. The
+  forward pass draws over that depth (`graphics_pipeline_prepass_depth`: LessEqual, no depth write) and writes no
+  depth of its own, though its depth image stays allocated while SSAO runs. The clouds read the prepass depth then.
+  It exists only while SSAO runs.
 - The forward and deferred lighting read the blurred occlusion at their pixel through `SSAO_BINDING` and
   `SceneUBO::screenOcclusion` (strength, 1 / extent) and multiply OxidANT's `screen_space_occlusion` into the ambient
   term (`Resources/ShadersSlang/common/screen_occlusion.slang`); a BLEND surface takes none, as its texel belongs to the surface behind it.

@@ -66,15 +66,15 @@ pass (`path_integrator.slang`'s `PathDepth`), so its traversal is the path's own
 hit distance before its `KHR_materials_unlit` early return: after it, an unlit
 hit kept distance 0, which projected the eye itself, so the march stopped at
 once and a cloud in front of an unlit surface vanished in RT alone. The
-three sets of that layout (`kCloudFullMarchSet`, `kCloudHalfMarchSet`, `kCloudUpsampleSet` in
-`CloudDispatch.hpp`: the two marches differ only in binding 0's image) are single, not per
-swapchain image, so
-`VulkanRenderer::handleCloudDepthSourceChange` rewrites the binding in all three,
-after a `waitIdle`, only on the frame the source changes: a render-mode switch,
-or the TLAS arriving with RT or PT selected. A raster-path switch rewrites it in
-`ensureRasterPathTargets`, after the drain that frees the other path's depth.
-`recreateSwapChain` rewrites it unconditionally, since it recreates every
-image the binding can name.
+three stages of that layout (`kCloudFullMarchSet`, `kCloudHalfMarchSet`, `kCloudUpsampleSet` in
+`CloudDispatch.hpp`: the two marches differ only in binding 0's image) each have one set per depth variant
+(`Clouds::DepthVariant`): the drawn path's depth, or SSAO's prepass depth, which the forward pass draws over.
+Those sets are single, not per swapchain image, so a set is written only while no frame in flight may bind it.
+`VulkanRenderer::handleCloudDepthSourceChange` rewrites the drawn-path variant, after a `waitIdle`, only on the
+frame the drawn path's source changes: a render-mode switch, or the TLAS arriving with RT or PT selected. A
+raster-path switch rewrites it in `ensureRasterPathTargets`, after the drain that frees the other path's depth.
+The prepass variant is written when SSAO's prepass depth is made, after the frames that last ran SSAO, so an SSAO
+switch never drains the device. Resizes and `recreateSwapChain` rewrite both, each after its own drain.
 
 ## The estimator
 
@@ -282,7 +282,8 @@ The scene depth needs two more edges. A raster depth buffer reaches the
 compute read through the barrier that closes its pass (`Rasterizer` and
 `DeferredRasterizer::recordCommands`: fragment tests -> compute and fragment
 shader sampled reads), and the next frame's clear waits for that read because
-the barrier that opens the pass lists the compute stage among its sources. `tracedDepth` is single too, so the same helper orders it: the
+the barrier that opens the pass lists the compute stage among its sources. SSAO's prepass depth gets the same edge
+from its own opening barrier. `tracedDepth` is single too, so the same helper orders it: the
 tracer's write before the clouds' read, and, before the next frame's tracer
 writes it again, the previous write and read.
 
