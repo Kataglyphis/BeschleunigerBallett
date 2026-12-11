@@ -106,33 +106,79 @@ Kataglyphis::PipelineBuilder &Kataglyphis::PipelineBuilder::setDebugName(const c
     return *this;
 }
 
+namespace Kataglyphis {
+namespace {
+    void fillVertexInput(GraphicsPipelineState &state,
+      const std::vector<vk::VertexInputBindingDescription> &vertex_bindings,
+      const std::vector<vk::VertexInputAttributeDescription> &vertex_attributes)
+    {
+        state.vertex_input_create_info.vertexBindingDescriptionCount = static_cast<uint32_t>(vertex_bindings.size());
+        state.vertex_input_create_info.pVertexBindingDescriptions =
+          vertex_bindings.empty() ? nullptr : vertex_bindings.data();
+        state.vertex_input_create_info.vertexAttributeDescriptionCount =
+          static_cast<uint32_t>(vertex_attributes.size());
+        state.vertex_input_create_info.pVertexAttributeDescriptions =
+          vertex_attributes.empty() ? nullptr : vertex_attributes.data();
+
+        state.input_assembly.topology = vk::PrimitiveTopology::eTriangleList;
+        state.input_assembly.primitiveRestartEnable = VK_FALSE;
+    }
+
+    // The viewport and scissor are set per command buffer, so the state carries neither.
+    void fillViewportAndDynamicStates(GraphicsPipelineState &state, bool dynamic_culling)
+    {
+        state.viewport_state_create_info.viewportCount = 1;
+        state.viewport_state_create_info.pViewports = nullptr;
+        state.viewport_state_create_info.scissorCount = 1;
+        state.viewport_state_create_info.pScissors = nullptr;
+
+        // Dynamic culling is opt-in, so only the passes that cull per draw pay for vkCmdSetCullMode/vkCmdSetFrontFace.
+        state.dynamic_states = { vk::DynamicState::eViewport, vk::DynamicState::eScissor };
+        if (dynamic_culling) {
+            state.dynamic_states.push_back(vk::DynamicState::eCullMode);
+            state.dynamic_states.push_back(vk::DynamicState::eFrontFace);
+        }
+        state.dynamic_state_create_info.dynamicStateCount = static_cast<uint32_t>(state.dynamic_states.size());
+        state.dynamic_state_create_info.pDynamicStates = state.dynamic_states.data();
+    }
+
+    // Fill-uncovered takes precedence over alpha blending, which it replaces.
+    vk::PipelineColorBlendAttachmentState
+      colorBlendAttachment(bool fill_uncovered, bool alpha_blending, bool coverage_accumulation)
+    {
+        vk::PipelineColorBlendAttachmentState color_state;
+        color_state.colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG
+                                     | vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA;
+        if (fill_uncovered) {
+            color_state.blendEnable = VK_TRUE;
+            color_state.srcColorBlendFactor = vk::BlendFactor::eOneMinusDstAlpha;
+            color_state.dstColorBlendFactor = vk::BlendFactor::eDstAlpha;
+            color_state.colorBlendOp = vk::BlendOp::eAdd;
+            color_state.srcAlphaBlendFactor = vk::BlendFactor::eOne;
+            color_state.dstAlphaBlendFactor = vk::BlendFactor::eZero;
+            color_state.alphaBlendOp = vk::BlendOp::eAdd;
+        } else if (alpha_blending) {
+            color_state.blendEnable = VK_TRUE;
+            color_state.srcColorBlendFactor = vk::BlendFactor::eSrcAlpha;
+            color_state.dstColorBlendFactor = vk::BlendFactor::eOneMinusSrcAlpha;
+            color_state.colorBlendOp = vk::BlendOp::eAdd;
+            color_state.srcAlphaBlendFactor = vk::BlendFactor::eOne;
+            color_state.dstAlphaBlendFactor =
+              coverage_accumulation ? vk::BlendFactor::eOneMinusSrcAlpha : vk::BlendFactor::eZero;
+            color_state.alphaBlendOp = vk::BlendOp::eAdd;
+        } else {
+            color_state.blendEnable = VK_FALSE;
+        }
+        return color_state;
+    }
+}// namespace
+}// namespace Kataglyphis
+
 Kataglyphis::GraphicsPipelineState Kataglyphis::PipelineBuilder::buildState() const
 {
     GraphicsPipelineState state;
-
-    state.vertex_input_create_info.vertexBindingDescriptionCount = static_cast<uint32_t>(vertex_bindings.size());
-    state.vertex_input_create_info.pVertexBindingDescriptions =
-      vertex_bindings.empty() ? nullptr : vertex_bindings.data();
-    state.vertex_input_create_info.vertexAttributeDescriptionCount = static_cast<uint32_t>(vertex_attributes.size());
-    state.vertex_input_create_info.pVertexAttributeDescriptions =
-      vertex_attributes.empty() ? nullptr : vertex_attributes.data();
-
-    state.input_assembly.topology = vk::PrimitiveTopology::eTriangleList;
-    state.input_assembly.primitiveRestartEnable = VK_FALSE;
-
-    state.viewport_state_create_info.viewportCount = 1;
-    state.viewport_state_create_info.pViewports = nullptr;
-    state.viewport_state_create_info.scissorCount = 1;
-    state.viewport_state_create_info.pScissors = nullptr;
-
-    // Dynamic culling is opt-in, so only the passes that cull per draw pay for vkCmdSetCullMode/vkCmdSetFrontFace.
-    state.dynamic_states = { vk::DynamicState::eViewport, vk::DynamicState::eScissor };
-    if (dynamic_culling) {
-        state.dynamic_states.push_back(vk::DynamicState::eCullMode);
-        state.dynamic_states.push_back(vk::DynamicState::eFrontFace);
-    }
-    state.dynamic_state_create_info.dynamicStateCount = static_cast<uint32_t>(state.dynamic_states.size());
-    state.dynamic_state_create_info.pDynamicStates = state.dynamic_states.data();
+    fillVertexInput(state, vertex_bindings, vertex_attributes);
+    fillViewportAndDynamicStates(state, dynamic_culling);
 
     state.rasterizer_create_info.depthClampEnable = depth_clamp ? VK_TRUE : VK_FALSE;
     state.rasterizer_create_info.rasterizerDiscardEnable = VK_FALSE;
@@ -151,29 +197,8 @@ Kataglyphis::GraphicsPipelineState Kataglyphis::PipelineBuilder::buildState() co
     state.depth_stencil_create_info.depthBoundsTestEnable = VK_FALSE;
     state.depth_stencil_create_info.stencilTestEnable = VK_FALSE;
 
-    vk::PipelineColorBlendAttachmentState color_state;
-    color_state.colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG
-                                 | vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA;
-    if (fill_uncovered) {
-        color_state.blendEnable = VK_TRUE;
-        color_state.srcColorBlendFactor = vk::BlendFactor::eOneMinusDstAlpha;
-        color_state.dstColorBlendFactor = vk::BlendFactor::eDstAlpha;
-        color_state.colorBlendOp = vk::BlendOp::eAdd;
-        color_state.srcAlphaBlendFactor = vk::BlendFactor::eOne;
-        color_state.dstAlphaBlendFactor = vk::BlendFactor::eZero;
-        color_state.alphaBlendOp = vk::BlendOp::eAdd;
-    } else if (alpha_blending) {
-        color_state.blendEnable = VK_TRUE;
-        color_state.srcColorBlendFactor = vk::BlendFactor::eSrcAlpha;
-        color_state.dstColorBlendFactor = vk::BlendFactor::eOneMinusSrcAlpha;
-        color_state.colorBlendOp = vk::BlendOp::eAdd;
-        color_state.srcAlphaBlendFactor = vk::BlendFactor::eOne;
-        color_state.dstAlphaBlendFactor =
-          coverage_accumulation ? vk::BlendFactor::eOneMinusSrcAlpha : vk::BlendFactor::eZero;
-        color_state.alphaBlendOp = vk::BlendOp::eAdd;
-    } else {
-        color_state.blendEnable = VK_FALSE;
-    }
+    const vk::PipelineColorBlendAttachmentState color_state =
+      colorBlendAttachment(fill_uncovered, alpha_blending, coverage_accumulation);
 
     state.color_states.assign(color_formats.size(), color_state);
 

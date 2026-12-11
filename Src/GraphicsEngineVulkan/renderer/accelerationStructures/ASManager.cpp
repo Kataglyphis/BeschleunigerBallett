@@ -1,6 +1,7 @@
 module;
 #include "common/ImageBarrierHelper.hpp"
 #include "common/Utilities.hpp"
+#include "renderer/FrameRetireQueue.hpp"
 #include "renderer/accelerationStructures/BlasCompaction.hpp"
 #include "renderer/accelerationStructures/BlasGeometryLimits.hpp"
 #include "renderer/accelerationStructures/BlasReuse.hpp"
@@ -212,6 +213,91 @@ void Kataglyphis::VulkanRendererInternals::ASManager::collect(Kataglyphis::Scene
     }
 }
 
+namespace Kataglyphis::VulkanRendererInternals {
+namespace {
+    vk::Result readCompactedSizes(vk::Device logical, vk::QueryPool sizes, std::vector<vk::DeviceSize> &compacted_sizes)
+    {
+        return logical.getQueryPoolResults(sizes,
+          0,
+          static_cast<uint32_t>(compacted_sizes.size()),
+          compacted_sizes.size() * sizeof(vk::DeviceSize),
+          compacted_sizes.data(),
+          sizeof(vk::DeviceSize),
+          vk::QueryResultFlagBits::e64);
+    }
+
+    // Records the copies into commands; they run when the batch is submitted.
+    vk::DeviceSize recordCompactingCopies(const std::shared_ptr<VulkanDevice> &device,
+      vk::CommandBuffer commands,
+      const std::vector<BottomLevelAccelerationStructure> &blas,
+      std::size_t first,
+      const std::vector<vk::DeviceSize> &compacted_sizes,
+      std::vector<BottomLevelAccelerationStructure> &swapped)
+    {
+        const vk::Device logical = device->getLogicalDevice();
+        vk::DeviceSize total_compacted = 0;
+        for (std::size_t i = 0; i < swapped.size(); ++i) {
+            total_compacted += compacted_sizes[i];
+
+            swapped[i].vulkanBuffer.create(device,
+              debug::ObjectName("blas", first + i),
+              compacted_sizes[i],
+              vk::BufferUsageFlagBits::eAccelerationStructureStorageKHR | vk::BufferUsageFlagBits::eShaderDeviceAddress
+                | vk::BufferUsageFlagBits::eTransferDst,
+              vk::MemoryPropertyFlagBits::eDeviceLocal,
+              vk::MemoryAllocateFlagBits::eDeviceAddress);
+
+            vk::AccelerationStructureCreateInfoKHR create_info{};
+            create_info.type = vk::AccelerationStructureTypeKHR::eBottomLevel;
+            create_info.size = compacted_sizes[i];
+            create_info.buffer = swapped[i].vulkanBuffer.getBuffer();
+            swapped[i].vulkanAS = vkCheck(logical.createAccelerationStructureKHR(create_info),
+              "Failed to create compacted acceleration structure!");
+            debug::nameObject(logical, swapped[i].vulkanAS, debug::ObjectName("blas", first + i));
+
+            vk::CopyAccelerationStructureInfoKHR copy_info{};
+            copy_info.src = blas[first + i].vulkanAS;
+            copy_info.dst = swapped[i].vulkanAS;
+            copy_info.mode = vk::CopyAccelerationStructureModeKHR::eCompact;
+            commands.copyAccelerationStructureKHR(copy_info);
+        }
+        return total_compacted;
+    }
+
+    // Swaps each entry of swapped into its BLAS slot and repoints the TLAS; a second call restores the slots.
+    void swapBlasSlots(std::vector<BottomLevelAccelerationStructure> &blas,
+      std::vector<vk::AccelerationStructureKHR> &tlasBlas,
+      std::size_t first,
+      std::vector<BottomLevelAccelerationStructure> &swapped)
+    {
+        for (std::size_t i = 0; i < swapped.size(); ++i) {
+            std::swap(blas[first + i], swapped[i]);
+            tlasBlas[first + i] = blas[first + i].vulkanAS;
+        }
+    }
+
+    void destroyCopies(vk::Device logical, const std::vector<BottomLevelAccelerationStructure> &swapped)
+    {
+        for (const BottomLevelAccelerationStructure &copy : swapped) {
+            logical.destroyAccelerationStructureKHR(copy.vulkanAS);
+        }
+    }
+
+    // Frames submitted before the copies may still trace the originals, so the queue frees them at the build's serial.
+    void retireOriginals(FrameRetireQueue &queue,
+      std::uint64_t submitted,
+      vk::Device logical,
+      std::vector<BottomLevelAccelerationStructure> &swapped)
+    {
+        auto originals = std::make_shared<ASManager::Retired>();
+        for (BottomLevelAccelerationStructure &original : swapped) {
+            originals->add(original.vulkanAS, std::move(original.vulkanBuffer));
+        }
+        queue.retire(submitted, [logical, originals] { originals->release(logical); });
+    }
+}// namespace
+}// namespace Kataglyphis::VulkanRendererInternals
+
 void Kataglyphis::VulkanRendererInternals::ASManager::compactBLAS(Kataglyphis::Scene *scene,
   PendingCompaction &&pending)
 {
@@ -232,13 +318,7 @@ void Kataglyphis::VulkanRendererInternals::ASManager::compactBLAS(Kataglyphis::S
 
     std::vector<vk::DeviceSize> compacted_sizes(count);
     // No eWait: the timeline says the build, and with it the query, is done.
-    vk::Result const query_result = logical.getQueryPoolResults(pending.sizes,
-      0,
-      static_cast<uint32_t>(count),
-      count * sizeof(vk::DeviceSize),
-      compacted_sizes.data(),
-      sizeof(vk::DeviceSize),
-      vk::QueryResultFlagBits::e64);
+    vk::Result const query_result = readCompactedSizes(logical, pending.sizes, compacted_sizes);
     drop_pool();
     if (query_result != vk::Result::eSuccess) {
         spdlog::warn(
@@ -256,56 +336,22 @@ void Kataglyphis::VulkanRendererInternals::ASManager::compactBLAS(Kataglyphis::S
         return;
     }
     std::vector<BottomLevelAccelerationStructure> swapped(count);
-    vk::DeviceSize total_compacted = 0;
-    for (std::size_t i = 0; i < count; ++i) {
-        total_compacted += compacted_sizes[i];
-
-        swapped[i].vulkanBuffer.create(vulkanDevice,
-          debug::ObjectName("blas", first + i),
-          compacted_sizes[i],
-          vk::BufferUsageFlagBits::eAccelerationStructureStorageKHR | vk::BufferUsageFlagBits::eShaderDeviceAddress
-            | vk::BufferUsageFlagBits::eTransferDst,
-          vk::MemoryPropertyFlagBits::eDeviceLocal,
-          vk::MemoryAllocateFlagBits::eDeviceAddress);
-
-        vk::AccelerationStructureCreateInfoKHR create_info{};
-        create_info.type = vk::AccelerationStructureTypeKHR::eBottomLevel;
-        create_info.size = compacted_sizes[i];
-        create_info.buffer = swapped[i].vulkanBuffer.getBuffer();
-        swapped[i].vulkanAS = vkCheck(
-          logical.createAccelerationStructureKHR(create_info), "Failed to create compacted acceleration structure!");
-        debug::nameObject(logical, swapped[i].vulkanAS, debug::ObjectName("blas", first + i));
-
-        vk::CopyAccelerationStructureInfoKHR copy_info{};
-        copy_info.src = blas[first + i].vulkanAS;
-        copy_info.dst = swapped[i].vulkanAS;
-        copy_info.mode = vk::CopyAccelerationStructureModeKHR::eCompact;
-        batch.commands.copyAccelerationStructureKHR(copy_info);
-    }
+    const vk::DeviceSize total_compacted =
+      recordCompactingCopies(vulkanDevice, batch.commands, blas, first, compacted_sizes, swapped);
     // The update reads the instances' new addresses, so the copies take their slots first; swapped holds the originals.
-    for (std::size_t i = 0; i < count; ++i) {
-        std::swap(blas[first + i], swapped[i]);
-        tlasBlas[first + i] = blas[first + i].vulkanAS;
-    }
+    swapBlasSlots(blas, tlasBlas, first, swapped);
     // Its first barrier orders the update after the copies, which write at the build stage.
     recordInstanceUpdate(batch.commands, scene);
     const std::uint64_t submitted = submitBatch(batch);
     if (submitted == 0) {
         discardBatch(batch);
-        for (std::size_t i = 0; i < count; ++i) {
-            std::swap(blas[first + i], swapped[i]);
-            tlasBlas[first + i] = blas[first + i].vulkanAS;
-            logical.destroyAccelerationStructureKHR(swapped[i].vulkanAS);
-        }
+        swapBlasSlots(blas, tlasBlas, first, swapped);
+        destroyCopies(logical, swapped);
         spdlog::error("ASManager::compactBLAS: the copies' submit failed; keeping uncompacted BLAS.");
         return;
     }
     // Frames before the copies trace the originals, and the copies read them.
-    auto originals = std::make_shared<Retired>();
-    for (BottomLevelAccelerationStructure &original : swapped) {
-        originals->add(original.vulkanAS, std::move(original.vulkanBuffer));
-    }
-    buildRetireQueue.retire(submitted, [logical, originals] { originals->release(logical); });
+    retireOriginals(buildRetireQueue, submitted, logical, swapped);
     ++blasCompactionCount;
     spdlog::info("ASManager: compacted {} BLAS, {} bytes total after compaction.", count, total_compacted);
 }
