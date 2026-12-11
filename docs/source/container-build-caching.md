@@ -29,7 +29,8 @@ switching
 **Build state, not compiler output.** One reused container,
 `bb-build-persistent`, keeps ninja's dependency graph, the C++23 module BMIs
 and the object files where they are. sccache is wired to a persistent volume
-but contributes nothing here (0.00 % hit rate on a modules build; the
+too. The images ship sccache 0.20.1, which caches module interface units: a warm
+clean-tree rebuild on the Windows image fell from 409.7 s to 187.1 s (the
 measurement is in ANTfrastructure).
 
 ## Repo-specific wiring
