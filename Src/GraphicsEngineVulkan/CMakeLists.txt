@@ -20,6 +20,10 @@ file(GLOB_RECURSE VULKANRENDERER_SOURCES "*.cpp")
 set(VULKANRENDERER_MAIN_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/Main.cpp")
 list(REMOVE_ITEM VULKANRENDERER_SOURCES "${VULKANRENDERER_MAIN_SOURCE}")
 
+# VMA's implementation has its own target: GCC 16 flags the SDK casts in it under a header unit.
+set(VMA_IMPLEMENTATION_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/common/VmaImplementation.cpp")
+list(REMOVE_ITEM VULKANRENDERER_SOURCES "${VMA_IMPLEMENTATION_SOURCE}")
+
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 15)
   set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/renderer/VulkanRenderer.cpp PROPERTIES COMPILE_OPTIONS
                                                                                                  "-fno-lto")
@@ -42,6 +46,16 @@ list(APPEND VULKAN_MODULE_INTERFACE_FILES "${VULKAN_RENDERER_CONFIG_MODULE_FILE}
 add_library(VulkanEngineCore STATIC)
 
 kataglyphis_set_module_scan(VulkanEngineCore)
+
+# No module scan: a module-scanned target would route this TU through the header-unit launcher.
+add_library(VmaImplementation STATIC "${VMA_IMPLEMENTATION_SOURCE}")
+set_target_properties(VmaImplementation PROPERTIES CXX_SCAN_FOR_MODULES OFF COMPILE_WARNING_AS_ERROR ON)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 15)
+  set_source_files_properties(${VMA_IMPLEMENTATION_SOURCE} PROPERTIES COMPILE_OPTIONS "-fno-lto")
+endif()
+# System include, as the engine target has the SDK: clang's nullability notes in its headers are not ours to fix.
+target_include_directories(VmaImplementation SYSTEM PRIVATE ${Vulkan_INCLUDE_DIRS})
+target_link_libraries(VulkanEngineCore PRIVATE VmaImplementation)
 
 # PUBLIC: every translation unit doing projection math needs Vulkan's clip conventions.
 target_compile_definitions(VulkanEngineCore PUBLIC GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_FORCE_RADIANS)

@@ -48,9 +48,6 @@ module;
 #include <utility>
 #include <vector>
 
-#ifndef VMA_IMPLEMENTATION
-#define VMA_IMPLEMENTATION
-#endif// !VMA_IMPLEMENTATION
 #include <vk_mem_alloc.h>
 
 #define STB_IMAGE_IMPLEMENTATION
