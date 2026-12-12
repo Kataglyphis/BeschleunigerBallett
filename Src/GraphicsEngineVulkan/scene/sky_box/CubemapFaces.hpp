@@ -14,16 +14,17 @@
 
 namespace Kataglyphis {
 
-// True iff the six faces share one square size: one layerSize is copied per face, and Vulkan's cube faces are square.
-constexpr bool cubemapFacesConsistent(std::span<const int, 6> widths, std::span<const int, 6> heights)
+// The skybox folder as OxidANT decoded it: six square sRGB RGBA8 faces back to back in upload order, or why not.
+struct LoadedSkybox
 {
-    if (widths[0] != heights[0]) { return false; }
-    for (size_t i = 0; i < 6; ++i) {
-        if (widths[i] <= 0 || heights[i] <= 0) { return false; }
-        if (widths[i] != widths[0] || heights[i] != heights[0]) { return false; }
-    }
-    return true;
-}
+    bool ok = false;
+    uint32_t size = 0;
+    std::vector<unsigned char> rgba8;
+    std::string error;
+};
+
+// Decodes the six faces in `dir` through OxidANT's skybox bridge; defined in SkyboxFaces.cpp.
+auto loadSkyboxFaces(const std::filesystem::path &dir) -> LoadedSkybox;
 
 /// Six square sRGB RGBA8 faces back to back, each halved until it fits `limit` (maxImageDimensionCube).
 struct FittedCubemap

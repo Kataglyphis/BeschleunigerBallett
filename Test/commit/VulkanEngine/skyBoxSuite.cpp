@@ -17,54 +17,14 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 
-namespace {
-constexpr int kConstexprEqualFaces[6] = { 64, 64, 64, 64, 64, 64 };
-}// namespace
-
-static_assert(Kataglyphis::cubemapFacesConsistent(kConstexprEqualFaces, kConstexprEqualFaces),
-  "cubemapFacesConsistent must be usable in a constant expression");
-
-TEST(SkyBoxUnit, CubemapFacesConsistentAcceptsSixEqualFaces)
+// Square faces of one size are OxidANT's to check now; the bridge refuses a folder it cannot decode, with the reason.
+TEST(SkyBoxUnit, AMissingFolderIsRefusedWithItsReason)
 {
-    const int widths[6] = { 64, 64, 64, 64, 64, 64 };
-    const int heights[6] = { 64, 64, 64, 64, 64, 64 };
-    EXPECT_TRUE(Kataglyphis::cubemapFacesConsistent(widths, heights));
-}
-
-TEST(SkyBoxUnit, RejectsAMismatchedFace)
-{
-    const int widths[6] = { 64, 64, 32, 64, 64, 64 };
-    const int heights[6] = { 64, 64, 64, 64, 64, 64 };
-    EXPECT_FALSE(Kataglyphis::cubemapFacesConsistent(widths, heights));
-}
-
-TEST(SkyBoxUnit, RejectsADegenerateFace)
-{
-    const int widths[6] = { 64, 64, 64, 64, 64, 0 };
-    const int heights[6] = { 64, 64, 64, 64, 64, 64 };
-    EXPECT_FALSE(Kataglyphis::cubemapFacesConsistent(widths, heights));
-}
-
-TEST(SkyBoxUnit, RejectsADegenerateFirstFace)
-{
-    const int widths[6] = { 0, 64, 64, 64, 64, 64 };
-    const int heights[6] = { 64, 64, 64, 64, 64, 64 };
-    EXPECT_FALSE(Kataglyphis::cubemapFacesConsistent(widths, heights));
-}
-
-TEST(SkyBoxUnit, RejectsSixEqualNonSquareFaces)
-{
-    // A cube-compatible image must be square (VUID-VkImageCreateInfo-imageType-00954); Rust refuses these too.
-    const int widths[6] = { 128, 128, 128, 128, 128, 128 };
-    const int heights[6] = { 64, 64, 64, 64, 64, 64 };
-    EXPECT_FALSE(Kataglyphis::cubemapFacesConsistent(widths, heights));
-}
-
-TEST(SkyBoxUnit, AcceptsAllLargeEqualFaces)
-{
-    const int widths[6] = { 128, 128, 128, 128, 128, 128 };
-    const int heights[6] = { 128, 128, 128, 128, 128, 128 };
-    EXPECT_TRUE(Kataglyphis::cubemapFacesConsistent(widths, heights));
+    const Kataglyphis::LoadedSkybox skybox =
+      Kataglyphis::loadSkyboxFaces(std::filesystem::path("no/such/skybox/folder"));
+    EXPECT_FALSE(skybox.ok);
+    EXPECT_NE(skybox.error.find("cannot read"), std::string::npos) << skybox.error;
+    EXPECT_TRUE(skybox.rgba8.empty());
 }
 
 TEST(SkyBoxUnit, TheSkyboxDirectoryOverrideIsReadAtUse)
@@ -114,7 +74,8 @@ struct SyntheticCubemap
     }
 };
 
-float radianceOf(unsigned char grey) { return Kataglyphis::acesTonemapInverse(Kataglyphis::srgbChannelToLinear(grey)); }
+// The radiance a uniform grey cube averages to; the first test ACES-maps it back to check the bridge's inverse.
+float radianceOf(unsigned char grey) { return SyntheticCubemap(1, 1, grey).ambient().top.x; }
 
 }// namespace
 
@@ -172,7 +133,7 @@ TEST(SkyBoxUnit, ALargeCubemapIsAveragedOverAtMost64TexelsPerEdge)
             }
         }
     }
-    static_assert(256 / Kataglyphis::kCloudAmbientMaxEdgeTexels == 4);
+    // OxidANT's cloud_ambient averages at most 64 texels an edge, so a 256-texel face is read every fourth texel.
     const auto ambient = cubemap.ambient();
     EXPECT_FLOAT_EQ(ambient.top.x, radianceOf(100));
     EXPECT_FLOAT_EQ(ambient.bottom.x, radianceOf(100));
@@ -210,7 +171,6 @@ TEST(SkyBoxUnit, TheDisabledSkyLightsTheCloudsWithItsUntonemappedNavy)
     const auto ambient = Kataglyphis::cloudAmbientOfDisabledSky();
     EXPECT_FLOAT_EQ(ambient.top.x, 0.0F);
     EXPECT_FLOAT_EQ(ambient.top.y, 0.0F);
-    EXPECT_FLOAT_EQ(ambient.top.z, Kataglyphis::acesTonemapInverse(0.5F));
     EXPECT_EQ(ambient.top, ambient.bottom);
     // ACES maps this radiance back to the navy's 0.5: (x(ax + b)) / (x(cx + d) + e).
     const float x = ambient.top.z;

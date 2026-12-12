@@ -14,6 +14,10 @@ the GitHub releases themselves.
 
 ### Changed
 
+- The skybox faces decode once for both renderers, in OxidANT's `assets` crate. `SkyBox` and the cloud golden load
+  them through the bridge's `skybox` module, so stb no longer decodes the skybox. The cloud ambient's cube average
+  and the switched-off sky's navy come from OxidANT's `render_core` too, so the ACES inverse and the navy constant
+  leave C++. `BuildIntegrity.CloudAmbientNavyIsTheDisabledSkyDisplay` holds the Rust navy to `drawn_sky.slang`.
 - The path tracer traces a frame in one dispatch when every sample of every pixel fits the segment budget
   (4,194,304 segments); a bigger frame still splits into tiles. The C++ planner and the Rust renderer's `plan()`
   decide alike, so a 1200x768 frame at one sample and two bounces is one dispatch in both.

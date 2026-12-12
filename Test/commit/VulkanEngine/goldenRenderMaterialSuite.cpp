@@ -872,7 +872,7 @@ TEST(GoldenRender, BlendCardsCompositeInDepthOrderFromBothSides)
           mean_hdr_rgba_in_square(radiance, width, card_column(-0.6F, 1.8F, width, height), y, 8U);
         const glm::dvec4 opaque =
           mean_hdr_rgba_in_square(radiance, width, card_column(0.6F, 1.8F, width, height), y, 8U);
-        const auto navy = static_cast<double>(Kataglyphis::acesTonemapInverse(Kataglyphis::kSkyboxDisabledRadiance.z));
+        const auto navy = static_cast<double>(Kataglyphis::cloudAmbientOfDisabledSky().top.z);
         GTEST_LOG_(INFO) << mode_name << " over the sky: BLEND card (" << blend.r << ", " << blend.g << ", " << blend.b
                          << ", " << blend.a << "), opaque card red " << opaque.r << ", sky blue " << navy;
         constexpr double SKY_TOLERANCE = 0.03;

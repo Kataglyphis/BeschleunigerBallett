@@ -179,10 +179,10 @@ with `-Werror` too; its fuzz targets skip themselves, as they need ASan.
 
 ## Known state (2026-10-06)
 
-<!-- format-drift-denominator: 349 -->
+<!-- format-drift-denominator: 351 -->
 
-**0 of 349** own sources under `Src/` and `Test/` differ from `.clang-format`
-(0 of 350 with `scripts/riscv64/fp16_helpers.c`; clang-format 23.1.5,
+**0 of 351** own sources under `Src/` and `Test/` differ from `.clang-format`
+(0 of 352 with `scripts/riscv64/fp16_helpers.c`; clang-format 23.1.5,
 2026-12-11), since the sweep in commit
 `fb246fbcdae20e0d513c3133455c180f2faecd40`. It ran clang-format **23.1.1** (LLVM
 commit `6dfe1677ab8dffbc6ec13d53a1e0215d75147689`, `/usr/local/llvm-target/bin`

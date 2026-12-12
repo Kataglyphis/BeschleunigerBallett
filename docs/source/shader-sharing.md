@@ -79,9 +79,9 @@ emit, so sharing goes through Slang's module system, not textual `#include`:
 - `third_party/OxidANT/shaders/common/aces.slang` — ACES filmic tonemap (Narkowicz 2015), its inverse
   `aces_tonemap_inverse` (the sky's photo faces enter as the radiance whose
   tonemap shows them) and the exact IEC 61966-2-1 sRGB encode. The five
-  coefficients are `ACES_A` to `ACES_E`; `CloudAmbient.hpp`'s CPU pair takes
+  coefficients are `ACES_A` to `ACES_E`; `CloudAmbient.hpp`'s CPU tonemap takes
   `kAcesCoefficients`, which `BuildIntegrity.CloudAmbientAcesCurveIsAcesSlangs`
-  holds to them.
+  holds to them. The inverse and the cube average are OxidANT's `render_core::color` and `render_core::clouds`.
 - `third_party/OxidANT/shaders/common/tonemappers.slang` (plan N2) — the tonemapper both post passes pick,
   `apply_tonemapper` over ACES, Khronos PBR Neutral and AgX (`TONEMAPPER_*`, the
   editors' order), and `encode_display`, the sRGB encode with the 8x8 Bayer
@@ -242,8 +242,8 @@ emit, so sharing goes through Slang's module system, not textual `#include`:
 - `third_party/OxidANT/shaders/common/drawn_sky.slang` — the sky both renderers draw per direction:
   `third_party/OxidANT/shaders/sky/sky.slang`'s fragment and both path tracers' camera misses read it,
   with the disabled sky's navy (`SKYBOX_DISABLED`), which
-  `BuildIntegrity.CloudAmbientNavyIsTheDisabledSkyRadiance` holds to
-  `CloudAmbient.hpp`'s. Both.
+  `BuildIntegrity.CloudAmbientNavyIsTheDisabledSkyDisplay` holds to
+  `render_core`'s `SKY_OFF_DISPLAY`, the value the C++ navy is built from. Both.
 - `Resources/ShadersSlang/common/traced_hit.slang` — this engine's ray-traced hit:
   `traced_surface` fetches a committed triangle's vertices and material at
   level 0 for both `raytrace.rchit.slang` and `path_tracing.slang`, and

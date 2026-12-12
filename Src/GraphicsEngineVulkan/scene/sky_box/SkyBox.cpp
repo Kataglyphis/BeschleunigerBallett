@@ -6,7 +6,6 @@ module;
 #include <memory>
 #include <span>
 #include <spdlog/spdlog.h>
-#include <stb_image.h>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -109,64 +108,39 @@ void SkyBox::loadCubeMap(vk::CommandPool commandPool)
         return;
     }
 
-    std::array<std::string, 6> skybox_textures = { "RT.png", "LF.png", "UP.png", "DN.png", "FT.png", "BK.png" };
-
-    cubeMapTexture = std::make_unique<Texture>();
-
-    int width = 0, height = 0, bit_depth = 0;
-    std::vector<unsigned char *> face_data(6);
-    int face_widths[6] = {};
-    int face_heights[6] = {};
-
-    for (size_t i = 0; i < 6; i++) {
-        std::string path = (skybox_base_dir / skybox_textures[i]).string();
-        face_data[i] = stbi_load(path.c_str(), &face_widths[i], &face_heights[i], &bit_depth, 4);
-        if (!face_data[i]) {
-            spdlog::error("Failed to load skybox texture: {}; drawing the analytic sky", path);
-            for (size_t j = 0; j < i; j++) { stbi_image_free(face_data[j]); }
-            loadAnalyticSky(commandPool);
-            return;
-        }
-    }
-
-    // The upload copies the first face's layerSize bytes out of every face, into a cube that must be square.
-    if (!cubemapFacesConsistent(face_widths, face_heights)) {
-        spdlog::error("Skybox faces are not six equal squares; drawing the analytic sky.");
-        for (size_t j = 0; j < 6; j++) { stbi_image_free(face_data[j]); }
+    // OxidANT decodes the six square faces, the same way the webgpu renderer reads them.
+    const LoadedSkybox skybox = loadSkyboxFaces(skybox_base_dir);
+    if (!skybox.ok) {
+        spdlog::error(
+          "Skybox faces did not load from {}: {}; drawing the analytic sky.", skybox_base_dir.string(), skybox.error);
         loadAnalyticSky(commandPool);
         return;
     }
 
-    width = face_widths[0];
-    height = face_heights[0];
+    cubeMapTexture = std::make_unique<Texture>();
 
-    spdlog::info("SkyBox: All 6 textures loaded, width={}, height={}", width, height);
+    uint32_t width = skybox.size;
+    spdlog::info("SkyBox: All 6 textures loaded, width={}, height={}", width, width);
 
-    std::array<const unsigned char *, 6> faces = {
-        face_data[0], face_data[1], face_data[2], face_data[3], face_data[4], face_data[5]
-    };
+    const std::size_t layer = static_cast<std::size_t>(width) * width * 4U;
+    std::array<const unsigned char *, 6> faces{};
+    for (std::size_t i = 0; i < faces.size(); ++i) { faces[i] = skybox.rgba8.data() + i * layer; }
     // A face past maxImageDimensionCube is invalid usage that aborts the engine, so it is halved until it fits.
     FittedCubemap fitted;
     const uint32_t face_limit = device->getMaxImageDimensionCube();
-    if (static_cast<uint32_t>(width) > face_limit) {
-        fitted = fitCubemapFacesToLimit(faces, static_cast<uint32_t>(width), face_limit);
+    if (width > face_limit) {
+        fitted = fitCubemapFacesToLimit(faces, width, face_limit);
         spdlog::warn("SkyBox: {} px faces exceed the device's {}-texel cube side; uploaded at {} px.",
           width,
           face_limit,
           fitted.size);
-        width = static_cast<int>(fitted.size);
-        height = width;
-        const std::size_t layer = static_cast<std::size_t>(fitted.size) * fitted.size * 4U;
-        for (std::size_t i = 0; i < faces.size(); ++i) { faces[i] = fitted.texels.data() + i * layer; }
+        width = fitted.size;
+        const std::size_t fitted_layer = static_cast<std::size_t>(fitted.size) * fitted.size * 4U;
+        for (std::size_t i = 0; i < faces.size(); ++i) { faces[i] = fitted.texels.data() + i * fitted_layer; }
     }
     // Uploaded as sRGB: the faces are sRGB-encoded PNGs and must decode to linear before sky.slang untonemaps them.
-    const bool uploaded =
-      uploadCubeMapFaces(commandPool, static_cast<uint32_t>(width), static_cast<uint32_t>(height), faces);
-    if (uploaded) {
-        cloudAmbient = cloudAmbientOfCubemap(faces, static_cast<uint32_t>(width), static_cast<uint32_t>(height));
-    }
-
-    for (size_t i = 0; i < 6; i++) { stbi_image_free(face_data[i]); }
+    const bool uploaded = uploadCubeMapFaces(commandPool, width, width, faces);
+    if (uploaded) { cloudAmbient = cloudAmbientOfCubemap(faces, width, width); }
 
     if (!uploaded) {
         spdlog::error("SkyBox: cubemap upload failed; drawing the analytic sky.");

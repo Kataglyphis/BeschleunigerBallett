@@ -221,25 +221,28 @@ TEST(BuildIntegrity, CloudWindWrapsAtTheNoisePeriod)
     }
 }
 
-// CloudAmbient.hpp's navy feeds the cloud ambient with the sky off; it must be the navy the sky and a camera miss show.
-TEST(BuildIntegrity, CloudAmbientNavyIsTheDisabledSkyRadiance)
+// The navy must equal the display value drawn_sky.slang shows with the sky off.
+TEST(BuildIntegrity, CloudAmbientNavyIsTheDisabledSkyDisplay)
 {
-    const std::array<std::pair<fs::path, const char *>, 1> sources = {
-        std::pair{ sharedSlangRoot() / "common" / "drawn_sky.slang", "SKYBOX_DISABLED" },
-    };
-    for (const auto &[path, name] : sources) {
-        const auto contents = readFileText(path);
-        ASSERT_TRUE(contents.has_value()) << "missing " << path.string();
-        std::smatch match;
-        ASSERT_TRUE(std::regex_search(*contents,
-          match,
-          std::regex(std::string(name) + R"(\s*=\s*float3\(\s*([0-9.]+)\s*,\s*([0-9.]+)\s*,\s*([0-9.]+)\s*\))")))
-          << path.string() << " no longer defines " << name << " as a float3 literal";
-        for (int channel = 0; channel < 3; ++channel) {
-            EXPECT_FLOAT_EQ(std::stof(match[static_cast<std::size_t>(channel) + 1U].str()),
-              Kataglyphis::kSkyboxDisabledRadiance[channel])
-              << "CloudAmbient.hpp's kSkyboxDisabledRadiance channel " << channel << " differs from " << path.string();
-        }
+    const fs::path slang_path = sharedSlangRoot() / "common" / "drawn_sky.slang";
+    const fs::path rust_path = repoRoot() / "third_party" / "OxidANT" / "crates" / "render_core" / "src" / "clouds.rs";
+    const auto slang = readFileText(slang_path);
+    ASSERT_TRUE(slang.has_value()) << "missing " << slang_path.string();
+    const auto rust = readFileText(rust_path);
+    ASSERT_TRUE(rust.has_value()) << "missing " << rust_path.string();
+    std::smatch slang_match;
+    ASSERT_TRUE(std::regex_search(*slang,
+      slang_match,
+      std::regex(R"(SKYBOX_DISABLED\s*=\s*float3\(\s*([0-9.]+)\s*,\s*([0-9.]+)\s*,\s*([0-9.]+)\s*\))")))
+      << slang_path.string() << " no longer defines SKYBOX_DISABLED as a float3 literal";
+    std::smatch rust_match;
+    ASSERT_TRUE(std::regex_search(*rust,
+      rust_match,
+      std::regex(R"(SKY_OFF_DISPLAY\s*:\s*Vec3\s*=\s*Vec3::new\(\s*([0-9.]+)\s*,\s*([0-9.]+)\s*,\s*([0-9.]+)\s*\))")))
+      << rust_path.string() << " no longer defines SKY_OFF_DISPLAY as a Vec3 literal";
+    for (std::size_t channel = 0; channel < 3; ++channel) {
+        EXPECT_FLOAT_EQ(std::stof(rust_match[channel + 1U].str()), std::stof(slang_match[channel + 1U].str()))
+          << "render_core's SKY_OFF_DISPLAY channel " << channel << " differs from " << slang_path.string();
     }
 }
 
@@ -459,7 +462,7 @@ TEST(BuildIntegrity, CloudsDocTablesMatchTheirSources)
     }
 }
 
-// CloudAmbient.hpp's CPU tonemap pair untonemaps the skybox for the cloud ambient as sky.slang does on the GPU.
+// CloudAmbient.hpp's CPU tonemap, which AnalyticSky bakes its gradient through, takes aces.slang's coefficients.
 TEST(BuildIntegrity, CloudAmbientAcesCurveIsAcesSlangs)
 {
     const fs::path aces_path = sharedSlangRoot() / "common" / "aces.slang";

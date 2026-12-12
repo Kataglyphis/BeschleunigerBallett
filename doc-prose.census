@@ -64,8 +64,8 @@ docs/source/shader-build-pipeline.md | avg-sentence | 19.3
 docs/source/shader-build-pipeline.md | long-share | 13.4
 docs/source/shader-build-pipeline.md | ids-per-k | 1.4
 docs/source/shader-build-pipeline.md | bold-per-k | 7.4
-docs/source/shader-sharing.md | avg-sentence | 27.9
-docs/source/shader-sharing.md | long-share | 35.8
+docs/source/shader-sharing.md | avg-sentence | 27.8
+docs/source/shader-sharing.md | long-share | 35.5
 docs/source/shader-sharing.md | ids-per-k | 1.8
 docs/source/shader-sharing.md | bold-per-k | 4.7
 docs/source/webgpu-srgb-audit.md | avg-sentence | 23.1

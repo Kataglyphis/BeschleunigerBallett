@@ -921,7 +921,7 @@ TEST(GoldenRender, SkyFillsTheHdrTargetInEveryMode)
     renderer_vars.pathTracingSamplesPerPixel = 1;
     renderer_vars.pathTracingMaxBounces = 1;
     harness.render_frames(WARMUP_FRAMES);
-    const float navy = Kataglyphis::acesTonemapInverse(Kataglyphis::kSkyboxDisabledRadiance.z);
+    const float navy = Kataglyphis::cloudAmbientOfDisabledSky().top.z;
 
     struct Mode
     {
