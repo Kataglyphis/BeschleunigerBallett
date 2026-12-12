@@ -93,10 +93,11 @@ Loader:
   neither). The bridge sits at its budget again (62 runtime packages on all five targets since Phase 24's WebP), so
   any new runtime crate needs a reviewed raise.
 - [ ] `CI` **The IBL bake's cost on emulated lanes** (S). Phase 16's bake costs 1.6 s per renderer on llvmpipe
-  (irradiance 1.24 s of it: 128 x 64 taps per texel); the full x64 ctest went from 42 to 46 min. Under QEMU that
-  is about 30-50 s per renderer: read the next weekly riscv64 `raster-*` shards and Windows lavapipe times. If it
-  matters, either cache the bake per process (results unchanged, but test-only readback code in the engine) or
-  cut the irradiance taps in the shared `ibl.slang` (changes Rust too); spherical harmonics are the third way.
+  (irradiance 1.24 s of it: 128 x 64 taps per texel); the full x64 ctest went from 42 to 46 min. Under QEMU the
+  bake takes 53-103 s per renderer: the riscv64 `raster-2` shard of develop's run 48915433847 made 44 bakes for
+  its 40 GoldenRender tests, 2461 s in all, a fifth of the 12309 s those tests took. Each test is its own process,
+  so a per-process cache would save only the 4 repeat bakes. What remains changes the lit output: cut the
+  irradiance taps in the shared `ibl.slang` (changes Rust too), or spherical harmonics. Owner decision.
 - [b] `C++` **Restart on another adapter from the editor on a two-adapter host** (S; **waits for a host run**). CI
   has llvmpipe alone, so no Use button was ever pressed. On a host with an integrated and a discrete GPU, or lavapipe
   beside a GPU, the Renderer tab must list both, Use must close the window and the new process start on the other
@@ -152,6 +153,11 @@ New in both:
   `common/traced_hit.slang`, whose end lavapipe decides. Next: repeat the test (`--gtest_repeat`) under
   `run-ctest.sh --virtual-display` in a container with ptrace allowed until it hangs, then take the spinning
   thread's stack.
+  Under load it did not hang: three full GoldenRender ctest rounds at `-j3` under the validation environment
+  passed it in 21-24 s each time, and 100 solo and parallel repeats passed before. The same rounds timed out
+  `GoldenRender.GuiInputSweepNeverCrashesOrLosesTheDevice` at 900 s, with a 10-minute gap after its first
+  240-dispatch frame and progress after it, so it is slow under load, not the same signature. The container
+  blocks ptrace (`eu-stack: Operation not permitted`), so a stack needs a run that allows it.
 - [ ] `Shared` **One dispatch when a frame fits the segment budget** (S each, both renderers). Since C8 a
   1200x768 path-traced frame is 15 dispatches with a global barrier between each, far below 4 M segments. Against
   develop's run before it on llvmpipe, the cheap lone-card path-traced goldens took 1.15-1.33x their time (the
