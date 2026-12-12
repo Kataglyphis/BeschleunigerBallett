@@ -110,6 +110,30 @@ TEST(PathTracingDispatchUnit, ASmallerBudgetSplitsTheSamplesFurther)
     EXPECT_EQ(pathTracingSamplesPerDispatch(4, 2, 1), 1U);
 }
 
+// A frame whose every sample fits the budget is one dispatch over the whole image, with all its samples.
+TEST(PathTracingDispatchUnit, AFrameThatFitsTheBudgetIsOneDispatch)
+{
+    const std::vector<PathTracingDispatch> dispatches = planPathTracingDispatches(1200, 768, 1, 2, 7);
+    ASSERT_EQ(dispatches.size(), 1U);
+    EXPECT_EQ(dispatches[0].x, 0U);
+    EXPECT_EQ(dispatches[0].y, 0U);
+    EXPECT_EQ(dispatches[0].width, 1200U);
+    EXPECT_EQ(dispatches[0].height, 768U);
+    EXPECT_EQ(dispatches[0].first_sample, 0U);
+    EXPECT_EQ(dispatches[0].samples, 1U);
+    EXPECT_EQ(dispatches[0].accumulated, 7U);
+}
+
+// The budget is 4,194,304 segments: a frame of exactly that many fits, one more pixel splits it into tiles.
+TEST(PathTracingDispatchUnit, TheBudgetEdgeDecidesBetweenOneDispatchAndTiles)
+{
+    EXPECT_EQ(planPathTracingDispatches(2048, 2048, 1, 1, 0).size(), 1U);
+    EXPECT_EQ(planPathTracingDispatches(2049, 2048, 1, 1, 0).size(), 9U * 8U);
+    // 64 x 64 at 64 samples of 16 bounces is exactly the budget; one more sample tiles it into chunks of four.
+    EXPECT_EQ(planPathTracingDispatches(64, 64, 64, 16, 0).size(), 1U);
+    EXPECT_EQ(planPathTracingDispatches(64, 64, 65, 16, 0).size(), 17U);
+}
+
 // KATAGLYPHIS_PT_DISPATCH_SEGMENTS only lowers the budget: a larger or wrapped value would lift the chunk split.
 TEST(PathTracingDispatchUnit, TheBudgetVariableOnlyLowersTheBudget)
 {

@@ -67,12 +67,22 @@ inline auto planPathTracingDispatches(uint32_t width,
     width = std::max(width, 1U);
     height = std::max(height, 1U);
     samples = std::max(samples, 1U);
+    constexpr uint64_t kMaxAccumulated = std::numeric_limits<uint32_t>::max();
+    // A frame whose every sample fits the budget is one dispatch; dividing keeps the test exact in integers.
+    if (uint64_t{ width } * height <= budget / (uint64_t{ samples } * std::max(segments_per_sample, 1U))) {
+        return std::vector<PathTracingDispatch>{ PathTracingDispatch{ .x = 0,
+          .y = 0,
+          .width = width,
+          .height = height,
+          .first_sample = 0,
+          .samples = samples,
+          .accumulated = static_cast<uint32_t>(std::min(accumulated, kMaxAccumulated)) } };
+    }
     const uint32_t chunk = pathTracingSamplesPerDispatch(samples, segments_per_sample, budget);
     const std::size_t tiles = static_cast<std::size_t>((width + kPathTracingTileSize - 1U) / kPathTracingTileSize)
                               * ((height + kPathTracingTileSize - 1U) / kPathTracingTileSize);
     std::vector<PathTracingDispatch> dispatches;
     dispatches.reserve(static_cast<std::size_t>((samples + chunk - 1U) / chunk) * tiles);
-    constexpr uint64_t kMaxAccumulated = std::numeric_limits<uint32_t>::max();
     for (uint32_t first_sample = 0; first_sample < samples;) {
         const uint32_t count = std::min(chunk, samples - first_sample);
         const uint64_t before = std::min(accumulated, kMaxAccumulated - first_sample) + first_sample;

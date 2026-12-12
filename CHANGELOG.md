@@ -14,6 +14,9 @@ the GitHub releases themselves.
 
 ### Changed
 
+- The path tracer traces a frame in one dispatch when every sample of every pixel fits the segment budget
+  (4,194,304 segments); a bigger frame still splits into tiles. The C++ planner and the Rust renderer's `plan()`
+  decide alike, so a 1200x768 frame at one sample and two bounces is one dispatch in both.
 - The Cargo licence bundle's stager command comes from the hub's `cmake/CargoLicenseStager.cmake`
   (`kataglyphis_cargo_license_command`). `cmake/CargoLicenses.cmake` keeps its forbidden packages and its budget.
 - Every Windows target defines `NOMINMAX`: FuzzTest at its 9a8a0332 pin includes `windows.h` before its `std::min`
