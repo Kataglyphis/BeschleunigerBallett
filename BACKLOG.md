@@ -132,11 +132,13 @@ New in both:
 ### P3: low
 
 - [b] `Rust` **WebXR** (XL) — parked.
-- [ ] `Shared` **Make the forward SSAO prepass pay for itself** (M, both renderers). Since Phase 26 the forward
-  path draws a single-sample depth prepass for SSAO (opaque and MASK), and SSAO defaults to 0.7 as in Rust, so it
-  runs by default: on llvmpipe (Dinosaurs, 1200x768) `Ssao` takes 491 ms in forward against 4 ms deferred, as much
-  as the forward draw (`Main` 1012 ms against 516 for `Forward`). Reuse the prepass as the forward pass's depth
-  (LessEqual, no depth write; needs invariant positions), or measure on a GPU host first and decide the default.
+- [ ] `Shared` **Make the forward SSAO prepass pay for itself** (M, both renderers). The forward pass already tests
+  LessEqual over the prepass depth and writes none; SSAO defaults to 0.7 as in Rust, so the prepass runs by default.
+  Measured on llvmpipe (Dinosaurs, forward, shadows on, 1200x768, timing dump over 26 frames, the Debug ASan build):
+  with SSAO at 0, `Main` 498-500 ms and `Forward` 491-494; at 0.7, `Main` 972-994 ms, `Ssao` 474-483 ms and `Forward`
+  493-506. The prepass draw is a second geometry pass, and `Forward` gets no cheaper over it, so on llvmpipe it does
+  not pay; the deferred SSAO pass itself takes 4 ms. Next: the same workload on a GPU host, where early-z may repay
+  the prepass, then the owner decides the forward default (0.7 as in Rust, or 0 on the forward path only).
 - [ ] `C++` **`CloudCompositeAndTracedSkyAreFreeOfSyncHazards` hung once on aarch64 llvmpipe** (S, needs a repro).
   A full local ctest timed out on it at 1500 s, against 20-42 s elsewhere (CI x64 20.1 s, arm64 29.6 s, two solo
   reruns 42 s). Its last line was the BLAS compaction after the model load, so it stalled in the frame loop with
