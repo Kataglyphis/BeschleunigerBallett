@@ -40,6 +40,9 @@ the GitHub releases themselves.
 - `FrameCapture::copyFinished` had no caller, so it is gone (BACKLOG P3).
 - The tracer's camera miss returns the drawn sky, not `sky_with_sun`, which the sky pass drew over anyway (BACKLOG P3,
   OxidANT pin `3f938d2`).
+- GNU builds import the big headers as GCC header units. The hub's launcher (ANTfrastructure PR #710) builds the headers
+  listed in `cmake/header-units.json.in` once per flag set and points each module compile at them. A test unit that imports
+  the renderer peaks at about 2.4 GB instead of 5.7 GB and compiles in about 13 s with the header units built (40-65 s before).
 
 ### Removed
 
@@ -65,6 +68,8 @@ the GitHub releases themselves.
   update or recording fails, is dropped and recreates the swapchain, so out of memory that never passed looped on that
   forever. After 60 drops in a row, with no frame drawn between, the run ends as a fatal frame error (BACKLOG P3).
   Test: `Integration.ADroppedFrameStreakEndsTheRunAtTheLimitAndADrawnFrameStartsItOver`.
+- GCC 16.2 no longer crashes on the defaulted `operator==` of `AdapterChoice` in an exported module: the comparison is
+  explicit now. VMA's implementation compiles in its own target, so its macros stay out of the header units.
 
 ### Added
 

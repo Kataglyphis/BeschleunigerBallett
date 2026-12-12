@@ -37,7 +37,7 @@ docs/source/documentation_workflow.md | long-share | 3.7
 docs/source/documentation_workflow.md | ids-per-k | 0.0
 docs/source/documentation_workflow.md | bold-per-k | 0.0
 docs/source/getting_started.md | avg-sentence | 18.4
-docs/source/getting_started.md | long-share | 11.1
+docs/source/getting_started.md | long-share | 11.0
 docs/source/getting_started.md | ids-per-k | 0.0
 docs/source/getting_started.md | bold-per-k | 0.4
 docs/source/gpu-golden-testing.md | avg-sentence | 26.3

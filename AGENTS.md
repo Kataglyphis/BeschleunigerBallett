@@ -204,7 +204,7 @@ The script takes `-Configurations`, **not** `-Preset`.
 - The build scripts refuse a host run (`require_container_run`): run them through `scripts/linux/run-in-container.sh`,
   which keeps the build dir (`/build`) and cargo (`/cargo`) on named volumes. A build dir on the bind-mounted tree
   breaks FetchContent and cargo ([the recipe](third_party/ANTfrastructure/docs/rancher-desktop-linux-containers.md#persisting-the-cargo-cache)).
-- A GCC build fits a 12 GB container at `--parallel 2`, not more: a GCC unit importing the renderer holds 5-6 GB.
+- A GCC build fits a 12 GB container at `--parallel 2`, not more: a GCC unit importing the renderer holds 2.5 GB.
 
 ### Shaders: Slang (unified SPIR-V + WGSL)
 

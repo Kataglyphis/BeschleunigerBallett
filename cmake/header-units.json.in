@@ -1,0 +1,6 @@
+[
+  {"name": "vulkan/vulkan.h", "path": "@Vulkan_INCLUDE_DIR@/vulkan/vulkan.h", "kind": "c++-system-header"},
+  {"name": "vulkan/vulkan.hpp", "path": "@Vulkan_INCLUDE_DIR@/vulkan/vulkan.hpp", "kind": "c++-system-header"},
+  {"name": "nlohmann/json.hpp", "path": "@MYPROJECT_NLOHMANN_JSON_HEADER@", "kind": "c++-system-header"},
+  {"name": "vulkan_base/PhysicalDeviceChoices.hpp", "path": "@MYPROJECT_PHYSICAL_DEVICE_CHOICES_HEADER@", "kind": "c++-user-header"}
+]
