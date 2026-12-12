@@ -92,12 +92,6 @@ Loader:
   decode budget. Native ETC2 and ASTC upload is untested on a device that samples them (llvmpipe and lavapipe sample
   neither). The bridge sits at its budget again (62 runtime packages on all five targets since Phase 24's WebP), so
   any new runtime crate needs a reviewed raise.
-- [ ] `CI` **The IBL bake's cost on emulated lanes** (S). Phase 16's bake costs 1.6 s per renderer on llvmpipe
-  (irradiance 1.24 s of it: 128 x 64 taps per texel); the full x64 ctest went from 42 to 46 min. Under QEMU the
-  bake takes 53-103 s per renderer: the riscv64 `raster-2` shard of develop's run 48915433847 made 44 bakes for
-  its 40 GoldenRender tests, 2461 s in all, a fifth of the 12309 s those tests took. Each test is its own process,
-  so a per-process cache would save only the 4 repeat bakes. What remains changes the lit output: cut the
-  irradiance taps in the shared `ibl.slang` (changes Rust too), or spherical harmonics. Owner decision.
 - [b] `C++` **Restart on another adapter from the editor on a two-adapter host** (S; **waits for a host run**). CI
   has llvmpipe alone, so no Use button was ever pressed. On a host with an integrated and a discrete GPU, or lavapipe
   beside a GPU, the Renderer tab must list both, Use must close the window and the new process start on the other
@@ -157,11 +151,9 @@ New in both:
   passed it in 21-24 s each time, and 100 solo and parallel repeats passed before. The same rounds timed out
   `GoldenRender.GuiInputSweepNeverCrashesOrLosesTheDevice` at 900 s, with a 10-minute gap after its first
   240-dispatch frame and progress after it, so it is slow under load, not the same signature. The container
-  blocks ptrace (`eu-stack: Operation not permitted`), so a stack needs a run that allows it.
-- [ ] `Shared` **One dispatch when a frame fits the segment budget** (S each, both renderers). Since C8 a
-  1200x768 path-traced frame is 15 dispatches with a global barrier between each, far below 4 M segments. Against
-  develop's run before it on llvmpipe, the cheap lone-card path-traced goldens took 1.15-1.33x their time (the
-  raster goldens 1.09x, the heavy ones unchanged). Rust's `plan()` tiles the same way: change both or neither.
+  blocks ptrace (`eu-stack: Operation not permitted`), so a stack needs a privileged run: the owner approved
+  one, but the launch was refused by the auto-mode policy, so it stays open. At the soak's 1500 s ctest limit a
+  full round passed all 127 active tests (GuiInputSweep 1020 s, CloudComposite 23 s): the sweep is slow, not stuck.
 - [ ] `Shared` **Rotate the photo sky with the sun's azimuth** (M, plan X19), on by default in both renderers
   (owner 2026-11-19). The three C++ cube lookups (with post's cloud composite) take a yaw; Rust needs only a
   flag in `sky.slang`. The IBL bake must then read the sky as drawn, turned, so `sun_mask.slang`'s search
@@ -456,6 +448,11 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
 ## Recorded non-tasks
 
 So the next sweep stops here instead of re-deriving them.
+
+- The IBL bake under emulated lanes stays as it is (owner decision): 53-103 s per renderer under QEMU, about a
+  fifth of the `raster-2` shard's test time (44 bakes in 40 tests, one process per test, so a per-process
+  cache saves little). Cutting the irradiance taps or spherical harmonics would change the lit output, which the
+  owner declined.
 
 - Pinch and two-finger pan in the C++ editor (owner 2026-12-05): won't do. GLFW reports no touch events, so Rust's
   `apply_pinch` and `apply_pan` have no input to read; only a platform layer with touches would bring them back.
