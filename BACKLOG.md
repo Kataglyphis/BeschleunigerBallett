@@ -138,7 +138,7 @@ New in both:
   with SSAO at 0, `Main` 498-500 ms and `Forward` 491-494; at 0.7, `Main` 972-994 ms, `Ssao` 474-483 ms and `Forward`
   493-506. The prepass draw is a second geometry pass, and `Forward` gets no cheaper over it, so on llvmpipe it does
   not pay; the deferred SSAO pass itself takes 4 ms. Next: the same workload on a GPU host, where early-z may repay
-  the prepass, then the owner decides the forward default (0.7 as in Rust, or 0 on the forward path only).
+  the prepass. Owner decision: the default stays 0.7, as in Rust, until that measurement is in.
 - [ ] `C++` **`CloudCompositeAndTracedSkyAreFreeOfSyncHazards` hung once on aarch64 llvmpipe** (S, needs a repro).
   A full local ctest timed out on it at 1500 s, against 20-42 s elsewhere (CI x64 20.1 s, arm64 29.6 s, two solo
   reruns 42 s). Its last line was the BLAS compaction after the model load, so it stalled in the frame loop with
