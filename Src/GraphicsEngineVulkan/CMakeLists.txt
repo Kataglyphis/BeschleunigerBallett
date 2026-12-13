@@ -55,6 +55,8 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_G
 endif()
 # System include, as the engine target has the SDK: clang's nullability notes in its headers are not ours to fix.
 target_include_directories(VmaImplementation SYSTEM PRIVATE ${Vulkan_INCLUDE_DIRS})
+# The VMA headers the engine's units see, in their order: the SDK's first, then the pinned submodule's.
+target_link_libraries(VmaImplementation PRIVATE vma)
 target_link_libraries(VulkanEngineCore PRIVATE VmaImplementation)
 
 # PUBLIC: every translation unit doing projection math needs Vulkan's clip conventions.
