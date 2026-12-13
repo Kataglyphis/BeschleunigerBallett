@@ -99,6 +99,15 @@
       ]
     },
     {
+      "_comment": "Compute cloud shadow: the clouds' optical depth towards the sun, OxidANT's bake (SPIR-V only).",
+      "file": "compute/cloud_shadow_pass.slang",
+      "entry": "cloud_shadow_main",
+      "stage": "compute",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
       "_comment": "Forward rasterizer (SPIR-V only).",
       "file": "rasterizer/rasterizer.slang",
       "entry": "vs_main",

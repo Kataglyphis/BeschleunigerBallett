@@ -22,6 +22,12 @@ inline constexpr uint32_t kCloudStageCount = 3;
 inline constexpr uint32_t kCloudDepthVariantCount = 2;
 inline constexpr uint32_t kCloudDescriptorSetCount = kCloudStageCount * kCloudDepthVariantCount;
 
+// OxidANT's cloud_shadow.slang CLOUD_SHADOW_EXTENT and CLOUD_SHADOW_WORKGROUP: the sun-space map and its bake's tile.
+inline constexpr uint32_t kCloudShadowExtent = 512;
+inline constexpr uint32_t kCloudShadowWorkgroupSize = 16;
+static_assert(kCloudShadowExtent % kCloudShadowWorkgroupSize == 0,
+  "the cloud shadow bake's grid must cover the map, or its last texels keep an old bake");
+
 static_assert(kNoiseVolumeExtent % kNoiseWorkgroupSize == 0,
   "kNoiseVolumeExtent must tile evenly by kNoiseWorkgroupSize, or part of the noise volume goes unwritten");
 

@@ -48,5 +48,7 @@ struct SceneUBO
     vec4 iblParams;
     // x: SSAO strength (0 off), yz: 1 / the scene extent, the occlusion's uv at a fragment.
     vec4 screenOcclusion;
+    // x: 1 while the clouds shadow the sun, so CLOUD_SHADOW_BINDING holds this frame's bake; yzw are filler.
+    vec4 cloudShadow;
 };
 }// namespace Kataglyphis::VulkanRendererInternals

@@ -2,9 +2,12 @@ module;
 
 #include <glm/glm.hpp>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 #include <vulkan/vulkan.hpp>
+
+#include "scene/atmospheric_effects/clouds/CloudShadowKey.hpp"
 
 export module kataglyphis.vulkan.clouds;
 
@@ -42,6 +45,16 @@ class Clouds
       std::span<const vk::DescriptorSet> descriptorSets,
       DepthVariant variant);
 
+    // Bakes the clouds' optical depth towards the sun into the shadow map, in eGeneral, and remembers what it baked.
+    void recordShadowBakeCommands(vk::CommandBuffer &commandBuffer,
+      std::span<const vk::DescriptorSet> descriptorSets,
+      const CloudShadowKey &key);
+    // False while the map already holds a bake of exactly these clouds and this sun.
+    [[nodiscard]] bool shadowBakeNeeded(const CloudShadowKey &key) const
+    { return needsCloudShadowBake(bakedShadow, key); }
+    // A recorded bake that never reached the GPU: the next frame bakes again.
+    void forgetShadowBake() { bakedShadow.reset(); }
+
     // The depth a variant's sets read, as NDC depth in `layout` at dispatch time.
     void setSceneDepth(vk::ImageView sceneDepthView, vk::ImageLayout layout, DepthVariant variant);
 
@@ -68,6 +81,8 @@ class Clouds
     // Null while released.
     Kataglyphis::Texture *getCloudOutputTexture() const { return cloudOutputTexture.get(); }
     Kataglyphis::Texture *getCloudHalfTexture() const { return cloudHalfTexture.get(); }
+    // Lives as long as the clouds, in eGeneral, so the shared sets bind it once whether or not the clouds draw.
+    Kataglyphis::Texture *getCloudShadowTexture() const { return cloudShadowTexture.get(); }
 
     ~Clouds() { cleanUp(); }
 
@@ -77,9 +92,12 @@ class Clouds
     std::unique_ptr<Kataglyphis::Texture> cloudNoiseTexture;
     std::unique_ptr<Kataglyphis::Texture> cloudOutputTexture;
     std::unique_ptr<Kataglyphis::Texture> cloudHalfTexture;
+    std::unique_ptr<Kataglyphis::Texture> cloudShadowTexture;
+    std::optional<CloudShadowKey> bakedShadow;
 
     DescriptorSetGroup cloudDescriptors;
     DescriptorSetGroup noiseDescriptors;
+    DescriptorSetGroup shadowDescriptors;
 
     vk::Pipeline noiseComputePipeline;
     vk::PipelineLayout noisePipelineLayout;
@@ -89,6 +107,9 @@ class Clouds
 
     vk::Pipeline upsampleComputePipeline;
     vk::PipelineLayout upsamplePipelineLayout;
+
+    vk::Pipeline shadowComputePipeline;
+    vk::PipelineLayout shadowPipelineLayout;
 
     uint32_t width{ 1920 };
     uint32_t height{ 1080 };
@@ -106,6 +127,7 @@ class Clouds
       uint32_t h,
       uint32_t depth,
       vk::ImageType type,
-      vk::ImageViewType viewType);
+      vk::ImageViewType viewType,
+      vk::Format format = vk::Format::eR16G16B16A16Sfloat);
 };
 }// namespace Kataglyphis
