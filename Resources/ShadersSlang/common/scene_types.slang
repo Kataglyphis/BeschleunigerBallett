@@ -108,6 +108,7 @@ struct SceneUBO
     uint numCascades;
     uint punctualShadowCount;
     float4 cascadeSplits;
+    float4 cascadeBiasScales;
     float4x4 cascadeLightSpaceMatrices[CASCADE_COUNT];
     float4 view_dir;
     float4 cam_pos;

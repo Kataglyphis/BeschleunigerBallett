@@ -31,7 +31,6 @@
 #include "spdlog/sinks/basic_file_sink.h"
 #include "spdlog/sinks/stdout_color_sinks.h"
 #include "spdlog/spdlog.h"
-#include "vulkan_base/AdapterChoices.hpp"
 #include <string>
 
 #if defined(_WIN32)
@@ -46,6 +45,7 @@ extern char **environ;
 #endif
 
 // After the includes: GCC 16 redefines the standard library when a textual include follows an import that has it.
+import kataglyphis.vulkan.adapter_choices;
 import kataglyphis.vulkan.app;
 import kataglyphis.vulkan.command_line;
 import kataglyphis.vulkan.config;

@@ -11,7 +11,8 @@
 
 #include <vulkan/vulkan.hpp>
 
-#include "vulkan_base/AdapterChoices.hpp"
+#include "vulkan_base/PhysicalDeviceChoices.hpp"
+import kataglyphis.vulkan.adapter_choices;
 
 namespace {
 
@@ -226,7 +227,7 @@ TEST(AdapterChoicesUnit, TheWindowsCommandLineSplitsBackIntoTheSameArguments)
 TEST(AdapterChoicesUnit, TheUnusableReasonListsEverythingTheDeviceLacks)
 {
     using Kataglyphis::AdapterFacts;
-    const AdapterFacts usable{ .apiVersion = VK_API_VERSION_1_4,
+    const AdapterFacts usable{ .apiVersion = vk::makeApiVersion(0, 1, 4, 0),
         .dynamicRendering = VK_TRUE,
         .synchronization2 = VK_TRUE,
         .timelineSemaphore = VK_TRUE,
@@ -239,7 +240,7 @@ TEST(AdapterChoicesUnit, TheUnusableReasonListsEverythingTheDeviceLacks)
     EXPECT_EQ(Kataglyphis::adapterUnusableReason(usable), "");
 
     AdapterFacts old = usable;
-    old.apiVersion = VK_API_VERSION_1_2;
+    old.apiVersion = vk::makeApiVersion(0, 1, 2, 0);
     old.dynamicRendering = VK_FALSE;
     old.synchronization2 = VK_FALSE;
     EXPECT_EQ(Kataglyphis::adapterUnusableReason(old), "no Vulkan 1.3, no dynamicRendering, no synchronization2");

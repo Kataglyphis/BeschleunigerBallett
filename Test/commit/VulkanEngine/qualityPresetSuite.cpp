@@ -7,8 +7,7 @@
 #include <string>
 #include <vector>
 
-#include "vulkan_base/AdapterChoices.hpp"
-
+import kataglyphis.vulkan.adapter_choices;
 import kataglyphis.vulkan.gui_renderer_shared_vars;
 import kataglyphis.vulkan.gui_scene_shared_vars;
 import kataglyphis.vulkan.quality_preset;

@@ -8,9 +8,7 @@ module;
 #include "common/Utilities.hpp"
 #include "scene/TextureFit.hpp"
 #include "spdlog/spdlog.h"
-#include "vulkan_base/AdapterChoices.hpp"
 #include "vulkan_base/PhysicalDeviceChoices.hpp"
-#include "vulkan_base/UploadRoute.hpp"
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
@@ -25,7 +23,9 @@ module;
 module kataglyphis.vulkan.device;
 
 import kataglyphis.shared.util.resource_paths;
+import kataglyphis.vulkan.adapter_choices;
 import kataglyphis.vulkan.debug;
+import kataglyphis.vulkan.upload_route;
 
 namespace {
 

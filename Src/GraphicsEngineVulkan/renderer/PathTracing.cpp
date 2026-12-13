@@ -127,6 +127,7 @@ void Kataglyphis::VulkanRendererInternals::PathTracing::recordCommands(vk::Comma
     push_constant.max_bounces = max_bounces;
     push_constant.trace_cloud_depth = frame.trace_cloud_depth ? 1U : 0U;
     push_constant.skybox_enabled = frame.skybox_enabled ? 1U : 0U;
+    push_constant.skybox_yaw = frame.skybox_yaw;
 
     commandBuffer.bindPipeline(vk::PipelineBindPoint::eCompute, pipeline);
 

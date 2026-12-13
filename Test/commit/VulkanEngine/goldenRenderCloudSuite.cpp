@@ -423,30 +423,16 @@ TEST(GoldenRender, CloudsCompositeOverTheSkyAsOverGeometry)
          "linear HDR premultiplied-over that geometry gets";
 }
 
-// The skybox faces as SkyBox loads them, averaged by the same function; nullopt without the textures.
+// The skybox faces as SkyBox loads them, decoded and averaged by the same code; nullopt without the textures.
 std::optional<Kataglyphis::CloudAmbient> skybox_cubemap_ambient()
 {
-    const std::array<const char *, 6> names{ "RT.png", "LF.png", "UP.png", "DN.png", "FT.png", "BK.png" };
-    std::array<unsigned char *, 6> pixels{};
-    int width = 0;
-    int height = 0;
-    bool loaded = true;
-    for (size_t face = 0; face < names.size(); ++face) {
-        const std::string path = std::string("Resources/Textures/Skybox/kloofendal_43d_clear_puresky/") + names[face];
-        int channels = 0;
-        pixels[face] = stbi_load(path.c_str(), &width, &height, &channels, 4);
-        loaded = loaded && pixels[face] != nullptr;
-    }
-    std::optional<Kataglyphis::CloudAmbient> ambient;
-    if (loaded) {
-        const std::array<const unsigned char *, 6> faces{
-            pixels[0], pixels[1], pixels[2], pixels[3], pixels[4], pixels[5]
-        };
-        ambient =
-          Kataglyphis::cloudAmbientOfCubemap(faces, static_cast<uint32_t>(width), static_cast<uint32_t>(height));
-    }
-    for (unsigned char *face : pixels) { stbi_image_free(face); }
-    return ambient;
+    const Kataglyphis::LoadedSkybox skybox =
+      Kataglyphis::loadSkyboxFaces(std::filesystem::path("Resources/Textures/Skybox/kloofendal_43d_clear_puresky"));
+    if (!skybox.ok) { return std::nullopt; }
+    const std::size_t layer = static_cast<std::size_t>(skybox.size) * skybox.size * 4U;
+    std::array<const unsigned char *, 6> faces{};
+    for (std::size_t face = 0; face < faces.size(); ++face) { faces[face] = skybox.rgba8.data() + face * layer; }
+    return Kataglyphis::cloudAmbientOfCubemap(faces, skybox.size, skybox.size);
 }
 
 // Sun off, a cloud shows its sky's ambient: it vanishes into the navy and takes the cube map's means, not the analytic sky.

@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <numbers>
 #include <vector>
 
 #include "ScopedEnvVar.hpp"
@@ -17,54 +18,14 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 
-namespace {
-constexpr int kConstexprEqualFaces[6] = { 64, 64, 64, 64, 64, 64 };
-}// namespace
-
-static_assert(Kataglyphis::cubemapFacesConsistent(kConstexprEqualFaces, kConstexprEqualFaces),
-  "cubemapFacesConsistent must be usable in a constant expression");
-
-TEST(SkyBoxUnit, CubemapFacesConsistentAcceptsSixEqualFaces)
+// Square faces of one size are OxidANT's to check now; the bridge refuses a folder it cannot decode, with the reason.
+TEST(SkyBoxUnit, AMissingFolderIsRefusedWithItsReason)
 {
-    const int widths[6] = { 64, 64, 64, 64, 64, 64 };
-    const int heights[6] = { 64, 64, 64, 64, 64, 64 };
-    EXPECT_TRUE(Kataglyphis::cubemapFacesConsistent(widths, heights));
-}
-
-TEST(SkyBoxUnit, RejectsAMismatchedFace)
-{
-    const int widths[6] = { 64, 64, 32, 64, 64, 64 };
-    const int heights[6] = { 64, 64, 64, 64, 64, 64 };
-    EXPECT_FALSE(Kataglyphis::cubemapFacesConsistent(widths, heights));
-}
-
-TEST(SkyBoxUnit, RejectsADegenerateFace)
-{
-    const int widths[6] = { 64, 64, 64, 64, 64, 0 };
-    const int heights[6] = { 64, 64, 64, 64, 64, 64 };
-    EXPECT_FALSE(Kataglyphis::cubemapFacesConsistent(widths, heights));
-}
-
-TEST(SkyBoxUnit, RejectsADegenerateFirstFace)
-{
-    const int widths[6] = { 0, 64, 64, 64, 64, 64 };
-    const int heights[6] = { 64, 64, 64, 64, 64, 64 };
-    EXPECT_FALSE(Kataglyphis::cubemapFacesConsistent(widths, heights));
-}
-
-TEST(SkyBoxUnit, RejectsSixEqualNonSquareFaces)
-{
-    // A cube-compatible image must be square (VUID-VkImageCreateInfo-imageType-00954); Rust refuses these too.
-    const int widths[6] = { 128, 128, 128, 128, 128, 128 };
-    const int heights[6] = { 64, 64, 64, 64, 64, 64 };
-    EXPECT_FALSE(Kataglyphis::cubemapFacesConsistent(widths, heights));
-}
-
-TEST(SkyBoxUnit, AcceptsAllLargeEqualFaces)
-{
-    const int widths[6] = { 128, 128, 128, 128, 128, 128 };
-    const int heights[6] = { 128, 128, 128, 128, 128, 128 };
-    EXPECT_TRUE(Kataglyphis::cubemapFacesConsistent(widths, heights));
+    const Kataglyphis::LoadedSkybox skybox =
+      Kataglyphis::loadSkyboxFaces(std::filesystem::path("no/such/skybox/folder"));
+    EXPECT_FALSE(skybox.ok);
+    EXPECT_NE(skybox.error.find("cannot read"), std::string::npos) << skybox.error;
+    EXPECT_TRUE(skybox.rgba8.empty());
 }
 
 TEST(SkyBoxUnit, TheSkyboxDirectoryOverrideIsReadAtUse)
@@ -114,7 +75,8 @@ struct SyntheticCubemap
     }
 };
 
-float radianceOf(unsigned char grey) { return Kataglyphis::acesTonemapInverse(Kataglyphis::srgbChannelToLinear(grey)); }
+// The radiance a uniform grey cube averages to; the first test ACES-maps it back to check the bridge's inverse.
+float radianceOf(unsigned char grey) { return SyntheticCubemap(1, 1, grey).ambient().top.x; }
 
 }// namespace
 
@@ -172,7 +134,7 @@ TEST(SkyBoxUnit, ALargeCubemapIsAveragedOverAtMost64TexelsPerEdge)
             }
         }
     }
-    static_assert(256 / Kataglyphis::kCloudAmbientMaxEdgeTexels == 4);
+    // OxidANT's cloud_ambient averages at most 64 texels an edge, so a 256-texel face is read every fourth texel.
     const auto ambient = cubemap.ambient();
     EXPECT_FLOAT_EQ(ambient.top.x, radianceOf(100));
     EXPECT_FLOAT_EQ(ambient.bottom.x, radianceOf(100));
@@ -210,7 +172,6 @@ TEST(SkyBoxUnit, TheDisabledSkyLightsTheCloudsWithItsUntonemappedNavy)
     const auto ambient = Kataglyphis::cloudAmbientOfDisabledSky();
     EXPECT_FLOAT_EQ(ambient.top.x, 0.0F);
     EXPECT_FLOAT_EQ(ambient.top.y, 0.0F);
-    EXPECT_FLOAT_EQ(ambient.top.z, Kataglyphis::acesTonemapInverse(0.5F));
     EXPECT_EQ(ambient.top, ambient.bottom);
     // ACES maps this radiance back to the navy's 0.5: (x(ax + b)) / (x(cx + d) + e).
     const float x = ambient.top.z;
@@ -296,8 +257,10 @@ glm::vec3 skyDirection(const Kataglyphis::SkyUniforms &uniforms, glm::vec2 ndc)
 TEST(SkyBoxUnit, SkyUniformsAskForTheCubeMapOrTheNavy)
 {
     const glm::mat4 identity(1.0F);
-    const auto shown = Kataglyphis::makeSkyUniforms(identity, identity, glm::vec3(0.0F, -1.0F, 0.0F), 10.0F, true);
-    const auto hidden = Kataglyphis::makeSkyUniforms(identity, identity, glm::vec3(0.0F, -1.0F, 0.0F), 10.0F, false);
+    const auto shown =
+      Kataglyphis::makeSkyUniforms(identity, identity, glm::vec3(0.0F, -1.0F, 0.0F), 10.0F, true, 0.0F);
+    const auto hidden =
+      Kataglyphis::makeSkyUniforms(identity, identity, glm::vec3(0.0F, -1.0F, 0.0F), 10.0F, false, 0.0F);
     EXPECT_GT(shown.mode.x, 0.5F);
     EXPECT_LE(shown.mode.x, 1.5F);
     EXPECT_GT(hidden.mode.x, 1.5F);
@@ -310,7 +273,8 @@ TEST(SkyBoxUnit, SkyUniformsAimEachPixelAlongItsViewRay)
     const glm::vec3 forward = glm::normalize(glm::vec3(0.3F, -0.17F, -1.0F));
     const glm::mat4 view = glm::lookAt(eye, eye + forward, glm::vec3(0.0F, 1.0F, 0.0F));
     const glm::mat4 projection = Kataglyphis::makeVulkanProjection(45.0F, 1200.0F / 768.0F, 0.1F, 150.0F);
-    const auto uniforms = Kataglyphis::makeSkyUniforms(projection, view, glm::vec3(0.0F, -1.0F, 0.0F), 10.0F, true);
+    const auto uniforms =
+      Kataglyphis::makeSkyUniforms(projection, view, glm::vec3(0.0F, -1.0F, 0.0F), 10.0F, true, 0.0F);
 
     const glm::vec3 centre = skyDirection(uniforms, glm::vec2(0.0F, 0.0F));
     EXPECT_NEAR(glm::dot(centre, forward), 1.0F, 1e-4F);
@@ -325,7 +289,25 @@ TEST(SkyBoxUnit, SkyUniformsPointTheSunTowardsTheLight)
 {
     const glm::mat4 identity(1.0F);
     const glm::vec3 travel(-0.55F, -1.0F, -0.35F);
-    const auto uniforms = Kataglyphis::makeSkyUniforms(identity, identity, travel, 7.5F, true);
+    const auto uniforms = Kataglyphis::makeSkyUniforms(identity, identity, travel, 7.5F, true, 0.0F);
     EXPECT_EQ(glm::vec3(uniforms.light_dir_intensity), -travel);
     EXPECT_FLOAT_EQ(uniforms.light_dir_intensity.w, 7.5F);
+}
+
+// sky.slang looks up turn_about_up(dir, yaw) with mode.y, so the C++ side only has to carry the yaw there.
+TEST(SkyBoxUnit, SkyUniformsCarryThePhotoSkyYawInModeY)
+{
+    const glm::mat4 identity(1.0F);
+    const auto uniforms = Kataglyphis::makeSkyUniforms(identity, identity, glm::vec3(0.0F), 1.0F, true, 0.25F);
+    EXPECT_FLOAT_EQ(uniforms.mode.x, Kataglyphis::kSkyModeCubeMap);
+    EXPECT_FLOAT_EQ(uniforms.mode.y, 0.25F);
+}
+
+// sky.slang looks up turn_about_up(dir, yaw): after a quarter turn the light at +Z looks up the photo's sun at +X.
+TEST(SkyBoxUnit, PhotoSunTurnsUnderTheLight)
+{
+    const glm::vec3 photo_sun(1.0F, 0.0F, 0.0F);
+    const glm::vec3 light(0.0F, 0.0F, 1.0F);
+    EXPECT_NEAR(Kataglyphis::photoSkyYaw(photo_sun, light), std::numbers::pi_v<float> / 2.0F, 1e-5F);
+    EXPECT_NEAR(Kataglyphis::photoSkyYaw(photo_sun, photo_sun), 0.0F, 1e-5F);
 }

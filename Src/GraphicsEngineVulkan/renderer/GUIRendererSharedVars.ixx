@@ -96,6 +96,8 @@ inline constexpr std::array GPU_TIMED_PASS_NAMES = std::to_array<const char *>({
   "  SSAO",
 });
 inline constexpr int GPU_TIMED_PASS_COUNT = static_cast<int>(GPU_TIMED_PASS_NAMES.size());
+// The Rust renderer's AVERAGE_WINDOW: the GUI and the renderer smooth pass times over the same frames.
+inline constexpr std::uint32_t GPU_PASS_AVERAGE_WINDOW = 32;
 
 // Machine-readable identifiers for the same passes, used as JSON keys by the
 // KATAGLYPHIS_GPU_TIMING_JSON export. Separate from the display names above:

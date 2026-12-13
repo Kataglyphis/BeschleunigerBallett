@@ -46,11 +46,11 @@ Kataglyphis::VulkanInstance::VulkanInstance(bool validation) : validation_enable
 
     vk::ApplicationInfo app_info{};
     app_info.pApplicationName = "\\__/ Epic Graphics from hell \\__/";// custom name of app
-    app_info.applicationVersion = VK_MAKE_VERSION(Kataglyphis::RendererConfig::projectVersionMajor,
+    app_info.applicationVersion = vk::makeVersion(Kataglyphis::RendererConfig::projectVersionMajor,
       Kataglyphis::RendererConfig::projectVersionMinor,
       Kataglyphis::RendererConfig::projectVersionPatch);// custom version of app
     app_info.pEngineName = "Cataglyphis Renderer";// custom engine name
-    app_info.engineVersion = VK_MAKE_VERSION(Kataglyphis::RendererConfig::projectVersionMajor,
+    app_info.engineVersion = vk::makeVersion(Kataglyphis::RendererConfig::projectVersionMajor,
       Kataglyphis::RendererConfig::projectVersionMinor,
       Kataglyphis::RendererConfig::projectVersionPatch);// custom engine version
     app_info.apiVersion = Kataglyphis::RendererConfig::vulkanApiVersion;// the vulkan version

@@ -190,8 +190,9 @@ clang-tidy select the image's GCC, so nothing passes `--gcc-toolchain`. sccache 
 launcher, which retries once and then compiles directly, since a bare sccache fails every compile once its server
 is unreachable. The compiler cache is sccache for every compiler, GCC included
 ([the hub's sccache standard](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/sccache-standard.md)).
-The commit suite's heavy files compile one at a time (Ninja pool
-`kataglyphis_heavy_tests`), because a GCC unit that imports the renderer holds 5-6 GB; Clang's stay near 1.3 GB.
+GNU builds import the big headers as header units
+(`cmake/header-units.json.in`). The commit suite's heavy files compile one at a time (Ninja pool
+`kataglyphis_heavy_tests`), because a GCC unit that imports the renderer holds 2.5 GB; Clang's stay near 1.3 GB.
 `bash third_party/ANTfrastructure/linux/scripts/run-in-ci-image.sh . -- <command>` runs a command
 there with the checkout mounted at `/workspace`.
 

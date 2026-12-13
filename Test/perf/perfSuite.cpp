@@ -467,7 +467,7 @@ bool vulkanWindowAvailable()
             .applicationVersion = 0,
             .pEngineName = nullptr,
             .engineVersion = 0,
-            .apiVersion = VK_API_VERSION_1_3 };
+            .apiVersion = vk::makeApiVersion(0, 1, 3, 0) };
         const VkInstanceCreateInfo create_info{ .sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
             .pNext = nullptr,
             .flags = 0,

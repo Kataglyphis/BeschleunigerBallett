@@ -78,6 +78,34 @@ if(myproject_ENABLE_COVERAGE
 endif()
 
 include(SystemLibDependencies)
+
+# The launcher must be set before the first target, so this stays above add_subdirectory.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+  include(GccHeaderUnits)
+  # nlohmann's SSE serializer faulted on x86 inside its GCC header unit; the portable path does not.
+  add_compile_definitions(JSON_NO_SIMD)
+  set(MYPROJECT_NLOHMANN_JSON_HEADER "${CMAKE_CURRENT_SOURCE_DIR}/third_party/NLOHMANN_JSON/include/nlohmann/json.hpp")
+  set(MYPROJECT_PHYSICAL_DEVICE_CHOICES_HEADER
+      "${CMAKE_CURRENT_SOURCE_DIR}/Src/GraphicsEngineVulkan/vulkan_base/PhysicalDeviceChoices.hpp")
+  configure_file(cmake/header-units.json.in "${CMAKE_BINARY_DIR}/header-units.json" @ONLY)
+  kataglyphis_enable_gcc_header_units(
+    HEADER_MAP
+    "${CMAKE_BINARY_DIR}/header-units.json"
+    DROP_DEFINE_PREFIXES
+    RELATIVE_IMGUI_FONTS_PATH
+    RELATIVE_INCLUDE_PATH
+    RELATIVE_RESOURCE_PATH
+    BENCHMARK_STATIC_DEFINE
+    DROP_FLAG_PREFIXES
+    -flto
+    -fno-lto
+    DROP_INCLUDE_PREFIXES
+    "${CMAKE_BINARY_DIR}/_deps/googletest-src"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/GOOGLE_BENCHMARK/include"
+    CANONICAL_FLAGS
+    -fPIE=-fPIC
+    -fpie=-fPIC)
+endif()
 include(Src/GraphicsEngineVulkan/cmake/filters/SetExternalLibsFilters.cmake)
 add_subdirectory(third_party)
 

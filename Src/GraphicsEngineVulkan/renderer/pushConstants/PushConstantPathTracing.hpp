@@ -28,6 +28,8 @@ struct PushConstantPathTracing
     uint trace_cloud_depth;
     // Nonzero while the skybox is on: a bounce that misses samples its cube map, else the disabled sky's navy.
     uint skybox_enabled;
+    // The photo sky's yaw about up: a camera miss turns its cube map lookup by it.
+    float skybox_yaw;
 };
 
 }// namespace Kataglyphis::VulkanRendererInternals

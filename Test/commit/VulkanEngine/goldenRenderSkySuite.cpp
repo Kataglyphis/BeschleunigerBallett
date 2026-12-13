@@ -31,6 +31,9 @@ HdrRange hdr_range(const std::vector<float> &rgba)
     return range;
 }
 
+// The default photo sky's sun, measured from its faces: the centroid of the saturated texels around it.
+glm::vec3 photo_sky_sun() { return glm::normalize(glm::vec3(0.6248F, 0.6769F, 0.3891F)); }
+
 }// namespace
 
 // Without OxidANT's analytic_ambient shadowed ground was black; linear HDR reads the term as the shaders wrote it.
@@ -390,8 +393,8 @@ TEST(GoldenRender, AMirrorFacingThePhotoSunReflectsTheSkyAroundIt)
 {
     SKIP_WITHOUT_GPU();
 
-    // The default photo sky's sun, measured from its faces: the centroid of the saturated texels around it.
-    const glm::vec3 PHOTO_SKY_SUN = glm::normalize(glm::vec3(0.6248F, 0.6769F, 0.3891F));
+    // The default light lies within a degree of the photo sun's azimuth, so the sky's turn leaves the sun here.
+    const glm::vec3 PHOTO_SKY_SUN = photo_sky_sun();
 
     const auto mirror = write_gltf_variant(EMISSIVE_CARD_MODEL, "kataglyphis_photo_sun_mirror.gltf", [](auto &gltf) {
         auto &material = gltf["materials"][0];
@@ -497,6 +500,87 @@ TEST(GoldenRender, AMirrorFacingThePhotoSunReflectsTheSkyAroundIt)
         // Its saturated disk mirrored is about 5 times the ring: the bake would light the scene with the sun twice.
         EXPECT_LT(luminance(*mean), 2.0 * luminance(ring)) << "the mirror shows the photo's sun: the bake kept it";
         EXPECT_GT(luminance(*mean), 0.3 * luminance(ring)) << "the mirror reflects no sky";
+    }
+}
+
+// The photo sky turns about up so its sun is drawn under the light, rasterized and as the path tracer's camera miss.
+TEST(GoldenRender, ThePhotoSunIsDrawnWhereTheLightIs)
+{
+    SKIP_WITHOUT_GPU();
+
+    const glm::vec3 photo_sun = photo_sky_sun();
+    // A quarter turn from the photo's sun and lower: the sky takes the light's azimuth, never its elevation.
+    const glm::vec3 towards_light = glm::normalize(glm::vec3(-photo_sun.z, 0.45F, photo_sun.x));
+    const glm::vec2 planar =
+      glm::normalize(glm::vec2(towards_light.x, towards_light.z)) * glm::length(glm::vec2(photo_sun.x, photo_sun.z));
+    const glm::vec3 under_light = glm::normalize(glm::vec3(planar.x, photo_sun.y, planar.y));
+
+    const ScopedModelOverride use_shadow_rig(SHADOW_RIG_MODEL);
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    ASSERT_FALSE(harness.renderer->skyIsAnalytic())
+      << "the photo sky did not load - not fetched, or not the repo root?";
+    auto &renderer_vars = harness.useForwardRaster();
+    auto &scene_vars = harness.settings.scene;
+    scene_vars.directional_light_direction[0] = towards_light.x;
+    scene_vars.directional_light_direction[1] = towards_light.y;
+    scene_vars.directional_light_direction[2] = towards_light.z;
+    // Above the rig's 10-unit top, so every ray the frame looks along meets only sky.
+    const glm::vec3 eye(0.0F, 12.0F, 0.0F);
+    harness.camera->set_camera_position(eye);
+
+    // The mean radiance within 2 degrees of dir, looking along it.
+    const auto disk_along = [&harness, &eye](const glm::vec3 &dir, int frames) -> std::optional<glm::dvec3> {
+        harness.camera->set_orientation(glm::degrees(std::atan2(dir.z, dir.x)), glm::degrees(std::asin(dir.y)));
+        harness.render_frames(frames);
+        uint32_t width = 0;
+        uint32_t height = 0;
+        const std::vector<float> sky = harness.capture_hdr_frame(width, height);
+        if (harness.renderer->hasDeviceLost() || sky.size() != static_cast<size_t>(width) * height * 4U) {
+            return std::nullopt;
+        }
+        const glm::mat4 clip_to_world = harness_inverse_view_projection(harness, width, height);
+        glm::dvec3 sum(0.0);
+        size_t pixels = 0;
+        for (uint32_t y = 0; y < height; ++y) {
+            for (uint32_t x = 0; x < width; ++x) {
+                const glm::vec2 ndc((static_cast<float>(x) + 0.5F) / static_cast<float>(width) * 2.0F - 1.0F,
+                  (static_cast<float>(y) + 0.5F) / static_cast<float>(height) * 2.0F - 1.0F);
+                const glm::vec4 point = clip_to_world * glm::vec4(ndc, 0.5F, 1.0F);
+                const glm::vec3 ray = glm::normalize(glm::vec3(point) / point.w - eye);
+                if (glm::degrees(std::acos(std::clamp(glm::dot(ray, dir), -1.0F, 1.0F))) < 2.0F) {
+                    const float *texel = &sky[(static_cast<size_t>(y) * width + x) * 4U];
+                    sum += glm::dvec3(texel[0], texel[1], texel[2]);
+                    ++pixels;
+                }
+            }
+        }
+        if (pixels < 10U) { return std::nullopt; }
+        return sum / static_cast<double>(pixels);
+    };
+    const auto min_channel = [](const glm::dvec3 &c) { return std::min({ c.r, c.g, c.b }); };
+
+    std::vector<LitMode> modes = { LitMode{ "forward", RasterizationMode::Forward, false } };
+    if (harness.renderer->supportsHardwareRaytracing()) {
+        modes.push_back(LitMode{ "path traced", RasterizationMode::Forward, false });
+    }
+    for (const LitMode &mode : modes) {
+        SCOPED_TRACE(mode.name);
+        const bool traced = std::string_view(mode.name) == "path traced";
+        renderer_vars.pathTracing = traced;
+        renderer_vars.pathTracingSamplesPerPixel = 1;
+        renderer_vars.pathTracingMaxBounces = 2;
+        const int frames = traced ? 4 : WARMUP_FRAMES;
+        const auto drawn = disk_along(under_light, frames);
+        ASSERT_TRUE(drawn.has_value()) << "the sky under the light is off the frame or was not captured";
+        const auto photo_place = disk_along(photo_sun, frames);
+        ASSERT_TRUE(photo_place.has_value()) << "the photo's own sun place is off the frame or was not captured";
+        GTEST_LOG_(INFO) << mode.name << ": under the light (" << drawn->r << ", " << drawn->g << ", " << drawn->b
+                         << "), where the photo had its sun (" << photo_place->r << ", " << photo_place->g << ", "
+                         << photo_place->b << ")";
+        // The drawn disk is 7.24 in every channel, as AMirrorFacingThePhotoSunReflectsTheSkyAroundIt measures it.
+        EXPECT_GT(min_channel(*drawn), 5.0) << "no sun where the light is: the sky did not turn under it";
+        EXPECT_LT(min_channel(*photo_place), 5.0) << "the sun is still drawn where the photo had it";
     }
 }
 
@@ -921,7 +1005,7 @@ TEST(GoldenRender, SkyFillsTheHdrTargetInEveryMode)
     renderer_vars.pathTracingSamplesPerPixel = 1;
     renderer_vars.pathTracingMaxBounces = 1;
     harness.render_frames(WARMUP_FRAMES);
-    const float navy = Kataglyphis::acesTonemapInverse(Kataglyphis::kSkyboxDisabledRadiance.z);
+    const float navy = Kataglyphis::cloudAmbientOfDisabledSky().top.z;
 
     struct Mode
     {

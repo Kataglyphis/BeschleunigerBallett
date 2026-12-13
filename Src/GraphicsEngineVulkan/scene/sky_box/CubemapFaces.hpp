@@ -11,19 +11,9 @@
 
 #include "common/EnvironmentVariable.hpp"
 #include "scene/TextureFit.hpp"
+#include "scene/sky_box/SkyboxFaces.hpp"
 
 namespace Kataglyphis {
-
-// True iff the six faces share one square size: one layerSize is copied per face, and Vulkan's cube faces are square.
-constexpr bool cubemapFacesConsistent(std::span<const int, 6> widths, std::span<const int, 6> heights)
-{
-    if (widths[0] != heights[0]) { return false; }
-    for (size_t i = 0; i < 6; ++i) {
-        if (widths[i] <= 0 || heights[i] <= 0) { return false; }
-        if (widths[i] != widths[0] || heights[i] != heights[0]) { return false; }
-    }
-    return true;
-}
 
 /// Six square sRGB RGBA8 faces back to back, each halved until it fits `limit` (maxImageDimensionCube).
 struct FittedCubemap

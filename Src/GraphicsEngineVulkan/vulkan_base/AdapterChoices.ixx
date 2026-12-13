@@ -1,4 +1,4 @@
-#pragma once
+module;
 
 #include <algorithm>
 #include <cctype>
@@ -13,8 +13,10 @@
 
 #include "vulkan_base/PhysicalDeviceChoices.hpp"
 
+export module kataglyphis.vulkan.adapter_choices;
+
 // OxidANT's adapter.rs in Vulkan terms, pure for tests without a GPU; BuildIntegrity.AdapterChoicesFollowRustsAdapterRs.
-namespace Kataglyphis {
+export namespace Kataglyphis {
 
 // The CLI flag and variable that name an adapter by a case-insensitive part of its entry label.
 inline constexpr std::string_view kAdapterFlag = "--adapter";
@@ -189,8 +191,8 @@ struct AdapterFacts
 inline auto adapterUnusableReason(const AdapterFacts &facts) -> std::string
 {
     std::vector<const char *> missing;
-    if (VK_API_VERSION_MAJOR(facts.apiVersion) < 1
-        || (VK_API_VERSION_MAJOR(facts.apiVersion) == 1 && VK_API_VERSION_MINOR(facts.apiVersion) < 3)) {
+    if (vk::apiVersionMajor(facts.apiVersion) < 1
+        || (vk::apiVersionMajor(facts.apiVersion) == 1 && vk::apiVersionMinor(facts.apiVersion) < 3)) {
         missing.push_back("Vulkan 1.3");
     }
     if (facts.dynamicRendering != VK_TRUE) { missing.push_back("dynamicRendering"); }
@@ -230,7 +232,9 @@ struct AdapterChoice
     bool unmatchedRequest = false;
     // --gpu asked for a type and no usable adapter is one.
     bool unmatchedMode = false;
-    friend bool operator==(const AdapterChoice &, const AdapterChoice &) = default;
+    // GCC 16.2 segfaults on a defaulted operator== in an exported struct; this compares the same members.
+    friend bool operator==(const AdapterChoice &a, const AdapterChoice &b)
+    { return a.index == b.index && a.unmatchedRequest == b.unmatchedRequest && a.unmatchedMode == b.unmatchedMode; }
 };
 
 constexpr auto adapterMatchesMode(AdapterClass type, GpuSelectionMode mode) -> bool

@@ -15,10 +15,8 @@ sit under the heading of their priority, an area tag first (`C++`, `Rust`, `Shar
 `Assets`); the executor takes the first `- [ ]` in file order, so the file reads top-down by
 priority. Below the fold every section is sorted the same way, each idea tagged with its level.
 
-Checkbox states: `- [ ]` actionable (the agentic loop's executor picks these up), `- [b]`
-blocked/parked (waiting on a prerequisite or an owner decision; the loop skips these and
-they do not count toward its pending-task queue), `- [x]` done (pruned automatically;
-the CHANGELOG records it).
+Checkbox states: `- [ ]` actionable, `- [b]` blocked/parked (waiting on a prerequisite or an owner decision),
+`- [x]` done (pruned automatically; the CHANGELOG records it).
 
 **GPU verification is no longer blocked on the host.** Several entries used to wait for a
 console session on the RX 9070 XT. Since 2026-09-29 the Linux lane runs `GoldenRender.*` and
@@ -94,11 +92,6 @@ Loader:
   decode budget. Native ETC2 and ASTC upload is untested on a device that samples them (llvmpipe and lavapipe sample
   neither). The bridge sits at its budget again (62 runtime packages on all five targets since Phase 24's WebP), so
   any new runtime crate needs a reviewed raise.
-- [ ] `CI` **The IBL bake's cost on emulated lanes** (S). Phase 16's bake costs 1.6 s per renderer on llvmpipe
-  (irradiance 1.24 s of it: 128 x 64 taps per texel); the full x64 ctest went from 42 to 46 min. Under QEMU that
-  is about 30-50 s per renderer: read the next weekly riscv64 `raster-*` shards and Windows lavapipe times. If it
-  matters, either cache the bake per process (results unchanged, but test-only readback code in the engine) or
-  cut the irradiance taps in the shared `ibl.slang` (changes Rust too); spherical harmonics are the third way.
 - [b] `C++` **Restart on another adapter from the editor on a two-adapter host** (S; **waits for a host run**). CI
   has llvmpipe alone, so no Use button was ever pressed. On a host with an integrated and a discrete GPU, or lavapipe
   beside a GPU, the Renderer tab must list both, Use must close the window and the new process start on the other
@@ -139,19 +132,13 @@ New in both:
 ### P3: low
 
 - [b] `Rust` **WebXR** (XL) — parked.
-- [ ] `Shared` **Make the forward SSAO prepass pay for itself** (M, both renderers). Since Phase 26 the forward
-  path draws a single-sample depth prepass for SSAO (opaque and MASK), and SSAO defaults to 0.7 as in Rust, so it
-  runs by default: on llvmpipe (Dinosaurs, 1200x768) `Ssao` takes 491 ms in forward against 4 ms deferred, as much
-  as the forward draw (`Main` 1012 ms against 516 for `Forward`). Reuse the prepass as the forward pass's depth
-  (LessEqual, no depth write; needs invariant positions), or measure on a GPU host first and decide the default.
-- [ ] `C++` **A test unit that imports the renderer costs GCC 5-6 GB and 40-65 s** (M). Clang needs about 1 GB.
-  Measured in Phase 22 on arm64 Debug: the import alone holds 4.9 GB under GCC, so each golden file costs
-  5.7 GB however short. The thirteen such units (the eight goldens, `commitSuite`, `deviceLossSuite`,
-  `editorInputSuite`, `objectNamesSuite`, `renderModesSuite`) compile one at a time under GCC (Ninja pool
-  `kataglyphis_heavy_tests`), about 10 min of GCC CPU in a chain, and a local GCC build stays at -j2. A narrower
-  module surface for the tests (the harness and each subject importing only what it reads) would cut both, and would make a finer golden split
-  cheap. Measure as Phase 22 did: rerun one unit's compile command from `compile_commands.json` alone and read
-  `wait4`'s maxrss (the CI image has no `/usr/bin/time`).
+- [ ] `Shared` **Make the forward SSAO prepass pay for itself** (M, both renderers). The forward pass already tests
+  LessEqual over the prepass depth and writes none; SSAO defaults to 0.7 as in Rust, so the prepass runs by default.
+  Measured on llvmpipe (Dinosaurs, forward, shadows on, 1200x768, timing dump over 26 frames, the Debug ASan build):
+  with SSAO at 0, `Main` 498-500 ms and `Forward` 491-494; at 0.7, `Main` 972-994 ms, `Ssao` 474-483 ms and `Forward`
+  493-506. The prepass draw is a second geometry pass, and `Forward` gets no cheaper over it, so on llvmpipe it does
+  not pay; the deferred SSAO pass itself takes 4 ms. Next: the same workload on a GPU host, where early-z may repay
+  the prepass. Owner decision: the default stays 0.7, as in Rust, until that measurement is in.
 - [ ] `C++` **`CloudCompositeAndTracedSkyAreFreeOfSyncHazards` hung once on aarch64 llvmpipe** (S, needs a repro).
   A full local ctest timed out on it at 1500 s, against 20-42 s elsewhere (CI x64 20.1 s, arm64 29.6 s, two solo
   reruns 42 s). Its last line was the BLAS compaction after the model load, so it stalled in the frame loop with
@@ -162,19 +149,13 @@ New in both:
   `common/traced_hit.slang`, whose end lavapipe decides. Next: repeat the test (`--gtest_repeat`) under
   `run-ctest.sh --virtual-display` in a container with ptrace allowed until it hangs, then take the spinning
   thread's stack.
-- [ ] `Shared` **One dispatch when a frame fits the segment budget** (S each, both renderers). Since C8 a
-  1200x768 path-traced frame is 15 dispatches with a global barrier between each, far below 4 M segments. Against
-  develop's run before it on llvmpipe, the cheap lone-card path-traced goldens took 1.15-1.33x their time (the
-  raster goldens 1.09x, the heavy ones unchanged). Rust's `plan()` tiles the same way: change both or neither.
-- [ ] `Shared` **Rotate the photo sky with the sun's azimuth** (M, plan X19), on by default in both renderers
-  (owner 2026-11-19). The three C++ cube lookups (with post's cloud composite) take a yaw; Rust needs only a
-  flag in `sky.slang`. The IBL bake must then read the sky as drawn, turned, so `sun_mask.slang`'s search
-  still finds the drawn sun; the search itself does not care which way the sky faces.
-- [ ] `Assets` **Skybox faces and the cloud ambient from Rust** (M, plan B4). One
-  face decode and average for both renderers; the navy gate needs a new form.
-- [ ] `C++` **Fit the cascades in Rust** (M, plan B7). The first per-frame bridge call (about 1 µs, no
-  allocation); brings Rust's near plane at the nearest caster to devices without depthClamp, where C++
-  loses tall casters' shadows.
+  Under load it did not hang: three full GoldenRender ctest rounds at `-j3` under the validation environment
+  passed it in 21-24 s each time, and 100 solo and parallel repeats passed before. The same rounds timed out
+  `GoldenRender.GuiInputSweepNeverCrashesOrLosesTheDevice` at 900 s, with a 10-minute gap after its first
+  240-dispatch frame and progress after it, so it is slow under load, not the same signature. The container
+  blocks ptrace (`eu-stack: Operation not permitted`), so a stack needs a privileged run: the owner approved
+  one, but the launch was refused by the auto-mode policy, so it stays open. At the soak's 1500 s ctest limit a
+  full round passed all 127 active tests (GuiInputSweep 1020 s, CloudComposite 23 s): the sweep is slow, not stuck.
 - [b] `C++` **Spot-light face masks** (M, plan B8; **measure the cube cost on a GPU host first**). One
   `cone_face_mask` in Rust; Rust skips faces, C++ needs per-mask pipelines or an `SV_ViewID` cull.
 - [b] `Shared` **Keep punctual shadow cubes whose light and casters did not change** (L, plan X10;
@@ -460,6 +441,11 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
 ## Recorded non-tasks
 
 So the next sweep stops here instead of re-deriving them.
+
+- The IBL bake under emulated lanes stays as it is (owner decision): 53-103 s per renderer under QEMU, about a
+  fifth of the `raster-2` shard's test time (44 bakes in 40 tests, one process per test, so a per-process
+  cache saves little). Cutting the irradiance taps or spherical harmonics would change the lit output, which the
+  owner declined.
 
 - Pinch and two-finger pan in the C++ editor (owner 2026-12-05): won't do. GLFW reports no touch events, so Rust's
   `apply_pinch` and `apply_pan` have no input to read; only a platform layer with touches would bring them back.

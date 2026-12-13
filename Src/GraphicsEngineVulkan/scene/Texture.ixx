@@ -9,7 +9,6 @@ module;
 #include <vulkan/vulkan.hpp>
 
 #include "scene/TextureFit.hpp"
-#include "vulkan_base/UploadRoute.hpp"
 
 export module kataglyphis.vulkan.texture;
 

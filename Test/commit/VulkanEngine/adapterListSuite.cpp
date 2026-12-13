@@ -3,7 +3,7 @@
 #include "GpuTestGuard.hpp"
 #include "ScopedEnvVar.hpp"
 #include "common/Utilities.hpp"
-#include "vulkan_base/AdapterChoices.hpp"
+#include "vulkan_base/PhysicalDeviceChoices.hpp"
 #include <gtest/gtest.h>
 #include <vulkan/vulkan.hpp>
 #define GLFW_INCLUDE_NONE
@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+import kataglyphis.vulkan.adapter_choices;
 import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.instance;
 import kataglyphis.vulkan.window;

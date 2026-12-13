@@ -761,7 +761,8 @@ TEST(GoldenRender, PathTracingSplitsAFrameWithoutChangingItsMean)
     ASSERT_FALSE(whole.empty());
     ASSERT_EQ(split.size(), whole.size());
 
-    // The default budget holds a tile's four samples in one dispatch and the small one splits them, as the plan says.
+    // The default budget holds a frame's samples in one dispatch when they fit; the small one splits them.
+    const std::size_t warm_up = Kataglyphis::planPathTracingDispatches(width, height, 4, 1, 0).size();
     const std::size_t tiles = Kataglyphis::planPathTracingDispatches(width, height, 4, 2, 0).size();
     const std::size_t chunks = Kataglyphis::planPathTracingDispatches(width, height, 4, 2, 0, one_sample).size();
     ASSERT_EQ(chunks, 4U * tiles) << "the small budget does not split the samples";
@@ -770,7 +771,7 @@ TEST(GoldenRender, PathTracingSplitsAFrameWithoutChangingItsMean)
                + " samples of " + std::to_string(bounces) + " bounces each";
     };
     const std::vector<std::string> expected_plans = {
-        plan_line(tiles, 4, 1), plan_line(tiles, 4, 2), plan_line(chunks, 1, 2)
+        plan_line(warm_up, 4, 1), plan_line(tiles, 4, 2), plan_line(chunks, 1, 2)
     };
     EXPECT_EQ(dispatch_plan_lines(capture), expected_plans)
       << "the renderer must log the warm-up's, the whole and the split frame's plan, each once";

@@ -14,6 +14,17 @@ the GitHub releases themselves.
 
 ### Changed
 
+- The shadow-cascade fit runs in OxidANT's `render_core::cascades`, which the C++ engine calls once a frame through the
+  cxx bridge's `cascades` module, with no allocation. The fit's near plane reaches the nearest caster of the scene's
+  box, so a caster in front of a cascade casts its shadow on a device without depth clamp. Each cascade's bias scale
+  reaches the shadow shader in the scene UBO's `cascadeBiasScales`. The C++ fit and its tight-fit path are gone.
+- The skybox faces decode once for both renderers, in OxidANT's `assets` crate. `SkyBox` and the cloud golden load
+  them through the bridge's `skybox` module, so stb no longer decodes the skybox. The cloud ambient's cube average
+  and the switched-off sky's navy come from OxidANT's `render_core` too, so the ACES inverse and the navy constant
+  leave C++. `BuildIntegrity.CloudAmbientNavyIsTheDisabledSkyDisplay` holds the Rust navy to `drawn_sky.slang`.
+- The path tracer traces a frame in one dispatch when every sample of every pixel fits the segment budget
+  (4,194,304 segments); a bigger frame still splits into tiles. The C++ planner and the Rust renderer's `plan()`
+  decide alike, so a 1200x768 frame at one sample and two bounces is one dispatch in both.
 - The Cargo licence bundle's stager command comes from the hub's `cmake/CargoLicenseStager.cmake`
   (`kataglyphis_cargo_license_command`). `cmake/CargoLicenses.cmake` keeps its forbidden packages and its budget.
 - Every Windows target defines `NOMINMAX`: FuzzTest at its 9a8a0332 pin includes `windows.h` before its `std::min`
@@ -40,6 +51,13 @@ the GitHub releases themselves.
 - `FrameCapture::copyFinished` had no caller, so it is gone (BACKLOG P3).
 - The tracer's camera miss returns the drawn sky, not `sky_with_sun`, which the sky pass drew over anyway (BACKLOG P3,
   OxidANT pin `3f938d2`).
+- GNU builds import the big headers as GCC header units. The hub's launcher (ANTfrastructure PR #710) builds the headers
+  listed in `cmake/header-units.json.in` once per flag set and points each module compile at them. A test unit that imports
+  the renderer peaks at about 2.4 GB instead of 5.7 GB and compiles in about 13 s with the header units built (40-65 s before).
+
+### Removed
+
+- The agentic-loop wrappers (`scripts/agentic-loop/`) and the five `.opencode/commands/` files. The coding harnesses (Claude Code, opencode) run the loop now; ANTfrastructure keeps its drivers.
 
 ### Fixed
 
@@ -61,9 +79,17 @@ the GitHub releases themselves.
   update or recording fails, is dropped and recreates the swapchain, so out of memory that never passed looped on that
   forever. After 60 drops in a row, with no frame drawn between, the run ends as a fatal frame error (BACKLOG P3).
   Test: `Integration.ADroppedFrameStreakEndsTheRunAtTheLimitAndADrawnFrameStartsItOver`.
+- GCC 16.2 no longer crashes on the defaulted `operator==` of `AdapterChoice` in an exported module: the comparison is
+  explicit now. VMA's implementation compiles in its own target, so its macros stay out of the header units.
 
 ### Added
 
+- The photo sky turns about up so its sun sits under the light's azimuth, on by default in both renderers (plan X19;
+  OxidANT pin `58950be0`). OxidANT's `render_core::photo_sun` finds the photo's sun once per load and gives the yaw;
+  the sky pass, the path tracer's camera miss and the IBL bake read the cube turned, so `sun_mask.slang` still masks
+  the drawn sun. The bake runs at load and keeps that load's azimuth. The cloud composite's cube average does not
+  depend on the turn. Test: `GoldenRender.ThePhotoSunIsDrawnWhereTheLightIs`, the twin of OxidANT's
+  `the_photo_sun_is_drawn_where_the_light_is`.
 - The C++ editor spins a bounds-framed scene until the first drag, as Rust does (BACKLOG). A load turns the spin on
   when `autoOrbit(framing)` says so, Rust's `Framing::auto_orbit`. `Camera::advance_auto_orbit` then turns 30 degrees
   a second about the orbit's target. A drag, a look or a fly key ends it, as do path tracing and Frame the scene;

@@ -5,7 +5,7 @@ module;
 #include <vulkan/vulkan.hpp>
 
 #ifndef VULKAN_API_VERSION
-#define VULKAN_API_VERSION VK_API_VERSION_1_3
+#define VULKAN_API_VERSION vk::makeApiVersion(0, 1, 3, 0)
 #endif
 
 module kataglyphis.vulkan.allocator;

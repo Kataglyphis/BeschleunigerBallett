@@ -410,19 +410,14 @@ TEST(CascadedShadowMapUnit, StabilizedCascadesShiftByWholeTexelsUnderCameraMotio
     EXPECT_NEAR(delta.x, std::round(delta.x), 5e-2F) << "x moved by a fractional texel: " << delta.x;
     EXPECT_NEAR(delta.y, std::round(delta.y), 5e-2F) << "y moved by a fractional texel: " << delta.y;
 
-    // Control: without the legacy path's fractional shift the assertions above prove nothing.
-    auto legacy_params_a = default_params();
-    legacy_params_a.cameraView = translated_view({});
-    auto legacy_params_b = default_params();
-    legacy_params_b.cameraView = translated_view(tiny_offset);
-    const auto legacy_a = computeCascadeData(kCascades, legacy_params_a);
-    const auto legacy_b = computeCascadeData(kCascades, legacy_params_b);
-    const glm::vec2 legacy_delta =
-      texel_space(legacy_a[0], probe, kResolution) - texel_space(legacy_b[0], probe, kResolution);
-    const float frac_x = std::abs(legacy_delta.x - std::round(legacy_delta.x));
-    const float frac_y = std::abs(legacy_delta.y - std::round(legacy_delta.y));
-    EXPECT_GT(std::max(frac_x, frac_y), 5e-2F)
-      << "legacy path unexpectedly texel-aligned; the stabilized assertions are vacuous";
+    // Control: a large camera move must shift the probe by visible texels, or the assertions above prove nothing.
+    auto moved_params_b = default_params();
+    moved_params_b.cameraView = translated_view({ 0.7F, 0.0F, 0.0F });
+    moved_params_b.shadowMapResolution = kResolution;
+    const auto moved_b = computeCascadeData(kCascades, moved_params_b);
+    const glm::vec2 moved_delta =
+      texel_space(stab_a[0], probe, kResolution) - texel_space(moved_b[0], probe, kResolution);
+    EXPECT_GT(glm::length(moved_delta), 1.0F) << "a 0.7 m camera move shifted the probe by under a texel";
 }
 
 TEST(CascadedShadowMapUnit, StabilizedCascadesStayTexelAlignedOverLongCameraTravel)
@@ -583,4 +578,25 @@ TEST(CascadedShadowMapUnit, DefaultFitParamsMatchTheRetiredTrailingDefaults)
     EXPECT_EQ(params.shadowDistance, 0.0F);
     EXPECT_EQ(params.splitLambda, 0.0F);
     EXPECT_EQ(params.shadowMapResolution, 0U);
+}
+
+TEST(CascadedShadowMapUnit, ACasterBetweenTheLightAndTheSliceIsNotClipped)
+{
+    // Without depth clamp a caster in front of the near plane is clipped, so the scene's box must pull it in.
+    const glm::vec3 toward_light = glm::normalize(-default_light());
+    const glm::vec3 slice_center{ 0.0F, 1.0F, 0.0F };
+    const glm::vec3 caster = slice_center + (toward_light * 30.0F);
+
+    CascadeFitParams params = default_params();
+    params.shadowMapResolution = 2048;
+    params.hasSceneBounds = true;
+    params.sceneMin = glm::min(slice_center, caster) - glm::vec3(1.0F);
+    params.sceneMax = glm::max(slice_center, caster) + glm::vec3(1.0F);
+    const std::vector<CascadeData> cascades = computeCascadeData(kCascades, params);
+
+    const glm::vec4 clip = cascades[0].viewProjMatrix * glm::vec4(caster, 1.0F);
+    const float depth = clip.z / clip.w;
+    EXPECT_GE(depth, 0.0F) << "the caster must lie inside cascade 0's depth range";
+    EXPECT_LE(depth, 1.0F) << "the caster must lie inside cascade 0's depth range";
+    EXPECT_LE(cascades[0].biasScale, 1.0F) << "a deeper range scales the bias down to keep its world size";
 }

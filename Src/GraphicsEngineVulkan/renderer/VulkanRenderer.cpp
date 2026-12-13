@@ -48,9 +48,6 @@ module;
 #include <utility>
 #include <vector>
 
-#ifndef VMA_IMPLEMENTATION
-#define VMA_IMPLEMENTATION
-#endif// !VMA_IMPLEMENTATION
 #include <vk_mem_alloc.h>
 
 #define STB_IMAGE_IMPLEMENTATION
@@ -202,7 +199,8 @@ Kataglyphis::VulkanRenderer::VulkanRenderer(Kataglyphis::Frontend::Window *in_wi
       Kataglyphis::VulkanRendererInternals::Rasterizer::OFFSCREEN_FORMAT, rasterizer.getDepthFormat());
     ambientMaps.init(device, graphics_command_pool.get());
     if (Kataglyphis::Texture *cube_map = skyBox.getCubeMapTexture(); cube_map != nullptr) {
-        (void)ambientMaps.bake(*cube_map, skyBox.getCubeFaceSize());
+        (void)ambientMaps.bake(
+          *cube_map, skyBox.getCubeFaceSize(), skyBox.skyYaw(glm::vec3(sceneUBO.dirLight.direction)));
     }
     output.skyIsAnalytic = skyBox.usesAnalyticSky();
 
@@ -220,9 +218,7 @@ Kataglyphis::VulkanRenderer::VulkanRenderer(Kataglyphis::Frontend::Window *in_wi
     feedback = output;
 }
 
-void Kataglyphis::VulkanRenderer::updateUniforms([[maybe_unused]] Scene *scene_data,
-  Camera *camera_data,
-  const RenderSettings &settings)
+void Kataglyphis::VulkanRenderer::updateUniforms(Scene *scene_data, Camera *camera_data, const RenderSettings &settings)
 {
     const GUISceneSharedVars &sceneSettings = settings.scene;
     const vk::Extent2D extent = sceneExtent();
@@ -263,14 +259,24 @@ void Kataglyphis::VulkanRenderer::updateUniforms([[maybe_unused]] Scene *scene_d
     sceneUBO.punctualShadowCount = sceneSettings.punctual_shadows_enabled ? punctualShadows.slotCount() : 0U;
 
     // The scene rect's frustum, as Rust's: the docks are opaque, and the whole image's costs 1.6-1.7x the texel size.
-    dirShadowMap.updateCascades(globalUBO.view,
-      camera_data->get_fov(),
-      aspect_ratio,
-      camera_data->get_near_plane(),
-      camera_data->get_far_plane(),
-      glm::vec3(sceneUBO.dirLight.direction),
-      sceneSettings.shadow_distance,
-      sceneSettings.cascade_split_lambda);
+    CascadeFitParams cascadeParams{
+        .cameraView = globalUBO.view,
+        .cameraFov = camera_data->get_fov(),
+        .aspect = aspect_ratio,
+        .nearPlane = camera_data->get_near_plane(),
+        .farPlane = camera_data->get_far_plane(),
+        .lightDir = glm::vec3(sceneUBO.dirLight.direction),
+        .shadowDistance = sceneSettings.shadow_distance,
+        .splitLambda = sceneSettings.cascade_split_lambda,
+    };
+    // The world box lets the fit's near plane reach the nearest caster; an empty scene has none to reach.
+    if (scene_data != nullptr) {
+        const AABB sceneBounds = sceneWorldBounds(*scene_data);
+        cascadeParams.hasSceneBounds = sceneBounds.isValid();
+        cascadeParams.sceneMin = sceneBounds.min;
+        cascadeParams.sceneMax = sceneBounds.max;
+    }
+    dirShadowMap.updateCascades(cascadeParams);
 
     // Inverses for the clouds compute shader (see GlobalUBO.hpp).
     globalUBO.inv_projection = glm::inverse(globalUBO.projection);
@@ -280,14 +286,17 @@ void Kataglyphis::VulkanRenderer::updateUniforms([[maybe_unused]] Scene *scene_d
     const size_t active_cascades = std::min(cascadeData.size(), static_cast<size_t>(CASCADE_COUNT));
     std::array<float, CASCADE_COUNT> cascadeSplitDepths{};
     std::array<glm::mat4, CASCADE_COUNT> cascadeViewProjMatrices{};
+    std::array<float, CASCADE_COUNT> cascadeBiasScales{};
     for (size_t i = 0; i < active_cascades; ++i) {
         cascadeSplitDepths[i] = cascadeData[i].splitDepth;
         cascadeViewProjMatrices[i] = cascadeData[i].viewProjMatrix;
+        cascadeBiasScales[i] = cascadeData[i].biasScale;
     }
     fillSceneUboCascades(sceneUBO,
       std::span<const float>(cascadeSplitDepths).first(active_cascades),
       std::span<const glm::mat4>(cascadeViewProjMatrices).first(active_cascades),
       sceneSettings.shadows_enabled);
+    fillSceneUboCascadeBiasScales(sceneUBO, std::span<const float>(cascadeBiasScales).first(active_cascades));
 
     fillSceneUboClouds(sceneUBO,
       glm::vec3(
@@ -957,7 +966,7 @@ void Kataglyphis::VulkanRenderer::simulateFailedAmbientBakeForTesting()
     ambientMaps.init(device, graphics_command_pool.get());
     // A cube without a view, as SkyBox::uploadCubeMapFaces leaves one it could not fill.
     Kataglyphis::Texture unuploaded;
-    (void)ambientMaps.bake(unuploaded, 0);
+    (void)ambientMaps.bake(unuploaded, 0, 0.0F);
     updateAllDescriptorSets();
 }
 
@@ -1038,7 +1047,8 @@ void Kataglyphis::VulkanRenderer::registerBuiltInStages()
         // The sky draws inside the main stage's passes.
         skyBox.shaderHotReload();
         if (Kataglyphis::Texture *cube_map = skyBox.getCubeMapTexture(); cube_map != nullptr) {
-            ambientMaps.shaderHotReload(*cube_map, skyBox.getCubeFaceSize());
+            ambientMaps.shaderHotReload(
+              *cube_map, skyBox.getCubeFaceSize(), skyBox.skyYaw(glm::vec3(sceneUBO.dirLight.direction)));
         }
         if (device->supportsHardwareAcceleratedRRT()) {
             std::array<vk::DescriptorSetLayout, 2> const layouts = { sharedRenderDescriptors.getLayout(),
@@ -1520,7 +1530,8 @@ bool Kataglyphis::VulkanRenderer::update_uniform_buffers(uint32_t image_index)
         globalUBO.view,
         glm::vec3(sceneUBO.dirLight.direction),
         sceneUBO.dirLight.color.w,
-        frameSettings.scene.skybox_enabled));
+        frameSettings.scene.skybox_enabled,
+        skyBox.skyYaw(glm::vec3(sceneUBO.dirLight.direction))));
 
     if (lightMatricesNeedFullReseed) {
         // After a shadow re-init every image is stale; cascadeData is fresh here, as updateUniforms() already ran.
@@ -2160,6 +2171,7 @@ void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffe
             .furnace = furnace,
             .trace_cloud_depth = clouds_enabled,
             .skybox_enabled = frameSettings.scene.skybox_enabled,
+            .skybox_yaw = skyBox.skyYaw(glm::vec3(sceneUBO.dirLight.direction)),
         };
         gpuTiming.writeTimestamp(commandBuffer, GpuTimedPass::PathTrace, true);
         pathTracing.recordCommands(commandBuffer,

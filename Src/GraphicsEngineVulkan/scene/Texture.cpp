@@ -7,7 +7,6 @@ module;
 #include "common/Utilities.hpp"
 #include "scene/TextureFit.hpp"
 #include "spdlog/spdlog.h"
-#include "vulkan_base/UploadRoute.hpp"
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -25,6 +24,7 @@ module;
 module kataglyphis.vulkan.texture;
 
 import kataglyphis.vulkan.device;
+import kataglyphis.vulkan.upload_route;
 import kataglyphis.vulkan.buffer;
 import kataglyphis.vulkan.buffer_manager;
 import kataglyphis.vulkan.image;

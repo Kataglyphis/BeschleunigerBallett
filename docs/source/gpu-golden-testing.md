@@ -436,7 +436,7 @@ an image transition, or the loader upload path:
    plus every `Integration` test; the counts are in the machine-readable marker below, which
    `BuildIntegrity.GoldenTestCountsInDocsMatchTheSuite` pins against the suite source.
 
-<!-- golden-counts: defined=129 runnable=127 integration=56 total=183 excluded=3 -->
+<!-- golden-counts: defined=130 runnable=128 integration=56 total=184 excluded=3 -->
 
 This makes what the container can only compile-check (device creation, image barriers, the
 deferred/forward command streams, path/ray tracing) verifiable.
@@ -583,7 +583,12 @@ Three goldens (2026-11-16) say where it is and what post does with a texel:
   luminance in forward, deferred, ray-traced and path-traced frames (1 spp, two bounces, 4 frames). Measured on
   aarch64 llvmpipe: ring (0.579, 1.205, 4.120), luminance 1.282; the mirror 0.908 of it in forward and ray tracing,
   0.903 deferred, 0.923 path traced. With the engine's second environment pass keeping the sun (`AmbientMaps.cpp`'s
-  `leaveOutSun` 0) it reads 4.60, 4.57, 4.60 and 5.07 and fails in every mode.
+  `leaveOutSun` 0) it reads 4.60, 4.57, 4.60 and 5.07 and fails in every mode. The default light's azimuth lies
+  within a degree of that sun's, so the sky's turn under the light leaves it in place.
+- **`ThePhotoSunIsDrawnWhereTheLightIs`** (2026-12-13): the photo sky turns about up so its sun takes the light's
+  azimuth and keeps its own elevation. With the light a quarter turn from the photo's sun and lower, the forward
+  frame and the path tracer's camera miss draw the saturated disk (above 5 in every channel within 2 degrees) under
+  the light, and no disk where the photo had it. The eye sits above the rig, so only sky meets the rays it grades.
 - **`SkyFillsTheHdrTargetInEveryMode`**: on the shadow rig with the navy sky, the forward,
   deferred, ray-traced and path-traced HDR targets hold no transparent texel and more than 5000
   texels at the navy's untonemapped radiance, which post shows as the navy; the path tracer's
