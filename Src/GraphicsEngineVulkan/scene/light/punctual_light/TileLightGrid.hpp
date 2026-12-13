@@ -44,8 +44,7 @@ class TileLightGrid
     TileLightGrid(TileLightGrid &&) noexcept;
     TileLightGrid &operator=(TileLightGrid &&) noexcept;
 
-    // Bins `lightRows`, four rows per light without the count row, over a `width` x `height` target. Zero tiles,
-    // and empty spans, when there is no light or the bridge refused.
+    // Zero tiles and empty spans when there is no light or the bridge refused, so the frame shades every light.
     TileLightCounts bin(const glm::mat4 &view,
       const glm::mat4 &vulkanProjection,
       uint32_t width,

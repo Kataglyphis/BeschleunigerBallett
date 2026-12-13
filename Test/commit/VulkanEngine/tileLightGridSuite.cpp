@@ -1,5 +1,4 @@
-// CPU tests for the tile-light grid the raster lighting reads: OxidANT's binner behind the bridge, fed the engine's
-// Vulkan matrices; no device.
+// CPU tests for OxidANT's tile binner behind the bridge, fed the engine's Vulkan matrices; no device.
 
 #include <gtest/gtest.h>
 
