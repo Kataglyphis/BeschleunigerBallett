@@ -352,3 +352,38 @@ TEST(GoldenRender, CloudShadowRebakesAfterAFrameThatRecordedItWasDropped)
     harness.render_frame();
     EXPECT_FALSE(recorded_cloud_shadow(harness)) << "the submitted bake did not count";
 }
+
+// The owner's rule: the path tracer averages the shadow the wind drifts and restarts when the clouds change.
+TEST(GoldenRender, CloudShadowWindKeepsThePathTracedMeanAndADensityChangeRestartsIt)
+{
+    SKIP_WITHOUT_GPU();
+
+    const ScopedModelOverride rig(SHADOW_RIG_MODEL);
+    EngineHarness harness;
+    if (!harness.renderer->supportsHardwareRaytracing()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
+
+    auto &renderer_vars = harness.useForwardRaster();
+    renderer_vars.pathTracing = true;
+    renderer_vars.pathTracingSamplesPerPixel = 1;
+    renderer_vars.pathTracingMaxBounces = 1;
+    auto &scene_vars = harness.settings.scene;
+    place_shadowing_box(scene_vars);
+    ASSERT_NE(scene_vars.cloud_wind[0], 0.0F) << "precondition: the default clouds drift";
+    harness.render_frames(WARMUP_FRAMES);
+    ASSERT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost while warming up.";
+    const std::uint64_t before = harness.feedback.pathTracingAccumulatedSamples;
+    ASSERT_GE(before, 1U) << "the path tracer drew nothing";
+
+    for (int frame = 1; frame <= SETTLE_FRAMES; ++frame) {
+        harness.settings.time_seconds += 0.1;
+        harness.render_frame();
+        EXPECT_TRUE(recorded_cloud_shadow(harness)) << "the wind moved the noise but the map kept its bake";
+        EXPECT_EQ(harness.feedback.pathTracingAccumulatedSamples, before + static_cast<std::uint64_t>(frame))
+          << "the drifting cloud shadow restarted the path-traced mean";
+    }
+
+    scene_vars.cloud_density_multiplier *= 0.5F;
+    harness.render_frame();
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+    EXPECT_EQ(harness.feedback.pathTracingAccumulatedSamples, 1U) << "a density change kept the path-traced mean";
+}
