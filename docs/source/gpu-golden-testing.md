@@ -263,7 +263,7 @@ Every GPU test is its own process, and each one bakes the skybox's IBL maps (`Am
 a bake takes 53-127 s, and a riscv64 raster shard ran 44 of them. `KATAGLYPHIS_IBL_CACHE_DIR` names a folder for
 the bake's maps. The first bake reads its maps back into a file there. A later process with the same inputs
 uploads those bytes and draws nothing. The key holds every input of the bake: the faces' hash, size and format,
-the yaw, the SPIR-V's hash, the device, the driver, and the maps' sizes and formats. A truncated, corrupt or
+the yaw, the hash of the SPIR-V files the pipelines loaded, the device, the driver, and the maps' sizes and formats. A truncated, corrupt or
 mismatched file is logged and ignored, and the bake runs. A write is a rename of a finished temporary file.
 `run-ctest.sh --virtual-display`, the riscv64 GPU shards and `Invoke-LavapipeTests.ps1` give each run its own
 folder. Unset, every bake draws as before. `AmbientBakeCacheUnit.*` checks the key and the file without a GPU.

@@ -351,7 +351,8 @@ void AmbientMaps::createPipelines()
         ShaderStagePair stages{
             device, kIblSpirvDir + "ibl.vs_vulkan_fullscreen.spv", kIblSpirvDir + "ibl." + entry + ".spv"
         };
-        shaderFiles.emplace_back(kIblSpirvDir + "ibl." + entry + ".spv");
+        // The loader's resolution, so the key hashes the SPIR-V the pipeline was built from, not a copy below the cwd.
+        shaderFiles.emplace_back(resolveSpirvPath(kIblSpirvDir + "ibl." + entry + ".spv"));
         return PipelineBuilder()
           .setShaderStages({ stages.stages().begin(), stages.stages().end() })
           .setVertexInput({}, {})
@@ -374,7 +375,7 @@ void AmbientMaps::createPipelines()
 
     shaderHash.reset();
     if (cacheDirectory) {
-        shaderFiles.emplace_back(kIblSpirvDir + "ibl.vs_vulkan_fullscreen.spv");
+        shaderFiles.emplace_back(resolveSpirvPath(kIblSpirvDir + "ibl.vs_vulkan_fullscreen.spv"));
         shaderHash = hashFiles(shaderFiles);
         if (!shaderHash) { spdlog::warn("AmbientMaps: the IBL SPIR-V could not be hashed; every bake draws."); }
     }

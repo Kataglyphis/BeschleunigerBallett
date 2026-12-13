@@ -67,16 +67,21 @@ auto Kataglyphis::validateSpirvBlob(std::span<const char> code) -> bool
     return magic == kSpirvMagic;
 }
 
+auto Kataglyphis::resolveSpirvPath(const std::string &spvPath) -> std::string
+{
+    // The callers name paths below the install root; a relative one read from the cwd broke the 1.7.0 MSI.
+    if (std::filesystem::path(spvPath).is_relative()) {
+        if (const auto installed = Kataglyphis::Shared::resolveInstalledPath(spvPath); installed.has_value()) {
+            return installed->string();
+        }
+    }
+    return spvPath;
+}
+
 auto Kataglyphis::loadSpirvShaderModule(const std::shared_ptr<VulkanDevice> &device, const std::string &spvPath)
   -> vk::ShaderModule
 {
-    // The callers name paths below the install root; a relative one read from the cwd broke the 1.7.0 MSI.
-    std::string path = spvPath;
-    if (std::filesystem::path(spvPath).is_relative()) {
-        if (const auto installed = Kataglyphis::Shared::resolveInstalledPath(spvPath); installed.has_value()) {
-            path = installed->string();
-        }
-    }
+    const std::string path = resolveSpirvPath(spvPath);
 
     // No missing-file log: the check below logs critical with a better message and aborts.
     const std::vector<char> code = Kataglyphis::Shared::readBinaryFile(path);
