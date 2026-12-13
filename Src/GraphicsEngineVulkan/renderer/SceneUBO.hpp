@@ -48,5 +48,7 @@ struct SceneUBO
     vec4 iblParams;
     // x: SSAO strength (0 off), yz: 1 / the scene extent, the occlusion's uv at a fragment.
     vec4 screenOcclusion;
+    // xy: the tile grid's tiles across and down, 0 shading every light (light_tiles.slang); zw unused.
+    uvec4 lightTiles;
 };
 }// namespace Kataglyphis::VulkanRendererInternals

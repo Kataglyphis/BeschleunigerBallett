@@ -38,6 +38,7 @@ module;
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstring>
 #include <filesystem>
 #include <functional>
@@ -808,6 +809,8 @@ bool Kataglyphis::VulkanRenderer::queueTransformUpdate()
 
     punctualShadowSlots = std::move(slots);
     punctualShadows.setSlots(punctualShadowSlots);
+    // The binner reads the moved lights from this frame on, as the frame's command buffer writes them first.
+    cpuLightRows = rows;
     pendingLightRows = std::move(rows);
     tlasUpdatePending = traced;
     return true;
@@ -1523,6 +1526,8 @@ bool Kataglyphis::VulkanRenderer::update_uniform_buffers(uint32_t image_index)
         return false;
     }
 
+    // Here, not in updateUniforms: drawFrame may rescale or recreate after it, and the grid must match this frame.
+    updateTileLights(image_index);
     std::memcpy(globalUBOMapped[image_index], &globalUBO, sizeof(VulkanRendererInternals::GlobalUBO));
     std::memcpy(sceneUBOMapped[image_index], &sceneUBO, sizeof(VulkanRendererInternals::SceneUBO));
     skyBox.uploadUniforms(image_index,
@@ -1552,7 +1557,90 @@ void Kataglyphis::VulkanRenderer::updateUBODescriptorSets()
     for (uint32_t i = 0; i < vulkanSwapChain.getNumberSwapChainImages(); i++) {
         sharedRenderDescriptors.writeBuffer(i, globalUBO_BINDING, globalUBOBuffer[i].getBuffer(), sizeof(globalUBO));
         sharedRenderDescriptors.writeBuffer(i, sceneUBO_BINDING, sceneUBOBuffer[i].getBuffer(), sizeof(sceneUBO));
+        writeTileLightDescriptorsForImage(i);
     }
+}
+
+void Kataglyphis::VulkanRenderer::createTileLightBuffers(uint32_t image_index)
+{
+    constexpr vk::DeviceSize placeholderBytes = sizeof(uint32_t);
+    TileLightBuffers &buffers = tileLightBuffers[image_index];
+    const vk::MemoryPropertyFlags hostVisible =
+      vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent;
+    buffers.grid.create(device,
+      debug::ObjectName("tile light grid", image_index),
+      placeholderBytes,
+      vk::BufferUsageFlagBits::eStorageBuffer,
+      hostVisible);
+    buffers.indices.create(device,
+      debug::ObjectName("tile light indices", image_index),
+      placeholderBytes,
+      vk::BufferUsageFlagBits::eStorageBuffer,
+      hostVisible);
+    buffers.gridBytes = placeholderBytes;
+    buffers.indexBytes = placeholderBytes;
+}
+
+void Kataglyphis::VulkanRenderer::writeTileLightDescriptorsForImage(uint32_t image_index)
+{
+    if (image_index >= tileLightBuffers.size() || image_index >= sharedRenderDescriptors.sets().size()) { return; }
+    TileLightBuffers &buffers = tileLightBuffers[image_index];
+    sharedRenderDescriptors.writeBuffer(image_index, TILE_LIGHT_GRID_BINDING, buffers.grid.getBuffer(), VK_WHOLE_SIZE);
+    sharedRenderDescriptors.writeBuffer(
+      image_index, TILE_LIGHT_INDICES_BINDING, buffers.indices.getBuffer(), VK_WHOLE_SIZE);
+}
+
+void Kataglyphis::VulkanRenderer::updateTileLights(uint32_t image_index)
+{
+    sceneUBO.lightTiles = glm::uvec4(0U);
+    const bool raster = drawnRenderMode() == 0;
+    if (!raster || untiledPunctualLightsForTesting || cpuLightRows.size() <= 1U
+        || image_index >= tileLightBuffers.size()) {
+        tileLights.clear();
+        return;
+    }
+    const vk::Extent2D extent = sceneExtent();
+    const TileLightCounts tiles = tileLights.bin(globalUBO.view,
+      globalUBO.projection,
+      extent.width,
+      extent.height,
+      std::span<const glm::vec4>(cpuLightRows).subspan(1));
+    if (tiles.tilesX == 0U) { return; }
+
+    // This image's last frame finished at its fence, so its buffers and set may be replaced here.
+    TileLightBuffers &buffers = tileLightBuffers[image_index];
+    const std::span<const uint32_t> grid = tileLights.grid();
+    const std::span<const uint32_t> indices = tileLights.indices();
+    const vk::DeviceSize gridBytes = grid.size_bytes();
+    const vk::DeviceSize indexBytes = indices.size_bytes();
+    const vk::MemoryPropertyFlags hostVisible =
+      vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent;
+    bool grown = false;
+    if (gridBytes > buffers.gridBytes) {
+        buffers.gridBytes = std::bit_ceil(gridBytes);
+        buffers.grid.create(device,
+          debug::ObjectName("tile light grid", image_index),
+          buffers.gridBytes,
+          vk::BufferUsageFlagBits::eStorageBuffer,
+          hostVisible);
+        grown = true;
+    }
+    if (indexBytes > buffers.indexBytes) {
+        buffers.indexBytes = std::bit_ceil(indexBytes);
+        buffers.indices.create(device,
+          debug::ObjectName("tile light indices", image_index),
+          buffers.indexBytes,
+          vk::BufferUsageFlagBits::eStorageBuffer,
+          hostVisible);
+        grown = true;
+    }
+    if (grown) { writeTileLightDescriptorsForImage(image_index); }
+    void *gridMapped = buffers.grid.getMappedData();
+    void *indicesMapped = buffers.indices.getMappedData();
+    if (gridMapped == nullptr || indicesMapped == nullptr) { return; }
+    std::memcpy(gridMapped, grid.data(), static_cast<std::size_t>(gridBytes));
+    std::memcpy(indicesMapped, indices.data(), static_cast<std::size_t>(indexBytes));
+    sceneUBO.lightTiles = glm::uvec4(tiles.tilesX, tiles.tilesY, 0U, 0U);
 }
 
 std::optional<uint32_t> Kataglyphis::VulkanRenderer::addModel(const std::string &modelPath,
@@ -2263,6 +2351,7 @@ void Kataglyphis::VulkanRenderer::cleanUpUBOs()
     // Buffers are persistently mapped by VMA; unmapping happens on destruction.
     for (size_t i = 0; i < globalUBOBuffer.size(); i++) { globalUBOBuffer[i].cleanUp(); }
     for (size_t i = 0; i < sceneUBOBuffer.size(); i++) { sceneUBOBuffer[i].cleanUp(); }
+    tileLightBuffers.clear();
     globalUBOBuffer.clear();
     globalUBOMapped.clear();
     sceneUBOBuffer.clear();
@@ -2467,6 +2556,7 @@ void Kataglyphis::VulkanRenderer::create_object_description_buffer()
     std::vector<glm::vec4> packedLights = scene->packPunctualLights();
     applyPunctualShadowSlots(packedLights);
     punctualLightRowCount = packedLights.size();
+    cpuLightRows = packedLights;
 
     // A scene without objects keeps one zero word, so no binding names a zero-byte buffer.
     constexpr vk::DeviceSize placeholderBytes = sizeof(uint32_t);
@@ -2607,7 +2697,11 @@ void Kataglyphis::VulkanRenderer::createSharedRenderDescriptorResources()
       .addBinding(IBL_PREFILTERED_BINDING, vk::DescriptorType::eCombinedImageSampler, 1, ambient_map_stages)
       .addBinding(IBL_BRDF_LUT_BINDING, vk::DescriptorType::eCombinedImageSampler, 1, ambient_map_stages)
       // SSAO's occlusion, read by the forward and deferred lighting shaders' ambient term.
-      .addBinding(SSAO_BINDING, vk::DescriptorType::eCombinedImageSampler, 1, vk::ShaderStageFlagBits::eFragment);
+      .addBinding(SSAO_BINDING, vk::DescriptorType::eCombinedImageSampler, 1, vk::ShaderStageFlagBits::eFragment)
+      // The raster lighting's tile-light grid; the traced modes loop over every light.
+      .addBinding(TILE_LIGHT_GRID_BINDING, vk::DescriptorType::eStorageBuffer, 1, vk::ShaderStageFlagBits::eFragment)
+      .addBinding(
+        TILE_LIGHT_INDICES_BINDING, vk::DescriptorType::eStorageBuffer, 1, vk::ShaderStageFlagBits::eFragment);
 
     if (!sharedRenderDescriptors.create(device, "shared render", vulkanSwapChain.getNumberSwapChainImages())) {
         spdlog::error("Failed to create shared render descriptor resources!");
@@ -2700,6 +2794,7 @@ void Kataglyphis::VulkanRenderer::create_uniform_buffers()
     globalUBOMapped.resize(imageCount);
     sceneUBOBuffer.resize(imageCount);
     sceneUBOMapped.resize(imageCount);
+    tileLightBuffers.resize(imageCount);
 
     for (size_t i = 0; i < imageCount; i++) {
         globalUBOBuffer[i].create(device,
@@ -2718,6 +2813,7 @@ void Kataglyphis::VulkanRenderer::create_uniform_buffers()
           vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
 
         sceneUBOMapped[i] = sceneUBOBuffer[i].getMappedData();
+        createTileLightBuffers(static_cast<uint32_t>(i));
 
         // Initial upload
         update_uniform_buffers(static_cast<uint32_t>(i));

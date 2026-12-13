@@ -120,4 +120,5 @@ struct SceneUBO
     float4 cloudAmbientBottom;
     float4 iblParams; // x: 1 when the skybox's baked maps light the scene, y: the prefiltered map's top mip
     float4 screenOcclusion; // x: SSAO strength (0 off), yz: 1 / the scene extent
+    uint4 lightTiles; // xy: the tile grid's tiles across and down, 0 shading every light; zw unused
 };
