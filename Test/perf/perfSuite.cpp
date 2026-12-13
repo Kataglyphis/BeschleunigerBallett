@@ -28,9 +28,11 @@
 
 
 #include "common/EnvironmentVariable.hpp"
+#include "common/SceneUboMarshal.hpp"
 #include "oxidant_bridge/gltf.h"
 #include "oxidant_bridge/parity.h"
 #include "oxidant_bridge/settings.h"
+#include "scene/light/punctual_light/TileLightGrid.hpp"
 
 import kataglyphis.vulkan.camera;
 import kataglyphis.vulkan.scene_config;
@@ -447,6 +449,36 @@ void BM_BridgeLoadGltfFlatWith(benchmark::State &state)
     }
 }
 BENCHMARK(BM_BridgeLoadGltfFlatWith)->Unit(benchmark::kMicrosecond);
+
+// The per-frame tile bin at the golden extent; 0 lights times bin's own refusal of an empty list.
+void BM_BridgeTileLightBin(benchmark::State &state)
+{
+    constexpr uint32_t kWidth = 1200;
+    constexpr uint32_t kHeight = 768;
+    const auto light_count = static_cast<std::size_t>(state.range(0));
+    std::mt19937 rng(7U);
+    std::uniform_real_distribution<float> spread(-6.0F, 6.0F);
+    std::uniform_real_distribution<float> depth(-20.0F, 2.0F);
+    std::vector<glm::vec4> rows;
+    rows.reserve(light_count * 4U);
+    for (std::size_t light = 0; light < light_count; ++light) {
+        rows.emplace_back(spread(rng), spread(rng), depth(rng), 1.0F);
+        rows.emplace_back(1.0F, 1.0F, 1.0F, 3.0F);
+        rows.emplace_back(0.0F, 0.0F, -1.0F, 1.0F);
+        rows.emplace_back(1.0F, 0.0F, 0.0F, 0.0F);
+    }
+    const glm::mat4 view = glm::lookAt(glm::vec3(0.0F, 0.0F, 5.0F), glm::vec3(0.0F), glm::vec3(0.0F, 1.0F, 0.0F));
+    const glm::mat4 projection =
+      Kataglyphis::makeVulkanProjection(45.0F, static_cast<float>(kWidth) / static_cast<float>(kHeight), 0.1F, 150.0F);
+    Kataglyphis::TileLightGrid grid;
+    for (auto _ : state) {
+        Kataglyphis::TileLightCounts tiles = grid.bin(view, projection, kWidth, kHeight, rows);
+        benchmark::DoNotOptimize(tiles);
+        benchmark::DoNotOptimize(grid.grid().data());
+    }
+    state.SetItemsProcessed(state.iterations() * static_cast<int64_t>(light_count));
+}
+BENCHMARK(BM_BridgeTileLightBin)->Arg(0)->Arg(2)->Arg(256);
 
 // record_commands per render mode, on the golden scene and camera; the GPU never runs what is recorded.
 
