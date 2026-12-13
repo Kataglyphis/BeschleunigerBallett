@@ -55,7 +55,7 @@ $results += Invoke-SweepStep -Name "Linux TSan build ($LinuxPreset)" `
     -SkipReason $linuxSkipReason `
     -Action {
     Invoke-InLinuxContainerBuild -RepoRoot $repoRoot -Image $linuxImage -Command @"
-bash /workspace/scripts/linux/cmake-configure-build.sh \
+KATAGLYPHIS_IN_CONTAINER=1 bash /workspace/scripts/linux/cmake-configure-build.sh \
     --preset $LinuxPreset \
     --build-dir $linuxBuildDir \
     --skip-configure false

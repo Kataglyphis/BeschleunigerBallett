@@ -72,7 +72,7 @@ jobs:
         id: debug-build
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
-          extra-args: ${{ steps.cc.outputs.docker-args }}
+          extra-args: ${{ steps.cc.outputs.docker-args }} -e KATAGLYPHIS_IN_CONTAINER=1
           script: >-
             bash ./scripts/linux/cmake-configure-build.sh
             --preset "linux-debug-clang"
@@ -90,6 +90,7 @@ jobs:
       - name: Run Unit/Integration tests
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
+          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1
           script: >-
             bash ./scripts/linux/run-ctest.sh --virtual-display
             --build-dir "${{ env.BUILD_DIR }}"
@@ -139,7 +140,7 @@ jobs:
         if: matrix.part != 'tsan'
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
-          extra-args: ${{ steps.cc-asan.outputs.docker-args }}
+          extra-args: ${{ steps.cc-asan.outputs.docker-args }} -e KATAGLYPHIS_IN_CONTAINER=1
           script: >-
             bash ./scripts/linux/cmake-configure-build.sh
             --preset "linux-debug-asan-clang"
@@ -188,6 +189,7 @@ jobs:
           extra-args: >-
             -e ASAN_OPTIONS="detect_leaks=1:abort_on_error=1"
             -e UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1"
+            -e KATAGLYPHIS_IN_CONTAINER=1
           script: >-
             bash ./scripts/linux/run-ctest.sh
             --build-dir "build-asan-clang"
@@ -219,7 +221,7 @@ jobs:
         if: ${{ !cancelled() && matrix.part != 'asan' }}
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
-          extra-args: ${{ steps.cc-tsan.outputs.docker-args }}
+          extra-args: ${{ steps.cc-tsan.outputs.docker-args }} -e KATAGLYPHIS_IN_CONTAINER=1
           script: >-
             bash ./scripts/linux/cmake-configure-build.sh
             --preset "linux-debug-tsan-clang"
@@ -243,6 +245,7 @@ jobs:
         with:
           extra-args: >-
             -e TSAN_OPTIONS="halt_on_error=1:second_deadlock_stack=1"
+            -e KATAGLYPHIS_IN_CONTAINER=1
           script: >-
             bash ./scripts/linux/run-ctest.sh
             --build-dir "build-tsan"
@@ -287,6 +290,7 @@ jobs:
         if: matrix.part == 'all' || matrix.part == 'format'
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
+          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1
           script: bash ./scripts/linux/run-static-analysis-format.sh --only-format-check
           log-file: output.log
 
@@ -306,7 +310,7 @@ jobs:
         if: ${{ !cancelled() && (matrix.part == 'all' || matrix.part == 'analysis') }}
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
-          extra-args: ${{ steps.cc.outputs.docker-args }}
+          extra-args: ${{ steps.cc.outputs.docker-args }} -e KATAGLYPHIS_IN_CONTAINER=1
           script: >-
             bash ./scripts/linux/cmake-configure-build.sh
             --preset "linux-debug-clang"
@@ -319,7 +323,7 @@ jobs:
         if: ${{ !cancelled() && steps.debug-build.outcome == 'success' }}
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
-          extra-args: ${{ steps.cc.outputs.docker-args }}
+          extra-args: ${{ steps.cc.outputs.docker-args }} -e KATAGLYPHIS_IN_CONTAINER=1
           script: >-
             bash ./scripts/linux/build-coverage-llvm.sh
             --build-dir "${{ env.BUILD_DIR }}"
@@ -343,6 +347,7 @@ jobs:
         continue-on-error: true
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
+          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1
           script: >-
             bash ./scripts/linux/run-static-analysis-format.sh
             --only-clang-analyze-html
@@ -353,6 +358,7 @@ jobs:
         continue-on-error: true
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
+          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1
           script: >-
             bash ./scripts/linux/run-static-analysis-format.sh
             --only-scan-build
@@ -365,6 +371,7 @@ jobs:
         if: ${{ !cancelled() && steps.debug-build.outcome == 'success' }}
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
+          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1
           script: >-
             bash ./scripts/linux/run-static-analysis-format.sh
             --only-iwyu
@@ -383,6 +390,7 @@ jobs:
         if: ${{ !cancelled() && (matrix.part == 'all' || matrix.part == 'rust') }}
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
+          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1
           script: bash ./scripts/linux/run-cargo-tests.sh --no-fail-fast
           log-file: output.log
 
@@ -391,6 +399,7 @@ jobs:
         if: ${{ !cancelled() && (matrix.part == 'all' || matrix.part == 'rust') }}
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
+          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1
           script: bash ./scripts/linux/run-cargo-lints.sh
           log-file: output.log
 
@@ -399,6 +408,7 @@ jobs:
         if: ${{ !cancelled() && steps.debug-build.outcome == 'success' }}
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
+          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1
           script: >-
             bash ./scripts/linux/compare-renderer-pixels.sh --require-frames
             --build-dir "${{ env.BUILD_DIR }}"
@@ -446,7 +456,7 @@ jobs:
         if: matrix.part != 'gcc'
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
-          extra-args: ${{ steps.cc.outputs.docker-args }}
+          extra-args: ${{ steps.cc.outputs.docker-args }} -e KATAGLYPHIS_IN_CONTAINER=1
           script: >-
             bash ./scripts/linux/cmake-configure-build.sh
             --build-dir "${{ env.BUILD_DIR }}"
@@ -464,6 +474,7 @@ jobs:
         if: matrix.part != 'gcc'
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
+          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1
           script: bash ./scripts/linux/run-perf-suite.sh "${{ env.BUILD_DIR }}"
           log-file: output.log
 
@@ -473,6 +484,7 @@ jobs:
         if: ${{ !cancelled() && matrix.part != 'clang' }}
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
+          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1
           script: >-
             bash ./scripts/linux/cmake-configure-build.sh
             --build-dir "${{ env.BUILD_DIR }}"
@@ -486,6 +498,7 @@ jobs:
         if: ${{ !cancelled() && steps.gcc-profile-build.outcome == 'success' }}
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
+          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1
           script: bash ./scripts/linux/run-perf-suite.sh "${{ env.BUILD_DIR }}"
           log-file: output.log
 
@@ -521,6 +534,7 @@ jobs:
         id: gcc-build
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
+          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1
           script: >-
             bash ./scripts/linux/cmake-configure-build.sh
             --build-dir "${{ env.BUILD_DIR }}"
@@ -532,6 +546,7 @@ jobs:
       - name: Run Unit/Integration tests (gcc)
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
+          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1
           script: >-
             bash ./scripts/linux/run-ctest.sh
             --build-dir "${{ env.BUILD_DIR }}"
@@ -546,6 +561,7 @@ jobs:
         id: coverage
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
+          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1
           script: bash ./scripts/linux/build-coverage-gcovr.sh
           log-file: output.log
 
@@ -590,6 +606,7 @@ jobs:
         if: matrix.part != 'docs'
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
+          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1
           script: >-
             bash ./scripts/linux/cmake-configure-build.sh
             --build-dir "${{ env.BUILD_RELEASE_DIR }}"
@@ -601,6 +618,7 @@ jobs:
         if: matrix.part != 'docs'
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
+          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1
           script: >-
             bash ./scripts/linux/cmake-configure-build.sh
             --build-dir "${{ env.BUILD_RELEASE_DIR }}"
@@ -648,6 +666,7 @@ jobs:
         if: ${{ !cancelled() && inputs.runner == 'ubuntu-26.04' && matrix.part != 'release' }}
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
+          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1
           script: >-
             bash ./scripts/linux/cmake-configure-build.sh
             --preset "linux-debug-clang"
@@ -660,6 +679,7 @@ jobs:
         if: ${{ !cancelled() && steps.doxygen.outcome == 'success' }}
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
+          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1
           script: bash ./scripts/linux/docs-build-web.sh "${{ env.DOCS_OUT }}"
 
       - name: Enforce wasm demo size budget
@@ -668,6 +688,7 @@ jobs:
         if: ${{ !cancelled() && steps.web.outcome == 'success' }}
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
+          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1
           script: bash ./scripts/linux/wasm-size-budget.sh
 
       # linux-x64.yml's docs job hands it to the hub's build-docs.yml, which checks its links and publishes it.

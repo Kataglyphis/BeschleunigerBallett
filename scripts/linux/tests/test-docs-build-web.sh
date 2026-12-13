@@ -23,7 +23,7 @@ make_repo() {
   cp "${here}/../docs-build-web.sh" "${repo}/scripts/linux/"
   # OxidANT's own stager, which stamps the page and its service worker with the build's hash.
   cp "${here}/../../../third_party/OxidANT/scripts/linux/webgpu-demo-stage.sh" "${repo}/third_party/OxidANT/scripts/linux/"
-  printf 'source %q\nsource %q\nantfrastructure_source() { :; }\nantfrastructure_path() { case "$1" in *stage-cargo-licenses.py) echo "${PWD}/stager.py" ;; *) echo "${PWD}/fetcher.py" ;; esac; }\nensure_wasm32_target() { :; }\ndocs_build_main() { echo "docs_build_main reached"; }\n' \
+  printf 'source %q\nsource %q\nantfrastructure_source() { :; }\nrequire_container_run() { :; }\nantfrastructure_path() { case "$1" in *stage-cargo-licenses.py) echo "${PWD}/stager.py" ;; *) echo "${PWD}/fetcher.py" ;; esac; }\nensure_wasm32_target() { :; }\ndocs_build_main() { echo "docs_build_main reached"; }\n' \
     "${logging}" "${toolchain}" > "${repo}/scripts/linux/lib/common.sh"
   local fonts="${repo}/third_party/OxidANT/crates/webgpu_renderer/assets/fonts"
   mkdir -p "${fonts}" && touch "${fonts}/NOTICE" "${fonts}/Apache-2.0.txt" "${fonts}/OFL-1.1.txt"

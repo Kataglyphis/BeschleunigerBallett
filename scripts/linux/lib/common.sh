@@ -28,6 +28,16 @@ get_project_root() {
   cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd
 }
 
+# Builds run in the CI image: scripts/linux/run-in-container.sh sets the marker, a host run stops here.
+require_container_run() {
+  if [[ "${KATAGLYPHIS_IN_CONTAINER:-}" == 1 ]]; then
+    return 0
+  fi
+  printf 'error: %s builds in the CI image only: scripts/linux/run-in-container.sh bash scripts/linux/%s ...\n' \
+    "${0##*/}" "${0##*/}" >&2
+  exit 2
+}
+
 # Applied on source so every script here gets the hub's Rust toolchain and CARGO_HOME guards; never copy them.
 antfrastructure_source linux/scripts/02-toolchain/rust/_rust_toolchain_guard.sh
 antfrastructure_source linux/scripts/02-toolchain/rust/_cargo_home_guard.sh
