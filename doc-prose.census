@@ -40,8 +40,8 @@ docs/source/getting_started.md | avg-sentence | 18.4
 docs/source/getting_started.md | long-share | 11.0
 docs/source/getting_started.md | ids-per-k | 0.0
 docs/source/getting_started.md | bold-per-k | 0.4
-docs/source/gpu-golden-testing.md | avg-sentence | 25.9
-docs/source/gpu-golden-testing.md | long-share | 30.9
+docs/source/gpu-golden-testing.md | avg-sentence | 25.8
+docs/source/gpu-golden-testing.md | long-share | 30.8
 docs/source/gpu-golden-testing.md | ids-per-k | 6.4
 docs/source/gpu-golden-testing.md | bold-per-k | 6.5
 docs/source/literature.md | avg-sentence | 4.7
