@@ -60,7 +60,7 @@ This file links these hub topics and never restates them
 | Comments; searching with `rg` | [Comments](third_party/ANTfrastructure/AGENTS.md#comments-one-line-only-the-why), [Searching](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/AGENTS.md#searching-the-tree-ripgrep-rg) |
 | Adopting the hub; `Resolve-BuildModule.ps1` | [`adopting-in-a-new-project.md`](third_party/ANTfrastructure/docs/adopting-in-a-new-project.md), [the one file](third_party/ANTfrastructure/docs/adopting-in-a-new-project.md#1-the-one-file-that-cannot-live-here), [calling conventions](third_party/ANTfrastructure/docs/adopting-in-a-new-project.md#8-calling-conventions-what-every-consumer-looks-like) |
 | The Windows image; building inside it | [`windows-builds.md`](third_party/ANTfrastructure/docs/windows-builds.md), [`windows-container-build-performance.md`](third_party/ANTfrastructure/docs/windows-container-build-performance.md) |
-| Shared sccache | [§ Two cache levels](third_party/ANTfrastructure/docs/windows-build-resources.md#two-cache-levels), [`third_party/ANTfrastructure/linux/sccache-s3/README.md`](third_party/ANTfrastructure/linux/sccache-s3/README.md) |
+| The sccache standard: two cache levels | [`sccache-standard.md`](third_party/ANTfrastructure/docs/sccache-standard.md) |
 | Windows arm64 cross builds | [`windows-cross-builds.md`](third_party/ANTfrastructure/docs/windows-cross-builds.md) |
 | The Linux image locally; WSL VM sizing; Windows-on-Arm host | [`rancher-desktop-linux-containers.md`](third_party/ANTfrastructure/docs/rancher-desktop-linux-containers.md), [§ Sizing the VM](third_party/ANTfrastructure/docs/rancher-desktop-linux-containers.md#sizing-the-vm-for-container-builds), [`windows-on-arm-dev-host.md`](third_party/ANTfrastructure/docs/windows-on-arm-dev-host.md) |
 | CI lanes and the release; CI status with `gh` | [`branch-and-release-strategy.md`](third_party/ANTfrastructure/docs/branch-and-release-strategy.md), [`ci-build-triggers.md`](third_party/ANTfrastructure/docs/ci-build-triggers.md), [`github-cli-pipeline-monitoring.md`](third_party/ANTfrastructure/docs/github-cli-pipeline-monitoring.md) |
@@ -93,7 +93,6 @@ pushed **first** (CI resolves its actions at `@develop`), with the submodule pin
 | `scripts/linux/wasm-size-budget.sh` / `scripts/windows/Test-WasmSizeBudget.ps1` | `third_party/ANTfrastructure/linux/scripts/lib/wasm-opt.sh` / `third_party/ANTfrastructure/windows/scripts/modules/WindowsWasmOpt.Common.psm1` |
 | `scripts/linux/run-cargo-tests.sh` / `run-cargo-lints.sh` | `third_party/ANTfrastructure/linux/scripts/02-toolchain/rust/cargo_test.sh` / `cargo_fmt_clippy.sh` |
 | `scripts/linux/run-lint-gates.sh`, `renovate-local.sh`, `ci-image-ref.sh` | the `linux/scripts/` files of the same names |
-| `scripts/linux/run-in-container.sh` | `third_party/ANTfrastructure/linux/scripts/run-in-ci-image.sh`: the three named volumes and the image's user; the command after the launcher is the caller's |
 | `scripts/windows/Invoke-SyncValidation.ps1` / `Test-AllConfigs.ps1` | `third_party/ANTfrastructure/windows/scripts/modules/WindowsVulkanValidation.Common.psm1` / `WindowsBuildSweep.Common.psm1` |
 | `scripts/windows/generated-artifacts.txt` (pathspecs) | `third_party/ANTfrastructure/shared/windows/tests/Repo.GeneratedArtifacts.Tests.ps1` |
 | `cmake/ProjectOptions.cmake` | `cmake/*.cmake` |
@@ -201,9 +200,8 @@ The script takes `-Configurations`, **not** `-Preset`.
   `--use-thread-sanitizer` errors out.
 - The Slang precompile is the pre-build hook, and its failure is **fatal**, so CI never goes green without SPIR-V.
   Use `--allow-prebuild-failure` only deliberately.
-- The build scripts refuse a host run (`require_container_run`): run them through `scripts/linux/run-in-container.sh`,
-  which keeps the build dir (`/build`) and cargo (`/cargo`) on named volumes. A build dir on the bind-mounted tree
-  breaks FetchContent and cargo ([the recipe](third_party/ANTfrastructure/docs/rancher-desktop-linux-containers.md#persisting-the-cargo-cache)).
+- The build scripts refuse a host run. Run them through `scripts/linux/run-in-container.sh`, which keeps `/build`
+  and `/cargo` on named volumes ([why](third_party/ANTfrastructure/docs/rancher-desktop-linux-containers.md#persisting-the-cargo-cache)).
 - A GCC build fits a 12 GB container at `--parallel 2`, not more: a GCC unit importing the renderer holds 2.5 GB.
 
 ### Shaders: Slang (unified SPIR-V + WGSL)
