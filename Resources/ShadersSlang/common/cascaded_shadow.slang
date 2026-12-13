@@ -47,6 +47,6 @@ float calc_cascaded_shadow(float3 worldPos, float3 N, float3 L, ConstantBuffer<S
     directionalShadowMaps.GetDimensions(shadowWidth, shadowHeight, shadowLayers);
     float2 texelSize = 1.0 / float2(float(shadowWidth), float(shadowHeight));
     CombinedTaps taps = { float(found.cascade) };
-    return 1.0 - cascade_visibility(taps, spaces.light_space(found.cascade), found.hit, N, max(dot(N, L), 0.0), 1.0,
-        texelSize, radius);
+    return 1.0 - cascade_visibility(taps, spaces.light_space(found.cascade), found.hit, N, max(dot(N, L), 0.0),
+        sceneUBO.cascadeBiasScales[found.cascade], texelSize, radius);
 }

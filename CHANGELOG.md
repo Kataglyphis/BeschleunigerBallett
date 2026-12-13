@@ -14,6 +14,10 @@ the GitHub releases themselves.
 
 ### Changed
 
+- The shadow-cascade fit runs in OxidANT's `render_core::cascades`, which the C++ engine calls once a frame through the
+  cxx bridge's `cascades` module, with no allocation. The fit's near plane reaches the nearest caster of the scene's
+  box, so a caster in front of a cascade casts its shadow on a device without depth clamp. Each cascade's bias scale
+  reaches the shadow shader in the scene UBO's `cascadeBiasScales`. The C++ fit and its tight-fit path are gone.
 - The skybox faces decode once for both renderers, in OxidANT's `assets` crate. `SkyBox` and the cloud golden load
   them through the bridge's `skybox` module, so stb no longer decodes the skybox. The cloud ambient's cube average
   and the switched-off sky's navy come from OxidANT's `render_core` too, so the ACES inverse and the navy constant

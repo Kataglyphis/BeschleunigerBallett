@@ -84,14 +84,7 @@ void CascadedShadowMap::init(const std::shared_ptr<VulkanDevice> &in_device,
 
 // The pure cascade math lives in CascadedShadowMapMath.cpp, so perfSuite links it without this TU's device deps.
 
-void CascadedShadowMap::updateCascades(const glm::mat4 &cameraView,
-  float cameraFov,
-  float aspect,
-  float nearPlane,
-  float farPlane,
-  const glm::vec3 &lightDir,
-  float shadowDistance,
-  float splitLambda)
+void CascadedShadowMap::updateCascades(const CascadeFitParams &params)
 {
     // Frame path must not allocate: only init() sizes cascadeData, so a mismatch is an upstream bug, not a resize.
     if (cascadeData.size() != numCascades) {
@@ -101,19 +94,9 @@ void CascadedShadowMap::updateCascades(const glm::mat4 &cameraView,
           numCascades);
         return;
     }
-    computeCascadeDataInto(cascadeData,
-      numCascades,
-      CascadeFitParams{
-        .cameraView = cameraView,
-        .cameraFov = cameraFov,
-        .aspect = aspect,
-        .nearPlane = nearPlane,
-        .farPlane = farPlane,
-        .lightDir = lightDir,
-        .shadowDistance = shadowDistance,
-        .splitLambda = splitLambda,
-        .shadowMapResolution = shadowWidth,
-      });
+    CascadeFitParams fit = params;
+    fit.shadowMapResolution = shadowWidth;
+    computeCascadeDataInto(cascadeData, numCascades, fit);
 }
 
 void CascadedShadowMap::uploadLightMatrices(uint32_t image_index)

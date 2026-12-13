@@ -252,6 +252,7 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
             { "numCascades", offsetof(SceneUBO, numCascades) },
             { "punctualShadowCount", offsetof(SceneUBO, punctualShadowCount) },
             { "cascadeSplits", offsetof(SceneUBO, cascadeSplits) },
+            { "cascadeBiasScales", offsetof(SceneUBO, cascadeBiasScales) },
             { "cascadeLightSpaceMatrices", offsetof(SceneUBO, cascadeLightSpaceMatrices) },
             { "view_dir", offsetof(SceneUBO, view_dir) },
             { "cam_pos", offsetof(SceneUBO, cam_pos) },

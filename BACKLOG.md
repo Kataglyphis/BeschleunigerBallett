@@ -160,9 +160,6 @@ New in both:
   (owner 2026-11-19). The three C++ cube lookups (with post's cloud composite) take a yaw; Rust needs only a
   flag in `sky.slang`. The IBL bake must then read the sky as drawn, turned, so `sun_mask.slang`'s search
   still finds the drawn sun; the search itself does not care which way the sky faces.
-- [ ] `C++` **Fit the cascades in Rust** (M, plan B7). The first per-frame bridge call (about 1 µs, no
-  allocation); brings Rust's near plane at the nearest caster to devices without depthClamp, where C++
-  loses tall casters' shadows.
 - [b] `C++` **Spot-light face masks** (M, plan B8; **measure the cube cost on a GPU host first**). One
   `cone_face_mask` in Rust; Rust skips faces, C++ needs per-mask pipelines or an `SV_ViewID` cull.
 - [b] `Shared` **Keep punctual shadow cubes whose light and casters did not change** (L, plan X10;

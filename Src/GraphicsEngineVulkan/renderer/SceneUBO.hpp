@@ -28,6 +28,8 @@ struct SceneUBO
     vec4 cascadeSplits;// up to 4 cascades
     static_assert(CASCADE_COUNT <= 4,
       "cascadeSplits is a single vec4 - a fourth-plus cascade would write past its end");
+    // The shadow bias scale per cascade, in the splits' four-slot layout.
+    vec4 cascadeBiasScales;
     mat4 cascadeLightSpaceMatrices[CASCADE_COUNT];
 
     // Camera: both .w are filler (SceneUboMarshal.hpp).

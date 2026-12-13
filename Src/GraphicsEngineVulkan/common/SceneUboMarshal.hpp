@@ -179,4 +179,11 @@ inline auto fillSceneUboCascades(VulkanRendererInternals::SceneUBO &ubo,
     return numCascades;
 }
 
+// The bias scales sit beside the splits in the same four-slot layout; the shadow shader reads one per cascade.
+inline void fillSceneUboCascadeBiasScales(VulkanRendererInternals::SceneUBO &ubo, std::span<const float> biasScales)
+{
+    const size_t count = std::min({ biasScales.size(), static_cast<size_t>(CASCADE_COUNT) });
+    for (size_t i = 0; i < count; ++i) { ubo.cascadeBiasScales[static_cast<int>(i)] = biasScales[i]; }
+}
+
 }// namespace Kataglyphis

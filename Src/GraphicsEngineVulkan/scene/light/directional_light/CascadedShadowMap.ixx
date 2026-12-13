@@ -21,6 +21,8 @@ struct CascadeData
 {
     float splitDepth;
     glm::mat4 viewProjMatrix;
+    // The cascade's depth range over the reference box's, so the shadow bias keeps its world size.
+    float biasScale;
 };
 
 // Push constants consumed by rasterizer/shadows/shadow_map.slang.
@@ -57,16 +59,15 @@ struct CascadeFitParams
     // track GUISceneSharedVars::cascade_split_lambda, whose 0.0F is the
     // measured choice pinned in guiSceneVarsRoundTripSuite.cpp.
     float splitLambda{ 0.0F };
-    // shadowMapResolution (optional): when > 0, cascades are STABILIZED - the
-    // light basis is world-fixed (pure rotation), the ortho box is sized from
-    // the slice's bounding radius (camera-motion invariant), and its center
-    // snaps to whole shadow-map texels. Without it the box is refitted to the
-    // exact frustum corners every frame, so it translates AND resizes
-    // continuously and every shadow edge shimmers as the camera moves. 0
-    // keeps the legacy tight-fit behaviour. The stabilized box is a padded
-    // square (radius + one texel), which trades a little texel density for
-    // edges that hold still.
+    // shadowMapResolution: the shadow map's texels a side. The box is world-fixed
+    // (pure rotation), sized from the slice's bounding radius and snapped to whole
+    // texels, so shadow edges hold still as the camera moves. Zero skips the snap.
     uint32_t shadowMapResolution{ 0U };
+    // The scene's world box. With it the near plane reaches the nearest caster, so
+    // a caster in front of a cascade's box still casts a shadow without depth clamp.
+    bool hasSceneBounds{ false };
+    glm::vec3 sceneMin{ 0.0F };
+    glm::vec3 sceneMax{ 0.0F };
 };
 
 // Splits and light-space matrices for `numCascades` cascades. Pure maths.
@@ -167,15 +168,8 @@ class CascadedShadowMap
 
     Kataglyphis::Texture *getShadowMapArray() const { return shadowMapArray.get(); }
 
-    // Passes the map resolution through, so live cascades are stabilized.
-    void updateCascades(const glm::mat4 &cameraView,
-      float cameraFov,
-      float aspect,
-      float nearPlane,
-      float farPlane,
-      const glm::vec3 &lightDir,
-      float shadowDistance = 0.0F,
-      float splitLambda = 0.0F);
+    // Fits this frame's cascades into cascadeData; the frame path allocates nothing.
+    void updateCascades(const CascadeFitParams &params);
     const std::vector<CascadeData> &getCascadeData() const { return cascadeData; }
 
     // Uploads the current cascadeData into this swapchain image's own light

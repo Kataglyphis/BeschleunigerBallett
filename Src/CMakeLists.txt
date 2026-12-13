@@ -25,6 +25,7 @@ corrosion_add_cxxbridge(
   render_scale.rs
   quality.rs
   camera.rs
+  cascades.rs
   cloud_ambient.rs
   skybox.rs
   parity.rs)
