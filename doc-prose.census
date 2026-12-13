@@ -15,7 +15,7 @@ docs/source/README.md | bold-per-k | 3.0
 docs/source/ci.md | avg-sentence | 18.4
 docs/source/ci.md | long-share | 10.6
 docs/source/ci.md | ids-per-k | 0.3
-docs/source/ci.md | bold-per-k | 6.4
+docs/source/ci.md | bold-per-k | 6.3
 docs/source/clouds.md | avg-sentence | 29.3
 docs/source/clouds.md | long-share | 39.7
 docs/source/clouds.md | ids-per-k | 2.0
@@ -40,10 +40,10 @@ docs/source/getting_started.md | avg-sentence | 18.4
 docs/source/getting_started.md | long-share | 11.0
 docs/source/getting_started.md | ids-per-k | 0.0
 docs/source/getting_started.md | bold-per-k | 0.4
-docs/source/gpu-golden-testing.md | avg-sentence | 26.3
-docs/source/gpu-golden-testing.md | long-share | 31.9
-docs/source/gpu-golden-testing.md | ids-per-k | 6.5
-docs/source/gpu-golden-testing.md | bold-per-k | 6.7
+docs/source/gpu-golden-testing.md | avg-sentence | 25.9
+docs/source/gpu-golden-testing.md | long-share | 30.9
+docs/source/gpu-golden-testing.md | ids-per-k | 6.4
+docs/source/gpu-golden-testing.md | bold-per-k | 6.5
 docs/source/literature.md | avg-sentence | 4.7
 docs/source/literature.md | long-share | 0.0
 docs/source/literature.md | ids-per-k | 0.0

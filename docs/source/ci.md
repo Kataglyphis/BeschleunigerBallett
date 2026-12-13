@@ -274,7 +274,8 @@ weekly, in shards, never on a push.
   script's `--gpu-ctest` branch, which runs ctest through the hub's `ctest_run_main` with
   `--fail-on-skipped "${CTEST_GPU_SUITES}"`, so a skipped GPU test fails the shard
   (`BuildIntegrity.LinuxGpuRunsFailOnASkippedGpuTest`). A shard log's `cannot be preloaded` lines
-  are noise from that step's x86_64 tools; the riscv64 test loads the shim.
+  are noise from that step's x86_64 tools; the riscv64 test loads the shim. The tests share one IBL bake
+  through a fresh `build-riscv64/ibl-cache` ([§ One IBL bake per run](gpu-golden-testing.md#one-ibl-bake-per-run)).
 - **Build and cache.** Each shard cross-builds for itself (23-33 min before ctest), because the
   hub's lane takes no build artifact. The shards restore the push lane's `riscv64-clang-debug`
   cache and, off a push, never save it. The CPU and GPU runs sit in different concurrency groups,

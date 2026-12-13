@@ -442,11 +442,6 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
 
 So the next sweep stops here instead of re-deriving them.
 
-- The IBL bake under emulated lanes stays as it is (owner decision): 53-103 s per renderer under QEMU, about a
-  fifth of the `raster-2` shard's test time (44 bakes in 40 tests, one process per test, so a per-process
-  cache saves little). Cutting the irradiance taps or spherical harmonics would change the lit output, which the
-  owner declined.
-
 - Pinch and two-finger pan in the C++ editor (owner 2026-12-05): won't do. GLFW reports no touch events, so Rust's
   `apply_pinch` and `apply_pan` have no input to read; only a platform layer with touches would bring them back.
 
