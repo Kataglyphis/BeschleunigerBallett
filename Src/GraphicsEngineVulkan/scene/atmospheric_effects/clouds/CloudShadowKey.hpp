@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <glm/glm.hpp>
 #include <optional>
 
@@ -7,6 +8,9 @@
 
 // Plain header, not a module, so the CPU suites can pin when the map rebakes and when the path tracer restarts.
 namespace Kataglyphis {
+
+// OxidANT's cloud_shadow.slang CLOUD_SHADOW_MAX_STEPS: the bake's step cap, so march steps above it bake alike.
+inline constexpr float kCloudShadowMaxSteps = 16.0F;
 
 // What one cloud-shadow bake reads: the SceneUBO's four packed cloud rows and the way the sun's light travels.
 struct CloudShadowKey
@@ -20,12 +24,17 @@ struct CloudShadowKey
     friend auto operator==(const CloudShadowKey &, const CloudShadowKey &) -> bool = default;
 };
 
+// Only what changes the bake: it sets its own light steps, powder lights the march alone, and it caps march steps.
 inline auto makeCloudShadowKey(const VulkanRendererInternals::SceneUBO &ubo) -> CloudShadowKey
 {
-    return CloudShadowKey{ .lightMarch = ubo.cloudLightMarch,
+    glm::vec4 parameters = ubo.cloudParameters;
+    parameters.z = 0.0F;
+    parameters.w = std::min(parameters.w, kCloudShadowMaxSteps);
+    return CloudShadowKey{ .lightMarch =
+                             glm::vec4(0.0F, ubo.cloudLightMarch.y, ubo.cloudLightMarch.z, ubo.cloudLightMarch.w),
         .meshScale = ubo.cloudMeshScale,
         .meshOffset = ubo.cloudMeshOffset,
-        .parameters = ubo.cloudParameters,
+        .parameters = parameters,
         .lightDirection = glm::vec3(ubo.dirLight.direction) };
 }
 
@@ -37,7 +46,7 @@ inline auto needsCloudShadowBake(const std::optional<CloudShadowKey> &baked, con
 inline auto cloudShadowShape(const CloudShadowKey &key) -> CloudShadowKey
 {
     CloudShadowKey shape = key;
-    shape.lightMarch = glm::vec4(key.lightMarch.x, 0.0F, 0.0F, 0.0F);
+    shape.lightMarch = glm::vec4(0.0F);
     return shape;
 }
 

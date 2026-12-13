@@ -118,21 +118,30 @@ namespace {
 
 using Kataglyphis::CloudShadowKey;
 
-// The default clouds under the default sun, their wind `wind` units along, as fillSceneUboClouds packs them.
-auto cloud_key(glm::vec3 wind, float density = 0.63F) -> CloudShadowKey
+// The default clouds under the default sun, as fillSceneUboClouds packs them; each field overrides one setting.
+struct CloudInputs
+{
+    glm::vec3 wind{ 0.0F };
+    float density = 0.63F;
+    int marchSteps = 8;
+    int lightSteps = 3;
+    bool powder = true;
+};
+
+auto cloud_key(const CloudInputs &inputs) -> CloudShadowKey
 {
     Kataglyphis::VulkanRendererInternals::SceneUBO ubo{};
     Kataglyphis::fillSceneUboClouds(ubo,
       glm::vec3(630.0F, 3.15F, 630.0F),
-      density,
+      inputs.density,
       glm::vec3(-0.364F, 367.0F, -18.351F),
       0.493F,
-      8,
-      3,
+      inputs.marchSteps,
+      inputs.lightSteps,
       0.966F,
       0.034F,
-      true,
-      wind);
+      inputs.powder,
+      inputs.wind);
     ubo.dirLight.direction = glm::vec4(0.0F, -1.0F, 0.0F, 0.35F);
     return Kataglyphis::makeCloudShadowKey(ubo);
 }
@@ -155,15 +164,15 @@ auto key_with_clouds(const std::optional<CloudShadowKey> &clouds) -> PathTracing
 // The owner's rule: the mean averages the shadow the wind drifts, and restarts on everything else about it.
 TEST(PathTracingHistoryUnit, TheWindKeepsTheMeanAndEveryOtherCloudShadowChangeRestartsIt)
 {
-    const CloudShadowKey still = cloud_key(glm::vec3(0.0F));
-    const CloudShadowKey drifted = cloud_key(glm::vec3(40.0F, 0.0F, 15.0F));
+    const CloudShadowKey still = cloud_key({});
+    const CloudShadowKey drifted = cloud_key({ .wind = glm::vec3(40.0F, 0.0F, 15.0F) });
     ASSERT_TRUE(still != drifted) << "precondition: the wind moves the bake's key";
     EXPECT_TRUE(
       key_with_clouds(Kataglyphis::cloudShadowShape(still)) == key_with_clouds(Kataglyphis::cloudShadowShape(drifted)))
       << "a drifting cloud shadow restarted the path-traced mean";
 
     EXPECT_TRUE(key_with_clouds(Kataglyphis::cloudShadowShape(still))
-                != key_with_clouds(Kataglyphis::cloudShadowShape(cloud_key(glm::vec3(0.0F), 0.9F))))
+                != key_with_clouds(Kataglyphis::cloudShadowShape(cloud_key({ .density = 0.9F }))))
       << "a density change kept the path-traced mean";
     EXPECT_TRUE(key_with_clouds(std::nullopt) != key_with_clouds(Kataglyphis::cloudShadowShape(still)))
       << "switching cloud shadows on kept the path-traced mean";
@@ -173,13 +182,35 @@ TEST(PathTracingHistoryUnit, TheWindKeepsTheMeanAndEveryOtherCloudShadowChangeRe
 // The map rebakes while anything it reads moves, the wind included, and not while all of it holds still.
 TEST(CloudShadowKeyUnit, TheMapRebakesExactlyWhenTheCloudsOrTheSunChange)
 {
-    const CloudShadowKey baked = cloud_key(glm::vec3(0.0F));
+    const CloudShadowKey baked = cloud_key({});
     EXPECT_TRUE(Kataglyphis::needsCloudShadowBake(std::nullopt, baked)) << "the first frame must bake";
     EXPECT_FALSE(Kataglyphis::needsCloudShadowBake(baked, baked)) << "still clouds under a still sun rebaked";
-    EXPECT_TRUE(Kataglyphis::needsCloudShadowBake(baked, cloud_key(glm::vec3(4.0F, 0.0F, 1.5F))))
+    EXPECT_TRUE(Kataglyphis::needsCloudShadowBake(baked, cloud_key({ .wind = glm::vec3(4.0F, 0.0F, 1.5F) })))
       << "the wind drifted the clouds but the map kept their old shadow";
     CloudShadowKey turned = baked;
     turned.lightDirection = glm::vec3(0.3F, -0.9F, 0.1F);
     EXPECT_TRUE(Kataglyphis::needsCloudShadowBake(baked, turned)) << "the sun turned but the map kept its old shadow";
-    EXPECT_TRUE(Kataglyphis::needsCloudShadowBake(baked, cloud_key(glm::vec3(0.0F), 0.9F)));
+    EXPECT_TRUE(Kataglyphis::needsCloudShadowBake(baked, cloud_key({ .density = 0.9F })));
+}
+
+// The bake sets its own light steps, never reads powder and caps march steps at 16, so none of those rebake or restart.
+TEST(CloudShadowKeyUnit, SettingsTheBakeIgnoresNeitherRebakeNorRestartTheMean)
+{
+    const CloudShadowKey baked = cloud_key({ .marchSteps = 16 });
+    for (const CloudInputs &ignored : { CloudInputs{ .marchSteps = 16, .lightSteps = 12 },
+           CloudInputs{ .marchSteps = 16, .powder = false },
+           CloudInputs{ .marchSteps = 64 },
+           CloudInputs{ .marchSteps = 128, .lightSteps = 1, .powder = false } }) {
+        const CloudShadowKey changed = cloud_key(ignored);
+        EXPECT_FALSE(Kataglyphis::needsCloudShadowBake(baked, changed))
+          << "march " << ignored.marchSteps << ", light " << ignored.lightSteps << ", powder " << ignored.powder
+          << " rebaked a map the bake would fill alike";
+        EXPECT_TRUE(key_with_clouds(Kataglyphis::cloudShadowShape(baked))
+                    == key_with_clouds(Kataglyphis::cloudShadowShape(changed)))
+          << "a setting the bake ignores restarted the path-traced mean";
+    }
+    // Below the cap the march's steps set the bake's.
+    EXPECT_TRUE(Kataglyphis::needsCloudShadowBake(baked, cloud_key({ .marchSteps = 8 })));
+    EXPECT_TRUE(key_with_clouds(Kataglyphis::cloudShadowShape(baked))
+                != key_with_clouds(Kataglyphis::cloudShadowShape(cloud_key({ .marchSteps = 8 }))));
 }
