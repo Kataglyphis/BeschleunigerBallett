@@ -49,7 +49,14 @@ namespace {
     // Raised when bake() records other passes or parameters, so a kept file never stands for another bake.
     constexpr std::uint32_t kAmbientBakeRevision = 1;
 
-    // One cached map: its mip 0 extent, mips, layers and texel size, in cachedImages()'s order.
+    constexpr uint32_t texelBytes(vk::Format format)
+    {
+        if (format == vk::Format::eR16G16B16A16Sfloat) { return 8; }
+        if (format == vk::Format::eR16G16Sfloat) { return 4; }
+        return 0;
+    }
+
+    // One map: its mip 0 extent, mips, layers and texel size. createMaps, clearMaps and the cache all read these.
     struct CachedMapShape
     {
         uint32_t width;
@@ -58,13 +65,32 @@ namespace {
         uint32_t layers;
         uint32_t texelBytes;
     };
-    constexpr std::array<CachedMapShape, 5> kCachedMapShapes = {
-        CachedMapShape{ kAmbientEnvironmentSize, kAmbientEnvironmentSize, kAmbientEnvironmentMips, 6, 8 },
-        CachedMapShape{ 2, 1, 1, 1, 8 },
-        CachedMapShape{ kAmbientIrradianceSize, kAmbientIrradianceSize, 1, 6, 8 },
-        CachedMapShape{ kAmbientPrefilterSize, kAmbientPrefilterSize, kAmbientPrefilterMips, 6, 8 },
-        CachedMapShape{ kAmbientBrdfLutSize, kAmbientBrdfLutSize, 1, 1, 4 },
-    };
+    constexpr CachedMapShape kEnvironmentShape{ kAmbientEnvironmentSize,
+        kAmbientEnvironmentSize,
+        kAmbientEnvironmentMips,
+        6,
+        texelBytes(kCubeFormat) };
+    constexpr CachedMapShape kSunMaskShape{ 2, 1, 1, 1, texelBytes(kCubeFormat) };
+    constexpr CachedMapShape kIrradianceShape{ kAmbientIrradianceSize,
+        kAmbientIrradianceSize,
+        1,
+        6,
+        texelBytes(kCubeFormat) };
+    constexpr CachedMapShape kPrefilterShape{ kAmbientPrefilterSize,
+        kAmbientPrefilterSize,
+        kAmbientPrefilterMips,
+        6,
+        texelBytes(kCubeFormat) };
+    constexpr CachedMapShape kBrdfLutShape{ kAmbientBrdfLutSize, kAmbientBrdfLutSize, 1, 1, texelBytes(kLutFormat) };
+    // cachedImages()'s order.
+    constexpr std::array<CachedMapShape, 5> kCachedMapShapes = { kEnvironmentShape,
+        kSunMaskShape,
+        kIrradianceShape,
+        kPrefilterShape,
+        kBrdfLutShape };
+    static_assert(texelBytes(kCubeFormat) != 0 && texelBytes(kLutFormat) != 0, "texelBytes() lacks a map's format");
+    // createColorAttachment makes one mip and one layer.
+    static_assert(kSunMaskShape.mips == 1 && kSunMaskShape.layers == 1);
 
     constexpr vk::DeviceSize mipBytes(const CachedMapShape &shape, uint32_t mip)
     {
@@ -224,30 +250,30 @@ void AmbientMaps::init(const std::shared_ptr<VulkanDevice> &in_device, vk::Comma
 
 void AmbientMaps::createMaps()
 {
-    const auto cube = [this](Texture &texture, const char *name, uint32_t size, uint32_t mips) {
+    const auto cube = [this](Texture &texture, const char *name, const CachedMapShape &shape) {
         texture.createImage(device,
           name,
-          size,
-          size,
-          mips,
+          shape.width,
+          shape.height,
+          shape.mips,
           kCubeFormat,
           vk::ImageTiling::eOptimal,
           vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled
             | vk::ImageUsageFlagBits::eTransferDst | vk::ImageUsageFlagBits::eTransferSrc,
           vk::MemoryPropertyFlagBits::eDeviceLocal,
-          6,
+          shape.layers,
           vk::ImageCreateFlagBits::eCubeCompatible);
         // clang-format off: BuildIntegrity wants the call, its eColor aspect and the marker on one line.
-        texture.createImageView(device, kCubeFormat, vk::ImageAspectFlagBits::eColor, mips, vk::ImageViewType::eCube, 6);// COLOR_ATTACHMENT_CHAIN_OK: ibl-cube-six-layers-cube-compatible
+        texture.createImageView(device, kCubeFormat, vk::ImageAspectFlagBits::eColor, shape.mips, vk::ImageViewType::eCube, shape.layers);// COLOR_ATTACHMENT_CHAIN_OK: ibl-cube-six-layers-cube-compatible
         // clang-format on
         texture.createTextureSampler(device, vk::Filter::eLinear, vk::SamplerAddressMode::eClampToEdge);
     };
-    cube(environment, "IBL environment", kAmbientEnvironmentSize, kAmbientEnvironmentMips);
-    cube(irradiance, "IBL irradiance", kAmbientIrradianceSize, 1);
-    cube(prefiltered, "IBL prefiltered", kAmbientPrefilterSize, kAmbientPrefilterMips);
+    cube(environment, "IBL environment", kEnvironmentShape);
+    cube(irradiance, "IBL irradiance", kIrradianceShape);
+    cube(prefiltered, "IBL prefiltered", kPrefilterShape);
     VulkanRendererInternals::createColorAttachment(sunMask,
       device,
-      vk::Extent2D{ 2, 1 },
+      vk::Extent2D{ kSunMaskShape.width, kSunMaskShape.height },
       kCubeFormat,
       vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferDst
         | vk::ImageUsageFlagBits::eTransferSrc,
@@ -255,16 +281,17 @@ void AmbientMaps::createMaps()
 
     brdfLut.createImage(device,
       "IBL brdf lut",
-      kAmbientBrdfLutSize,
-      kAmbientBrdfLutSize,
-      1,
+      kBrdfLutShape.width,
+      kBrdfLutShape.height,
+      kBrdfLutShape.mips,
       kLutFormat,
       vk::ImageTiling::eOptimal,
       vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferDst
         | vk::ImageUsageFlagBits::eTransferSrc,
-      vk::MemoryPropertyFlagBits::eDeviceLocal);
+      vk::MemoryPropertyFlagBits::eDeviceLocal,
+      kBrdfLutShape.layers);
     // clang-format off: BuildIntegrity wants the call, its eColor aspect and the marker on one line.
-    brdfLut.createImageView(device, kLutFormat, vk::ImageAspectFlagBits::eColor, 1);// COLOR_ATTACHMENT_CHAIN_OK: ibl-brdf-table-sampled-by-every-pass
+    brdfLut.createImageView(device, kLutFormat, vk::ImageAspectFlagBits::eColor, kBrdfLutShape.mips, vk::ImageViewType::e2D, kBrdfLutShape.layers);// COLOR_ATTACHMENT_CHAIN_OK: ibl-brdf-table-sampled-by-every-pass
     // clang-format on
     brdfLut.createTextureSampler(device, vk::Filter::eLinear, vk::SamplerAddressMode::eClampToEdge);
 
@@ -286,51 +313,36 @@ bool AmbientMaps::clearMaps()
       VulkanRendererInternals::CommandBufferManager::beginCommandBuffer(logical, commandPool);
     if (!commandBuffer) { return false; }
 
-    struct Map
-    {
-        vk::Image image;
-        uint32_t mips;
-        uint32_t layers;
-    };
-    const std::array<Map, 5> maps = { Map{ environment.getImage(), kAmbientEnvironmentMips, 6 },
-        Map{ irradiance.getImage(), 1, 6 },
-        Map{ prefiltered.getImage(), kAmbientPrefilterMips, 6 },
-        Map{ brdfLut.getImage(), 1, 1 },
-        Map{ sunMask.getImage(), 1, 1 } };
+    // The same table the cache copies, so every subresource the cache stores starts zeroed.
+    const std::array<vk::Image, 5> images = cachedImages();
     std::array<vk::ImageMemoryBarrier2, 5> barriers{};
-    for (std::size_t i = 0; i < maps.size(); ++i) {
-        barriers[i] = buildImageMemoryBarrier(maps[i].image,
+    for (std::size_t i = 0; i < images.size(); ++i) {
+        barriers[i] = cachedMapBarrier(images[i],
+          kCachedMapShapes[i],
           vk::ImageLayout::eUndefined,
           vk::ImageLayout::eTransferDstOptimal,
           vk::PipelineStageFlagBits2::eNone,
           vk::AccessFlagBits2::eNone,
           vk::PipelineStageFlagBits2::eClear,
-          vk::AccessFlagBits2::eTransferWrite,
-          vk::ImageAspectFlagBits::eColor,
-          0,
-          maps[i].mips,
-          0,
-          maps[i].layers);
+          vk::AccessFlagBits2::eTransferWrite);
     }
     recordImageBarriers(commandBuffer, barriers);
     const vk::ClearColorValue zero{ std::array<float, 4>{ 0.0F, 0.0F, 0.0F, 0.0F } };
-    for (const Map &map : maps) {
-        const vk::ImageSubresourceRange range{ vk::ImageAspectFlagBits::eColor, 0, map.mips, 0, map.layers };
-        commandBuffer.clearColorImage(map.image, vk::ImageLayout::eTransferDstOptimal, zero, range);
+    for (std::size_t i = 0; i < images.size(); ++i) {
+        const vk::ImageSubresourceRange range{
+            vk::ImageAspectFlagBits::eColor, 0, kCachedMapShapes[i].mips, 0, kCachedMapShapes[i].layers
+        };
+        commandBuffer.clearColorImage(images[i], vk::ImageLayout::eTransferDstOptimal, zero, range);
     }
-    for (std::size_t i = 0; i < maps.size(); ++i) {
-        barriers[i] = buildImageMemoryBarrier(maps[i].image,
+    for (std::size_t i = 0; i < images.size(); ++i) {
+        barriers[i] = cachedMapBarrier(images[i],
+          kCachedMapShapes[i],
           vk::ImageLayout::eTransferDstOptimal,
           vk::ImageLayout::eShaderReadOnlyOptimal,
           vk::PipelineStageFlagBits2::eClear,
           vk::AccessFlagBits2::eTransferWrite,
           vk::PipelineStageFlagBits2::eAllCommands,
-          vk::AccessFlagBits2::eShaderSampledRead,
-          vk::ImageAspectFlagBits::eColor,
-          0,
-          maps[i].mips,
-          0,
-          maps[i].layers);
+          vk::AccessFlagBits2::eShaderSampledRead);
     }
     recordImageBarriers(commandBuffer, barriers);
     const bool submitted = VulkanRendererInternals::CommandBufferManager::endAndSubmitCommandBuffer(

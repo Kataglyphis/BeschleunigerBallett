@@ -349,6 +349,25 @@ void expectTheKeyCarriesTheBakesInputs(const Kataglyphis::AmbientMaps &maps,
     EXPECT_FALSE(maps.cacheKey(cube, faceSize, kYaw, std::nullopt).has_value()) << "unhashed faces got a key";
 }
 
+// From the module's sizes, not the cache's table: a map, mip or layer the table left out shows as a short payload.
+std::size_t everyMapsBytes()
+{
+    constexpr std::size_t kCubeTexel = 8;
+    constexpr std::size_t kLutTexel = 4;
+    const auto cubeChain = [](std::size_t size, std::uint32_t mips) {
+        std::size_t total = 0;
+        for (std::uint32_t mip = 0; mip < mips; ++mip) {
+            const std::size_t edge = std::max<std::size_t>(size >> mip, 1);
+            total += edge * edge * 6 * kCubeTexel;
+        }
+        return total;
+    };
+    const std::size_t lut = std::size_t{ Kataglyphis::kAmbientBrdfLutSize } * Kataglyphis::kAmbientBrdfLutSize;
+    return cubeChain(Kataglyphis::kAmbientEnvironmentSize, Kataglyphis::kAmbientEnvironmentMips) + 2 * 1 * kCubeTexel
+           + cubeChain(Kataglyphis::kAmbientIrradianceSize, 1)
+           + cubeChain(Kataglyphis::kAmbientPrefilterSize, Kataglyphis::kAmbientPrefilterMips) + lut * kLutTexel;
+}
+
 }// namespace
 
 // The cache stores what the GPU drew and uploads it back, so a loaded bake equals a drawn one byte for byte.
@@ -379,6 +398,7 @@ TEST(Integration, ACachedIblBakeLoadsTheBytesTheBakeDrew)
         drawn = first.readBack();
     }
     ASSERT_TRUE(drawn.has_value()) << "the drawn maps could not be read back";
+    EXPECT_EQ(drawn->size(), everyMapsBytes()) << "the cache does not cover every mip and layer of the five maps";
     EXPECT_TRUE(std::any_of(drawn->begin(), drawn->end(), [](std::byte b) { return b != std::byte{ 0 }; }))
       << "the bake left every map zero, so the comparison below measures nothing";
     EXPECT_EQ(filesIn(cache.path()).size(), 1U) << "the bake was not kept, or left a temporary file";
