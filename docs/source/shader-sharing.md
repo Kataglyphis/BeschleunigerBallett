@@ -244,6 +244,11 @@ emit, so sharing goes through Slang's module system, not textual `#include`:
   with the disabled sky's navy (`SKYBOX_DISABLED`), which
   `BuildIntegrity.CloudAmbientNavyIsTheDisabledSkyDisplay` holds to
   `render_core`'s `SKY_OFF_DISPLAY`, the value the C++ navy is built from. Both.
+- `third_party/OxidANT/shaders/common/photo_sky.slang` — `turn_about_up`, the photo sky's turn about up. It
+  puts the photo's sun under the light's azimuth. `sky.slang` turns by `mode.y`, the path tracer's camera
+  miss by the `skybox_yaw` push constant, and `ibl.slang`'s `fs_skybox_to_cube` by the bake's yaw.
+  `SkyBox::skyYaw` takes the yaw from OxidANT's `render_core::photo_sun`, which finds the photo's sun once
+  per load. Both.
 - `Resources/ShadersSlang/common/traced_hit.slang` — this engine's ray-traced hit:
   `traced_surface` fetches a committed triangle's vertices and material at
   level 0 for both `raytrace.rchit.slang` and `path_tracing.slang`, and
@@ -455,6 +460,7 @@ imports.
 | `third_party/OxidANT/shaders/common/noise.slang` | both |
 | `third_party/OxidANT/shaders/common/path_estimator.slang` | both |
 | `third_party/OxidANT/shaders/common/path_integrator.slang` | both |
+| `third_party/OxidANT/shaders/common/photo_sky.slang` | both |
 | `third_party/OxidANT/shaders/common/punctual_light.slang` | both |
 | `third_party/OxidANT/shaders/common/punctual_shadow.slang` | both |
 | `Resources/ShadersSlang/common/punctual_lights.slang` | spirv |

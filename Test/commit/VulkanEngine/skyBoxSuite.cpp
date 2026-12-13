@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <numbers>
 #include <vector>
 
 #include "ScopedEnvVar.hpp"
@@ -256,8 +257,10 @@ glm::vec3 skyDirection(const Kataglyphis::SkyUniforms &uniforms, glm::vec2 ndc)
 TEST(SkyBoxUnit, SkyUniformsAskForTheCubeMapOrTheNavy)
 {
     const glm::mat4 identity(1.0F);
-    const auto shown = Kataglyphis::makeSkyUniforms(identity, identity, glm::vec3(0.0F, -1.0F, 0.0F), 10.0F, true);
-    const auto hidden = Kataglyphis::makeSkyUniforms(identity, identity, glm::vec3(0.0F, -1.0F, 0.0F), 10.0F, false);
+    const auto shown =
+      Kataglyphis::makeSkyUniforms(identity, identity, glm::vec3(0.0F, -1.0F, 0.0F), 10.0F, true, 0.0F);
+    const auto hidden =
+      Kataglyphis::makeSkyUniforms(identity, identity, glm::vec3(0.0F, -1.0F, 0.0F), 10.0F, false, 0.0F);
     EXPECT_GT(shown.mode.x, 0.5F);
     EXPECT_LE(shown.mode.x, 1.5F);
     EXPECT_GT(hidden.mode.x, 1.5F);
@@ -270,7 +273,8 @@ TEST(SkyBoxUnit, SkyUniformsAimEachPixelAlongItsViewRay)
     const glm::vec3 forward = glm::normalize(glm::vec3(0.3F, -0.17F, -1.0F));
     const glm::mat4 view = glm::lookAt(eye, eye + forward, glm::vec3(0.0F, 1.0F, 0.0F));
     const glm::mat4 projection = Kataglyphis::makeVulkanProjection(45.0F, 1200.0F / 768.0F, 0.1F, 150.0F);
-    const auto uniforms = Kataglyphis::makeSkyUniforms(projection, view, glm::vec3(0.0F, -1.0F, 0.0F), 10.0F, true);
+    const auto uniforms =
+      Kataglyphis::makeSkyUniforms(projection, view, glm::vec3(0.0F, -1.0F, 0.0F), 10.0F, true, 0.0F);
 
     const glm::vec3 centre = skyDirection(uniforms, glm::vec2(0.0F, 0.0F));
     EXPECT_NEAR(glm::dot(centre, forward), 1.0F, 1e-4F);
@@ -285,7 +289,25 @@ TEST(SkyBoxUnit, SkyUniformsPointTheSunTowardsTheLight)
 {
     const glm::mat4 identity(1.0F);
     const glm::vec3 travel(-0.55F, -1.0F, -0.35F);
-    const auto uniforms = Kataglyphis::makeSkyUniforms(identity, identity, travel, 7.5F, true);
+    const auto uniforms = Kataglyphis::makeSkyUniforms(identity, identity, travel, 7.5F, true, 0.0F);
     EXPECT_EQ(glm::vec3(uniforms.light_dir_intensity), -travel);
     EXPECT_FLOAT_EQ(uniforms.light_dir_intensity.w, 7.5F);
+}
+
+// sky.slang looks up turn_about_up(dir, yaw) with mode.y, so the C++ side only has to carry the yaw there.
+TEST(SkyBoxUnit, SkyUniformsCarryThePhotoSkyYawInModeY)
+{
+    const glm::mat4 identity(1.0F);
+    const auto uniforms = Kataglyphis::makeSkyUniforms(identity, identity, glm::vec3(0.0F), 1.0F, true, 0.25F);
+    EXPECT_FLOAT_EQ(uniforms.mode.x, Kataglyphis::kSkyModeCubeMap);
+    EXPECT_FLOAT_EQ(uniforms.mode.y, 0.25F);
+}
+
+// sky.slang looks up turn_about_up(dir, yaw): after a quarter turn the light at +Z looks up the photo's sun at +X.
+TEST(SkyBoxUnit, PhotoSunTurnsUnderTheLight)
+{
+    const glm::vec3 photo_sun(1.0F, 0.0F, 0.0F);
+    const glm::vec3 light(0.0F, 0.0F, 1.0F);
+    EXPECT_NEAR(Kataglyphis::photoSkyYaw(photo_sun, light), std::numbers::pi_v<float> / 2.0F, 1e-5F);
+    EXPECT_NEAR(Kataglyphis::photoSkyYaw(photo_sun, photo_sun), 0.0F, 1e-5F);
 }

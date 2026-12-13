@@ -7,7 +7,7 @@
 
 namespace Kataglyphis {
 
-// sky.slang's mode.x: 1 the cube map, 2 the switched-off navy (0, its procedural sky, is Rust's).
+// sky.slang's mode.x: 1 the cube map, 2 the switched-off navy (0, its procedural sky, is Rust's); mode.y: the photo's yaw.
 inline constexpr float kSkyModeCubeMap = 1.0F;
 inline constexpr float kSkyModeSwitchedOff = 2.0F;
 
@@ -24,12 +24,13 @@ inline auto makeSkyUniforms(const glm::mat4 &projection,
   const glm::mat4 &view,
   glm::vec3 lightTravelDirection,
   float lightIntensity,
-  bool skyboxEnabled) -> SkyUniforms
+  bool skyboxEnabled,
+  float skyYaw) -> SkyUniforms
 {
     SkyUniforms uniforms{};
     uniforms.inv_view_proj = glm::inverse(projection * view);
     uniforms.light_dir_intensity = glm::vec4(-lightTravelDirection, lightIntensity);
-    uniforms.mode = glm::vec4(skyboxEnabled ? kSkyModeCubeMap : kSkyModeSwitchedOff, 0.0F, 0.0F, 0.0F);
+    uniforms.mode = glm::vec4(skyboxEnabled ? kSkyModeCubeMap : kSkyModeSwitchedOff, skyYaw, 0.0F, 0.0F);
     return uniforms;
 }
 

@@ -29,6 +29,8 @@ struct PathTracingFrame
     // The clouds read this frame's traced depth.
     bool trace_cloud_depth = false;
     bool skybox_enabled = true;
+    // The photo sky's yaw about up: a camera miss turns its cube map lookup by it.
+    float skybox_yaw = 0.0F;
 };
 
 // The editor's White furnace, unless KATAGLYPHIS_PT_FURNACE names a radiance; _METALLIC and _ROUGHNESS pick its surface.

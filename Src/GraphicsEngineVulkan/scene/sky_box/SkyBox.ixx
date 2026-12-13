@@ -2,6 +2,7 @@ module;
 
 #include <glm/glm.hpp>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 #include <vulkan/vulkan.hpp>
@@ -60,6 +61,10 @@ class SkyBox
     // No skybox faces loaded, so the cubemap holds OxidANT's procedural sky.
     bool usesAnalyticSky() const { return analyticSky; }
 
+    // The yaw about up that turns the photo's sun under the light, given the light's travel direction as makeSkyUniforms
+    // takes it; zero without a sun, so an analytic or sunless sky draws as before.
+    [[nodiscard]] float skyYaw(glm::vec3 lightTravelDirection) const;
+
     ~SkyBox();
 
   private:
@@ -69,6 +74,8 @@ class SkyBox
     CloudAmbient cloudAmbient{};
     bool analyticSky{ false };
     uint32_t cubeFaceSize{ 0 };
+    // The loaded photo's sun, when it shows one: the sky turns the photo so this sits under the light.
+    std::optional<glm::vec3> photoSun{};
 
     std::vector<VulkanBuffer> uniformBuffers{};
     DescriptorSetGroup descriptors;

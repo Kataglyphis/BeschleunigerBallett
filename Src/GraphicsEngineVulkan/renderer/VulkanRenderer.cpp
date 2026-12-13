@@ -199,7 +199,8 @@ Kataglyphis::VulkanRenderer::VulkanRenderer(Kataglyphis::Frontend::Window *in_wi
       Kataglyphis::VulkanRendererInternals::Rasterizer::OFFSCREEN_FORMAT, rasterizer.getDepthFormat());
     ambientMaps.init(device, graphics_command_pool.get());
     if (Kataglyphis::Texture *cube_map = skyBox.getCubeMapTexture(); cube_map != nullptr) {
-        (void)ambientMaps.bake(*cube_map, skyBox.getCubeFaceSize());
+        (void)ambientMaps.bake(
+          *cube_map, skyBox.getCubeFaceSize(), skyBox.skyYaw(glm::vec3(sceneUBO.dirLight.direction)));
     }
     output.skyIsAnalytic = skyBox.usesAnalyticSky();
 
@@ -965,7 +966,7 @@ void Kataglyphis::VulkanRenderer::simulateFailedAmbientBakeForTesting()
     ambientMaps.init(device, graphics_command_pool.get());
     // A cube without a view, as SkyBox::uploadCubeMapFaces leaves one it could not fill.
     Kataglyphis::Texture unuploaded;
-    (void)ambientMaps.bake(unuploaded, 0);
+    (void)ambientMaps.bake(unuploaded, 0, 0.0F);
     updateAllDescriptorSets();
 }
 
@@ -1046,7 +1047,8 @@ void Kataglyphis::VulkanRenderer::registerBuiltInStages()
         // The sky draws inside the main stage's passes.
         skyBox.shaderHotReload();
         if (Kataglyphis::Texture *cube_map = skyBox.getCubeMapTexture(); cube_map != nullptr) {
-            ambientMaps.shaderHotReload(*cube_map, skyBox.getCubeFaceSize());
+            ambientMaps.shaderHotReload(
+              *cube_map, skyBox.getCubeFaceSize(), skyBox.skyYaw(glm::vec3(sceneUBO.dirLight.direction)));
         }
         if (device->supportsHardwareAcceleratedRRT()) {
             std::array<vk::DescriptorSetLayout, 2> const layouts = { sharedRenderDescriptors.getLayout(),
@@ -1528,7 +1530,8 @@ bool Kataglyphis::VulkanRenderer::update_uniform_buffers(uint32_t image_index)
         globalUBO.view,
         glm::vec3(sceneUBO.dirLight.direction),
         sceneUBO.dirLight.color.w,
-        frameSettings.scene.skybox_enabled));
+        frameSettings.scene.skybox_enabled,
+        skyBox.skyYaw(glm::vec3(sceneUBO.dirLight.direction))));
 
     if (lightMatricesNeedFullReseed) {
         // After a shadow re-init every image is stale; cascadeData is fresh here, as updateUniforms() already ran.
@@ -2168,6 +2171,7 @@ void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffe
             .furnace = furnace,
             .trace_cloud_depth = clouds_enabled,
             .skybox_enabled = frameSettings.scene.skybox_enabled,
+            .skybox_yaw = skyBox.skyYaw(glm::vec3(sceneUBO.dirLight.direction)),
         };
         gpuTiming.writeTimestamp(commandBuffer, GpuTimedPass::PathTrace, true);
         pathTracing.recordCommands(commandBuffer,

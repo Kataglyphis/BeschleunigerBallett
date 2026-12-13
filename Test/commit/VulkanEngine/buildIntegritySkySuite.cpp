@@ -257,6 +257,8 @@ TEST(BuildIntegrity, SkyModesSelectTheCubeMapAndTheNavyInSkySlang)
       << sky_slang_path.string() << " no longer draws drawn_sky() with its mode and its cube map's sample";
     EXPECT_NE(sky_slang->find("float3 cube = skyboxTex.SampleLevel("), std::string::npos)
       << sky_slang_path.string() << " no longer samples skyboxTex for drawn_sky()";
+    EXPECT_NE(sky_slang->find("turn_about_up(dir, sky.mode.y)"), std::string::npos)
+      << sky_slang_path.string() << " no longer turns the cube map's lookup by the photo's yaw in mode.y";
     const fs::path sky_path = sharedSlangRoot() / "common" / "drawn_sky.slang";
     const auto contents = readFileText(sky_path);
     ASSERT_TRUE(contents.has_value()) << "missing " << sky_path.string() << " - is the OxidANT submodule checked out?";

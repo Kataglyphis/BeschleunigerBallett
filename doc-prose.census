@@ -41,7 +41,7 @@ docs/source/getting_started.md | long-share | 11.0
 docs/source/getting_started.md | ids-per-k | 0.0
 docs/source/getting_started.md | bold-per-k | 0.4
 docs/source/gpu-golden-testing.md | avg-sentence | 26.3
-docs/source/gpu-golden-testing.md | long-share | 32.0
+docs/source/gpu-golden-testing.md | long-share | 31.9
 docs/source/gpu-golden-testing.md | ids-per-k | 6.5
 docs/source/gpu-golden-testing.md | bold-per-k | 6.7
 docs/source/literature.md | avg-sentence | 4.7
@@ -64,10 +64,10 @@ docs/source/shader-build-pipeline.md | avg-sentence | 19.3
 docs/source/shader-build-pipeline.md | long-share | 13.4
 docs/source/shader-build-pipeline.md | ids-per-k | 1.4
 docs/source/shader-build-pipeline.md | bold-per-k | 7.4
-docs/source/shader-sharing.md | avg-sentence | 27.8
-docs/source/shader-sharing.md | long-share | 35.5
+docs/source/shader-sharing.md | avg-sentence | 27.4
+docs/source/shader-sharing.md | long-share | 34.5
 docs/source/shader-sharing.md | ids-per-k | 1.8
-docs/source/shader-sharing.md | bold-per-k | 4.7
+docs/source/shader-sharing.md | bold-per-k | 4.6
 docs/source/webgpu-srgb-audit.md | avg-sentence | 23.1
 docs/source/webgpu-srgb-audit.md | long-share | 33.3
 docs/source/webgpu-srgb-audit.md | ids-per-k | 3.0

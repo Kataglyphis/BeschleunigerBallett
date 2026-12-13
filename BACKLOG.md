@@ -156,10 +156,6 @@ New in both:
   blocks ptrace (`eu-stack: Operation not permitted`), so a stack needs a privileged run: the owner approved
   one, but the launch was refused by the auto-mode policy, so it stays open. At the soak's 1500 s ctest limit a
   full round passed all 127 active tests (GuiInputSweep 1020 s, CloudComposite 23 s): the sweep is slow, not stuck.
-- [ ] `Shared` **Rotate the photo sky with the sun's azimuth** (M, plan X19), on by default in both renderers
-  (owner 2026-11-19). The three C++ cube lookups (with post's cloud composite) take a yaw; Rust needs only a
-  flag in `sky.slang`. The IBL bake must then read the sky as drawn, turned, so `sun_mask.slang`'s search
-  still finds the drawn sun; the search itself does not care which way the sky faces.
 - [b] `C++` **Spot-light face masks** (M, plan B8; **measure the cube cost on a GPU host first**). One
   `cone_face_mask` in Rust; Rust skips faces, C++ needs per-mask pipelines or an `SV_ViewID` cull.
 - [b] `Shared` **Keep punctual shadow cubes whose light and casters did not change** (L, plan X10;

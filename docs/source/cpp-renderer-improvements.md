@@ -5,7 +5,7 @@ a three-way analysis (architecture/complexity, testing, performance). Each
 unit ships only after: container debug build green, the full commit suite
 (72 tests at campaign start, 697 as of 2026-10-01), and a
 validation-layer-clean runtime check where rendering changed.
-<!-- commit-suite-test-count: 1109 -->
+<!-- commit-suite-test-count: 1112 -->
 
 ## Shipped
 
@@ -13,6 +13,7 @@ validation-layer-clean runtime check where rendering changed.
 | --- | --- | --- |
 | (build) | **GCC imports the big headers as header units** | The hub's launcher builds `cmake/header-units.json.in` once per flag set and points each GNU module compile at them. A test unit that imports the renderer peaks at about 2.4 GB, not 5.7 GB, and compiles in about 13 s with the units built. VMA's implementation compiles in its own target, outside the map. |
 | (refactor) | Device path headers become module interfaces | `AdapterChoices.hpp` is now a module interface, as `UploadRoute.hpp` became before it. The GUI and the renderer read one pass-average window constant. Vulkan-Hpp helpers replace the API version macros, which GCC 16 reports as old-style casts under a header unit. |
+| (feature) | **The photo sky turns its sun under the light** | Plan X19. `SkyBox` finds the photo's sun once per load through the bridge's `find_photo_sun`, and `skyYaw` turns the sky about up so that sun takes the light's azimuth. The sky pass (`mode.y`), the path tracer's camera miss (`skybox_yaw`) and the IBL bake read the cube turned; the bake runs at load, so it keeps the azimuth the light had then. `GoldenRender.ThePhotoSunIsDrawnWhereTheLightIs` checks it. OxidANT pin `58950be0`. |
 | (refactor) | **The cascade fit runs in OxidANT** | `computeCascadeDataInto` calls OxidANT's fit through the bridge's `cascades` module, once a frame, into a stack buffer. The fit's near plane reaches the nearest caster of the scene's box, which a device without depth clamp needs; the bias scale per cascade reaches the shader through the scene UBO's `cascadeBiasScales`. OxidANT pin `50c406a2`. |
 | `675e5ee0` | **Consume the cascaded shadow map** | Forward lighting now samples the cascaded shadow map it already rendered, picking a cascade by distance with PCF and `cascaded_shadow_intensity`. The same commit moved `GLM_FORCE_DEPTH_ZERO_TO_ONE` to the engine target, because the camera and CSM projections had used [-1,1] depth in a [0,1] API. |
 | `c2be278e` | **Real fuzzing + CI + ASan presets** | `ObjLoader::loadVertices` now rejects negative or out-of-range indices and no longer calls `exit()` on a parse error. `obj_parsing_fuzz_test` mirrors the walk and runs in Linux CI, and the `x64-ClangCL-Windows-Debug-ASan` presets were added. |

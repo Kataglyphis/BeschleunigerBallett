@@ -140,6 +140,7 @@
   {"test": "GoldenRender.AMirrorInTheSunsShadowReflectsTheSkyAndNoSun", "twin": "forward_ambient.rs::the_analytic_ambient_adds_the_sky_and_no_sun"},
   {"test": "GoldenRender.TheDrawnSkyboxLightsACardThroughItsBakeInEveryMode", "twin": "ibl.rs::a_one_colour_skybox_lights_with_its_drawn_radiance"},
   {"test": "GoldenRender.AMirrorFacingThePhotoSunReflectsTheSkyAroundIt", "twin": "traced_modes.rs::a_mirror_facing_a_photo_skys_sun_returns_the_sky_around_it"},
+  {"test": "GoldenRender.ThePhotoSunIsDrawnWhereTheLightIs", "twin": "photo_sky.rs::the_photo_sun_is_drawn_where_the_light_is"},
   {"test": "GoldenRender.AFailedAmbientBakeLeavesSampleableMapsAndTheAnalyticSky", "reason": "gap: failed ambient bake leaves sampleable maps and the analytic sky"},
   {"test": "GoldenRender.TheOcclusionMapDarkensTheSkysLightAndNotTheSuns", "reason": "gap: glTF occlusion map darkens the sky's light and not the sun's"},
   {"test": "GoldenRender.PostEncodesEachHdrTexelThroughAcesAndSrgb", "reason": "gap: the post pass encodes each HDR texel through ACES and sRGB (the nearest, shader_vectors.rs, checks the ACES kernel's vectors)"},

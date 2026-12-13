@@ -84,6 +84,12 @@ the GitHub releases themselves.
 
 ### Added
 
+- The photo sky turns about up so its sun sits under the light's azimuth, on by default in both renderers (plan X19;
+  OxidANT pin `58950be0`). OxidANT's `render_core::photo_sun` finds the photo's sun once per load and gives the yaw;
+  the sky pass, the path tracer's camera miss and the IBL bake read the cube turned, so `sun_mask.slang` still masks
+  the drawn sun. The bake runs at load and keeps that load's azimuth. The cloud composite's cube average does not
+  depend on the turn. Test: `GoldenRender.ThePhotoSunIsDrawnWhereTheLightIs`, the twin of OxidANT's
+  `the_photo_sun_is_drawn_where_the_light_is`.
 - The C++ editor spins a bounds-framed scene until the first drag, as Rust does (BACKLOG). A load turns the spin on
   when `autoOrbit(framing)` says so, Rust's `Framing::auto_orbit`. `Camera::advance_auto_orbit` then turns 30 degrees
   a second about the orbit's target. A drag, a look or a fly key ends it, as do path tracing and Frame the scene;

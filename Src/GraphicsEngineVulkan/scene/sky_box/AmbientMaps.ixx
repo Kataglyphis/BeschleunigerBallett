@@ -47,11 +47,11 @@ class AmbientMaps
     // Creates the maps, zeroed and sampleable, and the bake pipelines; only bake() fills them.
     void init(const std::shared_ptr<VulkanDevice> &device, vk::CommandPool commandPool);
 
-    // Bakes the table and every cube from skybox, whose faces are faceSize texels; false leaves baked() false.
-    bool bake(Texture &skybox, uint32_t faceSize);
+    // Bakes every cube from skybox, faceSize texels a face, turned by skyYaw; false leaves baked() false.
+    bool bake(Texture &skybox, uint32_t faceSize, float skyYaw);
 
     // F5: new pipelines from the recompiled ibl.slang, then a bake with them.
-    void shaderHotReload(Texture &skybox, uint32_t faceSize);
+    void shaderHotReload(Texture &skybox, uint32_t faceSize, float skyYaw);
 
     [[nodiscard]] bool baked() const { return bakedOnce; }
     // The maps exist and are sampleable, baked or not, so set 0 can name them before the first bake.

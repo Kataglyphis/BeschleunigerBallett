@@ -5,6 +5,7 @@ import drawn_sky;
 import hdr_safe;
 import path_estimator;
 import path_integrator;
+import photo_sky;
 import punctual_light;
 import punctual_lights;
 import sky_model;
@@ -38,6 +39,8 @@ struct PushConstantPathTracing
     uint trace_cloud_depth;
     // Nonzero while the skybox is on: a camera ray that misses sees its cube map, else the disabled sky's navy.
     uint skybox_enabled;
+    // The photo sky's yaw about up: a camera miss turns its cube map lookup by it.
+    float skybox_yaw;
 };
 
 [vk::binding(globalUBO_BINDING, 0)] ConstantBuffer<GlobalUBO> globalUBO;
@@ -88,7 +91,7 @@ struct EnginePathScene : ITracedScene
     float3 camera_sky(float3 dir)
     {
         // The engine's sky is always its cube map, the photo faces or AnalyticSky.hpp's bake, or the navy when off.
-        float3 cube = skyboxCubemap.SampleLevel(normalize(dir), 0.0).rgb;
+        float3 cube = skyboxCubemap.SampleLevel(turn_about_up(normalize(dir), pc_ray.skybox_yaw), 0.0).rgb;
         return drawn_sky(pc_ray.skybox_enabled != 0u ? 1.0 : 2.0, cube, dir, float3(0.0, 1.0, 0.0), 0.0);
     }
     float3 bounce_sky(float3 dir)

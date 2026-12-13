@@ -294,7 +294,7 @@ void AmbientMaps::destroyFilterPipelines()
     }
 }
 
-bool AmbientMaps::bake(Texture &skybox, uint32_t faceSize)
+bool AmbientMaps::bake(Texture &skybox, uint32_t faceSize, float skyYaw)
 {
     bakedOnce = false;
     if (!device || descriptors.sets().size() < kAmbientBakeDraws || !skyboxToCube || !skybox.getImageView()) {
@@ -371,7 +371,8 @@ bool AmbientMaps::bake(Texture &skybox, uint32_t faceSize)
               face(environment, f, 0),
               vk::Extent2D{ kAmbientEnvironmentSize, kAmbientEnvironmentSize },
               skybox.getImageView(),
-              AmbientBakeParams{ { static_cast<float>(f), 0.0F, 0.0F, 0.0F }, { faceTexels, leaveOutSun, 0.0F, 0.0F } },
+              AmbientBakeParams{
+                { static_cast<float>(f), 0.0F, 0.0F, 0.0F }, { faceTexels, leaveOutSun, skyYaw, 0.0F } },
               sunMask.getImageView());
         }
         for (uint32_t mip = 1; mip < kAmbientEnvironmentMips; ++mip) {
@@ -442,14 +443,14 @@ bool AmbientMaps::bake(Texture &skybox, uint32_t faceSize)
     return true;
 }
 
-void AmbientMaps::shaderHotReload(Texture &skybox, uint32_t faceSize)
+void AmbientMaps::shaderHotReload(Texture &skybox, uint32_t faceSize, float skyYaw)
 {
     // Without the sets init built no pipeline, and the layout would name a set layout that does not exist.
     if (!device || descriptors.sets().size() < kAmbientBakeDraws) { return; }
     destroyFilterPipelines();
     destroyPipelineAndLayout(device->getLogicalDevice(), brdfTable, pipelineLayout);
     createPipelines();
-    (void)bake(skybox, faceSize);
+    (void)bake(skybox, faceSize, skyYaw);
 }
 
 void AmbientMaps::cleanUp()

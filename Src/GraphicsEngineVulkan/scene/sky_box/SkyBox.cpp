@@ -84,8 +84,12 @@ void SkyBox::uploadUniforms(uint32_t imageIndex, const SkyUniforms &uniforms)
     std::memcpy(uniformBuffers[imageIndex].getMappedData(), &uniforms, sizeof(SkyUniforms));
 }
 
+float SkyBox::skyYaw(glm::vec3 lightTravelDirection) const
+{ return photoSun ? photoSkyYaw(*photoSun, -lightTravelDirection) : 0.0F; }
+
 void SkyBox::loadCubeMap(vk::CommandPool commandPool)
 {
+    photoSun.reset();
     std::filesystem::path skybox_base_dir;
     if (const auto overridden = skyboxDirectoryOverride(); overridden.has_value()) {
         skybox_base_dir = *overridden;
@@ -148,6 +152,7 @@ void SkyBox::loadCubeMap(vk::CommandPool commandPool)
         return;
     }
 
+    photoSun = skybox.photoSun;
     analyticSky = false;
     writeCubeMapDescriptors();
 }
