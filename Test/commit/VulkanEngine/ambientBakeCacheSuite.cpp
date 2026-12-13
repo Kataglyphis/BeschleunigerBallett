@@ -307,6 +307,48 @@ struct BakeDevice
     }
 };
 
+// The key bake() files under holds the arguments it was given, so a wrongly filled field cannot share a file.
+void expectTheKeyCarriesTheBakesInputs(const Kataglyphis::AmbientMaps &maps,
+  const Kataglyphis::Texture &cube,
+  std::uint32_t faceSize,
+  std::uint64_t facesHash,
+  const Kataglyphis::VulkanDevice &device)
+{
+    constexpr float kYaw = 0.75F;
+    const std::optional<AmbientBakeKey> key = maps.cacheKey(cube, faceSize, kYaw, facesHash);
+    ASSERT_TRUE(key.has_value()) << "no key with a cache folder, a faces hash and the IBL SPIR-V";
+    EXPECT_EQ(key->skyboxFacesHash, facesHash);
+    EXPECT_EQ(key->skyboxFaceSize, faceSize);
+    EXPECT_EQ(key->skyboxFormat, static_cast<std::uint32_t>(cube.getFormat()));
+    EXPECT_EQ(key->skyYaw, kYaw);
+    EXPECT_NE(key->shaderHash, 0U);
+    const vk::PhysicalDeviceProperties properties = device.getPhysicalDevice().getProperties();
+    EXPECT_EQ(key->vendorId, properties.vendorID);
+    EXPECT_EQ(key->deviceId, properties.deviceID);
+    EXPECT_EQ(key->driverVersion, properties.driverVersion);
+    EXPECT_TRUE(
+      std::equal(key->pipelineCacheUuid.begin(), key->pipelineCacheUuid.end(), properties.pipelineCacheUUID.begin()));
+    EXPECT_EQ(key->cubeFormat, static_cast<std::uint32_t>(vk::Format::eR16G16B16A16Sfloat));
+    EXPECT_EQ(key->lutFormat, static_cast<std::uint32_t>(vk::Format::eR16G16Sfloat));
+    EXPECT_EQ(key->environmentSize, Kataglyphis::kAmbientEnvironmentSize);
+    EXPECT_EQ(key->environmentMips, Kataglyphis::kAmbientEnvironmentMips);
+    EXPECT_EQ(key->irradianceSize, Kataglyphis::kAmbientIrradianceSize);
+    EXPECT_EQ(key->prefilterSize, Kataglyphis::kAmbientPrefilterSize);
+    EXPECT_EQ(key->prefilterMips, Kataglyphis::kAmbientPrefilterMips);
+    EXPECT_EQ(key->prefilterSamples, Kataglyphis::kAmbientPrefilterSamples);
+    EXPECT_EQ(key->brdfLutSize, Kataglyphis::kAmbientBrdfLutSize);
+
+    const std::vector<std::byte> bytes = Kataglyphis::serializeAmbientBakeKey(*key);
+    const auto serialized = [&](std::uint32_t size, float yaw, std::uint64_t hash) {
+        const std::optional<AmbientBakeKey> other = maps.cacheKey(cube, size, yaw, hash);
+        return other ? Kataglyphis::serializeAmbientBakeKey(*other) : std::vector<std::byte>{};
+    };
+    EXPECT_NE(serialized(faceSize / 2, kYaw, facesHash), bytes) << "the face size is not part of the key";
+    EXPECT_NE(serialized(faceSize, kYaw + 0.25F, facesHash), bytes) << "the yaw is not part of the key";
+    EXPECT_NE(serialized(faceSize, kYaw, facesHash ^ 1U), bytes) << "the faces' hash is not part of the key";
+    EXPECT_FALSE(maps.cacheKey(cube, faceSize, kYaw, std::nullopt).has_value()) << "unhashed faces got a key";
+}
+
 }// namespace
 
 // The cache stores what the GPU drew and uploads it back, so a loaded bake equals a drawn one byte for byte.
@@ -331,6 +373,7 @@ TEST(Integration, ACachedIblBakeLoadsTheBytesTheBakeDrew)
     {
         Kataglyphis::AmbientMaps first;
         first.init(gpu.device, gpu.pool);
+        expectTheKeyCarriesTheBakesInputs(first, *cube, sky.getCubeFaceSize(), *sky.getCubeFacesHash(), *gpu.device);
         ASSERT_TRUE(first.bake(*cube, sky.getCubeFaceSize(), kYaw, sky.getCubeFacesHash()));
         EXPECT_FALSE(first.loadedFromCache()) << "an empty folder served a bake";
         drawn = first.readBack();

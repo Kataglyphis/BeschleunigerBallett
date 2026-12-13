@@ -18,13 +18,14 @@ inline constexpr const char *kAmbientBakeCacheVariable = "KATAGLYPHIS_IBL_CACHE_
 inline constexpr std::uint32_t kAmbientBakeCacheFormatVersion = 1;
 
 // Every input one bake reads: two equal keys bake equal bytes, and any changed input misses.
+// Widest fields first, so there is no padding and any added field changes sizeof (checked below).
 struct AmbientBakeKey
 {
     std::uint64_t skyboxFacesHash = 0;
+    std::uint64_t shaderHash = 0;
     std::uint32_t skyboxFaceSize = 0;
     std::uint32_t skyboxFormat = 0;
     float skyYaw = 0.0F;
-    std::uint64_t shaderHash = 0;
     std::uint32_t vendorId = 0;
     std::uint32_t deviceId = 0;
     std::uint32_t driverVersion = 0;
@@ -43,6 +44,9 @@ struct AmbientBakeKey
 
 // The serialized key's length; a field added to AmbientBakeKey must raise it, or the cache would ignore that input.
 inline constexpr std::size_t kAmbientBakeKeyBytes = 8 + 4 + 4 + 4 + 8 + 4 + 4 + 4 + 16 + 4 * 10;
+// A new field grows the struct and fails here; AmbientBakeCacheUnit then holds the serializer to the raised length.
+static_assert(sizeof(AmbientBakeKey) == kAmbientBakeKeyBytes,
+  "serialize the new AmbientBakeKey field, then raise this");
 
 enum class AmbientBakeCacheStatus : std::uint8_t {
     Loaded,

@@ -65,6 +65,12 @@ class AmbientMaps
       float skyYaw,
       std::optional<std::uint64_t> skyboxFacesHash = std::nullopt);
 
+    // The key bake() files these inputs under; nothing without a cache folder, a faces hash or a shader hash.
+    [[nodiscard]] std::optional<AmbientBakeKey> cacheKey(const Texture &skybox,
+      uint32_t faceSize,
+      float skyYaw,
+      std::optional<std::uint64_t> skyboxFacesHash) const;
+
     // Every map's bytes in the cache's layout, read back from the GPU; nothing when the copy did not submit.
     [[nodiscard]] std::optional<std::vector<std::byte>> readBack();
 
@@ -121,10 +127,6 @@ class AmbientMaps
     void destroyFilterPipelines();
     // Records and submits the passes; bake() wraps it with the cache.
     bool drawBake(Texture &skybox, uint32_t faceSize, float skyYaw);
-    [[nodiscard]] std::optional<AmbientBakeKey> cacheKey(const Texture &skybox,
-      uint32_t faceSize,
-      float skyYaw,
-      std::optional<std::uint64_t> skyboxFacesHash) const;
     bool loadFromCache(const AmbientBakeKey &key);
     void storeInCache(const AmbientBakeKey &key);
     bool upload(std::span<const std::byte> payload);
