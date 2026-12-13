@@ -3,6 +3,7 @@ module;
 #include "common/PipelineLayoutHelper.hpp"
 #include "common/Utilities.hpp"
 #include "scene/atmospheric_effects/clouds/CloudDispatch.hpp"
+#include "scene/atmospheric_effects/clouds/CloudShadowKey.hpp"
 #include <array>
 #include <memory>
 #include <span>
