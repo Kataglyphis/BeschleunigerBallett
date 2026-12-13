@@ -199,8 +199,10 @@ Kataglyphis::VulkanRenderer::VulkanRenderer(Kataglyphis::Frontend::Window *in_wi
       Kataglyphis::VulkanRendererInternals::Rasterizer::OFFSCREEN_FORMAT, rasterizer.getDepthFormat());
     ambientMaps.init(device, graphics_command_pool.get());
     if (Kataglyphis::Texture *cube_map = skyBox.getCubeMapTexture(); cube_map != nullptr) {
-        (void)ambientMaps.bake(
-          *cube_map, skyBox.getCubeFaceSize(), skyBox.skyYaw(glm::vec3(sceneUBO.dirLight.direction)));
+        (void)ambientMaps.bake(*cube_map,
+          skyBox.getCubeFaceSize(),
+          skyBox.skyYaw(glm::vec3(sceneUBO.dirLight.direction)),
+          skyBox.getCubeFacesHash());
     }
     output.skyIsAnalytic = skyBox.usesAnalyticSky();
 
@@ -1047,8 +1049,10 @@ void Kataglyphis::VulkanRenderer::registerBuiltInStages()
         // The sky draws inside the main stage's passes.
         skyBox.shaderHotReload();
         if (Kataglyphis::Texture *cube_map = skyBox.getCubeMapTexture(); cube_map != nullptr) {
-            ambientMaps.shaderHotReload(
-              *cube_map, skyBox.getCubeFaceSize(), skyBox.skyYaw(glm::vec3(sceneUBO.dirLight.direction)));
+            ambientMaps.shaderHotReload(*cube_map,
+              skyBox.getCubeFaceSize(),
+              skyBox.skyYaw(glm::vec3(sceneUBO.dirLight.direction)),
+              skyBox.getCubeFacesHash());
         }
         if (device->supportsHardwareAcceleratedRRT()) {
             std::array<vk::DescriptorSetLayout, 2> const layouts = { sharedRenderDescriptors.getLayout(),

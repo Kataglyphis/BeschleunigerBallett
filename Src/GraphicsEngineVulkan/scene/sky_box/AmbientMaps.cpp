@@ -1,11 +1,15 @@
 module;
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <memory>
+#include <optional>
+#include <span>
 #include <spdlog/spdlog.h>
 #include <string>
 #include <vector>
@@ -16,6 +20,7 @@ module;
 #include "common/RenderingHelper.hpp"
 #include "common/Utilities.hpp"
 #include "common/ViewportHelper.hpp"
+#include "scene/sky_box/AmbientBakeCache.hpp"
 
 module kataglyphis.vulkan.ambient_maps;
 
@@ -40,6 +45,88 @@ namespace {
     constexpr vk::Format kLutFormat = vk::Format::eR16G16Sfloat;
 
     const std::string kIblSpirvDir = "Resources/ShadersSlang/build/spirv/ibl/";
+
+    // Raised when bake() records other passes or parameters, so a kept file never stands for another bake.
+    constexpr std::uint32_t kAmbientBakeRevision = 1;
+
+    // One cached map: its mip 0 extent, mips, layers and texel size, in cachedImages()'s order.
+    struct CachedMapShape
+    {
+        uint32_t width;
+        uint32_t height;
+        uint32_t mips;
+        uint32_t layers;
+        uint32_t texelBytes;
+    };
+    constexpr std::array<CachedMapShape, 5> kCachedMapShapes = {
+        CachedMapShape{ kAmbientEnvironmentSize, kAmbientEnvironmentSize, kAmbientEnvironmentMips, 6, 8 },
+        CachedMapShape{ 2, 1, 1, 1, 8 },
+        CachedMapShape{ kAmbientIrradianceSize, kAmbientIrradianceSize, 1, 6, 8 },
+        CachedMapShape{ kAmbientPrefilterSize, kAmbientPrefilterSize, kAmbientPrefilterMips, 6, 8 },
+        CachedMapShape{ kAmbientBrdfLutSize, kAmbientBrdfLutSize, 1, 1, 4 },
+    };
+
+    constexpr vk::DeviceSize mipBytes(const CachedMapShape &shape, uint32_t mip)
+    {
+        const vk::DeviceSize width = std::max(shape.width >> mip, 1U);
+        const vk::DeviceSize height = std::max(shape.height >> mip, 1U);
+        return width * height * shape.layers * shape.texelBytes;
+    }
+
+    constexpr vk::DeviceSize cachedMapBytes()
+    {
+        vk::DeviceSize total = 0;
+        for (const CachedMapShape &shape : kCachedMapShapes) {
+            for (uint32_t mip = 0; mip < shape.mips; ++mip) { total += mipBytes(shape, mip); }
+        }
+        return total;
+    }
+    constexpr vk::DeviceSize kCachedMapBytes = cachedMapBytes();
+
+    // Every mip of one map, all layers each, packed tightly from offset on.
+    std::vector<vk::BufferImageCopy> cachedMapRegions(const CachedMapShape &shape, vk::DeviceSize &offset)
+    {
+        std::vector<vk::BufferImageCopy> regions;
+        for (uint32_t mip = 0; mip < shape.mips; ++mip) {
+            regions.push_back(vk::BufferImageCopy{ offset,
+              0,
+              0,
+              vk::ImageSubresourceLayers{ vk::ImageAspectFlagBits::eColor, mip, 0, shape.layers },
+              vk::Offset3D{ 0, 0, 0 },
+              vk::Extent3D{ std::max(shape.width >> mip, 1U), std::max(shape.height >> mip, 1U), 1 } });
+            offset += mipBytes(shape, mip);
+        }
+        return regions;
+    }
+
+    vk::ImageMemoryBarrier2 cachedMapBarrier(vk::Image image,
+      const CachedMapShape &shape,
+      vk::ImageLayout oldLayout,
+      vk::ImageLayout newLayout,
+      vk::PipelineStageFlags2 srcStage,
+      vk::AccessFlags2 srcAccess,
+      vk::PipelineStageFlags2 dstStage,
+      vk::AccessFlags2 dstAccess)
+    {
+        return buildImageMemoryBarrier(image,
+          oldLayout,
+          newLayout,
+          srcStage,
+          srcAccess,
+          dstStage,
+          dstAccess,
+          vk::ImageAspectFlagBits::eColor,
+          0,
+          shape.mips,
+          0,
+          shape.layers);
+    }
+
+    std::chrono::milliseconds::rep millisecondsSince(std::chrono::steady_clock::time_point started)
+    {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started)
+          .count();
+    }
 
     // A 2D view of one face at one mip, the target one draw writes.
     vk::ImageView faceView(vk::Device device, vk::Image image, vk::Format format, uint32_t face, uint32_t mip)
@@ -111,6 +198,7 @@ void AmbientMaps::init(const std::shared_ptr<VulkanDevice> &in_device, vk::Comma
 {
     device = in_device;
     commandPool = in_command_pool;
+    cacheDirectory = ambientBakeCacheDirectory();
     createMaps();
     mapsCreated = clearMaps();
     if (!mapsCreated) { spdlog::error("AmbientMaps: the maps could not be zeroed; set 0 leaves them out."); }
@@ -145,7 +233,7 @@ void AmbientMaps::createMaps()
           kCubeFormat,
           vk::ImageTiling::eOptimal,
           vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled
-            | vk::ImageUsageFlagBits::eTransferDst,
+            | vk::ImageUsageFlagBits::eTransferDst | vk::ImageUsageFlagBits::eTransferSrc,
           vk::MemoryPropertyFlagBits::eDeviceLocal,
           6,
           vk::ImageCreateFlagBits::eCubeCompatible);
@@ -161,8 +249,8 @@ void AmbientMaps::createMaps()
       device,
       vk::Extent2D{ 2, 1 },
       kCubeFormat,
-      vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled
-        | vk::ImageUsageFlagBits::eTransferDst,
+      vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferDst
+        | vk::ImageUsageFlagBits::eTransferSrc,
       "IBL sun mask");
 
     brdfLut.createImage(device,
@@ -172,8 +260,8 @@ void AmbientMaps::createMaps()
       1,
       kLutFormat,
       vk::ImageTiling::eOptimal,
-      vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled
-        | vk::ImageUsageFlagBits::eTransferDst,
+      vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferDst
+        | vk::ImageUsageFlagBits::eTransferSrc,
       vk::MemoryPropertyFlagBits::eDeviceLocal);
     // clang-format off: BuildIntegrity wants the call, its eColor aspect and the marker on one line.
     brdfLut.createImageView(device, kLutFormat, vk::ImageAspectFlagBits::eColor, 1);// COLOR_ATTACHMENT_CHAIN_OK: ibl-brdf-table-sampled-by-every-pass
@@ -258,10 +346,12 @@ void AmbientMaps::createPipelines()
       device->getLogicalDevice().createPipelineLayout(layout_info), "Failed to create the IBL pipeline layout!");
     debug::nameObject(device->getLogicalDevice(), pipelineLayout, "ibl layout");
 
-    const auto build = [this](const char *entry, vk::Format format, const char *name) {
+    std::vector<std::filesystem::path> shaderFiles;
+    const auto build = [this, &shaderFiles](const char *entry, vk::Format format, const char *name) {
         ShaderStagePair stages{
             device, kIblSpirvDir + "ibl.vs_vulkan_fullscreen.spv", kIblSpirvDir + "ibl." + entry + ".spv"
         };
+        shaderFiles.emplace_back(kIblSpirvDir + "ibl." + entry + ".spv");
         return PipelineBuilder()
           .setShaderStages({ stages.stages().begin(), stages.stages().end() })
           .setVertexInput({}, {})
@@ -281,6 +371,13 @@ void AmbientMaps::createPipelines()
     irradianceFilter = build("fs_irradiance", kCubeFormat, "IBL irradiance");
     prefilter = build("fs_prefilter", kCubeFormat, "IBL prefilter");
     brdfTable = build("fs_brdf_lut", kLutFormat, "IBL BRDF table");
+
+    shaderHash.reset();
+    if (cacheDirectory) {
+        shaderFiles.emplace_back(kIblSpirvDir + "ibl.vs_vulkan_fullscreen.spv");
+        shaderHash = hashFiles(shaderFiles);
+        if (!shaderHash) { spdlog::warn("AmbientMaps: the IBL SPIR-V could not be hashed; every bake draws."); }
+    }
 }
 
 void AmbientMaps::destroyFilterPipelines()
@@ -294,14 +391,31 @@ void AmbientMaps::destroyFilterPipelines()
     }
 }
 
-bool AmbientMaps::bake(Texture &skybox, uint32_t faceSize, float skyYaw)
+bool AmbientMaps::bake(Texture &skybox, uint32_t faceSize, float skyYaw, std::optional<std::uint64_t> skyboxFacesHash)
 {
     bakedOnce = false;
+    fromCache = false;
     if (!device || descriptors.sets().size() < kAmbientBakeDraws || !skyboxToCube || !skybox.getImageView()) {
         spdlog::warn("AmbientMaps: nothing to bake with; the scene keeps the analytic ambient.");
         return false;
     }
     const auto started = std::chrono::steady_clock::now();
+    const std::optional<AmbientBakeKey> key = cacheKey(skybox, faceSize, skyYaw, skyboxFacesHash);
+    if (key && loadFromCache(*key)) {
+        bakedOnce = true;
+        fromCache = true;
+        spdlog::info("AmbientMaps: loaded the cached bake in {} ms.", millisecondsSince(started));
+        return true;
+    }
+    if (!drawBake(skybox, faceSize, skyYaw)) { return false; }
+    bakedOnce = true;
+    spdlog::info("AmbientMaps: baked in {} ms.", millisecondsSince(started));
+    if (key) { storeInCache(*key); }
+    return true;
+}
+
+bool AmbientMaps::drawBake(Texture &skybox, uint32_t faceSize, float skyYaw)
+{
     const vk::Device logical = device->getLogicalDevice();
     std::vector<vk::ImageView> transientViews;
     auto *mapped = static_cast<char *>(params.getMappedData());
@@ -437,20 +551,202 @@ bool AmbientMaps::bake(Texture &skybox, uint32_t faceSize, float skyYaw)
         spdlog::error("AmbientMaps: the bake did not submit; the scene keeps the analytic ambient.");
         return false;
     }
-    bakedOnce = true;
-    spdlog::info("AmbientMaps: baked in {} ms.",
-      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count());
     return true;
 }
 
-void AmbientMaps::shaderHotReload(Texture &skybox, uint32_t faceSize, float skyYaw)
+std::array<vk::Image, 5> AmbientMaps::cachedImages()
+{
+    return {
+        environment.getImage(), sunMask.getImage(), irradiance.getImage(), prefiltered.getImage(), brdfLut.getImage()
+    };
+}
+
+std::optional<AmbientBakeKey> AmbientMaps::cacheKey(const Texture &skybox,
+  uint32_t faceSize,
+  float skyYaw,
+  std::optional<std::uint64_t> skyboxFacesHash) const
+{
+    if (!cacheDirectory || !skyboxFacesHash || !shaderHash) { return std::nullopt; }
+    const vk::PhysicalDeviceProperties properties = device->getPhysicalDevice().getProperties();
+    AmbientBakeKey key;
+    key.skyboxFacesHash = *skyboxFacesHash;
+    key.skyboxFaceSize = faceSize;
+    key.skyboxFormat = static_cast<std::uint32_t>(skybox.getFormat());
+    key.skyYaw = skyYaw;
+    key.shaderHash = *shaderHash;
+    key.vendorId = properties.vendorID;
+    key.deviceId = properties.deviceID;
+    key.driverVersion = properties.driverVersion;
+    std::copy(properties.pipelineCacheUUID.begin(), properties.pipelineCacheUUID.end(), key.pipelineCacheUuid.begin());
+    key.cubeFormat = static_cast<std::uint32_t>(kCubeFormat);
+    key.lutFormat = static_cast<std::uint32_t>(kLutFormat);
+    key.environmentSize = kAmbientEnvironmentSize;
+    key.environmentMips = kAmbientEnvironmentMips;
+    key.irradianceSize = kAmbientIrradianceSize;
+    key.prefilterSize = kAmbientPrefilterSize;
+    key.prefilterMips = kAmbientPrefilterMips;
+    key.prefilterSamples = kAmbientPrefilterSamples;
+    key.brdfLutSize = kAmbientBrdfLutSize;
+    key.bakeRevision = kAmbientBakeRevision;
+    return key;
+}
+
+bool AmbientMaps::loadFromCache(const AmbientBakeKey &key)
+{
+    const AmbientBakeCacheLoad load = readAmbientBakeCache(*cacheDirectory, key, kCachedMapBytes);
+    switch (load.status) {
+    case AmbientBakeCacheStatus::Missing:
+        spdlog::info("AmbientMaps: no cached bake at {}; baking.", load.file);
+        return false;
+    case AmbientBakeCacheStatus::Rejected:
+        spdlog::warn("AmbientMaps: ignoring the cached bake {}: {}; baking.", load.file, load.reason);
+        return false;
+    case AmbientBakeCacheStatus::Loaded:
+        break;
+    }
+    if (!upload(load.payload)) {
+        spdlog::warn("AmbientMaps: the cached bake {} did not upload; baking.", load.file);
+        return false;
+    }
+    return true;
+}
+
+void AmbientMaps::storeInCache(const AmbientBakeKey &key)
+{
+    const std::optional<std::vector<std::byte>> payload = readBack();
+    if (!payload) {
+        spdlog::warn("AmbientMaps: the bake could not be read back; nothing cached.");
+        return;
+    }
+    const AmbientBakeCacheWrite write = writeAmbientBakeCache(*cacheDirectory, key, *payload);
+    if (!write.written) {
+        spdlog::warn("AmbientMaps: the bake was not cached at {}: {}.", write.file, write.reason);
+        return;
+    }
+    spdlog::info("AmbientMaps: cached the bake at {}.", write.file);
+}
+
+std::optional<std::vector<std::byte>> AmbientMaps::readBack()
+{
+    if (!device || !mapsCreated) { return std::nullopt; }
+    const vk::Device logical = device->getLogicalDevice();
+    VulkanBuffer staging;
+    staging.create(device,
+      "IBL cache readback",
+      kCachedMapBytes,
+      vk::BufferUsageFlagBits::eTransferDst,
+      vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent,
+      {},
+      vk::MemoryPropertyFlagBits::eHostCached);
+    vk::CommandBuffer commandBuffer =
+      VulkanRendererInternals::CommandBufferManager::beginCommandBuffer(logical, commandPool);
+    if (!commandBuffer) { return std::nullopt; }
+
+    // Every map rests in eShaderReadOnlyOptimal, after a bake, a load or the zeroing in init.
+    const std::array<vk::Image, 5> images = cachedImages();
+    std::array<vk::ImageMemoryBarrier2, 5> barriers{};
+    for (std::size_t i = 0; i < images.size(); ++i) {
+        barriers[i] = cachedMapBarrier(images[i],
+          kCachedMapShapes[i],
+          vk::ImageLayout::eShaderReadOnlyOptimal,
+          vk::ImageLayout::eTransferSrcOptimal,
+          vk::PipelineStageFlagBits2::eAllCommands,
+          vk::AccessFlagBits2::eNone,
+          vk::PipelineStageFlagBits2::eCopy,
+          vk::AccessFlagBits2::eTransferRead);
+    }
+    recordImageBarriers(commandBuffer, barriers);
+    vk::DeviceSize offset = 0;
+    for (std::size_t i = 0; i < images.size(); ++i) {
+        const std::vector<vk::BufferImageCopy> regions = cachedMapRegions(kCachedMapShapes[i], offset);
+        commandBuffer.copyImageToBuffer(images[i], vk::ImageLayout::eTransferSrcOptimal, staging.getBuffer(), regions);
+    }
+    for (std::size_t i = 0; i < images.size(); ++i) {
+        barriers[i] = cachedMapBarrier(images[i],
+          kCachedMapShapes[i],
+          vk::ImageLayout::eTransferSrcOptimal,
+          vk::ImageLayout::eShaderReadOnlyOptimal,
+          vk::PipelineStageFlagBits2::eCopy,
+          vk::AccessFlagBits2::eNone,
+          vk::PipelineStageFlagBits2::eAllCommands,
+          vk::AccessFlagBits2::eShaderSampledRead);
+    }
+    recordImageBarriers(commandBuffer, barriers);
+    recordBufferBarrier(commandBuffer,
+      buildBufferMemoryBarrier(staging.getBuffer(),
+        vk::PipelineStageFlagBits2::eCopy,
+        vk::AccessFlagBits2::eTransferWrite,
+        vk::PipelineStageFlagBits2::eHost,
+        vk::AccessFlagBits2::eHostRead));
+    const bool submitted = VulkanRendererInternals::CommandBufferManager::endAndSubmitCommandBuffer(
+      logical, commandPool, device->getGraphicsQueue(), commandBuffer);
+    if (!submitted) { return std::nullopt; }
+    const auto *mapped = static_cast<const std::byte *>(staging.getMappedData());
+    return std::vector<std::byte>(mapped, mapped + kCachedMapBytes);
+}
+
+bool AmbientMaps::upload(std::span<const std::byte> payload)
+{
+    if (payload.size() != kCachedMapBytes) { return false; }
+    const vk::Device logical = device->getLogicalDevice();
+    VulkanBuffer staging;
+    staging.create(device,
+      "IBL cache upload",
+      kCachedMapBytes,
+      vk::BufferUsageFlagBits::eTransferSrc,
+      vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
+    std::memcpy(staging.getMappedData(), payload.data(), payload.size());
+    vk::CommandBuffer commandBuffer =
+      VulkanRendererInternals::CommandBufferManager::beginCommandBuffer(logical, commandPool);
+    if (!commandBuffer) { return false; }
+
+    // UNDEFINED: the copy overwrites every texel; eAllCommands waits out any earlier sampling of the old maps.
+    const std::array<vk::Image, 5> images = cachedImages();
+    std::array<vk::ImageMemoryBarrier2, 5> barriers{};
+    for (std::size_t i = 0; i < images.size(); ++i) {
+        barriers[i] = cachedMapBarrier(images[i],
+          kCachedMapShapes[i],
+          vk::ImageLayout::eUndefined,
+          vk::ImageLayout::eTransferDstOptimal,
+          vk::PipelineStageFlagBits2::eAllCommands,
+          vk::AccessFlagBits2::eNone,
+          vk::PipelineStageFlagBits2::eCopy,
+          vk::AccessFlagBits2::eTransferWrite);
+    }
+    recordImageBarriers(commandBuffer, barriers);
+    vk::DeviceSize offset = 0;
+    for (std::size_t i = 0; i < images.size(); ++i) {
+        const std::vector<vk::BufferImageCopy> regions = cachedMapRegions(kCachedMapShapes[i], offset);
+        commandBuffer.copyBufferToImage(staging.getBuffer(), images[i], vk::ImageLayout::eTransferDstOptimal, regions);
+    }
+    // As a bake's last barriers leave them: sampled from every stage, ray tracing included.
+    for (std::size_t i = 0; i < images.size(); ++i) {
+        barriers[i] = cachedMapBarrier(images[i],
+          kCachedMapShapes[i],
+          vk::ImageLayout::eTransferDstOptimal,
+          vk::ImageLayout::eShaderReadOnlyOptimal,
+          vk::PipelineStageFlagBits2::eCopy,
+          vk::AccessFlagBits2::eTransferWrite,
+          vk::PipelineStageFlagBits2::eAllCommands,
+          vk::AccessFlagBits2::eShaderSampledRead);
+    }
+    recordImageBarriers(commandBuffer, barriers);
+    const bool submitted = VulkanRendererInternals::CommandBufferManager::endAndSubmitCommandBuffer(
+      logical, commandPool, device->getGraphicsQueue(), commandBuffer);
+    return submitted;
+}
+
+void AmbientMaps::shaderHotReload(Texture &skybox,
+  uint32_t faceSize,
+  float skyYaw,
+  std::optional<std::uint64_t> skyboxFacesHash)
 {
     // Without the sets init built no pipeline, and the layout would name a set layout that does not exist.
     if (!device || descriptors.sets().size() < kAmbientBakeDraws) { return; }
     destroyFilterPipelines();
     destroyPipelineAndLayout(device->getLogicalDevice(), brdfTable, pipelineLayout);
     createPipelines();
-    (void)bake(skybox, faceSize, skyYaw);
+    (void)bake(skybox, faceSize, skyYaw, skyboxFacesHash);
 }
 
 void AmbientMaps::cleanUp()
@@ -471,6 +767,8 @@ void AmbientMaps::cleanUp()
     environment.cleanUp();
     mapsCreated = false;
     bakedOnce = false;
+    fromCache = false;
+    shaderHash.reset();
     device = nullptr;
 }
 

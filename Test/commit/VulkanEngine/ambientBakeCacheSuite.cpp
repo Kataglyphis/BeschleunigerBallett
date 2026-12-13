@@ -1,0 +1,357 @@
+// The IBL bake's disk cache: its key and file format on the CPU, and a cached bake loading the bytes a bake drew.
+
+#include "GpuTestGuard.hpp"
+#include "ScopedEnvVar.hpp"
+#include "ScopedTempDir.hpp"
+#include "common/Utilities.hpp"
+#include "scene/sky_box/AmbientBakeCache.hpp"
+#include <gtest/gtest.h>
+#include <vulkan/vulkan.hpp>
+#define GLFW_INCLUDE_NONE
+#include <GLFW/glfw3.h>
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <system_error>
+#include <vector>
+
+import kataglyphis.vulkan.ambient_maps;
+import kataglyphis.vulkan.device;
+import kataglyphis.vulkan.instance;
+import kataglyphis.vulkan.sky_box;
+import kataglyphis.vulkan.texture;
+import kataglyphis.vulkan.window;
+
+namespace {
+
+using Kataglyphis::AmbientBakeCacheStatus;
+using Kataglyphis::AmbientBakeKey;
+using Kataglyphis::TestSupport::ScopedEnvVar;
+using Kataglyphis::TestSupport::ScopedTempDir;
+
+AmbientBakeKey sampleKey()
+{
+    AmbientBakeKey key;
+    key.skyboxFacesHash = 0x1234'5678'9abc'def0ULL;
+    key.skyboxFaceSize = 512;
+    key.skyboxFormat = 43;
+    key.skyYaw = 0.5F;
+    key.shaderHash = 0x0fed'cba9'8765'4321ULL;
+    key.vendorId = 0x10005;
+    key.deviceId = 7;
+    key.driverVersion = 3;
+    for (std::size_t i = 0; i < key.pipelineCacheUuid.size(); ++i) {
+        key.pipelineCacheUuid[i] = static_cast<std::uint8_t>(i + 1);
+    }
+    key.cubeFormat = 97;
+    key.lutFormat = 83;
+    key.environmentSize = 128;
+    key.environmentMips = 5;
+    key.irradianceSize = 32;
+    key.prefilterSize = 128;
+    key.prefilterMips = 5;
+    key.prefilterSamples = 256;
+    key.brdfLutSize = 256;
+    key.bakeRevision = 1;
+    return key;
+}
+
+std::vector<std::byte> samplePayload(std::size_t size)
+{
+    std::vector<std::byte> payload(size);
+    for (std::size_t i = 0; i < size; ++i) { payload[i] = static_cast<std::byte>((i * 31U + 7U) & 0xFFU); }
+    return payload;
+}
+
+std::vector<std::filesystem::path> filesIn(const std::filesystem::path &directory)
+{
+    std::vector<std::filesystem::path> files;
+    std::error_code error;
+    for (std::filesystem::directory_iterator it(directory, error), end; !error && it != end; it.increment(error)) {
+        files.push_back(it->path());
+    }
+    return files;
+}
+
+void writeBytes(const std::filesystem::path &path, std::span<const std::byte> bytes)
+{
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    out.write(reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+}
+
+}// namespace
+
+TEST(AmbientBakeCacheUnit, FnvMatchesItsPublishedVectors)
+{
+    EXPECT_EQ(Kataglyphis::fnv1a64({}), 0xcbf29ce484222325ULL);
+    const std::array<std::byte, 1> a = { std::byte{ 'a' } };
+    EXPECT_EQ(Kataglyphis::fnv1a64(a), 0xaf63dc4c8601ec8cULL);
+}
+
+// A field the serialization forgets would let two different bakes share one file.
+TEST(AmbientBakeCacheUnit, EveryInputOfTheBakeChangesTheKey)
+{
+    const AmbientBakeKey base = sampleKey();
+    const std::vector<std::byte> baseBytes = Kataglyphis::serializeAmbientBakeKey(base);
+    EXPECT_EQ(baseBytes.size(), Kataglyphis::kAmbientBakeKeyBytes);
+    const std::filesystem::path basePath = Kataglyphis::ambientBakeCachePath("cache", base);
+
+    const std::vector<std::pair<const char *, std::function<void(AmbientBakeKey &)>>> changes = {
+        { "skyboxFacesHash", [](AmbientBakeKey &k) { k.skyboxFacesHash ^= 1U; } },
+        { "skyboxFaceSize", [](AmbientBakeKey &k) { k.skyboxFaceSize = 256; } },
+        { "skyboxFormat", [](AmbientBakeKey &k) { k.skyboxFormat = 37; } },
+        { "skyYaw", [](AmbientBakeKey &k) { k.skyYaw = 0.25F; } },
+        { "shaderHash", [](AmbientBakeKey &k) { k.shaderHash ^= 1ULL << 63U; } },
+        { "vendorId", [](AmbientBakeKey &k) { k.vendorId = 0x1002; } },
+        { "deviceId", [](AmbientBakeKey &k) { k.deviceId = 8; } },
+        { "driverVersion", [](AmbientBakeKey &k) { k.driverVersion = 4; } },
+        { "pipelineCacheUuid", [](AmbientBakeKey &k) { k.pipelineCacheUuid[15] = 0xFF; } },
+        { "cubeFormat", [](AmbientBakeKey &k) { k.cubeFormat = 109; } },
+        { "lutFormat", [](AmbientBakeKey &k) { k.lutFormat = 103; } },
+        { "environmentSize", [](AmbientBakeKey &k) { k.environmentSize = 64; } },
+        { "environmentMips", [](AmbientBakeKey &k) { k.environmentMips = 4; } },
+        { "irradianceSize", [](AmbientBakeKey &k) { k.irradianceSize = 16; } },
+        { "prefilterSize", [](AmbientBakeKey &k) { k.prefilterSize = 64; } },
+        { "prefilterMips", [](AmbientBakeKey &k) { k.prefilterMips = 4; } },
+        { "prefilterSamples", [](AmbientBakeKey &k) { k.prefilterSamples = 128; } },
+        { "brdfLutSize", [](AmbientBakeKey &k) { k.brdfLutSize = 128; } },
+        { "bakeRevision", [](AmbientBakeKey &k) { k.bakeRevision = 2; } },
+    };
+    for (const auto &[field, change] : changes) {
+        AmbientBakeKey changed = base;
+        change(changed);
+        EXPECT_NE(Kataglyphis::serializeAmbientBakeKey(changed), baseBytes) << field << " is not part of the key";
+        EXPECT_NE(Kataglyphis::ambientBakeCachePath("cache", changed), basePath) << field << " shares the file name";
+    }
+}
+
+TEST(AmbientBakeCacheUnit, AnEncodedFileDecodesToItsPayload)
+{
+    const AmbientBakeKey key = sampleKey();
+    const std::vector<std::byte> payload = samplePayload(1000);
+    const std::vector<std::byte> file = Kataglyphis::encodeAmbientBakeCache(key, payload);
+    const Kataglyphis::AmbientBakeCacheLoad load = Kataglyphis::decodeAmbientBakeCache(file, key, payload.size());
+    ASSERT_EQ(load.status, AmbientBakeCacheStatus::Loaded) << load.reason;
+    EXPECT_EQ(load.payload, payload);
+}
+
+TEST(AmbientBakeCacheUnit, ATruncatedOrPaddedFileIsRejected)
+{
+    const AmbientBakeKey key = sampleKey();
+    const std::vector<std::byte> payload = samplePayload(1000);
+    const std::vector<std::byte> file = Kataglyphis::encodeAmbientBakeCache(key, payload);
+    for (const std::size_t length : { std::size_t{ 0 },
+           std::size_t{ 7 },
+           std::size_t{ 16 },
+           std::size_t{ 40 },
+           file.size() - payload.size(),
+           file.size() - 1 }) {
+        const auto load = Kataglyphis::decodeAmbientBakeCache(std::span(file).first(length), key, payload.size());
+        EXPECT_EQ(load.status, AmbientBakeCacheStatus::Rejected) << "a file cut to " << length << " bytes loaded";
+        EXPECT_FALSE(load.reason.empty());
+    }
+    std::vector<std::byte> padded = file;
+    padded.push_back(std::byte{ 0 });
+    EXPECT_EQ(
+      Kataglyphis::decodeAmbientBakeCache(padded, key, payload.size()).status, AmbientBakeCacheStatus::Rejected);
+}
+
+// Every byte of the file is either checked against the key or covered by the checksum.
+TEST(AmbientBakeCacheUnit, AnyFlippedByteIsRejected)
+{
+    const AmbientBakeKey key = sampleKey();
+    const std::vector<std::byte> payload = samplePayload(64);
+    const std::vector<std::byte> file = Kataglyphis::encodeAmbientBakeCache(key, payload);
+    for (std::size_t at = 0; at < file.size(); ++at) {
+        std::vector<std::byte> corrupt = file;
+        corrupt[at] ^= std::byte{ 0x01 };
+        EXPECT_EQ(
+          Kataglyphis::decodeAmbientBakeCache(corrupt, key, payload.size()).status, AmbientBakeCacheStatus::Rejected)
+          << "flipping byte " << at << " of " << file.size() << " still loaded";
+    }
+}
+
+TEST(AmbientBakeCacheUnit, AnotherVersionKeyOrSizeIsRejectedWithItsReason)
+{
+    const AmbientBakeKey key = sampleKey();
+    const std::vector<std::byte> payload = samplePayload(100);
+    std::vector<std::byte> file = Kataglyphis::encodeAmbientBakeCache(key, payload);
+
+    AmbientBakeKey other = key;
+    other.skyYaw = -0.5F;
+    const auto wrongKey = Kataglyphis::decodeAmbientBakeCache(file, other, payload.size());
+    EXPECT_EQ(wrongKey.status, AmbientBakeCacheStatus::Rejected);
+    EXPECT_NE(wrongKey.reason.find("key"), std::string::npos) << wrongKey.reason;
+
+    const auto wrongSize = Kataglyphis::decodeAmbientBakeCache(file, key, payload.size() + 8);
+    EXPECT_EQ(wrongSize.status, AmbientBakeCacheStatus::Rejected);
+    EXPECT_NE(wrongSize.reason.find("payload"), std::string::npos) << wrongSize.reason;
+
+    // The version is the little-endian word after the eight magic bytes.
+    file[8] = static_cast<std::byte>(Kataglyphis::kAmbientBakeCacheFormatVersion + 1U);
+    const auto wrongVersion = Kataglyphis::decodeAmbientBakeCache(file, key, payload.size());
+    EXPECT_EQ(wrongVersion.status, AmbientBakeCacheStatus::Rejected);
+    EXPECT_NE(wrongVersion.reason.find("version"), std::string::npos) << wrongVersion.reason;
+}
+
+TEST(AmbientBakeCacheUnit, AWrittenFileReadsBackAndLeavesNoTemporaryFile)
+{
+    const ScopedTempDir temp("ibl-cache-unit");
+    ASSERT_FALSE(temp.path().empty());
+    const std::filesystem::path directory = temp.path() / "nested" / "cache";
+    const AmbientBakeKey key = sampleKey();
+    const std::vector<std::byte> payload = samplePayload(4096);
+
+    EXPECT_EQ(
+      Kataglyphis::readAmbientBakeCache(directory, key, payload.size()).status, AmbientBakeCacheStatus::Missing);
+    const Kataglyphis::AmbientBakeCacheWrite write = Kataglyphis::writeAmbientBakeCache(directory, key, payload);
+    ASSERT_TRUE(write.written) << write.reason;
+    // A second writer of the same key replaces the file whole, as a parallel test process would.
+    ASSERT_TRUE(Kataglyphis::writeAmbientBakeCache(directory, key, payload).written);
+    const std::vector<std::filesystem::path> files = filesIn(directory);
+    ASSERT_EQ(files.size(), 1U) << "a temporary file was left beside the cache file";
+    EXPECT_EQ(files.front(), Kataglyphis::ambientBakeCachePath(directory, key));
+
+    const Kataglyphis::AmbientBakeCacheLoad load = Kataglyphis::readAmbientBakeCache(directory, key, payload.size());
+    ASSERT_EQ(load.status, AmbientBakeCacheStatus::Loaded) << load.reason;
+    EXPECT_EQ(load.payload, payload);
+
+    AmbientBakeKey other = key;
+    other.skyboxFaceSize = 1024;
+    EXPECT_EQ(
+      Kataglyphis::readAmbientBakeCache(directory, other, payload.size()).status, AmbientBakeCacheStatus::Missing);
+}
+
+TEST(AmbientBakeCacheUnit, ATruncatedFileOnDiskIsRejected)
+{
+    const ScopedTempDir temp("ibl-cache-truncated");
+    ASSERT_FALSE(temp.path().empty());
+    const AmbientBakeKey key = sampleKey();
+    const std::vector<std::byte> payload = samplePayload(4096);
+    const std::vector<std::byte> file = Kataglyphis::encodeAmbientBakeCache(key, payload);
+    writeBytes(Kataglyphis::ambientBakeCachePath(temp.path(), key), std::span(file).first(file.size() / 2));
+
+    const Kataglyphis::AmbientBakeCacheLoad load = Kataglyphis::readAmbientBakeCache(temp.path(), key, payload.size());
+    EXPECT_EQ(load.status, AmbientBakeCacheStatus::Rejected);
+    EXPECT_TRUE(load.payload.empty());
+    EXPECT_FALSE(load.file.empty());
+}
+
+TEST(AmbientBakeCacheUnit, TheFolderComesFromTheEnvironmentAndEmptyMeansNone)
+{
+    {
+        const ScopedEnvVar unset(Kataglyphis::kAmbientBakeCacheVariable, "");
+        EXPECT_FALSE(Kataglyphis::ambientBakeCacheDirectory().has_value());
+    }
+    const ScopedEnvVar set(Kataglyphis::kAmbientBakeCacheVariable, "some/cache");
+    const auto directory = Kataglyphis::ambientBakeCacheDirectory();
+    ASSERT_TRUE(directory.has_value());
+    EXPECT_EQ(*directory, std::filesystem::path("some/cache"));
+}
+
+TEST(AmbientBakeCacheUnit, ShaderHashesFollowTheBytesAndRefuseAMissingFile)
+{
+    const ScopedTempDir temp("ibl-cache-shaders");
+    ASSERT_FALSE(temp.path().empty());
+    const std::filesystem::path shader = temp.path() / "ibl.fs_irradiance.spv";
+    writeBytes(shader, samplePayload(64));
+    const std::array<std::filesystem::path, 1> files = { shader };
+    const std::optional<std::uint64_t> before = Kataglyphis::hashFiles(files);
+    ASSERT_TRUE(before.has_value());
+    writeBytes(shader, samplePayload(65));
+    const std::optional<std::uint64_t> after = Kataglyphis::hashFiles(files);
+    ASSERT_TRUE(after.has_value());
+    EXPECT_NE(*before, *after);
+
+    const std::array<std::filesystem::path, 2> missing = { shader, temp.path() / "no-such.spv" };
+    EXPECT_FALSE(Kataglyphis::hashFiles(missing).has_value());
+}
+
+namespace {
+
+// A window's surface on an instance, the device on it and a pool: what SkyBox and AmbientMaps need, no renderer.
+struct BakeDevice
+{
+    std::unique_ptr<Kataglyphis::Frontend::Window> window = std::make_unique<Kataglyphis::Frontend::Window>(320, 240);
+    std::shared_ptr<Kataglyphis::VulkanInstance> instance = std::make_shared<Kataglyphis::VulkanInstance>();
+    std::shared_ptr<Kataglyphis::VulkanDevice> device;
+    vk::CommandPool pool{};
+
+    BakeDevice()
+    {
+        VkSurfaceKHR surface = VK_NULL_HANDLE;
+        Kataglyphis::vkCheck(
+          glfwCreateWindowSurface(instance->getVulkanInstance(), window->get_window(), nullptr, &surface),
+          "Failed to create a surface!");
+        device = std::make_shared<Kataglyphis::VulkanDevice>(instance, vk::SurfaceKHR(surface));
+        vk::CommandPoolCreateInfo pool_info{};
+        pool_info.flags = vk::CommandPoolCreateFlagBits::eResetCommandBuffer;
+        pool_info.queueFamilyIndex = device->getGraphicsQueueFamily();
+        pool =
+          Kataglyphis::vkCheck(device->getLogicalDevice().createCommandPool(pool_info), "Failed to create a pool!");
+    }
+    BakeDevice(const BakeDevice &) = delete;
+    BakeDevice &operator=(const BakeDevice &) = delete;
+    ~BakeDevice()
+    {
+        if (pool) { device->getLogicalDevice().destroyCommandPool(pool); }
+    }
+};
+
+}// namespace
+
+// The cache stores what the GPU drew and uploads it back, so a loaded bake equals a drawn one byte for byte.
+TEST(Integration, ACachedIblBakeLoadsTheBytesTheBakeDrew)
+{
+    SKIP_WITHOUT_GPU();
+
+    const ScopedTempDir cache("ibl-bake-cache");
+    ASSERT_FALSE(cache.path().empty());
+    const std::string folder = cache.path().string();
+    const ScopedEnvVar use_cache(Kataglyphis::kAmbientBakeCacheVariable, folder.c_str());
+
+    const BakeDevice gpu;
+    Kataglyphis::SkyBox sky;
+    sky.init(gpu.device, gpu.pool, 1);
+    Kataglyphis::Texture *cube = sky.getCubeMapTexture();
+    ASSERT_NE(cube, nullptr);
+    ASSERT_TRUE(sky.getCubeFacesHash().has_value()) << "SkyBox hashed no faces with the cache folder set";
+    constexpr float kYaw = 0.75F;
+
+    std::optional<std::vector<std::byte>> drawn;
+    {
+        Kataglyphis::AmbientMaps first;
+        first.init(gpu.device, gpu.pool);
+        ASSERT_TRUE(first.bake(*cube, sky.getCubeFaceSize(), kYaw, sky.getCubeFacesHash()));
+        EXPECT_FALSE(first.loadedFromCache()) << "an empty folder served a bake";
+        drawn = first.readBack();
+    }
+    ASSERT_TRUE(drawn.has_value()) << "the drawn maps could not be read back";
+    EXPECT_TRUE(std::any_of(drawn->begin(), drawn->end(), [](std::byte b) { return b != std::byte{ 0 }; }))
+      << "the bake left every map zero, so the comparison below measures nothing";
+    EXPECT_EQ(filesIn(cache.path()).size(), 1U) << "the bake was not kept, or left a temporary file";
+
+    std::optional<std::vector<std::byte>> loaded;
+    {
+        Kataglyphis::AmbientMaps second;
+        second.init(gpu.device, gpu.pool);
+        ASSERT_TRUE(second.bake(*cube, sky.getCubeFaceSize(), kYaw, sky.getCubeFacesHash()));
+        EXPECT_TRUE(second.loadedFromCache()) << "the second bake drew again instead of loading the first";
+        EXPECT_TRUE(second.baked());
+        loaded = second.readBack();
+    }
+    ASSERT_TRUE(loaded.has_value()) << "the loaded maps could not be read back";
+    ASSERT_EQ(loaded->size(), drawn->size());
+    const auto mismatch = std::mismatch(drawn->begin(), drawn->end(), loaded->begin());
+    EXPECT_TRUE(mismatch.first == drawn->end())
+      << "the loaded maps differ from the drawn ones at byte " << (mismatch.first - drawn->begin());
+}

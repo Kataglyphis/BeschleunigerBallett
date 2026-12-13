@@ -142,6 +142,7 @@
   {"test": "GoldenRender.AMirrorFacingThePhotoSunReflectsTheSkyAroundIt", "twin": "traced_modes.rs::a_mirror_facing_a_photo_skys_sun_returns_the_sky_around_it"},
   {"test": "GoldenRender.ThePhotoSunIsDrawnWhereTheLightIs", "twin": "photo_sky.rs::the_photo_sun_is_drawn_where_the_light_is"},
   {"test": "GoldenRender.AFailedAmbientBakeLeavesSampleableMapsAndTheAnalyticSky", "reason": "gap: failed ambient bake leaves sampleable maps and the analytic sky"},
+  {"test": "Integration.ACachedIblBakeLoadsTheBytesTheBakeDrew", "reason": "C++ only: the IBL bake's disk cache for test processes, which the Rust renderer does not keep"},
   {"test": "GoldenRender.TheOcclusionMapDarkensTheSkysLightAndNotTheSuns", "reason": "gap: glTF occlusion map darkens the sky's light and not the sun's"},
   {"test": "GoldenRender.PostEncodesEachHdrTexelThroughAcesAndSrgb", "reason": "gap: the post pass encodes each HDR texel through ACES and sRGB (the nearest, shader_vectors.rs, checks the ACES kernel's vectors)"},
   {"test": "GoldenRender.FxaaSmoothsTheRasterStaircaseAndLeavesFlatRegionsAlone", "reason": "gap: FXAA on the raster path (the nearest, fxaa.rs, checks the deferred path only)"},
