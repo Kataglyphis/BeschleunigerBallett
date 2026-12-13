@@ -1,6 +1,8 @@
 // Goldens: the clouds dim the sun where their box blocks it, in every mode, and an empty box casts nothing.
 
 #include "ScopedDispatchFault.hpp"
+#include "common/LightDirection.hpp"
+#include <algorithm>
 
 // Last: it imports the engine.
 #include "GoldenRenderHarness.hpp"
@@ -8,6 +10,8 @@
 import kataglyphis.vulkan.renderer;
 
 using namespace Kataglyphis::TestSupport::GoldenRender;
+using Kataglyphis::Test::GoldenMetrics::compare_shadow_masks;
+using Kataglyphis::Test::GoldenMetrics::ShadowAgreement;
 using Kataglyphis::TestSupport::DispatchFault;
 using Kataglyphis::TestSupport::FaultedBuffers;
 using Kataglyphis::TestSupport::ScopedDispatchFault;
@@ -19,6 +23,8 @@ constexpr glm::vec3 kCloudCentre{ 0.0F, 8.0F, 12.0F };
 constexpr glm::vec3 kCloudHalf{ 2.5F, 1.5F, 2.5F };
 // Coverage 0 fills the box; at this density a few units of it let almost no sun through.
 constexpr float kCloudDensity = 8.0F;
+// The noise leaves kCloudDensity's core about 0.14 of the sun; eight times it leaves none a pixel can show.
+constexpr float kOpaqueCloudDensity = 64.0F;
 const WorldBox kCloudBox{ kCloudCentre - kCloudHalf, kCloudCentre + kCloudHalf };
 // Past the bilinear map's texels and the box outline's soft chord either side of the analytic edge.
 constexpr uint32_t kCoreBandPx = 6U;
@@ -53,7 +59,10 @@ void sun_only(EngineHarness &harness)
 }
 
 double luminance_at(const std::vector<float> &radiance, size_t pixel)
-{ return 0.2126 * radiance[pixel * 4U] + 0.7152 * radiance[pixel * 4U + 1U] + 0.0722 * radiance[pixel * 4U + 2U]; }
+{
+    return 0.2126 * static_cast<double>(radiance[pixel * 4U]) + 0.7152 * static_cast<double>(radiance[pixel * 4U + 1U])
+           + 0.0722 * static_cast<double>(radiance[pixel * 4U + 2U]);
+}
 
 double mean_luminance(const std::vector<float> &radiance, const std::vector<bool> &mask)
 {
@@ -290,6 +299,7 @@ TEST(GoldenRender, AnOpaqueCloudShadowMatchesACascadeShadow)
     scene_vars.skybox_enabled = false;
     harness.camera->set_camera_position(glm::vec3(0.0F, 6.0F, 26.0F));
     place_shadowing_box(scene_vars);
+    scene_vars.cloud_density_multiplier = kOpaqueCloudDensity;
     harness.render_frames(WARMUP_FRAMES);
     ASSERT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost while warming up.";
 
