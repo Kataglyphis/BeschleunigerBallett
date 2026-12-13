@@ -50,4 +50,21 @@ inline auto cloudShadowShape(const CloudShadowKey &key) -> CloudShadowKey
     return shape;
 }
 
+// What the map holds: a recorded bake counts once its command buffer is submitted, never for a dropped frame.
+struct CloudShadowBakes
+{
+    std::optional<CloudShadowKey> baked;
+    std::optional<CloudShadowKey> recorded;
+
+    [[nodiscard]] auto needed(const CloudShadowKey &key) const -> bool { return needsCloudShadowBake(baked, key); }
+    void record(const CloudShadowKey &key) { recorded = key; }
+    void submitted()
+    {
+        if (recorded.has_value()) { baked = recorded; }
+        recorded.reset();
+    }
+    void dropped() { recorded.reset(); }
+    void forget() { *this = CloudShadowBakes{}; }
+};
+
 }// namespace Kataglyphis

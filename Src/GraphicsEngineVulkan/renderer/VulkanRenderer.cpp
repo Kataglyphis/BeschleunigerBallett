@@ -1193,7 +1193,7 @@ bool Kataglyphis::VulkanRenderer::recordCommandsUnsubmittedForBenchmark()
     // None of these queries reach the GPU, so the next readback must not read them.
     gpuTiming.clearPassRecordedMask(image_index);
     // Nor does a cloud-shadow bake recorded here.
-    clouds.forgetShadowBake();
+    clouds.shadowBakeDropped();
     return recorded && ended;
 }
 
@@ -1422,6 +1422,7 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
         return;
     }
     breadcrumbs.markSubmitted(image_index);
+    clouds.shadowBakeSubmitted();
     std::ignore = frameSerials.markSubmitted(frameSync.currentFrame());
     consecutive_dropped_frames = 0;
     // Submitted: the frames after this one see the moved transforms in place.
@@ -1648,6 +1649,8 @@ bool Kataglyphis::VulkanRenderer::record_commands(uint32_t image_index,
     }
 
     vk::CommandBuffer &commandBuffer = command_buffers[image_index];
+    // A bake an earlier, dropped recording noted must not count when this one is submitted.
+    clouds.shadowBakeDropped();
     // Every caller has waited for this image's last frame, so its sets are free to rewrite.
     refreshStaleSceneDescriptors(image_index);
 
@@ -2029,6 +2032,7 @@ bool Kataglyphis::VulkanRenderer::submitScreenshot(Texture &target)
         return false;
     }
     breadcrumbs.markSubmitted(image_index);
+    clouds.shadowBakeSubmitted();
     screenshotCapture.bindSubmitFence(fence.get());
     uint32_t width = 0;
     uint32_t height = 0;

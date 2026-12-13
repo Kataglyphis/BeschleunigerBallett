@@ -214,3 +214,33 @@ TEST(CloudShadowKeyUnit, SettingsTheBakeIgnoresNeitherRebakeNorRestartTheMean)
     EXPECT_TRUE(key_with_clouds(Kataglyphis::cloudShadowShape(baked))
                 != key_with_clouds(Kataglyphis::cloudShadowShape(cloud_key({ .marchSteps = 8 }))));
 }
+
+// A recorded bake reaches the map only with its submit; a dropped frame's bake must be recorded again.
+TEST(CloudShadowKeyUnit, OnlyASubmittedBakeCountsAsTheMapsContent)
+{
+    const CloudShadowKey first = cloud_key({});
+    const CloudShadowKey turned = [&first] {
+        CloudShadowKey key = first;
+        key.lightDirection = glm::vec3(0.3F, -0.9F, 0.1F);
+        return key;
+    }();
+    Kataglyphis::CloudShadowBakes bakes;
+    bakes.record(first);
+    EXPECT_TRUE(bakes.needed(first)) << "a recorded, unsubmitted bake counted as the map's";
+    bakes.submitted();
+    EXPECT_FALSE(bakes.needed(first)) << "the submitted bake did not count";
+
+    bakes.record(turned);
+    bakes.dropped();
+    EXPECT_TRUE(bakes.needed(turned)) << "a dropped frame's bake counted as the map's";
+    EXPECT_FALSE(bakes.needed(first)) << "the dropped frame changed what the map holds";
+    // A later frame that records no bake must not commit the dropped one.
+    bakes.submitted();
+    EXPECT_TRUE(bakes.needed(turned)) << "a submit without a bake committed a dropped frame's";
+
+    bakes.record(turned);
+    bakes.submitted();
+    EXPECT_FALSE(bakes.needed(turned));
+    bakes.forget();
+    EXPECT_TRUE(bakes.needed(turned)) << "a forgotten map still counted its bake";
+}

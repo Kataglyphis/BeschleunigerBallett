@@ -53,6 +53,7 @@
   {"test": "GoldenRender.CloudCompositeAndTracedSkyAreFreeOfSyncHazards", "reason": "Vulkan only: sync validation of the trace-to-sky and cloud-to-post barriers"},
   {"test": "GoldenRender.CloudShadowRebakesAreFreeOfSyncHazards", "reason": "Vulkan only: sync validation of the cloud shadow bake against every mode's lighting read"},
   {"test": "GoldenRender.CloudShadowFallsWhereTheBoxBlocksTheSun", "twin": "clouds.rs::the_cloud_shadow_rebakes_only_when_its_clouds_or_sun_change"},
+  {"test": "GoldenRender.CloudShadowRebakesAfterAFrameThatRecordedItWasDropped", "reason": "Vulkan only: a frame dropped after recording its bake (wgpu submits every frame it encodes)"},
   {"test": "GoldenRender.CloudShadowsDarkenEveryModeAndAnEmptyBoxCastsNone", "twin": "feature_matrix.rs::the_cloud_shadow_darkens_every_mode_and_an_empty_box_casts_none"},
   {"test": "GoldenRender.AnOpaqueCloudShadowMatchesACascadeShadow", "twin": "feature_matrix.rs::an_opaque_cloud_shadow_matches_a_cascade_shadow"},
   {"test": "GoldenRender.SharedSceneTargetsAreFreeOfCrossFrameHazards", "reason": "Vulkan only: sync validation of scene targets shared by frames in flight"},

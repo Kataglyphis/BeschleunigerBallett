@@ -105,7 +105,7 @@ void Clouds::createTextures(vk::CommandPool commandPool)
       vk::ImageType::e2D,
       vk::ImageViewType::e2D,
       vk::Format::eR32Sfloat);
-    bakedShadow.reset();
+    shadowBakes.forget();
 }
 
 void Clouds::createFrameTargets(vk::CommandPool commandPool)
@@ -251,7 +251,7 @@ void Clouds::shaderHotReload(vk::DescriptorSetLayout sharedLayout)
     // The noise volume is content, not pipeline state, so it is not regenerated.
     createComputePipelines(sharedLayout);
     // A reloaded bake may write another map, so the next frame bakes again.
-    bakedShadow.reset();
+    shadowBakes.forget();
 }
 
 void Clouds::recordComputeCommands(vk::CommandBuffer &commandBuffer,
@@ -319,7 +319,7 @@ void Clouds::recordShadowBakeCommands(vk::CommandBuffer &commandBuffer,
       vk::PipelineBindPoint::eCompute, shadowPipelineLayout, 1, 1, &descriptorSets[0], 0, nullptr);
     commandBuffer.dispatch(
       kCloudShadowExtent / kCloudShadowWorkgroupSize, kCloudShadowExtent / kCloudShadowWorkgroupSize, 1);
-    bakedShadow = key;
+    shadowBakes.record(key);
 }
 
 void Clouds::setSceneDepth(vk::ImageView sceneDepthView, vk::ImageLayout layout, DepthVariant variant)
@@ -361,7 +361,7 @@ void Clouds::cleanUp()
     cloudHalfTexture.reset();
     if (cloudShadowTexture) { cloudShadowTexture->cleanUp(); }
     cloudShadowTexture.reset();
-    bakedShadow.reset();
+    shadowBakes.forget();
 
     device.reset();
 }

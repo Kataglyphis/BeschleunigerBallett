@@ -1,10 +1,16 @@
 // Goldens: the clouds dim the sun where their box blocks it, in every mode, and an empty box casts nothing.
 
+#include "ScopedDispatchFault.hpp"
+
+// Last: it imports the engine.
 #include "GoldenRenderHarness.hpp"
 
 import kataglyphis.vulkan.renderer;
 
 using namespace Kataglyphis::TestSupport::GoldenRender;
+using Kataglyphis::TestSupport::DispatchFault;
+using Kataglyphis::TestSupport::FaultedBuffers;
+using Kataglyphis::TestSupport::ScopedDispatchFault;
 
 namespace {
 
@@ -96,6 +102,13 @@ CloudShadowRegions cloud_shadow_regions(EngineHarness &harness, uint32_t width, 
         .core = shadow_core(cloud_only, width, height, kCoreBandPx),
         .lit = shadow_core(open, width, height, kCoreBandPx),
         .slab_core = shadow_core(slab_only, width, height, kCoreBandPx) };
+}
+
+// Whether the last recorded frame baked the cloud shadow map.
+bool recorded_cloud_shadow(const EngineHarness &harness)
+{
+    const std::vector<std::string> &stages = harness.renderer->renderStageRegistry().lastRecorded();
+    return std::find(stages.begin(), stages.end(), "cloud_shadow") != stages.end();
 }
 
 }// namespace
@@ -303,4 +316,39 @@ TEST(GoldenRender, AnOpaqueCloudShadowMatchesACascadeShadow)
         EXPECT_NEAR(cloud / slab, 1.0, 0.1) << "the strength mix treats an opaque cloud unlike a cascade shadow";
         EXPECT_LT(cloud, 0.8 * open) << "the cloud shadow is not a shadow at the default strength";
     }
+}
+
+// A frame dropped after it recorded the bake never ran it, so the map still holds the old sun's shadow.
+TEST(GoldenRender, CloudShadowRebakesAfterAFrameThatRecordedItWasDropped)
+{
+    SKIP_WITHOUT_GPU();
+
+    const ScopedModelOverride rig(SHADOW_RIG_MODEL);
+    EngineHarness harness;
+    harness.useForwardRaster();
+    auto &scene_vars = harness.settings.scene;
+    place_shadowing_box(scene_vars);
+    // Still clouds: only the sun's turn below may rebake.
+    for (float &axis : scene_vars.cloud_wind) { axis = 0.0F; }
+    harness.render_frames(WARMUP_FRAMES);
+    ASSERT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost while warming up.";
+    harness.render_frame();
+    ASSERT_FALSE(recorded_cloud_shadow(harness)) << "precondition: still clouds under a still sun keep their bake";
+
+    scene_vars.directional_light_direction[0] = -scene_vars.directional_light_direction[0];
+    {
+        const ScopedDispatchFault fault(
+          DispatchFault::End, 1, VK_ERROR_OUT_OF_DEVICE_MEMORY, FaultedBuffers::ResetInScope);
+        harness.render_frame();
+        EXPECT_GE(fault.calls(), 1) << "the frame never ended its command buffer";
+    }
+    ASSERT_TRUE(recorded_cloud_shadow(harness)) << "precondition: the dropped frame recorded the turned sun's bake";
+    ASSERT_FALSE(harness.renderer->hasFatalFrameError()) << "a dropped frame ended the run";
+
+    harness.render_frame();
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+    EXPECT_TRUE(recorded_cloud_shadow(harness))
+      << "the dropped frame's bake counted, so the map keeps the old sun's shadow until the next change";
+    harness.render_frame();
+    EXPECT_FALSE(recorded_cloud_shadow(harness)) << "the submitted bake did not count";
 }

@@ -45,15 +45,16 @@ class Clouds
       std::span<const vk::DescriptorSet> descriptorSets,
       DepthVariant variant);
 
-    // Bakes the clouds' optical depth towards the sun into the shadow map, in eGeneral, and remembers what it baked.
+    // Bakes the clouds' optical depth towards the sun into the shadow map, in eGeneral, and notes what it recorded.
     void recordShadowBakeCommands(vk::CommandBuffer &commandBuffer,
       std::span<const vk::DescriptorSet> descriptorSets,
       const CloudShadowKey &key);
-    // False while the map already holds a bake of exactly these clouds and this sun.
-    [[nodiscard]] bool shadowBakeNeeded(const CloudShadowKey &key) const
-    { return needsCloudShadowBake(bakedShadow, key); }
-    // A recorded bake that never reached the GPU: the next frame bakes again.
-    void forgetShadowBake() { bakedShadow.reset(); }
+    // False while the map already holds a submitted bake of exactly these clouds and this sun.
+    [[nodiscard]] bool shadowBakeNeeded(const CloudShadowKey &key) const { return shadowBakes.needed(key); }
+    // The frame's command buffer reached the queue, so its recorded bake is what the map holds.
+    void shadowBakeSubmitted() { shadowBakes.submitted(); }
+    // A command buffer that never reaches the queue leaves the map as it was.
+    void shadowBakeDropped() { shadowBakes.dropped(); }
 
     // The depth a variant's sets read, as NDC depth in `layout` at dispatch time.
     void setSceneDepth(vk::ImageView sceneDepthView, vk::ImageLayout layout, DepthVariant variant);
@@ -93,7 +94,7 @@ class Clouds
     std::unique_ptr<Kataglyphis::Texture> cloudOutputTexture;
     std::unique_ptr<Kataglyphis::Texture> cloudHalfTexture;
     std::unique_ptr<Kataglyphis::Texture> cloudShadowTexture;
-    std::optional<CloudShadowKey> bakedShadow;
+    CloudShadowBakes shadowBakes;
 
     DescriptorSetGroup cloudDescriptors;
     DescriptorSetGroup noiseDescriptors;
