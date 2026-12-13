@@ -1,5 +1,5 @@
-// A plain translation unit: bridge headers stay in .cpp files, and CubemapFaces.hpp declares this.
-#include "scene/sky_box/CubemapFaces.hpp"
+// SkyboxFaces.hpp, not CubemapFaces.hpp: GCC 16 mangles that header's vector-iterator == like utf8_path's.
+#include "scene/sky_box/SkyboxFaces.hpp"
 
 #include <cstdint>
 #include <string>
