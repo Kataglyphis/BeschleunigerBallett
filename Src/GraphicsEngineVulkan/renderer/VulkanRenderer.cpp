@@ -15,6 +15,7 @@ module;
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
 #include "renderer/pushConstants/PushConstantRayTracing.hpp"
 #include "scene/TextureFit.hpp"
+#include "scene/light/punctual_light/TileLightGrid.hpp"
 #include "scene/sky_box/SkyUniforms.hpp"
 #include "spdlog/spdlog.h"
 #include <optional>
