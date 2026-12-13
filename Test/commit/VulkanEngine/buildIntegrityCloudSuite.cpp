@@ -102,6 +102,40 @@ TEST(BuildIntegrity, CloudDispatchGridsMatchTheShaderWorkgroupSizes)
     EXPECT_EQ(entries, 2U) << clouds_path.string() << " should hold the march and the upsample entry";
 }
 
+// The host allocates and dispatches the map by its own constants; OxidANT's bake indexes it by the shader's.
+TEST(BuildIntegrity, CloudShadowBakeTilesTheSharedMap)
+{
+    const fs::path bake_path = slangRoot() / "compute" / "cloud_shadow_pass.slang";
+    const fs::path shared_path = sharedSlangRoot() / "common" / "cloud_shadow.slang";
+    const auto bake = readFileText(bake_path);
+    ASSERT_TRUE(bake.has_value()) << "missing " << bake_path.string();
+
+    const auto threads = parse_numthreads(bake_path);
+    ASSERT_TRUE(threads.has_value()) << "no [numthreads(...)] attribute found in " << bake_path.string();
+    EXPECT_EQ((*threads)[0], static_cast<int>(Kataglyphis::kCloudShadowWorkgroupSize)) << bake_path.string();
+    EXPECT_EQ((*threads)[1], static_cast<int>(Kataglyphis::kCloudShadowWorkgroupSize)) << bake_path.string();
+    EXPECT_EQ((*threads)[2], 1) << bake_path.string();
+
+    const auto shared = readFileText(shared_path);
+    ASSERT_TRUE(shared.has_value()) << "missing " << shared_path.string();
+    const auto constant = [&shared](const char *name) -> std::optional<int> {
+        std::smatch match;
+        const std::regex pattern(std::string(R"(static const int )") + name + R"(\s*=\s*([0-9]+)\s*;)");
+        if (!std::regex_search(*shared, match, pattern)) { return std::nullopt; }
+        return std::stoi(match[1].str());
+    };
+    EXPECT_EQ(constant("CLOUD_SHADOW_EXTENT"), std::optional(static_cast<int>(Kataglyphis::kCloudShadowExtent)))
+      << "CloudDispatch.hpp's kCloudShadowExtent sizes a map the shared bake indexes by another extent";
+    EXPECT_EQ(
+      constant("CLOUD_SHADOW_WORKGROUP"), std::optional(static_cast<int>(Kataglyphis::kCloudShadowWorkgroupSize)))
+      << "CloudDispatch.hpp's kCloudShadowWorkgroupSize is not the shared bake's tile";
+
+    EXPECT_NE(bake->find("cloud_shadow_bake("), std::string::npos)
+      << bake_path.string() << " must bake through OxidANT's cloud_shadow_bake, as the Rust renderer does";
+    EXPECT_NE(bake->find("cloud_unpack("), std::string::npos)
+      << bake_path.string() << " must unpack the SceneUBO through volumetric_clouds.slang's cloud_unpack";
+}
+
 // [min, max] of the num_march_steps clamp; std::nullopt when the expression is not found.
 std::optional<std::pair<float, float>> parse_cloud_march_steps_range(const std::string &contents)
 {

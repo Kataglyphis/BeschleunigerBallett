@@ -2,8 +2,11 @@
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include <optional>
 
+#include "common/SceneUboMarshal.hpp"
 #include "renderer/PathTracingHistory.hpp"
+#include "scene/atmospheric_effects/clouds/CloudShadowKey.hpp"
 
 using Kataglyphis::VulkanRendererInternals::PathTracingHistoryKey;
 
@@ -109,4 +112,74 @@ TEST(PathTracingHistoryUnit, TheFurnaceAndItsSurfaceInvalidateTheHistory)
         edit(changed.furnace);
         EXPECT_TRUE(on != changed) << "a furnace surface change kept the path-traced mean";
     }
+}
+
+namespace {
+
+using Kataglyphis::CloudShadowKey;
+
+// The default clouds under the default sun, their wind `wind` units along, as fillSceneUboClouds packs them.
+auto cloud_key(glm::vec3 wind, float density = 0.63F) -> CloudShadowKey
+{
+    Kataglyphis::VulkanRendererInternals::SceneUBO ubo{};
+    Kataglyphis::fillSceneUboClouds(ubo,
+      glm::vec3(630.0F, 3.15F, 630.0F),
+      density,
+      glm::vec3(-0.364F, 367.0F, -18.351F),
+      0.493F,
+      8,
+      3,
+      0.966F,
+      0.034F,
+      true,
+      wind);
+    ubo.dirLight.direction = glm::vec4(0.0F, -1.0F, 0.0F, 0.35F);
+    return Kataglyphis::makeCloudShadowKey(ubo);
+}
+
+auto key_with_clouds(const std::optional<CloudShadowKey> &clouds) -> PathTracingHistoryKey
+{
+    return makePathTracingHistoryKey(glm::mat4(1.0F),
+      glm::mat4(1.0F),
+      DirectionalLightData{
+        .direction = glm::vec4(0.0F, -1.0F, 0.0F, 0.35F), .color = glm::vec4(1.0F, 1.0F, 1.0F, 2.0F) },
+      4,
+      3,
+      true,
+      PathTracingFurnace{},
+      clouds);
+}
+
+}// namespace
+
+// The owner's rule: the mean averages the shadow the wind drifts, and restarts on everything else about it.
+TEST(PathTracingHistoryUnit, TheWindKeepsTheMeanAndEveryOtherCloudShadowChangeRestartsIt)
+{
+    const CloudShadowKey still = cloud_key(glm::vec3(0.0F));
+    const CloudShadowKey drifted = cloud_key(glm::vec3(40.0F, 0.0F, 15.0F));
+    ASSERT_TRUE(still != drifted) << "precondition: the wind moves the bake's key";
+    EXPECT_TRUE(
+      key_with_clouds(Kataglyphis::cloudShadowShape(still)) == key_with_clouds(Kataglyphis::cloudShadowShape(drifted)))
+      << "a drifting cloud shadow restarted the path-traced mean";
+
+    EXPECT_TRUE(key_with_clouds(Kataglyphis::cloudShadowShape(still))
+                != key_with_clouds(Kataglyphis::cloudShadowShape(cloud_key(glm::vec3(0.0F), 0.9F))))
+      << "a density change kept the path-traced mean";
+    EXPECT_TRUE(key_with_clouds(std::nullopt) != key_with_clouds(Kataglyphis::cloudShadowShape(still)))
+      << "switching cloud shadows on kept the path-traced mean";
+    EXPECT_TRUE(key_with_clouds(std::nullopt) == make_key()) << "a key without cloud shadows is the default one";
+}
+
+// The map rebakes while anything it reads moves, the wind included, and not while all of it holds still.
+TEST(CloudShadowKeyUnit, TheMapRebakesExactlyWhenTheCloudsOrTheSunChange)
+{
+    const CloudShadowKey baked = cloud_key(glm::vec3(0.0F));
+    EXPECT_TRUE(Kataglyphis::needsCloudShadowBake(std::nullopt, baked)) << "the first frame must bake";
+    EXPECT_FALSE(Kataglyphis::needsCloudShadowBake(baked, baked)) << "still clouds under a still sun rebaked";
+    EXPECT_TRUE(Kataglyphis::needsCloudShadowBake(baked, cloud_key(glm::vec3(4.0F, 0.0F, 1.5F))))
+      << "the wind drifted the clouds but the map kept their old shadow";
+    CloudShadowKey turned = baked;
+    turned.lightDirection = glm::vec3(0.3F, -0.9F, 0.1F);
+    EXPECT_TRUE(Kataglyphis::needsCloudShadowBake(baked, turned)) << "the sun turned but the map kept its old shadow";
+    EXPECT_TRUE(Kataglyphis::needsCloudShadowBake(baked, cloud_key(glm::vec3(0.0F), 0.9F)));
 }

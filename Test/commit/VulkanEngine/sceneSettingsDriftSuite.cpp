@@ -57,6 +57,7 @@ TEST(SceneSettingsDrift, DefaultsMatchOxidantsFieldByField)
     EXPECT_EQ(defaults.cloud_cirrus_effect, rust.clouds.cirrus);
     EXPECT_EQ(defaults.cloud_powder_effect, rust.clouds.powder);
     EXPECT_EQ(defaults.cloud_half_resolution, rust.clouds.half_resolution);
+    EXPECT_EQ(defaults.cloud_shadows, rust.clouds.shadows);
     for (std::size_t axis = 0; axis < 3; ++axis) {
         EXPECT_EQ(defaults.cloud_mesh_scale[axis], rust.clouds.scale[axis]) << "scale axis " << axis;
         EXPECT_EQ(defaults.cloud_mesh_offset[axis], rust.clouds.offset[axis]) << "offset axis " << axis;

@@ -348,6 +348,15 @@ TEST(BuildIntegrity, NoShaderCopiesASharedLeafModule)
         { "common/cloud_upsample.slang",
           std::regex(kDefines + R"((half_texel_depth|cloud_upsample))" + kGeneric),
           "a cloud upsample" },
+        { "common/cloud_shadow.slang",
+          std::regex(kDefines
+                     + R"((cloud_shadow_space|cloud_shadow_texel_position|cloud_shadow_bake|cloud_shadow_bilinear)"
+                       R"(|cloud_sun_transmittance))"
+                     + kGeneric),
+          "a cloud shadow map rule" },
+        { "common/cloud_shadow_map.slang",
+          std::regex(kDefines + R"(scene_cloud_transmittance\s*\()"),
+          "the engine's cloud shadow lookup" },
     };
 
     std::vector<std::string> violations;
