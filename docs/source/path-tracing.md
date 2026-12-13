@@ -191,6 +191,8 @@ first sample's index and let the chunk continue that stream.
   `skybox_enabled` carries the switch; toggling it or moving the Ambient
   restarts the running mean (`PathTracingHistoryKey::skyboxEnabled`, the
   light's direction with the ambient in `.w`).
+  The sun's NEE takes the clouds' transmittance ([`clouds.md`](clouds.md#cloud-shadows)); the wind keeps the
+  mean, every other cloud change restarts it.
 
 Self-intersection is guarded by a 1e-4 offset along the face normal **and**
 ray-query `t_min = 0.001` (matches the RT path).

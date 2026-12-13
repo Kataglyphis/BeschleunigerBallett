@@ -118,9 +118,8 @@ New in both:
 - [ ] `Shared` **Debug views, wireframe, debug lines and a GPU memory panel** (L, plan N5; the leaf modules
   are in since Phase 6). Material and G-buffer channels from a shared `debug_view.slang`, wireframe as a line
   list over an edge index buffer, `vmaGetHeapBudgets` with `VK_EXT_memory_budget`.
-- [ ] `Shared` **Cloud shadows** (M-L, plan N3; the shared shadow Slang (I10) and integrator (Phase 18) are in). Bake
-  T = exp(-light_optical_depth) into a light-space map covering the cloud box's projection; raster, RT and
-  both path tracers read the same map.
+- [ ] `Shared` **Clouds dim the ambient and IBL light under them** (M; the cloud shadow map is in). OxidANT's
+  BACKLOG owns the shared row; the engine wires the same factor into its ambient and IBL terms.
 - [b] `Shared` **A view file shared by both renderers** (L, plan N6; after the settings schema and the
   framing). serde types bridged as `view_to_json`/`view_from_json`, `--view` in both applications and the
   golden dump; it unblocks a per-pixel renderer comparison.

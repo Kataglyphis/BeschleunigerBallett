@@ -238,6 +238,30 @@ resolution against 25-26 ms at half plus 14-17 ms of upsample, 58 % less in all.
   releases both descriptor groups, all three pipeline+layout pairs and all three
   textures.
 
+## Cloud shadows
+
+The clouds shadow the sun in every mode (the CLOUDS section's Cloud shadows, `GUISceneSharedVars::cloud_shadows`,
+on by default as OxidANT's). OxidANT's `third_party/OxidANT/shaders/common/cloud_shadow.slang` owns the math for
+both renderers.
+
+`Resources/ShadersSlang/compute/cloud_shadow_pass.slang` bakes the optical depth along the sun into a 512² `R32Sfloat`
+map over the box's projection (`kCloudShadowExtent`, workgroup `kCloudShadowWorkgroupSize` 16, both pinned by
+`BuildIntegrity.CloudShadowBakeTilesTheSharedMap`). Its light march stops at 16 steps. The `cloud_shadow` stage
+(order 175, after the punctual shadows) bakes only when the clouds draw, the switch is on and `CloudShadowKey`
+(shape, density, wind offset, sun) changed, so a still sun bakes once.
+
+`Resources/ShadersSlang/common/cloud_shadow_map.slang`'s `scene_cloud_transmittance` reads the map at the shared
+set's `CLOUD_SHADOW_BINDING` (12). `SceneUBO::cloudShadow.x` gates it: with the clouds or the switch off, and off
+the box's shadow, it is exactly 1. Raster multiplies it into the cascades' visibility inside the strength mix, so
+the strength slider lightens cloud shadows too. RT and PT dim the sun by the full transmittance.
+
+`recordCloudShadowStage` records a sampled-read -> storage-write barrier before the bake and the reverse after it,
+for fragment, compute and, with RT, ray-tracing readers. The path tracer's history key holds the key with the wind
+zeroed (`cloudShadowShape`): shape, density, sun and the switch restart the mean, the wind does not.
+
+`GoldenRender.CloudShadowFallsWhereTheBoxBlocksTheSun`, `CloudShadowsDarkenEveryModeAndAnEmptyBoxCastsNone`,
+`AnOpaqueCloudShadowMatchesACascadeShadow` and `CloudShadowRebakesAreFreeOfSyncHazards` cover it.
+
 ## Queue ownership and barriers
 
 The noise volume is an **exclusive** (single-queue-family) image, produced

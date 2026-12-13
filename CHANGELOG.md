@@ -84,6 +84,11 @@ the GitHub releases themselves.
 
 ### Added
 
+- The clouds shadow the sun in every mode. A compute stage bakes their optical depth along the sun into a shared
+  map only when the clouds or the sun change; raster scales its cascade visibility by it, RT and both path tracers
+  their sun light. The CLOUDS section's Cloud shadows switch (on by default) turns it off; the wind does not
+  restart the path tracer's mean.
+
 - The photo sky turns about up so its sun sits under the light's azimuth, on by default in both renderers (plan X19;
   OxidANT pin `58950be0`). OxidANT's `render_core::photo_sun` finds the photo's sun once per load and gives the yaw;
   the sky pass, the path tracer's camera miss and the IBL bake read the cube turned, so `sun_mask.slang` still masks
