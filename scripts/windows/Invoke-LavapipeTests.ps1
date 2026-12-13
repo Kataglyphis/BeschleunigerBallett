@@ -173,6 +173,9 @@ $runName = '{0}-{1}-{2}' -f (Get-Date -AsUTC -Format 'yyyyMMddTHHmmssZ'), $PID, 
 $results = Join-Path $RepoRoot "logs\lavapipe\$runName"
 New-Item -ItemType Directory -Force -Path $results | Out-Null
 Write-Host "lavapipe results: $results"
+# One process per test bakes the same sky each time; this run's folder lets them share one IBL bake (AmbientMaps.cpp).
+if (-not $env:KATAGLYPHIS_IBL_CACHE_DIR) { $env:KATAGLYPHIS_IBL_CACHE_DIR = Join-Path $results 'ibl-cache' }
+Write-Host "IBL bake cache: $env:KATAGLYPHIS_IBL_CACHE_DIR"
 $counts = @{ passed = 0; failed = 0; skipped = 0 }
 $notPassed = [System.Collections.Generic.List[string]]::new()
 Push-Location -LiteralPath $RepoRoot

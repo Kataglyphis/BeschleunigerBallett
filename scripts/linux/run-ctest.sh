@@ -34,6 +34,12 @@ if [[ "${1:-}" == "--virtual-display" ]]; then
   skipped_fails=(--fail-on-skipped '^(GoldenRender|Integration)\.')
   # Most tests ignore validation messages, so a hazard or a VUID reaches the verdict only through ctest's log (CON291).
   log_fails=(--fail-on-log-pattern 'SYNC-HAZARD|VUID-')
+  # Each GPU test is its own process; a folder per run shares one IBL bake between them and never keeps one (AmbientMaps.cpp).
+  if [[ -z "${KATAGLYPHIS_IBL_CACHE_DIR:-}" ]]; then
+    KATAGLYPHIS_IBL_CACHE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/kataglyphis-ibl-cache.XXXXXX")"
+    export KATAGLYPHIS_IBL_CACHE_DIR
+    trap 'rm -rf "${KATAGLYPHIS_IBL_CACHE_DIR}"' EXIT
+  fi
   # -noreset: a golden's GLFW probe disconnects, and a window opened while Xvfb resets found no display.
   xvfb-run -a -s "-screen 0 1920x1080x24 -noreset" bash "${BASH_SOURCE[0]}" "${skipped_fails[@]}" "${log_fails[@]}" "$@"
   exit 0
