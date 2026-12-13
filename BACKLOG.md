@@ -401,7 +401,14 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
 - **[P2] Windows GPU-host findings** (RX 9070 XT, 2026-12-01): the `EmissiveOnTexCoord1*` golden dies with SEH
   0xc0000005 (goldenRenderMaterialSuite.cpp:898; no commit targets it yet, so it needs a host run). The Stevedore build streams
   back the logs and `build-clangcl-*` only (`Build-Windows-Container.ps1:80`), not `Resources/ShadersSlang/build`.
-  The editor, render-scale and library goldens fail in a small RDP window; no guard in code, a host note only.- **[P3] clang-tidy on the module TUs does not fit a CI runner** (measured 2026-10-06). Peak
+  The editor, render-scale and library goldens fail in a small RDP window; no guard in code, a host note only.
+- **[P2] OxidANT's GPU test binaries crash on lavapipe now and then** (aarch64 CI image, 2026-12-13). Seen
+  twice: 31 `webgpu_renderer` binaries died with SIGSEGV right after the ADAPTER line, once when
+  `run-cargo-tests.sh` ran in the container that had just run the C++ GoldenRender suites (same HOME), once
+  with `VK_ADD_LAYER_PATH` set. A probe hit it before this change too, not at an older OxidANT pin; a fresh-HOME
+  rerun passes every time. Suspect a Mesa shader cache filled at `LP_NATIVE_VECTOR_WIDTH=256` and read at 128;
+  bisect it, then give the cargo run its own cache or HOME in the hub's wrapper.
+- **[P3] clang-tidy on the module TUs does not fit a CI runner** (measured 2026-10-06). Peak
   working set per TU reaches 10.4 GB (`VulkanRenderer.cpp`), and the 16 GB `windows-2025`
   runner died with `LLVM ERROR: out of memory` on `App.cpp` (run 37466488394), so
   `Build-Windows.ps1` keeps the hub's default skip. A host with RAM to spare can tidy them with
