@@ -85,7 +85,7 @@ the GitHub releases themselves.
 ### Added
 
 - The clouds shadow the sun in every mode. A compute stage bakes their optical depth along the sun into a shared
-  map only when the clouds or the sun change; raster scales its cascade visibility by it, RT and both path tracers
+  map every frame the wind blows, and otherwise only when the clouds or the sun change; raster scales its cascade visibility by it, RT and both path tracers
   their sun light. The CLOUDS section's Cloud shadows switch (on by default) turns it off; the wind does not
   restart the path tracer's mean.
 

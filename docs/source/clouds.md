@@ -248,7 +248,10 @@ both renderers.
 map over the box's projection (`kCloudShadowExtent`, workgroup `kCloudShadowWorkgroupSize` 16, both pinned by
 `BuildIntegrity.CloudShadowBakeTilesTheSharedMap`). Its light march stops at 16 steps. The `cloud_shadow` stage
 (order 175, after the punctual shadows) bakes only when the clouds draw, the switch is on and `CloudShadowKey`
-(shape, density, wind offset, sun) changed, so a still sun bakes once.
+changed. The key holds what the bake reads: shape, density, wind offset and sun. It leaves out the light steps,
+powder and march steps past 16, which the bake ignores. So the map rebakes every frame the wind blows (the
+default), and once for still clouds under a still sun. A bake counts once its frame is submitted, so a dropped
+frame's bake runs again.
 
 `Resources/ShadersSlang/common/cloud_shadow_map.slang`'s `scene_cloud_transmittance` reads the map at the shared
 set's `CLOUD_SHADOW_BINDING` (12). `SceneUBO::cloudShadow.x` gates it: with the clouds or the switch off, and off
@@ -260,7 +263,9 @@ for fragment, compute and, with RT, ray-tracing readers. The path tracer's histo
 zeroed (`cloudShadowShape`): shape, density, sun and the switch restart the mean, the wind does not.
 
 `GoldenRender.CloudShadowFallsWhereTheBoxBlocksTheSun`, `CloudShadowsDarkenEveryModeAndAnEmptyBoxCastsNone`,
-`AnOpaqueCloudShadowMatchesACascadeShadow` and `CloudShadowRebakesAreFreeOfSyncHazards` cover it.
+`AnOpaqueCloudShadowMatchesACascadeShadow`, `CloudShadowRebakesAreFreeOfSyncHazards`,
+`CloudShadowRebakesAfterAFrameThatRecordedItWasDropped` and
+`CloudShadowWindKeepsThePathTracedMeanAndADensityChangeRestartsIt` cover it.
 
 ## Queue ownership and barriers
 
