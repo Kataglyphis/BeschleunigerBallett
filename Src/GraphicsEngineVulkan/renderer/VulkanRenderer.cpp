@@ -1638,7 +1638,11 @@ void Kataglyphis::VulkanRenderer::updateTileLights(uint32_t image_index)
     void *gridMapped = buffers.grid.getMappedData();
     void *indicesMapped = buffers.indices.getMappedData();
     if (gridMapped == nullptr || indicesMapped == nullptr) { return; }
-    std::memcpy(gridMapped, grid.data(), static_cast<std::size_t>(gridBytes));
+    if (tileListsBlankedForTesting) {
+        std::memset(gridMapped, 0, static_cast<std::size_t>(gridBytes));
+    } else {
+        std::memcpy(gridMapped, grid.data(), static_cast<std::size_t>(gridBytes));
+    }
     std::memcpy(indicesMapped, indices.data(), static_cast<std::size_t>(indexBytes));
     sceneUBO.lightTiles = glm::uvec4(tiles.tilesX, tiles.tilesY, 0U, 0U);
 }

@@ -147,6 +147,8 @@ class VulkanRenderer
     void simulateMissingTlasForTesting();
     // Test seam, called by no production code: every fragment shades every light, the reference tiling must equal.
     void forceUntiledPunctualLightsForTesting(bool untiled) { untiledPunctualLightsForTesting = untiled; }
+    // Test seam, called by no production code: the grid lists no light, so a test sees the shader read it.
+    void blankTileLightListsForTesting(bool blank) { tileListsBlankedForTesting = blank; }
     // Test instrumentation: the last raster frame's tile-light grid; zero tiles when it shaded every light.
     [[nodiscard]] TileLightStats tileLightStats() const { return tileLights.stats(); }
     // Observes the device without extending its life, so a test can see when its last owner lets go.
@@ -453,6 +455,7 @@ class VulkanRenderer
     };
     std::vector<TileLightBuffers> tileLightBuffers;
     bool untiledPunctualLightsForTesting{ false };
+    bool tileListsBlankedForTesting{ false };
     // Placeholders, so bindings 12 and 13 name a buffer before the first raster frame with lights.
     void createTileLightBuffers(uint32_t image_index);
     // Sets sceneUBO.lightTiles and fills this image's grid; zero tiles shade every light.

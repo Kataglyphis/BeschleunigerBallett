@@ -1162,6 +1162,48 @@ TiledFrame capture_tiled_frame(EngineHarness &harness, bool untiled, int settle)
     return frame;
 }
 
+// The frame `settle` frames after its grid uploads listing no light while its tile counts stay.
+TiledFrame capture_blanked_frame(EngineHarness &harness, int settle)
+{
+    harness.renderer->blankTileLightListsForTesting(true);
+    TiledFrame frame = capture_tiled_frame(harness, false, settle);
+    harness.renderer->blankTileLightListsForTesting(false);
+    return frame;
+}
+
+std::vector<float> decode_half_rgba(const std::vector<uint8_t> &raw)
+{
+    std::vector<float> rgba(raw.size() / 2U);
+    for (size_t i = 0; i < rgba.size(); ++i) {
+        rgba[i] = glm::unpackHalf1x16(static_cast<uint16_t>(raw[2U * i] | (raw[2U * i + 1U] << 8U)));
+    }
+    return rgba;
+}
+
+// One frame whose updateUniforms runs at the old scale and whose drawFrame applies `scale`, as a feedback change does.
+TiledFrame capture_frame_rescaled_in_draw(EngineHarness &harness, bool untiled, float scale)
+{
+    harness.renderer->forceUntiledPunctualLightsForTesting(untiled);
+    glfwPollEvents();
+    harness.gui->render();
+    harness.renderer->updateStateDueToUserInput(harness.settings, harness.feedback);
+    applyRendererFeedback(harness.settings, harness.feedback);
+    harness.renderer->updateUniforms(harness.scene.get(), harness.camera.get(), harness.settings);
+    const vk::Extent2D before = harness.renderer->sceneExtent();
+    harness.settings.renderer.render_scale = scale;
+    harness.renderer->requestHdrCapture();
+    harness.renderer->drawFrame(harness.settings, harness.feedback);
+    TiledFrame frame;
+    uint32_t width = 0;
+    uint32_t height = 0;
+    frame.radiance = decode_half_rgba(harness.renderer->takeCapturedHdrFrame(width, height));
+    frame.stats = harness.renderer->tileLightStats();
+    frame.scene = harness.renderer->sceneExtent();
+    harness.renderer->forceUntiledPunctualLightsForTesting(false);
+    EXPECT_NE(frame.scene.width, before.width) << "the scale changed before updateUniforms ran";
+    return frame;
+}
+
 // The tiled frame against the all-lights loop: the grid in use over this frame's scene extent, and the same radiance.
 void expect_tiling_matches(const TiledFrame &tiled, const TiledFrame &untiled, bool unbounded)
 {
@@ -1204,6 +1246,10 @@ void expect_tiled_lights_match_every_light(PunctualMode mode)
         const TiledFrame tiled = capture_tiled_frame(harness, false, SETTLE_FRAMES);
         expect_tiling_matches(tiled, capture_tiled_frame(harness, true, SETTLE_FRAMES), false);
         EXPECT_GT(hdr_pixels_apart(tiled.radiance, dark.radiance, 0.05F), 500U) << "the lights lit almost nothing";
+        const TiledFrame blanked = capture_blanked_frame(harness, SETTLE_FRAMES);
+        EXPECT_EQ(blanked.stats.tilesX, tiled.stats.tilesX) << "the blanked frame did not bin";
+        EXPECT_EQ(hdr_pixels_apart(blanked.radiance, dark.radiance, 0.05F), 0U)
+          << "a grid listing no light still lit the frame, so the shader skips the grid or lightTiles";
     }
     {
         SCOPED_TRACE("a moved model");
@@ -1222,16 +1268,13 @@ void expect_tiled_lights_match_every_light(PunctualMode mode)
         EXPECT_LT(tiled.scene.width, harness.renderer->outputExtent().width) << "the scale did not shrink the scene";
     }
     {
-        SCOPED_TRACE("the first frame after a rescale");
-        // The rescale lands inside that frame's drawFrame, after updateUniforms ran at the old extent.
-        harness.settings.renderer.render_scale = 0.75F;
-        const TiledFrame tiled = capture_tiled_frame(harness, false, 0);
+        SCOPED_TRACE("the first frame after a rescale inside drawFrame");
+        // A bin in updateUniforms would cover the 0.5 extent while this frame draws at 0.75.
+        const TiledFrame tiled = capture_frame_rescaled_in_draw(harness, false, 0.75F);
         harness.settings.renderer.render_scale = 0.5F;
-        harness.render_frames(SETTLE_FRAMES);
         harness.renderer->forceUntiledPunctualLightsForTesting(true);
         harness.render_frames(SETTLE_FRAMES);
-        harness.settings.renderer.render_scale = 0.75F;
-        const TiledFrame untiled = capture_tiled_frame(harness, true, 0);
+        const TiledFrame untiled = capture_frame_rescaled_in_draw(harness, true, 0.75F);
         expect_tiling_matches(tiled, untiled, false);
     }
     {
