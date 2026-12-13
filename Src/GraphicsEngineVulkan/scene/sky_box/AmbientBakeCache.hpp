@@ -17,8 +17,7 @@ inline constexpr const char *kAmbientBakeCacheVariable = "KATAGLYPHIS_IBL_CACHE_
 // Raised when the file layout changes, so an old file is refused rather than misread.
 inline constexpr std::uint32_t kAmbientBakeCacheFormatVersion = 1;
 
-// Every input one bake reads: two equal keys bake equal bytes, and any changed input misses.
-// Widest fields first, so there is no padding and any added field changes sizeof (checked below).
+// Every input one bake reads, widest first: no padding, so a new field changes sizeof (asserted below).
 struct AmbientBakeKey
 {
     std::uint64_t skyboxFacesHash = 0;
