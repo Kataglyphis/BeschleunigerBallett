@@ -15,7 +15,7 @@ their `include_str!` calls are unchanged and now read Slang-emitted text,
 **Ownership:** OxidANT's `shaders/` owns all WebGPU Slang entry points and the
 shared modules under `shaders/common/`: `aces`, `brdf`, `brdf_energy_fit`,
 `camera_ray`, `cascade_visibility`, `cloud_shadow`, `cloud_upsample`, `constants`, `drawn_sky`,
-`fullscreen`, `gbuffer`, `hdr_safe`, `noise`, `path_estimator`,
+`fullscreen`, `gbuffer`, `hdr_safe`, `light_tiles`, `noise`, `path_estimator`,
 `path_integrator`, `punctual_light`, `punctual_shadow`, `shadow_pcf`,
 `sky_model`, `surface_lighting`, `tonemappers`, `trace_constants` and `volumetric_clouds`. This repo
 consumes them through `third_party/OxidANT/shaders`; Vulkan entry points and
@@ -395,7 +395,7 @@ tonemap shader.
 `brdf`, `noise`, `path_estimator`, `hdr_safe`, `aces`, `fullscreen`,
 `camera_ray`, `ambient`, `gltf_material`, `cascade_visibility`,
 `punctual_shadow`, `surface_lighting`, `gbuffer`, `cloud_upsample`, `drawn_sky`,
-`path_integrator`, `sun_mask`, `exposure`, `bloom_filter` and `tonemappers`, run every
+`path_integrator`, `sun_mask`, `exposure`, `bloom_filter`, `tonemappers`, `cloud_shadow` and `light_tiles`, run every
 public function of their `common/` module once per case of
 `tests/vectors/<module>.json` (inputs, f64 references, a tolerance per output;
 OxidANT's `third_party/OxidANT/docs/shaders.md` § Vector kernels). Both targets are checked on a
@@ -460,6 +460,7 @@ imports.
 | `third_party/OxidANT/shaders/common/gbuffer.slang` | both |
 | `third_party/OxidANT/shaders/common/gltf_material.slang` | both |
 | `third_party/OxidANT/shaders/common/hdr_safe.slang` | both |
+| `third_party/OxidANT/shaders/common/light_tiles.slang` | both |
 | `third_party/OxidANT/shaders/common/limits.slang` | both |
 | `Resources/ShadersSlang/common/material_fetch.slang` | spirv |
 | `Resources/ShadersSlang/common/material_rules.slang` | spirv |
