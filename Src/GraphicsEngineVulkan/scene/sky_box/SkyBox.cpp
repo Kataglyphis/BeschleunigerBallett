@@ -1,9 +1,12 @@
 module;
 #include <array>
+#include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <glm/glm.hpp>
 #include <memory>
+#include <optional>
 #include <span>
 #include <spdlog/spdlog.h>
 #include <string>
@@ -16,6 +19,7 @@ module;
 #include "common/RenderingHelper.hpp"
 #include "common/Utilities.hpp"
 #include "common/ViewportHelper.hpp"
+#include "scene/sky_box/AmbientBakeCache.hpp"
 #include "scene/sky_box/AnalyticSky.hpp"
 #include "scene/sky_box/CloudAmbient.hpp"
 #include "scene/sky_box/CubemapFaces.hpp"
@@ -268,6 +272,9 @@ bool SkyBox::uploadCubeMapFaces(vk::CommandPool commandPool,
     // clang-format on
     cubeMapTexture->createTextureSampler(device);
     cubeFaceSize = width;
+    // Hashing every face costs a read of each byte, which only a cached bake repays.
+    cubeFacesHash.reset();
+    if (ambientBakeCacheDirectory()) { cubeFacesHash = hashCubeFaces(faceData, static_cast<std::size_t>(layerSize)); }
     return true;
 }
 

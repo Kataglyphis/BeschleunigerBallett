@@ -1,5 +1,6 @@
 module;
 
+#include <cstdint>
 #include <glm/glm.hpp>
 #include <memory>
 #include <optional>
@@ -55,6 +56,9 @@ class SkyBox
     // The uploaded faces' side in texels; 0 before an upload succeeded.
     uint32_t getCubeFaceSize() const { return cubeFaceSize; }
 
+    // The uploaded faces' hash, which keys the IBL bake's cache; none while kAmbientBakeCacheVariable is unset.
+    [[nodiscard]] std::optional<std::uint64_t> getCubeFacesHash() const { return cubeFacesHash; }
+
     // The loaded faces' hemisphere means, computed once per load; the analytic sky's when no faces loaded.
     const CloudAmbient &getCloudAmbient() const { return cloudAmbient; }
 
@@ -74,6 +78,7 @@ class SkyBox
     CloudAmbient cloudAmbient{};
     bool analyticSky{ false };
     uint32_t cubeFaceSize{ 0 };
+    std::optional<std::uint64_t> cubeFacesHash{};
     // The loaded photo's sun, when it shows one: the sky turns the photo so this sits under the light.
     std::optional<glm::vec3> photoSun{};
 
