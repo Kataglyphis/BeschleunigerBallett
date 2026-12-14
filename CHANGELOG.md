@@ -14,6 +14,11 @@ the GitHub releases themselves.
 
 ### Changed
 
+- The four clang compiler caches (debug, asan, tsan, profile) are capped at `SCCACHE_CACHE_SIZE=2200M` (was 1200M).
+  A clang debug build needs about 1.65 GiB, so at 1200M each run evicted its own first entries and the next run hit
+  nothing: 0 of 584 in CI. In the CI image, a second uncapped build hit 574 of 586 and took 183 s instead of 1072 s.
+  Over the 10 GiB quota GitHub evicts the oldest caches first, mostly those of pull-request branches.
+- `powershell-quality.yml`, `python-static.yml`, `renovate-entrypoint.yml` and `security-audit.yml` cancel a branch's run when a newer push supersedes it, as `lint-gates.yml` already did; `develop` and `main` keep every run.
 - Forward and deferred shade the punctual lights their 16-pixel tile lists instead of every light. The renderer
   bins once a frame with OxidANT's `render_core::tile_grid` through the cxx bridge's `light_tiles` module, after
   the frame's rescale, and the lighting reads the grid through OxidANT's shared `light_tiles.slang`. A tile with more
