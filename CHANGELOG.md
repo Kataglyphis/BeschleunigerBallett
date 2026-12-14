@@ -14,6 +14,10 @@ the GitHub releases themselves.
 
 ### Changed
 
+- The four clang compiler caches (debug, asan, tsan, profile) are capped at `SCCACHE_CACHE_SIZE=2200M` (was 1200M).
+  A clang debug build needs about 1.65 GiB, so at 1200M each run evicted its own first entries and the next run hit
+  nothing: 0 of 584 in CI. In the CI image, a second uncapped build hit 574 of 586 and took 183 s instead of 1072 s.
+  Over the 10 GiB quota GitHub evicts the oldest caches first, mostly those of pull-request branches.
 - The shadow-cascade fit runs in OxidANT's `render_core::cascades`, which the C++ engine calls once a frame through the
   cxx bridge's `cascades` module, with no allocation. The fit's near plane reaches the nearest caster of the scene's
   box, so a caster in front of a cascade casts its shadow on a device without depth clamp. Each cascade's bias scale

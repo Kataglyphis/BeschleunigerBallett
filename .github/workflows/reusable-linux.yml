@@ -65,7 +65,7 @@ jobs:
         with:
           key: ${{ runner.arch }}-clang-debug
           mounts: 'sccache:/var/cache/sccache'
-          env: 'SCCACHE_CACHE_SIZE=1200M'
+          env: 'SCCACHE_CACHE_SIZE=2200M'
 
       # The one lane that builds the Kompute playground, so its ctest entry runs it on llvmpipe and it cannot rot.
       - name: Prepare for unit/integration tests
@@ -133,7 +133,7 @@ jobs:
         with:
           key: ${{ runner.arch }}-clang-asan
           mounts: 'sccache:/var/cache/sccache'
-          env: 'SCCACHE_CACHE_SIZE=1200M'
+          env: 'SCCACHE_CACHE_SIZE=2200M'
 
       - name: Configure/build with AddressSanitizer
         id: asan-build
@@ -214,7 +214,7 @@ jobs:
         with:
           key: ${{ runner.arch }}-clang-tsan
           mounts: 'sccache:/var/cache/sccache'
-          env: 'SCCACHE_CACHE_SIZE=1200M'
+          env: 'SCCACHE_CACHE_SIZE=2200M'
 
       - name: Configure/build with ThreadSanitizer
         id: tsan-build
@@ -302,7 +302,7 @@ jobs:
         with:
           key: ${{ runner.arch }}-clang-debug
           mounts: 'sccache:/var/cache/sccache'
-          env: 'SCCACHE_CACHE_SIZE=1200M'
+          env: 'SCCACHE_CACHE_SIZE=2200M'
 
       # One tree for both: the analyzers read ${BUILD_DIR}/compile_commands.json, coverage runs its compileTestSuite.
       - name: Configure/build for analysis and coverage
@@ -449,7 +449,7 @@ jobs:
         with:
           key: ${{ runner.arch }}-clang-profile
           mounts: 'sccache:/var/cache/sccache'
-          env: 'SCCACHE_CACHE_SIZE=1200M'
+          env: 'SCCACHE_CACHE_SIZE=2200M'
 
       - name: Configure/build CMake for Profiling (select preset by compiler)
         id: clang-profile-build
