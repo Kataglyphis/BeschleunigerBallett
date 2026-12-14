@@ -42,6 +42,12 @@ function Get-TestName([string[]]$Listing) {
   }
 }
 
+function Restore-EnvironmentVariable([string]$Name, [AllowNull()][string]$Value) {
+  # A variable the run found unset is removed, not left empty: .NET keeps an empty one on some platforms.
+  if ([string]::IsNullOrEmpty($Value)) { Remove-Item -LiteralPath "Env:$Name" -ErrorAction SilentlyContinue }
+  else { Set-Item -LiteralPath "Env:$Name" -Value $Value }
+}
+
 function Get-TestOutcome([string]$Json, [int]$ExitCode, [bool]$TimedOut = $false) {
   # Keep the process verdict and JSON evidence separate so a crash cannot look like a pixel assertion.
   $jsonPresent = Test-Path -LiteralPath $Json
@@ -173,6 +179,10 @@ $runName = '{0}-{1}-{2}' -f (Get-Date -AsUTC -Format 'yyyyMMddTHHmmssZ'), $PID, 
 $results = Join-Path $RepoRoot "logs\lavapipe\$runName"
 New-Item -ItemType Directory -Force -Path $results | Out-Null
 Write-Host "lavapipe results: $results"
+# Each test process bakes the same sky; this run's folder shares one IBL bake, and finally gives the shell its old value.
+$priorIblCache = $env:KATAGLYPHIS_IBL_CACHE_DIR
+if (-not $priorIblCache) { $env:KATAGLYPHIS_IBL_CACHE_DIR = Join-Path $results 'ibl-cache' }
+Write-Host "IBL bake cache: $env:KATAGLYPHIS_IBL_CACHE_DIR"
 $counts = @{ passed = 0; failed = 0; skipped = 0 }
 $notPassed = [System.Collections.Generic.List[string]]::new()
 Push-Location -LiteralPath $RepoRoot
@@ -203,6 +213,7 @@ try {
   }
 } finally {
   if ($layerKey) { Remove-ItemProperty -Path $layerKey -Name $layerJson -ErrorAction SilentlyContinue }
+  Restore-EnvironmentVariable -Name 'KATAGLYPHIS_IBL_CACHE_DIR' -Value $priorIblCache
   Pop-Location
 }
 

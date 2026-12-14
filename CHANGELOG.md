@@ -90,6 +90,13 @@ the GitHub releases themselves.
 
 ### Added
 
+- `KATAGLYPHIS_IBL_CACHE_DIR` names a folder in which the IBL bake keeps its maps, so the GPU tests' processes of one
+  run share one bake instead of drawing it each: a riscv64 raster shard baked the same sky 44 times at 53-127 s each.
+  The file's key holds every input of the bake (the faces' hash, the yaw, the SPIR-V's hash, the device, the maps'
+  sizes and formats); a truncated, corrupt or mismatched file is logged and ignored, and a write is a rename of a
+  finished temporary file. `run-ctest.sh --virtual-display`, the riscv64 GPU shards and `Invoke-LavapipeTests.ps1`
+  give each run a folder; unset, nothing changes. Tests: `AmbientBakeCacheUnit.*` and
+  `Integration.ACachedIblBakeLoadsTheBytesTheBakeDrew`.
 - The photo sky turns about up so its sun sits under the light's azimuth, on by default in both renderers (plan X19;
   OxidANT pin `58950be0`). OxidANT's `render_core::photo_sun` finds the photo's sun once per load and gives the yaw;
   the sky pass, the path tracer's camera miss and the IBL bake read the cube turned, so `sun_mask.slang` still masks
