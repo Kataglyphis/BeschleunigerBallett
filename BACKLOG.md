@@ -173,7 +173,8 @@ New in both:
 - [ ] `C++` **GPU occlusion culling, then multi-draw indirect** (L + L, plan C12). A Hi-Z pyramid
   (R32Float over single-mip storage views), not occlusion queries (owner 2026-11-19; the Rust roadmap's
   queries row changes with it). GPU frustum culling alone gains nothing over the exact CPU cull.
-- [ ] `C++` **Tiled punctual lights from the bridged tile grid** (M, plan C13; the shared lighting Slang is in).
+- [ ] `Assets` **A many-light showcase scene** (S, follows C13; owner 2026-12-13). An AssetANT release with
+  more punctual lights than a tile lists, so the tiled lighting has a scene to show and to time on the host.
 - [ ] `C++` **A compute-BVH fallback for the ray-traced mode** (L, plan C14 step 2; a device without ray
   tracing already runs the raster path). The RT pipeline stays as the showcase and the A/B
   against ray query (owner 2026-11-19), so step 1, the ray-query kernel, is dropped.

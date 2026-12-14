@@ -14,6 +14,12 @@ the GitHub releases themselves.
 
 ### Changed
 
+- Forward and deferred shade the punctual lights their 16-pixel tile lists instead of every light. The renderer
+  bins once a frame with OxidANT's `render_core::tile_grid` through the cxx bridge's `light_tiles` module, after
+  the frame's rescale, and the lighting reads the grid through OxidANT's shared `light_tiles.slang`. A tile with more
+  than 32 lights, and a frame without a grid, shade every light, so the tiled frame equals the all-lights loop
+  (`GoldenRender.TiledPunctualLightsMatchEveryLightInForward`, `...InDeferred`).
+  `BM_BridgeTileLightBin/{0,2,256}` times the bin at the goldens' 1200x768.
 - The shadow-cascade fit runs in OxidANT's `render_core::cascades`, which the C++ engine calls once a frame through the
   cxx bridge's `cascades` module, with no allocation. The fit's near plane reaches the nearest caster of the scene's
   box, so a caster in front of a cascade casts its shadow on a device without depth clamp. Each cascade's bias scale
