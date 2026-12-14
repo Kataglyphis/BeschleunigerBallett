@@ -3,7 +3,10 @@
 // Before the harness, whose imports a later #include must not follow.
 #include "ScopedTempDir.hpp"
 #include "common/Globals.hpp"
+#include "common/host_device_shared_vars.hpp"
+#include "scene/light/punctual_light/TileLightGrid.hpp"
 #include <algorithm>
+#include <cmath>
 #include <iterator>
 
 #include "GoldenRenderHarness.hpp"
@@ -1076,6 +1079,230 @@ TEST(GoldenRender, ALightCountChangeOnAMoveRetiresInsteadOfDrainingWhenRaytraced
 {
     SKIP_WITHOUT_GPU();
     expect_light_count_changes_without_a_drain(PunctualMode::Raytracing);
+}
+
+namespace {
+
+// OxidANT's headless many_lights_rig: short lattice lights, a cluster that overflows, and optionally a range-0 one.
+std::vector<Kataglyphis::PunctualLight> many_lights_rig(bool unbounded)
+{
+    const auto point = [](glm::vec3 position, glm::vec3 color, float range) {
+        Kataglyphis::PunctualLight light;
+        light.kind = Kataglyphis::PunctualLightKind::Point;
+        light.color = color;
+        light.intensity = 3.0F;
+        light.range = range;
+        light.position = position;
+        return light;
+    };
+    std::vector<Kataglyphis::PunctualLight> lights;
+    for (int i = 0; i < 64; ++i) {
+        const auto column = static_cast<float>(i % 8);
+        const auto row = static_cast<float>(i / 8);
+        lights.push_back(point(
+          glm::vec3(column - 3.5F, 0.3F, row - 3.5F), glm::vec3(0.2F + 0.1F * column, 0.2F + 0.1F * row, 0.6F), 0.45F));
+    }
+    for (int i = 0; i < 40; ++i) {
+        const glm::vec3 offset(static_cast<float>(i % 7) * 0.05F, 0.0F, static_cast<float>(i / 7) * 0.05F);
+        lights.push_back(point(glm::vec3(1.5F, 0.5F, 1.5F) + offset, glm::vec3(1.0F, 0.4F, 0.2F), 1.5F));
+    }
+    if (unbounded) { lights.push_back(point(glm::vec3(-2.0F, 1.5F, -2.0F), glm::vec3(0.1F, 0.1F, 0.3F), 0.0F)); }
+    return lights;
+}
+
+uint32_t tiles_over(uint32_t pixels)
+{ return (pixels + static_cast<uint32_t>(LIGHT_TILE_SIZE) - 1U) / static_cast<uint32_t>(LIGHT_TILE_SIZE); }
+
+// Pixels where any channel of `a` and `b` parts by more than half precision explains.
+size_t hdr_pixels_apart(const std::vector<float> &a, const std::vector<float> &b, float tolerance)
+{
+    EXPECT_EQ(a.size(), b.size());
+    if (a.size() != b.size()) { return a.size() / 4U + 1U; }
+    size_t apart = 0;
+    for (size_t pixel = 0; pixel + 3 < a.size(); pixel += 4) {
+        for (size_t channel = 0; channel < 3; ++channel) {
+            const float x = a[pixel + channel];
+            const float y = b[pixel + channel];
+            if (std::abs(x - y) > tolerance * std::max(1.0F, std::abs(x))) {
+                ++apart;
+                break;
+            }
+        }
+    }
+    return apart;
+}
+
+void apply_model_change(EngineHarness &harness)
+{
+    harness.settings.scene.selected_model_index = 0;
+    harness.settings.scene.model_transform_changed = true;
+    harness.render_frame();
+    harness.settings.scene.model_transform_changed = false;
+}
+
+struct TiledFrame
+{
+    std::vector<float> radiance;
+    Kataglyphis::TileLightStats stats;
+    vk::Extent2D scene{};
+};
+
+// The frame `settle` frames after the switch, its grid and the scene extent it was binned over.
+TiledFrame capture_tiled_frame(EngineHarness &harness, bool untiled, int settle)
+{
+    harness.renderer->forceUntiledPunctualLightsForTesting(untiled);
+    harness.render_frames(settle);
+    TiledFrame frame;
+    uint32_t width = 0;
+    uint32_t height = 0;
+    frame.radiance = harness.capture_hdr_frame(width, height);
+    frame.stats = harness.renderer->tileLightStats();
+    frame.scene = harness.renderer->sceneExtent();
+    harness.renderer->forceUntiledPunctualLightsForTesting(false);
+    return frame;
+}
+
+// The frame `settle` frames after its grid uploads listing no light while its tile counts stay.
+TiledFrame capture_blanked_frame(EngineHarness &harness, int settle)
+{
+    harness.renderer->blankTileLightListsForTesting(true);
+    TiledFrame frame = capture_tiled_frame(harness, false, settle);
+    harness.renderer->blankTileLightListsForTesting(false);
+    return frame;
+}
+
+std::vector<float> decode_half_rgba(const std::vector<uint8_t> &raw)
+{
+    std::vector<float> rgba(raw.size() / 2U);
+    for (size_t i = 0; i < rgba.size(); ++i) {
+        rgba[i] = glm::unpackHalf1x16(static_cast<uint16_t>(raw[2U * i] | (raw[2U * i + 1U] << 8U)));
+    }
+    return rgba;
+}
+
+// One frame whose updateUniforms runs at the old scale and whose drawFrame applies `scale`, as a feedback change does.
+TiledFrame capture_frame_rescaled_in_draw(EngineHarness &harness, bool untiled, float scale)
+{
+    harness.renderer->forceUntiledPunctualLightsForTesting(untiled);
+    glfwPollEvents();
+    harness.gui->render();
+    harness.renderer->updateStateDueToUserInput(harness.settings, harness.feedback);
+    applyRendererFeedback(harness.settings, harness.feedback);
+    harness.renderer->updateUniforms(harness.scene.get(), harness.camera.get(), harness.settings);
+    const vk::Extent2D before = harness.renderer->sceneExtent();
+    harness.settings.renderer.render_scale = scale;
+    harness.renderer->requestHdrCapture();
+    harness.renderer->drawFrame(harness.settings, harness.feedback);
+    TiledFrame frame;
+    uint32_t width = 0;
+    uint32_t height = 0;
+    frame.radiance = decode_half_rgba(harness.renderer->takeCapturedHdrFrame(width, height));
+    frame.stats = harness.renderer->tileLightStats();
+    frame.scene = harness.renderer->sceneExtent();
+    harness.renderer->forceUntiledPunctualLightsForTesting(false);
+    EXPECT_NE(frame.scene.width, before.width) << "the scale changed before updateUniforms ran";
+    return frame;
+}
+
+// The tiled frame against the all-lights loop: the grid in use over this frame's scene extent, and the same radiance.
+void expect_tiling_matches(const TiledFrame &tiled, const TiledFrame &untiled, bool unbounded)
+{
+    EXPECT_EQ(tiled.stats.tilesX, tiles_over(tiled.scene.width)) << "the grid was binned over another extent";
+    EXPECT_EQ(tiled.stats.tilesY, tiles_over(tiled.scene.height)) << "the grid was binned over another extent";
+    EXPECT_GT(tiled.stats.overflowing, 0U) << "the cluster overflowed no tile";
+    EXPECT_GT(tiled.stats.listing, 0U) << "no tile lists its lights";
+    if (unbounded) {
+        EXPECT_EQ(tiled.stats.empty, 0U) << "a tile left out the light without a range";
+    } else {
+        EXPECT_GT(tiled.stats.empty, 0U) << "no tile is empty, so the lists cut nothing";
+    }
+    EXPECT_EQ(untiled.stats.tilesX, 0U) << "the reference frame still binned";
+    // Half floats: 1e-3 of the value is one ulp of rounding a different summation order could cost.
+    EXPECT_EQ(hdr_pixels_apart(tiled.radiance, untiled.radiance, 1e-3F), 0U)
+      << "the tiled frame shades other lights than the all-lights loop";
+}
+
+// Each way the grid could go stale: a moved model, the docks at half scale, a rescale's first frame, no range.
+void expect_tiled_lights_match_every_light(PunctualMode mode)
+{
+    ScopedModelOverride scene(punctual_lights_model().c_str());
+    EngineHarness harness;
+    if (!frame_punctual_scene(harness, mode, false)) { GTEST_SKIP() << "no frame capture"; }
+    harness.render_frames(WARMUP_FRAMES + SETTLE_FRAMES);
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+    ASSERT_EQ(harness.scene->getModelCount(), 1U);
+    const std::shared_ptr<Kataglyphis::Model> model = harness.scene->get_model_list().front();
+    ScopedValidationErrorCounter validation_errors;
+
+    model->setPunctualLights({});
+    apply_model_change(harness);
+    const TiledFrame dark = capture_tiled_frame(harness, false, SETTLE_FRAMES);
+    EXPECT_EQ(dark.stats.tilesX, 0U) << "a frame without lights binned a grid";
+
+    model->setPunctualLights(many_lights_rig(false));
+    apply_model_change(harness);
+    {
+        SCOPED_TRACE("the plain view");
+        const TiledFrame tiled = capture_tiled_frame(harness, false, SETTLE_FRAMES);
+        expect_tiling_matches(tiled, capture_tiled_frame(harness, true, SETTLE_FRAMES), false);
+        EXPECT_GT(hdr_pixels_apart(tiled.radiance, dark.radiance, 0.05F), 500U) << "the lights lit almost nothing";
+        const TiledFrame blanked = capture_blanked_frame(harness, SETTLE_FRAMES);
+        EXPECT_EQ(blanked.stats.tilesX, tiled.stats.tilesX) << "the blanked frame did not bin";
+        EXPECT_EQ(hdr_pixels_apart(blanked.radiance, dark.radiance, 0.05F), 0U)
+          << "a grid listing no light still lit the frame, so the shader skips the grid or lightTiles";
+    }
+    {
+        SCOPED_TRACE("a moved model");
+        harness.settings.scene.model_position[0] = 0.6F;
+        harness.settings.scene.model_position[2] = -0.4F;
+        apply_model_change(harness);
+        const TiledFrame tiled = capture_tiled_frame(harness, false, SETTLE_FRAMES);
+        expect_tiling_matches(tiled, capture_tiled_frame(harness, true, SETTLE_FRAMES), false);
+    }
+    {
+        SCOPED_TRACE("the docked editor at half scale");
+        harness.gui->setOverlayVisible(true);
+        harness.settings.renderer.render_scale = 0.5F;
+        const TiledFrame tiled = capture_tiled_frame(harness, false, SETTLE_FRAMES);
+        expect_tiling_matches(tiled, capture_tiled_frame(harness, true, SETTLE_FRAMES), false);
+        EXPECT_LT(tiled.scene.width, harness.renderer->outputExtent().width) << "the scale did not shrink the scene";
+    }
+    {
+        SCOPED_TRACE("the first frame after a rescale inside drawFrame");
+        // A bin in updateUniforms would cover the 0.5 extent while this frame draws at 0.75.
+        const TiledFrame tiled = capture_frame_rescaled_in_draw(harness, false, 0.75F);
+        harness.settings.renderer.render_scale = 0.5F;
+        harness.renderer->forceUntiledPunctualLightsForTesting(true);
+        harness.render_frames(SETTLE_FRAMES);
+        const TiledFrame untiled = capture_frame_rescaled_in_draw(harness, true, 0.75F);
+        expect_tiling_matches(tiled, untiled, false);
+    }
+    {
+        SCOPED_TRACE("a light without a range");
+        harness.gui->setOverlayVisible(false);
+        harness.settings.renderer.render_scale = 1.0F;
+        model->setPunctualLights(many_lights_rig(true));
+        apply_model_change(harness);
+        const TiledFrame tiled = capture_tiled_frame(harness, false, SETTLE_FRAMES);
+        expect_tiling_matches(tiled, capture_tiled_frame(harness, true, SETTLE_FRAMES), true);
+    }
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
+    EXPECT_EQ(validation_errors.errorCount(), 0) << "a frame read a tile buffer the grid replaced";
+}
+
+}// namespace
+
+// OxidANT's headless tiled_lights_match_the_all_lights_loop is the twin: the grid may cut lights, never light.
+TEST(GoldenRender, TiledPunctualLightsMatchEveryLightInForward)
+{
+    SKIP_WITHOUT_GPU();
+    expect_tiled_lights_match_every_light(PunctualMode::Forward);
+}
+
+TEST(GoldenRender, TiledPunctualLightsMatchEveryLightInDeferred)
+{
+    SKIP_WITHOUT_GPU();
+    expect_tiled_lights_match_every_light(PunctualMode::Deferred);
 }
 
 namespace {

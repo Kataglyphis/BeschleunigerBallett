@@ -5,7 +5,7 @@ a three-way analysis (architecture/complexity, testing, performance). Each
 unit ships only after: container debug build green, the full commit suite
 (72 tests at campaign start, 697 as of 2026-10-01), and a
 validation-layer-clean runtime check where rendering changed.
-<!-- commit-suite-test-count: 1124 -->
+<!-- commit-suite-test-count: 1135 -->
 
 ## Shipped
 
@@ -241,6 +241,12 @@ validation-layer-clean runtime check where rendering changed.
 | (test) | **The GGX energy fit has one call site per lighting pass** | BACKLOG P3. `BuildIntegrity.GgxEnergyIsEvaluatedOnceInEachLightingPass` counts `ggx_energy(` over the Slang tree: once each in `deferred`, `rasterizer` and `raytrace.rchit`, and nowhere else. `path_tracing` does not call it. |
 | (fix) | **A streak of dropped frames ends the run** | BACKLOG P3. A frame whose command buffer fails to reset, begin or end, or whose uniform update or recording fails, is dropped and recreates the swapchain, so out-of-memory that never passed looped forever. The renderer counts the drops with no drawn frame between; the sixtieth in a row ends the run as a fatal frame error. Test: `Integration.ADroppedFrameStreakEndsTheRunAtTheLimitAndADrawnFrameStartsItOver`. |
 | (perf) | **The forward pass draws over SSAO's prepass depth** | BACKLOG "Make the forward SSAO prepass pay for itself" (M). While SSAO runs, the forward pass tests LessEqual against the prepass depth and writes no depth of its own; its own depth image stays allocated. The clouds read the prepass depth from a second descriptor set per stage, so an SSAO switch binds the other set instead of draining the device (`Integration.FeatureTargetsExistOnlyWhileTheirFeatureDraws`, `Integration.AFencePollThatFailsReleasesNothingEarlyAndTheFramesGoOn`). Sync-validated GoldenRender set and rest of the commit suite are clean on llvmpipe. Timing is not measured yet, so the backlog item stays open. |
+
+### 2026-12-13
+
+| Commits | Theme | Notes |
+| --- | --- | --- |
+| (perf) | **Tiled punctual lights from the bridged tile grid** | BACKLOG C++ (M), plan C13. Forward and deferred loop over the lights their 16-pixel tile lists, not every light; a tile past `MAX_LIGHTS_PER_TILE` (32) lists none and shades all, and zero tiles (the traced modes, no light, more than 32 lights over the whole screen) shade every light. `update_uniform_buffers` bins each frame after its rescale, with OxidANT's `render_core::tile_grid` through the bridge's `light_tiles` module (`TileLightGrid`), over `sceneExtent()` and the projection with clip y up. The grid and index list go to per-image host-visible buffers at set 0's bindings 12 and 13, and the tile counts to `SceneUBO::lightTiles`. Tests: nine `TileLightGridUnit` cases, among them every pixel a sampled light reaches under seeded cameras and the docked rect; `GoldenRender.TiledPunctualLightsMatchEveryLightInForward` and `...InDeferred` compare the HDR frame with the all-lights loop (`forceUntiledPunctualLightsForTesting`) on the plain view, a moved model, the docked editor at half scale, a frame whose `drawFrame` rescales after `updateUniforms` and a light without a range, and a grid uploaded listing no light (`blankTileLightListsForTesting`) must leave the frame dark. No GPU timing yet. |
 
 ## In progress
 

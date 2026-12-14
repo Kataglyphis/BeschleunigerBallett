@@ -91,8 +91,8 @@ float4 fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, bool isFrontFa
     float sunVisibility = 1.0 - calc_cascaded_shadow(In.worldPosition, N, L, sceneUBO);
 
     // The cascades shadow the sun only; the first point and spot lights have their own cubes.
-    float3 punctual = punctual_lighting(
-        In.worldPosition, N, V, albedo, metallic, roughness, f0, energy, sceneUBO.punctualShadowCount);
+    float3 punctual = punctual_lighting(In.worldPosition, N, V, albedo, metallic, roughness, f0, energy,
+        sceneUBO.punctualShadowCount, In.svPosition.xy, sceneUBO.lightTiles.xy);
     // The sky lights what the sun cannot reach, as far as the surface's occlusion and SSAO let it.
     float3 ambient = sceneUBO.dirLight.direction.w * resolved_occlusion(obj, material, In.texCoords)
                      * scene_screen_occlusion(sceneUBO, In.svPosition, material.alphaMode == ALPHA_BLEND)
