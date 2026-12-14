@@ -157,7 +157,7 @@ auto encodeAmbientBakeCache(const AmbientBakeKey &key, std::span<const std::byte
     putU32(out, kAmbientBakeCacheFormatVersion);
     putU32(out, static_cast<std::uint32_t>(keyBytes.size()));
     out.insert(out.end(), keyBytes.begin(), keyBytes.end());
-    putU64(out, static_cast<std::uint64_t>(payload.size()));
+    putU64(out, payload.size());
     putU64(out, fnv1a64(payload));
     out.insert(out.end(), payload.begin(), payload.end());
     return out;
