@@ -31,4 +31,12 @@ t_case "the marker 1, which run-in-container.sh sets, passes the guard"
 t_assert_rc 0 run_probe KATAGLYPHIS_IN_CONTAINER=1
 t_assert_grep "${work}/out" '^guard passed$'
 
+# Not here: run-{debug,profile,release}.sh open a window on the host, check-deb-layout.sh runs on CI's bare runner.
+for entry in build-coverage-gcovr build-coverage-llvm cmake-configure-build compare-renderer-pixels compile-slang-shaders \
+  docs-build-web run-cargo-lints run-cargo-tests run-ctest run-lint-gates run-perf-suite run-riscv64-tests \
+  run-static-analysis-format wasm-size-budget; do
+  t_case "${entry}.sh calls the guard"
+  t_assert_grep "${here}/../${entry}.sh" '^require_container_run$'
+done
+
 t_summary

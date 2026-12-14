@@ -14,6 +14,11 @@ the GitHub releases themselves.
 
 ### Changed
 
+- Local container runs get both sccache levels: the hub pin (9984316c) brings `run-in-ci-image.sh`'s defaults, so
+  `scripts/linux/run-in-container.sh` gains the S3 level from the host's key file, and `RUSTC_WRAPPER` and
+  `KATAGLYPHIS_IN_CONTAINER=1` come from the runner. The wrapper keeps `bb-sccache`, so every checkout shares one
+  disk level. `compile-slang-shaders.sh`, `run-lint-gates.sh` and `compare-renderer-pixels.sh` now refuse a host
+  run too, and `test-require-container-run.sh` checks that every guarded entry point calls the guard.
 - The four clang compiler caches (debug, asan, tsan, profile) are capped at `SCCACHE_CACHE_SIZE=2200M` (was 1200M).
   A clang debug build needs about 1.65 GiB, so at 1200M each run evicted its own first entries and the next run hit
   nothing: 0 of 584 in CI. In the CI image, a second uncapped build hit 574 of 586 and took 183 s instead of 1072 s.

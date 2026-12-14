@@ -344,7 +344,7 @@ undefined-function bug only surfaces when that line runs, an hour into a gcc bui
 One command, the same one CI runs:
 
 ```bash
-bash ./scripts/linux/run-lint-gates.sh   # the always-on gates, then --ratchets
+bash ./scripts/linux/run-in-container.sh bash ./scripts/linux/run-lint-gates.sh   # the always-on gates, then --ratchets
 ```
 
 The wrapper hands this repo's root to the hub's `third_party/ANTfrastructure/linux/scripts/run-lint-gates.sh`, which owns the

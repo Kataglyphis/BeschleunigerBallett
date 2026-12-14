@@ -35,8 +35,8 @@ ctest --test-dir build --output-on-failure
 Visual Studio style generators on Windows need `-C Debug` or `-C Release` on `ctest`.
 
 A bare `cmake --build` compiles no shaders, and the engine and `BuildIntegrity` need the SPIR-V.
-Run `bash scripts/linux/compile-slang-shaders.sh` (Windows: `scripts\windows\Build-SlangShaders.ps1`)
-first, or build through the wrappers below, which compile them for you
+Run `bash scripts/linux/run-in-container.sh bash scripts/linux/compile-slang-shaders.sh`
+(Windows: `scripts\windows\Build-SlangShaders.ps1`) first, or build through the wrappers below, which compile them for you
 ([which builds do](shader-build-pipeline.md)).
 
 `BeschleunigerBallett`, `VulkanEngineCore`, the suites and the fuzz targets treat a warning as an error (`-Werror`, `/WX`
@@ -176,36 +176,24 @@ scene only, with the Rust editor's speeds:
 
 ## Linux Workflow
 
-The helper in `scripts/linux/` configures, compiles the Slang shaders, then builds:
-
-```bash
-bash ./scripts/linux/cmake-configure-build.sh \
-  --preset linux-debug-clang \
-  --build-dir build \
-  --build-config Debug
-```
-
-It is made for the family's Linux CI image, which has the toolchain and the Vulkan SDK. The image's clang and
-clang-tidy select the image's GCC, so nothing passes `--gcc-toolchain`. sccache runs through the hub's guarded
-launcher, which retries once and then compiles directly, since a bare sccache fails every compile once its server
-is unreachable. The compiler cache is sccache for every compiler, GCC included
-([the hub's sccache standard](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/sccache-standard.md)).
-GNU builds import the big headers as header units
-(`cmake/header-units.json.in`). The commit suite's heavy files compile one at a time (Ninja pool
-`kataglyphis_heavy_tests`), because a GCC unit that imports the renderer holds 2.5 GB; Clang's stay near 1.3 GB.
-`bash third_party/ANTfrastructure/linux/scripts/run-in-ci-image.sh . -- <command>` runs a command
-there with the checkout mounted at `/workspace`.
-
-The container route for local builds is `scripts/linux/run-in-container.sh`. It runs the command in the same image with three named volumes: `bb-build` at `/build`, `bb-cargo` at `/cargo`, and `bb-sccache` at the image's `SCCACHE_DIR`, so the sccache disk level survives between runs:
+Local runs go through `scripts/linux/run-in-container.sh`, in the family's Linux CI image. The helper configures,
+compiles the Slang shaders, then builds:
 
 ```bash
 bash ./scripts/linux/run-in-container.sh bash ./scripts/linux/cmake-configure-build.sh \
   --preset linux-debug-clang --build-dir /build/debug --build-config Debug
 ```
 
-The build scripts refuse a host run: `require_container_run` in `scripts/linux/lib/common.sh` stops them unless the launcher has set `KATAGLYPHIS_IN_CONTAINER=1`.
+The image has the toolchain and the Vulkan SDK. Its clang and clang-tidy select its GCC, so nothing passes
+`--gcc-toolchain`. The launcher keeps `bb-build` at `/build` and `bb-cargo` at `/cargo`. Its `bb-sccache` volume
+is the sccache disk level of every checkout. The hub's runner adds the S3 level from the host's key file
+([the hub's sccache standard](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/sccache-standard.md#local-container-runs)).
+sccache caches every compiler, GCC included, through the hub's guarded launcher. GNU builds import the big headers
+as header units (`cmake/header-units.json.in`). The commit suite's heavy files compile one at a time (Ninja pool
+`kataglyphis_heavy_tests`), because a GCC unit that imports the renderer holds 2.5 GB; Clang's stay near 1.3 GB.
 
-The shared S3 level is not wired yet: the hub's runner has no secret mount for `/run/secrets/sccache_s3`.
+The build, test and lint scripts refuse a host run: `require_container_run` in `scripts/linux/lib/common.sh` stops
+them unless the runner has set `KATAGLYPHIS_IN_CONTAINER=1`.
 
 Other helpers, also through the launcher: `scripts/linux/run-ctest.sh`, `scripts/linux/build-coverage-gcovr.sh`,
 `scripts/linux/build-coverage-llvm.sh`, `scripts/linux/run-perf-suite.sh`,

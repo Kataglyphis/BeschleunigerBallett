@@ -6,6 +6,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/common.sh
 source "${SCRIPT_DIR}/lib/common.sh"
+require_container_run
 
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 SLANG_ROOT="${REPO_ROOT}/Resources/ShadersSlang"

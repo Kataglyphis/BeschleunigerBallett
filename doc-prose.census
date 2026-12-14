@@ -3,7 +3,7 @@ AGENTS.md | avg-sentence | 14.7
 AGENTS.md | long-share | 0.7
 AGENTS.md | ids-per-k | 0.0
 AGENTS.md | bold-per-k | 17.8
-AGENTS.md | words | 2884
+AGENTS.md | words | 2881
 README.md | avg-sentence | 13.7
 README.md | long-share | 0.0
 README.md | ids-per-k | 0.0
@@ -36,8 +36,8 @@ docs/source/documentation_workflow.md | avg-sentence | 13.5
 docs/source/documentation_workflow.md | long-share | 3.7
 docs/source/documentation_workflow.md | ids-per-k | 0.0
 docs/source/documentation_workflow.md | bold-per-k | 0.0
-docs/source/getting_started.md | avg-sentence | 18.3
-docs/source/getting_started.md | long-share | 11.0
+docs/source/getting_started.md | avg-sentence | 18.0
+docs/source/getting_started.md | long-share | 9.7
 docs/source/getting_started.md | ids-per-k | 0.0
 docs/source/getting_started.md | bold-per-k | 0.4
 docs/source/gpu-golden-testing.md | avg-sentence | 25.8
