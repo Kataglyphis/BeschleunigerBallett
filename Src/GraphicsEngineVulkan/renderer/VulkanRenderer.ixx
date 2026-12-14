@@ -2,6 +2,7 @@ module;
 #include "renderer/BreadcrumbTrail.hpp"
 #include "renderer/FrameRetireQueue.hpp"
 #include "renderer/PathTracingHistory.hpp"
+#include "scene/light/punctual_light/TileLightGrid.hpp"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -144,6 +145,12 @@ class VulkanRenderer
     void simulateFailedAmbientBakeForTesting();
     // Test seam, called by no production code: the TLAS is gone, as after a createTLAS that failed past its release.
     void simulateMissingTlasForTesting();
+    // Test seam, called by no production code: every fragment shades every light, the reference tiling must equal.
+    void forceUntiledPunctualLightsForTesting(bool untiled) { untiledPunctualLightsForTesting = untiled; }
+    // Test seam, called by no production code: the grid lists no light, so a test sees the shader read it.
+    void blankTileLightListsForTesting(bool blank) { tileListsBlankedForTesting = blank; }
+    // Test instrumentation: the last raster frame's tile-light grid; zero tiles when it shaded every light.
+    [[nodiscard]] TileLightStats tileLightStats() const { return tileLights.stats(); }
     // Observes the device without extending its life, so a test can see when its last owner lets go.
     [[nodiscard]] std::weak_ptr<VulkanDevice> deviceLifetime() const { return device; }
     bool supportsHardwareRaytracing() const;
@@ -434,6 +441,27 @@ class VulkanRenderer
     // range for the currently sized UBO vectors.
     bool update_uniform_buffers(uint32_t image_index);
     void cleanUpUBOs();
+
+    // Bins the punctual lights over this frame's scene extent and projection, after any recreate or rescale.
+    TileLightGrid tileLights;
+    // The rows the frames from now on read, count row first; the binner reads them on the CPU.
+    std::vector<glm::vec4> cpuLightRows;
+    // One swapchain image's tile grid and index list, host-visible and written beside its UBOs after its fence.
+    struct TileLightBuffers
+    {
+        VulkanBuffer grid;
+        VulkanBuffer indices;
+        vk::DeviceSize gridBytes{ 0 };
+        vk::DeviceSize indexBytes{ 0 };
+    };
+    std::vector<TileLightBuffers> tileLightBuffers;
+    bool untiledPunctualLightsForTesting{ false };
+    bool tileListsBlankedForTesting{ false };
+    // Placeholders, so bindings 12 and 13 name a buffer before the first raster frame with lights.
+    void createTileLightBuffers(uint32_t image_index);
+    // Sets sceneUBO.lightTiles and fills this image's grid; zero tiles shade every light.
+    void updateTileLights(uint32_t image_index);
+    void writeTileLightDescriptorsForImage(uint32_t image_index);
 
     std::vector<vk::CommandBuffer> command_buffers;
     void create_command_buffers();

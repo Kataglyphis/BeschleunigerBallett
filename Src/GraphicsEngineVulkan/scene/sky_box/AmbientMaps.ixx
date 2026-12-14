@@ -1,10 +1,16 @@
 module;
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
+#include <optional>
+#include <span>
 #include <vector>
 #include <vulkan/vulkan.hpp>
+
+#include "scene/sky_box/AmbientBakeCache.hpp"
 
 export module kataglyphis.vulkan.ambient_maps;
 
@@ -47,13 +53,30 @@ class AmbientMaps
     // Creates the maps, zeroed and sampleable, and the bake pipelines; only bake() fills them.
     void init(const std::shared_ptr<VulkanDevice> &device, vk::CommandPool commandPool);
 
-    // Bakes every cube from skybox, faceSize texels a face, turned by skyYaw; false leaves baked() false.
-    bool bake(Texture &skybox, uint32_t faceSize, float skyYaw);
+    // Bakes every cube from skybox, faceSize texels a face, turned by skyYaw, or loads a cached bake of those inputs.
+    bool bake(Texture &skybox,
+      uint32_t faceSize,
+      float skyYaw,
+      std::optional<std::uint64_t> skyboxFacesHash = std::nullopt);
 
     // F5: new pipelines from the recompiled ibl.slang, then a bake with them.
-    void shaderHotReload(Texture &skybox, uint32_t faceSize, float skyYaw);
+    void shaderHotReload(Texture &skybox,
+      uint32_t faceSize,
+      float skyYaw,
+      std::optional<std::uint64_t> skyboxFacesHash = std::nullopt);
+
+    // The key bake() files these inputs under; nothing without a cache folder, a faces hash or a shader hash.
+    [[nodiscard]] std::optional<AmbientBakeKey> cacheKey(const Texture &skybox,
+      uint32_t faceSize,
+      float skyYaw,
+      std::optional<std::uint64_t> skyboxFacesHash) const;
+
+    // Every map's bytes in the cache's layout, read back from the GPU; nothing when the copy did not submit.
+    [[nodiscard]] std::optional<std::vector<std::byte>> readBack();
 
     [[nodiscard]] bool baked() const { return bakedOnce; }
+    // The last bake() uploaded a cached file instead of drawing.
+    [[nodiscard]] bool loadedFromCache() const { return fromCache; }
     // The maps exist and are sampleable, baked or not, so set 0 can name them before the first bake.
     [[nodiscard]] bool ready() const { return mapsCreated; }
     [[nodiscard]] float prefilteredTopMip() const { return static_cast<float>(kAmbientPrefilterMips - 1); }
@@ -91,6 +114,10 @@ class AmbientMaps
 
     bool mapsCreated{ false };
     bool bakedOnce{ false };
+    bool fromCache{ false };
+    std::optional<std::filesystem::path> cacheDirectory{};
+    // The loaded SPIR-V's hash; none without a cache folder or when a file could not be read.
+    std::optional<std::uint64_t> shaderHash{};
 
     void createMaps();
     // Moves every map out of UNDEFINED, so a bake that never runs or bails leaves zeros the shaders may bind.
@@ -98,6 +125,13 @@ class AmbientMaps
     void createPipelines();
     // Every pipeline but the table's, whose teardown takes the shared layout with it.
     void destroyFilterPipelines();
+    // Records and submits the passes; bake() wraps it with the cache.
+    bool drawBake(Texture &skybox, uint32_t faceSize, float skyYaw);
+    bool loadFromCache(const AmbientBakeKey &key);
+    void storeInCache(const AmbientBakeKey &key);
+    bool upload(std::span<const std::byte> payload);
+    // The cached maps in the payload's order: environment, sun mask, irradiance, prefiltered, BRDF table.
+    std::array<vk::Image, 5> cachedImages();
 };
 
 }// namespace Kataglyphis

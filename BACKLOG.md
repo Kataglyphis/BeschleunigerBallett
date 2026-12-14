@@ -172,7 +172,8 @@ New in both:
 - [ ] `C++` **GPU occlusion culling, then multi-draw indirect** (L + L, plan C12). A Hi-Z pyramid
   (R32Float over single-mip storage views), not occlusion queries (owner 2026-11-19; the Rust roadmap's
   queries row changes with it). GPU frustum culling alone gains nothing over the exact CPU cull.
-- [ ] `C++` **Tiled punctual lights from the bridged tile grid** (M, plan C13; the shared lighting Slang is in).
+- [ ] `Assets` **A many-light showcase scene** (S, follows C13; owner 2026-12-13). An AssetANT release with
+  more punctual lights than a tile lists, so the tiled lighting has a scene to show and to time on the host.
 - [ ] `C++` **A compute-BVH fallback for the ray-traced mode** (L, plan C14 step 2; a device without ray
   tracing already runs the raster path). The RT pipeline stays as the showcase and the A/B
   against ray query (owner 2026-11-19), so step 1, the ray-query kernel, is dropped.
@@ -447,11 +448,6 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
 ## Recorded non-tasks
 
 So the next sweep stops here instead of re-deriving them.
-
-- The IBL bake under emulated lanes stays as it is (owner decision): 53-103 s per renderer under QEMU, about a
-  fifth of the `raster-2` shard's test time (44 bakes in 40 tests, one process per test, so a per-process
-  cache saves little). Cutting the irradiance taps or spherical harmonics would change the lit output, which the
-  owner declined.
 
 - Pinch and two-finger pan in the C++ editor (owner 2026-12-05): won't do. GLFW reports no touch events, so Rust's
   `apply_pinch` and `apply_pan` have no input to read; only a platform layer with touches would bring them back.

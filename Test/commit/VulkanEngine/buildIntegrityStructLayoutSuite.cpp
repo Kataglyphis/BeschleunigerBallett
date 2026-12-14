@@ -264,6 +264,7 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
             { "cloudAmbientBottom", offsetof(SceneUBO, cloudAmbientBottom) },
             { "iblParams", offsetof(SceneUBO, iblParams) },
             { "screenOcclusion", offsetof(SceneUBO, screenOcclusion) },
+            { "lightTiles", offsetof(SceneUBO, lightTiles) },
             { "cloudShadow", offsetof(SceneUBO, cloudShadow) } },
           sizeof(SceneUBO),
           alignof(SceneUBO),

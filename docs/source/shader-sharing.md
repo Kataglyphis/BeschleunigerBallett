@@ -161,6 +161,12 @@ emit, so sharing goes through Slang's module system, not textual `#include`:
   spot lights by their cubes and add the rest unshadowed, the closest-hit
   shader traces one shadow ray per light, and the path tracer samples one
   light per bounce. Both.
+- `third_party/OxidANT/shaders/common/light_tiles.slang` — the punctual lights' tile lookup: a fragment's
+  tile, whether it lists its lights or overflows past `MAX_LIGHTS_PER_TILE` and shades all, through each
+  renderer's `ITileLightGrid`. Zero tiles shade every light. This engine bins with OxidANT's
+  `render_core::tile_grid` through the bridge's `light_tiles` module, after the frame's rescale, and reads
+  the grid at set 0's `TILE_LIGHT_GRID_BINDING` and `TILE_LIGHT_INDICES_BINDING` in forward and deferred;
+  the traced modes loop over every light. Both.
 - `third_party/OxidANT/shaders/common/punctual_shadow.slang` — both renderers' cube shadows: the row-3
   unpack, the depth formula and `punctual_shadow_visibility`, five taps
   through the `IPunctualShadowTaps` interface. This engine taps its cube

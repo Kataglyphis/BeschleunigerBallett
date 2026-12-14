@@ -254,7 +254,7 @@ default), and once for still clouds under a still sun. A bake counts once its fr
 frame's bake runs again.
 
 `Resources/ShadersSlang/common/cloud_shadow_map.slang`'s `scene_cloud_transmittance` reads the map at the shared
-set's `CLOUD_SHADOW_BINDING` (12). `SceneUBO::cloudShadow.x` gates it: with the clouds or the switch off, and off
+set's `CLOUD_SHADOW_BINDING` (14). `SceneUBO::cloudShadow.x` gates it: with the clouds or the switch off, and off
 the box's shadow, it is exactly 1. Raster multiplies it into the cascades' visibility inside the strength mix, so
 the strength slider lightens cloud shadows too. RT and PT dim the sun by the full transmittance.
 
