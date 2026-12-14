@@ -95,6 +95,11 @@ the GitHub releases themselves.
 
 ### Added
 
+- The clouds shadow the sun in every mode. A compute stage bakes their optical depth along the sun into a shared
+  map every frame the wind blows, and otherwise only when the clouds or the sun change; raster scales its cascade visibility by it, RT and both path tracers
+  their sun light. The CLOUDS section's Cloud shadows switch (on by default) turns it off; the wind does not
+  restart the path tracer's mean.
+
 - `KATAGLYPHIS_IBL_CACHE_DIR` names a folder in which the IBL bake keeps its maps, so the GPU tests' processes of one
   run share one bake instead of drawing it each: a riscv64 raster shard baked the same sky 44 times at 53-127 s each.
   The file's key holds every input of the bake (the faces' hash, the yaw, the SPIR-V's hash, the device, the maps'

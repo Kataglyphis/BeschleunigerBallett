@@ -44,6 +44,8 @@ TEST(GoldenRender, EnablingCloudsChangesTheFrameAndAddsDetail)
     harness.useForwardRaster();
     auto &scene_vars = harness.settings.scene;
     scene_vars.clouds_enabled = false;
+    // The march's own pixels are measured here; the box's shadow on the geometry is goldenRenderCloudShadowSuite's.
+    scene_vars.cloud_shadows = false;
 
     // Test-only: the default slab sits far above the camera's eye line, and default wisps are too faint to measure.
     place_cloud_box(scene_vars,
@@ -147,6 +149,8 @@ TEST(GoldenRender, CloudOffsetMovesTheCloudVolume)
     harness.useForwardRaster();
     auto &scene_vars = harness.settings.scene;
     scene_vars.clouds_enabled = false;
+    // The right box's shadow reaches left of the view axis; the halves here measure the march alone.
+    scene_vars.cloud_shadows = false;
     scene_vars.cloud_coverage_threshold = 0.3F;
     harness.render_frames(WARMUP_FRAMES);
 
@@ -207,6 +211,8 @@ TEST(GoldenRender, CloudsStopAtTheSceneDepth)
     // The disabled sky is one known colour, so a pixel that is not it is geometry.
     scene_vars.skybox_enabled = false;
     scene_vars.cloud_coverage_threshold = 0.3F;
+    // Its shadow would darken the ground beyond the slab, which this test counts as geometry the march must spare.
+    scene_vars.cloud_shadows = false;
     // Behind the slab (z -10..2) and above the ground; rays over and under the slab reach it.
     place_cloud_box(scene_vars, glm::vec3(0.0F, 9.0F, -20.0F), glm::vec3(40.0F, 6.0F, 4.0F), 1.0F);
     harness.render_frames(WARMUP_FRAMES);
@@ -270,6 +276,8 @@ TEST(GoldenRender, CloudsStopAtTracedGeometry)
     auto &scene_vars = harness.settings.scene;
     scene_vars.skybox_enabled = false;
     scene_vars.cloud_coverage_threshold = 0.3F;
+    // Its shadow would darken the ground beyond the slab, which this test counts as geometry the march must spare.
+    scene_vars.cloud_shadows = false;
     place_cloud_box(scene_vars, glm::vec3(0.0F, 9.0F, -20.0F), glm::vec3(40.0F, 6.0F, 4.0F), 1.0F);
     // One path per pixel and frame: the depth is what is measured here, not the image.
     renderer_vars.pathTracingSamplesPerPixel = 1;
@@ -608,6 +616,8 @@ TEST(GoldenRender, HalfResolutionCloudsKeepOffTheSlabAndCloseToTheFullMarch)
     auto &scene_vars = harness.settings.scene;
     scene_vars.skybox_enabled = false;
     scene_vars.cloud_coverage_threshold = 0.3F;
+    // The march's pixels are compared here; a shadow on the ground beyond the slab would count as clouded geometry.
+    scene_vars.cloud_shadows = false;
     // Behind the slab, as in CloudsStopAtTheSceneDepth: the sky around the slab clouds, the slab must not.
     place_cloud_box(scene_vars, glm::vec3(0.0F, 9.0F, -20.0F), glm::vec3(40.0F, 6.0F, 4.0F), 1.0F);
     harness.render_frames(WARMUP_FRAMES);
@@ -741,6 +751,8 @@ TEST(GoldenRender, CloudsInFrontOfGeometryCoverItInEveryMode)
     scene_vars.skybox_enabled = false;
     // Threshold 0 fills the box with fog, so every ray through it meets cloud.
     scene_vars.cloud_coverage_threshold = 0.0F;
+    // Its shadow on the slab would change lit pixels the box does not cover; the depth is what is judged here.
+    scene_vars.cloud_shadows = false;
     // z 4..8, between the camera (26) and the card (3), which stands one unit before the slab's face (2).
     place_cloud_box(scene_vars, glm::vec3(0.0F, 9.0F, 6.0F), glm::vec3(8.0F, 2.5F, 2.0F), 2.0F);
     renderer_vars.pathTracingSamplesPerPixel = 1;

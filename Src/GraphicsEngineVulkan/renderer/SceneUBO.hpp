@@ -50,5 +50,7 @@ struct SceneUBO
     vec4 screenOcclusion;
     // xy: the tile grid's tiles across and down, 0 shading every light (light_tiles.slang); zw unused.
     uvec4 lightTiles;
+    // x: 1 while the clouds shadow the sun, so CLOUD_SHADOW_BINDING holds this frame's bake; yzw are filler.
+    vec4 cloudShadow;
 };
 }// namespace Kataglyphis::VulkanRendererInternals

@@ -73,6 +73,28 @@ TEST(BuildIntegrity, PostKeepsItsSkyAndCloudBarriers)
       << "the upsample-to-post barrier must make the compute shader's storage write available";
     EXPECT_NE(after_upsample.find("vk::PipelineStageFlagBits2::eFragmentShader"), std::string::npos)
       << "the upsample-to-post barrier must name post's fragment shader as its consumer";
+
+    // The cloud shadow map is one image every frame bakes into and every lit pass samples.
+    const auto shadow_stage = function_body_span(*renderer, "Kataglyphis::VulkanRenderer::recordCloudShadowStage");
+    ASSERT_TRUE(shadow_stage.has_value()) << "VulkanRenderer::recordCloudShadowStage was not found";
+    const std::size_t bake = renderer->find("clouds.recordShadowBakeCommands(", shadow_stage->first);
+    ASSERT_TRUE(bake != std::string::npos && bake < shadow_stage->second)
+      << "the cloud shadow bake is not in recordCloudShadowStage";
+    const std::string before_bake = renderer->substr(shadow_stage->first, bake - shadow_stage->first);
+    EXPECT_NE(before_bake.find("recordGeneralImageBarrier("), std::string::npos)
+      << "nothing orders an earlier frame's lighting read of the cloud shadow map before the bake writes it";
+    const std::string after_bake = renderer->substr(bake, shadow_stage->second - bake);
+    EXPECT_NE(after_bake.find("recordGeneralImageBarrier("), std::string::npos)
+      << "nothing orders the cloud shadow bake's write before this frame's lighting reads it";
+    EXPECT_NE(after_bake.find("vk::AccessFlagBits2::eShaderStorageWrite"), std::string::npos)
+      << "the bake-to-lighting barrier must make the compute shader's storage write available";
+    EXPECT_NE(after_bake.find("vk::AccessFlagBits2::eShaderSampledRead"), std::string::npos)
+      << "the bake-to-lighting barrier must make the bake visible to sampled reads";
+    for (const char *reader : { "eFragmentShader", "eComputeShader", "eRayTracingShaderKHR" }) {
+        EXPECT_NE(renderer->substr(shadow_stage->first, shadow_stage->second - shadow_stage->first).find(reader),
+          std::string::npos)
+          << "recordCloudShadowStage's barriers must name " << reader << ", a stage that lights by the map";
+    }
 }
 
 // The acquire wait and post's first barrier share one constant, and the signal covers the present transition.

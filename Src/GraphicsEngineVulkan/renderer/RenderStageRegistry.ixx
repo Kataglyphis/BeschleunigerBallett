@@ -48,6 +48,8 @@ namespace RenderStageOrder {
     inline constexpr int ShadowCascades = 100;
     // Only while the scene has a shadowed point or spot light.
     inline constexpr int PunctualShadows = 150;
+    // Only while the clouds cast shadows and their shape or the sun changed since the last bake.
+    inline constexpr int CloudShadow = 175;
     inline constexpr int Main = 200;
     inline constexpr int Clouds = 300;
     // Only while the clouds march at half resolution.

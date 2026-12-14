@@ -1,8 +1,10 @@
 #pragma once
 
 #include <glm/glm.hpp>
+#include <optional>
 
 #include "renderer/SceneUBO.hpp"
+#include "scene/atmospheric_effects/clouds/CloudShadowKey.hpp"
 
 namespace Kataglyphis::VulkanRendererInternals {
 
@@ -17,7 +19,7 @@ struct PathTracingFurnace
     friend auto operator==(const PathTracingFurnace &, const PathTracingFurnace &) -> bool = default;
 };
 
-// Inputs whose change must reset accumulation; SceneUBO's cloud and shadow fields stay out, as the tracer ignores them.
+// Inputs whose change must reset accumulation; the cascades and the clouds' wind stay out, as the tracer ignores them.
 struct PathTracingHistoryKey
 {
     glm::mat4 view{ 1.0F };
@@ -31,6 +33,8 @@ struct PathTracingHistoryKey
     bool skyboxEnabled{ true };
     // Another surface and sky: a mean across the switch would blend the scene into the furnace.
     PathTracingFurnace furnace{};
+    // The clouds' shape and density while they shadow the sun: the wind's drift averages into the mean instead.
+    std::optional<CloudShadowKey> cloudShadow{};
 
     friend auto operator==(const PathTracingHistoryKey &, const PathTracingHistoryKey &) -> bool = default;
 };
@@ -42,7 +46,8 @@ inline auto makePathTracingHistoryKey(const glm::mat4 &view,
   int samplesPerPixel,
   int maxBounces,
   bool skyboxEnabled,
-  const PathTracingFurnace &furnace) -> PathTracingHistoryKey
+  const PathTracingFurnace &furnace,
+  const std::optional<CloudShadowKey> &cloudShadow = std::nullopt) -> PathTracingHistoryKey
 {
     return PathTracingHistoryKey{
         .view = view,
@@ -53,6 +58,7 @@ inline auto makePathTracingHistoryKey(const glm::mat4 &view,
         .maxBounces = maxBounces,
         .skyboxEnabled = skyboxEnabled,
         .furnace = furnace,
+        .cloudShadow = cloudShadow,
     };
 }
 

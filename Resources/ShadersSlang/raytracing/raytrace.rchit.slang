@@ -2,6 +2,7 @@ import scene_types;
 import rt_types;
 import ambient_maps;
 import brdf;
+import cloud_shadow_map;
 import path_integrator;
 import punctual_light;
 import punctual_lights;
@@ -68,8 +69,10 @@ void rchit_main(
     payload.hit_value = float3(0.0);
     if (dot(N, L) > 0.0 && !occluded(shadowOrigin, L, TRACE_TMAX))
     {
+        // The clouds dim the sun at full strength, as the path tracer's sun_transmittance does.
         payload.hit_value += brdf_direct(N, V, L, s.albedo, s.metallic, s.roughness, f0,
-            sceneUBO.dirLight.color.rgb * sceneUBO.dirLight.color.w, energy);
+            sceneUBO.dirLight.color.rgb * sceneUBO.dirLight.color.w * scene_cloud_transmittance(sceneUBO, s.position),
+            energy);
     }
 
     // Each punctual light with its own shadow ray, which stops short of the light.

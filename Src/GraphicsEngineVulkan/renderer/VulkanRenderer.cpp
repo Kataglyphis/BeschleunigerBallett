@@ -15,6 +15,7 @@ module;
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
 #include "renderer/pushConstants/PushConstantRayTracing.hpp"
 #include "scene/TextureFit.hpp"
+#include "scene/atmospheric_effects/clouds/CloudShadowKey.hpp"
 #include "scene/light/punctual_light/TileLightGrid.hpp"
 #include "scene/sky_box/SkyUniforms.hpp"
 #include "spdlog/spdlog.h"
@@ -317,6 +318,7 @@ void Kataglyphis::VulkanRenderer::updateUniforms(Scene *scene_data, Camera *came
       cloudWindOffset(glm::vec3(sceneSettings.cloud_wind[0], sceneSettings.cloud_wind[1], sceneSettings.cloud_wind[2]),
         settings.time_seconds));
     fillSceneUboCloudAmbient(sceneUBO, sceneSettings.skybox_enabled, skyBox.getCloudAmbient());
+    fillSceneUboCloudShadow(sceneUBO, sceneSettings.clouds_enabled, sceneSettings.cloud_shadows);
     fillSceneUboAmbientMaps(
       sceneUBO, sceneSettings.skybox_enabled, ambientMaps.baked(), ambientMaps.prefilteredTopMip());
     // The lit fragments find their SSAO texel by their pixel, as the occlusion covers the whole image.
@@ -987,7 +989,7 @@ void Kataglyphis::VulkanRenderer::shaderHotReload()
 void Kataglyphis::VulkanRenderer::registerBuiltInStages()
 {
     using Kataglyphis::VulkanRendererInternals::FrontendShared::GpuTimedPass;
-    std::array<RenderStage, 10> built_in{};
+    std::array<RenderStage, 11> built_in{};
 
     built_in[0].name = "shadow_cascades";
     built_in[0].order = RenderStageOrder::ShadowCascades;
@@ -1020,6 +1022,17 @@ void Kataglyphis::VulkanRenderer::registerBuiltInStages()
         punctualShadows.recordSkippedPass(frame.commandBuffer);
     };
     built_in[5].shaderHotReload = [this] { punctualShadows.shaderHotReload(); };
+
+    built_in[10].name = "cloud_shadow";
+    built_in[10].order = RenderStageOrder::CloudShadow;
+    built_in[10].timedPass = GpuTimedPass::CloudShadow;
+    built_in[10].labelColor = std::array{ 0.60F, 0.65F, 0.80F, 1.0F };
+    // Traced frames too, which dim the sun by the same map; a still sun over still clouds keeps the last bake.
+    built_in[10].enabled = [this](const RenderStageFrame &) {
+        return frameSettings.scene.clouds_enabled && frameSettings.scene.cloud_shadows
+               && clouds.shadowBakeNeeded(Kataglyphis::makeCloudShadowKey(sceneUBO));
+    };
+    built_in[10].record = [this](const RenderStageFrame &frame) { recordCloudShadowStage(frame); };
 
     built_in[1].name = "main";
     built_in[1].order = RenderStageOrder::Main;
@@ -1187,6 +1200,8 @@ bool Kataglyphis::VulkanRenderer::recordCommandsUnsubmittedForBenchmark()
     const bool ended = Kataglyphis::endCommandBuffer(commandBuffer) == vk::Result::eSuccess;
     // None of these queries reach the GPU, so the next readback must not read them.
     gpuTiming.clearPassRecordedMask(image_index);
+    // Nor does a cloud-shadow bake recorded here.
+    clouds.shadowBakeDropped();
     return recorded && ended;
 }
 
@@ -1415,6 +1430,7 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
         return;
     }
     breadcrumbs.markSubmitted(image_index);
+    clouds.shadowBakeSubmitted();
     std::ignore = frameSerials.markSubmitted(frameSync.currentFrame());
     consecutive_dropped_frames = 0;
     // Submitted: the frames after this one see the moved transforms in place.
@@ -1730,6 +1746,8 @@ bool Kataglyphis::VulkanRenderer::record_commands(uint32_t image_index,
     }
 
     vk::CommandBuffer &commandBuffer = command_buffers[image_index];
+    // A bake an earlier, dropped recording noted must not count when this one is submitted.
+    clouds.shadowBakeDropped();
     // Every caller has waited for this image's last frame, so its sets are free to rewrite.
     refreshStaleSceneDescriptors(image_index);
 
@@ -1874,6 +1892,38 @@ void Kataglyphis::VulkanRenderer::recordMainStage(const RenderStageFrame &frame)
     }
 
     recordRaytracingOrPathTracing(commandBuffer, image_index, sceneSettings.clouds_enabled);
+}
+
+// Before the main stage, whose lit passes read the map; both barriers name every pass that samples it.
+void Kataglyphis::VulkanRenderer::recordCloudShadowStage(const RenderStageFrame &frame)
+{
+    vk::CommandBuffer commandBuffer = frame.commandBuffer;
+    const std::array<vk::DescriptorSet, 1> shared_descriptor_sets = {
+        sharedRenderDescriptors.sets()[frame.imageIndex]
+    };
+    const vk::Image shadow_map = clouds.getCloudShadowTexture()->getImage();
+    // The raster passes read it in fragments, the path tracer in compute, the ray tracer in its closest hits.
+    vk::PipelineStageFlags2 readers =
+      vk::PipelineStageFlagBits2::eFragmentShader | vk::PipelineStageFlagBits2::eComputeShader;
+    if (device->supportsHardwareAcceleratedRRT()) { readers |= vk::PipelineStageFlagBits2::eRayTracingShaderKHR; }
+
+    // Cross-frame WAR on the single map, which an earlier frame's lighting sampled.
+    recordGeneralImageBarrier(commandBuffer,
+      shadow_map,
+      readers,
+      vk::PipelineStageFlagBits2::eComputeShader,
+      vk::AccessFlagBits2::eNone,
+      vk::AccessFlagBits2::eShaderStorageWrite);
+
+    clouds.recordShadowBakeCommands(commandBuffer, shared_descriptor_sets, Kataglyphis::makeCloudShadowKey(sceneUBO));
+
+    // This frame's lighting samples the bake; nothing else orders the compute write before it.
+    recordGeneralImageBarrier(commandBuffer,
+      shadow_map,
+      vk::PipelineStageFlagBits2::eComputeShader,
+      readers,
+      vk::AccessFlagBits2::eShaderStorageWrite,
+      vk::AccessFlagBits2::eShaderSampledRead);
 }
 
 // After the main stage: the march stops at the depth it just wrote.
@@ -2079,6 +2129,7 @@ bool Kataglyphis::VulkanRenderer::submitScreenshot(Texture &target)
         return false;
     }
     breadcrumbs.markSubmitted(image_index);
+    clouds.shadowBakeSubmitted();
     screenshotCapture.bindSubmitFence(fence.get());
     uint32_t width = 0;
     uint32_t height = 0;
@@ -2245,7 +2296,11 @@ void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffe
     } else if (mode == 2) {
         Kataglyphis::debug::ScopedCmdLabel const label(commandBuffer, "pathtracing", { 0.60F, 0.25F, 0.85F, 1.0F });
 
-        // A camera, light, quality or furnace change restarts the running mean.
+        // A camera, light, quality, furnace or cloud-shadow change restarts the running mean; the wind does not.
+        const bool cloud_shadows = frameSettings.scene.clouds_enabled && frameSettings.scene.cloud_shadows;
+        const std::optional<Kataglyphis::CloudShadowKey> cloud_shadow_shape =
+          cloud_shadows ? std::optional(Kataglyphis::cloudShadowShape(Kataglyphis::makeCloudShadowKey(sceneUBO)))
+                        : std::nullopt;
         const Kataglyphis::VulkanRendererInternals::PathTracingFurnace furnace =
           Kataglyphis::VulkanRendererInternals::resolvePathTracingFurnace(rendererSettings.pathTracingFurnace);
         const Kataglyphis::VulkanRendererInternals::PathTracingHistoryKey current_history =
@@ -2255,7 +2310,8 @@ void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffe
             rendererSettings.pathTracingSamplesPerPixel,
             rendererSettings.pathTracingMaxBounces,
             frameSettings.scene.skybox_enabled,
-            furnace);
+            furnace,
+            cloud_shadow_shape);
         if (current_history != pathTracingLastHistory) {
             pathTracingAccumulatedSamples = 0;
             pathTracingLastHistory = current_history;
@@ -2672,6 +2728,7 @@ void Kataglyphis::VulkanRenderer::createSharedRenderDescriptorResources()
     vk::ShaderStageFlags textures_stages = vk::ShaderStageFlagBits::eFragment;
     vk::ShaderStageFlags punctual_light_stages = vk::ShaderStageFlagBits::eFragment;
     vk::ShaderStageFlags ambient_map_stages = vk::ShaderStageFlagBits::eFragment;
+    vk::ShaderStageFlags cloud_shadow_stages = vk::ShaderStageFlagBits::eFragment;
 
     if (raytracing_available) {
         global_ubo_stages |= vk::ShaderStageFlagBits::eRaygenKHR | vk::ShaderStageFlagBits::eCompute;
@@ -2686,6 +2743,8 @@ void Kataglyphis::VulkanRenderer::createSharedRenderDescriptorResources()
         punctual_light_stages |= vk::ShaderStageFlagBits::eClosestHitKHR | vk::ShaderStageFlagBits::eCompute;
         // eCompute: a path-traced bounce that misses reads the prefiltered map's sharpest level.
         ambient_map_stages |= vk::ShaderStageFlagBits::eClosestHitKHR | vk::ShaderStageFlagBits::eCompute;
+        // The ray tracer's closest hit and the path tracer's compute kernel dim the sun by the clouds too.
+        cloud_shadow_stages |= vk::ShaderStageFlagBits::eClosestHitKHR | vk::ShaderStageFlagBits::eCompute;
     }
 
     sharedRenderDescriptors.addBinding(globalUBO_BINDING, vk::DescriptorType::eUniformBuffer, 1, global_ubo_stages)
@@ -2709,8 +2768,9 @@ void Kataglyphis::VulkanRenderer::createSharedRenderDescriptorResources()
       .addBinding(SSAO_BINDING, vk::DescriptorType::eCombinedImageSampler, 1, vk::ShaderStageFlagBits::eFragment)
       // The raster lighting's tile-light grid; the traced modes loop over every light.
       .addBinding(TILE_LIGHT_GRID_BINDING, vk::DescriptorType::eStorageBuffer, 1, vk::ShaderStageFlagBits::eFragment)
-      .addBinding(
-        TILE_LIGHT_INDICES_BINDING, vk::DescriptorType::eStorageBuffer, 1, vk::ShaderStageFlagBits::eFragment);
+      .addBinding(TILE_LIGHT_INDICES_BINDING, vk::DescriptorType::eStorageBuffer, 1, vk::ShaderStageFlagBits::eFragment)
+      // The clouds' optical depth towards the sun, which every lit pass reads (Clouds' cloud shadow map).
+      .addBinding(CLOUD_SHADOW_BINDING, vk::DescriptorType::eSampledImage, 1, cloud_shadow_stages);
 
     if (!sharedRenderDescriptors.create(device, "shared render", vulkanSwapChain.getNumberSwapChainImages())) {
         spdlog::error("Failed to create shared render descriptor resources!");
@@ -2861,6 +2921,12 @@ void Kataglyphis::VulkanRenderer::writeTexturesForImage(uint32_t image_index)
       ssaoStage.getOcclusion().getImageView(),
       vk::ImageLayout::eShaderReadOnlyOptimal,
       ssaoStage.getSampler());
+
+    // Bound whether or not the clouds draw: SceneUBO::cloudShadow gates the read, not the descriptor.
+    if (Kataglyphis::Texture *cloud_shadow = clouds.getCloudShadowTexture(); cloud_shadow != nullptr) {
+        sharedRenderDescriptors.writeImage(
+          image_index, CLOUD_SHADOW_BINDING, cloud_shadow->getImageView(), vk::ImageLayout::eGeneral);
+    }
 
     if (ambientMaps.ready()) {
         const std::array<std::pair<int, Kataglyphis::Texture *>, 3> maps = {

@@ -141,6 +141,10 @@ inline void fillSceneUboAmbientMaps(VulkanRendererInternals::SceneUBO &ubo,
   float prefilteredTopMip)
 { ubo.iblParams = glm::vec4(skyboxEnabled && baked ? 1.0F : 0.0F, prefilteredTopMip, 0.0F, 0.0F); }
 
+// x: 1 while the clouds shadow the sun, so the lit passes read the cloud stage's bake; yzw are filler.
+inline void fillSceneUboCloudShadow(VulkanRendererInternals::SceneUBO &ubo, bool cloudsEnabled, bool shadowsEnabled)
+{ ubo.cloudShadow = glm::vec4(cloudsEnabled && shadowsEnabled ? 1.0F : 0.0F, 0.0F, 0.0F, 0.0F); }
+
 // Both .w are filler: shaders read only .xyz.
 inline void fillSceneUboCamera(VulkanRendererInternals::SceneUBO &ubo, glm::vec3 position, glm::vec3 direction)
 {
