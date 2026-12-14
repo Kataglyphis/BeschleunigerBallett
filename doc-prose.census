@@ -1,17 +1,17 @@
 # <page> | <metric> | <value>: a value may only fall. verify_doc_prose.py --write lowers the rows.
-AGENTS.md | avg-sentence | 14.7
-AGENTS.md | long-share | 0.7
+AGENTS.md | avg-sentence | 11.4
+AGENTS.md | long-share | 0.0
 AGENTS.md | ids-per-k | 0.0
-AGENTS.md | bold-per-k | 17.8
-AGENTS.md | words | 2884
+AGENTS.md | bold-per-k | 0.0
+AGENTS.md | words | 1353
 README.md | avg-sentence | 13.7
 README.md | long-share | 0.0
 README.md | ids-per-k | 0.0
 README.md | bold-per-k | 7.0
-docs/source/README.md | avg-sentence | 16.5
-docs/source/README.md | long-share | 19.0
+docs/source/README.md | avg-sentence | 16.4
+docs/source/README.md | long-share | 16.7
 docs/source/README.md | ids-per-k | 0.0
-docs/source/README.md | bold-per-k | 3.0
+docs/source/README.md | bold-per-k | 0.0
 docs/source/ci.md | avg-sentence | 18.4
 docs/source/ci.md | long-share | 10.6
 docs/source/ci.md | ids-per-k | 0.3
@@ -36,8 +36,8 @@ docs/source/documentation_workflow.md | avg-sentence | 13.5
 docs/source/documentation_workflow.md | long-share | 3.7
 docs/source/documentation_workflow.md | ids-per-k | 0.0
 docs/source/documentation_workflow.md | bold-per-k | 0.0
-docs/source/getting_started.md | avg-sentence | 18.3
-docs/source/getting_started.md | long-share | 11.0
+docs/source/getting_started.md | avg-sentence | 17.6
+docs/source/getting_started.md | long-share | 10.6
 docs/source/getting_started.md | ids-per-k | 0.0
 docs/source/getting_started.md | bold-per-k | 0.4
 docs/source/gpu-golden-testing.md | avg-sentence | 26.3

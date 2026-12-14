@@ -32,24 +32,6 @@ BeschleunigerBallett is a renderer and graphics-engine playground for Vulkan, a 
 - Vulkan SDK 1.4 compatible environment for Vulkan builds
 - A Rust toolchain: every build links OxidANT's cxx bridge through Corrosion
 
-## Roadmap
+## Open work
 
-Keep the renderer and tooling healthy on Linux and Windows; expand test, fuzz and performance
-coverage; keep documenting the build, packaging and API workflows; keep generated reference
-material easy to reproduce locally.
-
-All open work is in [`BACKLOG.md`](https://github.com/Kataglyphis/BeschleunigerBallett/blob/develop/BACKLOG.md):
-sized commitments first, then unsized ideas and recurring chores (perf tests, periodic
-profile/TSan/sync-validation runs).
-
-## Where to Go Next
-
-- [Getting Started](getting_started.md): clone, configure, build, run
-- [Documentation Workflow](documentation_workflow.md): Sphinx, Doxygen, Graphviz
-- [Literature](literature.md): the tutorials and papers behind the renderer
-- **Graphviz Include Graphs** (`graphviz_files.rst`): the stable entry page for generated diagrams
-- **API Reference** (api/library_root.rst, generated, not in the tree): the C++ API landing page. Once Doxygen XML has been generated, the generated Exhale output replaces it
-
-The last two pages are **written by the docs build** (`graphviz_generator.py`, and exhale or
-the placeholder `conf.py` writes when no Doxygen XML is present), so they exist in a built
-tree, not in the checkout. `index.rst` links them there; this page only names them.
+All open work is in [`BACKLOG.md`](https://github.com/Kataglyphis/BeschleunigerBallett/blob/develop/BACKLOG.md).
