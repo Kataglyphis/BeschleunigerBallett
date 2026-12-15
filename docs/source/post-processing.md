@@ -210,11 +210,10 @@ a depth before the scene is lit:
   forward pass draws over that depth (`graphics_pipeline_prepass_depth`: LessEqual, no depth write) and writes no
   depth of its own, though its depth image stays allocated while SSAO runs. The clouds read the prepass depth then.
   It exists only while SSAO runs.
-- **The same pick with SSAO on and off**: the two pipelines must agree on every depth bit, and on which fragment
-  wins a tie. `shader-manifest.json`'s `spirvInvariantPosition` makes the compile step decorate each vertex
-  shader's `Position` `Invariant`, which Slang cannot emit; `BuildIntegrity.EveryVertexShaderPositionIsInvariant`
-  checks the binaries. Without SSAO the forward pass tests LessEqual too, over its own depth, so a tie goes to the last
-  draw on both, as over the prepass every tied draw passes.
+- The same pick with SSAO on and off: the two pipelines must agree on every depth bit and on who wins a tie.
+  Slang cannot mark `Position` `Invariant`, so the compile step does it for every vertex shader when
+  `shader-manifest.json` sets `spirvInvariantPosition`. `BuildIntegrity.EveryVertexShaderPositionIsInvariant` checks
+  the binaries. Without SSAO the forward pass tests LessEqual too. A tie then goes to the last draw on both paths.
 - The forward and deferred lighting read the blurred occlusion at their pixel through `SSAO_BINDING` and
   `SceneUBO::screenOcclusion` (strength, 1 / extent) and multiply OxidANT's `screen_space_occlusion` into the ambient
   term (`Resources/ShadersSlang/common/screen_occlusion.slang`); a BLEND surface takes none, as its texel belongs to the surface behind it.
@@ -272,7 +271,7 @@ against the frame's own HDR capture:
   SSAO at 0 and 1, and the sky alone darkens over 0.5 % of the frame by 3 levels or more (1.3 % on llvmpipe) and
   brightens no pixel.
 - `SsaoKeepsTheForwardPassesPickBetweenCoplanarSurfaces`: two coplanar quads, red drawn before green, lit by the Sun
-  alone, render byte-identical with SSAO at 0 and 1 on the forward path, and green covers the tie in both.
+  alone. The forward path renders them byte-identical with SSAO at 0 and 1, and green covers the tie in both.
 
 `KATAGLYPHIS_GPU_TIMING_JSON` names the passes `Histogram`, `ExposureReduce`, `Bloom` and `Ssao`, as the Rust
 renderer's `TimedPass`.
