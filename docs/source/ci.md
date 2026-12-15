@@ -67,7 +67,7 @@ The workflows here are mostly wiring. The steps come from ANTfrastructure's comp
 
 - There is no pin: a push to the hub's `develop` changes this repo's CI on the next run. That is
   why a change spanning both repos pushes ANTfrastructure first
-  ([AGENTS.md](../../AGENTS.md#shipping-a-change-that-spans-both-repos)).
+  ([AGENTS.md § 2](../../AGENTS.md#2-what-antfrastructure-owns--links-only)).
 - A lane failing in a step whose `uses:` points at ANTfrastructure is defined there: read that
   action or workflow.
 - `retry-disk-refusal.yml` re-runs a job of the Linux x64, on-request or release run that

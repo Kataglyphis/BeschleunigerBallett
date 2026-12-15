@@ -3,12 +3,12 @@ BeschleunigerBallett Documentation
 
 .. rst-class:: hero-section
 
-Build and maintenance guide for BeschleunigerBallett.
+BeschleunigerBallett is a graphics-engine playground: a Vulkan renderer in C++23 modules, with a Rust
+WebGPU sibling renderer that also runs in the browser. CMake presets, tests, fuzzing, packaging and CI
+for Linux and Windows surround it.
 
-- Project overview and repository map
-- Build, run, packaging, and docs workflow
-- Engine guides: shaders, model loading, path tracing, clouds, GPU golden tests
-- Optional generated API and Graphviz reference material
+New here? :doc:`getting_started` clones, builds and runs it. The :doc:`README` names what is in scope
+and where each part lives.
 
 .. grid:: 2
    :gutter: 2
@@ -51,8 +51,9 @@ Build and maintenance guide for BeschleunigerBallett.
 
 .. toctree::
    :maxdepth: 2
-   :caption: Contents:
+   :caption: Contents
    :titlesonly:
+   :hidden:
 
    README.md
    getting_started.md
@@ -65,6 +66,7 @@ Build and maintenance guide for BeschleunigerBallett.
 .. toctree::
    :maxdepth: 1
    :caption: Engine guides
+   :hidden:
 
    shader-build-pipeline.md
    shader-sharing.md
@@ -75,6 +77,7 @@ Build and maintenance guide for BeschleunigerBallett.
    webgpu-srgb-audit.md
    gpu-golden-testing.md
    code-quality.md
+   conventions.md
    container-build-caching.md
    ci.md
    cpp-renderer-improvements.md
@@ -83,6 +86,7 @@ Build and maintenance guide for BeschleunigerBallett.
 .. toctree::
    :maxdepth: 1
    :caption: Moved to OxidANT
+   :hidden:
 
    webgpu-renderer-roadmap.md
    webgpu-gltf-rust-plan.md

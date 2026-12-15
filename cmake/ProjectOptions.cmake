@@ -118,7 +118,7 @@ macro(myproject_local_options)
     message(WARNING "Disabling exceptions is not supported for this compiler.")
   endif()
 
-  # Unconditional: Sanitizers.cmake gates each flag on $<CONFIG:Debug>; see AGENTS.md § Sanitizer semantics.
+  # Unconditional: Sanitizers.cmake gates each flag on $<CONFIG:Debug>; see docs/source/conventions.md.
   myproject_apply_sanitizers(myproject_options)
 
   myproject_apply_unity_pch_cache(myproject_options)

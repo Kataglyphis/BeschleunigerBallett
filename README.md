@@ -59,7 +59,7 @@ Prerequisites, both platforms, the scenes, packaging and troubleshooting:
 | --- | --- |
 | Getting started: prerequisites, Linux, Windows, containers, packaging, troubleshooting | [docs/source/getting_started.md](docs/source/getting_started.md) |
 | The scenes, how they are fetched, and their licences | [docs/source/getting_started.md § Scenes](docs/source/getting_started.md#scenes) |
-| Project overview: scope, repository map, roadmap | [docs/source/README.md](docs/source/README.md) |
+| Project overview: scope, repository map | [docs/source/README.md](docs/source/README.md) |
 | Building the docs site, the C++ API reference, Graphviz | [docs/source/documentation_workflow.md](docs/source/documentation_workflow.md) |
 | The C++ API reference (Doxygen, on the docs site) | [api/library_root](https://beschleunigerballette.jonasheinle.de/api/library_root.html) |
 | The WebGPU demo in the browser | [docs/source/webgpu_demo.md](docs/source/webgpu_demo.md) |
@@ -78,7 +78,7 @@ Prerequisites, both platforms, the scenes, packaging and troubleshooting:
 | The Rust renderer's roadmap | [OxidANT](https://github.com/Kataglyphis/OxidANT/blob/develop/crates/webgpu_renderer/docs/webgpu-renderer-roadmap.md) |
 | Third-party licences | [docs/source/LICENSES-README.md](docs/source/LICENSES-README.md) |
 | Literature: tutorials and papers behind the renderer | [docs/source/literature.md](docs/source/literature.md) |
-| Rules for agents and contributors, including shared Bash/PowerShell and Windows build reuse | [AGENTS.md](AGENTS.md) |
+| Rules and commands for agents and contributors | [AGENTS.md](AGENTS.md) |
 | What CI runs, and what it does not | [docs/source/ci.md](docs/source/ci.md) |
 | Build images, CI actions and shared scripts (ANTfrastructure) | [docs/INDEX.md](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/INDEX.md) |
 | Known work | [BACKLOG.md](BACKLOG.md) |
