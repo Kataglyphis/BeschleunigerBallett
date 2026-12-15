@@ -178,6 +178,8 @@ void DeferredRasterizer::createPipelines(std::span<const vk::DescriptorSetLayout
     debug::nameObject(device->getLogicalDevice(), geometryPipelineLayout, "g-buffer layout");
 
     PipelineBuilder geometryPipelineBuilder;
+    // LessEqual, as the forward pass tests: a depth tie goes to the last draw on both paths.
+    geometryPipelineBuilder.setDepthCompareOp(vk::CompareOp::eLessOrEqual);
     geometryPipeline =
       geometryPipelineBuilder.setShaderStages({ geomStages.stages().begin(), geomStages.stages().end() })
         .setVertexInput({ bindingDescription }, { attributeDescriptions.begin(), attributeDescriptions.end() })
