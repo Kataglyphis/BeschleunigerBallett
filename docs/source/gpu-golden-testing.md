@@ -375,7 +375,7 @@ standard deviation above 2, more than 5 % of its pixels above level 8 and more t
   256 bits llvmpipe draws OxidANT's frame as blocks of noise, which the verdict passes, as
   `run-cargo-tests.sh` also avoids. A 128-bit `headless_render` after the 256-bit golden segfaulted
   on the golden's cache entries
-  ([hub `failure-modes.md`](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/failure-modes.md#llvmpipe-segfaults-at-one-vector-width-on-a-shader-cache-another-width-wrote)).
+  ([hub `linux-cross-failures.md`](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/linux-cross-failures.md#llvmpipe-segfaults-at-one-vector-width-on-a-shader-cache-another-width-wrote)).
 - **Windows**: `Compare-RendererPixels.ps1` keeps its modes (`-SkipCpp`, `-SkipRust`,
   `-ValidationOnly`), thresholds, messages and exit codes. Its `Get-FrameMetrics` and
   `Test-FrameStructure` live in `Compare-Renderer.Common.psm1` and compute the same luma and buckets

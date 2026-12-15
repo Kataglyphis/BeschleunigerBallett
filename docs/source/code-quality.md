@@ -154,7 +154,7 @@ Windows x64 lane's three clang-cl builds read none (run 45775919309, before the 
 
 **Every Linux build and both Windows lanes hold their own warnings in a census.** Each build step of
 `reusable-linux.yml` tees its log into `logs/build-<build>.log`, and the job's last steps run the hub's
-[`verify_warning_census.py`](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/code-quality-tooling.md#the-warning-census)
+[`verify_warning_census.py`](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/gate-history.md#the-warning-census)
 over it as lane `<arch>-<build>` against `scripts/linux/warning-census.txt`. The eight builds are `clang-debug`
 (`clang-tests`), `clang-asan` and `clang-tsan` (`sanitizers`), `clang-analysis` (`static-analysis`),
 `clang-profile` and `gcc-profile` (`profiling`), `gcc-debug` (`gcc`) and `clang-release` (`release`), on `x64` and

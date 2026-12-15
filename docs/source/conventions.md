@@ -70,7 +70,7 @@ private to it.
   and it crashes the suites at exit after every test passed. Linux measures coverage.
 - Under ClangCL, never call `find`, `count` or `remove` on a struct with a defaulted `==`. The image's
   MSVC STL `static_assert`s in its vectorized path
-  ([failure modes](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/failure-modes.md#static_assert-failed-unexpected-size-from-stdfind-under-clang-cl)).
+  ([Windows compile failures](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/windows-compile-failures.md#static_assert-failed-unexpected-size-from-stdfind-under-clang-cl)).
   Use `find_if` with a predicate until the image's VC Tools carry microsoft/STL#6298.
 - The sanitizer modules are [the hub's](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/cmake/README.md#sanitizers-what-the-modules-actually-do).
   `cmake/ProjectOptions.cmake` applies them for every build type on purpose.
