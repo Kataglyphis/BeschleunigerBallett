@@ -12,6 +12,11 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Added
+
+- `images/webgpu-editor.webp`: the browser demo's editor with the Colosseum scene (by Sulo456, CC BY 4.0), the preview
+  jonasheinle.de shows for this project.
+
 ### Changed
 
 - Local container runs get both sccache levels: the hub pin (9984316c) brings `run-in-ci-image.sh`'s defaults, so
