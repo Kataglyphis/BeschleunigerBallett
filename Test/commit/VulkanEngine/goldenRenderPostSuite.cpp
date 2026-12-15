@@ -622,13 +622,14 @@ TEST(GoldenRender, SsaoDarkensTheAmbientLightAndNeverTheDirectLight)
     }
 }
 
-// A depth tie goes to the last draw with SSAO's prepass and without it, so the toggle never swaps a coplanar surface.
-TEST(GoldenRender, SsaoKeepsTheForwardPassesPickBetweenCoplanarSurfaces)
-{
-    SKIP_WITHOUT_GPU();
+namespace {
 
-    // The green quad takes the red one's vertices: one depth, drawn second, both rough dielectrics the Sun lights.
-    const auto coplanar = write_gltf_variant(TWO_PRIMITIVE_MODEL, "kataglyphis_coplanar_quads.gltf", [](auto &gltf) {
+constexpr float COPLANAR_DISTANCE = 3.0F;
+
+// The green quad takes the red one's vertices: one depth, drawn second, both rough dielectrics the Sun lights.
+std::optional<GltfVariant> write_coplanar_quads()
+{
+    return write_gltf_variant(TWO_PRIMITIVE_MODEL, "kataglyphis_coplanar_quads.gltf", [](auto &gltf) {
         gltf["meshes"][0]["primitives"][1]["attributes"]["POSITION"] = 0;
         gltf["meshes"][0]["primitives"][1]["indices"] = 1;
         for (auto &material : gltf["materials"]) {
@@ -637,26 +638,57 @@ TEST(GoldenRender, SsaoKeepsTheForwardPassesPickBetweenCoplanarSurfaces)
             material["doubleSided"] = true;
         }
     });
+}
+
+// The quads face the camera, lit by the Sun alone from behind it (the field points towards it).
+GUIRendererSharedVars &face_the_sunlit_quads(EngineHarness &harness)
+{
+    auto &renderer_vars = harness.useForwardRaster();
+    renderer_vars.rasterizationMode = RasterizationMode::Forward;
+    renderer_vars.frustum_culling_enabled = false;
+    auto &scene_vars = harness.settings.scene;
+    scene_vars.shadows_enabled = false;
+    scene_vars.directional_light_ambient = 0.0F;
+    scene_vars.directional_light_radiance = 5.0F;
+    scene_vars.directional_light_direction[0] = 0.2F;
+    scene_vars.directional_light_direction[1] = 0.3F;
+    scene_vars.directional_light_direction[2] = 1.0F;
+    harness.camera->set_camera_position(glm::vec3(0.0F, 0.0F, COPLANAR_DISTANCE));
+    harness.camera->set_orientation(-90.0F, 0.0F);
+    return renderer_vars;
+}
+
+// The mean colour of the quads' middle, a square well inside x in [-1, 0].
+std::array<double, 3> quads_middle_colour(const std::vector<uint8_t> &frame, uint32_t width, uint32_t height)
+{
+    const uint32_t cx = card_column(-0.5F, COPLANAR_DISTANCE, width, height);
+    const uint32_t cy = height / 2U;
+    std::array<double, 3> mean{};
+    for (uint32_t y = cy - 8U; y <= cy + 8U; ++y) {
+        for (uint32_t x = cx - 8U; x <= cx + 8U; ++x) {
+            const std::size_t pixel = static_cast<std::size_t>(y) * width + x;
+            for (std::size_t c = 0; c < 3U; ++c) { mean[c] += frame[pixel * 4U + c] / 289.0; }
+        }
+    }
+    return mean;
+}
+
+}// namespace
+
+// A depth tie goes to the last draw with SSAO's prepass and without it, so the toggle never swaps a coplanar surface.
+TEST(GoldenRender, SsaoKeepsTheForwardPassesPickBetweenCoplanarSurfaces)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto coplanar = write_coplanar_quads();
     ASSERT_TRUE(coplanar.has_value()) << "could not write the coplanar quads";
     const std::string coplanar_path = coplanar->string();
     const ScopedModelOverride model_override(coplanar_path.c_str());
 
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    auto &renderer_vars = harness.useForwardRaster();
-    renderer_vars.rasterizationMode = RasterizationMode::Forward;
-    renderer_vars.frustum_culling_enabled = false;
-    auto &scene_vars = harness.settings.scene;
-    scene_vars.shadows_enabled = false;
-    // The Sun alone, from behind the camera (the field points towards it): SSAO has no ambient light to darken.
-    scene_vars.directional_light_ambient = 0.0F;
-    scene_vars.directional_light_radiance = 5.0F;
-    scene_vars.directional_light_direction[0] = 0.2F;
-    scene_vars.directional_light_direction[1] = 0.3F;
-    scene_vars.directional_light_direction[2] = 1.0F;
-    constexpr float DISTANCE = 3.0F;
-    harness.camera->set_camera_position(glm::vec3(0.0F, 0.0F, DISTANCE));
-    harness.camera->set_orientation(-90.0F, 0.0F);
+    // SSAO has no ambient light to darken under the Sun alone.
+    auto &renderer_vars = face_the_sunlit_quads(harness);
     harness.render_frames(WARMUP_FRAMES);
     ASSERT_EQ(harness.feedback.visibility.meshes_total, 2U) << "the quads did not load as two meshes";
 
@@ -673,26 +705,47 @@ TEST(GoldenRender, SsaoKeepsTheForwardPassesPickBetweenCoplanarSurfaces)
     ASSERT_EQ(with.size(), without.size());
     EXPECT_FALSE(harness.renderer->hasDeviceLost());
 
-    // The quads' middle, a square well inside x in [-1, 0].
-    const uint32_t cx = card_column(-0.5F, DISTANCE, width, height);
-    const uint32_t cy = height / 2U;
     for (const auto &[name, frame] : { std::pair{ "without SSAO", &without }, std::pair{ "with SSAO", &with } }) {
-        std::array<double, 3> sum{};
-        for (uint32_t y = cy - 8U; y <= cy + 8U; ++y) {
-            for (uint32_t x = cx - 8U; x <= cx + 8U; ++x) {
-                const std::size_t pixel = static_cast<std::size_t>(y) * width + x;
-                for (std::size_t c = 0; c < 3U; ++c) { sum[c] += (*frame)[pixel * 4U + c]; }
-            }
-        }
-        GTEST_LOG_(INFO) << name << ": quads (" << sum[0] / 289.0 << ", " << sum[1] / 289.0 << ", " << sum[2] / 289.0
-                         << ")";
-        EXPECT_GT(sum[1], 2.0 * std::max(sum[0], sum[2])) << name << ": the later green quad does not cover the tie";
+        const std::array<double, 3> mean = quads_middle_colour(*frame, width, height);
+        GTEST_LOG_(INFO) << name << ": quads (" << mean[0] << ", " << mean[1] << ", " << mean[2] << ")";
+        EXPECT_GT(mean[1], 2.0 * std::max(mean[0], mean[2])) << name << ": the later green quad does not cover the tie";
     }
     std::size_t changed = 0;
     for (std::size_t pixel = 0; pixel < with.size() / 4U; ++pixel) {
         if (channel_delta(with, without, pixel) != 0) { ++changed; }
     }
     EXPECT_EQ(changed, 0U) << "SSAO changed which coplanar quad covers " << changed << " pixels the Sun alone lights";
+}
+
+// The G-buffer pass tests LessEqual as the forward pass does, so both raster paths give a depth tie to the last draw.
+TEST(GoldenRender, DeferredAndForwardPickTheSameCoplanarSurface)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto coplanar = write_coplanar_quads();
+    ASSERT_TRUE(coplanar.has_value()) << "could not write the coplanar quads";
+    const std::string coplanar_path = coplanar->string();
+    const ScopedModelOverride model_override(coplanar_path.c_str());
+
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    auto &renderer_vars = face_the_sunlit_quads(harness);
+    harness.render_frames(WARMUP_FRAMES);
+    ASSERT_EQ(harness.feedback.visibility.meshes_total, 2U) << "the quads did not load as two meshes";
+
+    for (const RasterizationMode path : { RasterizationMode::Forward, RasterizationMode::Deferred }) {
+        const char *name = path == RasterizationMode::Forward ? "forward" : "deferred";
+        renderer_vars.rasterizationMode = path;
+        harness.render_frames(SETTLE_FRAMES);
+        uint32_t width = 0;
+        uint32_t height = 0;
+        const std::vector<uint8_t> frame = harness.capture_frame(width, height);
+        ASSERT_FALSE(frame.empty()) << name;
+        EXPECT_FALSE(harness.renderer->hasDeviceLost()) << name;
+        const std::array<double, 3> mean = quads_middle_colour(frame, width, height);
+        GTEST_LOG_(INFO) << name << ": quads (" << mean[0] << ", " << mean[1] << ", " << mean[2] << ")";
+        EXPECT_GT(mean[1], 2.0 * std::max(mean[0], mean[2])) << name << ": the later green quad does not cover the tie";
+    }
 }
 
 // Post filters a half-scale scene and its clouds up to the output: the full-scale picture, softer, in every mode.

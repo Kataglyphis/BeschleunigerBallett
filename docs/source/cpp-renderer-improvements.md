@@ -5,7 +5,7 @@ a three-way analysis (architecture/complexity, testing, performance). Each
 unit ships only after: container debug build green, the full commit suite
 (72 tests at campaign start, 697 as of 2026-10-01), and a
 validation-layer-clean runtime check where rendering changed.
-<!-- commit-suite-test-count: 1149 -->
+<!-- commit-suite-test-count: 1150 -->
 
 ## Shipped
 
@@ -248,6 +248,12 @@ validation-layer-clean runtime check where rendering changed.
 | --- | --- | --- |
 | (perf) | **Tiled punctual lights from the bridged tile grid** | BACKLOG C++ (M), plan C13. Forward and deferred loop over the lights their 16-pixel tile lists, not every light; a tile past `MAX_LIGHTS_PER_TILE` (32) lists none and shades all, and zero tiles (the traced modes, no light, more than 32 lights over the whole screen) shade every light. `update_uniform_buffers` bins each frame after its rescale, with OxidANT's `render_core::tile_grid` through the bridge's `light_tiles` module (`TileLightGrid`), over `sceneExtent()` and the projection with clip y up. The grid and index list go to per-image host-visible buffers at set 0's bindings 12 and 13, and the tile counts to `SceneUBO::lightTiles`. Tests: nine `TileLightGridUnit` cases, among them every pixel a sampled light reaches under seeded cameras and the docked rect; `GoldenRender.TiledPunctualLightsMatchEveryLightInForward` and `...InDeferred` compare the HDR frame with the all-lights loop (`forceUntiledPunctualLightsForTesting`) on the plain view, a moved model, the docked editor at half scale, a frame whose `drawFrame` rescales after `updateUniforms` and a light without a range, and a grid uploaded listing no light (`blankTileLightListsForTesting`) must leave the frame dark. No GPU timing yet. |
 | (fix) | **SSAO no longer changes which surface the forward pass draws** | The forward pass over SSAO's prepass depth tests it with a second pipeline, so a depth tie went to the last draw while the forward pass's own depth (Less) gave it to the first, and lavapipe, which compiles each vertex stage with its fragment stage, could move a depth by an ulp between them: `SsaoDarkensTheAmbientLightAndNeverTheDirectLight` saw the Sun-only frame change. The shader manifest's `spirvInvariantPosition` makes the hub's compile step decorate every vertex `Position` `Invariant`, which Slang cannot emit (`BuildIntegrity.EveryVertexShaderPositionIsInvariant`), and the forward pass tests LessEqual over its own depth too, so a tie goes to the last draw either way (`GoldenRender.SsaoKeepsTheForwardPassesPickBetweenCoplanarSurfaces`). The prepass-depth reuse stays. |
+
+### 2026-12-15
+
+| Commits | Theme | Notes |
+| --- | --- | --- |
+| (fix) | **Deferred picks the same coplanar surface as forward** | The G-buffer pass tested Less, so a depth tie went to the first draw there and to the last on the forward path. It tests LessEqual now, as both forward pipelines do. The lighting pass, SSAO and the clouds read that depth, and BLEND tests it: a tie moves none of its values. `GoldenRender.DeferredAndForwardPickTheSameCoplanarSurface` renders two coplanar quads on both paths. |
 
 ## In progress
 
