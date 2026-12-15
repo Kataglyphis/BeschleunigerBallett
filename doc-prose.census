@@ -3,7 +3,7 @@ AGENTS.md | avg-sentence | 14.7
 AGENTS.md | long-share | 0.7
 AGENTS.md | ids-per-k | 0.0
 AGENTS.md | bold-per-k | 17.8
-AGENTS.md | words | 2881
+AGENTS.md | words | 2878
 README.md | avg-sentence | 13.7
 README.md | long-share | 0.0
 README.md | ids-per-k | 0.0
@@ -32,8 +32,8 @@ docs/source/cpp-renderer-improvements.md | avg-sentence | 25.9
 docs/source/cpp-renderer-improvements.md | long-share | 40.9
 docs/source/cpp-renderer-improvements.md | ids-per-k | 1.0
 docs/source/cpp-renderer-improvements.md | bold-per-k | 12.0
-docs/source/documentation_workflow.md | avg-sentence | 13.5
-docs/source/documentation_workflow.md | long-share | 3.7
+docs/source/documentation_workflow.md | avg-sentence | 13.4
+docs/source/documentation_workflow.md | long-share | 3.6
 docs/source/documentation_workflow.md | ids-per-k | 0.0
 docs/source/documentation_workflow.md | bold-per-k | 0.0
 docs/source/getting_started.md | avg-sentence | 18.0

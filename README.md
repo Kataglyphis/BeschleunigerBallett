@@ -61,13 +61,15 @@ Prerequisites, both platforms, the scenes, packaging and troubleshooting:
 | The scenes, how they are fetched, and their licences | [docs/source/getting_started.md § Scenes](docs/source/getting_started.md#scenes) |
 | Project overview: scope, repository map, roadmap | [docs/source/README.md](docs/source/README.md) |
 | Building the docs site, the C++ API reference, Graphviz | [docs/source/documentation_workflow.md](docs/source/documentation_workflow.md) |
-| The C++ API reference (Doxygen, on the docs site) | [api/library_root](https://beschleunigerballette.jonasheinle.de/api/library_root.html) |
+| The C++ API reference (Doxygen, on the docs site) | [API reference](https://beschleunigerballette.jonasheinle.de/api/library_root.html) |
+| The include graph of each source file | [Include graphs](https://beschleunigerballette.jonasheinle.de/graphviz_files.html) |
 | The WebGPU demo in the browser | [docs/source/webgpu_demo.md](docs/source/webgpu_demo.md) |
 | WSL2 with an NVIDIA GPU | [docs/source/wsl2_vulkan.rst](docs/source/wsl2_vulkan.rst) |
 | Shaders: Slang to SPIR-V/WGSL, module names and ARM source/output proof | [docs/source/shader-build-pipeline.md](docs/source/shader-build-pipeline.md) |
 | One Slang source for both renderers | [docs/source/shader-sharing.md](docs/source/shader-sharing.md) |
 | Model loading | [docs/source/model-loading.md](docs/source/model-loading.md) |
 | Path tracing | [docs/source/path-tracing.md](docs/source/path-tracing.md) |
+| Render scale, SSAO, exposure, bloom, tonemap | [docs/source/post-processing.md](docs/source/post-processing.md) |
 | Volumetric clouds | [docs/source/clouds.md](docs/source/clouds.md) |
 | GPU golden tests, failure logs, pixel checks and synchronization validation | [docs/source/gpu-golden-testing.md](docs/source/gpu-golden-testing.md) |
 | clang-format, clang-tidy, cmake-format and Windows test fixtures | [docs/source/code-quality.md](docs/source/code-quality.md) |

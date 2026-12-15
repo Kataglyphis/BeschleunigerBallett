@@ -66,14 +66,14 @@ Without one, `conf.py` writes a placeholder api/library_root.rst (generated, not
 
 1. ensure the Python environment and dependencies
 2. copy generated SVG files into `docs/source/_static/`
-3. run `docs/source/graphviz_generator.py`
+3. write the page of graphs with the hub's `graphviz-page.py`
 4. build the HTML docs
 
 By hand, once the SVG files are in place:
 
 ```bash
 cd docs/source
-python graphviz_generator.py
+python3 ../../third_party/ANTfrastructure/linux/scripts/lib/graphviz-page.py
 ```
 
 With no SVGs the generated page is a placeholder; the docs build does not fail.

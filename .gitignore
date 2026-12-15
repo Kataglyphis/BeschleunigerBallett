@@ -176,3 +176,10 @@ Resources/**/*.obj
 
 # Built by scripts/linux/docs-build-web.sh for every docs build, never tracked.
 /docs/source/_webgpu_demo/
+
+# Written by the docs build from the README (the hub's docs/docs-site-structure.md).
+/docs/source/index.md
+/docs/source/AGENTS.md
+/docs/source/BACKLOG.md
+/docs/source/CHANGELOG.md
+/docs/source/_static/start/

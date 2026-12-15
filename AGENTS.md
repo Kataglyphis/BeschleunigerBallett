@@ -331,8 +331,7 @@ Each topic has one home, here or in the hub: link it.
 | `docs/source/model-loading.md`, `path-tracing.md`, `clouds.md`, `post-processing.md` | One subsystem each |
 | `docs/source/shader-sharing.md`, `shader-build-pipeline.md` | One Slang source for both renderers; its build step |
 | `docs/source/code-quality.md`, `container-build-caching.md`, `webgpu-srgb-audit.md`, `LICENSES-README.md` | Format, tidy, warnings; container builds; colour spaces; licences |
-| `docs/source/webgpu-renderer-roadmap.md`, `webgpu-gltf-rust-plan.md`, `renderer-bounds-invariant.md` | **Pointers only**, owned by OxidANT |
-| `docs/source/` | The site; a new page goes into `index.rst`'s toctree |
+| `docs/source/` | The site; a new page gets a row in the README's table, which the sidebar comes from |
 
 A build change updates `docs/source/getting_started.md` and this file in the same commit, and `README.md` only
 when its quick start or highlights change.

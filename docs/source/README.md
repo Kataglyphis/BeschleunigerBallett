@@ -50,6 +50,6 @@ profile/TSan/sync-validation runs).
 - **Graphviz Include Graphs** (`graphviz_files.rst`): the stable entry page for generated diagrams
 - **API Reference** (api/library_root.rst, generated, not in the tree): the C++ API landing page. Once Doxygen XML has been generated, the generated Exhale output replaces it
 
-The last two pages are **written by the docs build** (`graphviz_generator.py`, and exhale or
+The last two pages are **written by the docs build** (the hub's `graphviz-page.py`, and exhale or
 the placeholder `conf.py` writes when no Doxygen XML is present), so they exist in a built
-tree, not in the checkout. `index.rst` links them there; this page only names them.
+tree, not in the checkout. The sidebar links them; this page only names them.
