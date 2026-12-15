@@ -200,8 +200,8 @@ The script takes `-Configurations`, **not** `-Preset`.
   `--use-thread-sanitizer` errors out.
 - The Slang precompile is the pre-build hook, and its failure is **fatal**, so CI never goes green without SPIR-V.
   Use `--allow-prebuild-failure` only deliberately.
-- The build scripts refuse a host run. Run them through `scripts/linux/run-in-container.sh`, which keeps `/build`
-  and `/cargo` on named volumes ([why](third_party/ANTfrastructure/docs/rancher-desktop-linux-containers.md#persisting-the-cargo-cache)).
+- Build, test and lint scripts refuse a host run. `scripts/linux/run-in-container.sh` keeps `/build`, `/cargo` and
+  both [sccache levels](third_party/ANTfrastructure/docs/sccache-standard.md#local-container-runs).
 - A GCC build fits a 12 GB container at `--parallel 2`, not more: a GCC unit importing the renderer holds 2.5 GB.
 
 ### Shaders: Slang (unified SPIR-V + WGSL)

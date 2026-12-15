@@ -3,8 +3,9 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=lib/antfrastructure.sh
-source "${SCRIPT_DIR}/lib/antfrastructure.sh"
+# shellcheck source=lib/common.sh
+source "${SCRIPT_DIR}/lib/common.sh"
+require_container_run
 
 # The workflow conventions lint-gates.yml enforces; a caller's own value wins.
 export WORKFLOW_CONVENTIONS_GATE="${WORKFLOW_CONVENTIONS_GATE-sha-pin,permissions,job-timeout,artifact-error}"

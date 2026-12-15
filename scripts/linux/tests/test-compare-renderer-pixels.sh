@@ -17,7 +17,7 @@ make_repo() {
   local repo="${work}/$1" examples="${work}/$1/third_party/OxidANT/target/debug/examples"
   mkdir -p "${repo}/scripts/linux/lib" "${repo}/bin" "${repo}/build" "${examples}" "${repo}/Resources/Models/Dinosaurs"
   cp "${here}/../compare-renderer-pixels.sh" "${repo}/scripts/linux/"
-  printf 'source %q\nvulkan_env_default_cpu_driver() { echo cpu-driver-default >> %q; }\n' \
+  printf 'source %q\nrequire_container_run() { :; }\nvulkan_env_default_cpu_driver() { echo cpu-driver-default >> %q; }\n' \
     "${logging}" "${repo}/calls" > "${repo}/scripts/linux/lib/common.sh"
   touch "${repo}/Resources/Models/Dinosaurs/dinosaurs.obj"
   # The golden writes its frame before it grades it, so a failing golden still leaves one.

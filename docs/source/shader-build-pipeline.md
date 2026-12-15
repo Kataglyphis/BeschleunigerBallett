@@ -259,7 +259,7 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\Build-SlangShade
 ```
 
 ```bash
-bash scripts/linux/compile-slang-shaders.sh
+bash scripts/linux/run-in-container.sh bash scripts/linux/compile-slang-shaders.sh
 ```
 
 The C++ engine loads the `.spv` files at startup through
