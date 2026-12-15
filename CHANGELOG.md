@@ -77,6 +77,14 @@ the GitHub releases themselves.
 
 ### Fixed
 
+- SSAO no longer changes which surface the forward pass draws. Over SSAO's prepass the forward pass tests the
+  prepass's depth with another pipeline: a depth tie went to the last draw there and to the first without SSAO, and
+  lavapipe could compute the two pipelines' depths an ulp apart, so the Windows lavapipe lane saw
+  `GoldenRender.SsaoDarkensTheAmbientLightAndNeverTheDirectLight` change a Sun-only frame. `shader-manifest.json`
+  sets the hub's new `spirvInvariantPosition`, so every vertex shader's `Position` is decorated `Invariant` after
+  Slang, which cannot emit it, and `BuildIntegrity.EveryVertexShaderPositionIsInvariant` checks the binaries. The
+  forward pass tests LessEqual over its own depth too, so a tie goes to the last draw with and without SSAO
+  (`GoldenRender.SsaoKeepsTheForwardPassesPickBetweenCoplanarSurfaces`).
 - A failed `FrameSync::create` no longer leaves a run that never draws again (BACKLOG, owner 2026-12-05). It takes
   the pointer overloads of `createSemaphore` and `createFence`, which return the failure where the enhanced ones
   asserted, and returns it. The renderer tries it three times (`createWithRetries`), then ends the run as a lost
