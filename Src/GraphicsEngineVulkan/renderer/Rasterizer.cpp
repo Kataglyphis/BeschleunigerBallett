@@ -433,12 +433,12 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::createGraphicsPipeline(
       "Failed to create pipeline layout!");
     debug::nameObject(device->getLogicalDevice(), pipeline_layout, "forward layout");
 
-    // Over SSAO's prepass: LessEqual and never written, since that depth already holds this pass's draws.
+    // LessEqual on both, so a depth tie goes to the last draw as over the prepass, where every tied draw passes.
     const auto build_forward = [&](const char *name, bool over_prepass_depth) {
         PipelineBuilder pipeline_builder;
-        if (over_prepass_depth) {
-            pipeline_builder.setDepthWrite(false).setDepthCompareOp(vk::CompareOp::eLessOrEqual);
-        }
+        pipeline_builder.setDepthCompareOp(vk::CompareOp::eLessOrEqual);
+        // Over SSAO's prepass it is never written, since that depth already holds this pass's draws.
+        if (over_prepass_depth) { pipeline_builder.setDepthWrite(false); }
         return pipeline_builder.setShaderStages({ stages.stages().begin(), stages.stages().end() })
           .setVertexInput({ binding_description }, { attribute_describtions.begin(), attribute_describtions.end() })
           .setAlphaBlending(true)

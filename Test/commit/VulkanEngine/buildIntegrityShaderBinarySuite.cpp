@@ -65,6 +65,9 @@ constexpr uint32_t kOpName = 5;
 constexpr uint32_t kOpEntryPoint = 15;
 constexpr uint32_t kOpCapability = 17;
 constexpr uint32_t kDecorationNonUniform = 5300;
+constexpr uint32_t kDecorationBuiltIn = 11;
+constexpr uint32_t kDecorationInvariant = 18;
+constexpr uint32_t kBuiltInPosition = 0;
 constexpr uint32_t kCapabilityShaderNonUniform = 5301;
 constexpr uint32_t kCapabilitySampledImageArrayNonUniformIndexing = 5307;
 
@@ -116,6 +119,9 @@ struct SpirvEntryPointInfo
     std::size_t non_uniform_decorations = 0;
     // material_textures.slang's array survived dead-code elimination, so the entry samples textures[].
     bool names_material_textures = false;
+    // Ids decorated BuiltIn Position, and ids decorated Invariant.
+    std::set<uint32_t> builtin_positions;
+    std::set<uint32_t> invariant_ids;
 };
 
 std::optional<SpirvEntryPointInfo> parse_spirv_entry_point_info(const fs::path &spv_path)
@@ -149,6 +155,13 @@ std::optional<SpirvEntryPointInfo> parse_spirv_entry_point_info(const fs::path &
         if (opcode == kOpCapability && word_count >= 2) { info.capabilities.insert(words[pos + 1]); }
         if (opcode == kOpDecorate && word_count >= 3 && words[pos + 2] == kDecorationNonUniform) {
             ++info.non_uniform_decorations;
+        }
+        if (opcode == kOpDecorate && word_count >= 4 && words[pos + 2] == kDecorationBuiltIn
+            && words[pos + 3] == kBuiltInPosition) {
+            info.builtin_positions.insert(words[pos + 1]);
+        }
+        if (opcode == kOpDecorate && word_count >= 3 && words[pos + 2] == kDecorationInvariant) {
+            info.invariant_ids.insert(words[pos + 1]);
         }
         if (opcode == kOpName && word_count >= 3) {
             // A literal string: NUL-terminated and padded to whole words after the target id.
@@ -396,6 +409,44 @@ TEST(BuildIntegrity, NoImplicitLodImageInstructionsOutsideFragmentShaders)
          "automatic derivative, which is only defined for Fragment shader invocations. Use the explicit-LOD form "
          "instead (see raytrace.rchit.slang's rchit_main base-colour sample, SampleLevel(..., 0.0), for the fix "
          "pattern). Offending module(s):"
+      << joinViolations(violations);
+}
+
+// The forward pass tests the prepass's depth through another pipeline, so both must compute it to the bit.
+TEST(BuildIntegrity, EveryVertexShaderPositionIsInvariant)
+{
+    const fs::path repo_root = repoRoot();
+    ASSERT_FALSE(repo_root.empty()) << "could not locate the repository root";
+    const fs::path spirv_root = spirvRoot();
+    if (!sourceExists(spirv_root)) {
+        GTEST_SKIP() << "missing " << spirv_root.string() << " - shaders have not been compiled";
+    }
+
+    constexpr uint32_t kVertexExecutionModel = 0;
+
+    std::size_t vertex_modules = 0;
+    std::vector<std::string> violations;
+    std::error_code error;
+    for (fs::recursive_directory_iterator it(spirv_root, error), end; it != end; it.increment(error)) {
+        if (error) { break; }
+        const fs::path &spv = it->path();
+        if (!it->is_regular_file(error) || spv.extension() != ".spv") { continue; }
+
+        const auto info = parse_spirv_entry_point_info(spv);
+        if (!info.has_value() || info->execution_model != kVertexExecutionModel) { continue; }
+        ++vertex_modules;
+        const bool all_invariant =
+          std::ranges::all_of(info->builtin_positions, [&](uint32_t id) { return info->invariant_ids.contains(id); });
+        if (info->builtin_positions.empty() || !all_invariant) {
+            violations.push_back(fs::relative(spv, repo_root).string());
+        }
+    }
+
+    EXPECT_GT(vertex_modules, 0U) << "no compiled vertex shader under " << spirv_root.string();
+    EXPECT_TRUE(violations.empty())
+      << violations.size()
+      << " vertex shader(s) write a Position not decorated Invariant; shader-manifest.json's spirvInvariantPosition "
+         "makes the compile step add it:"
       << joinViolations(violations);
 }
 
