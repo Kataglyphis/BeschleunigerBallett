@@ -12,6 +12,7 @@
 #include "shared/util/InstallPaths.hpp"
 
 import kataglyphis.shared.util.resource_paths;
+import kataglyphis.vulkan.shader_helper;
 
 namespace fs = std::filesystem;
 using Kataglyphis::Shared::installRootsFromExecutable;
@@ -177,6 +178,25 @@ TEST(InstallPathsUnit, ASourceTreeRunFallsBackToTheWorkingDirectory)
     const auto resolved = resolveResourceRelativePathFrom(build.path("out"), "Models/scene.obj");
     ASSERT_TRUE(resolved.has_value());
     EXPECT_TRUE(fs::equivalent(*resolved, source.path("Resources/Models/scene.obj")));
+}
+
+// The IBL bake's key hashes this path: a cwd-relative read could hash another copy than the pipeline was built from.
+TEST(InstallPathsUnit, ASpirvPathResolvesToTheFileTheLoaderReads)
+{
+    const ScratchTree source("kat_install_spirv_probe");
+    const std::string relative = "Resources/ShadersSlang/build/spirv/ibl/ibl.kat_resolve_probe.spv";
+    source.file(relative);
+
+    const ScopedCwd cwd(source.path());
+    const std::string resolved = Kataglyphis::resolveSpirvPath(relative);
+    EXPECT_TRUE(fs::path(resolved).is_absolute()) << resolved;
+    std::error_code error;
+    EXPECT_TRUE(fs::equivalent(resolved, source.path(relative), error)) << resolved;
+
+    const std::string absolute = source.path(relative).string();
+    EXPECT_EQ(Kataglyphis::resolveSpirvPath(absolute), absolute);
+    const std::string missing = "Resources/ShadersSlang/build/spirv/ibl/ibl.kat_no_such_probe.spv";
+    EXPECT_EQ(Kataglyphis::resolveSpirvPath(missing), missing);
 }
 
 TEST(InstallPathsUnit, TheRunningExecutableHasADirectory)

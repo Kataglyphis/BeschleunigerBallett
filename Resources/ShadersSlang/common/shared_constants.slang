@@ -21,6 +21,11 @@ static const int IBL_PREFILTERED_BINDING = 9;
 static const int IBL_BRDF_LUT_BINDING = 10;
 // SSAO's half-resolution occlusion (SsaoStage), which the raster paths' ambient light takes.
 static const int SSAO_BINDING = 11;
+// The tile-light grid the raster lighting reads: each tile's [count, offset], then the light indices behind them.
+static const int TILE_LIGHT_GRID_BINDING = 12;
+static const int TILE_LIGHT_INDICES_BINDING = 13;
+// The clouds' optical depth towards the sun (OxidANT's cloud_shadow.slang), which every lit pass reads.
+static const int CLOUD_SHADOW_BINDING = 14;
 
 // Ray-tracing set (ray- and path-traced shaders only).
 static const int TLAS_BINDING = 0;

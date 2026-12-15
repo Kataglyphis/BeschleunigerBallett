@@ -257,6 +257,19 @@ KATAGLYPHIS_PT_GOLDEN_VARIANT=light bash ./scripts/linux/run-ctest.sh --virtual-
   --build-dir build -- -V -R '^GoldenRender\.(PathTracedMaskCardShowsItsCutout|AddedModelAppearsInPathTracing|PathTracingPassesTheWhiteFurnaceTest|PathTracingAntiAliasesGeometricEdges)$'
 ```
 
+## One IBL bake per run
+
+Every GPU test is its own process, and each one bakes the skybox's IBL maps (`AmbientMaps`) again. Under QEMU
+a bake takes 53-127 s, and a riscv64 raster shard ran 44 of them. `KATAGLYPHIS_IBL_CACHE_DIR` names a folder for
+the bake's maps. The first bake reads its maps back into a file there. A later process with the same inputs
+uploads those bytes and draws nothing. The key holds every input of the bake: the faces' hash, size and format,
+the yaw, the SPIR-V's hash, the device, the driver, and the maps' sizes and formats. It hashes the files the
+loader read. A truncated, corrupt or mismatched file is logged and ignored, and the bake runs. A write is a rename
+of a finished temporary file.
+`run-ctest.sh --virtual-display`, the riscv64 GPU shards and `Invoke-LavapipeTests.ps1` give each run its own
+folder. Unset, every bake draws as before. `AmbientBakeCacheUnit.*` checks the key and the file without a GPU.
+`Integration.ACachedIblBakeLoadsTheBytesTheBakeDrew` compares a loaded bake with a drawn one, byte for byte.
+
 ## Running them on the host GPU
 
 The shared procedure is in [Windows GPU test runs](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/windows-gpu-test-runs.md). It covers the fresh container build, the rebuild without the cache, the run in the interactive session, the session facts and the approvals.
@@ -436,7 +449,7 @@ an image transition, or the loader upload path:
    plus every `Integration` test; the counts are in the machine-readable marker below, which
    `BuildIntegrity.GoldenTestCountsInDocsMatchTheSuite` pins against the suite source.
 
-<!-- golden-counts: defined=130 runnable=128 integration=56 total=184 excluded=3 -->
+<!-- golden-counts: defined=138 runnable=136 integration=57 total=193 excluded=3 -->
 
 This makes what the container can only compile-check (device creation, image barriers, the
 deferred/forward command streams, path/ray tracing) verifiable.

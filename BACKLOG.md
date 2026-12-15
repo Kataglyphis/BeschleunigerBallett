@@ -118,9 +118,8 @@ New in both:
 - [ ] `Shared` **Debug views, wireframe, debug lines and a GPU memory panel** (L, plan N5; the leaf modules
   are in since Phase 6). Material and G-buffer channels from a shared `debug_view.slang`, wireframe as a line
   list over an edge index buffer, `vmaGetHeapBudgets` with `VK_EXT_memory_budget`.
-- [ ] `Shared` **Cloud shadows** (M-L, plan N3; the shared shadow Slang (I10) and integrator (Phase 18) are in). Bake
-  T = exp(-light_optical_depth) into a light-space map covering the cloud box's projection; raster, RT and
-  both path tracers read the same map.
+- [ ] `Shared` **Clouds dim the ambient and IBL light under them** (M; the cloud shadow map is in). OxidANT's
+  BACKLOG owns the shared row; the engine wires the same factor into its ambient and IBL terms.
 - [b] `Shared` **A view file shared by both renderers** (L, plan N6; after the settings schema and the
   framing). serde types bridged as `view_to_json`/`view_from_json`, `--view` in both applications and the
   golden dump; it unblocks a per-pixel renderer comparison.
@@ -173,7 +172,8 @@ New in both:
 - [ ] `C++` **GPU occlusion culling, then multi-draw indirect** (L + L, plan C12). A Hi-Z pyramid
   (R32Float over single-mip storage views), not occlusion queries (owner 2026-11-19; the Rust roadmap's
   queries row changes with it). GPU frustum culling alone gains nothing over the exact CPU cull.
-- [ ] `C++` **Tiled punctual lights from the bridged tile grid** (M, plan C13; the shared lighting Slang is in).
+- [ ] `Assets` **A many-light showcase scene** (S, follows C13; owner 2026-12-13). An AssetANT release with
+  more punctual lights than a tile lists, so the tiled lighting has a scene to show and to time on the host.
 - [ ] `C++` **A compute-BVH fallback for the ray-traced mode** (L, plan C14 step 2; a device without ray
   tracing already runs the raster path). The RT pipeline stays as the showcase and the A/B
   against ray query (owner 2026-11-19), so step 1, the ray-query kernel, is dropped.
@@ -402,7 +402,14 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
 - **[P2] Windows GPU-host findings** (RX 9070 XT, 2026-12-01): the `EmissiveOnTexCoord1*` golden dies with SEH
   0xc0000005 (goldenRenderMaterialSuite.cpp:898; no commit targets it yet, so it needs a host run). The Stevedore build streams
   back the logs and `build-clangcl-*` only (`Build-Windows-Container.ps1:80`), not `Resources/ShadersSlang/build`.
-  The editor, render-scale and library goldens fail in a small RDP window; no guard in code, a host note only.- **[P3] clang-tidy on the module TUs does not fit a CI runner** (measured 2026-10-06). Peak
+  The editor, render-scale and library goldens fail in a small RDP window; no guard in code, a host note only.
+- **[P2] OxidANT's GPU test binaries crash on lavapipe now and then** (aarch64 CI image, 2026-12-13). Seen
+  twice: 31 `webgpu_renderer` binaries died with SIGSEGV right after the ADAPTER line, once when
+  `run-cargo-tests.sh` ran in the container that had just run the C++ GoldenRender suites (same HOME), once
+  with `VK_ADD_LAYER_PATH` set. A probe hit it before this change too, not at an older OxidANT pin; a fresh-HOME
+  rerun passes every time. Suspect a Mesa shader cache filled at `LP_NATIVE_VECTOR_WIDTH=256` and read at 128;
+  bisect it, then give the cargo run its own cache or HOME in the hub's wrapper.
+- **[P3] clang-tidy on the module TUs does not fit a CI runner** (measured 2026-10-06). Peak
   working set per TU reaches 10.4 GB (`VulkanRenderer.cpp`), and the 16 GB `windows-2025`
   runner died with `LLVM ERROR: out of memory` on `App.cpp` (run 37466488394), so
   `Build-Windows.ps1` keeps the hub's default skip. A host with RAM to spare can tidy them with
@@ -441,11 +448,6 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
 ## Recorded non-tasks
 
 So the next sweep stops here instead of re-deriving them.
-
-- The IBL bake under emulated lanes stays as it is (owner decision): 53-103 s per renderer under QEMU, about a
-  fifth of the `raster-2` shard's test time (44 bakes in 40 tests, one process per test, so a per-process
-  cache saves little). Cutting the irradiance taps or spherical harmonics would change the lit output, which the
-  owner declined.
 
 - Pinch and two-finger pan in the C++ editor (owner 2026-12-05): won't do. GLFW reports no touch events, so Rust's
   `apply_pinch` and `apply_pan` have no input to read; only a platform layer with touches would bring them back.

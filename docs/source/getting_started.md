@@ -35,8 +35,8 @@ ctest --test-dir build --output-on-failure
 Visual Studio style generators on Windows need `-C Debug` or `-C Release` on `ctest`.
 
 A bare `cmake --build` compiles no shaders, and the engine and `BuildIntegrity` need the SPIR-V.
-Run `bash scripts/linux/compile-slang-shaders.sh` (Windows: `scripts\windows\Build-SlangShaders.ps1`)
-first, or build through the wrappers below, which compile them for you
+Run `bash scripts/linux/run-in-container.sh bash scripts/linux/compile-slang-shaders.sh`
+(Windows: `scripts\windows\Build-SlangShaders.ps1`) first, or build through the wrappers below, which compile them for you
 ([which builds do](shader-build-pipeline.md)).
 
 `BeschleunigerBallett`, `VulkanEngineCore`, the suites and the fuzz targets treat a warning as an error (`-Werror`, `/WX`
@@ -169,32 +169,24 @@ scene only, with the Rust editor's speeds:
 
 ## Linux Workflow
 
-The helper in `scripts/linux/` configures, compiles the Slang shaders, then builds:
-
-```bash
-bash ./scripts/linux/cmake-configure-build.sh \
-  --preset linux-debug-clang \
-  --build-dir build \
-  --build-config Debug
-```
-
-It is made for the family's Linux CI image, which has the toolchain and the Vulkan SDK. The image's clang and
-clang-tidy select the image's GCC, so nothing passes `--gcc-toolchain`. Every compiler, GCC included, goes
-through sccache ([the hub's sccache standard](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/sccache-standard.md)).
-GNU builds import the big headers as header units
-(`cmake/header-units.json.in`). The commit suite's heavy files compile one at a time (Ninja pool
-`kataglyphis_heavy_tests`), because a GCC unit that imports the renderer holds 2.5 GB; Clang's stay near 1.3 GB.
-`bash third_party/ANTfrastructure/linux/scripts/run-in-ci-image.sh . -- <command>` runs a command
-there with the checkout mounted at `/workspace`.
-
-The container route for local builds is `scripts/linux/run-in-container.sh`. It runs the command in the same image with three named volumes: `bb-build` at `/build`, `bb-cargo` at `/cargo`, and `bb-sccache` at the image's `SCCACHE_DIR`, so the sccache disk level survives between runs:
+Local runs go through `scripts/linux/run-in-container.sh`, in the family's Linux CI image. The helper configures,
+compiles the Slang shaders, then builds:
 
 ```bash
 bash ./scripts/linux/run-in-container.sh bash ./scripts/linux/cmake-configure-build.sh \
   --preset linux-debug-clang --build-dir /build/debug --build-config Debug
 ```
 
-The build scripts refuse a host run: `require_container_run` in `scripts/linux/lib/common.sh` stops them unless the launcher has set `KATAGLYPHIS_IN_CONTAINER=1`.
+The image has the toolchain and the Vulkan SDK. Its clang and clang-tidy select its GCC, so nothing passes
+`--gcc-toolchain`. The launcher keeps `bb-build` at `/build` and `bb-cargo` at `/cargo`. Its `bb-sccache` volume
+is the sccache disk level of every checkout. The hub's runner adds the S3 level from the host's key file
+([the hub's sccache standard](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/sccache-standard.md#local-container-runs)).
+sccache caches every compiler, GCC included, through the hub's guarded launcher. GNU builds import the big headers
+as header units (`cmake/header-units.json.in`). The commit suite's heavy files compile one at a time (Ninja pool
+`kataglyphis_heavy_tests`). A GCC unit that imports the renderer holds 2.5 GB; Clang's stay near 1.3 GB.
+
+The build, test and lint scripts refuse a host run: `require_container_run` in `scripts/linux/lib/common.sh` stops
+them unless the runner has set `KATAGLYPHIS_IN_CONTAINER=1`.
 
 Other helpers, also through the launcher: `scripts/linux/run-ctest.sh`, `scripts/linux/build-coverage-gcovr.sh`,
 `scripts/linux/build-coverage-llvm.sh`, `scripts/linux/run-perf-suite.sh`,
@@ -252,7 +244,7 @@ pwsh -ExecutionPolicy Bypass -File .\scripts\windows\Build-Windows-Container.ps1
   hub's install-tree rule. googletest stays out through `INSTALL_GTEST=OFF`.
 - The hub's hardening gates read the shipped binaries. The Linux release job runs `verify-elf-hardening.sh`
   on the .deb's `usr/lib/beschleunigerballett/BeschleunigerBallett` (PIE, RELRO, BIND_NOW, stack protector,
-  `_FORTIFY_SOURCE`); `Build-Windows.ps1` runs `Assert-PeHardening` over every `.exe` and `.dll` of the
+  `_FORTIFY_SOURCE`). `Build-Windows.ps1` runs `Assert-PeHardening` over every `.exe` and `.dll` of the
   portable bundle (ASLR, DEP, high-entropy VA, CFG).
 - Every package installs the third-party licence texts under `share/licenses/BeschleunigerBallett/`.
   `licenses/third-party-licenses.txt` maps each shipped library to its original file; GSL's and abseil's

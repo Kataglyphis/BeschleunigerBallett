@@ -1,5 +1,6 @@
 import shared_constants;
 import brdf;
+import light_tiles;
 import punctual_light;
 import punctual_shadow;
 
@@ -9,6 +10,10 @@ import punctual_shadow;
 
 // One cube per shadowed light (layer = slot * 6 + face), each face a 90-degree perspective; a comparison sampler.
 [vk::binding(PUNCTUAL_SHADOW_MAP_BINDING, 0)] SamplerCubeArrayShadow punctualShadowMaps;
+
+// The raster frames' tile-light grid; only punctual_lighting reads it, so the traced modes never bind it.
+[vk::binding(TILE_LIGHT_GRID_BINDING, 0)] StructuredBuffer<uint2> tileLightGrid;
+[vk::binding(TILE_LIGHT_INDICES_BINDING, 0)] StructuredBuffer<uint> tileLightIndices;
 
 uint punctual_light_count()
 {
@@ -40,14 +45,30 @@ struct CubeTaps : IPunctualShadowTaps
     }
 };
 
-// Every light; a light with a cube among the `shadowCubes` rendered this frame is shadowed by it.
+// This engine's grid buffers behind light_tiles.slang's lookup.
+struct SceneTileGrid : ITileLightGrid
+{
+    uint2 entry(uint tile)
+    {
+        return tileLightGrid[tile];
+    }
+
+    uint light(uint at)
+    {
+        return tileLightIndices[at];
+    }
+};
+
+// The lights the fragment's tile lists (all while `tiles` is 0); one with a cube among `shadowCubes` is shadowed.
 float3 punctual_lighting(float3 worldPos, float3 n, float3 v, float3 albedo, float metallic, float roughness, float3 f0,
-    float2 energy, uint shadowCubes)
+    float2 energy, uint shadowCubes, float2 fragCoord, uint2 tiles)
 {
     float3 total = float3(0.0);
-    uint count = punctual_light_count();
-    for (uint i = 0u; i < count; i++)
+    SceneTileGrid grid;
+    TileLights tile = tile_lights(grid, fragCoord, tiles.x, tiles.y, punctual_light_count());
+    for (uint j = 0u; j < tile.count; j++)
     {
+        uint i = tile_light_index(grid, tile, j);
         PunctualLight light = fetch_punctual_light(i);
         PunctualIncidence incidence = punctual_incidence(light, worldPos);
         if (incidence.attenuation <= 0.0 || dot(n, incidence.l) <= 0.0)

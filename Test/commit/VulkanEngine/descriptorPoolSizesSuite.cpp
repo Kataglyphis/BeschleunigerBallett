@@ -95,6 +95,8 @@ TEST(DescriptorPoolSizesUnit, TheSharedRenderSetNeedsOneStorageBufferPerBindingP
         makeBinding(SHADOW_MAP_BINDING, vk::DescriptorType::eCombinedImageSampler, 1),
         makeBinding(PUNCTUAL_LIGHTS_BINDING, vk::DescriptorType::eStorageBuffer, 1),
         makeBinding(PUNCTUAL_SHADOW_MAP_BINDING, vk::DescriptorType::eCombinedImageSampler, 1),
+        makeBinding(TILE_LIGHT_GRID_BINDING, vk::DescriptorType::eStorageBuffer, 1),
+        makeBinding(TILE_LIGHT_INDICES_BINDING, vk::DescriptorType::eStorageBuffer, 1),
     };
 
     const std::vector<vk::DescriptorPoolSize> pool_sizes = deriveDescriptorPoolSizes(bindings, set_count);
@@ -103,7 +105,7 @@ TEST(DescriptorPoolSizesUnit, TheSharedRenderSetNeedsOneStorageBufferPerBindingP
       pool_sizes.end(),
       [](const vk::DescriptorPoolSize &pool_size) { return pool_size.type == vk::DescriptorType::eStorageBuffer; });
     ASSERT_NE(storage_buffer_entry, pool_sizes.end());
-    EXPECT_EQ(storage_buffer_entry->descriptorCount, 2U * set_count);
+    EXPECT_EQ(storage_buffer_entry->descriptorCount, 4U * set_count);
     EXPECT_NE(storage_buffer_entry->descriptorCount, 1600U);
 
     // The cascades and the punctual cubes: two combined image samplers per set.

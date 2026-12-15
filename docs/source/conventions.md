@@ -97,7 +97,7 @@ private to it.
   SPIR-V. Use `--allow-prebuild-failure` only on purpose.
 - The Linux build scripts refuse a host run. `scripts/linux/run-in-container.sh` runs them and keeps `/build`
   and `/cargo` on named volumes
-  ([why](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/rancher-desktop-linux-containers.md#persisting-the-cargo-cache)).
+  ([why](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/linux-containers-on-windows.md#persisting-the-cargo-cache)).
 - A GCC build fits a 12 GB container at `--parallel 2`, not more: a GCC unit that imports the renderer
   holds 2.5 GB.
 

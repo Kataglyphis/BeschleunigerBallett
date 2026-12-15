@@ -1,6 +1,7 @@
 import scene_types;
 import ambient_maps;
 import camera_ray;
+import cloud_shadow_map;
 import drawn_sky;
 import hdr_safe;
 import path_estimator;
@@ -107,6 +108,10 @@ struct EnginePathScene : ITracedScene
     float3 sun_radiance()
     {
         return sceneUBO.dirLight.color.rgb * sceneUBO.dirLight.color.w;
+    }
+    float sun_transmittance(float3 position)
+    {
+        return scene_cloud_transmittance(sceneUBO, position);
     }
     uint punctual_count()
     {

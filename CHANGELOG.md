@@ -14,6 +14,22 @@ the GitHub releases themselves.
 
 ### Changed
 
+- Local container runs get both sccache levels: the hub pin (9984316c) brings `run-in-ci-image.sh`'s defaults, so
+  `scripts/linux/run-in-container.sh` gains the S3 level from the host's key file, and `RUSTC_WRAPPER` and
+  `KATAGLYPHIS_IN_CONTAINER=1` come from the runner. The wrapper keeps `bb-sccache`, so every checkout shares one
+  disk level. `compile-slang-shaders.sh`, `run-lint-gates.sh` and `compare-renderer-pixels.sh` now refuse a host
+  run too, and `test-require-container-run.sh` checks that every guarded entry point calls the guard.
+- The four clang compiler caches (debug, asan, tsan, profile) are capped at `SCCACHE_CACHE_SIZE=2200M` (was 1200M).
+  A clang debug build needs about 1.65 GiB, so at 1200M each run evicted its own first entries and the next run hit
+  nothing: 0 of 584 in CI. In the CI image, a second uncapped build hit 574 of 586 and took 183 s instead of 1072 s.
+  Over the 10 GiB quota GitHub evicts the oldest caches first, mostly those of pull-request branches.
+- `powershell-quality.yml`, `python-static.yml`, `renovate-entrypoint.yml` and `security-audit.yml` cancel a branch's run when a newer push supersedes it, as `lint-gates.yml` already did; `develop` and `main` keep every run.
+- Forward and deferred shade the punctual lights their 16-pixel tile lists instead of every light. The renderer
+  bins once a frame with OxidANT's `render_core::tile_grid` through the cxx bridge's `light_tiles` module, after
+  the frame's rescale, and the lighting reads the grid through OxidANT's shared `light_tiles.slang`. A tile with more
+  than 32 lights, and a frame without a grid, shade every light, so the tiled frame equals the all-lights loop
+  (`GoldenRender.TiledPunctualLightsMatchEveryLightInForward`, `...InDeferred`).
+  `BM_BridgeTileLightBin/{0,2,256}` times the bin at the goldens' 1200x768.
 - The shadow-cascade fit runs in OxidANT's `render_core::cascades`, which the C++ engine calls once a frame through the
   cxx bridge's `cascades` module, with no allocation. The fit's near plane reaches the nearest caster of the scene's
   box, so a caster in front of a cascade casts its shadow on a device without depth clamp. Each cascade's bias scale
@@ -84,6 +100,18 @@ the GitHub releases themselves.
 
 ### Added
 
+- The clouds shadow the sun in every mode. A compute stage bakes their optical depth along the sun into a shared
+  map every frame the wind blows, and otherwise only when the clouds or the sun change; raster scales its cascade visibility by it, RT and both path tracers
+  their sun light. The CLOUDS section's Cloud shadows switch (on by default) turns it off; the wind does not
+  restart the path tracer's mean.
+
+- `KATAGLYPHIS_IBL_CACHE_DIR` names a folder in which the IBL bake keeps its maps, so the GPU tests' processes of one
+  run share one bake instead of drawing it each: a riscv64 raster shard baked the same sky 44 times at 53-127 s each.
+  The file's key holds every input of the bake (the faces' hash, the yaw, the SPIR-V's hash, the device, the maps'
+  sizes and formats); a truncated, corrupt or mismatched file is logged and ignored, and a write is a rename of a
+  finished temporary file. `run-ctest.sh --virtual-display`, the riscv64 GPU shards and `Invoke-LavapipeTests.ps1`
+  give each run a folder; unset, nothing changes. Tests: `AmbientBakeCacheUnit.*` and
+  `Integration.ACachedIblBakeLoadsTheBytesTheBakeDrew`.
 - The photo sky turns about up so its sun sits under the light's azimuth, on by default in both renderers (plan X19;
   OxidANT pin `58950be0`). OxidANT's `render_core::photo_sun` finds the photo's sun once per load and gives the yaw;
   the sky pass, the path tracer's camera miss and the IBL bake read the cube turned, so `sun_mask.slang` still masks

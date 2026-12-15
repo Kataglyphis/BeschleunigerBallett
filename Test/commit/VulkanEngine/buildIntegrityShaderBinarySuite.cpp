@@ -512,9 +512,9 @@ TEST(BuildIntegrity, ActivePipelineShadersHaveCompiledBinaries)
 
     const auto referenced = collect_spirv_paths_referenced_by_sources(repo_root);
     // Catches a scanner that silently finds nothing; raise this floor when a pass is added, never lower it.
-    ASSERT_GE(referenced.size(), 21U)
+    ASSERT_GE(referenced.size(), 22U)
       << "collect_spirv_paths_referenced_by_sources found only " << referenced.size()
-      << " .spv reference(s) under Src/ - expected at least 21 from Rasterizer.cpp, DeferredRasterizer.cpp, "
+      << " .spv reference(s) under Src/ - expected at least 22 from Rasterizer.cpp, DeferredRasterizer.cpp, "
          "PostStage.cpp, FxaaStage.cpp, SkyBox.cpp, CascadedShadowMap.cpp, Clouds.cpp, Raytracing.cpp and "
          "PathTracing.cpp. "
          "Did a source stop using a literal `.spv` string or the `slang_spv_dir` naming convention?";
@@ -645,6 +645,11 @@ TEST(BuildIntegrity, SharedConstantsMatchTheCompiledHostValues)
     EXPECT_EQ(shader.at("SHADOW_MAP_BINDING"), SHADOW_MAP_BINDING);
     EXPECT_EQ(shader.at("PUNCTUAL_LIGHTS_BINDING"), PUNCTUAL_LIGHTS_BINDING);
     EXPECT_EQ(shader.at("PUNCTUAL_SHADOW_MAP_BINDING"), PUNCTUAL_SHADOW_MAP_BINDING);
+    EXPECT_EQ(shader.at("TILE_LIGHT_GRID_BINDING"), TILE_LIGHT_GRID_BINDING);
+    EXPECT_EQ(shader.at("TILE_LIGHT_INDICES_BINDING"), TILE_LIGHT_INDICES_BINDING);
+    EXPECT_EQ(shader.at("LIGHT_TILE_SIZE"), LIGHT_TILE_SIZE);
+    EXPECT_EQ(shader.at("MAX_LIGHTS_PER_TILE"), MAX_LIGHTS_PER_TILE);
+    EXPECT_EQ(shader.at("MAX_PUNCTUAL_LIGHTS"), MAX_PUNCTUAL_LIGHTS);
     EXPECT_EQ(shader.at("TLAS_BINDING"), TLAS_BINDING);
     EXPECT_EQ(shader.at("OUT_IMAGE_BINDING"), OUT_IMAGE_BINDING);
     EXPECT_EQ(shader.at("ACCUMULATION_IMAGE_BINDING"), ACCUMULATION_IMAGE_BINDING);

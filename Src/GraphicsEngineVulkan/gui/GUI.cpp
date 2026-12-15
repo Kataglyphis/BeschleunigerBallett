@@ -1374,6 +1374,9 @@ void GUI::renderSkyInspector()
         studioPropertyLabel(
           "Half resolution", "March a quarter of the pixels and fill the rest by depth: faster, softer at cloud edges");
         studioToggle("##cloud_half_resolution", &guiSceneSharedVars.cloud_half_resolution);
+        studioPropertyLabel("Cloud shadows",
+          "The clouds dim the sun on what lies below them; the path tracer averages their drift in the wind");
+        studioToggle("##cloud_shadows", &guiSceneSharedVars.cloud_shadows);
         // Logarithmic drags step in the normalized range, so 2.5 crosses 0.001..1000 in about 400 px.
         studioPropertyLabel("Scale", "Half extent of the cloud box in tens of units (cloud.radius)");
         studioDragAxes("##cloud_scale",

@@ -3,7 +3,7 @@
 # These fixture verdicts cannot reproduce a GPU driver crash or prove its renderer root cause.
 BeforeAll {
   Import-Module (Join-Path $PSScriptRoot '..\..\..\third_party\ANTfrastructure\windows\scripts\tests\TestHarness.psm1') -Function Get-ScriptFunctionDefinition -ErrorAction Stop
-  . (Get-ScriptFunctionDefinition -ScriptPath (Join-Path $PSScriptRoot '..\Invoke-LavapipeTests.ps1') -FunctionName Get-TestOutcome, Wait-TestProcess, Write-TestResult)
+  . (Get-ScriptFunctionDefinition -ScriptPath (Join-Path $PSScriptRoot '..\Invoke-LavapipeTests.ps1') -FunctionName Get-TestOutcome, Wait-TestProcess, Write-TestResult, Restore-EnvironmentVariable)
 }
 
 Describe 'Lavapipe process and gtest evidence' {
@@ -93,6 +93,25 @@ Describe 'Lavapipe process and gtest evidence' {
     } finally {
       if (-not $child.HasExited) { $child.Kill($true); $null = $child.WaitForExit(10000) }
       $child.Dispose()
+    }
+  }
+}
+
+Describe 'Lavapipe run environment' {
+  # The IBL cache folder is per run; an interactive shell must not keep it after the script.
+  It 'removes a variable the run found unset' {
+    $env:KATAGLYPHIS_LAVAPIPE_ENV_FIXTURE = 'this run'
+    Restore-EnvironmentVariable -Name 'KATAGLYPHIS_LAVAPIPE_ENV_FIXTURE' -Value $null
+    Test-Path -LiteralPath 'Env:KATAGLYPHIS_LAVAPIPE_ENV_FIXTURE' | Should -Be $false
+  }
+
+  It 'puts back the value the caller had' {
+    $env:KATAGLYPHIS_LAVAPIPE_ENV_FIXTURE = 'this run'
+    try {
+      Restore-EnvironmentVariable -Name 'KATAGLYPHIS_LAVAPIPE_ENV_FIXTURE' -Value 'the caller'
+      $env:KATAGLYPHIS_LAVAPIPE_ENV_FIXTURE | Should -Be 'the caller'
+    } finally {
+      Remove-Item -LiteralPath 'Env:KATAGLYPHIS_LAVAPIPE_ENV_FIXTURE' -ErrorAction SilentlyContinue
     }
   }
 }

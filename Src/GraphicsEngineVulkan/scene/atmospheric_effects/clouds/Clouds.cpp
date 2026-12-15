@@ -3,6 +3,7 @@ module;
 #include "common/PipelineLayoutHelper.hpp"
 #include "common/Utilities.hpp"
 #include "scene/atmospheric_effects/clouds/CloudDispatch.hpp"
+#include "scene/atmospheric_effects/clouds/CloudShadowKey.hpp"
 #include <array>
 #include <memory>
 #include <span>
@@ -45,7 +46,8 @@ std::unique_ptr<Kataglyphis::Texture> Clouds::createStorageTexture(vk::CommandPo
   uint32_t h,
   uint32_t depth,
   vk::ImageType type,
-  vk::ImageViewType viewType)
+  vk::ImageViewType viewType,
+  vk::Format format)
 {
     auto texture = std::make_unique<Texture>();
     texture->createImage(device,
@@ -53,7 +55,7 @@ std::unique_ptr<Kataglyphis::Texture> Clouds::createStorageTexture(vk::CommandPo
       w,
       h,
       1,
-      vk::Format::eR16G16B16A16Sfloat,
+      format,
       vk::ImageTiling::eOptimal,
       vk::ImageUsageFlagBits::eStorage | vk::ImageUsageFlagBits::eSampled,
       vk::MemoryPropertyFlagBits::eDeviceLocal,
@@ -62,7 +64,7 @@ std::unique_ptr<Kataglyphis::Texture> Clouds::createStorageTexture(vk::CommandPo
       type,
       depth);
     // clang-format off: BuildIntegrity wants the call, its eColor aspect and the marker on one line.
-    texture->createImageView(device, vk::Format::eR16G16B16A16Sfloat, vk::ImageAspectFlagBits::eColor, 1, viewType, 1);// COLOR_ATTACHMENT_CHAIN_OK: storage-texture-3d-or-array-view-type
+    texture->createImageView(device, format, vk::ImageAspectFlagBits::eColor, 1, viewType, 1);// COLOR_ATTACHMENT_CHAIN_OK: storage-texture-3d-or-array-view-type
     // clang-format on
     texture->createTextureSampler(device);
 
@@ -95,6 +97,16 @@ void Clouds::createTextures(vk::CommandPool commandPool)
       kNoiseVolumeExtent,
       vk::ImageType::e3D,
       vk::ImageViewType::e3D);
+    // One float a texel, the optical depth, as OxidANT's bake writes it: R32 is a storage format every device has.
+    cloudShadowTexture = createStorageTexture(commandPool,
+      "cloud shadow",
+      kCloudShadowExtent,
+      kCloudShadowExtent,
+      1,
+      vk::ImageType::e2D,
+      vk::ImageViewType::e2D,
+      vk::Format::eR32Sfloat);
+    shadowBakes.forget();
 }
 
 void Clouds::createFrameTargets(vk::CommandPool commandPool)
@@ -152,6 +164,15 @@ void Clouds::createDescriptorSets()
           set, 1, cloudNoiseTexture->getImageView(), vk::ImageLayout::eGeneral, cloudNoiseTexture->getSampler());
     }
     noiseDescriptors.writeImage(0, 0, cloudNoiseTexture->getImageView(), vk::ImageLayout::eGeneral);
+
+    shadowDescriptors.addBinding(0, vk::DescriptorType::eStorageImage, 1, vk::ShaderStageFlagBits::eCompute)
+      .addBinding(1, vk::DescriptorType::eCombinedImageSampler, 1, vk::ShaderStageFlagBits::eCompute);
+    if (!shadowDescriptors.create(device, "cloud shadow", 1)) {
+        spdlog::error("Failed to create cloud shadow descriptor resources!");
+    }
+    shadowDescriptors.writeImage(0, 0, cloudShadowTexture->getImageView(), vk::ImageLayout::eGeneral);
+    shadowDescriptors.writeImage(
+      0, 1, cloudNoiseTexture->getImageView(), vk::ImageLayout::eGeneral, cloudNoiseTexture->getSampler());
 }
 
 void Clouds::createComputePipelines(vk::DescriptorSetLayout sharedLayout)
@@ -169,6 +190,13 @@ void Clouds::createComputePipelines(vk::DescriptorSetLayout sharedLayout)
       device, "Resources/ShadersSlang/build/spirv/compute/clouds.cloud_upsample_main.spv", cloudLayouts);
     upsamplePipelineLayout = upsampleHandles.layout;
     upsampleComputePipeline = upsampleHandles.pipeline;
+
+    // The bake reads the scene UBO's clouds and sun from the shared set, as the march does.
+    std::array<vk::DescriptorSetLayout, 2> shadowLayouts = { shadowDescriptors.getLayout(), sharedLayout };
+    ComputePipelineHandles shadowHandles = createComputePipeline(
+      device, "Resources/ShadersSlang/build/spirv/compute/cloud_shadow_pass.cloud_shadow_main.spv", shadowLayouts);
+    shadowPipelineLayout = shadowHandles.layout;
+    shadowComputePipeline = shadowHandles.pipeline;
 
     // Noise pipeline (Slang-emitted SPIR-V)
     std::array<vk::DescriptorSetLayout, 1> noiseLayouts = { noiseDescriptors.getLayout() };
@@ -220,8 +248,11 @@ void Clouds::shaderHotReload(vk::DescriptorSetLayout sharedLayout)
     Kataglyphis::destroyPipelineAndLayout(device->getLogicalDevice(), cloudComputePipeline, cloudPipelineLayout);
     Kataglyphis::destroyPipelineAndLayout(device->getLogicalDevice(), upsampleComputePipeline, upsamplePipelineLayout);
     Kataglyphis::destroyPipelineAndLayout(device->getLogicalDevice(), noiseComputePipeline, noisePipelineLayout);
+    Kataglyphis::destroyPipelineAndLayout(device->getLogicalDevice(), shadowComputePipeline, shadowPipelineLayout);
     // The noise volume is content, not pipeline state, so it is not regenerated.
     createComputePipelines(sharedLayout);
+    // A reloaded bake may write another map, so the next frame bakes again.
+    shadowBakes.forget();
 }
 
 void Clouds::recordComputeCommands(vk::CommandBuffer &commandBuffer,
@@ -272,6 +303,26 @@ void Clouds::recordUpsampleCommands(vk::CommandBuffer &commandBuffer,
       1);
 }
 
+void Clouds::recordShadowBakeCommands(vk::CommandBuffer &commandBuffer,
+  std::span<const vk::DescriptorSet> descriptorSets,
+  const CloudShadowKey &key)
+{
+    if (descriptorSets.empty()) {
+        spdlog::error("Clouds::recordShadowBakeCommands called with an empty shared descriptor set span");
+        return;
+    }
+
+    const vk::DescriptorSet shadowDescriptorSet = shadowDescriptors.sets()[0];
+    commandBuffer.bindPipeline(vk::PipelineBindPoint::eCompute, shadowComputePipeline);
+    commandBuffer.bindDescriptorSets(
+      vk::PipelineBindPoint::eCompute, shadowPipelineLayout, 0, 1, &shadowDescriptorSet, 0, nullptr);
+    commandBuffer.bindDescriptorSets(
+      vk::PipelineBindPoint::eCompute, shadowPipelineLayout, 1, 1, &descriptorSets[0], 0, nullptr);
+    commandBuffer.dispatch(
+      kCloudShadowExtent / kCloudShadowWorkgroupSize, kCloudShadowExtent / kCloudShadowWorkgroupSize, 1);
+    shadowBakes.record(key);
+}
+
 void Clouds::setSceneDepth(vk::ImageView sceneDepthView, vk::ImageLayout layout, DepthVariant variant)
 {
     for (uint32_t stage = 0; stage < kCloudStageCount; ++stage) {
@@ -298,6 +349,8 @@ void Clouds::cleanUp()
 
     cloudDescriptors.cleanUp();
     noiseDescriptors.cleanUp();
+    shadowDescriptors.cleanUp();
+    Kataglyphis::destroyPipelineAndLayout(device->getLogicalDevice(), shadowComputePipeline, shadowPipelineLayout);
     Kataglyphis::destroyPipelineAndLayout(device->getLogicalDevice(), noiseComputePipeline, noisePipelineLayout);
     Kataglyphis::destroyPipelineAndLayout(device->getLogicalDevice(), cloudComputePipeline, cloudPipelineLayout);
     Kataglyphis::destroyPipelineAndLayout(device->getLogicalDevice(), upsampleComputePipeline, upsamplePipelineLayout);
@@ -307,6 +360,9 @@ void Clouds::cleanUp()
     cloudOutputTexture.reset();
     if (cloudHalfTexture) { cloudHalfTexture->cleanUp(); }
     cloudHalfTexture.reset();
+    if (cloudShadowTexture) { cloudShadowTexture->cleanUp(); }
+    cloudShadowTexture.reset();
+    shadowBakes.forget();
 
     device.reset();
 }

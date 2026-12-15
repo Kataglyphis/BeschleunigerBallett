@@ -25,6 +25,7 @@ using Kataglyphis::fillSceneUboAmbientMaps;
 using Kataglyphis::fillSceneUboCamera;
 using Kataglyphis::fillSceneUboCascades;
 using Kataglyphis::fillSceneUboClouds;
+using Kataglyphis::fillSceneUboCloudShadow;
 using Kataglyphis::fillSceneUboDirectionalLight;
 using Kataglyphis::kCloudNoisePeriod;
 using Kataglyphis::kMaxCloudLightMarchSteps;
@@ -60,6 +61,18 @@ TEST(SceneUboMarshalUnit, TheBakedMapsLightTheSceneOnlyUnderTheShownSkybox)
     fillSceneUboAmbientMaps(ubo, true, false, 4.0F);
     EXPECT_EQ(ubo.iblParams.x, 0.0F) << "an unbaked environment must not be read";
     EXPECT_EQ(ubo.iblParams.y, 4.0F);
+}
+
+// The lit passes read the map only while the clouds draw and shadow; any other frame's map may hold a stale bake.
+TEST(SceneUboMarshalUnit, TheCloudShadowGateOpensOnlyWhileTheCloudsDrawAndShadow)
+{
+    SceneUBO ubo{};
+    fillSceneUboCloudShadow(ubo, true, true);
+    EXPECT_EQ(ubo.cloudShadow, glm::vec4(1.0F, 0.0F, 0.0F, 0.0F));
+    fillSceneUboCloudShadow(ubo, true, false);
+    EXPECT_EQ(ubo.cloudShadow.x, 0.0F) << "the Cloud shadows switch is off";
+    fillSceneUboCloudShadow(ubo, false, true);
+    EXPECT_EQ(ubo.cloudShadow.x, 0.0F) << "hidden clouds cast no shadow";
 }
 
 TEST(SceneUboMarshalUnit, ZeroHeightExtentDoesNotDivideByZero)

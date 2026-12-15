@@ -51,6 +51,7 @@ impl TimedPass {
             TimedPass::GBuffer => "GBuffer",
             TimedPass::DeferredLighting => "DeferredLighting",
             TimedPass::Clouds => "Clouds",
+            TimedPass::CloudShadow => "CloudShadow",
             TimedPass::RayTrace => "RayTrace",
             TimedPass::PathTrace => "PathTrace",
             TimedPass::Fxaa => "Fxaa",
@@ -135,11 +136,11 @@ impl TimedPass {
     ($json.Rust -contains 'OcclusionCull') | Should -Be $false
   }
 
-  It 'excludes the light shadow, deferred, histogram, cloud, tracer and FXAA passes a forward timing run never records' {
+  It 'excludes the light shadow, deferred, histogram, cloud, cloud shadow, tracer and FXAA passes a forward timing run never records' {
     $result = Invoke-PrintExpectedPasses -CppPassSourcePath $script:cppFixturePath -RustPassSourcePath $script:rustFixturePath
     $result.ExitCode | Should -Be 0
     $json = $result.Output | ConvertFrom-Json
-    foreach ($pass in @('PunctualShadows', 'GBuffer', 'DeferredLighting', 'Histogram', 'Clouds', 'RayTrace', 'PathTrace', 'Fxaa')) {
+    foreach ($pass in @('PunctualShadows', 'GBuffer', 'DeferredLighting', 'Histogram', 'Clouds', 'CloudShadow', 'RayTrace', 'PathTrace', 'Fxaa')) {
       ($json.Rust -contains $pass) | Should -Be $false
     }
     ($json.Rust -join ',') | Should -Be 'ShadowCascades,Main,Forward,Bloom,Ssao,ExposureReduce,Tonemap,DrawCull'
@@ -153,7 +154,7 @@ impl TimedPass {
     ($json.Cpp -contains 'Main') | Should -Be $true
   }
 
-  It 'excludes the C++ CloudUpsample, PunctualShadows and Fxaa passes, which only some scenes record' {
+  It 'excludes the C++ CloudUpsample, CloudShadow, PunctualShadows and Fxaa passes, which only some frames record' {
     $fixture = Join-Path $script:tmpDir 'GUIRendererSharedVarsUpsample.ixx'
     @'
 inline constexpr std::array GPU_TIMED_PASS_EXPORT_NAMES = std::to_array<const char *>({
@@ -162,6 +163,7 @@ inline constexpr std::array GPU_TIMED_PASS_EXPORT_NAMES = std::to_array<const ch
   "Main",
   "Post",
   "CloudUpsample",
+  "CloudShadow",
   "PunctualShadows",
   "Fxaa",
 });

@@ -641,6 +641,7 @@ TEST(GoldenRender, GuiInputSweepNeverCrashesOrLosesTheDevice)
     s.cloud_pillowness = 1.0F;
     s.cloud_cirrus_effect = 1.0F;
     s.cloud_powder_effect = true;
+    s.cloud_shadows = true;
     harness.render_frames(SETTLE_FRAMES);
     ASSERT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost on the all-maximum GUI state";
     {
@@ -688,6 +689,7 @@ TEST(GoldenRender, GuiInputSweepNeverCrashesOrLosesTheDevice)
         s.cloud_cirrus_effect = rng.uf(0.0F, 1.0F);
         s.cloud_powder_effect = rng.ub();
         s.cloud_half_resolution = rng.ub();
+        s.cloud_shadows = rng.ub();
 
         const std::string desc = "iter " + std::to_string(iter) + ": mode=" + std::to_string(mode)
                                  + " shadows=" + std::to_string(static_cast<int>(s.shadows_enabled))

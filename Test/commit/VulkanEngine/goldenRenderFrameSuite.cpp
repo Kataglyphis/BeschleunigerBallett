@@ -179,14 +179,26 @@ TEST(GoldenRender, BuiltInStagesRecordInTheFrameOrder)
     harness.useForwardRaster();
     scene_vars.shadows_enabled = true;
     scene_vars.clouds_enabled = true;
-    // The default half-resolution march records the upsample between the march and post; the sky draws in main.
+    // The first clouded frame bakes their shadow before main lights by it; the upsample follows the half march.
     harness.render_frames(1);
     ASSERT_FALSE(harness.renderer->hasDeviceLost());
     EXPECT_EQ(harness.renderer->renderStageRegistry().lastRecorded(),
-      (std::vector<std::string>{ "shadow_cascades", "main", "clouds", "cloud_upsample", "exposure_reduce", "post" }));
+      (std::vector<std::string>{
+        "shadow_cascades", "cloud_shadow", "main", "clouds", "cloud_upsample", "exposure_reduce", "post" }));
 
-    // A full-resolution march fills the full-size target itself.
+    // A full-resolution march fills the full-size target itself; still clouds under a still sun keep their bake.
     scene_vars.cloud_half_resolution = false;
+    harness.render_frame();
+    EXPECT_EQ(harness.renderer->renderStageRegistry().lastRecorded(),
+      (std::vector<std::string>{ "shadow_cascades", "main", "clouds", "exposure_reduce", "post" }));
+
+    // A turned sun rebakes; with Cloud shadows off nothing bakes, however the sun turns.
+    scene_vars.directional_light_direction[0] = -scene_vars.directional_light_direction[0];
+    harness.render_frame();
+    EXPECT_EQ(harness.renderer->renderStageRegistry().lastRecorded(),
+      (std::vector<std::string>{ "shadow_cascades", "cloud_shadow", "main", "clouds", "exposure_reduce", "post" }));
+    scene_vars.cloud_shadows = false;
+    scene_vars.directional_light_direction[0] = -scene_vars.directional_light_direction[0];
     harness.render_frame();
     EXPECT_EQ(harness.renderer->renderStageRegistry().lastRecorded(),
       (std::vector<std::string>{ "shadow_cascades", "main", "clouds", "exposure_reduce", "post" }));
@@ -779,6 +791,48 @@ TEST(GoldenRender, CloudCompositeAndTracedSkyAreFreeOfSyncHazards)
     EXPECT_EQ(validation_errors.errorCount(), 0)
       << "synchronization validation logged an error - SYNC-HAZARD-READ-AFTER-WRITE if the traced sky lost its barrier "
          "after the trace (SkyBox.cpp) or post after the clouds' dispatch (VulkanRenderer.cpp)";
+}
+
+// The one cloud shadow map, rebaked every frame the wind blows, against every mode's lighting read of it.
+TEST(GoldenRender, CloudShadowRebakesAreFreeOfSyncHazards)
+{
+    SKIP_WITHOUT_GPU();
+
+    ScopedModelOverride rig(SHADOW_RIG_MODEL);
+    ScopedSyncValidation sync_validation;
+    EngineHarness harness;
+    auto &renderer_vars = harness.useForwardRaster();
+    renderer_vars.pathTracingSamplesPerPixel = 1;
+    renderer_vars.pathTracingMaxBounces = 1;
+    auto &scene_vars = harness.settings.scene;
+    scene_vars.clouds_enabled = true;
+    scene_vars.cloud_shadows = true;
+    place_cloud_box(scene_vars, glm::vec3(0.0F, 8.0F, 12.0F), glm::vec3(2.5F, 1.5F, 2.5F), 8.0F);
+    // From the first frame: the layer reports one message id ten times, then goes quiet, so warmup would spend them.
+    ScopedValidationErrorCounter validation_errors;
+    // The default wind moves the noise each frame, so each frame rebakes while frames in flight still read the map.
+    const auto drifting_frames = [&](int frames) {
+        for (int frame = 0; frame < frames; ++frame) {
+            harness.settings.time_seconds += 0.1;
+            harness.render_frame();
+        }
+    };
+    drifting_frames(WARMUP_FRAMES);
+    renderer_vars.rasterizationMode = RasterizationMode::Deferred;
+    drifting_frames(SETTLE_FRAMES);
+    renderer_vars.rasterizationMode = RasterizationMode::Forward;
+    if (harness.renderer->supportsHardwareRaytracing()) {
+        renderer_vars.raytracing = true;
+        drifting_frames(SETTLE_FRAMES);
+        renderer_vars.raytracing = false;
+        renderer_vars.pathTracing = true;
+        drifting_frames(SETTLE_FRAMES);
+    }
+    ASSERT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost rebaking the cloud shadow.";
+
+    EXPECT_EQ(validation_errors.errorCount(), 0)
+      << "synchronization validation logged an error - SYNC-HAZARD-WRITE-AFTER-READ if the bake lost its barrier "
+         "after an earlier frame's lighting, READ-AFTER-WRITE if the lighting lost its own (recordCloudShadowStage)";
 }
 
 // Every frame in flight shares the scene targets, so each first write must wait out the last frame's reads of them.

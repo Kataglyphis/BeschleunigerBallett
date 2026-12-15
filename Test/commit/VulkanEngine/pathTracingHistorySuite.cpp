@@ -2,8 +2,11 @@
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include <optional>
 
+#include "common/SceneUboMarshal.hpp"
 #include "renderer/PathTracingHistory.hpp"
+#include "scene/atmospheric_effects/clouds/CloudShadowKey.hpp"
 
 using Kataglyphis::VulkanRendererInternals::PathTracingHistoryKey;
 
@@ -109,4 +112,135 @@ TEST(PathTracingHistoryUnit, TheFurnaceAndItsSurfaceInvalidateTheHistory)
         edit(changed.furnace);
         EXPECT_TRUE(on != changed) << "a furnace surface change kept the path-traced mean";
     }
+}
+
+namespace {
+
+using Kataglyphis::CloudShadowKey;
+
+// The default clouds under the default sun, as fillSceneUboClouds packs them; each field overrides one setting.
+struct CloudInputs
+{
+    glm::vec3 wind{ 0.0F };
+    float density = 0.63F;
+    int marchSteps = 8;
+    int lightSteps = 3;
+    bool powder = true;
+};
+
+auto cloud_key(const CloudInputs &inputs) -> CloudShadowKey
+{
+    Kataglyphis::VulkanRendererInternals::SceneUBO ubo{};
+    Kataglyphis::fillSceneUboClouds(ubo,
+      glm::vec3(630.0F, 3.15F, 630.0F),
+      inputs.density,
+      glm::vec3(-0.364F, 367.0F, -18.351F),
+      0.493F,
+      inputs.marchSteps,
+      inputs.lightSteps,
+      0.966F,
+      0.034F,
+      inputs.powder,
+      inputs.wind);
+    ubo.dirLight.direction = glm::vec4(0.0F, -1.0F, 0.0F, 0.35F);
+    return Kataglyphis::makeCloudShadowKey(ubo);
+}
+
+auto key_with_clouds(const std::optional<CloudShadowKey> &clouds) -> PathTracingHistoryKey
+{
+    return makePathTracingHistoryKey(glm::mat4(1.0F),
+      glm::mat4(1.0F),
+      DirectionalLightData{
+        .direction = glm::vec4(0.0F, -1.0F, 0.0F, 0.35F), .color = glm::vec4(1.0F, 1.0F, 1.0F, 2.0F) },
+      4,
+      3,
+      true,
+      PathTracingFurnace{},
+      clouds);
+}
+
+}// namespace
+
+// The owner's rule: the mean averages the shadow the wind drifts, and restarts on everything else about it.
+TEST(PathTracingHistoryUnit, TheWindKeepsTheMeanAndEveryOtherCloudShadowChangeRestartsIt)
+{
+    const CloudShadowKey still = cloud_key({});
+    const CloudShadowKey drifted = cloud_key({ .wind = glm::vec3(40.0F, 0.0F, 15.0F) });
+    ASSERT_TRUE(still != drifted) << "precondition: the wind moves the bake's key";
+    EXPECT_TRUE(
+      key_with_clouds(Kataglyphis::cloudShadowShape(still)) == key_with_clouds(Kataglyphis::cloudShadowShape(drifted)))
+      << "a drifting cloud shadow restarted the path-traced mean";
+
+    EXPECT_TRUE(key_with_clouds(Kataglyphis::cloudShadowShape(still))
+                != key_with_clouds(Kataglyphis::cloudShadowShape(cloud_key({ .density = 0.9F }))))
+      << "a density change kept the path-traced mean";
+    EXPECT_TRUE(key_with_clouds(std::nullopt) != key_with_clouds(Kataglyphis::cloudShadowShape(still)))
+      << "switching cloud shadows on kept the path-traced mean";
+    EXPECT_TRUE(key_with_clouds(std::nullopt) == make_key()) << "a key without cloud shadows is the default one";
+}
+
+// The map rebakes while anything it reads moves, the wind included, and not while all of it holds still.
+TEST(CloudShadowKeyUnit, TheMapRebakesExactlyWhenTheCloudsOrTheSunChange)
+{
+    const CloudShadowKey baked = cloud_key({});
+    EXPECT_TRUE(Kataglyphis::needsCloudShadowBake(std::nullopt, baked)) << "the first frame must bake";
+    EXPECT_FALSE(Kataglyphis::needsCloudShadowBake(baked, baked)) << "still clouds under a still sun rebaked";
+    EXPECT_TRUE(Kataglyphis::needsCloudShadowBake(baked, cloud_key({ .wind = glm::vec3(4.0F, 0.0F, 1.5F) })))
+      << "the wind drifted the clouds but the map kept their old shadow";
+    CloudShadowKey turned = baked;
+    turned.lightDirection = glm::vec3(0.3F, -0.9F, 0.1F);
+    EXPECT_TRUE(Kataglyphis::needsCloudShadowBake(baked, turned)) << "the sun turned but the map kept its old shadow";
+    EXPECT_TRUE(Kataglyphis::needsCloudShadowBake(baked, cloud_key({ .density = 0.9F })));
+}
+
+// The bake sets its own light steps, never reads powder and caps march steps at 16, so none of those rebake or restart.
+TEST(CloudShadowKeyUnit, SettingsTheBakeIgnoresNeitherRebakeNorRestartTheMean)
+{
+    const CloudShadowKey baked = cloud_key({ .marchSteps = 16 });
+    for (const CloudInputs &ignored : { CloudInputs{ .marchSteps = 16, .lightSteps = 12 },
+           CloudInputs{ .marchSteps = 16, .powder = false },
+           CloudInputs{ .marchSteps = 64 },
+           CloudInputs{ .marchSteps = 128, .lightSteps = 1, .powder = false } }) {
+        const CloudShadowKey changed = cloud_key(ignored);
+        EXPECT_FALSE(Kataglyphis::needsCloudShadowBake(baked, changed))
+          << "march " << ignored.marchSteps << ", light " << ignored.lightSteps << ", powder " << ignored.powder
+          << " rebaked a map the bake would fill alike";
+        EXPECT_TRUE(key_with_clouds(Kataglyphis::cloudShadowShape(baked))
+                    == key_with_clouds(Kataglyphis::cloudShadowShape(changed)))
+          << "a setting the bake ignores restarted the path-traced mean";
+    }
+    // Below the cap the march's steps set the bake's.
+    EXPECT_TRUE(Kataglyphis::needsCloudShadowBake(baked, cloud_key({ .marchSteps = 8 })));
+    EXPECT_TRUE(key_with_clouds(Kataglyphis::cloudShadowShape(baked))
+                != key_with_clouds(Kataglyphis::cloudShadowShape(cloud_key({ .marchSteps = 8 }))));
+}
+
+// A recorded bake reaches the map only with its submit; a dropped frame's bake must be recorded again.
+TEST(CloudShadowKeyUnit, OnlyASubmittedBakeCountsAsTheMapsContent)
+{
+    const CloudShadowKey first = cloud_key({});
+    const CloudShadowKey turned = [&first] {
+        CloudShadowKey key = first;
+        key.lightDirection = glm::vec3(0.3F, -0.9F, 0.1F);
+        return key;
+    }();
+    Kataglyphis::CloudShadowBakes bakes;
+    bakes.record(first);
+    EXPECT_TRUE(bakes.needed(first)) << "a recorded, unsubmitted bake counted as the map's";
+    bakes.submitted();
+    EXPECT_FALSE(bakes.needed(first)) << "the submitted bake did not count";
+
+    bakes.record(turned);
+    bakes.dropped();
+    EXPECT_TRUE(bakes.needed(turned)) << "a dropped frame's bake counted as the map's";
+    EXPECT_FALSE(bakes.needed(first)) << "the dropped frame changed what the map holds";
+    // A later frame that records no bake must not commit the dropped one.
+    bakes.submitted();
+    EXPECT_TRUE(bakes.needed(turned)) << "a submit without a bake committed a dropped frame's";
+
+    bakes.record(turned);
+    bakes.submitted();
+    EXPECT_FALSE(bakes.needed(turned));
+    bakes.forget();
+    EXPECT_TRUE(bakes.needed(turned)) << "a forgotten map still counted its bake";
 }

@@ -11,6 +11,8 @@ module;
 #include <glm/ext/matrix_transform.hpp>
 #include <glm/glm.hpp>
 
+#include "common/host_device_shared_vars.hpp"
+
 export module kataglyphis.vulkan.punctual_light;
 
 export namespace Kataglyphis {
@@ -33,9 +35,6 @@ struct PunctualLight
     float cosOuter = 1.0F;
 };
 
-/// The most lights the buffer carries; Rust's `MAX_PUNCTUAL_LIGHTS`.
-inline constexpr std::size_t MAX_PUNCTUAL_LIGHTS = 256;
-
 /// Rows per light in the packed buffer, `unpack_punctual_light`'s four arguments.
 inline constexpr std::size_t PUNCTUAL_LIGHT_ROWS = 4;
 
@@ -56,7 +55,7 @@ std::vector<glm::vec4> packPunctualLights(std::span<const PlacedPunctualLights> 
     for (const PlacedPunctualLights &placed : models) {
         const glm::mat3 linear(placed.model);
         for (const PunctualLight &light : placed.lights) {
-            if (count == MAX_PUNCTUAL_LIGHTS) { break; }
+            if (count == static_cast<std::size_t>(MAX_PUNCTUAL_LIGHTS)) { break; }
             const glm::vec3 position = glm::vec3(placed.model * glm::vec4(light.position, 1.0F));
             glm::vec3 direction = linear * light.direction;
             const float length = glm::length(direction);

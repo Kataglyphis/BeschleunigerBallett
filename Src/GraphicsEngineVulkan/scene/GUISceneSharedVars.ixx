@@ -126,6 +126,8 @@ export struct GUISceneSharedVars
     bool cloud_powder_effect = true;
     // Marches a quarter of the pixels and upsamples by depth; on, as OxidANT's CloudSettings::half_resolution (owner 2026-11-16).
     bool cloud_half_resolution = true;
+    // The clouds dim the sun on what lies below them; on, as OxidANT's CloudSettings::shadows (owner 2026-12-13).
+    bool cloud_shadows = true;
     bool clouds_enabled = false;
     float cloud_mesh_scale[3] = { 630.f, 3.15f, 630.f };
     float cloud_mesh_offset[3] = { -0.364f, 367.f, -18.351f };

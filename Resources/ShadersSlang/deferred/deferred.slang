@@ -5,6 +5,7 @@ import material_rules;
 import base_color;
 import brdf;
 import cascaded_shadow;
+import cloud_shadow_map;
 import push_constants;
 import raster_geometry;
 import material_textures;
@@ -143,11 +144,14 @@ float4 lighting_fs_main(FullscreenVsOut In) : SV_Target
     float2 energy = ggx_energy(dot(s.n, V), s.roughness);
     float3 sunDirect =
         brdf_direct(s.n, V, L, s.albedo, s.metallic, s.roughness, f0, lightColor * lightIntensity, energy);
-    float sunVisibility = 1.0 - calc_cascaded_shadow(s.position, s.n, L, sceneUBO_lighting);
+    // The clouds join the cascades inside surface_lighting's strength mix, as an opaque cloud is a cascade shadow.
+    float sunVisibility = (1.0 - calc_cascaded_shadow(s.position, s.n, L, sceneUBO_lighting))
+                          * scene_cloud_transmittance(sceneUBO_lighting, s.position);
 
     // The cascades shadow the sun only; the first point and spot lights have their own cubes.
     float3 punctual = punctual_lighting(s.position, s.n, V, s.albedo, s.metallic, s.roughness, f0, energy,
-                                        sceneUBO_lighting.punctualShadowCount);
+                                        sceneUBO_lighting.punctualShadowCount, In.svPosition.xy,
+                                        sceneUBO_lighting.lightTiles.xy);
     // The sky lights what the sun cannot reach, as far as the surface's occlusion and SSAO let it.
     float3 ambient = sceneUBO_lighting.dirLight.direction.w * s.occlusion
                      * scene_screen_occlusion(sceneUBO_lighting, In.svPosition, false)

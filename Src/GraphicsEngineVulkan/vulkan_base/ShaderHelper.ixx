@@ -19,6 +19,9 @@ export namespace Kataglyphis {
 // Vulkan calls - so it is unit-testable without a device.
 auto validateSpirvBlob(std::span<const char> code) -> bool;
 
+// The file loadSpirvShaderModule reads for spvPath: a relative path resolved beside the executable first, then the cwd.
+auto resolveSpirvPath(const std::string &spvPath) -> std::string;
+
 // Reads spvPath, validates it with validateSpirvBlob, and creates the
 // vk::ShaderModule. A missing file or a blob that fails validation logs
 // critical (with a hint to (re)compile shaders) and aborts - shader loading

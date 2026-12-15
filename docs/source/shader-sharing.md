@@ -14,8 +14,8 @@ their `include_str!` calls are unchanged and now read Slang-emitted text,
 
 **Ownership:** OxidANT's `shaders/` owns all WebGPU Slang entry points and the
 shared modules under `shaders/common/`: `aces`, `brdf`, `brdf_energy_fit`,
-`camera_ray`, `cascade_visibility`, `cloud_upsample`, `constants`, `drawn_sky`,
-`fullscreen`, `gbuffer`, `hdr_safe`, `noise`, `path_estimator`,
+`camera_ray`, `cascade_visibility`, `cloud_shadow`, `cloud_upsample`, `constants`, `drawn_sky`,
+`fullscreen`, `gbuffer`, `hdr_safe`, `light_tiles`, `noise`, `path_estimator`,
 `path_integrator`, `punctual_light`, `punctual_shadow`, `shadow_pcf`,
 `sky_model`, `surface_lighting`, `tonemappers`, `trace_constants` and `volumetric_clouds`. This repo
 consumes them through `third_party/OxidANT/shaders`; Vulkan entry points and
@@ -161,6 +161,12 @@ emit, so sharing goes through Slang's module system, not textual `#include`:
   spot lights by their cubes and add the rest unshadowed, the closest-hit
   shader traces one shadow ray per light, and the path tracer samples one
   light per bounce. Both.
+- `third_party/OxidANT/shaders/common/light_tiles.slang` — the punctual lights' tile lookup: a fragment's
+  tile, whether it lists its lights or overflows past `MAX_LIGHTS_PER_TILE` and shades all, through each
+  renderer's `ITileLightGrid`. Zero tiles shade every light. This engine bins with OxidANT's
+  `render_core::tile_grid` through the bridge's `light_tiles` module, after the frame's rescale, and reads
+  the grid at set 0's `TILE_LIGHT_GRID_BINDING` and `TILE_LIGHT_INDICES_BINDING` in forward and deferred;
+  the traced modes loop over every light. Both.
 - `third_party/OxidANT/shaders/common/punctual_shadow.slang` — both renderers' cube shadows: the row-3
   unpack, the depth formula and `punctual_shadow_visibility`, five taps
   through the `IPunctualShadowTaps` interface. This engine taps its cube
@@ -314,6 +320,10 @@ emit, so sharing goes through Slang's module system, not textual `#include`:
   interface, which Slang specializes per caller: the C++ `Resources/ShadersSlang/compute/clouds.slang`
   passes its combined `Sampler3D`, OxidANT's `third_party/OxidANT/shaders/clouds/cloud_march.slang` a
   texture plus a sampler. Both. [`clouds.md`](clouds.md) owns the behaviour.
+- `third_party/OxidANT/shaders/common/cloud_shadow.slang` — the clouds' shadow on the sun: the
+  sun-space map's frame, its bake of the box's optical depth and the bilinear lookup lit passes
+  take through `ICloudShadowTexels`. Both. Here `Resources/ShadersSlang/compute/cloud_shadow_pass.slang`
+  bakes it and the spirv-only `Resources/ShadersSlang/common/cloud_shadow_map.slang` reads it for every lit pass.
 - `third_party/OxidANT/shaders/common/sky_model.slang` — the analytic sky's horizon/zenith/ground gradient
   (`sky_gradient`), sun disk (`sun_disk`) and diffuse hemisphere irradiance
   approximation (`hemisphere_irradiance`), shared by `third_party/OxidANT/shaders/sky/sky.slang` (both
@@ -354,6 +364,7 @@ tonemap shader.
 | `third_party/OxidANT/shaders/bloom/bloom.slang` | both |
 | `third_party/OxidANT/shaders/clouds/cloud_march.slang` | wgsl |
 | `third_party/OxidANT/shaders/clouds/cloud_noise.slang` | wgsl |
+| `Resources/ShadersSlang/compute/cloud_shadow_pass.slang` | spirv |
 | `Resources/ShadersSlang/compute/clouds.slang` | spirv |
 | `Resources/ShadersSlang/compute/noise_volume.slang` | spirv |
 | `Resources/ShadersSlang/deferred/deferred.slang` | spirv |
@@ -390,7 +401,7 @@ tonemap shader.
 `brdf`, `noise`, `path_estimator`, `hdr_safe`, `aces`, `fullscreen`,
 `camera_ray`, `ambient`, `gltf_material`, `cascade_visibility`,
 `punctual_shadow`, `surface_lighting`, `gbuffer`, `cloud_upsample`, `drawn_sky`,
-`path_integrator`, `sun_mask`, `exposure`, `bloom_filter` and `tonemappers`, run every
+`path_integrator`, `sun_mask`, `exposure`, `bloom_filter`, `tonemappers`, `cloud_shadow` and `light_tiles`, run every
 public function of their `common/` module once per case of
 `tests/vectors/<module>.json` (inputs, f64 references, a tolerance per output;
 OxidANT's `third_party/OxidANT/docs/shaders.md` § Vector kernels). Both targets are checked on a
@@ -444,6 +455,8 @@ imports.
 | `third_party/OxidANT/shaders/common/camera_ray.slang` | both |
 | `third_party/OxidANT/shaders/common/cascade_visibility.slang` | both |
 | `Resources/ShadersSlang/common/cascaded_shadow.slang` | spirv |
+| `third_party/OxidANT/shaders/common/cloud_shadow.slang` | both |
+| `Resources/ShadersSlang/common/cloud_shadow_map.slang` | spirv |
 | `third_party/OxidANT/shaders/common/cloud_upsample.slang` | both |
 | `third_party/OxidANT/shaders/common/constants.slang` | both |
 | `third_party/OxidANT/shaders/common/drawn_sky.slang` | both |
@@ -453,6 +466,7 @@ imports.
 | `third_party/OxidANT/shaders/common/gbuffer.slang` | both |
 | `third_party/OxidANT/shaders/common/gltf_material.slang` | both |
 | `third_party/OxidANT/shaders/common/hdr_safe.slang` | both |
+| `third_party/OxidANT/shaders/common/light_tiles.slang` | both |
 | `third_party/OxidANT/shaders/common/limits.slang` | both |
 | `Resources/ShadersSlang/common/material_fetch.slang` | spirv |
 | `Resources/ShadersSlang/common/material_rules.slang` | spirv |

@@ -5,6 +5,7 @@ import material_fetch;
 import material_rules;
 import base_color;
 import cascaded_shadow;
+import cloud_shadow_map;
 import push_constants;
 import raster_geometry;
 import material_textures;
@@ -88,11 +89,13 @@ float4 fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, bool isFrontFa
     // The fit once per fragment, not once per light: the sun, every punctual light and the ambient share it.
     float2 energy = ggx_energy(dot(N, V), roughness);
     float3 sunDirect = brdf_direct(N, V, L, albedo, metallic, roughness, f0, lightColor * lightIntensity, energy);
-    float sunVisibility = 1.0 - calc_cascaded_shadow(In.worldPosition, N, L, sceneUBO);
+    // The clouds join the cascades inside surface_lighting's strength mix, as an opaque cloud is a cascade shadow.
+    float sunVisibility = (1.0 - calc_cascaded_shadow(In.worldPosition, N, L, sceneUBO))
+                          * scene_cloud_transmittance(sceneUBO, In.worldPosition);
 
     // The cascades shadow the sun only; the first point and spot lights have their own cubes.
-    float3 punctual = punctual_lighting(
-        In.worldPosition, N, V, albedo, metallic, roughness, f0, energy, sceneUBO.punctualShadowCount);
+    float3 punctual = punctual_lighting(In.worldPosition, N, V, albedo, metallic, roughness, f0, energy,
+        sceneUBO.punctualShadowCount, In.svPosition.xy, sceneUBO.lightTiles.xy);
     // The sky lights what the sun cannot reach, as far as the surface's occlusion and SSAO let it.
     float3 ambient = sceneUBO.dirLight.direction.w * resolved_occlusion(obj, material, In.texCoords)
                      * scene_screen_occlusion(sceneUBO, In.svPosition, material.alphaMode == ALPHA_BLEND)

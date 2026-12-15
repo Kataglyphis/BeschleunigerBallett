@@ -33,7 +33,7 @@ reuse the hub first, one-line why-comments, `rg`, PRs against `develop`, Renovat
 | --- | --- |
 | Wiring this repo to the hub; calling conventions | [adopting-in-a-new-project](third_party/ANTfrastructure/docs/adopting-in-a-new-project.md) |
 | The Windows image and container builds | [windows-builds](third_party/ANTfrastructure/docs/windows-builds.md), [container performance](third_party/ANTfrastructure/docs/windows-container-build-performance.md), [sccache](third_party/ANTfrastructure/docs/sccache-standard.md), [arm64 cross](third_party/ANTfrastructure/docs/windows-cross-builds.md) |
-| The Linux image locally, WSL sizing, Windows-on-Arm | [rancher-desktop-linux-containers](third_party/ANTfrastructure/docs/rancher-desktop-linux-containers.md), [windows-on-arm-dev-host](third_party/ANTfrastructure/docs/windows-on-arm-dev-host.md) |
+| The Linux image locally, WSL sizing, Windows-on-Arm | [linux-containers-on-windows](third_party/ANTfrastructure/docs/linux-containers-on-windows.md), [windows-on-arm-dev-host](third_party/ANTfrastructure/docs/windows-on-arm-dev-host.md) |
 | CI lanes, releases, CI status with `gh` | [branch-and-release-strategy](third_party/ANTfrastructure/docs/branch-and-release-strategy.md), [ci-build-triggers](third_party/ANTfrastructure/docs/ci-build-triggers.md), [github-cli-pipeline-monitoring](third_party/ANTfrastructure/docs/github-cli-pipeline-monitoring.md) |
 | Dependency upgrades, branch tips | [dependency-updates](third_party/ANTfrastructure/docs/dependency-updates.md), [submodule maintenance](third_party/ANTfrastructure/docs/adopting-in-a-new-project.md#submodule-maintenance) |
 | Lint and format rules; the shared CMake modules | [code-quality-tooling](third_party/ANTfrastructure/docs/code-quality-tooling.md), [cmake](third_party/ANTfrastructure/cmake/README.md) |
@@ -66,7 +66,9 @@ Each rule's detail: [`conventions.md`](docs/source/conventions.md), unless anoth
 - Pass `-FreshContainer` after deleting a root file or changing a C++23 module interface.
 - Never weaken the container script's check that every executable reached the host.
 - The Slang pre-build failure is fatal; pass `--allow-prebuild-failure` only on purpose.
-- Linux build scripts refuse a host run; use `scripts/linux/run-in-container.sh`. GCC builds take `--parallel 2` at most.
+- Build, test and lint scripts refuse a host run. Use `scripts/linux/run-in-container.sh`: it keeps `/build`,
+  `/cargo` and both [sccache levels](third_party/ANTfrastructure/docs/sccache-standard.md#local-container-runs).
+  GCC builds take `--parallel 2` at most.
 - Keep coverage off for the ClangCL presets; Linux measures coverage.
 - Under ClangCL, use `find_if`, never `find`, `count` or `remove`, on a struct with a defaulted `==`.
 - Only the `linux-debug-tsan-*` presets find data races. Keep UBSan beside ASan on Windows.
