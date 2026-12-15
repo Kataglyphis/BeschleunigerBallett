@@ -1,8 +1,10 @@
 {
   "_comment": [
     "Vulkan entries live here; wgslManifest imports OxidANT's rows (its WebGPU entries, the SPIR-V of its sky, FXAA and vector kernels), maps and patches.",
-    "Source lookup searches this tree, then the pinned third_party/OxidANT/shaders tree."
+    "Source lookup searches this tree, then the pinned third_party/OxidANT/shaders tree.",
+    "spirvInvariantPosition: the forward pass tests the prepass's depth with another pipeline, so every vertex Position is Invariant."
   ],
+  "spirvInvariantPosition": true,
   "manifest": [
     {
       "_comment": "C++/Vulkan post pass (SPIR-V emit only).",
