@@ -14,7 +14,10 @@ on:
 
 permissions: {}
 
-# No concurrency here: each lane's own group lets a newer request for it replace an older one.
+# A group per run that never cancels: each lane's own group lets a newer request for it replace an older one.
+concurrency:
+  group: on-request-${{ github.run_id }}
+  cancel-in-progress: false
 jobs:
   # Skipped, so no runner starts, unless a dispatch or a commit of the push carries "[ci " (contains() ignores case).
   request:

@@ -1,6 +1,6 @@
 name: Linux x64 · build + test
 
-# The one build lane every push to develop runs; release.yml calls it on main (https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/branch-and-release-strategy.md).
+# Tier 1 on a pull request and a develop push, the full round when nightly.yml or release.yml calls it (docs/source/ci.md § Tiers).
 
 on:
   push:
@@ -31,10 +31,10 @@ on:
         default: false
   workflow_call:
 
-# Per lane and caller (github.workflow is the caller's name when called), the weekly jobs in their own; main's and develop's runs are never cancelled (D9).
+# Per lane and caller (github.workflow is the caller's name when called), the weekly jobs in their own; develop's runs are never cancelled.
 concurrency:
-  group: linux-x64-${{ github.ref }}-${{ github.workflow }}${{ github.event_name == 'schedule' && '-weekly' || inputs.gui-sweep && '-gui-sweep' || inputs.gpu-av && '-gpu-av' || '' }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/develop' }}
+  group: linux-x64-${{ github.ref }}-${{ github.workflow }}${{ github.event.schedule == '17 3 * * 0' && '-weekly' || inputs.gui-sweep && '-gui-sweep' || inputs.gpu-av && '-gpu-av' || '' }}
+  cancel-in-progress: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
 
 permissions:
   contents: read
@@ -43,7 +43,7 @@ jobs:
   # Minutes on the bare runner: the scripts against synthetic inputs (the release collector's suite is the hub's).
   deb-layout:
     name: Script suites
-    if: ${{ github.event_name != 'schedule' && !inputs.gui-sweep && !inputs.gpu-av }}
+    if: ${{ github.event.schedule != '17 3 * * 0' && !inputs.gui-sweep && !inputs.gpu-av }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
@@ -79,7 +79,7 @@ jobs:
         run: bash scripts/linux/tests/test-compare-renderer-pixels.sh
 
   build-x64:
-    if: ${{ github.event_name != 'schedule' && !inputs.gui-sweep && !inputs.gpu-av }}
+    if: ${{ github.event.schedule != '17 3 * * 0' && !inputs.gui-sweep && !inputs.gpu-av }}
     uses: ./.github/workflows/reusable-linux.yml
     # No timeout-minutes: GitHub rejects it on a job that calls a reusable workflow.
     permissions:
@@ -89,6 +89,8 @@ jobs:
     with:
       split-jobs: ${{ inputs.split-jobs || false }}
       runner: ubuntu-26.04
+      # A called run carries its caller's event: release.yml's push to main takes the full round.
+      full-round: ${{ github.event_name != 'pull_request' && (github.event_name != 'push' || github.ref == 'refs/heads/main') }}
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       GHCR_PAT: ${{ secrets.GHCR_PAT }}
@@ -97,12 +99,14 @@ jobs:
   docs:
     needs: build-x64
     # A red test elsewhere in the build must not hold back the site; the site's own steps decide.
-    if: ${{ !cancelled() && github.event_name != 'schedule' && !inputs.gui-sweep && !inputs.gpu-av }}
+    if: ${{ !cancelled() && github.event.schedule != '17 3 * * 0' && !inputs.gui-sweep && !inputs.gpu-av && github.event_name != 'pull_request' && (github.event_name != 'push' || github.ref == 'refs/heads/main') }}
     uses: Kataglyphis/ANTfrastructure/.github/workflows/build-docs.yml@develop
     with:
       artifact: bb-docs-site
       # The demo's 61 MB Colosseum-web.glb alone takes the server 14+ min; 30 cut it off on every run from 2026-11-16.
       publish-timeout-minutes: 90
+      # The nightly run is develop's publish now that a develop push builds no site.
+      publish-on-schedule: true
     secrets:
       FTP_SERVER: ${{ secrets.SERVER }}
       FTP_USERNAME: ${{ secrets.USERNAME }}
@@ -112,6 +116,7 @@ jobs:
   clean-host-x64:
     name: Packages on a clean Ubuntu 26.04 (x64)
     needs: build-x64
+    if: ${{ github.event_name != 'pull_request' && (github.event_name != 'push' || github.ref == 'refs/heads/main') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
@@ -130,7 +135,7 @@ jobs:
   # The one test no push runs (docs/source/gpu-golden-testing.md): llvmpipe under Xvfb with sync validation, as clang-tests.
   gui-sweep:
     name: GUI input sweep (llvmpipe)
-    if: ${{ github.event_name == 'schedule' || inputs.gui-sweep }}
+    if: ${{ github.event.schedule == '17 3 * * 0' || inputs.gui-sweep }}
     runs-on: ubuntu-26.04
     # A debug build like clang-tests', then the sweep: 22 min in all, 862 s of sweep, on its first run (43948778560).
     timeout-minutes: 120
@@ -176,7 +181,7 @@ jobs:
   # GPU-AV checks every shader's buffer-device-address and descriptor access; robustBufferAccess covers no BDA read.
   gpu-av:
     name: GPU-assisted validation (llvmpipe)
-    if: ${{ github.event_name == 'schedule' || inputs.gpu-av }}
+    if: ${{ github.event.schedule == '17 3 * * 0' || inputs.gpu-av }}
     runs-on: ubuntu-26.04
     # A debug build like clang-tests', then the list's goldens: 607 s with GPU-AV, 319 s without, on 6 aarch64 cores.
     timeout-minutes: 120
