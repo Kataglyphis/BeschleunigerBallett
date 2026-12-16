@@ -1,0 +1,75 @@
+# Tier 2: the heavy lanes once a night, only when develop moved (hub docs/branch-and-release-strategy.md#nightly).
+name: Nightly · develop when it moved
+
+on:
+  schedule:
+    - cron: '47 1 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Run the lanes even when develop did not move.
+        type: boolean
+        default: false
+
+permissions: {}
+
+# One nightly run per ref at a time; a new one waits instead of cancelling a round.
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  changed:
+    permissions:
+      contents: read
+      actions: read
+    uses: Kataglyphis/ANTfrastructure/.github/workflows/nightly-gate.yml@develop
+    with:
+      force: ${{ inputs.force == true }}
+
+  # The full round: every reusable-linux.yml job, the packages on a clean host and the docs site's publish.
+  linux-x64:
+    needs: changed
+    if: needs.changed.outputs.run == 'true'
+    permissions:
+      contents: read
+      actions: write
+    uses: ./.github/workflows/linux-x64.yml
+    secrets: inherit
+
+  mutations:
+    needs: changed
+    if: needs.changed.outputs.run == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/mutation-gates.yml
+    secrets: inherit
+
+  code-quality:
+    needs: changed
+    if: needs.changed.outputs.run == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/code-quality-report.yml
+    secrets: inherit
+
+  windows-x64:
+    needs: changed
+    if: needs.changed.outputs.run == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/windows-x64.yml
+    secrets: inherit
+
+  # Never skipped: a skipped required check counts as passed.
+  verdict:
+    name: Nightly verdict
+    needs: [changed, linux-x64, mutations, code-quality, windows-x64]
+    if: always()
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - uses: Kataglyphis/ANTfrastructure/.github/actions/nightly-verdict@develop
+        with:
+          needs: ${{ toJSON(needs) }}

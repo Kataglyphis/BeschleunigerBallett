@@ -8,6 +8,7 @@ on:
       - 'Linux x64 · build \+ test'
       - 'On request · \[ci <lane>\] in a commit message'
       - 'Release · every lane, then v<version>'
+      - 'Nightly · develop when it moved'
     types: [completed]
 
 permissions:

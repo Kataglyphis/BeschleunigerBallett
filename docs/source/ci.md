@@ -7,9 +7,28 @@ and [`ci-build-triggers.md`](https://github.com/Kataglyphis/ANTfrastructure/blob
 Reading and fixing CI status from a shell with `gh`:
 [`github-cli-pipeline-monitoring.md`](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/github-cli-pipeline-monitoring.md).
 
+## Tiers
+
+CI runs in the family's three tiers
+([nightly](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/branch-and-release-strategy.md#nightly)).
+
+- **Tier 1, a PR into `main`/`develop` and a push to `develop`.** The gates, the script suites and
+  `clang-tests` with the format check at its end. It is the only build that runs the GPU suites and
+  Kompute, and it has a warm cache.
+- **Tier 2, `nightly.yml` at 01:47 UTC, only when `develop` moved.** The full Linux x64 round, the
+  mutation gates, the code quality report and Windows x64. It publishes the docs site, and its
+  `Nightly verdict` grades the commit.
+- **Tier 3, a push to `main`.** `release.yml` runs every lane, riscv64 included.
+- **CodeQL.** `codeql.yml` runs on Sundays at 03:47 UTC and on every push to `main`. It analyses
+  `actions` and `c-cpp`.
+
+`reusable-linux.yml`'s `full-round` input picks the tier. `linux-x64.yml` passes `false` for a PR and
+a `develop` push. A called run carries its caller's event, so `release.yml`'s push to `main` gets
+`true`.
+
 ## Lanes and triggers
 
-A push or PR runs Linux x64 and the gates. The other four platform lanes run on request. A commit
+A push or PR runs Linux x64's tier 1 and the gates. The other four platform lanes run on request. A commit
 message with `[ci windows]` runs both Windows lanes, `[ci arm64]` both arm64 ones and
 `[ci riscv64]` the riscv64 lane (`on-request.yml`). A lane's badge shows only its runs started by
 hand. Linux x64 skips a docs-only commit through `paths-ignore` (`'**.md'`, `docs/**`).
@@ -19,12 +38,14 @@ hand. Linux x64 skips a docs-only commit through `paths-ignore` (`'**.md'`, `doc
 | Lint gates (`lint` + `powershell-lint`) | `lint-gates.yml`: `lint` is one `uses:` of the hub's reusable lane, with `ratchets: true` and `agents-drift: true` | always, docs-only commits included; no `paths-ignore` |
 | Submodule pins | `submodule-pins.yml`: one `uses:` of the hub's lane | always; no `paths-ignore` |
 | Security audit (osv-scanner over `uv.lock`; a new HIGH or CRITICAL advisory fails a push) | `security-audit.yml`: one `uses:` of the hub's lane | push and PR on `main`/`develop`, Mondays 07:50 UTC (report only), by hand |
-| Code quality measurements (`quality-report.sh` against the newest develop record; a regression is reported, an incomplete run fails) | `code-quality-report.yml`, with `quality-report: true` | every push and PR |
-| Mutation gates, Python static analysis, PowerShell quality, Renovate entrypoint | `mutation-gates.yml`, `python-static.yml`, `powershell-quality.yml`, `renovate-entrypoint.yml`: one `uses:` each of the hub's lane | push and PR |
-| Linux x86_64 (build, test, coverage, docs) | `linux-x64.yml` → `reusable-linux.yml` | push to `develop` minus docs-only commits, PR, by hand |
+| Code quality measurements (`quality-report.sh` against the newest develop record; a regression is reported, an incomplete run fails) | `code-quality-report.yml`, with `quality-report: true` | nightly, by hand |
+| Mutation gates | `mutation-gates.yml`: one `uses:` of the hub's lane | nightly, by hand |
+| Python static analysis, PowerShell quality, Renovate entrypoint | `python-static.yml`, `powershell-quality.yml`, `renovate-entrypoint.yml`: one `uses:` each of the hub's lane | push and PR |
+| Linux x86_64 tier 1 (script suites, `clang-tests`, format check) | `linux-x64.yml` → `reusable-linux.yml` | push to `develop` minus docs-only commits, PR |
+| Linux x86_64 full round (every job, packages on a clean host, docs) | `linux-x64.yml` → `reusable-linux.yml` | nightly, release, by hand |
 | Linux x86_64 GUI input sweep (`gui-sweep`: the debug build, then only `GuiInputSweepNeverCrashesOrLosesTheDevice` on llvmpipe) | `linux-x64.yml` | Sundays 03:17 UTC, or by hand with `gui-sweep`; skips the lane's push jobs |
 | Linux x86_64 GPU-assisted validation (`gpu-av`: the debug build, then the goldens of `scripts/linux/gpu-av-goldens.txt` on llvmpipe, GPU-AV on) | `linux-x64.yml` | Sundays 03:17 UTC, or by hand with `gpu-av`; skips the lane's push jobs |
-| Windows x64 ([below](#the-windows-x64-lane)) | `windows-x64.yml` → the hub's `container-ci-windows.yml` | on request or by hand |
+| Windows x64 ([below](#the-windows-x64-lane)) | `windows-x64.yml` → the hub's `container-ci-windows.yml` | nightly, on request or by hand |
 | Linux ARM64 (no docs site: the docs steps need `runner == 'ubuntu-26.04'`) | `linux-arm64.yml` → `reusable-linux.yml` | on request or by hand |
 | Linux riscv64 ([below](#the-riscv64-lane)) | `linux-riscv64.yml` → the hub's `container-ci-riscv64.yml` | on request or by hand; the GPU shards on Saturdays and on dispatch with `gpu-tests` |
 | Windows ARM64 ([below](#the-windows-arm64-lane)) | `windows-arm64-cross.yml` → the hub's `container-ci-windows.yml` | on request or by hand |
@@ -70,7 +91,7 @@ The workflows here are mostly wiring. The steps come from ANTfrastructure's comp
   ([AGENTS.md § 2](../../AGENTS.md#2-what-antfrastructure-owns--links-only)).
 - A lane failing in a step whose `uses:` points at ANTfrastructure is defined there: read that
   action or workflow.
-- `retry-disk-refusal.yml` re-runs a job of the Linux x64, on-request or release run that
+- `retry-disk-refusal.yml` re-runs a job of the Linux x64, on-request, nightly or release run that
   `prepare-linux-ci-host` refused for disk, and nothing else
   ([the action](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/.github/actions/README.md#retry-disk-refusal)).
 
@@ -78,7 +99,8 @@ The workflows here are mostly wiring. The steps come from ANTfrastructure's comp
 
 `linux-x64.yml` and `linux-arm64.yml` both call `reusable-linux.yml`, so a fix to one lane reaches
 the other. Every job pays 6-9 minutes of host prologue (disk cleanup and the image pull) before it
-builds, so each architecture runs six jobs:
+builds, so each architecture runs six jobs. Tier 1 runs only `clang-tests`
+([§ Tiers](#tiers)):
 
 - `clang-tests`: the clang debug build and ctest. The GPU suites run on llvmpipe under Xvfb
   (`run-ctest.sh --virtual-display`), where a skipped GPU test fails the run and so does a test that
@@ -313,12 +335,12 @@ generates the Doxygen XML, runs `scripts/linux/docs-build-web.sh` and the wasm b
 
 - The hub adds its `.htaccess` and 404 page, and a dead internal link or anchor fails the job
   (`verify_site_links.py`).
-- The upload runs only on a push to `develop` or `main`, never on a pull request or a dispatch. The
-  `SERVER`, `USERNAME` and `PW` secrets map onto its `FTP_*`.
+- The upload runs on the nightly run of `develop` (`publish-on-schedule: true`) and on a push to
+  `main`, never on a pull request or a dispatch. The `SERVER`, `USERNAME` and `PW` secrets map onto
+  its `FTP_*`.
 - `release.yml` downloads every artifact of its run; the hub's collector skips both uploads of the
   site (`*-docs-site`, `docs-site-*`).
-- Since the site lives in `linux-x64.yml`, a docs-only commit publishes with the next code push,
-  and a newer push to `develop` can cancel a publish in flight. The owner accepted both.
+- A docs-only commit publishes with the next nightly run.
 
 The workflow and its inputs:
 [`docs-sites.md`](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/docs-sites.md).

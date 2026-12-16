@@ -1,6 +1,9 @@
 name: Linux x64 · mutation gates
 
-on: [push, pull_request, workflow_dispatch]
+# Tier 2: nightly.yml calls it; a pull request and a push run none of it (docs/source/ci.md § Tiers).
+on:
+  workflow_call:
+  workflow_dispatch:
 
 permissions:
   contents: read

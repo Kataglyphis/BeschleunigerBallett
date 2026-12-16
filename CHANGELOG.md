@@ -21,6 +21,11 @@ the GitHub releases themselves.
 
 ### Changed
 
+- **CI runs in the family's three tiers.** A PR and a push to `develop` run the gates, the script suites and
+  `clang-tests` with the format check. The new `nightly.yml` (01:47 UTC, only when `develop` moved) runs the other
+  five Linux x64 jobs, the clean-host package check, the docs publish, the mutation gates, the code quality report
+  and Windows x64. `release.yml` still runs every lane. `codeql.yml` replaces GitHub's default CodeQL setup: Sundays
+  and every push to `main`, `actions` and `c-cpp`.
 - **The docs site has the family's one structure.** The hub writes the start page and the sidebar from the README's
   documentation table, so `docs/source/index.rst` is gone. The include graph page comes from the hub as well; the local `graphviz_generator.py` is gone, and so are three
   pages that only said their text had moved to OxidANT.

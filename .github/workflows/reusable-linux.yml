@@ -13,6 +13,13 @@ on:
         required: false
         type: boolean
         default: false
+      full-round:
+        description: >-
+          Every job; false runs only clang-tests plus the format check, the pull request and
+          develop push tier (docs/source/ci.md § Tiers).
+        required: false
+        type: boolean
+        default: true
     secrets:
       CODECOV_TOKEN:
         required: true
@@ -41,7 +48,7 @@ env:
 
 # No `needs:` on purpose: each job builds what it tests, cheaper than shipping a build tree between jobs.
 jobs:
-  # clang: Debug build and the unit/integration suite
+  # The one tier-1 build: the only job running the GPU suites and Kompute, on a warm cache, without coverage or sanitizers.
   clang-tests:
     name: clang debug + tests
     runs-on: ${{ inputs.runner }}
@@ -105,9 +112,19 @@ jobs:
           python3 third_party/ANTfrastructure/linux/scripts/verify_warning_census.py --lane "${RUNNER_ARCH,,}-clang-debug"
           --census scripts/linux/warning-census.txt logs/build-clang-debug.log
 
+      # Without the full round static-analysis is skipped; its gating format check rides this job's image pull.
+      - name: Check clang-format and cmake-format
+        if: ${{ !cancelled() && !inputs.full-round }}
+        uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
+        with:
+          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1
+          script: bash ./scripts/linux/run-static-analysis-format.sh --only-format-check
+          log-file: output.log
+
   # ASan + UBSan with the fuzz seeds (which SEGV without project-wide ASan, Test/fuzz/CMakeLists.txt), then TSan: one image pull for both
   sanitizers:
     name: ${{ matrix.part == 'asan' && 'AddressSanitizer + fuzz seeds' || matrix.part == 'tsan' && 'ThreadSanitizer' || 'AddressSanitizer + fuzz seeds, ThreadSanitizer' }}
+    if: inputs.full-round
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 120
     strategy:
@@ -270,6 +287,7 @@ jobs:
   # Format check (gating), one debug build for the analyzers (advisory) and coverage, then the Rust renderer crate; each part runs and reports alone
   static-analysis:
     name: ${{ matrix.part == 'format' && 'format check' || matrix.part == 'analysis' && 'static analysis + coverage' || matrix.part == 'rust' && 'Rust renderer tests' || 'static analysis + coverage + Rust renderer tests' }}
+    if: inputs.full-round
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 120
     strategy:
@@ -425,6 +443,7 @@ jobs:
   # Profiling builds + perf suite, clang then gcc; each wipes the build directory, so the two run in turn
   profiling:
     name: ${{ matrix.part == 'all' && 'profiling + benchmarks (clang, gcc)' || format('profiling + benchmarks ({0})', matrix.part) }}
+    if: inputs.full-round
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 120
     strategy:
@@ -519,6 +538,7 @@ jobs:
   # gcc: build, tests, coverage (uploaded with the gcc flag); no compiler cache, since neither ccache nor sccache caches -fmodules-ts TUs
   gcc:
     name: gcc + tests + coverage
+    if: inputs.full-round
     runs-on: ${{ inputs.runner }}
     # 30-41 min on x64 and 24-26 on arm64 (last five runs), with no compiler cache to go cold.
     timeout-minutes: 90
@@ -587,6 +607,7 @@ jobs:
   # Release build + packages, then on x64 the docs + wasm demo, uploaded as the bb-docs-site artifact
   release:
     name: ${{ matrix.part == 'docs' && 'docs + wasm demo' || (matrix.part == 'all' && inputs.runner == 'ubuntu-26.04') && 'release + package, docs + wasm demo' || 'release + package' }}
+    if: inputs.full-round
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 120
     strategy:

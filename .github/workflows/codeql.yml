@@ -1,0 +1,26 @@
+# Weekly and on every release instead of GitHub's default setup, which ran on every push and PR (docs/source/ci.md § Tiers).
+name: CodeQL
+
+on:
+  schedule:
+    - cron: '47 3 * * 0'
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: codeql-${{ github.ref }}-${{ github.workflow }}
+  cancel-in-progress: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
+
+jobs:
+  # The languages GitHub's default setup analyses here; build-mode none for each.
+  analyze:
+    permissions:
+      security-events: write
+      contents: read
+      actions: read
+    uses: Kataglyphis/ANTfrastructure/.github/workflows/codeql.yml@develop
+    with:
+      languages: actions c-cpp
