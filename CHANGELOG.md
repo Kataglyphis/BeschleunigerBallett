@@ -12,6 +12,11 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Added
+
+- `images/webgpu-editor.webp`: the browser demo's editor with the Colosseum scene (by Sulo456, CC BY 4.0), the preview
+  jonasheinle.de shows for this project.
+
 ### Changed
 
 - **The docs site has the family's one structure.** The hub writes the start page and the sidebar from the README's
@@ -80,6 +85,9 @@ the GitHub releases themselves.
 
 ### Fixed
 
+- The deferred path covers a depth tie with the same surface as the forward path. Its G-buffer pass tested Less,
+  so the first coplanar draw won there and the last one on the forward path. It tests LessEqual now, as both forward
+  pipelines do (`GoldenRender.DeferredAndForwardPickTheSameCoplanarSurface`).
 - SSAO no longer changes which surface the forward pass draws. Over SSAO's prepass the forward pass tests the
   prepass's depth with another pipeline: a depth tie went to the last draw there and to the first without SSAO, and
   lavapipe could compute the two pipelines' depths an ulp apart, so the Windows lavapipe lane saw

@@ -1,337 +1,143 @@
 # AGENTS.md
 
-Guidance for AI agents and new contributors working in BeschleunigerBallett (a Vulkan graphics-engine playground
-with a Rust WebGPU sibling renderer: C++23/C17, CMake presets, Rust through Corrosion).
-
-**Reuse before adding Bash or PowerShell code.** Search this repository and every direct submodule, including
-`third_party/ANTfrastructure`, for an existing implementation. Call or extend its canonical owner, passing
-project-specific values as arguments; new shared behaviour goes to [the hub](#rule-reusable-work-belongs-in-antfrastructure).
+Rules and commands for agents and contributors in BeschleunigerBallett. The linked pages hold the why;
+[`conventions.md`](docs/source/conventions.md) holds the detail behind § 4.
 
 ## 1. What this project is
 
-### Start here: routing
-
-| If you are doing this | Start with |
-| --- | --- |
-| Building anything on Windows | `Build-Windows-Container.ps1` ([Fast path](#fast-path-windows-build-run-verify)), never CMake/Ninja/MSBuild on the host |
-| Running the engine / seeing pixels | `scripts/windows/Invoke-ClangCl*.ps1` from the **repo root** ([host](#running-on-the-host-windows)) |
-| Changing a shader | `Build-SlangShaders.ps1`, then the affected renderer regression ([Shaders](#shaders-slang-unified-spir-v--wgsl)) |
-| Adding or changing a test | Always in scope ([Testing](#testing)) |
-| Touching render passes, barriers, frames-in-flight | Golden suites on the host GPU **and** `Invoke-SyncValidation.ps1` ([Testing](#testing)) |
-| Refactoring the renderer / device path | The verification loop in [`gpu-golden-testing.md`](docs/source/gpu-golden-testing.md); log it in [`cpp-renderer-improvements.md`](docs/source/cpp-renderer-improvements.md) |
-| "My build produced nothing" / "my deleted file still builds" | `-FreshContainer` ([containers](#containerized-windows-builds-stevedore)) |
-| Writing a script, module or general doc | Probably upstream ([the reuse rule](#rule-reusable-work-belongs-in-antfrastructure)) |
-| Bumping a submodule pin, or any dependency | Merge the App's PR or run `bash ./scripts/linux/renovate-local.sh` from WSL ([Renovate](#dependency-upgrades-renovate-as-a-local-cli)), never a bare `git submodule update --remote` |
-| Pushing and expecting CI to tell you something; releasing | [CI](#what-ci-runs-and-what-it-does-not). Before a push to `main`, raise `VERSION.txt` and give it a `CHANGELOG.md` section |
-| Changing the Rust WebGPU renderer | `third_party/OxidANT/crates/webgpu_renderer`, which owns its docs ([roadmap](third_party/OxidANT/crates/webgpu_renderer/docs/webgpu-renderer-roadmap.md)) |
-| Touching the clouds subsystem | [`clouds.md`](docs/source/clouds.md) |
-| Packaging, scenes, the docs build | [`getting_started.md`](docs/source/getting_started.md), [`documentation_workflow.md`](docs/source/documentation_workflow.md) |
-
-### Repo map
+A graphics-engine playground: a Vulkan renderer in C++23 modules and C17, with a Rust WebGPU sibling
+renderer from OxidANT. It builds with CMake presets and links Rust through Corrosion. The program is
+`BeschleunigerBallett`.
 
 | Path | What lives there |
 | --- | --- |
-| `Src/GraphicsEngineVulkan/` | The C++ Vulkan engine |
-| `Src/shared/`, `Src/KomputePlayground/` | Renderer-agnostic frontend, scene, ImGui and util code; the Kompute playground |
-| `Test/commit/VulkanEngine/` | `commitTestSuite.exe`: CPU suites plus `GoldenRender.*` / `Integration.*`, one subject per `goldenRender*Suite.cpp` and `buildIntegrity*Suite.cpp` |
-| `Test/compile/`, `Test/fuzz/`, `Test/perf/` | Compile-time checks, FuzzTest targets, Google Benchmark suite (`perfTestSuite`) |
+| `Src/` | `Src/GraphicsEngineVulkan/` (the Vulkan engine), `Src/shared/` (frontend, scene, ImGui, util), `Src/KomputePlayground/` |
+| `Test/` | `commit/VulkanEngine/` (`commitTestSuite.exe`: CPU suites, `GoldenRender.*`, `Integration.*`), `compile/`, `fuzz/`, `perf/` (`perfTestSuite`) |
 | `Resources/ShadersSlang/` | Vulkan and test Slang, and `shader-manifest.json`, which imports OxidANT's |
-| `third_party/OxidANT/` | The Rust side (`crates/`) and the canonical shared and WebGPU Slang (`shaders/`) |
-| `third_party/ANTfrastructure/`; `scripts/` | The hub, owner of every reusable script, module and doc; this repo's [wrappers](#the-wrapper-map) |
-| `cmake/` | This project's build **policy** only ([below](#cmake-modules-local-first-then-antfrastructure)) |
+| `cmake/` | This project's build policy only |
+| `scripts/linux/`, `scripts/windows/` | Thin [wrappers](docs/source/conventions.md#the-wrappers) over hub drivers, and this project's payload |
+| `third_party/OxidANT/` | The Rust side (`crates/`) and the shared and WebGPU Slang (`shaders/`) |
+| `third_party/ANTfrastructure/` | The hub submodule: every reusable script, module and doc |
 
-### Large tracked assets
-
-The scenes and the skybox are not tracked: they are [AssetANT](https://github.com/Kataglyphis/AssetANT) release
-archives pinned by SHA-256 in `Resources/assets.lock` and `Resources/skyboxes.lock`. Every configure and
-`cmake -P cmake/FetchAssets.cmake` extracts them, which needs Python 3.12+ on `PATH`. A changed scene is a new
-AssetANT release and a new lock line: never commit a scene, and LFS is out
-([what stays tracked, stamps, fixtures](docs/source/getting_started.md#scenes)).
+The scenes and the skybox are AssetANT release archives, pinned by SHA-256 in `Resources/assets.lock` and
+`Resources/skyboxes.lock`. Never commit a scene and never use LFS: a changed scene is a new AssetANT
+release and a new lock line ([scenes](docs/source/getting_started.md#scenes)).
 
 ## 2. What ANTfrastructure owns — links only
 
-This file links these hub topics and never restates them
-([the consumer rule](third_party/ANTfrastructure/docs/INDEX.md#if-you-are-about-to-write-a-procedure-in-a-consumer-repo)).
-[`INDEX.md`](third_party/ANTfrastructure/docs/INDEX.md) maps every other topic to its owner.
+Start at the hub's [INDEX](third_party/ANTfrastructure/docs/INDEX.md): it maps each topic to its page.
+Follow the [rules for every family repository](third_party/ANTfrastructure/AGENTS.md#rules-for-every-family-repository):
+reuse the hub first, one-line why-comments, `rg`, PRs against `develop`, Renovate, local runs in the image.
 
-| Topic | Upstream document |
+| Topic | Where |
 | --- | --- |
-| Which repo a piece of knowledge belongs in | [`INDEX.md` § Where](third_party/ANTfrastructure/docs/INDEX.md#where-does-a-piece-of-knowledge-belong) |
-| Comments; searching with `rg` | [Comments](third_party/ANTfrastructure/AGENTS.md#comments-one-line-only-the-why), [Searching](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/AGENTS.md#searching-the-tree-ripgrep-rg) |
-| Adopting the hub; `Resolve-BuildModule.ps1` | [`adopting-in-a-new-project.md`](third_party/ANTfrastructure/docs/adopting-in-a-new-project.md), [the one file](third_party/ANTfrastructure/docs/adopting-in-a-new-project.md#1-the-one-file-that-cannot-live-here), [calling conventions](third_party/ANTfrastructure/docs/adopting-in-a-new-project.md#8-calling-conventions-what-every-consumer-looks-like) |
-| The Windows image; building inside it | [`windows-builds.md`](third_party/ANTfrastructure/docs/windows-builds.md), [`windows-container-build-performance.md`](third_party/ANTfrastructure/docs/windows-container-build-performance.md) |
-| The sccache standard: two cache levels | [`sccache-standard.md`](third_party/ANTfrastructure/docs/sccache-standard.md) |
-| Windows arm64 cross builds | [`windows-cross-builds.md`](third_party/ANTfrastructure/docs/windows-cross-builds.md) |
-| The Linux image locally; WSL VM sizing; Windows-on-Arm host | [`linux-containers-on-windows.md`](third_party/ANTfrastructure/docs/linux-containers-on-windows.md), [§ Sizing the VM](third_party/ANTfrastructure/docs/linux-containers-on-windows.md#sizing-the-vm-for-container-builds), [`windows-on-arm-dev-host.md`](third_party/ANTfrastructure/docs/windows-on-arm-dev-host.md) |
-| CI lanes and the release; CI status with `gh` | [`branch-and-release-strategy.md`](third_party/ANTfrastructure/docs/branch-and-release-strategy.md), [`ci-build-triggers.md`](third_party/ANTfrastructure/docs/ci-build-triggers.md), [`github-cli-pipeline-monitoring.md`](third_party/ANTfrastructure/docs/github-cli-pipeline-monitoring.md) |
-| Dependency upgrades; branch tips; a rewritten history | [`dependency-updates.md`](third_party/ANTfrastructure/docs/dependency-updates.md), [adopting § Submodules](third_party/ANTfrastructure/docs/adopting-in-a-new-project.md#submodule-maintenance) |
-| Lint and format rules; the shared CMake modules | [`code-quality-tooling.md`](third_party/ANTfrastructure/docs/code-quality-tooling.md), [`third_party/ANTfrastructure/cmake/README.md`](third_party/ANTfrastructure/cmake/README.md) |
+| Wiring this repo to the hub; calling conventions | [adopting-in-a-new-project](third_party/ANTfrastructure/docs/adopting-in-a-new-project.md) |
+| The Windows image and container builds | [windows-builds](third_party/ANTfrastructure/docs/windows-builds.md), [container performance](third_party/ANTfrastructure/docs/windows-container-build-performance.md), [sccache](third_party/ANTfrastructure/docs/sccache-standard.md), [arm64 cross](third_party/ANTfrastructure/docs/windows-cross-builds.md) |
+| The Linux image locally, WSL sizing, Windows-on-Arm | [linux-containers-on-windows](third_party/ANTfrastructure/docs/linux-containers-on-windows.md), [windows-on-arm-dev-host](third_party/ANTfrastructure/docs/windows-on-arm-dev-host.md) |
+| CI lanes, releases, CI status with `gh` | [branch-and-release-strategy](third_party/ANTfrastructure/docs/branch-and-release-strategy.md), [ci-build-triggers](third_party/ANTfrastructure/docs/ci-build-triggers.md), [github-cli-pipeline-monitoring](third_party/ANTfrastructure/docs/github-cli-pipeline-monitoring.md) |
+| Dependency upgrades, branch tips | [dependency-updates](third_party/ANTfrastructure/docs/dependency-updates.md), [submodule maintenance](third_party/ANTfrastructure/docs/adopting-in-a-new-project.md#submodule-maintenance) |
+| Lint and format rules; the shared CMake modules | [code-quality-tooling](third_party/ANTfrastructure/docs/code-quality-tooling.md), [cmake](third_party/ANTfrastructure/cmake/README.md) |
 
-### Rule: Reusable Work Belongs in ANTfrastructure
-
-**Before writing a script, module, or doc here, ask whether another project could use it. If yes, it goes into
-`third_party/ANTfrastructure` and this repo consumes it — never a copy**
-([the split](third_party/ANTfrastructure/docs/INDEX.md#where-does-a-piece-of-knowledge-belong)). PowerShell goes to
-`windows/scripts/modules/`, Bash to `linux/scripts/lib/` or `01-core/`, docs to `docs/`. What stays here: engine
-code, shaders, presets, the *payload* the shared drivers execute, and `Resolve-BuildModule.ps1`, which finds the hub.
-<a id="shipping-a-change-that-spans-both-repos"></a>**A change spanning both repos** ships together, ANTfrastructure
-pushed **first** (CI resolves its actions at `@develop`), with the submodule pin bumped in the same change.
-
-#### The wrapper map
-
-**To know what a wrapper does, read the upstream driver**; the wrapper only supplies the payload.
-
-| This repo | Upstream driver (in `third_party/ANTfrastructure/`) |
-| --- | --- |
-| `scripts/windows/Build-Windows-Container.ps1` | `third_party/ANTfrastructure/windows/scripts/build/Invoke-RepoContainerBuild.ps1` (→ `WindowsContainerBuild.Reuse.psm1`) |
-| `scripts/linux/cmake-configure-build.sh` / `run-ctest.sh` | `third_party/ANTfrastructure/linux/scripts/lib/cmake-build.sh` / `ctest-run.sh` |
-| `scripts/windows/Build-SlangShaders.ps1` / `scripts/linux/compile-slang-shaders.sh` | `third_party/ANTfrastructure/windows/scripts/modules/WindowsSlang.Common.psm1` / `third_party/ANTfrastructure/linux/scripts/lib/slang-compile.sh` |
-| `scripts/linux/docs-build-web.sh` | `third_party/ANTfrastructure/linux/scripts/lib/docs-build.sh`, after this repo's WebGPU demo build |
-| `scripts/windows/Compare-PerfBaseline.ps1` | `third_party/ANTfrastructure/windows/scripts/modules/WindowsPerfBaseline.Common.psm1` |
-| `scripts/windows/Invoke-ClangCl{Profile,Release}.ps1` / `scripts/linux/run-{debug,profile,release}.sh` | `third_party/ANTfrastructure/windows/scripts/modules/WindowsAppRunner.Common.psm1` / `third_party/ANTfrastructure/linux/scripts/lib/app-runner.sh` |
-| `scripts/linux/run-static-analysis-format.sh` / `build-coverage-{gcovr,llvm}.sh` | `third_party/ANTfrastructure/linux/scripts/lib/code-quality.sh` / `coverage.sh` |
-| `scripts/linux/wasm-size-budget.sh` / `scripts/windows/Test-WasmSizeBudget.ps1` | `third_party/ANTfrastructure/linux/scripts/lib/wasm-opt.sh` / `third_party/ANTfrastructure/windows/scripts/modules/WindowsWasmOpt.Common.psm1` |
-| `scripts/linux/run-cargo-tests.sh` / `run-cargo-lints.sh` | `third_party/ANTfrastructure/linux/scripts/02-toolchain/rust/cargo_test.sh` / `cargo_fmt_clippy.sh` |
-| `scripts/linux/run-lint-gates.sh`, `renovate-local.sh`, `ci-image-ref.sh` | the `linux/scripts/` files of the same names |
-| `scripts/windows/Invoke-SyncValidation.ps1` / `Test-AllConfigs.ps1` | `third_party/ANTfrastructure/windows/scripts/modules/WindowsVulkanValidation.Common.psm1` / `WindowsBuildSweep.Common.psm1` |
-| `scripts/windows/generated-artifacts.txt` (pathspecs) | `third_party/ANTfrastructure/shared/windows/tests/Repo.GeneratedArtifacts.Tests.ps1` |
-| `cmake/ProjectOptions.cmake` | `cmake/*.cmake` |
-
-`Invoke-ClangClDebug.ps1` keeps its own flow (CTest and the fuzz executables before launching) but takes
-`Resolve-AppExecutablePath` from `WindowsAppRunner.Common`.
-
-#### CMake modules (local first, then ANTfrastructure)
-
-`cmake/` comes before `third_party/ANTfrastructure/cmake/` on `CMAKE_MODULE_PATH`, so a same-named local file
-overrides an upstream one ([how](third_party/ANTfrastructure/cmake/README.md#consuming-them)). The local
-modules hold this project's policy, never a reusable mechanism. `ProjectOptions.cmake` (C++23, exceptions
-always off, C++ modules mandatory as a hard `FATAL_ERROR`; it composes the upstream modules), `CPackOptions.cmake`,
-`SystemLibDependencies.cmake`, `FetchAssets.cmake` and the licence modules. The clang-cl
-`-fms-compatibility-version` pin is upstream (`MYPROJECT_CLANG_CL_MS_COMPATIBILITY_VERSION`) and names the image's
-VC Tools: bump them together.
-
-#### PowerShell module resolution
-
-`scripts/windows/Resolve-BuildModule.ps1` imports the hub's `windows/scripts/modules/` first, then
-`scripts/windows/modules/`, which holds `Compare-Renderer.Common.psm1` only (a Pester case enforces it). It and `scripts/linux/lib/antfrastructure.sh`
-copy the hub's templates: re-copy them after an upstream change, never edit them here
-([the template trees](third_party/ANTfrastructure/shared/config/README.md#the-template-trees-are-owners-too)).
-`Import-BuildModule` imports `WindowsScripts.Shared` unconditionally: a module's own imports stay private to it.
+- `scripts/` holds wrappers: change behaviour in the hub driver.
+- `scripts/windows/Resolve-BuildModule.ps1` and `scripts/linux/lib/antfrastructure.sh` are copies of hub templates: change the template, then copy it.
+- `scripts/windows/modules/` holds `Compare-Renderer.Common.psm1` only.
+- A change spanning both repos pushes the hub first, with the pin bump in the same change: workflows use the hub at `@develop`.
 
 ## 3. Critical invariant: submodule pins
 
-Code builds are only supported against the **recorded submodule gitlinks**; `git submodule update --checkout --recursive`
-restores them. To keep a drifted submodule, update the gitlink AND fix the fallout in the same change. For local
-work on the newest code, use the hub's `git-sync-branches.sh` ([how](third_party/ANTfrastructure/docs/adopting-in-a-new-project.md#putting-every-checkout-on-its-branch)).
+Builds are supported only against the recorded gitlinks; `git submodule update --checkout --recursive`
+restores them. If you want a drifted submodule, update the gitlink and fix the fallout in the same change.
+`submodule-pins.yml` runs the hub's pin suite; it checks no coupling below. By hand:
+`$env:ANTFRASTRUCTURE_PIN_CHECK_REPO_ROOT = $PWD; Invoke-Pester third_party/ANTfrastructure/shared/windows/tests/Submodule.Pins.Tests.ps1`.
 
-- **Abseil coupling:** `ABSL_TAG` in `third_party/CMakeLists.txt` is declared first and wins, so it must stay >=
-  FuzzTest's `absl_TAG` or configure fails with missing `absl::*` targets. They are equal, so the next FuzzTest Abseil
-  bump moves `ABSL_TAG` in the same change. No gate checks it.
-- **The drift guard** is the hub's `Submodule.Pins.Tests.ps1` in the always-on `submodule-pins.yml`. Do not re-add a
-  local fork. By hand:
-  `$env:ANTFRASTRUCTURE_PIN_CHECK_REPO_ROOT = $PWD; Invoke-Pester third_party/ANTfrastructure/shared/windows/tests/Submodule.Pins.Tests.ps1`.
-
-### Dependency upgrades: Renovate as a local CLI
-
-The Renovate GitHub App opens PRs; merge them after review. `bash ./scripts/linux/renovate-local.sh` lists what is
-behind, `--apply --dry-run` shows the plan. Run it from WSL. `--apply` moves every direct submodule, FUZZTEST included, to
-its remote default branch tip and rewrites the other pins it reports; it stages nothing. CI never applies upgrades
-([how](third_party/ANTfrastructure/docs/dependency-updates.md)).
+- `ABSL_TAG` in `third_party/CMakeLists.txt` is declared first and wins, so it must stay at or above
+  FuzzTest's `absl_TAG`, or configure fails with missing `absl::*` targets. They are equal: the next
+  FuzzTest Abseil bump moves `ABSL_TAG` in the same change.
+- Shared and WebGPU Slang changes happen in OxidANT, then this repo moves its pin.
+- The clang-cl `-fms-compatibility-version` pin in the hub names the image's VC Tools: bump them together.
+- Upgrade dependencies only through the Renovate App's PRs or `bash ./scripts/linux/renovate-local.sh` from WSL, never `git submodule update --remote`.
 
 ## 4. Pitfalls specific to this project
 
-### Build System Overview
+Each rule's detail: [`conventions.md`](docs/source/conventions.md), unless another page is named.
 
-`CMakePresets.json` drives everything: pick a preset, never an ad-hoc CMake command line. **Trap:** host
-`cmake --list-presets` fails with `Unrecognized "version" field`: only the container's CMake reads these presets.
-
-- **The program is `BeschleunigerBallett`.** The MSI's `WIX_UPGRADE_GUID` and the MSIX `Identity Name`
-  (`GraphicsEngine`, `Msix.IdentityNameDefault`) keep the old value so an upgrade works; the .deb replaces `graphicsengine`. Keep the old
-  spelling in `Src/GraphicsEngineVulkan/` and its logger.
-- **An installed program finds its files from its own location** (`Src/shared/util/InstallPaths.hpp`), never the
-  working directory; every package lane proves it with `--check_resources`.
-- **The version is `VERSION.txt`.** Bump it with `bash ./scripts/linux/bump-version.sh <x.y.z>` and nothing else.
-- **Every build links OxidANT's cxx bridge through Corrosion, `--locked`.** Every configuration but Debug uses
-  `[profile.bridge]` (`panic = "unwind"`), so `guarded()` turns a loader panic into an error value, not an abort.
-
-#### Windows configurations (Build-Windows.ps1)
-
-`scripts/windows/Build-Windows.ps1` is the single entry point, which the container script runs.
-`Build-Windows.config.psd1` maps its `-Configurations` to presets:
-
-| Configuration | Preset | Build dir | What you get |
-| --- | --- | --- | --- |
-| `clangcl-debug` | `x64-ClangCL-Windows-Debug` | `build-clangcl-debug` | Debug + **ASAN** + UBSan, FuzzTest fuzzing mode |
-| `clangcl-profile` | `x64-ClangCL-Windows-Profile` | `build-clangcl-profile` | RelWithDebInfo + tests/benchmarks |
-| `clangcl-release` | `x64-ClangCL-Windows-Release` | `build-clangcl-release` | Release + CPack packaging |
-
-- **Coverage stays OFF for the ClangCL presets**: with ASan the profile runtime comes from Microsoft's ASan DLL
-  and crashes the suites at exit after every test passed. Linux measures coverage.
-- **No `find`/`count`/`remove` on a defaulted-`==` struct under ClangCL**: the image's MSVC STL `static_assert`s
-  in its vectorized path ([`failure-modes.md`](third_party/ANTfrastructure/docs/failure-modes.md#static_assert-failed-unexpected-size-from-stdfind-under-clang-cl)).
-  Use `find_if` with a predicate until the image's VC Tools carry microsoft/STL#6298.
-
-#### Sanitizer semantics
-
-The modules' behaviour is [the hub's](third_party/ANTfrastructure/cmake/README.md#sanitizers-what-the-modules-actually-do).
-`cmake/ProjectOptions.cmake` applies them for every build type on purpose.
-
-- <a id="there-is-no-windows-threadsanitizer"></a>**Only `linux-debug-tsan-clang` and `linux-debug-tsan-GNU` detect
-  data races.** There is no Windows ThreadSanitizer.
-- **With ASAN on, three places move the clang-cl Debug build to the release CRT**: the hub's `/MDd` strip, the
-  `CMAKE_MSVC_RUNTIME_LIBRARY` override and the Rust bridge's `CXXFLAGS`. Keep UBSan beside ASAN on Windows.
-
-### Containerized Windows Builds (Stevedore)
-
-Builds run in `ghcr.io/kataglyphis/kataglyphis_beschleuniger:winamd64`, as CI does
-([the mechanism](third_party/ANTfrastructure/docs/windows-container-build-performance.md#transports-how-to-set-up-both),
-[this repo's numbers](docs/source/container-build-caching.md); `-UseBindMount` is slower than the default tar-pipe here).
-The script takes `-Configurations`, **not** `-Preset`.
-
-- **`-FreshContainer` after a file deleted at the repo root** (the prune removes stale top-level directories only)
-  **and after ANY C++23 module-interface change**. `docker rm -f bb-build-persistent` resets a wedged build.
-- The script **fails the build** when the container produced no executables or one did not reach the host. Do
-  not "fix" that check.
-
-### Linux Builds
-
-- `scripts/linux/run-in-container.sh bash ./scripts/linux/cmake-configure-build.sh --preset linux-debug-clang --build-dir /build/debug` configures and builds
-  ([`getting_started.md`](docs/source/getting_started.md#linux-workflow)). TSan is selected by preset only:
-  `--use-thread-sanitizer` errors out.
-- The Slang precompile is the pre-build hook, and its failure is **fatal**, so CI never goes green without SPIR-V.
-  Use `--allow-prebuild-failure` only deliberately.
-- Build, test and lint scripts refuse a host run. `scripts/linux/run-in-container.sh` keeps `/build`, `/cargo` and
-  both [sccache levels](third_party/ANTfrastructure/docs/sccache-standard.md#local-container-runs).
-- A GCC build fits a 12 GB container at `--parallel 2`, not more: a GCC unit importing the renderer holds 2.5 GB.
-
-### Shaders: Slang (unified SPIR-V + WGSL)
-
-Vulkan entry points and material modules live under `Resources/ShadersSlang/`; shared math and WebGPU sources
-belong to `third_party/OxidANT/shaders/`, so make those changes in OxidANT and move its pin. Compiled output is
-gitignored, so a fresh clone compiles first
-([`shader-build-pipeline.md`](docs/source/shader-build-pipeline.md), [`shader-sharing.md`](docs/source/shader-sharing.md)).
-Keep the cloud-volume module named `noise_volume.slang`: `noise.slang` would shadow OxidANT's noise module.
-
-### Running on the Host (Windows)
-
-**Debug builds require the Vulkan validation layers**; without them the app dies at startup with `-1073740791`
-(`0xC0000409`). Install the Vulkan SDK (`winget install VulkanSDK`) or point `VK_LAYER_PATH` at
-`VkLayer_khronos_validation.{dll,json}` (in the image under `C:\Users\ContainerAdministrator\scoop\apps\vulkan\current\Bin`).
-Profile/Release need them only with `KATAGLYPHIS_VULKAN_VALIDATION` set. The run helpers set `ASAN_OPTIONS` with a
-relative `log_path` ([why](third_party/ANTfrastructure/docs/agentic-loop-build-matrix.md#windows-asan-note)). VSync is
-on by default (Fifo); the golden harness pins it off.
-
-### Code Conventions (C++ engine)
-
-- **Exceptions are disabled** (`-fno-exceptions`, `/EHs-`, `VULKAN_HPP_NO_EXCEPTIONS`). On creation and
-  allocation calls, `x = vkCheck(device.createX(info), "msg")` (`Src/GraphicsEngineVulkan/common/Utilities.hpp`) unwraps a
-  `ResultValue` and `vkCheck(result, "msg")` checks a bare result; both log and abort. `ASSERT_VULKAN` is retired.
-- Build graphics pipelines with `kataglyphis.vulkan.pipeline_builder`, naming the pass's attachment formats
-  (`setRenderingFormats`, `setViewMask`), never a hand-rolled create-info chain.
-- Every pass uses dynamic rendering (`Src/GraphicsEngineVulkan/common/RenderingHelper.hpp`) and sync2 barriers
-  (`Src/GraphicsEngineVulkan/common/ImageBarrierHelper.hpp`) and owns the layout transitions around it; there is no `VkRenderPass` or
-  `VkFramebuffer`. A device without `dynamicRendering` and `synchronization2` is rejected at selection.
-- The scene targets are one set for every frame in flight, so a pass's first barrier on one waits out the previous
-  frame's use. A scene pass takes `VulkanRenderer::sceneExtent()`, never the swapchain's
-  ([`post-processing.md`](docs/source/post-processing.md#the-scene-targets)).
-- Memory goes through VMA; `VulkanBuffer`/`VulkanImage` are move-only and release in the destructor (`cleanUp()`
-  is idempotent, for early teardown). Graceful shutdown alone writes the file pipeline_cache/kataglyphis_pipeline.cache.
-- Slang emits `"main"` as the SPIR-V entry point, so every `pName` is `"main"`. Clip-space y is down in Vulkan and
-  up in WebGPU: a fullscreen pass inverts its uv with `fullscreen_uv_to_ndc` (`third_party/OxidANT/shaders/common/fullscreen.slang`), never by hand.
-- The editor docks beside the scene and `projection` centres the camera in the free rect: screen-space code must
-  derive from `projection`/`inv_projection`. The golden harness hides the editor (`setOverlayVisible(false)`).
-
-### Code Conventions (PowerShell scripts)
-
-- **Every `.ps1` and `.psm1` outside `third_party/` declares `#requires -Version 7.0`**
-  ([why](third_party/ANTfrastructure/docs/adopting-in-a-new-project.md#8-calling-conventions-what-every-consumer-looks-like)).
-- **Scripts are PascalCase `Verb-Noun`** with a `Get-Verb`-approved verb. Spell the case exactly when referencing
-  one: git pathspecs, ripgrep globs and the Linux lane are case-sensitive.
-- Pester suites are `<Subject>.Tests.ps1`, modules `<Area>.Common.psm1` with an explicit `Export-ModuleMember`.
-  Bash stays kebab-case.
+- On Windows, build only in the container (`Build-Windows-Container.ps1`), never with CMake, Ninja or MSBuild on the host.
+- Pick a preset; host CMake cannot read `CMakePresets.json`.
+- Pass `-FreshContainer` after deleting a root file or changing a C++23 module interface.
+- Never weaken the container script's check that every executable reached the host.
+- The Slang pre-build failure is fatal; pass `--allow-prebuild-failure` only on purpose.
+- Build, test and lint scripts refuse a host run. Use `scripts/linux/run-in-container.sh`: it keeps `/build`,
+  `/cargo` and both [sccache levels](third_party/ANTfrastructure/docs/sccache-standard.md#local-container-runs).
+  GCC builds take `--parallel 2` at most.
+- Keep coverage off for the ClangCL presets; Linux measures coverage.
+- Under ClangCL, use `find_if`, never `find`, `count` or `remove`, on a struct with a defaulted `==`.
+- Only the `linux-debug-tsan-*` presets find data races. Keep UBSan beside ASan on Windows.
+- Keep the old `GraphicsEngine` identity in the MSI, the MSIX and `Src/GraphicsEngineVulkan/`.
+- Find installed files from the program's own location (`Src/shared/util/InstallPaths.hpp`), never the working directory.
+- Keep the cloud-volume module named `noise_volume.slang`.
+- Debug builds need the Vulkan validation layers on the host.
+- Exceptions are off: check Vulkan results with `vkCheck`. `ASSERT_VULKAN` is retired.
+- Build pipelines with `kataglyphis.vulkan.pipeline_builder`; every pass uses dynamic rendering and sync2 barriers.
+- A scene pass takes `VulkanRenderer::sceneExtent()`, never the swapchain's extent.
+- Allocate through VMA; `VulkanBuffer` and `VulkanImage` are move-only.
+- Every `pName` is `"main"`. Invert a fullscreen uv only with `fullscreen_uv_to_ndc`.
+- Screen-space code derives from `projection` and `inv_projection`.
+- Every `.ps1` and `.psm1` declares `#requires -Version 7.0`; launch with `pwsh`, never `powershell`.
+- Name scripts PascalCase `Verb-Noun`, Pester suites `<Subject>.Tests.ps1`, modules `<Area>.Common.psm1`, Bash kebab-case.
+- A behaviour fix arrives with a test that would have caught it; adding tests is always in scope.
+- GPU suites skip in the container; after a rendering change, run them on the host.
+- Run `Invoke-SyncValidation.ps1` after touching render passes, barriers or frames in flight.
+- Refactor the renderer with the host loop of [`gpu-golden-testing.md`](docs/source/gpu-golden-testing.md); log it in [`cpp-renderer-improvements.md`](docs/source/cpp-renderer-improvements.md).
+- A product warning is an error. Never raise a row in `scripts/linux/warning-census.txt` ([code quality](docs/source/code-quality.md)).
+- clang-format is a failing gate, graded by the hub's pinned LLVM.
+- `BuildIntegrity` reads comments too: search its suites for a file's name before rewording one.
+- Fuzz targets: build the whole project with ASan on Linux, never link `VulkanEngineCore`, keep them out of ctest discovery.
+- Never gate timings. Keep `Compare-RendererPixels.ps1`'s thresholds and exit codes.
 
 ## 5. Build, run, test
 
-Prefer local runs: [how](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/consumer-image-contract.md#run-it-locally-first).
+"CI image" means `bash third_party/ANTfrastructure/linux/scripts/run-in-ci-image.sh . -- <command>`.
 
-### Fast path: Windows build, run, verify
+| Task | Command | Runs in |
+| --- | --- | --- |
+| Linux build | `bash scripts/linux/cmake-configure-build.sh --preset linux-debug-clang` | CI image |
+| Linux tests | `bash scripts/linux/run-ctest.sh` | CI image |
+| Linux build, persistent volumes | `scripts/linux/run-in-container.sh bash ./scripts/linux/cmake-configure-build.sh --preset linux-debug-clang --build-dir /build/debug` | host |
+| Lint gates | `bash scripts/linux/run-lint-gates.sh` | CI image |
+| Dependency report | `bash ./scripts/linux/renovate-local.sh` | WSL |
+| Version bump | `bash ./scripts/linux/bump-version.sh <x.y.z>` | host |
+| Windows build | `pwsh -ExecutionPolicy Bypass -File .\scripts\windows\Build-Windows-Container.ps1 -Configurations "clangcl-debug"` | Windows host |
+| Windows run | `.\scripts\windows\Invoke-ClangClDebug.ps1` (or `Profile`, `Release`), from the repo root | Windows host |
+| Windows tests | `.\build-clangcl-debug\commitTestSuite.exe` | Windows host |
+| Sync validation | `pwsh -ExecutionPolicy Bypass -File .\scripts\windows\Invoke-SyncValidation.ps1` | Windows host |
+| Shaders | `pwsh -File .\scripts\windows\Build-SlangShaders.ps1` | Windows host |
 
-**On Windows, always build in the Stevedore container**: the host toolchain is not CI's.
+- `-RunTests` adds the CPU suites to a container build. Artifacts return into `build-clangcl-<config>\`.
+- Run `git config blame.ignoreRevsFile .git-blame-ignore-revs` once per clone.
+- Now and then run `clangcl-profile`, sync validation and `Test-AllConfigs.ps1`.
+- The version is `VERSION.txt`. Before a push to `main`, raise it and give it a `CHANGELOG.md` section.
+- A push runs `linux-x64.yml` and the gates; `[ci windows]`, `[ci arm64]` or `[ci riscv64]` add lanes. `main` releases. No lane has a GPU.
 
-1. Build (default: all three clang-cl configurations; `-RunTests` adds CPU suites):
-   `pwsh -ExecutionPolicy Bypass -File .\scripts\windows\Build-Windows-Container.ps1 -Configurations "clangcl-debug"`
-2. The artifacts stream back from the container `bb-build-persistent` into `build-clangcl-<config>\`: the
-   executables, `compile_commands.json`, `logs\`, the ASAN DLL in `bin\`.
-3. Run `BeschleunigerBallett` on the host from the **repo root** (no swapchain in a container):
-   `scripts\windows\Invoke-ClangClDebug.ps1`, `Invoke-ClangClProfile.ps1`, `Invoke-ClangClRelease.ps1`.
-4. GPU suites *skip* in the container: after a rendering change, run them on the host.
-
-### Testing
-
-- **C++ tests:** `ctest --test-dir <build-dir> --output-on-failure`. Host `ctest` cannot read a container-generated
-  tree: run `.\build-clangcl-debug\commitTestSuite.exe` directly.
-- **GPU tests** (`GoldenRender.*`, `Integration.*`) skip in the Windows container; in CI a skip fails the run ([`gpu-golden-testing.md`](docs/source/gpu-golden-testing.md)).
-- **Synchronization validation** catches missing barriers no pixel oracle sees. Run
-  `pwsh -ExecutionPolicy Bypass -File .\scripts\windows\Invoke-SyncValidation.ps1` after touching render passes,
-  barriers, or frames-in-flight; it fails on `SYNC-HAZARD` or `VUID-`. Add `-GpuAssisted` for out-of-buffer
-  reads after touching a shader's buffer-device-address reads.
-- **Benchmarks** must all run in CI, which never gates timings. `Compare-PerfBaseline.ps1` and
-  `Test-GpuTimingBudget.ps1` are local tools ([GPU pass budgets](docs/source/gpu-golden-testing.md#gpu-pass-budgets)).
-  Preserve `Compare-RendererPixels.ps1`'s three thresholds, messages and failure exit code; its exit 2 is never a pass.
-- **Pester** (`scripts/windows/tests/`) holds project-specific suites only; an upstream module's suite goes upstream.
-  After an upstream change, run the hub's `third_party/ANTfrastructure/windows/scripts/tests/Invoke-Tests.ps1`.
-- Now and then also run `clangcl-profile`, sync validation, `Test-AllConfigs.ps1`.
-
-**Adding tests is always in scope.** A behaviour fix arrives with a test that would have caught it. Prefer
-assertions that survive driver and machine differences (structural pixel properties, invariants) over exact
-values; GPU tests skip themselves without an adapter.
-
-**A warning in our code is an error**, and `scripts/linux/warning-census.txt` fails a new warning and a fixed one
-whose row stays: fix, never silence
-([`code-quality.md`](docs/source/code-quality.md#warnings-errors-in-every-own-target-a-census-behind-them)).
-**clang-format is a failing gate**, graded by the hub's pinned LLVM, never a distro build; run
-`git config blame.ignoreRevsFile .git-blame-ignore-revs` once per clone.
-
-**`BuildIntegrity` reads raw source, comments included.** It matches `[shader(`, `BENCHMARK(` and
-`kataglyphis_add_fuzz_test(` by substring and looks around `return;`, `.value` and filesystem calls. Grep
-`buildIntegrity*Suite.cpp` and `BuildIntegrityScan.*` for a file's name before rewording a comment in it.
-
-**Fuzz targets** (`Test/fuzz/`):
-- On Linux the whole project builds with ASan (`linux-debug-asan-clang`): Abseil's `raw_hash_set` layout follows
-  ASan, so ASan on the targets alone is an ODR violation that crashes at startup.
-- Never link `VulkanEngineCore`: the renderer's static initializers crash a bare fuzztest main.
-- Keep them out of ctest discovery, which executes the binaries. The two abseil random headers come before
-  `fuzztest.h`; a force-include breaks the module compile.
-
-### What CI runs, and what it does not
-
-- A push or PR runs `linux-x64.yml` (not on a docs-only commit) and the gates.
-- `on-request.yml` starts `windows-x64.yml`, `windows-arm64-cross.yml`, `linux-arm64.yml` or `linux-riscv64.yml`
-  on `[ci windows]`, `[ci arm64]` or `[ci riscv64]`. `release.yml` runs on every push to `main`.
-- The gates: `lint-gates.yml`, `powershell-quality.yml`, `python-static.yml`, `python-refactor.yml`,
-  `mutation-gates.yml`, `code-quality-report.yml`, `security-audit.yml`, `submodule-pins.yml`, `renovate-entrypoint.yml`.
-- `reusable-linux.yml` is the Linux lanes' body; `retry-disk-refusal.yml` re-runs a disk refusal.
-- No lane has a GPU: the GPU suites run on llvmpipe and lavapipe. Workflows follow the hub's `develop`.
-
-Every lane and <a id="the-riscv64-lane"></a>the riscv64 GPU shards: [`docs/source/ci.md`](docs/source/ci.md).
+Program: `BeschleunigerBallett`. [`ci.md`](docs/source/ci.md) describes each workflow. Lanes:
+`linux-x64.yml`, `reusable-linux.yml`, `linux-arm64.yml`, `linux-riscv64.yml`, `windows-x64.yml`,
+`windows-arm64-cross.yml`, `on-request.yml`, `release.yml`, `retry-disk-refusal.yml`. Gates:
+`lint-gates.yml`, `powershell-quality.yml`, `python-static.yml`, `python-refactor.yml`,
+`mutation-gates.yml`, `code-quality-report.yml`, `security-audit.yml`, `submodule-pins.yml`,
+`renovate-entrypoint.yml`.
 
 ## 6. Docs owned by this repo
 
-**Docs are short and precise**, written by [the hub's rules](third_party/ANTfrastructure/docs/writing-docs.md).
-Each topic has one home, here or in the hub: link it.
+A build change updates `getting_started.md` and this file in the same commit. A new page gets a
+row in the README's table. The sidebar comes from it. Open work lives only in `BACKLOG.md`.
 
-| Where | Owns |
+| Page | Topic |
 | --- | --- |
-| `README.md` | The front page ([the README rule](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/repository-family.md#the-readme-rule)) |
-| `BACKLOG.md` | **All** open work |
-| `AGENTS.md` | Building, testing, running, invariants, conventions |
-| `docs/source/ci.md` | Every CI lane, the release, the docs site, the lint gates |
-| `docs/source/getting_started.md`, `documentation_workflow.md` | Presets, scenes, running, packaging; the docs site and the WebGPU demo |
-| `docs/source/gpu-golden-testing.md`, `cpp-renderer-improvements.md` | GPU suites, the host verification loop, sync validation; the C++ change log |
-| `docs/source/model-loading.md`, `path-tracing.md`, `clouds.md`, `post-processing.md` | One subsystem each |
-| `docs/source/shader-sharing.md`, `shader-build-pipeline.md` | One Slang source for both renderers; its build step |
-| `docs/source/code-quality.md`, `container-build-caching.md`, `webgpu-srgb-audit.md`, `LICENSES-README.md` | Format, tidy, warnings; container builds; colour spaces; licences |
-| `docs/source/` | The site; a new page gets a row in the README's table, which the sidebar comes from |
-
-A build change updates `docs/source/getting_started.md` and this file in the same commit, and `README.md` only
-when its quick start or highlights change.
+| [`README.md`](README.md) | The front page |
+| [`getting_started.md`](docs/source/getting_started.md) | Presets, scenes, running, packaging |
+| [`conventions.md`](docs/source/conventions.md) | Wrappers, modules, engine and script rules, test traps |
+| [`ci.md`](docs/source/ci.md) | Every lane, the release, the docs site, the lint gates |
+| [`gpu-golden-testing.md`](docs/source/gpu-golden-testing.md), [`cpp-renderer-improvements.md`](docs/source/cpp-renderer-improvements.md) | GPU suites and the host verification loop; the C++ change log |
+| [`shader-build-pipeline.md`](docs/source/shader-build-pipeline.md), [`shader-sharing.md`](docs/source/shader-sharing.md) | The Slang build; one source for both renderers |
+| [`model-loading.md`](docs/source/model-loading.md), [`path-tracing.md`](docs/source/path-tracing.md), [`clouds.md`](docs/source/clouds.md), [`post-processing.md`](docs/source/post-processing.md) | One subsystem each |
+| [`code-quality.md`](docs/source/code-quality.md), [`container-build-caching.md`](docs/source/container-build-caching.md) | Format, tidy, warnings; container builds |
+| [`documentation_workflow.md`](docs/source/documentation_workflow.md) | The docs site and the WebGPU demo |
