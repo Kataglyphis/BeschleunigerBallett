@@ -26,6 +26,7 @@ the GitHub releases themselves.
   five Linux x64 jobs, the clean-host package check, the docs publish, the mutation gates, the code quality report
   and Windows x64. `release.yml` still runs every lane. `codeql.yml` replaces GitHub's default CodeQL setup: Sundays
   and every push to `main`, `actions` and `c-cpp`.
+- `on-request.yml` has a group per run that never cancels, so each lane's own group still decides which request wins.
 - **The docs site has the family's one structure.** The hub writes the start page and the sidebar from the README's
   documentation table, so `docs/source/index.rst` is gone. The include graph page comes from the hub as well; the local `graphviz_generator.py` is gone, and so are three
   pages that only said their text had moved to OxidANT.
