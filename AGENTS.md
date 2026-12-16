@@ -127,8 +127,8 @@ Program: `BeschleunigerBallett`. [`ci.md`](docs/source/ci.md) describes each wor
 
 ## 6. Docs owned by this repo
 
-A build change updates `getting_started.md` and this file in the same commit. A new page goes into the
-toctree of `docs/source/index.rst`. Open work lives only in `BACKLOG.md`.
+A build change updates `getting_started.md` and this file in the same commit. A new page gets a
+row in the README's table. The sidebar comes from it. Open work lives only in `BACKLOG.md`.
 
 | Page | Topic |
 | --- | --- |
@@ -141,5 +141,3 @@ toctree of `docs/source/index.rst`. Open work lives only in `BACKLOG.md`.
 | [`model-loading.md`](docs/source/model-loading.md), [`path-tracing.md`](docs/source/path-tracing.md), [`clouds.md`](docs/source/clouds.md), [`post-processing.md`](docs/source/post-processing.md) | One subsystem each |
 | [`code-quality.md`](docs/source/code-quality.md), [`container-build-caching.md`](docs/source/container-build-caching.md) | Format, tidy, warnings; container builds |
 | [`documentation_workflow.md`](docs/source/documentation_workflow.md) | The docs site and the WebGPU demo |
-
-`webgpu-renderer-roadmap.md`, `webgpu-gltf-rust-plan.md` and `renderer-bounds-invariant.md` are pointers to OxidANT.

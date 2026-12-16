@@ -1,5 +1,5 @@
 # <page> | <metric> | <value>: a value may only fall. verify_doc_prose.py --write lowers the rows.
-AGENTS.md | avg-sentence | 11.4
+AGENTS.md | avg-sentence | 11.3
 AGENTS.md | long-share | 0.0
 AGENTS.md | ids-per-k | 0.0
 AGENTS.md | bold-per-k | 0.0
@@ -31,8 +31,8 @@ docs/source/cpp-renderer-improvements.md | avg-sentence | 25.9
 docs/source/cpp-renderer-improvements.md | long-share | 40.9
 docs/source/cpp-renderer-improvements.md | ids-per-k | 1.0
 docs/source/cpp-renderer-improvements.md | bold-per-k | 12.0
-docs/source/documentation_workflow.md | avg-sentence | 13.5
-docs/source/documentation_workflow.md | long-share | 3.7
+docs/source/documentation_workflow.md | avg-sentence | 13.4
+docs/source/documentation_workflow.md | long-share | 3.6
 docs/source/documentation_workflow.md | ids-per-k | 0.0
 docs/source/documentation_workflow.md | bold-per-k | 0.0
 docs/source/getting_started.md | avg-sentence | 17.3

@@ -99,8 +99,8 @@ myst_enable_extensions = [
 # Only the html builder auto-excludes html_static_path; the demo's staged crate texts include .md files that are not pages.
 exclude_patterns = ["_static/**", "_webgpu_demo/**"]
 
-# Linkcheck gates internal links only; external URLs flake (rate limits, outages).
-linkcheck_ignore = [r"^https?://"]
+# External URLs flake, and the start page's cards name built pages Sphinx would look for beside the sources.
+linkcheck_ignore = [r"^https?://", r"^[\w./-]+\.html(#.*)?$"]
 
 # Graphviz
 graphviz_output_format = "svg"

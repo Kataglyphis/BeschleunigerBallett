@@ -14,11 +14,16 @@ the GitHub releases themselves.
 
 ### Added
 
+- The README shows the newest release in its Release row, by the
+  [family's versioning rule](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/versioning.md).
 - `images/webgpu-editor.webp`: the browser demo's editor with the Colosseum scene (by Sulo456, CC BY 4.0), the preview
   jonasheinle.de shows for this project.
 
 ### Changed
 
+- **The docs site has the family's one structure.** The hub writes the start page and the sidebar from the README's
+  documentation table, so `docs/source/index.rst` is gone. The include graph page comes from the hub as well; the local `graphviz_generator.py` is gone, and so are three
+  pages that only said their text had moved to OxidANT.
 - Local container runs get both sccache levels: the hub pin (9984316c) brings `run-in-ci-image.sh`'s defaults, so
   `scripts/linux/run-in-container.sh` gains the S3 level from the host's key file, and `RUSTC_WRAPPER` and
   `KATAGLYPHIS_IN_CONTAINER=1` come from the runner. The wrapper keeps `bb-sccache`, so every checkout shares one
