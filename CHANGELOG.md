@@ -14,6 +14,8 @@ the GitHub releases themselves.
 
 ### Added
 
+- The README shows the newest release in its Release row, by the
+  [family's versioning rule](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/versioning.md).
 - `images/webgpu-editor.webp`: the browser demo's editor with the Colosseum scene (by Sulo456, CC BY 4.0), the preview
   jonasheinle.de shows for this project.
 
