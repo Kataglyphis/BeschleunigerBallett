@@ -1,4 +1,4 @@
-# Tier 2: the heavy lanes once a night, only when develop moved (hub docs/branch-and-release-strategy.md#nightly).
+# Tier 2: the heavy lanes once a night, only when develop moved (https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/branch-and-release-strategy.md#nightly).
 name: Nightly · develop when it moved
 
 on:

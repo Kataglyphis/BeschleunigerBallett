@@ -12,19 +12,20 @@ Reading and fixing CI status from a shell with `gh`:
 CI runs in the family's three tiers
 ([nightly](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/branch-and-release-strategy.md#nightly)).
 
-- **Tier 1, a PR into `main`/`develop` and a push to `develop`.** The gates, the script suites and
+- Tier 1, a PR into `main`/`develop` and a push to `develop`: the gates, the script suites and
   `clang-tests` with the format check at its end. It is the only build that runs the GPU suites and
   Kompute, and it has a warm cache.
-- **Tier 2, `nightly.yml` at 01:47 UTC, only when `develop` moved.** The full Linux x64 round, the
+- Tier 2, `nightly.yml` at 01:47 UTC, only when `develop` moved: the full Linux x64 round, the
   mutation gates, the code quality report and Windows x64. It publishes the docs site, and its
   `Nightly verdict` grades the commit.
-- **Tier 3, a push to `main`.** `release.yml` runs every lane, riscv64 included.
-- **CodeQL.** `codeql.yml` runs on Sundays at 03:47 UTC and on every push to `main`. It analyses
+- Tier 3, a push to `main`: `release.yml` runs every lane, riscv64 included.
+- CodeQL: `codeql.yml` runs on Sundays at 03:47 UTC and on every push to `main`. It analyses
   `actions` and `c-cpp`.
 
 `reusable-linux.yml`'s `full-round` input picks the tier. `linux-x64.yml` passes `false` for a PR and
 a `develop` push. A called run carries its caller's event, so `release.yml`'s push to `main` gets
-`true`.
+`true`. `mutation-gates.yml` and `code-quality-report.yml` keep their push and PR triggers for the
+hub's consumer-lanes gate, but their job skips there.
 
 ## Lanes and triggers
 

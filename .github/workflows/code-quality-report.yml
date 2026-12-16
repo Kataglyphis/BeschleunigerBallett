@@ -1,15 +1,24 @@
 name: Linux x64 · code quality measurements
 
-# Tier 2: nightly.yml calls it; a pull request and a push run none of it (docs/source/ci.md § Tiers).
+# Tier 2: nightly.yml calls it; the hub's consumer-lanes gate wants push and pull_request, where the job skips (docs/source/ci.md § Tiers).
 on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
   workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: code-quality-report-${{ github.ref }}-${{ github.workflow }}
+  cancel-in-progress: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
+
 jobs:
   report:
+    if: github.event_name != 'pull_request' && github.event_name != 'push'
     uses: Kataglyphis/ANTfrastructure/.github/workflows/code-quality-report.yml@develop
     with:
       # Grades the tree against the newest develop record; a regression is reported, an incomplete run fails.
