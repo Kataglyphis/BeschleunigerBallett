@@ -298,7 +298,7 @@ TEST(GoldenRender, StageAddedFromOutsideTheRendererDrawsAfterPost)
     EXPECT_EQ(validation.errorCount(), 0) << "the added stage's frames raised validation errors";
 }
 
-// Disabled: writes PNGs and asserts nothing; see docs/source/gpu-golden-testing.md § Writing a new golden test.
+// Disabled: writes PNGs and asserts nothing; see docs/source/golden-tests-writing.md § Writing a new golden test.
 TEST(GoldenRender, DISABLED_DumpsFrameToPng)
 {
     SKIP_WITHOUT_GPU();

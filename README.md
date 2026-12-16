@@ -71,12 +71,14 @@ Prerequisites, both platforms, the scenes, packaging and troubleshooting:
 | Path tracing | [docs/source/path-tracing.md](docs/source/path-tracing.md) |
 | Render scale, SSAO, exposure, bloom, tonemap | [docs/source/post-processing.md](docs/source/post-processing.md) |
 | Volumetric clouds | [docs/source/clouds.md](docs/source/clouds.md) |
-| GPU golden tests, failure logs, pixel checks and synchronization validation | [docs/source/gpu-golden-testing.md](docs/source/gpu-golden-testing.md) |
+| Running the GPU golden tests | [docs/source/gpu-golden-testing.md](docs/source/gpu-golden-testing.md) |
+| Writing a golden test | [docs/source/golden-tests-writing.md](docs/source/golden-tests-writing.md) |
+| Synchronization validation, device loss | [docs/source/gpu-validation.md](docs/source/gpu-validation.md) |
 | clang-format, clang-tidy, cmake-format and Windows test fixtures | [docs/source/code-quality.md](docs/source/code-quality.md) |
 | Conventions: wrappers, modules, engine and script rules, test traps | [docs/source/conventions.md](docs/source/conventions.md) |
 | Quality reports, Ruff, ty, PowerShell lint | [quality tooling](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/code-quality-tooling.md) |
 | The container build's transports and caches | [docs/source/container-build-caching.md](docs/source/container-build-caching.md) |
-| The C++ engine's change log | [docs/source/cpp-renderer-improvements.md](docs/source/cpp-renderer-improvements.md) |
+| Changing the C++ renderer, step by step | [docs/source/cpp-renderer-improvements.md](docs/source/cpp-renderer-improvements.md) |
 | Colour-space audit | [docs/source/webgpu-srgb-audit.md](docs/source/webgpu-srgb-audit.md) |
 | The Rust renderer's roadmap | [OxidANT](https://github.com/Kataglyphis/OxidANT/blob/develop/crates/webgpu_renderer/docs/webgpu-renderer-roadmap.md) |
 | Third-party licences | [docs/source/LICENSES-README.md](docs/source/LICENSES-README.md) |

@@ -19,7 +19,7 @@ import kataglyphis.vulkan.device;
 
 export namespace Kataglyphis {
 
-// A GPU marker at each label scope of a frame, under CPU-side names; docs/source/gpu-golden-testing.md § Device loss.
+// A GPU marker at each label scope of a frame, under CPU-side names; docs/source/gpu-validation.md § Device loss.
 class GpuBreadcrumbs final : public debug::CmdLabelObserver
 {
   public:

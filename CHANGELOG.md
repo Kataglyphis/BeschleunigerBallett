@@ -12,6 +12,12 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Changed
+
+- **The GPU test pages are short ones.** `gpu-golden-testing.md` runs the suites, `golden-tests-writing.md` helps to write a
+  test, and `gpu-validation.md` covers synchronization validation and device loss. `cpp-renderer-improvements.md` is now the
+  steps for changing the renderer; its table of finished work stays in the git history.
+
 ### Added
 
 - The README shows the newest release in its Release row, by the

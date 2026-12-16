@@ -361,8 +361,8 @@ dramatically.
   10 frames against the shipped large dinosaur-mesh debug scene; it scopes the
   `VK_ERROR_DEVICE_LOST` the PT reproducer hit on the same mesh to
   `path_tracing.slang`/`RayQuery` rather than the shared vertex-upload/BDA
-  path (`gpu-golden-testing.md` § Known issue: path-tracing compute
-  device-lost on the large dinosaur mesh, BACKLOG.md).
+  path (`gpu-validation.md` § Known issue: path tracing
+  on the large dinosaur mesh, BACKLOG.md).
 - `RaytracedShadowsAreDarkerThanLitGround` - the RT closest-hit path, not
   PT: on the shadow rig, with the Ambient at 0, the darkest decile of a
   GUI-free crop must stay under 5% of the brightest decile's luminance.
@@ -431,7 +431,7 @@ it reloaded before went black without a lobe, and the frame still changed,
 because the shadow rig vanished.
 
 The instrument cautions these goldens were built on are in
-[`gpu-golden-testing.md`](gpu-golden-testing.md)'s cautions section.
+[`golden-tests-writing.md`](golden-tests-writing.md).
 
 Editing the kernel needs no C++ rebuild: the Slang compile script regenerates
 the `.spv` and the engine loads it at startup.

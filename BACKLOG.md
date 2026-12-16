@@ -1,7 +1,7 @@
 # BACKLOG
 
 The single list of open work across the project, sized commitments and unsized ideas
-together. Per-area status lives in `docs/source/` (`cpp-renderer-improvements.md`,
+together. Per-area status lives in `docs/source/` (`path-tracing.md`,
 `shader-sharing.md`) and, for the Rust WebGPU renderer, in OxidANT's
 `third_party/OxidANT/crates/webgpu_renderer/docs/webgpu-renderer-roadmap.md`; this file is
 what is still to do. Finished work leaves this file for the `[Unreleased]` section of `CHANGELOG.md`; git keeps the history.
