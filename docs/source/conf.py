@@ -100,7 +100,8 @@ myst_enable_extensions = [
 exclude_patterns = ["_static/**", "_webgpu_demo/**"]
 
 # Linkcheck gates internal links only; external URLs flake (rate limits, outages).
-linkcheck_ignore = [r"^https?://"]
+# The start page's cards name built pages; Sphinx would look for them beside the sources.
+linkcheck_ignore = [r"^https?://", r"^[\w./-]+\.html(#.*)?$"]
 
 # Graphviz
 graphviz_output_format = "svg"
