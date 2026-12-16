@@ -12,6 +12,8 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-16
+
 ### Added
 
 - The README shows the newest release in its Release row, by the
