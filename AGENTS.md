@@ -51,7 +51,7 @@ restores them. If you want a drifted submodule, update the gitlink and fix the f
 `$env:ANTFRASTRUCTURE_PIN_CHECK_REPO_ROOT = $PWD; Invoke-Pester third_party/ANTfrastructure/shared/windows/tests/Submodule.Pins.Tests.ps1`.
 
 - `ABSL_TAG` in `third_party/CMakeLists.txt` is declared first and wins, so it must stay at or above
-  FuzzTest's `absl_TAG`, or configure fails with missing `absl::*` targets. They are equal: the next
+  FuzzTest's `absl_TAG`; the hub's `KataglyphisFuzzTest.cmake` fails the configure below it. They are equal: the next
   FuzzTest Abseil bump moves `ABSL_TAG` in the same change.
 - Shared and WebGPU Slang changes happen in OxidANT, then this repo moves its pin.
 - The clang-cl `-fms-compatibility-version` pin in the hub names the image's VC Tools: bump them together.
@@ -91,7 +91,7 @@ Each rule's detail: [`conventions.md`](docs/source/conventions.md), unless anoth
 - A product warning is an error. Never raise a row in `scripts/linux/warning-census.txt` ([code quality](docs/source/code-quality.md)).
 - clang-format is a failing gate, graded by the hub's pinned LLVM.
 - `BuildIntegrity` reads comments too: search its suites for a file's name before rewording one.
-- Fuzz targets: build the whole project with ASan on Linux, never link `VulkanEngineCore`, keep them out of ctest discovery.
+- The fuzz suite is one ctest-registered `fuzzTestSuite` from the hub's `KataglyphisFuzzTest.cmake`; never link `VulkanEngineCore` into it.
 - Never gate timings. Keep `Compare-RendererPixels.ps1`'s thresholds and exit codes.
 
 ## 5. Build, run, test
@@ -120,7 +120,7 @@ Each rule's detail: [`conventions.md`](docs/source/conventions.md), unless anoth
 
 Program: `BeschleunigerBallett`. [`ci.md`](docs/source/ci.md) describes each workflow. Lanes:
 `linux-x64.yml`, `reusable-linux.yml`, `linux-arm64.yml`, `linux-riscv64.yml`, `windows-x64.yml`,
-`windows-arm64-cross.yml`, `on-request.yml`, `nightly.yml`, `release.yml`, `retry-disk-refusal.yml`. Gates:
+`windows-arm64-cross.yml`, `on-request.yml`, `nightly.yml`, `release.yml`, `fuzz.yml`, `retry-disk-refusal.yml`. Gates:
 `lint-gates.yml`, `powershell-quality.yml`, `python-static.yml`, `python-refactor.yml`,
 `mutation-gates.yml`, `code-quality-report.yml`, `security-audit.yml`, `submodule-pins.yml`,
 `renovate-entrypoint.yml`, `codeql.yml`.

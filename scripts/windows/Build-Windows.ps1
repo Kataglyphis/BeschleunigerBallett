@@ -339,9 +339,8 @@ try {
       } else {
         Invoke-SlangShaderPrecompile -BuildLabel 'ClangCL Release'
         Invoke-ConfiguredBuild -BuildPath $buildPathClangRelease -Preset $presetClangRelease -Configuration 'Release' `
-          -ConfigureExtraArgs (@(if ($StageTests) { '-DBUILD_TESTING=ON', '-DKATAGLYPHIS_RELEASE_COMMIT_TESTS=ON' }) +
-            # A cross build has no Debug fuzz targets, so the Release one builds them in FuzzTest unit mode.
-            @(if ($StageTests -and $isCross) { '-DKATAGLYPHIS_RELEASE_FUZZ_TESTS=ON' }) +
+          # A cross build has no Debug tree, so the Release one builds the commit suite and the fuzz suite in unit mode.
+          -ConfigureExtraArgs (@(if ($StageTests) { '-DBUILD_TESTING=ON', '-DKATAGLYPHIS_RELEASE_TESTS=ON' }) +
             @(Get-CrossConfigureArgs -Arch $TargetArch -Corrosion -Vulkan))
       }
 
@@ -381,7 +380,7 @@ try {
         if (Test-Path $tests) { Remove-BuildRoot -Context $context -Path $tests | Out-Null }
         New-Item -ItemType Directory -Force -Path $tests | Out-Null
         $suite = Join-Path $buildPathClangRelease 'commitTestSuite.exe'
-        if (-not (Test-Path -LiteralPath $suite -PathType Leaf)) { throw "The Release build made no $suite; KATAGLYPHIS_RELEASE_COMMIT_TESTS did not take" }
+        if (-not (Test-Path -LiteralPath $suite -PathType Leaf)) { throw "The Release build made no $suite; KATAGLYPHIS_RELEASE_TESTS did not take" }
         # Invoke-WindowsLane.ps1's GPU suites, plus the source checks that read Src/, scripts/ and docs/, which a test tree lacks.
         $filter = '-GoldenRender.*:Integration.*:BuildIntegrity.*'
         $manifest = [System.Collections.Generic.List[object]]::new()
@@ -396,10 +395,10 @@ try {
           $manifest.Add(@{ exe = 'perfTestSuite.exe'; kind = 'exitcode'; args = @('--benchmark_min_time=0.05s') })
         }
         if ($isCross) {
-          $fuzz = @(Get-ChildItem -LiteralPath $buildPathClangRelease -Filter '*_fuzz_test.exe' -File | ForEach-Object FullName)
-          if ($fuzz.Count -eq 0) { throw "The Release build made no *_fuzz_test.exe; KATAGLYPHIS_RELEASE_FUZZ_TESTS did not take" }
+          $fuzz = Join-Path $buildPathClangRelease 'fuzzTestSuite.exe'
+          if (-not (Test-Path -LiteralPath $fuzz -PathType Leaf)) { throw "The Release build made no $fuzz; KATAGLYPHIS_RELEASE_TESTS did not take" }
           $staged += $fuzz
-          foreach ($target in $fuzz) { $manifest.Add(@{ exe = (Split-Path $target -Leaf); kind = 'gtest'; allowed_skips = @() }) }
+          $manifest.Add(@{ exe = 'fuzzTestSuite.exe'; kind = 'gtest'; allowed_skips = @() })
         }
         Copy-Item -LiteralPath $staged -Destination $tests
         # kataglyphis_add_crash_dump links this PDB; without it a crash's module+RVA frames have no names.
