@@ -90,8 +90,8 @@ Loader:
   devices without ETC2, which are most desktop GPUs; ASTC could decode through basisu, and `KHR_texture_basisu`
   allows Basis payloads only anyway. Streaming chains per slot is not needed: no scene's chains reach the 1 GiB
   decode budget. Native ETC2 and ASTC upload is untested on a device that samples them (llvmpipe and lavapipe sample
-  neither). The bridge sits at its budget again (62 runtime packages on all five targets since Phase 24's WebP), so
-  any new runtime crate needs a reviewed raise.
+  neither). The bridge sits at its budget again (63 runtime packages on all five targets since OxidANT moved the ETC2
+  decoder into its own dependency-free crate), so any new runtime crate needs a reviewed raise.
 - [b] `C++` **Restart on another adapter from the editor on a two-adapter host** (S; **waits for a host run**). CI
   has llvmpipe alone, so no Use button was ever pressed. On a host with an integrated and a discrete GPU, or lavapipe
   beside a GPU, the Renderer tab must list both, Use must close the window and the new process start on the other
