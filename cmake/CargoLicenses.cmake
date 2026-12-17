@@ -33,7 +33,7 @@ kataglyphis_cargo_license_command(
   ort
   "ort-*"
   MAX_RUNTIME_PACKAGES
-  62)
+  63)
 add_custom_command(
   OUTPUT "${_myproject_cargo_licenses}/manifest.json"
   COMMAND "${CMAKE_COMMAND}" -E rm -rf "${_myproject_cargo_licenses}"
