@@ -361,7 +361,7 @@ dramatically.
   10 frames against the shipped large dinosaur-mesh debug scene; it scopes the
   `VK_ERROR_DEVICE_LOST` the PT reproducer hit on the same mesh to
   `path_tracing.slang`/`RayQuery` rather than the shared vertex-upload/BDA
-  path (`gpu-validation.md` § Known issue: path tracing
+  path (`gpu-golden-testing.md` § Known issue: path tracing
   on the large dinosaur mesh, BACKLOG.md).
 - `RaytracedShadowsAreDarkerThanLitGround` - the RT closest-hit path, not
   PT: on the shadow rig, with the Ambient at 0, the darkest decile of a
