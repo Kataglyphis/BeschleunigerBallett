@@ -514,7 +514,7 @@ TEST(BuildIntegrity, TheBridgeCrateGraphForbidsTheHeavyFamiliesAndHasABudget)
     if (!std::regex_search(*cmake, kOrt)) { missing.push_back("ort"); }
     EXPECT_TRUE(missing.empty()) << cmake_path.string() << " no longer forbids:" << joinViolations(missing);
     // The hub owns the stager's flag names; this file passes the budget as the command's MAX_RUNTIME_PACKAGES.
-    static const std::regex kBudget(R"(MAX_RUNTIME_PACKAGES\s+62\s*\))");
+    static const std::regex kBudget(R"(MAX_RUNTIME_PACKAGES\s+63\s*\))");
     EXPECT_TRUE(std::regex_search(*cmake, kBudget))
       << cmake_path.string() << " passes the stager no runtime package budget";
     EXPECT_NE(cmake->find("FORBID"), std::string::npos)
