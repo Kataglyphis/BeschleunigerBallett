@@ -326,8 +326,8 @@ TEST(BuildIntegrity, TheWindowsRunnersStartTheFuzzSuiteCMakeBuilds)
         for (const auto &line : *lines) { found = found || line.find("'" + suite + ".exe'") != std::string::npos; }
         if (!found) { missing.push_back(path.string()); }
     }
-    EXPECT_TRUE(missing.empty()) << "these runners never start '" << suite << ".exe', the suite Test/fuzz builds:"
-                                 << joinViolations(missing);
+    EXPECT_TRUE(missing.empty()) << "these runners never start '" << suite
+                                 << ".exe', the suite Test/fuzz builds:" << joinViolations(missing);
 }
 
 // On Linux the fuzz seeds run only through ctest, so an exclude that matched one would drop it without a trace.
