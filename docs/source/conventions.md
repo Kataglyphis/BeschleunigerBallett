@@ -19,12 +19,12 @@ does, read its driver.
 | `scripts/linux/run-static-analysis-format.sh` / `build-coverage-{gcovr,llvm}.sh` | `third_party/ANTfrastructure/linux/scripts/lib/code-quality.sh` / `coverage.sh` |
 | `scripts/linux/wasm-size-budget.sh` / `scripts/windows/Test-WasmSizeBudget.ps1` | `third_party/ANTfrastructure/linux/scripts/lib/wasm-opt.sh` / `third_party/ANTfrastructure/windows/scripts/modules/WindowsWasmOpt.Common.psm1` |
 | `scripts/linux/run-cargo-tests.sh` / `run-cargo-lints.sh` | `third_party/ANTfrastructure/linux/scripts/02-toolchain/rust/cargo_test.sh` / `cargo_fmt_clippy.sh` |
-| `scripts/linux/run-lint-gates.sh`, `renovate-local.sh`, `ci-image-ref.sh` | The `linux/scripts/` files of the same names |
+| `scripts/linux/run-lint-gates.sh`, `renovate-local.sh` | The `linux/scripts/` files of the same names |
 | `scripts/windows/Invoke-SyncValidation.ps1` / `Test-AllConfigs.ps1` | `third_party/ANTfrastructure/windows/scripts/modules/WindowsVulkanValidation.Common.psm1` / `WindowsBuildSweep.Common.psm1` |
 | `scripts/windows/generated-artifacts.txt` (pathspecs) | `third_party/ANTfrastructure/shared/windows/tests/Repo.GeneratedArtifacts.Tests.ps1` |
 | `cmake/ProjectOptions.cmake` | `cmake/*.cmake` |
 
-`Invoke-ClangClDebug.ps1` keeps its own flow: CTest and the fuzz executables run before the launch. It
+`Invoke-ClangClDebug.ps1` keeps its own flow: CTest and the fuzz suite run before the launch. It
 takes `Resolve-AppExecutablePath` from `WindowsAppRunner.Common`.
 
 ## CMake and PowerShell modules
@@ -62,7 +62,7 @@ private to it.
 
 | Configuration | Preset | Build dir | What you get |
 | --- | --- | --- | --- |
-| `clangcl-debug` | `x64-ClangCL-Windows-Debug` | `build-clangcl-debug` | Debug with ASan and UBSan, FuzzTest fuzzing mode |
+| `clangcl-debug` | `x64-ClangCL-Windows-Debug` | `build-clangcl-debug` | Debug with ASan and UBSan, the fuzz suite in unit mode |
 | `clangcl-profile` | `x64-ClangCL-Windows-Profile` | `build-clangcl-profile` | RelWithDebInfo with tests and benchmarks |
 | `clangcl-release` | `x64-ClangCL-Windows-Release` | `build-clangcl-release` | Release with CPack packaging |
 
@@ -170,17 +170,17 @@ VSync is on by default (Fifo); the golden harness turns it off.
 - Prefer assertions that survive driver and machine differences, such as structural pixel properties and
   invariants, over exact values.
 - `BuildIntegrity` reads raw source, comments included. It matches `[shader(`, `BENCHMARK(` and
-  `kataglyphis_add_fuzz_test(` by substring and looks around `return;`, `.value` and filesystem calls.
+  `kataglyphis_add_fuzz_suite(` by substring and looks around `return;`, `.value` and filesystem calls.
   Search `buildIntegrity*Suite.cpp` and `BuildIntegrityScan.*` for a file's name before you reword a
   comment in it.
 
-## Fuzz targets
+## The fuzz suite
 
-- On Linux the whole project builds with ASan (`linux-debug-asan-clang`). Abseil's `raw_hash_set` layout
-  follows ASan, so ASan on the targets alone is an ODR violation that crashes at startup.
+- Every `Test/fuzz/*.cpp` goes into one `fuzzTestSuite`. The hub's `KataglyphisFuzzTest.cmake` builds it,
+  registers it with ctest and gives Abseil and FuzzTest the tree's ASan, whose `raw_hash_set` layout must match.
 - Never link `VulkanEngineCore`: the renderer's static initializers crash a bare FuzzTest main.
-- Keep the targets out of ctest discovery, which runs the binaries.
-- The two Abseil random headers come before `fuzztest.h`; a force-include breaks the module compile.
+- `linux-fuzz-clang` is coverage-guided fuzzing (`KATAGLYPHIS_FUZZING_MODE`), which `fuzz.yml` runs twice a week
+  and before a release; every other clang Debug tree runs the seeds in unit mode.
 
 ## Dependency upgrades
 

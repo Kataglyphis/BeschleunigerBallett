@@ -4,7 +4,7 @@
   The Windows x64 lane's container half, run by windows-x64.yml and by a local container run.
 .DESCRIPTION
   Builds clangcl-debug, clangcl-profile and clangcl-release, then runs the CPU suites, the compile suite,
-  the perf suite, fuzz seed corpora and renderer comparisons, and starts the portable bundle and the
+  the perf suite, the fuzz suite's seeds and renderer comparisons, and starts the portable bundle and the
   installed MSI from a foreign folder with --check_resources; every check runs and the lane fails if any
   did. Secrets arrive as environment. The GPU suites run after it, on the runner host, from the Release
   suite -StageTests leaves in dist\windows-x64-tests (windows-x64.yml's host-command).
@@ -86,16 +86,14 @@ if (-not (Test-Path -LiteralPath $perfSuite)) { $failed.Add("missing $perfSuite"
   }
 }
 
-# Seed corpora (CPU-only); BuildIntegrity parses this one-line list; ten minutes makes a hang fail, not stall.
-foreach ($t in @('first_fuzz_test','example_fuzz_test','scene_config_fuzz_test','shader_file_reader_fuzz_test','texture_loading_fuzz_test')) {
-  $exe = Join-Path $debugDir "$t.exe"
-  if (-not (Test-Path -LiteralPath $exe)) { $failed.Add("missing $exe (fuzz targets are Debug + clang-cl only)"); continue }
-  Write-Host "--- $t"
-  $p = Start-Process -FilePath $exe -NoNewWindow -PassThru
+# FuzzTest unit mode over the seeds (CPU-only); ten minutes makes a hang fail, not stall.
+$fuzzSuite = Join-Path $debugDir 'fuzzTestSuite.exe'
+if (-not (Test-Path -LiteralPath $fuzzSuite)) { $failed.Add("missing $fuzzSuite (the fuzz suite is clang-cl Debug only)") } else {
+  $p = Start-Process -FilePath $fuzzSuite -NoNewWindow -PassThru
   # Read once now: without it ExitCode stays empty for a process started this way.
   $null = $p.Handle
-  if (-not $p.WaitForExit(600000)) { $p.Kill($true); $failed.Add("fuzz target $t still ran after ten minutes"); continue }
-  if ($p.ExitCode -ne 0) { $failed.Add("fuzz target $t exited $($p.ExitCode)") } else { Write-Host "--- $t OK" }
+  if (-not $p.WaitForExit(600000)) { $p.Kill($true); $failed.Add('fuzzTestSuite.exe still ran after ten minutes') }
+  elseif ($p.ExitCode -ne 0) { $failed.Add("fuzzTestSuite.exe exited $($p.ExitCode)") }
 }
 
 # Hosted runners have no GPU: schema and pass names only, unless KATAGLYPHIS_CI_HAS_GPU=1.
