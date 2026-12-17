@@ -87,7 +87,7 @@ Each rule's detail: [`conventions.md`](docs/source/conventions.md), unless anoth
 - A behaviour fix arrives with a test that would have caught it; adding tests is always in scope.
 - GPU suites skip in the container; after a rendering change, run them on the host.
 - Run `Invoke-SyncValidation.ps1` after touching render passes, barriers or frames in flight.
-- Refactor the renderer with the host loop of [`gpu-golden-testing.md`](docs/source/gpu-golden-testing.md); log it in [`cpp-renderer-improvements.md`](docs/source/cpp-renderer-improvements.md).
+- Refactor the renderer with the host loop of [`gpu-golden-testing.md`](docs/source/gpu-golden-testing.md) ([steps](docs/source/cpp-renderer-improvements.md)).
 - A product warning is an error. Never raise a row in `scripts/linux/warning-census.txt` ([code quality](docs/source/code-quality.md)).
 - clang-format is a failing gate, graded by the hub's pinned LLVM.
 - `BuildIntegrity` reads comments too: search its suites for a file's name before rewording one.
@@ -136,7 +136,7 @@ row in the README's table. The sidebar comes from it. Open work lives only in `B
 | [`getting_started.md`](docs/source/getting_started.md) | Presets, scenes, running, packaging |
 | [`conventions.md`](docs/source/conventions.md) | Wrappers, modules, engine and script rules, test traps |
 | [`ci.md`](docs/source/ci.md) | Every lane, the release, the docs site, the lint gates |
-| [`gpu-golden-testing.md`](docs/source/gpu-golden-testing.md), [`cpp-renderer-improvements.md`](docs/source/cpp-renderer-improvements.md) | GPU suites and the host verification loop; the C++ change log |
+| [`gpu-golden-testing.md`](docs/source/gpu-golden-testing.md), [`golden-tests-writing.md`](docs/source/golden-tests-writing.md), [`gpu-validation.md`](docs/source/gpu-validation.md), [`cpp-renderer-improvements.md`](docs/source/cpp-renderer-improvements.md) | GPU suites and the host loop; writing one; sync validation, device loss; changing the renderer |
 | [`shader-build-pipeline.md`](docs/source/shader-build-pipeline.md), [`shader-sharing.md`](docs/source/shader-sharing.md) | The Slang build; one source for both renderers |
 | [`model-loading.md`](docs/source/model-loading.md), [`path-tracing.md`](docs/source/path-tracing.md), [`clouds.md`](docs/source/clouds.md), [`post-processing.md`](docs/source/post-processing.md) | One subsystem each |
 | [`code-quality.md`](docs/source/code-quality.md), [`container-build-caching.md`](docs/source/container-build-caching.md) | Format, tidy, warnings; container builds |

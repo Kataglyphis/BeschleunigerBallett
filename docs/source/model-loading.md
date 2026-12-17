@@ -2,8 +2,8 @@
 
 How a model file becomes drawable geometry in the Vulkan engine: the one
 loader, the async parse/upload split that keeps the frame loop responsive, and
-the multi-mesh flow that turns one file into per-mesh draws. The chronological
-change log is `docs/source/cpp-renderer-improvements.md`.
+the multi-mesh flow that turns one file into per-mesh draws. The
+history is in `CHANGELOG.md` and git.
 
 ## One loader for every format
 
@@ -46,8 +46,7 @@ without any `Ke` glows at factor 1 (an authored `Ke 0 0 0` stays dark), no
 `Kd` is white, no `Pr` and no `Ns` is roughness 1, `map_d` is its own linear
 mask slot cut at 0.5.
 `ObjLoaderDiff` compared tinyobjloader's `ObjLoader` with the bridged reader
-on every fixture and fetched OBJ scene before the switch
-([`cpp-renderer-improvements.md`](cpp-renderer-improvements.md)).
+on every fixture and fetched OBJ scene before the switch.
 
 ### The glTF parser
 
@@ -155,7 +154,7 @@ node, with a warning, since that is the only geometry available.
 Until 2026-11-18 the engine had its own cgltf parser beside this one; a
 field-by-field comparison of the two on every fixture and fetched scene found
 three defects in each before the Rust loader became the only one (owner
-decision, [`cpp-renderer-improvements.md`](cpp-renderer-improvements.md)).
+decision).
 `BM_GltfLoaderParseCpu_*` times the whole parse; on `linux-profile-clang`,
 8-core aarch64 WSL, `Colosseum-gltf` (206 MB of buffers) took 394 ms against
 cgltf's 481 ms. That row skips unless `KATAGLYPHIS_FETCH_ALL_ASSETS` fetched

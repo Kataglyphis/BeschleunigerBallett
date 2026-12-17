@@ -324,7 +324,7 @@ input sweep completed before the path-tracing device loss of that time. The
 state before the fix was not measured under sync validation, so the barrier
 closes a spec gap, not a hazard seen and then fixed. The Linux lane has
 validated the same test on llvmpipe on every push since 2026-10-06
-([`gpu-golden-testing.md`](gpu-golden-testing.md) § Synchronization
+([`gpu-validation.md`](gpu-validation.md) § Synchronization
 validation).
 
 ## UBO packing
