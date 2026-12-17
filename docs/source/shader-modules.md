@@ -1,0 +1,241 @@
+# Shared shader modules
+
+The Slang modules under `common/` that entry points import and never emit directly. Which entry point imports which is the table in [shader sharing](shader-sharing.md).
+
+- `third_party/OxidANT/shaders/common/aces.slang` — ACES filmic tonemap (Narkowicz 2015), its inverse
+  `aces_tonemap_inverse` (the sky's photo faces enter as the radiance whose
+  tonemap shows them) and the exact IEC 61966-2-1 sRGB encode. The five
+  coefficients are `ACES_A` to `ACES_E`; `CloudAmbient.hpp`'s CPU tonemap takes
+  `kAcesCoefficients`, which `BuildIntegrity.CloudAmbientAcesCurveIsAcesSlangs`
+  holds to them. The inverse and the cube average are OxidANT's `render_core::color` and `render_core::clouds`.
+- `third_party/OxidANT/shaders/common/tonemappers.slang` — the tonemapper both post passes pick,
+  `apply_tonemapper` over ACES, Khronos PBR Neutral and AgX (`TONEMAPPER_*`, the editors' order). `encode_display` is the sRGB encode with the 8x8 Bayer
+  dither after it. `srgb_to_linear` undoes it for the Rust renderer's sRGB
+  targets. The photo sky stays `aces_tonemap_inverse`'s under every pick
+  ([`post-processing.md`](post-processing.md#the-tonemap-and-the-dither)).
+- `third_party/OxidANT/shaders/common/ambient.slang` (OxidANT's) — the sky's share of a surface's light. `ambient_split_sum` (an irradiance and a reflection by
+  `brdf_direct`'s compensated albedo) and `analytic_ambient` (`sky_model`'s
+  hemisphere irradiance and its reflected gradient, blurred towards it by
+  roughness squared; no sun disk, since `brdf_direct`'s lobe carries the sun
+  and must stay in its shadow). `sky_ambient<M : IAmbientMaps>` takes the split sum from a renderer's baked maps when it has them, else
+  `analytic_ambient`. Here `rasterizer`, `deferred` and `raytrace.rchit` add it
+  after the sun's shadow through `Resources/ShadersSlang/common/ambient_maps.slang`'s
+  `scene_sky_ambient` over `AmbientMaps`'s bake of the drawn skybox, scaled by `dirLight.direction.w` (the Sky tab's Ambient slider) and the
+  occlusion map. The bake is OxidANT's `ibl.slang`: `fs_skybox_to_cube` untonemaps
+  the faces as `sky.slang` draws them, without the sun `fs_find_sun` finds in them.
+  OxidANT's `third_party/OxidANT/shaders/common/sun_mask.slang` caps 10 degrees around
+  the sun at the 12-degree ring and fades the cap out by the ring, so the
+  directional Sun alone lights with it. A switched-off skybox lights with the analytic sky. In
+  OxidANT `forward_lighting.slang` and the tracer's `trace_shading.slang` call
+  it over their own maps. The path tracers get the sky through their bounces'
+  misses. Both.
+- `third_party/OxidANT/shaders/common/constants.slang` — `PI` and `MIN_ROUGHNESS` (0.045), for `brdf`,
+  `path_estimator`, `volumetric_clouds`, `material_rules.slang` and the path
+  tracer's furnace card. Both.
+- `third_party/OxidANT/shaders/common/camera_ray.slang` — the camera's ray. `camera_ray(clip_to_world, ndc)` unprojects the near and far plane, so a traced camera ray starts on the
+  near plane, where raster clips, with the far plane as its length. `camera_ray_through_pixel` takes a pixel through
+  `fullscreen_uv_to_ndc`. Here `raytrace.rgen`, `path_tracing` (the camera and
+  cloud-depth rays) and `compute/clouds` (its direction; the march starts at the
+  eye), over `scene_types.slang`'s `clip_to_world(GlobalUBO)`, the product of the
+  two inverses the UBO carries. In OxidANT the tracer, the sky and the cloud
+  march. Both.
+- `third_party/OxidANT/shaders/common/trace_constants.slang` — every secondary ray's bounds:
+  `TRACE_TMIN` 0.001, `TRACE_TMAX` 10000, `TRACE_SURFACE_OFFSET` 0.0001 along
+  the face normal, and `TRACE_LIGHT_SPAN` (1 - 1e-4), where a punctual light's
+  shadow ray stops. `raytrace.rgen`, `raytrace.rchit`, `path_tracing` and
+  OxidANT's tracer. Both.
+- `third_party/OxidANT/shaders/common/brdf.slang` — the Epic Games / Unreal 4 microfacet PBR model
+  (`distribution_ggx`, `geometry_smith_k`, `fresnel_schlick`, `brdf_direct`),
+  used by both renderers' forward/RT shading and next-event estimation. `brdf_sampled` is the same BRDF with Epic's Smith remap for sampled light
+  (`k = alpha / 2` instead of the analytic `(r + 1)^2 / 8`). Both path tracers' bounces weight by it. Both compensate the GGX lobe's lost multiple
+  scattering (Turquin 2019). `multiscatter_gain` scales the specular term by
+  `1 + f0 (1 / E_ss - 1)`. The diffuse term takes `1 - specular_albedo`
+  (E_spec(mu)) instead of `1 - F`, times `1 - metallic`, so a white surface
+  returns all of a uniform sky. `ggx_energy` reads E_ss, split by Fresnel,
+  from `third_party/OxidANT/shaders/common/brdf_energy_fit.slang`, a generated 14 x 14 cubic B-spline
+  fitted to `brdf_sampled`'s single-scatter albedo. Both remaps take it. A
+  shading point evaluates it once, `ggx_energy(dot(n, v), roughness)`, and hands
+  it to `brdf_direct`, `brdf_sampled`, `brdf_smith_k` and `sample_bounce` as
+  `energy`, so a light costs no fit of its own.
+- `third_party/OxidANT/shaders/common/path_estimator.slang` — both path tracers' estimator: the PCG RNG
+  and per-pixel seed (`rng_next`, `path_rng_seed`), Russian roulette
+  (`russian_roulette_survives`) and `sample_bounce`, the one-sample MIS over
+  the GGX visible-normal and cosine lobes. The C++ `path_tracing.slang`
+  imports it; OxidANT's `third_party/OxidANT/shaders/tracer/traced.slang` too, and
+  `third_party/OxidANT/shaders/tests/path_estimator_test.slang` emits every function to both targets.
+- `third_party/OxidANT/shaders/common/shadow_pcf.slang` — the PCF kernel over a cascaded shadow map with a
+  receiver-plane depth bias (`receiver_plane_depth_slope`, `pcf_visibility`). Each tap compares at the depth of the receiver's plane beneath it, the slope
+  taken from the shading normal and the affine light matrix, so no derivatives
+  are needed. Taps go through the `IShadowTaps` interface, whose
+  implementations bounds-check in the sampling statement:
+  `cascaded_shadow.slang`'s `CombinedTaps` (the C++ forward and deferred
+  paths) and OxidANT's `third_party/OxidANT/shaders/forward/forward_lighting.slang`. Both.
+- `third_party/OxidANT/shaders/common/punctual_light.slang` — `KHR_lights_punctual` as both renderers
+  shade it. The C++ engine reads it through `Resources/ShadersSlang/common/punctual_lights.slang`,
+  which owns set 0's `PUNCTUAL_LIGHTS_BINDING` (a count row, then the four
+  rows per light) and `PUNCTUAL_SHADOW_MAP_BINDING` (one depth cube per shadowed light). Forward and deferred shadow the first four point and
+  spot lights by their cubes and add the rest unshadowed. The closest-hit shader traces one shadow ray per light, and the path tracer samples one
+  light per bounce. Both.
+- `third_party/OxidANT/shaders/common/light_tiles.slang` — the punctual lights' tile lookup: a fragment's
+  tile, whether it lists its lights or overflows past `MAX_LIGHTS_PER_TILE` and shades all, through each
+  renderer's `ITileLightGrid`. Zero tiles shade every light. This engine bins with OxidANT's
+  `render_core::tile_grid` through the bridge's `light_tiles` module, after the frame's rescale, and reads
+  the grid at set 0's `TILE_LIGHT_GRID_BINDING` and `TILE_LIGHT_INDICES_BINDING` in forward and deferred.
+  The traced modes loop over every light. Both.
+- `third_party/OxidANT/shaders/common/punctual_shadow.slang` — both renderers' cube shadows: the row-3
+  unpack, the depth formula and `punctual_shadow_visibility`, five taps
+  through the `IPunctualShadowTaps` interface. This engine taps its cube
+  array (`punctual_lights.slang`'s `CubeTaps`). The WebGPU renderer keeps its
+  cubes as layers of one 2D depth array (slot * 6 + face) and taps them through
+  the face selection and `punctual_shadow_face_coord`. A face-picked uv cannot
+  leave [0,1], so neither tap needs a range check. Both.
+- `third_party/OxidANT/shaders/common/cascade_visibility.slang` — the sun's cascades for both. It holds the split selection, a cascade's hit (map uv through `fullscreen_ndc_to_uv`, depth and
+  whether its box holds the point), `find_cascade`'s search (the selected
+  cascade, else the first coarser box that holds the point, through each
+  renderer's `ICascadeSpaces`), the slope bias and `cascade_visibility`'s
+  PCF over `shadow_pcf.slang`. A point no box holds counts as lit. Both fit
+  the cascades to the scene rect's frustum, not the whole image's. The docks are opaque, and the image's would cost every shown pixel 1.6-1.7x the texel
+  size (the default docks at 1200x768), so only ground under them is retried.
+- `third_party/OxidANT/shaders/common/surface_lighting.slang` and `third_party/OxidANT/shaders/common/gbuffer.slang` — the
+  `SurfacePoint`, its f0, how a lit point combines the shadowed sun with the
+  punctual, ambient and emissive terms. It also holds the G-buffer both deferred paths write and read: rgba16f normal and metallic, whose sign -1 marks unlit.
+  Rgba8 sRGB albedo and occlusion. Rgba16f roughness and emissive. Both.
+- `third_party/OxidANT/shaders/common/cloud_upsample.slang` — the half-resolution cloud march's nearest
+  half-texel depth and its depth-weighted four-texel upsample, behind
+  `ICloudUpsampleTexels`, which each renderer's pass implements. Both.
+- `third_party/OxidANT/shaders/common/noise.slang` — 3D simplex noise + fractal Brownian motion, checked
+  on both targets by OxidANT's `third_party/OxidANT/shaders/tests/noise_test.slang`. No production shader
+  imports it yet.
+- `third_party/OxidANT/shaders/common/fullscreen.slang` — the fullscreen-triangle vertex trick
+  (`vid/2*4-1`), used by every fullscreen pass on both sides. Its `uv` is the
+  one per-target difference in shared code. uv (0,0) is always the target's
+  top-left texel, but clip-space y = -1 is the top row in Vulkan and the bottom row in WebGPU. So `fullscreen_vs` picks the V formula with `__target_switch`
+  (`spirv`: `v = (y + 1) / 2`; every other target: `v = 1 - (y + 1) / 2`). The
+  WGSL emit is byte-identical to the single formula it replaced.
+  `fullscreen_uv_to_ndc` is its exact inverse, switched the same way, for the
+  passes that reconstruct a position from the uv (`deferred.slang` on SPIR-V, `ssao.slang` on WGSL). `fullscreen_ndc_to_uv` is the reverse, for a
+  projected point's texel (`ssao.slang`, `gpu_cull.slang`).
+  `BuildIntegrity.NoShaderRedeclaresTheFullscreenUvMapping` fails on a
+  hand-written copy in a `fullscreen` importer. A wrong V mirrors the frame
+  about its horizontal centre line, which a vertically symmetric test scene
+  cannot show; `GoldenRender.WorldUpIsScreenUp` (C++) and
+  `world_up_is_screen_up` (OxidANT `third_party/OxidANT/crates/webgpu_renderer/tests/headless.rs`) pin it.
+- `Resources/ShadersSlang/common/material_fetch.slang` — the `objectDescription` binding and the
+  `fetch_object_description`/`fetch_material` lookups on it. Spirv only: the
+  raster (`rasterizer.slang`, `deferred.slang`, `shadow_map.slang`),
+  closest-hit/any-hit ray tracing (`raytrace.rchit.slang`,
+  `raytrace.rahit.slang`) and path tracing (`path_tracing.slang`) entry points.
+- `Resources/ShadersSlang/common/material_rules.slang` — the binding-free glue from the fetched
+  `ObjMaterial` to OxidANT's `third_party/OxidANT/shaders/common/gltf_material.slang` (below). It holds `roughness_factor` (the OBJ shininess fallback), `material_metallic_roughness`
+  (glTF SS3.9.2 G=roughness/B=metallic channel swizzle), `material_masked_out`
+  (alphaMode MASK, decided by `ObjMaterial::alphaMode`) and `blend_coverage`.
+  Split out of `material_fetch.slang` so `path_tracing.slang` can call them, as
+  with `base_color.slang` below. Spirv only, every C++ shading path (raster,
+  deferred, shadow map, ray tracing, path tracing).
+- `Resources/ShadersSlang/common/material_textures.slang` — the one declaration of the
+  `textures[]`/`textureSamplers[]` arrays (`TEXTURES_BINDING`/
+  `SAMPLER_BINDING`), plus explicit-LOD (`SampleLevel`) and implicit-LOD
+  (`Sample`) helpers for the alpha (map_d), normal, metallic-roughness and
+  emissive slots. Both LOD shapes share one module because an implicit-LOD
+  helper an entry point does not call is dead-code-eliminated before Slang's capability checking. So a compute/ray-tracing importer that calls only the
+  explicit-LOD half never picks up a fragment-only capability. The base-colour
+  slot is not here: its sampling stays inline at each call site, next to the
+  per-shader control flow (albedo assembly, discard, G-buffer packing). Spirv
+  only: `rasterizer.slang`, `deferred.slang`,
+  `Resources/ShadersSlang/rasterizer/shadows/shadow_map.slang`, `Resources/ShadersSlang/common/traced_hit.slang` and
+  `alpha_test.slang`; `raytrace.rchit.slang` and `path_tracing.slang` get it
+  through `traced_hit.slang`, the traced modes' one hit fetch.
+- `third_party/OxidANT/shaders/common/path_integrator.slang` — both renderers' path tracer. `trace_path` walks one path over an `ITracedScene`, which gives the closest hit, the
+  shadow ray, the camera and bounce skies, the sun, the punctual lights and the
+  furnace. `path_tracing.slang` implements it over ray queries
+  (`EnginePathScene`), OxidANT's `third_party/OxidANT/shaders/tracer/trace_shading.slang` over
+  `bvh_traverse` (`TracerScene`). One closest-hit and one shadow-ray call site
+  per kernel, because SwiftShader inlines a whole traversal per site. The
+  clouds' depth ray takes the path loop's first pass (`PathDepth`). Both.
+- `third_party/OxidANT/shaders/common/drawn_sky.slang` — the sky both renderers draw per direction. `third_party/OxidANT/shaders/sky/sky.slang`'s fragment and both path tracers' camera misses read it,
+  with the disabled sky's navy (`SKYBOX_DISABLED`). `BuildIntegrity.CloudAmbientNavyIsTheDisabledSkyDisplay` holds it to
+  `render_core`'s `SKY_OFF_DISPLAY`, the value the C++ navy is built from. Both.
+- `third_party/OxidANT/shaders/common/photo_sky.slang` — `turn_about_up`, the photo sky's turn about up. It
+  puts the photo's sun under the light's azimuth. `sky.slang` turns by `mode.y`, the path tracer's camera
+  miss by the `skybox_yaw` push constant, and `ibl.slang`'s `fs_skybox_to_cube` by the bake's yaw.
+  `SkyBox::skyYaw` takes the yaw from OxidANT's `render_core::photo_sun`, which finds the photo's sun once
+  per load. Both.
+- `Resources/ShadersSlang/common/traced_hit.slang` — this engine's ray-traced hit. `traced_surface` fetches a committed triangle's vertices and material at
+  level 0 for both `raytrace.rchit.slang` and `path_tracing.slang`. `commit_unmasked_candidates` is the ray queries' MASK test, which an any-hit
+  stage does for the ray-tracing pipeline. Spirv only;
+  `BuildIntegrity.TracedModesShareOneHitFetchAndOneIntegrator` keeps both
+  callers on it.
+- `Resources/ShadersSlang/common/cascaded_shadow.slang` — this engine's map binding and
+  `calc_cascaded_shadow` over OxidANT's `cascade_visibility.slang`. Spirv only:
+  the raster and deferred lighting paths (`rasterizer.slang`, `deferred.slang`).
+- `Resources/ShadersSlang/common/base_color.slang` — `base_color` (glTF base colour =
+  `baseColorFactor * sampled texture`) and the per-slot UV accessors over
+  `gltf_material.slang`'s `transform_uv` (KHR_texture_transform), in a
+  bindingless module so every spirv shading path can import it. It keeps `Resources/ShadersSlang/rasterizer/rasterizer.slang`,
+  `Resources/ShadersSlang/deferred/deferred.slang`, `Resources/ShadersSlang/raytracing/raytrace.rchit.slang` and
+  `Resources/ShadersSlang/path_tracing/path_tracing.slang` in agreement with the reference
+  `prim.base_color * baseSample` in `third_party/OxidANT/shaders/forward/forward.slang` (wgsl, not an
+  importer). Before it, those four dropped `baseColorFactor` whenever a
+  material also had a texture. The alpha half travels separately:
+  the glTF loader puts `baseColorFactor[0..2]` in `diffuse` and
+  `baseColorFactor[3]` in `dissolve`, which `material_masked_out()` multiplies
+  into the sampled alpha (the `ObjMaterial` table in
+  [`model-loading.md`](model-loading.md)). Spirv only.
+- `Resources/ShadersSlang/common/emission.slang` — the glTF emissive rule (`material_emission`:
+  `emissiveFactor` \* sampled `emissiveTexture`, or the factor alone without a
+  texture). Spirv only, all four raster/RT shading paths (`rasterizer.slang`,
+  `deferred.slang`, `raytrace.rchit.slang`, `path_tracing.slang`).
+- OxidANT's `third_party/OxidANT/shaders/common/gltf_material.slang` (both targets) — the material rules
+  both renderers sample with, once. They are `transform_uv` (KHR_texture_transform),
+  `tangent_space_normal` (the texel to tangent space, z rebuilt from xy for a
+  two-channel BC5 map) and `apply_normal_map` (glTF SS3.9.3; on a doubleSided
+  back face it negates the mapped normal as a whole, which reverses tangent,
+  bitangent and normal together, SS3.9.2), `mirror_sign` and
+  `normal_transform` (the cofactor the raster vertex stages take the normal
+  transform from, so the push constants carry only the model matrix),
+  `material_metallic` (held in [0, 1]), `material_roughness` (floored) and
+  `alpha_masked_out` (an explicit alpha mode plus cutoff,
+  `third_party/OxidANT/shaders/common/alpha_mode.slang`'s `ALPHA_OPAQUE`/`ALPHA_MASK`/`ALPHA_BLEND`, which
+  `ObjMaterial.hpp` includes). Its vector kernel checks every function on both
+  targets. The C++ shading paths reach it through `material_rules.slang`,
+  `material_textures.slang`, `base_color.slang` and `raster_geometry.slang`.
+  The Rust renderer's `forward.slang` and tracer call it directly.
+- `third_party/OxidANT/shaders/common/hdr_safe.slang` (OxidANT's) — `hdr_safe`, the clamp
+  every write to an RGBA16F HDR target ends in. It takes radiance to `[0, HDR_MAX]` with
+  `HDR_MAX = 65000`, under fp16's 65504, and NaN to 0, found by its bits
+  because WGSL may assume floats are finite. Here: the forward and deferred
+  outputs and the deferred G-buffer's emission, the ray-generation store, and
+  the path tracer's per-sample sum and output store. In OxidANT the forward
+  pass, the sky, bloom and the tracer. Both.
+- `Resources/ShadersSlang/common/alpha_test.slang` — the glTF MASK alpha test for ray queries, in `raytrace.rahit.slang`'s any-hit shader and `traced_hit.slang`'s
+  `commit_unmasked_candidates`, the ray-query candidate loop the path tracer
+  runs for want of an any-hit stage. Spirv only.
+- `third_party/OxidANT/shaders/common/volumetric_clouds.slang` — the volumetric clouds. It holds the noise volume's texel (`noise_volume_texel`), `cloud_unpack` of the SceneUBO's four
+  cloud `vec4`s, the axis-aligned box test, density, the light's optical
+  depth (`light_optical_depth`), the sun's multiple-scattering octaves, the sky ambient (`CloudAmbient`) and `march_clouds`. The march stops at the scene
+  depth (`cloud_scene_distance`) and steps a long path more often. Every
+  caller passes the ambient its host averaged from the sky it draws (C++:
+  `Resources/ShadersSlang/compute/clouds.slang`, from the `SceneUBO`'s
+  `cloudAmbientTop`/`cloudAmbientBottom`). The noise comes in through the `ICloudNoise`
+  interface, which Slang specializes per caller: the C++ `Resources/ShadersSlang/compute/clouds.slang`
+  passes its combined `Sampler3D`, OxidANT's `third_party/OxidANT/shaders/clouds/cloud_march.slang` a
+  texture plus a sampler. Both. [`clouds.md`](clouds.md) owns the behaviour.
+- `third_party/OxidANT/shaders/common/cloud_shadow.slang` — the clouds' shadow on the sun: the
+  sun-space map's frame, its bake of the box's optical depth and the bilinear lookup lit passes
+  take through `ICloudShadowTexels`. Both. Here `Resources/ShadersSlang/compute/cloud_shadow_pass.slang`
+  bakes it and the spirv-only `Resources/ShadersSlang/common/cloud_shadow_map.slang` reads it for every lit pass.
+- `third_party/OxidANT/shaders/common/sky_model.slang` — the analytic sky's horizon/zenith/ground gradient
+  (`sky_gradient`), sun disk (`sun_disk`) and diffuse hemisphere irradiance
+  approximation (`hemisphere_irradiance`). They are shared by `third_party/OxidANT/shaders/sky/sky.slang` (both
+  renderers' background), `third_party/OxidANT/shaders/common/ambient.slang` (the analytic ambient, whose
+  reflections and irradiance must agree with the background) and the WebGPU
+  tracer's miss shading (`third_party/OxidANT/shaders/tracer/trace_shading.slang`). The C++
+  engine never draws `sky.slang`'s procedural mode: without faces its cube map
+  holds the same gradient, baked by `Src/GraphicsEngineVulkan/scene/sky_box/AnalyticSky.hpp`, which copies
+  the three colours `BuildIntegrity.AnalyticSkyMatchesOxidantsSkyModel` pins.
+  There is deliberately no combined `sky_radiance`: each caller takes its
+  light direction and intensity from its own uniform block or, in
+  `analytic_ambient`, as arguments, over `sky_gradient` + `sun_disk`. `third_party/OxidANT/crates/webgpu_renderer/tests/sky_constants.rs`
+  pins the three gradient constants a third time on the Rust CPU side
+  (`render::ibl::SKY_ZENITH`/`SKY_HORIZON`/`SKY_GROUND`, consumed by
+  `EnvironmentImage::sky`'s panorama).

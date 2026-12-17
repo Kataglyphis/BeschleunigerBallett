@@ -14,6 +14,7 @@ the GitHub releases themselves.
 
 ### Changed
 
+- **The shader-sharing page is a short one.** The catalogue of shared Slang modules moves to `shader-modules.md`, its sentences split; `shader-sharing.md` keeps the pipeline, the target tables and the material table. The retired naga route's history is left to git.
 - **The model-loading page is a short one.** `model-loading.md` keeps the loader, the material fields and the texture budget; `model-formats.md` has the OBJ and glTF readers, `async-model-loading.md` the parse/upload split and multi-mesh files.
 - **The GPU test pages are short ones.** `gpu-golden-testing.md` runs the suites, `golden-tests-writing.md` helps to write a
   test, and `gpu-validation.md` covers synchronization validation and device loss. `cpp-renderer-improvements.md` is now the
