@@ -68,6 +68,8 @@ Prerequisites, both platforms, the scenes, packaging and troubleshooting:
 | Shaders: Slang to SPIR-V/WGSL, module names and ARM source/output proof | [docs/source/shader-build-pipeline.md](docs/source/shader-build-pipeline.md) |
 | One Slang source for both renderers | [docs/source/shader-sharing.md](docs/source/shader-sharing.md) |
 | Model loading | [docs/source/model-loading.md](docs/source/model-loading.md) |
+| Model formats: the OBJ and glTF readers | [docs/source/model-formats.md](docs/source/model-formats.md) |
+| Async model loading, multi-mesh files | [docs/source/async-model-loading.md](docs/source/async-model-loading.md) |
 | Path tracing | [docs/source/path-tracing.md](docs/source/path-tracing.md) |
 | Render scale, SSAO, exposure, bloom, tonemap | [docs/source/post-processing.md](docs/source/post-processing.md) |
 | Volumetric clouds | [docs/source/clouds.md](docs/source/clouds.md) |
