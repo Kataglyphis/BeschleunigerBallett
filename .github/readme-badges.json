@@ -1,6 +1,8 @@
 {
  "workflows": {
   "code-quality-report.yml": {"label": "Code quality"},
+  "codeql.yml": {"label": "CodeQL"},
+  "nightly.yml": {"label": "Nightly"},
   "powershell-quality.yml": {"label": "PowerShell"},
   "python-refactor.yml": {"label": "Refactor preview"},
   "python-static.yml": {"label": "Python static"},
@@ -8,7 +10,6 @@
   "retry-disk-refusal.yml": {"label": "Disk retry"}
  },
  "extra": [
-  {"path": "github-code-scanning/codeql", "label": "CodeQL"},
   {"path": "dependency-graph/auto-submission", "label": "Dependency graph"}
  ]
 }
