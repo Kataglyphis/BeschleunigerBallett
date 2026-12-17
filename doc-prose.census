@@ -27,7 +27,7 @@ docs/source/container-build-caching.md | avg-sentence | 19.5
 docs/source/container-build-caching.md | long-share | 18.2
 docs/source/container-build-caching.md | ids-per-k | 1.0
 docs/source/container-build-caching.md | bold-per-k | 8.0
-docs/source/cpp-renderer-improvements.md | avg-sentence | 10.2
+docs/source/cpp-renderer-improvements.md | avg-sentence | 9.9
 docs/source/cpp-renderer-improvements.md | long-share | 0.0
 docs/source/cpp-renderer-improvements.md | ids-per-k | 0.0
 docs/source/cpp-renderer-improvements.md | bold-per-k | 0.0
@@ -42,7 +42,7 @@ docs/source/getting_started.md | bold-per-k | 0.4
 docs/source/gpu-golden-testing.md | avg-sentence | 12.2
 docs/source/gpu-golden-testing.md | long-share | 0.0
 docs/source/gpu-golden-testing.md | ids-per-k | 0.0
-docs/source/gpu-golden-testing.md | bold-per-k | 4.0
+docs/source/gpu-golden-testing.md | bold-per-k | 3.9
 docs/source/literature.md | avg-sentence | 4.7
 docs/source/literature.md | long-share | 0.0
 docs/source/literature.md | ids-per-k | 0.0

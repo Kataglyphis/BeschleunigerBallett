@@ -18,3 +18,11 @@ together with a new test.
 
 Before you fix something a list or comment claims, check that it is still true. Before you trust a test, check what it
 compared on the day it was written.
+
+## In progress
+
+Nothing.
+
+## Queued
+
+Nothing. Open work stands in [`BACKLOG.md`](../../BACKLOG.md).

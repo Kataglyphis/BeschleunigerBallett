@@ -70,11 +70,5 @@ Device loss fault info: <the driver's description>
 The startup line `Device-loss diagnostics:` says what is on. The names are the frame's debug labels, so a new pass needs a
 `ScopedCmdLabel`. Every idle wait goes through `waitForDeviceIdleOrEndRun`, and a test fails on a dropped result.
 
-### Known issue: path tracing on the large dinosaur mesh
-
-On an RX 9070 XT, path tracing this mesh once lost the device. The cause is fixed and the tests pass on llvmpipe; the
-confirmation on that card is open in [`BACKLOG.md`](../../BACKLOG.md). To leave the three tests out there:
-
-```bash
---gtest_filter='GoldenRender.*:Integration.*:-GoldenRender.PathTracingAccumulatesAndConverges:GoldenRender.GuiInputSweepNeverCrashesOrLosesTheDevice:Integration.RenderModesSelectableInGui'
-```
+The device loss once seen on an RX 9070 XT and the filter that leaves its three tests out are in
+[GPU golden testing](gpu-golden-testing.md#known-issue-path-tracing-on-the-large-dinosaur-mesh).

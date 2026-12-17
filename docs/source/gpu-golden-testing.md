@@ -59,6 +59,15 @@ nerdctl run --rm --user 0:0 --device nvidia.com/gpu=all \
 - `VK_ICD_FILENAMES` hides the CPU device, so a pass can only come from the GPU.
 - The ASan build needs both options: the driver uses ASan's address range and leaks a little at exit.
 
+## Known issue: path tracing on the large dinosaur mesh
+
+On an RX 9070 XT, path tracing this mesh once lost the device. The cause is fixed and the tests pass on llvmpipe; the
+confirmation on that card is open in [`BACKLOG.md`](../../BACKLOG.md). To leave the three tests out there:
+
+```bash
+--gtest_filter='GoldenRender.*:Integration.*:-GoldenRender.PathTracingAccumulatesAndConverges:GoldenRender.GuiInputSweepNeverCrashesOrLosesTheDevice:Integration.RenderModesSelectableInGui'
+```
+
 ## Linux CI runs them on llvmpipe
 
 The family image has llvmpipe, a Vulkan device on the CPU with ray tracing. The `clang-tests` job runs the suites on x64
