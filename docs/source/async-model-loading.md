@@ -21,7 +21,7 @@ A model pays one submit per fill instead of one per texture and four per mesh (`
 760 MB about 12 instead of 69 for the textures alone;
 `Integration.AModelsTexturesUploadThroughOneStagingRingSubmit`,
 `Integration.AModelsMeshesUploadInTheSubmitItsTexturesTake`, which counts every single-use submit
-through `CommandBufferManager::singleUseSubmitCount`); a failed submit empties the textures it
+through `CommandBufferManager::singleUseSubmitCount`). A failed submit empties the textures it
 held, each slot getting the default texture, and leaves the buffers unwritten.
 
 **No fill waits for the GPU.** Every scene load uploads through the renderer's `UploadQueue`
@@ -59,7 +59,7 @@ Tests:
 them, the old object-description and punctual-light buffers, the punctual shadow cubes a changed
 shadowed-light count reallocated (`PunctualShadowMaps::takeRetired`) and the BLAS and TLAS the
 rebuild replaced (`ASManager::takeRetired`) to the renderer's `FrameRetireQueue`
-(`Src/GraphicsEngineVulkan/renderer/FrameRetireQueue.hpp`). Each frame submit is numbered; a retired resource waits for the
+(`Src/GraphicsEngineVulkan/renderer/FrameRetireQueue.hpp`). Each frame submit is numbered. A retired resource waits for the
 last frame submitted before it, and is released once an in-flight fence covering that frame has
 signaled (a fence signal covers every earlier submit on the queue). Every image's descriptor sets
 still name the replaced resources until its last frame is done, so the refresh only marks them
@@ -68,7 +68,7 @@ bindings before it records (`Integration.AReplacedModelOutlivesTheFramesInFlight
 with the rig's cubes kept and once with them reallocated).
 
 So `adoptParsed` must move every field `uploadParsed` reads, `meshRanges`
-included; miss one and the async path silently loads different geometry than
+included. Miss one and the async path silently loads different geometry than
 the synchronous one.
 
 ```mermaid
@@ -102,13 +102,13 @@ the startup notes when it has them, since Rust never opens a model they call mis
 OxidANT's `render_core::load_notice`, through the bridge. C++ has no fetch or upload stage to show.
 
 **A dropped file replaces the scene through the same split.** `Window`'s drop callback queues the
-paths; the renderer takes the last model of a drop and `Scene::beginModelReplaceAsync` parses it on
+paths. The renderer takes the last model of a drop and `Scene::beginModelReplaceAsync` parses it on
 the worker while the old scene draws. A drop while a parse runs, the startup load's or an earlier
 drop's, waits for it to end (`queuedModelReplace`, the newest winning) instead of joining it on the
 frame thread, and then supersedes it. `pollModelLoad` uploads the result first, then retires the
 old models behind the frames in flight, so a drop that does not parse or upload keeps the scene. A command-line
 or dropped file below `Resources/Models` goes by the path the library lists
-(`sceneConfig::libraryPathFor`), so the library marks its row; any other keeps its absolute path.
+(`sceneConfig::libraryPathFor`), so the library marks its row. Any other keeps its absolute path.
 The loaders take narrow paths, the ANSI code page on Windows, so a name that code page cannot hold
 is skipped with a warning. **The editor's library pick loads the same way** (since C7,
 `handleModelReloadRequest`): a pick during a parse waits as a drop does, never joining it on the
@@ -117,7 +117,7 @@ draws until the pick lands (`Integration.ALibraryPickKeepsTheSceneDrawingUntilIt
 replace that does not load keeps it (`SceneAsyncLoad.AFailedReplaceKeepsTheSceneItWouldReplace`, and
 the renderer keeps drawing it: `Integration.ALibraryPickThatFailsToLoadKeepsTheSceneDrawing`, which
 lists a broken file through `sceneConfig::addModelRowForTesting`, since the scan is cached per
-process); the synchronous `reloadModel`, which emptied the scene first, is gone. `addModel` stays
+process). The synchronous `reloadModel`, which emptied the scene first, is gone. `addModel` stays
 synchronous: a drain, the load, the refresh.
 
 ## One file, many meshes
@@ -140,7 +140,7 @@ farthest first by the squared distance from the eye to its world-bounds centre,
 through `buildTransparentScenePipeline` (src-alpha blending that accumulates
 coverage, depth test on, depth writes off). Deferred shades it forward after
 the lighting pass, against the geometry pass's depth. An OBJ is never
-double-sided; its `d` below 1 or `Tr` above 0 blends.
+double-sided. Its `d` below 1 or `Tr` above 0 blends.
 
 The type lives in its own module, `kataglyphis.vulkan.mesh_range`
 (`Src/GraphicsEngineVulkan/scene/MeshRange.ixx`), `export import`ed by `GltfLoader`. It exports
@@ -156,7 +156,7 @@ them into the staging memory. A sub-object is:
 - **glTF** — one **primitive**. Primitives already parse into disjoint
   contiguous vertex ranges, so the range is recorded directly.
 - **OBJ** — one **`usemtl` run**, ended by its `o`/`g` group or its
-  material; the range gets only the vertices its triangles use, so a vertex
+  material. The range gets only the vertices its triangles use, so a vertex
   two runs share is stored once per run.
 
 A single-primitive glTF or single-run OBJ yields exactly one range
