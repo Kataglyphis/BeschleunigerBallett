@@ -67,6 +67,7 @@ Prerequisites, both platforms, the scenes, packaging and troubleshooting:
 | WSL2 with an NVIDIA GPU | [docs/source/wsl2_vulkan.rst](docs/source/wsl2_vulkan.rst) |
 | Shaders: Slang to SPIR-V/WGSL, module names and ARM source/output proof | [docs/source/shader-build-pipeline.md](docs/source/shader-build-pipeline.md) |
 | One Slang source for both renderers | [docs/source/shader-sharing.md](docs/source/shader-sharing.md) |
+| Shared shader modules, one line each | [docs/source/shader-modules.md](docs/source/shader-modules.md) |
 | Model loading | [docs/source/model-loading.md](docs/source/model-loading.md) |
 | Model formats: the OBJ and glTF readers | [docs/source/model-formats.md](docs/source/model-formats.md) |
 | Async model loading, multi-mesh files | [docs/source/async-model-loading.md](docs/source/async-model-loading.md) |

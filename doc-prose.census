@@ -63,10 +63,10 @@ docs/source/shader-build-pipeline.md | avg-sentence | 19.3
 docs/source/shader-build-pipeline.md | long-share | 13.4
 docs/source/shader-build-pipeline.md | ids-per-k | 1.4
 docs/source/shader-build-pipeline.md | bold-per-k | 7.4
-docs/source/shader-sharing.md | avg-sentence | 27.3
-docs/source/shader-sharing.md | long-share | 34.0
-docs/source/shader-sharing.md | ids-per-k | 1.7
-docs/source/shader-sharing.md | bold-per-k | 4.5
+docs/source/shader-sharing.md | avg-sentence | 24.6
+docs/source/shader-sharing.md | long-share | 26.8
+docs/source/shader-sharing.md | ids-per-k | 0.0
+docs/source/shader-sharing.md | bold-per-k | 3.6
 docs/source/webgpu-srgb-audit.md | avg-sentence | 23.1
 docs/source/webgpu-srgb-audit.md | long-share | 33.3
 docs/source/webgpu-srgb-audit.md | ids-per-k | 3.0
