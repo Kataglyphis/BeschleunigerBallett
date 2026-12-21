@@ -189,7 +189,8 @@ the same steps. A push runs the merged jobs, whose matrix is the single part `al
   through `SkipWithMessage`, which the perf gate does not count; a benchmark reporting
   `error_occurred` fails the lane.
 - The `pester-tests` job runs `scripts/windows/tests/` with a pinned Pester 6.2.0, plus the hub's
-  `Repo.GeneratedArtifacts.Tests.ps1` over the pathspecs in `scripts/windows/generated-artifacts.txt`.
+  `Repo.GeneratedArtifacts.Tests.ps1` over the pathspecs in `scripts/windows/generated-artifacts.txt`
+  and its `CMakePresets.Integrity.Tests.ps1` over the presets.
   A wildcard ending in `/` matches nothing in git: write `**/__pycache__/*`.
   `Compare-PerfBaseline.Tests.ps1` allocates its fixture with the hub's `New-TestDir` and releases
   it with `Remove-TestDir` in `AfterAll`; keep the cleanup suite-scoped.

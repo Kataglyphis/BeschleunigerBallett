@@ -5,374 +5,140 @@
 		"minor": 1,
 		"patch": 0
 	},
+	"include": [
+		"third_party/ANTfrastructure/cmake/presets/KataglyphisPresets.json"
+	],
 	"configurePresets": [
 		{
 			"name": "linux-debug-clang",
 			"displayName": "Linux Debug Clang",
 			"description": "Go with Linux",
-			"generator": "Ninja",
-			"binaryDir": "${sourceDir}/build/",
-			"installDir": "${sourceDir}/build/",
-			"cacheVariables": {
-				"CMAKE_VERBOSE_MAKEFILE": "ON",
-				"CMAKE_BUILD_TYPE": "Debug",
-				"myproject_ENABLE_COVERAGE": "ON",
-				"CMAKE_C_COMPILER": "clang",
-				"CMAKE_CXX_COMPILER": "clang++",
-				"COMPILER_CACHE": "sccache",
-				"BUILD_TESTING": "TRUE"
-			},
-			"condition": {
-				"type": "equals",
-				"lhs": "${hostSystemName}",
-				"rhs": "Linux"
-			}
+			"inherits": [
+				"kataglyphis-coverage",
+				"kataglyphis-linux-debug-clang"
+			]
 		},
 		{
 			"name": "linux-profile-clang",
 			"displayName": "Linux Profile Clang",
 			"description": "Go with Linux",
-			"generator": "Ninja",
-			"binaryDir": "${sourceDir}/build/",
-			"installDir": "${sourceDir}/build/",
-			"cacheVariables": {
-				"CMAKE_VERBOSE_MAKEFILE": "ON",
-				"CMAKE_BUILD_TYPE": "RelWithDebInfo",
-				"CMAKE_C_COMPILER": "clang",
-				"CMAKE_CXX_COMPILER": "clang++",
-				"COMPILER_CACHE": "sccache",
-				"BUILD_TESTING": "TRUE"
-			},
-			"condition": {
-				"type": "equals",
-				"lhs": "${hostSystemName}",
-				"rhs": "Linux"
-			}
+			"inherits": "kataglyphis-linux-profile-clang"
 		},
 		{
 			"name": "linux-RelWithDebInfo-clang",
 			"displayName": "Linux RelWithDebInfo Clang",
 			"description": "Go with Linux",
-			"generator": "Ninja",
-			"binaryDir": "${sourceDir}/build/",
-			"installDir": "${sourceDir}/build/",
-			"cacheVariables": {
-				"CMAKE_VERBOSE_MAKEFILE": "ON",
-				"CMAKE_BUILD_TYPE": "RelWithDebInfo",
-				"CMAKE_C_COMPILER": "clang",
-				"CMAKE_CXX_COMPILER": "clang++",
-				"COMPILER_CACHE": "sccache",
-				"BUILD_TESTING": "FALSE"
-			},
-			"condition": {
-				"type": "equals",
-				"lhs": "${hostSystemName}",
-				"rhs": "Linux"
-			}
+			"inherits": "kataglyphis-linux-relwithdebinfo-clang"
 		},
 		{
 			"name": "linux-release-clang",
 			"displayName": "Linux Release Clang",
 			"description": "Go with Linux",
-			"generator": "Ninja",
-			"binaryDir": "${sourceDir}/build/",
-			"installDir": "${sourceDir}/build/",
-			"cacheVariables": {
-				"CMAKE_VERBOSE_MAKEFILE": "ON",
-				"CMAKE_BUILD_TYPE": "Release",
-				"CMAKE_C_COMPILER": "clang",
-				"CMAKE_CXX_COMPILER": "clang++",
-				"COMPILER_CACHE": "sccache",
-				"BUILD_TESTING": "FALSE"
-			},
-			"condition": {
-				"type": "equals",
-				"lhs": "${hostSystemName}",
-				"rhs": "Linux"
-			}
+			"inherits": "kataglyphis-linux-release-clang"
 		},
 		{
 			"name": "linux-riscv64-cross",
 			"displayName": "Linux riscv64 cross (Debug)",
 			"description": "riscv64 Debug build on the amd64 image; tests run under QEMU. Needs riscv64_cross_env (ANTfrastructure linux/scripts/lib/riscv64-cross.sh)",
-			"generator": "Ninja",
-			"toolchainFile": "$env{RISCV64_CMAKE_TOOLCHAIN_FILE}",
-			"binaryDir": "${sourceDir}/build-riscv64/",
-			"installDir": "${sourceDir}/build-riscv64/",
-			"cacheVariables": {
-				"CMAKE_VERBOSE_MAKEFILE": "ON",
-				"CMAKE_BUILD_TYPE": "Debug",
-				"Rust_CARGO_TARGET": "riscv64gc-unknown-linux-gnu",
-				"COMPILER_CACHE": "sccache",
-				"BUILD_TESTING": "TRUE",
-				"myproject_ENABLE_COVERAGE": "OFF",
-				"myproject_ENABLE_SANITIZER_ADDRESS": "OFF",
-				"myproject_ENABLE_SANITIZER_UNDEFINED": "OFF"
-			},
-			"condition": {
-				"type": "equals",
-				"lhs": "${hostSystemName}",
-				"rhs": "Linux"
-			}
+			"inherits": "kataglyphis-linux-riscv64-cross"
 		},
 		{
 			"name": "linux-debug-GNU",
 			"displayName": "Linux Debug GNU",
 			"description": "Go with Linux",
-			"generator": "Ninja",
-			"binaryDir": "${sourceDir}/build/",
-			"installDir": "${sourceDir}/build/",
-			"cacheVariables": {
-				"CMAKE_VERBOSE_MAKEFILE": "ON",
-				"CMAKE_BUILD_TYPE": "Debug",
-				"myproject_ENABLE_COVERAGE": "ON",
-				"CMAKE_C_COMPILER": "gcc",
-				"CMAKE_CXX_COMPILER": "g++",
-				"COMPILER_CACHE": "sccache",
-				"BUILD_TESTING": "TRUE"
-			},
-			"condition": {
-				"type": "equals",
-				"lhs": "${hostSystemName}",
-				"rhs": "Linux"
-			}
+			"inherits": [
+				"kataglyphis-coverage",
+				"kataglyphis-linux-debug-gnu"
+			]
 		},
 		{
 			"name": "linux-debug-tsan-clang",
 			"displayName": "Linux Debug Clang (ThreadSanitizer)",
 			"description": "Linux Debug with ThreadSanitizer",
-			"generator": "Ninja",
-			"binaryDir": "${sourceDir}/build-tsan-clang/",
-			"installDir": "${sourceDir}/build-tsan-clang/",
-			"cacheVariables": {
-				"CMAKE_VERBOSE_MAKEFILE": "ON",
-				"CMAKE_BUILD_TYPE": "Debug",
-				"CMAKE_C_COMPILER": "clang",
-				"CMAKE_CXX_COMPILER": "clang++",
-				"COMPILER_CACHE": "sccache",
-				"BUILD_TESTING": "TRUE",
-				"myproject_ENABLE_SANITIZER_THREAD": "ON",
-				"myproject_ENABLE_SANITIZER_ADDRESS": "OFF"
-			},
-			"condition": {
-				"type": "equals",
-				"lhs": "${hostSystemName}",
-				"rhs": "Linux"
-			}
+			"inherits": "kataglyphis-linux-debug-tsan-clang"
 		},
 		{
 			"name": "linux-debug-asan-clang",
 			"displayName": "Linux Debug Clang (AddressSanitizer)",
 			"description": "Linux Clang debug with AddressSanitizer + UBSan",
-			"generator": "Ninja",
+			"inherits": "kataglyphis-linux-debug-clang",
 			"binaryDir": "${sourceDir}/build-asan-clang/",
 			"installDir": "${sourceDir}/build-asan-clang/",
 			"cacheVariables": {
-				"CMAKE_VERBOSE_MAKEFILE": "ON",
-				"CMAKE_BUILD_TYPE": "Debug",
-				"CMAKE_C_COMPILER": "clang",
-				"CMAKE_CXX_COMPILER": "clang++",
-				"COMPILER_CACHE": "sccache",
-				"BUILD_TESTING": "TRUE",
 				"myproject_ENABLE_SANITIZER_THREAD": "OFF",
 				"myproject_ENABLE_SANITIZER_ADDRESS": "ON",
 				"myproject_ENABLE_SANITIZER_UNDEFINED": "ON"
-			},
-			"condition": {
-				"type": "equals",
-				"lhs": "${hostSystemName}",
-				"rhs": "Linux"
 			}
 		},
 		{
 			"name": "linux-fuzz-clang",
 			"displayName": "Linux Fuzz Clang",
 			"description": "FuzzTest's coverage-guided fuzzing mode with its own ASan, at -O1 (the hub's KataglyphisFuzzTest.cmake); the project's sanitizers and coverage off",
-			"generator": "Ninja",
-			"binaryDir": "${sourceDir}/build-fuzz/",
-			"installDir": "${sourceDir}/build-fuzz/",
+			"inherits": "kataglyphis-linux-fuzz-clang",
 			"cacheVariables": {
-				"CMAKE_VERBOSE_MAKEFILE": "ON",
-				"CMAKE_BUILD_TYPE": "Debug",
-				"CMAKE_C_COMPILER": "clang",
-				"CMAKE_CXX_COMPILER": "clang++",
-				"COMPILER_CACHE": "sccache",
-				"BUILD_TESTING": "TRUE",
-				"KATAGLYPHIS_FUZZING_MODE": "ON",
-				"myproject_ENABLE_SANITIZER_THREAD": "OFF",
-				"myproject_ENABLE_SANITIZER_ADDRESS": "OFF",
-				"myproject_ENABLE_SANITIZER_UNDEFINED": "OFF",
-				"myproject_ENABLE_COVERAGE": "OFF"
-			},
-			"condition": {
-				"type": "equals",
-				"lhs": "${hostSystemName}",
-				"rhs": "Linux"
+				"myproject_ENABLE_SANITIZER_THREAD": "OFF"
 			}
 		},
 		{
 			"name": "linux-debug-tsan-GNU",
 			"displayName": "Linux Debug GNU (ThreadSanitizer)",
 			"description": "Linux Debug with ThreadSanitizer",
-			"generator": "Ninja",
+			"inherits": [
+				"kataglyphis-tsan",
+				"kataglyphis-linux-debug-gnu"
+			],
 			"binaryDir": "${sourceDir}/build-tsan-gcc/",
-			"installDir": "${sourceDir}/build-tsan-gcc/",
-			"cacheVariables": {
-				"CMAKE_VERBOSE_MAKEFILE": "ON",
-				"CMAKE_BUILD_TYPE": "Debug",
-				"CMAKE_C_COMPILER": "gcc",
-				"CMAKE_CXX_COMPILER": "g++",
-				"COMPILER_CACHE": "sccache",
-				"BUILD_TESTING": "TRUE",
-				"myproject_ENABLE_SANITIZER_THREAD": "ON",
-				"myproject_ENABLE_SANITIZER_ADDRESS": "OFF"
-			},
-			"condition": {
-				"type": "equals",
-				"lhs": "${hostSystemName}",
-				"rhs": "Linux"
-			}
+			"installDir": "${sourceDir}/build-tsan-gcc/"
 		},
 		{
 			"name": "linux-profile-GNU",
 			"displayName": "Linux Profile GNU",
 			"description": "Go with Linux",
-			"generator": "Ninja",
-			"binaryDir": "${sourceDir}/build/",
-			"installDir": "${sourceDir}/build/",
-			"cacheVariables": {
-				"CMAKE_VERBOSE_MAKEFILE": "ON",
-				"CMAKE_BUILD_TYPE": "RelWithDebInfo",
-				"CMAKE_C_COMPILER": "gcc",
-				"CMAKE_CXX_COMPILER": "g++",
-				"COMPILER_CACHE": "sccache",
-				"BUILD_TESTING": "TRUE"
-			},
-			"condition": {
-				"type": "equals",
-				"lhs": "${hostSystemName}",
-				"rhs": "Linux"
-			}
+			"inherits": "kataglyphis-linux-profile-gnu"
 		},
 		{
 			"name": "linux-RelWithDebInfo-GNU",
 			"displayName": "Linux RelWithDebInfo GNU",
 			"description": "Go with Linux",
-			"generator": "Ninja",
-			"binaryDir": "${sourceDir}/build/",
-			"installDir": "${sourceDir}/build/",
-			"cacheVariables": {
-				"CMAKE_VERBOSE_MAKEFILE": "ON",
-				"CMAKE_BUILD_TYPE": "RelWithDebInfo",
-				"CMAKE_C_COMPILER": "gcc",
-				"CMAKE_CXX_COMPILER": "g++",
-				"COMPILER_CACHE": "sccache",
-				"BUILD_TESTING": "FALSE"
-			},
-			"condition": {
-				"type": "equals",
-				"lhs": "${hostSystemName}",
-				"rhs": "Linux"
-			}
+			"inherits": "kataglyphis-linux-relwithdebinfo-gnu"
 		},
 		{
 			"name": "linux-release-GNU",
 			"displayName": "Linux Release GNU",
 			"description": "Go with Linux",
-			"generator": "Ninja",
-			"binaryDir": "${sourceDir}/build/",
-			"installDir": "${sourceDir}/build/",
-			"cacheVariables": {
-				"CMAKE_VERBOSE_MAKEFILE": "ON",
-				"CMAKE_BUILD_TYPE": "Release",
-				"CMAKE_C_COMPILER": "gcc",
-				"CMAKE_CXX_COMPILER": "g++",
-				"COMPILER_CACHE": "sccache",
-				"BUILD_TESTING": "FALSE"
-			},
-			"condition": {
-				"type": "equals",
-				"lhs": "${hostSystemName}",
-				"rhs": "Linux"
-			}
-		},
-		{
-			"name": "x64-ClangCL-Windows-Base",
-			"hidden": true,
-			"description": "Windows and Clang",
-			"generator": "Ninja",
-			"cacheVariables": {
-				"CMAKE_VERBOSE_MAKEFILE": "ON",
-				"CMAKE_C_COMPILER": "clang-cl",
-				"CMAKE_CXX_COMPILER": "clang-cl",
-				"COMPILER_CACHE": "sccache",
-				"myproject_ENABLE_COVERAGE": "OFF"
-			},
-			"condition": {
-				"type": "equals",
-				"lhs": "${hostSystemName}",
-				"rhs": "Windows"
-			}
-		},
-		{
-			"name": "x64-ClangCL-Windows-Debug-Base",
-			"hidden": true,
-			"inherits": "x64-ClangCL-Windows-Base",
-			"cacheVariables": {
-				"CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
-				"CMAKE_BUILD_TYPE": "Debug",
-				"BUILD_TESTING": "TRUE"
-			}
-		},
-		{
-			"name": "x64-ClangCL-Windows-RelWithDebInfo-Base",
-			"hidden": true,
-			"inherits": "x64-ClangCL-Windows-Base",
-			"binaryDir": "${sourceDir}/build_release/",
-			"installDir": "${sourceDir}/build_release/",
-			"cacheVariables": {
-				"CMAKE_BUILD_TYPE": "RelWithDebInfo",
-				"BUILD_TESTING": "FALSE",
-				"myproject_ENABLE_COVERAGE": "OFF"
-			}
-		},
-		{
-			"name": "x64-ClangCL-Windows-Release-Base",
-			"hidden": true,
-			"inherits": "x64-ClangCL-Windows-Base",
-			"binaryDir": "${sourceDir}/build_release/",
-			"installDir": "${sourceDir}/build_release/",
-			"cacheVariables": {
-				"CMAKE_BUILD_TYPE": "Release",
-				"BUILD_TESTING": "FALSE"
-			}
+			"inherits": "kataglyphis-linux-release-gnu"
 		},
 		{
 			"name": "x64-ClangCL-Windows-RelWithDebInfo",
-			"inherits": "x64-ClangCL-Windows-RelWithDebInfo-Base"
+			"inherits": "kataglyphis-windows-relwithdebinfo-clang-cl",
+			"cacheVariables": {
+				"myproject_ENABLE_COVERAGE": "OFF"
+			}
 		},
 		{
 			"name": "x64-ClangCL-Windows-Profile",
-			"inherits": "x64-ClangCL-Windows-RelWithDebInfo-Base",
-			"binaryDir": "${sourceDir}/build-clangcl-profile/",
-			"installDir": "${sourceDir}/build-clangcl-profile/",
+			"inherits": "kataglyphis-windows-profile-clang-cl",
 			"cacheVariables": {
-				"BUILD_TESTING": "TRUE"
+				"myproject_ENABLE_COVERAGE": "OFF"
 			}
 		},
 		{
 			"name": "x64-ClangCL-Windows-Debug",
-			"inherits": "x64-ClangCL-Windows-Debug-Base",
-			"binaryDir": "${sourceDir}/build-clangcl-debug/",
-			"installDir": "${sourceDir}/build-clangcl-debug/"
+			"inherits": "kataglyphis-windows-debug-clang-cl",
+			"cacheVariables": {
+				"myproject_ENABLE_COVERAGE": "OFF",
+				"CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+			}
 		},
 		{
 			"name": "x64-ClangCL-Windows-Debug-ASan",
-			"inherits": "x64-ClangCL-Windows-Debug-Base",
 			"description": "Windows and Clang (AddressSanitizer)",
+			"inherits": "kataglyphis-windows-debug-clang-cl",
 			"binaryDir": "${sourceDir}/build-clangcl-asan/",
 			"installDir": "${sourceDir}/build-clangcl-asan/",
 			"cacheVariables": {
+				"myproject_ENABLE_COVERAGE": "OFF",
+				"CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
 				"myproject_ENABLE_SANITIZER_THREAD": "OFF",
 				"myproject_ENABLE_SANITIZER_ADDRESS": "ON",
 				"myproject_ENABLE_SANITIZER_UNDEFINED": "OFF"
@@ -380,9 +146,10 @@
 		},
 		{
 			"name": "x64-ClangCL-Windows-Release",
-			"inherits": "x64-ClangCL-Windows-Release-Base",
-			"binaryDir": "${sourceDir}/build-clangcl-release/",
-			"installDir": "${sourceDir}/build-clangcl-release/"
+			"inherits": "kataglyphis-windows-release-clang-cl",
+			"cacheVariables": {
+				"myproject_ENABLE_COVERAGE": "OFF"
+			}
 		}
 	],
 	"buildPresets": [
@@ -491,73 +258,52 @@
 	],
 	"testPresets": [
 		{
-			"name": "default",
-			"configurePreset": "linux-debug-clang",
-			"output": {
-				"outputOnFailure": true
-			},
-			"execution": {
-				"noTestsAction": "error",
-				"stopOnFailure": true
-			}
+			"name": "test-linux-debug-clang",
+			"inherits": "kataglyphis-test",
+			"configurePreset": "linux-debug-clang"
 		},
 		{
 			"name": "test-linux-debug-GNU",
+			"inherits": "kataglyphis-test",
 			"configurePreset": "linux-debug-GNU",
 			"description": "Linux GNU debug tests",
-			"output": {
-				"outputOnFailure": true
-			},
 			"execution": {
-				"noTestsAction": "error",
 				"stopOnFailure": false
 			}
 		},
 		{
 			"name": "test-x64-ClangCL-Windows-Debug",
+			"inherits": "kataglyphis-test",
 			"configurePreset": "x64-ClangCL-Windows-Debug",
 			"description": "Windows ClangCL debug tests (ASan)",
-			"output": {
-				"outputOnFailure": true
-			},
 			"execution": {
-				"noTestsAction": "error",
 				"stopOnFailure": false
 			}
 		},
 		{
 			"name": "test-x64-ClangCL-Windows-Debug-ASan",
+			"inherits": "kataglyphis-test",
 			"configurePreset": "x64-ClangCL-Windows-Debug-ASan",
 			"description": "Windows ClangCL AddressSanitizer tests",
-			"output": {
-				"outputOnFailure": true
-			},
 			"execution": {
-				"noTestsAction": "error",
 				"stopOnFailure": false
 			}
 		},
 		{
 			"name": "test-x64-ClangCL-Windows-Profile",
+			"inherits": "kataglyphis-test",
 			"configurePreset": "x64-ClangCL-Windows-Profile",
 			"description": "Windows ClangCL profile (benchmarks)",
-			"output": {
-				"outputOnFailure": true
-			},
 			"execution": {
-				"noTestsAction": "error",
 				"stopOnFailure": false
 			}
 		},
 		{
 			"name": "test-linux-debug-asan-clang",
+			"inherits": "kataglyphis-test",
 			"configurePreset": "linux-debug-asan-clang",
 			"description": "Linux Clang AddressSanitizer tests",
-			"output": {
-				"outputOnFailure": true
-			},
 			"execution": {
-				"noTestsAction": "error",
 				"stopOnFailure": false
 			}
 		}
@@ -574,7 +320,7 @@
 		{
 			"name": "linux-release-deb",
 			"displayName": "Linux Release TGZ+DEB",
-			"description": "Erzeugt TGZ und DEB Package f\u00fcr Release",
+			"description": "Erzeugt TGZ und DEB Package für Release",
 			"configurePreset": "linux-release-clang",
 			"generators": [
 				"TGZ",
@@ -619,7 +365,7 @@
 				},
 				{
 					"type": "test",
-					"name": "default"
+					"name": "test-linux-debug-clang"
 				},
 				{
 					"type": "package",

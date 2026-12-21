@@ -77,3 +77,9 @@ jobs:
         with:
           path: third_party/ANTfrastructure/shared/windows/tests/Repo.GeneratedArtifacts.Tests.ps1
           version: '6.2.0'
+
+      - name: Run the hub's CMake presets suite
+        uses: Kataglyphis/ANTfrastructure/.github/actions/run-pester-suite@develop
+        with:
+          path: third_party/ANTfrastructure/shared/windows/tests/CMakePresets.Integrity.Tests.ps1
+          version: '6.2.0'

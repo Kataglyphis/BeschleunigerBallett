@@ -12,6 +12,13 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Changed (2026-12-21, the CMake presets come from the hub)
+
+- `CMakePresets.json` inherits ANTfrastructure's hidden base presets; every other resolved value stays the same. Renamed
+  with the hub's spelling: the test preset `default` is `test-linux-debug-clang`, and `x64-ClangCL-Windows-RelWithDebInfo`
+  builds in `build-clangcl-relwithdebinfo/`.
+- The hub's `CMakePresets.Integrity.Tests.ps1` replaces this repo's own suite.
+
 ### Fixed (2026-12-21, the Windows Release build gets its extra CMake arguments)
 
 - A comment line after a backtick ended the `Invoke-ConfiguredBuild` call in `Build-Windows.ps1`, so `-ConfigureExtraArgs` ran
