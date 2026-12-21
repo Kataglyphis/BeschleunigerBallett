@@ -16,7 +16,7 @@ the GitHub releases themselves.
 
 - `Build-Windows.ps1` hands its steps to ANTfrastructure's `Invoke-CmakeProductBuild.ps1`, which reads
   `Build-Windows.config.psd1`. The Slang precompile, the staged validation layer with its WGSL and the MSIX license
-  check stay here as hooks in `scripts/windows/modules/Ballett.BuildHooks.psm1`. The hub moves to `fa38aa0`.
+  check stay here as hooks in `scripts/windows/modules/Ballett.BuildHooks.psm1`. The hub moves to `ae4146f`.
 - The WebDAV credentials come only from `WEBDAV_HOSTNAME`, `WEBDAV_USERNAME`, `WEBDAV_PASSWORD` and `REMOTE_BASE_PATH`;
   the `-WebDav*` and `-RemoteBasePath` parameters are gone, and so is `-LocalAssetsFolder`.
 - `-SkipBuild` now skips the package and the bundle too, since there is no fresh build to pack.
