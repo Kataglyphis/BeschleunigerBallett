@@ -62,7 +62,7 @@ jobs:
       - name: Check locked formatter wiring
         shell: pwsh
         # Rooted: the hub harness resolves a relative -ScriptPath against the hub, not this checkout.
-        run: pwsh -NoProfile -File third_party/ANTfrastructure/shared/windows/tests/Test-CmakeUvProjectWiring.ps1 -ScriptPath (Join-Path $PWD 'scripts/windows/Build-Windows.ps1') -CommandName Invoke-CmakeFormatStep
+        run: pwsh -NoProfile -File third_party/ANTfrastructure/shared/windows/tests/Test-CmakeUvProjectWiring.ps1 -ScriptPath (Join-Path $PWD 'third_party/ANTfrastructure/windows/scripts/modules/WindowsCMakeProduct.Common.psm1') -CommandName Invoke-CmakeFormatStep
 
       # Pinned to the hub's :latest copy, so the runner's own Pester cannot move the lane.
       - name: Run Pester suites (pinned 6.2.0)

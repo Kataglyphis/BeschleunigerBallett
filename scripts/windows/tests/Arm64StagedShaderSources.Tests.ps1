@@ -1,8 +1,10 @@
 #requires -Version 7.0
 
-# This runs the source-copy loop; it does not cross-compile or execute the staged binaries.
+# This stages the settings' source list with the hub's copier; it does not cross-compile or execute the staged binaries.
 BeforeAll {
-    Import-Module (Join-Path $PSScriptRoot '..\..\..\third_party\ANTfrastructure\windows\scripts\tests\TestHarness.psm1') -Function Get-TestSourceCopyLoopText, Invoke-TestSourceCopyLoop, Get-TestScriptCommands, Get-ScriptFunctionDefinition -ErrorAction Stop
+    Import-Module (Join-Path $PSScriptRoot '..\..\..\third_party\ANTfrastructure\windows\scripts\tests\TestHarness.psm1') -Function Get-TestScriptCommands, Get-ScriptFunctionDefinition -ErrorAction Stop
+    Import-Module (Join-Path $PSScriptRoot '..\..\..\third_party\ANTfrastructure\windows\scripts\modules\WindowsCrossBundle.Common.psm1') -DisableNameChecking -ErrorAction Stop
+    $script:stage = (Import-PowerShellDataFile -LiteralPath (Join-Path $PSScriptRoot '..\Build-Windows.config.psd1')).StageTests
     function Assert-WgslEmissionWiring {
         param([Parameter(Mandatory)][string]$ScriptPath)
         foreach ($check in @(
@@ -20,7 +22,7 @@ BeforeAll {
             })
             if ($selected.Count -ne 1) { throw "Expected one $($check.Command) call with $($check.Text), found $($selected.Count)" }
         }
-        $precompile = (Get-ScriptFunctionDefinition -ScriptPath $ScriptPath -FunctionName Invoke-SlangShaderPrecompile).ToString()
+        $precompile = (Get-ScriptFunctionDefinition -ScriptPath $ScriptPath -FunctionName Invoke-BallettSlangPrecompile).ToString()
         $snapshotAt = $precompile.IndexOf('Copy-SlangPinnedWgslSnapshot -Mappings')
         $compilerAt = $precompile.IndexOf('& $compileSlangScript')
         $assertAt = $precompile.IndexOf('Assert-SlangWgslOutputsMatch -Mappings')
@@ -29,8 +31,9 @@ BeforeAll {
         }
     }
     function Invoke-StageSourceCopyFixture {
-        param([Parameter(Mandatory)][string]$Loop, [Parameter(Mandatory)][string]$Root)
-        Invoke-TestSourceCopyLoop -Loop $Loop -Root $Root -SourceVariableName workspacePath -DestinationVariableName tests -Files @{
+        param([Parameter(Mandatory)][string[]]$Directories, [Parameter(Mandatory)][string]$Root)
+        $source = Join-Path $Root 'src'
+        $files = [ordered]@{
             'Resources\ShadersSlang\build\spirv\fixture.spv' = 'compiled'
             'Resources\ShadersSlang\rasterizer\rasterizer.slang' = 'local'
             'Resources\Models\Dinosaurs\fixture.txt' = 'model'
@@ -42,62 +45,71 @@ BeforeAll {
             'third_party\OxidANT\crates\assets\tests\assets\cube.glb' = 'fixture'
             'third_party\OxidANT\crates\render_core\tests\vectors\frustum_verdicts.json' = 'verdicts'
         }
+        foreach ($loose in $script:stage.Files) { $files[$loose] = 'loose' }
+        foreach ($rel in $files.Keys) {
+            $path = Join-Path $source ($rel -replace '[\\/]', [IO.Path]::DirectorySeparatorChar)
+            $null = New-Item -ItemType Directory -Force -Path (Split-Path -Parent $path)
+            [IO.File]::WriteAllText($path, $files[$rel])
+        }
+        $tests = Join-Path $Root 'tests'
+        Copy-StagedTestSources -SourceRoot $source -Destination $tests -Directories $Directories -Files $script:stage.Files
+        return $tests
     }
+    function Get-StagedPath([string]$Root, [string]$Rel) { Join-Path $Root ($Rel -replace '[\\/]', [IO.Path]::DirectorySeparatorChar) }
 }
 
 Describe 'ARM64 staged shader source closure' {
     BeforeAll {
-        $script:copyLoop = Get-TestSourceCopyLoopText -ScriptPath (Join-Path $PSScriptRoot '..\Build-Windows.ps1') -LoopVariable rel -ConditionContains 'Resources\ShadersSlang'
+        $script:dirs = @($script:stage.Directories)
+        function Get-Without([string]$Entry) {
+            $left = @($script:dirs | Where-Object { $_ -ne $Entry })
+            ($left.Count -lt $script:dirs.Count) | Should -Be $true
+            return $left
+        }
     }
 
     It 'keeps local and pinned Slang sources at their canonical paths' {
         $owner = Join-Path $PSScriptRoot '..\..\..\third_party\OxidANT\shaders\forward\forward.slang'
         (Test-Path -LiteralPath $owner -PathType Leaf) | Should -Be $true
         (Test-Path -LiteralPath (Join-Path $PSScriptRoot '..\..\..\Resources\ShadersSlang\rasterizer\rasterizer.slang') -PathType Leaf) | Should -Be $true
-        $stage = Invoke-StageSourceCopyFixture -Loop $script:copyLoop -Root (Join-Path $TestDrive 'control')
-        $owned = Join-Path $stage 'third_party\OxidANT\shaders\forward\forward.slang'
-        (Get-Content -LiteralPath $owned -Raw) | Should -Be 'owned'
-        (Get-Content -LiteralPath (Join-Path $stage 'Resources\ShadersSlang\rasterizer\rasterizer.slang') -Raw) | Should -Be 'local'
-        (Get-Content -LiteralPath (Join-Path $stage 'Resources\ShadersSlang\build\spirv\fixture.spv') -Raw) | Should -Be 'compiled'
-        (Test-Path -LiteralPath (Join-Path $stage 'Resources\ShadersSlang\forward\forward.slang')) | Should -Be $false
+        $stage = Invoke-StageSourceCopyFixture -Directories $script:dirs -Root (Join-Path $TestDrive 'control')
+        (Get-Content -LiteralPath (Get-StagedPath $stage 'third_party\OxidANT\shaders\forward\forward.slang') -Raw) | Should -Be 'owned'
+        (Get-Content -LiteralPath (Get-StagedPath $stage 'Resources\ShadersSlang\rasterizer\rasterizer.slang') -Raw) | Should -Be 'local'
+        (Get-Content -LiteralPath (Get-StagedPath $stage 'Resources\ShadersSlang\build\spirv\fixture.spv') -Raw) | Should -Be 'compiled'
+        (Test-Path -LiteralPath (Get-StagedPath $stage 'Resources\ShadersSlang\forward\forward.slang')) | Should -Be $false
+        (Get-Content -LiteralPath (Get-StagedPath $stage 'Resources\Models\suzanne.obj') -Raw) | Should -Be 'loose'
     }
 
     It 'fails the source closure when the owner path is removed' {
-        $mutant = $script:copyLoop.Replace(", 'third_party\OxidANT\shaders'", '')
-        ($mutant -ne $script:copyLoop) | Should -Be $true
-        $stage = Invoke-StageSourceCopyFixture -Loop $mutant -Root (Join-Path $TestDrive 'mutant')
-        (Test-Path -LiteralPath (Join-Path $stage 'third_party\OxidANT\shaders\forward\forward.slang')) | Should -Be $false
+        $stage = Invoke-StageSourceCopyFixture -Directories (Get-Without 'third_party/OxidANT/shaders') -Root (Join-Path $TestDrive 'mutant')
+        (Test-Path -LiteralPath (Get-StagedPath $stage 'third_party\OxidANT\shaders\forward\forward.slang')) | Should -Be $false
     }
 
     It 'stages the glTF fixtures and frustum verdicts the CPU suites read from OxidANT' {
-        $stage = Invoke-StageSourceCopyFixture -Loop $script:copyLoop -Root (Join-Path $TestDrive 'fixtures')
-        (Get-Content -LiteralPath (Join-Path $stage 'third_party\OxidANT\crates\assets\tests\assets\cube.glb') -Raw) | Should -Be 'fixture'
-        (Get-Content -LiteralPath (Join-Path $stage 'third_party\OxidANT\crates\render_core\tests\vectors\frustum_verdicts.json') -Raw) | Should -Be 'verdicts'
-        $mutant = $script:copyLoop.Replace(", 'third_party\OxidANT\crates\assets\tests\assets'", '')
-        ($mutant -ne $script:copyLoop) | Should -Be $true
-        $stage = Invoke-StageSourceCopyFixture -Loop $mutant -Root (Join-Path $TestDrive 'no-fixtures')
-        (Test-Path -LiteralPath (Join-Path $stage 'third_party\OxidANT\crates\assets\tests\assets\cube.glb')) | Should -Be $false
-        $mutant = $script:copyLoop.Replace(", 'third_party\OxidANT\crates\render_core\tests\vectors'", '')
-        ($mutant -ne $script:copyLoop) | Should -Be $true
-        $stage = Invoke-StageSourceCopyFixture -Loop $mutant -Root (Join-Path $TestDrive 'no-verdicts')
-        (Test-Path -LiteralPath (Join-Path $stage 'third_party\OxidANT\crates\render_core\tests\vectors\frustum_verdicts.json')) | Should -Be $false
+        $stage = Invoke-StageSourceCopyFixture -Directories $script:dirs -Root (Join-Path $TestDrive 'fixtures')
+        (Get-Content -LiteralPath (Get-StagedPath $stage 'third_party\OxidANT\crates\assets\tests\assets\cube.glb') -Raw) | Should -Be 'fixture'
+        (Get-Content -LiteralPath (Get-StagedPath $stage 'third_party\OxidANT\crates\render_core\tests\vectors\frustum_verdicts.json') -Raw) | Should -Be 'verdicts'
+        $stage = Invoke-StageSourceCopyFixture -Directories (Get-Without 'third_party/OxidANT/crates/assets/tests/assets') -Root (Join-Path $TestDrive 'no-fixtures')
+        (Test-Path -LiteralPath (Get-StagedPath $stage 'third_party\OxidANT\crates\assets\tests\assets\cube.glb')) | Should -Be $false
+        $stage = Invoke-StageSourceCopyFixture -Directories (Get-Without 'third_party/OxidANT/crates/render_core/tests/vectors') -Root (Join-Path $TestDrive 'no-verdicts')
+        (Test-Path -LiteralPath (Get-StagedPath $stage 'third_party\OxidANT\crates\render_core\tests\vectors\frustum_verdicts.json')) | Should -Be $false
     }
 
     It 'fails the source closure when only compiled Vulkan shaders are staged' {
-        $mutant = $script:copyLoop.Replace("'Resources\ShadersSlang'", "'Resources\ShadersSlang\build'")
-        ($mutant -ne $script:copyLoop) | Should -Be $true
-        $stage = Invoke-StageSourceCopyFixture -Loop $mutant -Root (Join-Path $TestDrive 'compiled-only')
-        (Test-Path -LiteralPath (Join-Path $stage 'Resources\ShadersSlang\rasterizer\rasterizer.slang')) | Should -Be $false
+        $mutant = @($script:dirs | ForEach-Object { if ($_ -eq 'Resources/ShadersSlang') { 'Resources/ShadersSlang/build' } else { $_ } })
+        ($mutant -join '|') | Should -Not -Be ($script:dirs -join '|')
+        $stage = Invoke-StageSourceCopyFixture -Directories $mutant -Root (Join-Path $TestDrive 'compiled-only')
+        (Test-Path -LiteralPath (Get-StagedPath $stage 'Resources\ShadersSlang\rasterizer\rasterizer.slang')) | Should -Be $false
     }
 
     # This wiring check cannot prove slangc ran; the shared parity fixture and CI compiler do.
     It 'requires fresh WGSL parity before staging and rejects a removed proof' {
-        $driver = Join-Path $PSScriptRoot '..\Build-Windows.ps1'
+        $driver = Join-Path $PSScriptRoot '..\modules\Ballett.BuildHooks.psm1'
         Assert-WgslEmissionWiring -ScriptPath $driver
         $source = Get-Content -LiteralPath $driver -Raw
         $mutant = $source.Replace('Assert-SlangWgslOutputsMatch -Mappings', 'Write-Output -Mappings')
         ($mutant -ne $source) | Should -Be $true
-        $path = Join-Path $TestDrive 'without-wgsl-proof.ps1'
+        $path = Join-Path $TestDrive 'without-wgsl-proof.psm1'
         [IO.File]::WriteAllText($path, $mutant)
         $failure = $null
         try { Assert-WgslEmissionWiring -ScriptPath $path } catch { $failure = $_.Exception.Message }

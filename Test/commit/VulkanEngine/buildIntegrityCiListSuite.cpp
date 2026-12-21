@@ -318,7 +318,7 @@ TEST(BuildIntegrity, TheWindowsRunnersStartTheFuzzSuiteCMakeBuilds)
     ASSERT_FALSE(suite.empty()) << "found no kataglyphis_add_fuzz_suite(<name> ...) in Test/fuzz/CMakeLists.txt";
 
     std::vector<std::string> missing;
-    for (const char *script : { "Invoke-WindowsLane.ps1", "Invoke-ClangClDebug.ps1", "Build-Windows.ps1" }) {
+    for (const char *script : { "Invoke-WindowsLane.ps1", "Invoke-ClangClDebug.ps1", "Build-Windows.config.psd1" }) {
         const fs::path path = repo_root / "scripts" / "windows" / script;
         const auto lines = readFileLines(path);
         ASSERT_TRUE(lines.has_value()) << "could not open " << path.string();

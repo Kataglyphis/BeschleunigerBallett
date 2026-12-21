@@ -194,7 +194,7 @@ Other helpers, also through the launcher: `scripts/linux/run-ctest.sh`, `scripts
 
 ## Windows Workflow
 
-`Build-Windows.ps1` runs configuration, build, formatting, clang-tidy, tests and packaging from one entry point. Configurations: `clangcl-debug` (Debug with ASAN/UBSan), `clangcl-profile` (RelWithDebInfo with benchmarks), `clangcl-release`.
+`Build-Windows.ps1` runs configuration, build, formatting, clang-tidy, tests and packaging from one entry point. It runs the hub's `Invoke-CmakeProductBuild.ps1`. That reads `Build-Windows.config.psd1`. The hooks live in `scripts/windows/modules/Ballett.BuildHooks.psm1`. Configurations: `clangcl-debug` (Debug with ASAN/UBSan), `clangcl-profile` (RelWithDebInfo with benchmarks), `clangcl-release`.
 
 ```pwsh
 # single configuration
@@ -294,7 +294,7 @@ package verifier reads the completed MSIX to check the project license, the
 Crytek Sponza CC BY 3.0 text and its provenance notice, every mapped
 third-party text, GSL's and abseil's, and the crate manifest.
 
-CI fetches the certificate over WebDAV instead of committing it: `Build-Windows.ps1 -WebDavHostname/-WebDavUsername/-WebDavPassword/-RemoteBasePath` (the "Build, test, package (x64)" job of `.github/workflows/windows-x64.yml`, which passes the `WEBDAV_*` secrets) drives ANTfrastructure's `third_party/ANTfrastructure/windows/scripts/certificates/download_webdav_files.py` through the `WindowsWebDav.Common` module (`--extension .pfx`). Generating and importing certificates: ANTfrastructure `third_party/ANTfrastructure/windows/scripts/certificates/README.md`.
+CI fetches the certificate over WebDAV instead of committing it. The "Build, test, package (x64)" job of `.github/workflows/windows-x64.yml` sets `WEBDAV_HOSTNAME`, `WEBDAV_USERNAME`, `WEBDAV_PASSWORD` and `REMOTE_BASE_PATH` from secrets. With them `Build-Windows.ps1` drives ANTfrastructure's `third_party/ANTfrastructure/windows/scripts/certificates/download_webdav_files.py` through the `WindowsWebDav.Common` module (`--extension .pfx`). Generating and importing certificates: ANTfrastructure `third_party/ANTfrastructure/windows/scripts/certificates/README.md`.
 
 ## Shader Include Workflow
 

@@ -12,6 +12,16 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Changed (2026-12-21, the Windows build is the hub's driver)
+
+- `Build-Windows.ps1` hands its steps to ANTfrastructure's `Invoke-CmakeProductBuild.ps1`, which reads
+  `Build-Windows.config.psd1`. The Slang precompile, the staged validation layer with its WGSL and the MSIX license
+  check stay here as hooks in `scripts/windows/modules/Ballett.BuildHooks.psm1`. The hub moves to `fa38aa0`.
+- The WebDAV credentials come only from `WEBDAV_HOSTNAME`, `WEBDAV_USERNAME`, `WEBDAV_PASSWORD` and `REMOTE_BASE_PATH`;
+  the `-WebDav*` and `-RemoteBasePath` parameters are gone, and so is `-LocalAssetsFolder`.
+- `-SkipBuild` now skips the package and the bundle too, since there is no fresh build to pack.
+- The arm64 ASan suite's `tests.json` entry names `debug_crt`, so the hub's runner finds the debug CRT itself.
+
 ### Changed (2026-12-21, the fetched dependencies are pinned in the hub)
 
 - Abseil, googletest, GSL and Corrosion come from the hub's `cmake/FamilyDependencies.cmake`. googletest is now its release
