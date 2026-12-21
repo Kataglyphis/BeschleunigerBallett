@@ -1,16 +1,24 @@
 include(FetchContent)
 
 function(_myproject_collect_targets_recursive dir out_var)
-  get_property(_dir_targets DIRECTORY "${dir}" PROPERTY BUILDSYSTEM_TARGETS)
+  get_property(
+    _dir_targets
+    DIRECTORY "${dir}"
+    PROPERTY BUILDSYSTEM_TARGETS)
   set(_targets ${_dir_targets})
 
-  get_property(_subdirs DIRECTORY "${dir}" PROPERTY SUBDIRECTORIES)
+  get_property(
+    _subdirs
+    DIRECTORY "${dir}"
+    PROPERTY SUBDIRECTORIES)
   foreach(_subdir IN LISTS _subdirs)
     _myproject_collect_targets_recursive("${_subdir}" _subdir_targets)
     list(APPEND _targets ${_subdir_targets})
   endforeach()
 
-  set(${out_var} "${_targets}" PARENT_SCOPE)
+  set(${out_var}
+      "${_targets}"
+      PARENT_SCOPE)
 endfunction()
 
 function(_myproject_add_system_interface_library target)
@@ -18,21 +26,41 @@ function(_myproject_add_system_interface_library target)
   target_include_directories(${target} SYSTEM INTERFACE ${ARGN})
 endfunction()
 
-function(_myproject_set_cache_bool variable value description)
-  set(${variable} ${value} CACHE BOOL "${description}")
+function(
+  _myproject_set_cache_bool
+  variable
+  value
+  description)
+  set(${variable}
+      ${value}
+      CACHE BOOL "${description}")
 endfunction()
 
-function(_myproject_force_cache_bool variable value description)
-  set(${variable} ${value} CACHE BOOL "${description}" FORCE)
+function(
+  _myproject_force_cache_bool
+  variable
+  value
+  description)
+  set(${variable}
+      ${value}
+      CACHE BOOL "${description}" FORCE)
 endfunction()
 
-function(_myproject_force_cache_string variable value description)
-  set(${variable} "${value}" CACHE STRING "${description}" FORCE)
+function(
+  _myproject_force_cache_string
+  variable
+  value
+  description)
+  set(${variable}
+      "${value}"
+      CACHE STRING "${description}" FORCE)
 endfunction()
 
 function(_myproject_collect_external_targets out_var)
   _myproject_collect_targets_recursive("${CMAKE_CURRENT_BINARY_DIR}" _external_targets)
-  set(${out_var} "${_external_targets}" PARENT_SCOPE)
+  set(${out_var}
+      "${_external_targets}"
+      PARENT_SCOPE)
 endfunction()
 
 function(_myproject_set_msvc_runtime_if_linkable target runtime_library)
@@ -51,26 +79,40 @@ endfunction()
 function(_myproject_resolve_kompute_vulkan_version out_var)
   if(DEFINED Vulkan_VERSION)
     set(_myproject_kompute_vulkan_version "${Vulkan_VERSION}")
-  elseif(DEFINED VULKAN_VERSION_MAJOR AND DEFINED VULKAN_VERSION_MINOR AND DEFINED VULKAN_VERSION_PATCH)
+  elseif(
+    DEFINED VULKAN_VERSION_MAJOR
+    AND DEFINED VULKAN_VERSION_MINOR
+    AND DEFINED VULKAN_VERSION_PATCH)
     set(_myproject_kompute_vulkan_version "${VULKAN_VERSION_MAJOR}.${VULKAN_VERSION_MINOR}.${VULKAN_VERSION_PATCH}")
-  elseif(DEFINED Vulkan_VERSION_MAJOR AND DEFINED Vulkan_VERSION_MINOR AND DEFINED Vulkan_VERSION_PATCH)
+  elseif(
+    DEFINED Vulkan_VERSION_MAJOR
+    AND DEFINED Vulkan_VERSION_MINOR
+    AND DEFINED Vulkan_VERSION_PATCH)
     set(_myproject_kompute_vulkan_version "${Vulkan_VERSION_MAJOR}.${Vulkan_VERSION_MINOR}.${Vulkan_VERSION_PATCH}")
   else()
     set(_myproject_kompute_vulkan_version "1.4.328.1")
   endif()
 
-  set(${out_var} "${_myproject_kompute_vulkan_version}" PARENT_SCOPE)
+  set(${out_var}
+      "${_myproject_kompute_vulkan_version}"
+      PARENT_SCOPE)
 endfunction()
 
 function(_myproject_resolve_kompute_vulkan_header_tag out_var kompute_vulkan_version)
-  string(REGEX MATCH "^([0-9]+)\\.([0-9]+)\\.([0-9]+)" _myproject_kompute_vulkan_semver "${kompute_vulkan_version}")
+  string(
+    REGEX MATCH
+          "^([0-9]+)\\.([0-9]+)\\.([0-9]+)"
+          _myproject_kompute_vulkan_semver
+          "${kompute_vulkan_version}")
   if(_myproject_kompute_vulkan_semver)
     set(_myproject_kompute_header_tag "v${CMAKE_MATCH_1}.${CMAKE_MATCH_2}.${CMAKE_MATCH_3}")
   else()
     set(_myproject_kompute_header_tag "v1.3.231")
   endif()
 
-  set(${out_var} "${_myproject_kompute_header_tag}" PARENT_SCOPE)
+  set(${out_var}
+      "${_myproject_kompute_header_tag}"
+      PARENT_SCOPE)
 endfunction()
 
 macro(_myproject_configure_kompute_vulkan)
@@ -78,7 +120,9 @@ macro(_myproject_configure_kompute_vulkan)
   set(KOMPUTE_OPT_BUILD_TESTS OFF)
 
   # Determine Vulkan version dynamically, falling back to the previous constant if nothing is detected.
-  set(KOMPUTE_OPT_USE_VULKAN_VERSION "" CACHE STRING "Override the Vulkan version Kompute requests.")
+  set(KOMPUTE_OPT_USE_VULKAN_VERSION
+      ""
+      CACHE STRING "Override the Vulkan version Kompute requests.")
   if(KOMPUTE_OPT_USE_VULKAN_VERSION STREQUAL "")
     _myproject_resolve_kompute_vulkan_version(_myproject_kompute_vulkan_version)
     set(KOMPUTE_OPT_USE_VULKAN_VERSION "${_myproject_kompute_vulkan_version}")
@@ -86,27 +130,28 @@ macro(_myproject_configure_kompute_vulkan)
     message(STATUS "Kompute Vulkan version overridden to ${KOMPUTE_OPT_USE_VULKAN_VERSION}")
   endif()
 
-  set(KOMPUTE_OPT_BUILT_IN_VULKAN_HEADER_TAG_OVERRIDE ""
+  set(KOMPUTE_OPT_BUILT_IN_VULKAN_HEADER_TAG_OVERRIDE
+      ""
       CACHE STRING "Optional manual override for the built-in Vulkan-Headers tag Kompute uses (for example v1.4.328).")
 
   if(KOMPUTE_OPT_BUILT_IN_VULKAN_HEADER_TAG_OVERRIDE STREQUAL "")
     _myproject_resolve_kompute_vulkan_header_tag(_myproject_kompute_header_tag "${KOMPUTE_OPT_USE_VULKAN_VERSION}")
-    _myproject_force_cache_string(
-      KOMPUTE_OPT_BUILT_IN_VULKAN_HEADER_TAG
-      "${_myproject_kompute_header_tag}"
-      "Resolved Vulkan-Headers tag Kompute uses.")
-    message(STATUS "Kompute Vulkan-Headers tag set from detected Vulkan version: ${KOMPUTE_OPT_BUILT_IN_VULKAN_HEADER_TAG}")
+    _myproject_force_cache_string(KOMPUTE_OPT_BUILT_IN_VULKAN_HEADER_TAG "${_myproject_kompute_header_tag}"
+                                  "Resolved Vulkan-Headers tag Kompute uses.")
+    message(
+      STATUS "Kompute Vulkan-Headers tag set from detected Vulkan version: ${KOMPUTE_OPT_BUILT_IN_VULKAN_HEADER_TAG}")
   else()
     _myproject_force_cache_string(
-      KOMPUTE_OPT_BUILT_IN_VULKAN_HEADER_TAG
-      "${KOMPUTE_OPT_BUILT_IN_VULKAN_HEADER_TAG_OVERRIDE}"
+      KOMPUTE_OPT_BUILT_IN_VULKAN_HEADER_TAG "${KOMPUTE_OPT_BUILT_IN_VULKAN_HEADER_TAG_OVERRIDE}"
       "Resolved Vulkan-Headers tag Kompute uses.")
     message(STATUS "Kompute Vulkan-Headers tag overridden to ${KOMPUTE_OPT_BUILT_IN_VULKAN_HEADER_TAG}")
   endif()
 
   if(TARGET Vulkan::Headers)
-    _myproject_force_cache_bool(KOMPUTE_OPT_USE_BUILT_IN_VULKAN_HEADER OFF "Use Vulkan headers from parent project if already provided.")
-    message(STATUS "Using existing Vulkan::Headers target from parent project; disabling Kompute built-in Vulkan-Headers.")
+    _myproject_force_cache_bool(KOMPUTE_OPT_USE_BUILT_IN_VULKAN_HEADER OFF
+                                "Use Vulkan headers from parent project if already provided.")
+    message(
+      STATUS "Using existing Vulkan::Headers target from parent project; disabling Kompute built-in Vulkan-Headers.")
   endif()
 
   set(KOMPUTE_OPT_DISABLE_VULKAN_VERSION_CHECK ON)
@@ -175,9 +220,11 @@ _myproject_set_cache_bool(BENCHMARK_ENABLE_INSTALL OFF "Disable benchmark instal
 _myproject_set_cache_bool(BENCHMARK_USE_BUNDLED_GTEST OFF "Disable the bundled GTest usage.")
 
 if(myproject_DISABLE_EXCEPTIONS)
-  _myproject_force_cache_bool(BENCHMARK_ENABLE_EXCEPTIONS OFF "Disable benchmark exceptions to match project configuration.")
+  _myproject_force_cache_bool(BENCHMARK_ENABLE_EXCEPTIONS OFF
+                              "Disable benchmark exceptions to match project configuration.")
 else()
-  _myproject_force_cache_bool(BENCHMARK_ENABLE_EXCEPTIONS ON "Enable benchmark exceptions to match project configuration.")
+  _myproject_force_cache_bool(BENCHMARK_ENABLE_EXCEPTIONS ON
+                              "Enable benchmark exceptions to match project configuration.")
 endif()
 
 # SYSTEM, like the suites' other foreign headers: the perf suite builds with the project's warnings.
@@ -212,7 +259,8 @@ _myproject_add_system_interface_library(vma VULKAN_MEMORY_ALLOCATOR/include)
 # SYSTEM like spdlog's: the engine reads glfw3.h, and -Werror is for the engine's own code.
 add_subdirectory(GLFW SYSTEM)
 
-_myproject_force_cache_bool(SPDLOG_NO_EXCEPTIONS ON "Disable SPDLOG exceptions (required when exceptions are disabled globally)")
+_myproject_force_cache_bool(SPDLOG_NO_EXCEPTIONS ON
+                            "Disable SPDLOG exceptions (required when exceptions are disabled globally)")
 
 # SYSTEM: their headers' 124 and 12 GCC warnings (job 135983570345) are not this project's (hub CON295 (c)).
 add_subdirectory(SPDLOG SYSTEM)
