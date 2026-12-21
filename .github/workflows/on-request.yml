@@ -59,6 +59,7 @@ jobs:
     if: contains(needs.request.outputs.lanes, ' windows-x64 ')
     permissions:
       contents: read
+      actions: write
     uses: ./.github/workflows/windows-x64.yml
     secrets: inherit
 

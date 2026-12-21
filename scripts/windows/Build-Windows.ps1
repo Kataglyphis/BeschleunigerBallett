@@ -219,12 +219,15 @@ function Assert-ClangClAvailable {
 }
 
 $context = New-BuildContext -Workspace $workspacePath -LogDir $logDir -StopOnError
+$ciCompilerCache = $null
 
 # Ensure no running instance of the application or crash handler is blocking the build output
 Stop-Process -Name "BeschleunigerBallett", "GraphicsEngine", "WerFault" -Force -ErrorAction SilentlyContinue
 
 try {
   Open-BuildLog -Context $context
+  # sccache cannot write to CI's mounted cache directory, so it moves into the container and back in the finally block.
+  $ciCompilerCache = Restore-CiCompilerCache -Context $context
   # The early .pfx download is optional: a failure must not fail the orchestration.
   try {
     # Script parameters first, then the env vars CI sets.
@@ -505,6 +508,8 @@ try {
 
   Write-BuildLogSuccess -Context $context -Message 'Windows build orchestration completed.'
 } finally {
+  # Warns itself when a move fails: a lost cache costs the next run time, never this build's verdict.
+  $null = Save-CiCompilerCache -Restored $ciCompilerCache
   Write-BuildSummary -Context $context
   Close-BuildLog -Context $context
 }

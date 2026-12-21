@@ -72,6 +72,7 @@ jobs:
     needs: version
     permissions:
       contents: read
+      actions: write
     uses: ./.github/workflows/windows-x64.yml
     secrets: inherit
 
