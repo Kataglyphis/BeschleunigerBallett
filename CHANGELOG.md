@@ -12,6 +12,11 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Changed (2026-12-21, googletest is hash-checked)
+
+- `third_party/CMakeLists.txt` gives googletest's archive a `URL_HASH`, the one AccelerANTgine checks. Renovate does not
+  move a hashed archive, so a bump moves the URL and the hash together by hand.
+
 ### Changed (2026-12-21, the Windows lane can keep a compiler cache, and keeps none yet)
 
 - `Build-Windows.ps1` restores and saves the sccache directory when CI passes one. `windows-x64.yml` passes none: a local
