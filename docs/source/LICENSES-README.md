@@ -1,6 +1,6 @@
 # Licences of the open-source dependencies
 
-The open-source dependencies this repository uses, with their licences. The list was checked against `git submodule status`, `third_party/CMakeLists.txt` (FetchContent) and `third_party/OxidANT/crates/webgpu_renderer/Cargo.toml`; nothing under `third_party/` is vendored. Every licence entry comes from the cited licence file, read on disk, or from the `license` field of the Cargo metadata, not from assumptions. For legally binding terms, the cited licence file itself is authoritative.
+The open-source dependencies this repository uses, with their licences. The list was checked against `git submodule status`, `third_party/ANTfrastructure/cmake/FamilyDependencies.cmake` (FetchContent) and `third_party/OxidANT/crates/webgpu_renderer/Cargo.toml`; nothing under `third_party/` is vendored. Every licence entry comes from the cited licence file, read on disk, or from the `license` field of the Cargo metadata, not from assumptions. For legally binding terms, the cited licence file itself is authoritative.
 
 Created in the repository on request. Verification history:
 
@@ -77,7 +77,7 @@ them; the wording is the hub's draft
 | google/fuzztest | https://github.com/google/fuzztest | 9a8a033 (main, 2026-12-04) | Apache-2.0; an additional Lucent notice for `fuzztest/internal/domains/rune.*` | `third_party/FUZZTEST/LICENSE` |
 | kompute (only the optional playground, `KATAGLYPHIS_BUILD_KOMPUTE_PLAYGROUND`) | https://github.com/KomputeProject/kompute | v0.9.0-99-g267e019 | Apache-2.0 | `third_party/KOMPUTE/LICENSE` |
 
-## Build-time dependencies via FetchContent (`third_party/CMakeLists.txt`, not checked in)
+## Build-time dependencies via FetchContent (`third_party/ANTfrastructure/cmake/FamilyDependencies.cmake`, not checked in)
 
 Each licence was read from the LICENSE file of the local FetchContent checkout
 under `build*/_deps/`. Those checkouts are not checked in; the paths record
@@ -85,8 +85,8 @@ which file was actually read.
 
 | Project | URL | Pin | Licence (per licence file) | File checked |
 |---|---|---|---|---|
-| abseil-cpp | https://github.com/abseil/abseil-cpp | 20260817.0 (`ABSL_TAG`) | Apache-2.0 | `build-clangcl-profile/_deps/abseil-cpp-src/LICENSE` |
-| googletest (only with `BUILD_TESTING`) | https://github.com/google/googletest | v1.18.0 (tag archive) | BSD-3-Clause licence text (Copyright Google Inc.) | `build-clangcl-profile/_deps/googletest-src/LICENSE` |
+| abseil-cpp | https://github.com/abseil/abseil-cpp | 20260817.0 | Apache-2.0 | `build-clangcl-profile/_deps/abseil-cpp-src/LICENSE` |
+| googletest (only with `BUILD_TESTING`) | https://github.com/google/googletest | v1.18.0 (release archive) | BSD-3-Clause licence text (Copyright Google Inc.) | `build-clangcl-profile/_deps/googletest-src/LICENSE` |
 | Microsoft GSL | https://github.com/microsoft/GSL | v5.0.1 | MIT | `build-clangcl-profile/_deps/gsl-src/LICENSE` |
 | Corrosion (build tool) | https://github.com/corrosion-rs/corrosion | c4786e7a (a commit; v0.6.1 lacks later fixes) | MIT | `build-clangcl-profile/_deps/corrosion-src/LICENSE` |
 | ANTLR4 C++ runtime (transitive, via FuzzTest) | https://github.com/antlr/antlr4 | pinned by FuzzTest | BSD-3-Clause licence text (The ANTLR Project) | build-linux-local/_deps/antlr_cpp-src/LICENSE.txt (generated, not in the tree) |
