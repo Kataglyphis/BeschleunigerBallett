@@ -12,6 +12,12 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Fixed (2026-12-21, every test suite carries the crash handler)
+
+- The hub moves to `6f73a5c`, whose `kataglyphis_add_crash_dump` reads the handler's path at call time. Each
+  `Test/*` directory includes `CommonTestBuild.cmake`, and the guard skipped the module's include after the first, so
+  the later suites, the Debug `compileTestSuite` among them, built on Windows without a handler and left no dump.
+
 ### Changed (2026-12-21, the fetched dependencies are pinned in the hub)
 
 - Abseil, googletest, GSL and Corrosion come from the hub's `cmake/FamilyDependencies.cmake`. googletest is now its release
