@@ -12,6 +12,11 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Changed (2026-12-21, the Windows lane keeps its compiler cache)
+
+- `windows-x64.yml` passes `compiler-cache-key: x64-windows` and `Build-Windows.ps1` restores and saves the sccache directory,
+  so a nightly run on `develop` leaves its objects for the next run. The cache is capped at 1000 MB, near GitHub's 10 GB per repository.
+
 ### Changed
 
 - **The shader-sharing page is a short one.** The catalogue of shared Slang modules moves to `shader-modules.md`, its sentences split; `shader-sharing.md` keeps the pipeline, the target tables and the material table. The retired naga route's history is left to git.
