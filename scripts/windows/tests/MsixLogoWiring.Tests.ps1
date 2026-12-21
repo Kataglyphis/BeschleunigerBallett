@@ -5,23 +5,14 @@ BeforeAll {
     -Function ConvertTo-TestScriptAst, Get-TestAstCommands, Get-TestCommandArguments, Get-ScriptFunctionDefinition, `
     Assert-Throws, New-TestZipFile, New-TestDir, Remove-TestDir -ErrorAction Stop
   Import-Module (Join-Path $PSScriptRoot '..\..\..\third_party\ANTfrastructure\windows\scripts\modules\WindowsMsiLicense.Common.psm1') -ErrorAction Stop
-  function Assert-MsixSource([System.Management.Automation.Language.Ast]$Ast) {
-    $commands = @{}
-    foreach ($name in 'Invoke-MsixPackage', 'Invoke-BuildStep', 'Assert-MsixLicenseContents') {
-      $commands[$name] = @(Get-TestAstCommands -Ast $Ast -Name $name)
-    }
-    $calls = $commands['Invoke-MsixPackage']
-    if ($calls.Count -ne 1) { throw 'Expected one MSIX packaging call' }
-    $bindings = Get-TestCommandArguments -Command $calls[0]
-    if ($bindings.ContainsKey('GenerateTransparentLogos')) { throw 'MSIX logo must not be transparent' }
-    if ($bindings.LogoPath -ne "(Join-Path `$workspacePath 'images\logo.png')") { throw 'Expected the project logo' }
-    $steps = @($commands['Invoke-BuildStep'] | Where-Object { $_.Extent.Text.Contains("-StepName 'MSIX packaging'") })
-    if ($steps.Count -ne 1 -or -not (Get-TestCommandArguments -Command $steps[0]).ContainsKey('Critical')) { throw 'MSIX packaging must be a critical build step' }
-    $packages = $calls
-    $checks = $commands['Assert-MsixLicenseContents']
-    if ($packages.Count -ne 1 -or $checks.Count -ne 1 -or $checks[0].Extent.StartOffset -le $packages[0].Extent.EndOffset) { throw 'MSIX must be checked after packaging' }
+  function Assert-MsixSource([System.Collections.IDictionary]$Settings, [System.Management.Automation.Language.Ast]$Ast) {
+    if ($Settings.Msix.Logo -ne 'images/logo.png') { throw 'Expected the project logo' }
+    if ($Settings.Msix.Contains('GenerateTransparentLogos')) { throw 'MSIX logo must not be transparent' }
+    if ($Settings.Hooks.MsixVerify -ne 'Assert-BallettMsixLicenses') { throw 'MSIX must be checked after packaging' }
+    $checks = @(Get-TestAstCommands -Ast $Ast -Name 'Assert-MsixLicenseContents')
+    if ($checks.Count -ne 1) { throw 'MSIX must be checked after packaging' }
     $bindings = Get-TestCommandArguments -Command $checks[0]
-    if ($bindings.Path -ne '$msixOutPath' -or $bindings.WorkspacePath -ne '$workspacePath' -or $bindings.BuildPath -ne '$buildPathClangRelease') {
+    if ($bindings.Path -ne '$Msix' -or $bindings.WorkspacePath -ne '$Product.Workspace' -or $bindings.BuildPath -ne '$Product.Rows[$Product.ProductRow].BuildPath') {
       throw 'MSIX license check must use the finished artifact, project sources and release build'
     }
   }
@@ -29,28 +20,41 @@ BeforeAll {
 
 Describe 'MSIX project logo wiring' {
   BeforeAll {
-    $script:source = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\Build-Windows.ps1') -Raw
+    $script:settingsPath = Join-Path $PSScriptRoot '..\Build-Windows.config.psd1'
+    $script:settingsText = Get-Content -LiteralPath $script:settingsPath -Raw
+    $script:hooksPath = Join-Path $PSScriptRoot '..\modules\Ballett.BuildHooks.psm1'
+    $script:hooks = Get-Content -LiteralPath $script:hooksPath -Raw
+    function ConvertFrom-SettingsText([string]$Text) {
+      $path = Join-Path $TestDrive ([guid]::NewGuid().ToString('N') + '.psd1')
+      [IO.File]::WriteAllText($path, $Text)
+      return Import-PowerShellDataFile -LiteralPath $path
+    }
   }
 
-  It 'passes the project logo to the shared packager' { Assert-MsixSource (ConvertTo-TestScriptAst -Text $script:source) }
+  It 'passes the project logo to the shared packager' {
+    Assert-MsixSource -Settings (ConvertFrom-SettingsText $script:settingsText) -Ast (ConvertTo-TestScriptAst -Text $script:hooks)
+  }
 
   It 'rejects the former transparent logo option' {
-    $mutant = $script:source.Replace("-LogoPath (Join-Path `$workspacePath 'images\logo.png')", '-GenerateTransparentLogos')
-    if ($mutant -eq $script:source) { throw 'transparent logo mutation did not apply' }
-    Assert-Throws -Body { Assert-MsixSource (ConvertTo-TestScriptAst -Text $mutant) } -MessagePattern 'transparent'
+    $mutant = $script:settingsText.Replace("Logo = 'images/logo.png'", "Logo = 'images/logo.png'`n    GenerateTransparentLogos = `$true")
+    if ($mutant -eq $script:settingsText) { throw 'transparent logo mutation did not apply' }
+    Assert-Throws -Body { Assert-MsixSource -Settings (ConvertFrom-SettingsText $mutant) -Ast (ConvertTo-TestScriptAst -Text $script:hooks) } -MessagePattern 'transparent'
   }
 
-  It 'requires a critical step and checks the finished MSIX' {
-    Assert-MsixSource (ConvertTo-TestScriptAst -Text $script:source)
-    $call = 'Assert-MsixLicenseContents -Path $msixOutPath -WorkspacePath $workspacePath -BuildPath $buildPathClangRelease'
-    Assert-Throws -Body { Assert-MsixSource (ConvertTo-TestScriptAst -Text ($script:source.Replace($call, "Write-Output 'removed'"))) } -MessagePattern 'MSIX must be checked'
-    $step = "Invoke-BuildStep -Context `$context -StepName 'MSIX packaging' -Critical -Script"
-    Assert-Throws -Body { Assert-MsixSource (ConvertTo-TestScriptAst -Text ($script:source.Replace($step, "Invoke-BuildOptional -Context `$context -Name 'MSIX packaging' -Script"))) } -MessagePattern 'critical build step'
+  # The driver makes MSIX packaging a critical step itself (hub CmakeProductBuild.Tests.ps1); this checks what runs after it.
+  It 'checks the finished MSIX through the MsixVerify hook' {
+    $settings = ConvertFrom-SettingsText $script:settingsText
+    Assert-MsixSource -Settings $settings -Ast (ConvertTo-TestScriptAst -Text $script:hooks)
+    $call = 'Assert-MsixLicenseContents -Path $Msix -WorkspacePath $Product.Workspace -BuildPath $Product.Rows[$Product.ProductRow].BuildPath'
+    Assert-Throws -Body { Assert-MsixSource -Settings $settings -Ast (ConvertTo-TestScriptAst -Text ($script:hooks.Replace($call, "Write-Output 'removed'"))) } -MessagePattern 'MSIX must be checked'
+    $unhooked = $script:settingsText.Replace("MsixVerify = 'Assert-BallettMsixLicenses'", "MsixVerify = 'Write-Output'")
+    if ($unhooked -eq $script:settingsText) { throw 'hook mutation did not apply' }
+    Assert-Throws -Body { Assert-MsixSource -Settings (ConvertFrom-SettingsText $unhooked) -Ast (ConvertTo-TestScriptAst -Text $script:hooks) } -MessagePattern 'MSIX must be checked'
   }
 
   It 'rejects each missing or altered original license in a real ZIP-shaped MSIX' {
     $workspace = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
-    . (Get-ScriptFunctionDefinition -ScriptPath (Join-Path $PSScriptRoot '..\Build-Windows.ps1') -FunctionName 'Assert-MsixLicenseContents')
+    . (Get-ScriptFunctionDefinition -ScriptPath $script:hooksPath -FunctionName 'Assert-MsixLicenseContents')
     $dir = New-TestDir -Prefix 'ballett-msix-license-'
     $build = Join-Path $dir 'build'
     $licenses = 'share/licenses/BeschleunigerBallett'

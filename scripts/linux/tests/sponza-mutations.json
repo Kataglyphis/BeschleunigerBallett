@@ -33,7 +33,7 @@
   },
   {
     "id": "msix.project-license",
-    "target": "scripts/windows/Build-Windows.ps1",
+    "target": "scripts/windows/modules/Ballett.BuildHooks.psm1",
     "find": "    \"$licenses/LICENSE\" = Join-Path $WorkspacePath 'LICENSE'",
     "replace": "    # removed for mutation proof",
     "test": "pwsh -NoProfile -File scripts/linux/tests/test-msix-license.ps1",
@@ -41,7 +41,7 @@
   },
   {
     "id": "msix.sponza-license",
-    "target": "scripts/windows/Build-Windows.ps1",
+    "target": "scripts/windows/modules/Ballett.BuildHooks.psm1",
     "find": "    'Resources/Models/crytek-sponza/CC-BY-3.0.txt' = Join-Path $WorkspacePath 'licenses/CC-BY-3.0.txt'",
     "replace": "    # removed for mutation proof",
     "test": "pwsh -NoProfile -File scripts/linux/tests/test-msix-license.ps1",
@@ -49,7 +49,7 @@
   },
   {
     "id": "msix.sponza-notice",
-    "target": "scripts/windows/Build-Windows.ps1",
+    "target": "scripts/windows/modules/Ballett.BuildHooks.psm1",
     "find": "    'Resources/Models/crytek-sponza/crytek-sponza.NOTICE' = Join-Path $WorkspacePath 'licenses/crytek-sponza.NOTICE'",
     "replace": "    # removed for mutation proof",
     "test": "pwsh -NoProfile -File scripts/linux/tests/test-msix-license.ps1",
@@ -57,19 +57,19 @@
   },
   {
     "id": "msix.verify-artifact",
-    "target": "scripts/windows/Build-Windows.ps1",
-    "find": "      Assert-MsixLicenseContents -Path $msixOutPath -WorkspacePath $workspacePath -BuildPath $buildPathClangRelease",
-    "replace": "      Write-Output 'removed'",
+    "target": "scripts/windows/modules/Ballett.BuildHooks.psm1",
+    "find": "  Assert-MsixLicenseContents -Path $Msix -WorkspacePath $Product.Workspace -BuildPath $Product.Rows[$Product.ProductRow].BuildPath",
+    "replace": "  Write-Output 'removed'",
     "test": "pwsh -NoProfile -File scripts/linux/tests/test-msix-license.ps1",
     "why": "The completed MSIX must be checked before the build can pass."
   },
   {
-    "id": "msix.failure-fatal",
-    "target": "scripts/windows/Build-Windows.ps1",
-    "find": "    Invoke-BuildStep -Context $context -StepName 'MSIX packaging' -Critical -Script {",
-    "replace": "    Invoke-BuildOptional -Context $context -Name 'MSIX packaging' -Script {",
+    "id": "msix.verify-hook",
+    "target": "scripts/windows/Build-Windows.config.psd1",
+    "find": "    MsixVerify = 'Assert-BallettMsixLicenses'",
+    "replace": "    MsixVerify = 'Write-Output'",
     "test": "pwsh -NoProfile -File scripts/linux/tests/test-msix-license.ps1",
-    "why": "A selected MSIX packaging failure must not be advisory."
+    "why": "Without the MsixVerify hook the driver signs and keeps an MSIX nobody checked."
   },
   {
     "id": "third-party.project-wires-install",
@@ -137,7 +137,7 @@
   },
   {
     "id": "msix.third-party-map",
-    "target": "scripts/windows/Build-Windows.ps1",
+    "target": "scripts/windows/modules/Ballett.BuildHooks.psm1",
     "find": "    $texts[\"$licenses/third_party/$installed\"] = Join-Path $WorkspacePath $source",
     "replace": "    $null = $source",
     "test": "pwsh -NoProfile -File scripts/linux/tests/test-msix-license.ps1",
@@ -145,7 +145,7 @@
   },
   {
     "id": "msix.gsl",
-    "target": "scripts/windows/Build-Windows.ps1",
+    "target": "scripts/windows/modules/Ballett.BuildHooks.psm1",
     "find": "    \"$licenses/third_party/gsl/LICENSE\" = Join-Path $BuildPath '_deps/gsl-src/LICENSE'",
     "replace": "    # removed for mutation proof",
     "test": "pwsh -NoProfile -File scripts/linux/tests/test-msix-license.ps1",

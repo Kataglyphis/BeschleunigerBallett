@@ -8,8 +8,9 @@ Describe 'Windows CMake package reuse' {
     Import-Module (Join-Path $PSScriptRoot '..\..\..\third_party\ANTfrastructure\windows\scripts\tests\TestHarness.psm1') -Function Get-TestScriptAst -ErrorAction Stop
   }
 
+  # Build-Windows.ps1 hands the package step to the hub's driver, whose module runs it.
   It 'uses the exported hub argument builder for the one Release package step' {
-    $ast = Get-TestScriptAst -ScriptPath (Join-Path $PSScriptRoot '..\Build-Windows.ps1')
+    $ast = Get-TestScriptAst -ScriptPath (Join-Path $PSScriptRoot '..\..\..\third_party\ANTfrastructure\windows\scripts\modules\WindowsCMakeProduct.Common.psm1')
     $calls = @($ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'Get-CmakeBuildArgs' }, $true))
     $calls.Count | Should -Be 1
     ($calls[0].Extent.Text -match "-Target 'package'") | Should -Be $true
