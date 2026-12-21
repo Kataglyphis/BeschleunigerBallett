@@ -155,7 +155,12 @@ endif()
 
 if(BUILD_TESTING)
   # include google test to project
-  FetchContent_Declare(googletest URL https://github.com/google/googletest/archive/refs/tags/v1.18.0.zip SYSTEM)
+  # A googletest bump moves the URL and its hash together; Renovate refuses to move a hashed archive alone.
+  FetchContent_Declare(
+    googletest
+    URL https://github.com/google/googletest/archive/refs/tags/v1.18.0.zip
+    URL_HASH SHA256=63b9c77751a5b8f492486005f67533fdc58682b67476fcb91650be5958d5195a
+    SYSTEM)
 
   # For Windows: Prevent overriding the parent project's compiler/linker settings
   _myproject_force_cache_bool(gtest_force_shared_crt ON "")

@@ -341,8 +341,8 @@ try {
         Write-BuildLog -Context $context -Message 'Skipping Clang Release build due to -SkipBuild.'
       } else {
         Invoke-SlangShaderPrecompile -BuildLabel 'ClangCL Release'
+        # A cross build has no Debug tree, so the Release one builds the commit suite and the fuzz suite in unit mode.
         Invoke-ConfiguredBuild -BuildPath $buildPathClangRelease -Preset $presetClangRelease -Configuration 'Release' `
-          # A cross build has no Debug tree, so the Release one builds the commit suite and the fuzz suite in unit mode.
           -ConfigureExtraArgs (@(if ($StageTests) { '-DBUILD_TESTING=ON', '-DKATAGLYPHIS_RELEASE_TESTS=ON' }) +
             @(Get-CrossConfigureArgs -Arch $TargetArch -Corrosion -Vulkan))
       }

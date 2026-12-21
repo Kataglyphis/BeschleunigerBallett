@@ -63,20 +63,6 @@ myproject_global_options()
 
 myproject_local_options()
 
-if(myproject_ENABLE_COVERAGE
-   AND NOT
-       CMAKE_BUILD_TYPE
-       STREQUAL
-       "Release"
-   AND CMAKE_CXX_COMPILER_ID MATCHES ".*Clang"
-   AND NOT
-       CMAKE_CXX_SIMULATE_ID
-       STREQUAL
-       "MSVC")
-  add_compile_options(-fprofile-instr-generate -fcoverage-mapping)
-  add_link_options(-fprofile-instr-generate -fcoverage-mapping)
-endif()
-
 # KATAGLYPHIS_RELEASE_TESTS and KATAGLYPHIS_FUZZING_MODE; the arm64 cross lane's windows-11-arm job runs the Release suites.
 include(KataglyphisFuzzTest)
 kataglyphis_fuzztest_setup_flags("${CMAKE_CURRENT_SOURCE_DIR}/third_party/FUZZTEST")

@@ -53,6 +53,7 @@ restores them. If you want a drifted submodule, update the gitlink and fix the f
 - `ABSL_TAG` in `third_party/CMakeLists.txt` is declared first and wins, so it must stay at or above
   FuzzTest's `absl_TAG`; the hub's `KataglyphisFuzzTest.cmake` fails the configure below it. They are equal: the next
   FuzzTest Abseil bump moves `ABSL_TAG` in the same change.
+- Move googletest's FetchContent URL and its `URL_HASH SHA256=` together by hand; Renovate skips hashed archives.
 - Shared and WebGPU Slang changes happen in OxidANT, then this repo moves its pin.
 - The clang-cl `-fms-compatibility-version` pin in the hub names the image's VC Tools: bump them together.
 - Upgrade dependencies only through the Renovate App's PRs or `bash ./scripts/linux/renovate-local.sh` from WSL, never `git submodule update --remote`.

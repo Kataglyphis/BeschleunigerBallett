@@ -12,6 +12,22 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Fixed (2026-12-21, the Windows Release build gets its extra CMake arguments)
+
+- A comment line after a backtick ended the `Invoke-ConfiguredBuild` call in `Build-Windows.ps1`, so `-ConfigureExtraArgs` ran
+  as its own command and every Windows lane with a Release build failed. The comment moves above the call.
+
+### Changed (2026-12-21, coverage flags are set once)
+
+- The flags come from the hub's `Tests.cmake` through `myproject_options`. The second, tree-wide block in `CMakeLists.txt`
+  goes, so the dependencies are no longer instrumented. The clang report shrinks to `Test/compile/compileSuite.cpp`: it runs
+  `compileTestSuite` only, and never held a file from `Src/`.
+
+### Changed (2026-12-21, googletest is hash-checked)
+
+- `third_party/CMakeLists.txt` gives googletest's archive a `URL_HASH`, the one AccelerANTgine checks. Renovate does not
+  move a hashed archive, so a bump moves the URL and the hash together by hand.
+
 ### Changed (2026-12-21, the Windows lane can keep a compiler cache, and keeps none yet)
 
 - `Build-Windows.ps1` restores and saves the sccache directory when CI passes one. `windows-x64.yml` passes none: a local
