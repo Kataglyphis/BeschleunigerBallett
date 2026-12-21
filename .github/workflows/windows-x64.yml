@@ -27,9 +27,7 @@ jobs:
       # A self-hosted GPU runner sets KATAGLYPHIS_CI_HAS_GPU=1, dropping -ValidationOnly from the renderer comparisons.
       container-env: |
         KATAGLYPHIS_CI_HAS_GPU=${{ vars.KATAGLYPHIS_CI_HAS_GPU }}
-        SCCACHE_CACHE_SIZE=1000M
-      # 1000M: the repo's other caches already use about 9.4 of GitHub's 10 GB.
-      compiler-cache-key: x64-windows
+      # No compiler-cache-key: the debug build alone stores 1.9 GB, more than the quota has left, and a cap below that evicts its own entries.
       artifact-name: BeschleunigerBallett-windows-x64
       artifact-dir: dist/windows-x64
       # The GPU suites on lavapipe: the host takes one (the hub image ships its own since CON50, but these run outside the container).
@@ -47,23 +45,6 @@ jobs:
         WEBDAV_PASSWORD=${{ secrets.WEBDAV_PASSWORD }}
         REMOTE_BASE_PATH=${{ secrets.REMOTE_BASE_PATH }}
         MSIX_CERT_PASSWORD=${{ secrets.MSIX_CERT_PASSWORD }}
-
-  # container-ci-windows.yml may not delete the entries older runs saved, so this job does.
-  prune-compiler-cache:
-    name: Prune the compiler cache
-    needs: build
-    if: >-
-      ${{ always() && (github.event_name == 'push' || github.event_name == 'schedule')
-      && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    permissions:
-      actions: write
-    steps:
-      - name: Delete the x64-windows entries of older runs
-        uses: Kataglyphis/ANTfrastructure/.github/actions/compiler-cache-prune@develop
-        with:
-          key: x64-windows
 
   pester-tests:
     runs-on: windows-2025

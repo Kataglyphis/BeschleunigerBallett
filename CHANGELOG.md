@@ -12,10 +12,11 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
-### Changed (2026-12-21, the Windows lane keeps its compiler cache)
+### Changed (2026-12-21, the Windows lane can keep a compiler cache, and keeps none yet)
 
-- `windows-x64.yml` passes `compiler-cache-key: x64-windows` and `Build-Windows.ps1` restores and saves the sccache directory,
-  so a nightly run on `develop` leaves its objects for the next run. The cache is capped at 1000 MB, near GitHub's 10 GB per repository.
+- `Build-Windows.ps1` restores and saves the sccache directory when CI passes one. `windows-x64.yml` passes none: a local
+  debug build stored 1.9 GB, 1.7 GB of it C++20 module files, and the lane builds three configurations. The first cap,
+  1000 MB, would have evicted the build's own entries, and the repository's other caches already pass GitHub's 10 GB.
 
 ### Changed
 
