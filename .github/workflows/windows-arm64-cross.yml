@@ -40,17 +40,9 @@ jobs:
       artifact-dir: dist/windows-arm64
       # The engine and the VC++ runtime at the least.
       arch-gate-min-inspected: 2
-      # The GPU-less runner lacks vulkan-1.dll, so CI borrows LunarG's pinned loader; the bundle never ships it.
+      # The GPU-less runner lacks vulkan-1.dll, so the hub installs its pinned loader there; the bundle never ships it.
+      vulkan-loader: true
       run-command: |
-        $rt = 'VulkanRT-ARM64-1.4.357.0-Components'
-        $zip = Join-Path $env:RUNNER_TEMP "$rt.zip"
-        Invoke-WebRequest -Uri "https://sdk.lunarg.com/sdk/download/1.4.357.0/warm/$rt.zip" -OutFile $zip
-        $sha = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
-        if ($sha -ne '0A51A619525E0C7A156125C4F80C4F591C494CEF9FF59DC4481735779A9A280C') { throw "$rt.zip is $sha, not the pinned build" }
-        Expand-Archive -LiteralPath $zip -DestinationPath $env:RUNNER_TEMP -Force
-        $env:PATH = "$(Join-Path $env:RUNNER_TEMP $rt);$env:PATH"
-        # The installed copy below needs the same loader.
-        Add-Content -LiteralPath $env:GITHUB_PATH -Value (Join-Path $env:RUNNER_TEMP $rt)
         # Start-Process -Wait, as the Release program is a GUI one; --check_resources from a foreign folder, as a shortcut starts it.
         foreach ($arguments in '--version', '--check_resources') {
           $out = Join-Path $env:RUNNER_TEMP 'engine-out.txt'

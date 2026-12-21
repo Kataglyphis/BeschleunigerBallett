@@ -1,4 +1,5 @@
-include(FetchContent)
+# The pins of Abseil, googletest, GSL and Corrosion are the hub's.
+include(FamilyDependencies)
 
 function(_myproject_collect_targets_recursive dir out_var)
   get_property(_dir_targets DIRECTORY "${dir}" PROPERTY BUILDSYSTEM_TARGETS)
@@ -115,25 +116,7 @@ macro(_myproject_configure_kompute_vulkan)
   unset(_myproject_kompute_vulkan_version)
 endmacro()
 
-# Must stay >= the absl_TAG FuzzTest pins in
-# third_party/FUZZTEST/cmake/BuildDependencies.cmake — this declaration comes
-# first and wins, and older LTS releases lack targets FuzzTest links against
-# (e.g. absl::random_mocking_access).
-# renovate: datasource=github-tags depName=abseil/abseil-cpp versioning=loose
-set(ABSL_TAG 20260817.0)
-# SYSTEM, so -Werror spares its headers' warnings; not under clang-cl, which then misparses its function_ref.h.
-if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
-  set(_myproject_absl_system "")
-else()
-  set(_myproject_absl_system SYSTEM)
-endif()
-FetchContent_Declare(
-  abseil-cpp
-  GIT_REPOSITORY https://github.com/abseil/abseil-cpp.git
-  GIT_TAG ${ABSL_TAG}
-  GIT_SHALLOW 1
-  ${_myproject_absl_system})
-unset(_myproject_absl_system)
+kataglyphis_declare_dependencies(abseil-cpp)
 set(ABSL_PROPAGATE_CXX_STD ON)
 set(BUILD_TESTING_OLD "${BUILD_TESTING}")
 set(BUILD_TESTING OFF)
@@ -155,12 +138,7 @@ endif()
 
 if(BUILD_TESTING)
   # include google test to project
-  # A googletest bump moves the URL and its hash together; Renovate refuses to move a hashed archive alone.
-  FetchContent_Declare(
-    googletest
-    URL https://github.com/google/googletest/archive/refs/tags/v1.18.0.zip
-    URL_HASH SHA256=63b9c77751a5b8f492486005f67533fdc58682b67476fcb91650be5958d5195a
-    SYSTEM)
+  kataglyphis_declare_dependencies(googletest)
 
   # For Windows: Prevent overriding the parent project's compiler/linker settings
   _myproject_force_cache_bool(gtest_force_shared_crt ON "")
@@ -188,11 +166,7 @@ if(_myproject_fuzz)
   kataglyphis_add_fuzztest("${CMAKE_CURRENT_SOURCE_DIR}/FUZZTEST")
 endif()
 
-FetchContent_Declare(
-  GSL
-  GIT_REPOSITORY "https://github.com/microsoft/GSL"
-  # renovate: datasource=github-tags depName=microsoft/GSL
-  GIT_TAG "v5.0.1")
+kataglyphis_declare_dependencies(GSL)
 FetchContent_MakeAvailable(GSL)
 
 # set all glfw dependencies
@@ -244,11 +218,7 @@ if(WIN32)
       CACHE FILEPATH "Cargo wrapper used to retry transient Windows file-lock failures" FORCE)
 endif()
 
-# A commit, not v0.6.1: that tag lacks the CARGO_HOME and cxxbridge-cmd fixes; move to the first tag after it.
-FetchContent_Declare(
-  Corrosion
-  GIT_REPOSITORY https://github.com/corrosion-rs/corrosion.git
-  GIT_TAG c4786e7ae2d5ade784aca29448df362c874ed04e)
+kataglyphis_declare_dependencies(Corrosion)
 FetchContent_MakeAvailable(Corrosion)
 
 option(KATAGLYPHIS_BUILD_KOMPUTE_PLAYGROUND
