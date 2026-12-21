@@ -12,6 +12,12 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Changed (2026-12-21, coverage flags are set once)
+
+- The flags come from the hub's `Tests.cmake` through `myproject_options`. The second, tree-wide block in `CMakeLists.txt`
+  goes, so the dependencies are no longer instrumented. The clang report shrinks to `Test/compile/compileSuite.cpp`: it runs
+  `compileTestSuite` only, and never held a file from `Src/`.
+
 ### Changed (2026-12-21, googletest is hash-checked)
 
 - `third_party/CMakeLists.txt` gives googletest's archive a `URL_HASH`, the one AccelerANTgine checks. Renovate does not
