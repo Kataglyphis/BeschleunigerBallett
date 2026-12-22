@@ -30,9 +30,8 @@ $results = @()
 
 # Windows container builds
 $winScript = Join-Path $PSScriptRoot 'Build-Windows-Container.ps1'
-$winArgs = @('-Configurations', $WindowsConfigurations, '-SkipPerfTests')
-if (-not $RunTests) { $winArgs += '-SkipTests' }
-if ($FreshContainer) { $winArgs += '-FreshContainer' }
+# A hashtable: an array splat hands '-Name' over as a value, and the container build then took it for its -Isolation.
+$winArgs = @{ Configurations = $WindowsConfigurations; RunTests = $RunTests; FreshContainer = $FreshContainer }
 
 $results += Invoke-SweepStep -Name "Windows container builds ($WindowsConfigurations)" `
     -Skip:(-not (Test-Path $winScript)) `

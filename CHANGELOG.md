@@ -29,6 +29,11 @@ the GitHub releases themselves.
 - The second analyzer step is gone. It ran `clang++ --analyze` without the build's flags and stopped at a missing header
   in 59 of 65 files; `continue-on-error` hid it.
 
+### Fixed (2026-12-22, `Test-AllConfigs.ps1` starts its container builds)
+
+- The sweep passed `-Configurations` and its value on as plain words, so the container build took them for its own first
+  parameters and stopped at `-Isolation`. It now passes them by name.
+
 ### Changed (2026-12-22, the Windows Pester job is the hub's lane)
 
 - `windows-x64.yml`'s `pester-tests` job calls ANTfrastructure's `cmake-product-pester.yml` instead of its own 36 lines.
