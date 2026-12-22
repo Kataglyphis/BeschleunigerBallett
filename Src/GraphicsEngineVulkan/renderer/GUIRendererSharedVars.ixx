@@ -80,6 +80,7 @@ enum class GpuTimedPass : int {
     Ssao,
     CloudShadow,
     Pose,
+    Temporal,
     Count
 };
 
@@ -105,6 +106,7 @@ inline constexpr std::array GPU_TIMED_PASS_NAMES = std::to_array<const char *>({
   "  SSAO",
   "Cloud shadow",
   "Pose (compute)",
+  "Temporal AA",
 });
 inline constexpr int GPU_TIMED_PASS_COUNT = static_cast<int>(GPU_TIMED_PASS_NAMES.size());
 // The Rust renderer's AVERAGE_WINDOW: the GUI and the renderer smooth pass times over the same frames.
@@ -134,6 +136,7 @@ inline constexpr std::array GPU_TIMED_PASS_EXPORT_NAMES = std::to_array<const ch
   "Ssao",
   "CloudShadow",
   "Pose",
+  "Temporal",
 });
 
 // The pass whose scope encloses each one, Count for a top-level pass: a frame sum adds only the top level.
@@ -154,6 +157,7 @@ inline constexpr std::array GPU_TIMED_PASS_PARENTS = std::to_array<GpuTimedPass>
   GpuTimedPass::Count,
   GpuTimedPass::Count,
   GpuTimedPass::Main,
+  GpuTimedPass::Count,
   GpuTimedPass::Count,
   GpuTimedPass::Count,
 });
@@ -240,6 +244,8 @@ struct GUIRendererSharedVars
 
     // Always by default: forward has no MSAA yet, so FXAA is the only anti-aliasing a raster frame gets.
     FxaaMode fxaaMode = FxaaMode::Always;
+    // The mean of the last frames, each sampled at another place in its pixels; it stands in for FXAA while it runs.
+    bool temporal_aa = false;
 
     // On, as the Rust renderer and the browser present; a toggle rebuilds the swapchain, whose present mode is fixed.
     bool vsync = true;
@@ -380,6 +386,10 @@ constexpr int drawnRenderMode(bool raytracing, bool pathTracing, bool tracingAva
     if (pathTracing) { return 2; }
     return raytracing ? 1 : 0;
 }
+
+// Whether a frame of that drawnRenderMode() joins the mean of the last ones: a path-traced one keeps its own.
+inline bool temporalResolves(const GUIRendererSharedVars &vars, int drawnMode)
+{ return vars.temporal_aa && drawnMode != 2; }
 
 // A drawnRenderMode() value as the renderer's logs name it.
 constexpr const char *renderModeLogName(int drawnMode)

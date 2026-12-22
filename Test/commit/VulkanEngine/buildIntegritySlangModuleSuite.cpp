@@ -376,6 +376,13 @@ TEST(BuildIntegrity, NoShaderCopiesASharedLeafModule)
         { "common/gtao.slang",
           std::regex(kDefines + R"((gtao_(?!test_main\b)\w+))" + kGeneric),
           "an ambient-occlusion rule" },
+        { "common/temporal.slang",
+          std::regex(R"(\bstatic\s+const\s+\w+\s+TEMPORAL_\w+\s*=)"),
+          "a temporal anti-aliasing constant" },
+        { "common/temporal.slang",
+          std::regex(kDefines + R"((temporal_(?!test_main\b)\w+))" + kGeneric),
+          "a temporal anti-aliasing rule" },
+        { "common/temporal.slang", std::regex(R"(\bstruct\s+TemporalFrame\b)"), "the temporal resolve's frame" },
         { "common/sky_view.slang",
           std::regex(
             kDefines + R"((over_horizon|sky_view_place|sky_view_radiance|sky_view_sun|computed_sky))" + kGeneric),

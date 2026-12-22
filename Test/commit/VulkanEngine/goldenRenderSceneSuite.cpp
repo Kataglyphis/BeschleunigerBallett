@@ -940,6 +940,7 @@ TEST(GoldenRender, GuiInputSweepNeverCrashesOrLosesTheDevice)
         r.pathTracingSamplesPerPixel = rng.ui(1, 64);
         r.pathTracingMaxBounces = rng.ui(1, 16);
         r.fxaaMode = static_cast<FxaaMode>(rng.ui(0, 2));
+        r.temporal_aa = rng.ub();
 
         s.skybox_enabled = rng.ub();
         s.directional_light_radiance = rng.uf(0.0F, 50.0F);

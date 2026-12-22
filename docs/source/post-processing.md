@@ -1,8 +1,8 @@
 # Post-processing
 
 What the C++ engine does around the HDR target: the render scale it is drawn at, SSAO before the scene is lit,
-then exposure, auto exposure, bloom, the tonemap and the dither between the scene passes and the swapchain, with the Rust WebGPU
-renderer's shaders, buffers and defaults. Everything here is **shipped** behaviour; open work lives in `BACKLOG.md`.
+then temporal anti-aliasing, exposure, auto exposure, bloom, the tonemap and the dither between the scene passes and the
+swapchain, with the Rust WebGPU renderer's shaders, buffers and defaults. Everything here is **shipped** behaviour; open work lives in `BACKLOG.md`.
 
 ## Pipeline shape
 
@@ -11,10 +11,11 @@ SSAO records inside `main`, before the pass that lights the scene (below). Each 
 
 | Stage | Order | Runs | Pass |
 | --- | --- | --- | --- |
+| `temporal` | 375 | temporal AA on, but not path traced | one fullscreen pass: the clouds over the scene, joined with the mean of the last frames; then a copy into the HDR target |
 | `histogram` | 400 | auto exposure on | two compute dispatches: clear the bins, count the HDR target's luminance |
 | `exposure_reduce` | 410 | every frame | one compute invocation: the bins, or the manual EV, into the exposure buffer |
 | `bloom` | 450 | bloom strength above 0 | three half-resolution fullscreen passes: bright pass, horizontal and vertical blur |
-| `post` | 500 | every frame | clouds over the HDR radiance, times `2^EV`, plus the bloom, the tonemapper, sRGB, the dither |
+| `post` | 500 | every frame | clouds over the HDR radiance unless the mean holds them, times `2^EV`, plus the bloom, the tonemapper, sRGB, the dither |
 
 The shaders are OxidANT's: `third_party/OxidANT/shaders/histogram/histogram.slang`'s `cs_clear_histogram`, `cs_build_histogram` and
 `cs_reduce_exposure` compile to SPIR-V through its manifest rows, and the maths they share with the Rust
@@ -38,6 +39,7 @@ all at `VulkanRenderer::sceneExtent()`, the one scene extent: the swapchain's at
 | path-traced history, traced depth | RGBA32F, R32F | 20 | while a traced mode draws |
 | bloom's two, SSAO's two | RGBA16F, RG16F, at half the extent | 6 | always |
 | clouds, full and half resolution | RGBA16F | 10 | while the clouds draw |
+| temporal mean, the last and the next | RGBA16F | 8 + 8 | while temporal AA runs |
 
 - **A raster path's targets exist from its first frame until the switch away**, as Rust's transient pool drops
   what a frame's graph does not declare. `ensureRasterPathTargets` drains the GPU, frees the other path's targets,
@@ -50,6 +52,7 @@ all at `VulkanRenderer::sceneExtent()`, the one scene extent: the swapchain's at
   rewritten before that image records. The clouds' and SSAO's single sets wait for a frame from before the switch off,
   if one is still in flight. With the clouds off, post and the bloom bind the HDR target instead. A new path-tracing
   history starts the mean over. A switch between raster and a traced mode still drains: the clouds' depth is rebound.
+  Temporal AA's two pictures come and go the same way, and its set is rewritten before each image records.
 - **Frames overlap on the queue, so each target's first barrier in a frame waits out the stages the last frame used
   it in**: a pipeline barrier orders against everything submitted before it, where the per-image fence the targets
   relied on before only ordered against the frame that used the same swapchain image.
@@ -63,8 +66,8 @@ all at `VulkanRenderer::sceneExtent()`, the one scene extent: the swapchain's at
 - `VulkanRenderer::sceneTargetFootprint()` sums `vkGetImageMemoryRequirements` by row of this table;
   `Integration.SceneTargetsAreOneSetOfTheDrawnRasterPath` pins one HDR target and one FXAA intermediate, and the
   absent path, across switches, a swapchain recreation and the traced modes.
-  `Integration.FeatureTargetsExistOnlyWhileTheirFeatureDraws` switches SSAO, the clouds and path tracing off and on.
-  The allocator must shrink by each group's bytes. SSAO's and the clouds' switches must not drain.
+  `Integration.FeatureTargetsExistOnlyWhileTheirFeatureDraws` switches SSAO, the clouds, temporal AA and path tracing
+  off and on. The allocator must shrink by each group's bytes. Only path tracing's switch may drain.
 
 ## The render scale
 
@@ -113,12 +116,12 @@ The Renderer tab's QUALITY row is Rust's: OxidANT's `QualityPreset` table (`kata
 which the C++ editor reads through the bridge's `quality.rs` (`Src/GraphicsEngineVulkan/gui/QualityPreset.ixx`), so both editors set the
 same knobs. A preset sets only these; every other setting, Auto's target included, keeps its value.
 
-| Preset | Raster path | FXAA | SSAO | Bloom | Shadow map | Cascades | PCF radius | Render scale |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Low | Deferred | Always | 0 | 0 | 1024 | 1 | 1 | Auto from 0.75 |
-| Medium | Deferred | Always | 0.7 | 0.6 | 1024 | 2 | 1 | Auto from 1 |
-| High (the defaults) | Forward | Always | 0.7 | 0.6 | 2048 | 3 | 2 | 1 |
-| Ultra | Forward | Always | 0.7 | 0.6 | 4096 | 3 | 3 | 1 |
+| Preset | Raster path | Temporal AA | FXAA | SSAO | Bloom | Shadow map | Cascades | PCF radius | Render scale |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Low | Deferred | off | Always | 0 | 0 | 1024 | 1 | 1 | Auto from 0.75 |
+| Medium | Deferred | off | Always | 0.7 | 0.6 | 1024 | 2 | 1 | Auto from 1 |
+| High (the defaults) | Forward | off | Always | 0.7 | 0.6 | 2048 | 3 | 2 | 1 |
+| Ultra | Forward | on | Always, idle | 0.7 | 0.6 | 4096 | 3 | 3 | 1 |
 
 - **Custom** is shown once a covered knob differs from every preset and cannot be picked; under Auto the moving scale
   is not compared, a fixed one is.
@@ -130,6 +133,37 @@ same knobs. A preset sets only these; every other setting, Auto's target include
 - **The startup preset** is Rust's: `App::run` applies the bridge's `native_startup_preset` for the adapter in use,
   `quality::for_adapter` outside a browser, which is High on every class (llvmpipe included). Only the browser demo
   starts lower, Medium on an integrated, virtual or unknown GPU and Low on a CPU. The golden harness pins its own settings.
+
+## Temporal anti-aliasing
+
+`Src/GraphicsEngineVulkan/renderer/TemporalStage.cpp` averages the last frames, each sampled at another place in its
+pixels, so an edge shows each side's share of a pixel. Both renderers resolve with
+`third_party/OxidANT/shaders/taa/taa.slang` over `third_party/OxidANT/shaders/common/temporal.slang`. Rust decides each
+frame's sample, where the last frame saw a pixel and how many frames count (`kataglyphis_render_core::temporal`); this
+engine asks it through the bridge (`Src/GraphicsEngineVulkan/renderer/TemporalView.hpp`). `temporal_aa` turns it on for
+forward, deferred and ray-traced frames. The path tracer keeps a mean of its own and takes no jitter.
+
+- The sample: `updateUniforms` moves the projection by the frame's place in a Halton sequence. Rasteriser, rays,
+  SSAO and clouds all go by that projection, so they sample the same place.
+- A still picture takes the last mean texel by texel and spans 64 frames. `TemporalScene` holds what must stay the
+  same for that: the scene's uniforms, the settings no uniform carries, and a counter that every pose, move and upload
+  raises.
+- A moving one finds each pixel in the last frame by its depth, reads the mean there with a sharp cubic over twelve
+  texels, each tone-mapped first, so no bright side grows over a dark one, and clips it to what this frame shows around
+  the pixel: 1.25 standard deviations of the 3x3 neighbours, in YCoCg. The mean spans 10 frames while the camera moves
+  and 16 while only something in the picture does. After the last change it goes on clipping for 16 frames, since beside
+  an edge that has just come to lie there one frame alone lets most of a wrong history through.
+- No trail: a pixel whose history the clip moves by over a tenth of the display's range starts its count anew. The
+  count is the picture's alpha.
+- Averaged as the display shows it, `c / (1 + luma(c))` at the last exposure, so a bright sample does not outweigh the
+  rest of its pixel.
+- It takes the clouds in. Bloom and post leave them alone on such a frame, and auto exposure then meters them too.
+  FXAA stands down: it would only blur the mean.
+- It starts over after another scene, another size, a shader reload and a path-traced frame.
+- F12's shot averages 16 frames of its own. The screen's mean goes on after it.
+
+Two limits: there is no velocity buffer, so a mesh that moves relies on the clip alone, and glass moves with the surface
+behind it.
 
 ## The exposure buffer
 
@@ -248,6 +282,7 @@ The Renderer tab's POST section, with the Rust renderer's defaults and ranges (`
 | `bloom_strength` | 0.6 | 0 to 2 |
 | `ssao_strength` | 0.7 | 0 to 1 |
 | `ssao_radius` | 0.6 scene units | 0.1 to 5 |
+| `temporal_aa` | off | |
 | `tonemapper` | ACES | ACES, PBR Neutral, AgX |
 | `dither` | on | |
 
@@ -255,7 +290,7 @@ The renderer clamps each into its range and takes the default for NaN or an infi
 
 ## The goldens
 
-The harness pins manual exposure at 0 EV, bloom at 0, SSAO at 0 and the dither off (`GoldenRenderHarness.hpp`): 0
+The harness pins manual exposure at 0 EV, bloom at 0, SSAO at 0, temporal AA and the dither off (`GoldenRenderHarness.hpp`): 0
 EV multiplies by exactly 1, a strength of 0 records neither pass and the tonemapper stays ACES, so no golden that
 predates the post chain changed: post's added
 `min(..., 1e4)` sits above 7.24, where ACES already shows white. `goldenRenderPostSuite.cpp` grades each effect
@@ -293,6 +328,17 @@ against the frame's own HDR capture:
 - `SsaoKeepsTheForwardPassesPickBetweenCoplanarSurfaces`: two coplanar quads, red drawn before green, lit by the Sun
   alone. The forward path renders them byte-identical with SSAO at 0 and 1, and green covers the tie in both.
 - `DeferredAndForwardPickTheSameCoplanarSurface`: the same quads on both raster paths. Green covers the tie on each.
+- `TemporalAaReachesAnEdgesExactCoverageInEveryMode`: two unlit cards, so a pixel's exact radiance is each card's share
+  of its square. After seventy frames the edges lie within 0.02 (rms) of it, forward, deferred and ray traced; one frame
+  misses by over 0.1.
+- `TemporalAaKeepsAMovingCamerasEdgesSmooth`: while the camera pans by shares of a pixel a frame, the edges stray less than
+  0.6 times what one frame's do, and the cards beside them keep their colour.
+- `TemporalAaLeavesNoTrailBehindAMovedCard`: the card jumps aside, and the very next frame shows nothing where it was.
+- `TemporalAaCompositesTheCloudsOnce`: with and without bloom the display shows the clouds as a frame without it does.
+- `TheTemporalMeanStartsOverWithAnotherSceneSizeOrMode`: the frames in the mean, read off its alpha. A path-traced
+  picture is the same with it on.
+- `AScreenshotUnderTemporalAaIsSmoothAndKeepsTheScreensMean`: the PNG's edges against the exact shares, then the count and
+  the edges of the screen's next frame.
 
-`KATAGLYPHIS_GPU_TIMING_JSON` names the passes `Histogram`, `ExposureReduce`, `Bloom` and `Ssao`, as the Rust
+`KATAGLYPHIS_GPU_TIMING_JSON` names the passes `Temporal`, `Histogram`, `ExposureReduce`, `Bloom` and `Ssao`, as the Rust
 renderer's `TimedPass`.

@@ -16,6 +16,8 @@ export namespace Kataglyphis {
 /// F12's size, the Rust viewer's: the shot renders offscreen at it, whatever the window's.
 inline constexpr std::uint32_t kScreenshotWidth = 1920;
 inline constexpr std::uint32_t kScreenshotHeight = 1080;
+// What a shot averages with temporal anti-aliasing on, since no frame follows it that would smooth it further.
+inline constexpr std::uint32_t kScreenshotTemporalFrames = 16;
 
 /// `screenshot-000.png` in `directory`, else the first number not taken: the Rust viewer's names.
 std::filesystem::path nextScreenshotPath(const std::filesystem::path &directory);

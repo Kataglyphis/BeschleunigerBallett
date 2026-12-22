@@ -28,8 +28,8 @@ How to write a test that looks at pixels and can really fail. Running them: [GPU
 - **Start a validation counter after the harness and before the frames it judges.** The layer reports one message ten times and then
   stays silent.
 - **Drive the editor with input,** through `ImGuiInputDriver`. Writing the shared variables skips the click and the focus.
-- **The harness switches off** the editor, FXAA and VSync. A test that needs one turns it on itself. The integration suites keep
-  the defaults.
+- **The harness switches off** the editor, FXAA, temporal AA and VSync. A test that needs one turns it on itself. The
+  integration suites keep the defaults.
 
 ## Shadow and post oracles
 
@@ -50,6 +50,7 @@ What each test proves beyond "something changed":
 | `PathTracingPassesTheWhiteFurnaceTest` | A white surface neither loses nor gains light |
 | `PathTracingAntiAliasesGeometricEdges` | Edges blend; it reads the slab's top against the sky, the only edge without another gradient |
 | `FxaaSmoothsTheRasterStaircaseAndLeavesFlatRegionsAlone` | FXAA changes edges and nothing else |
+| `TemporalAaReachesAnEdgesExactCoverageInEveryMode` | A still picture's edge pixels hold each side's exact share |
 
 The exact limits stand in each test. They sit between the measured value and the value with the property broken. When you
 move one, measure both again.

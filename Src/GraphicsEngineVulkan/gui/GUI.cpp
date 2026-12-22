@@ -1559,11 +1559,19 @@ void GUI::renderRenderInspector()
 
     sectionHeader("ANTI-ALIASING");
     if (beginStudioProperties("##anti_aliasing", propertyLabelWidth())) {
+        // The path tracer averages its own samples.
+        studioBeginDisabled(mode == 2);
+        studioPropertyLabel(
+          "Temporal AA", "Averages the last frames, each sampled at another place in its pixels, in place of FXAA");
+        studioToggle("##temporal_aa", &guiRendererSharedVars.temporal_aa);
+        studioEndDisabled();
+        studioBeginDisabled(temporalResolves(guiRendererSharedVars, mode));
         studioPropertyLabel("FXAA", "After the tonemap: never, on raster frames only, or on every frame");
         int fxaa_mode = static_cast<int>(guiRendererSharedVars.fxaaMode);
         if (studioSegmented("##fxaa_mode", &fxaa_mode, FXAA_MODE_LABELS, {}, -1.0F)) {
             guiRendererSharedVars.fxaaMode = static_cast<FxaaMode>(fxaa_mode);
         }
+        studioEndDisabled();
         endStudioProperties();
     }
 

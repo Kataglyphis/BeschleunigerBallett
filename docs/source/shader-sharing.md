@@ -86,6 +86,7 @@ tonemap: the C++ engine compiles only its `fs_main`, behind `post.slang`'s
 bytes). `third_party/OxidANT/shaders/histogram/histogram.slang` is auto exposure: the C++ engine dispatches its three kernels as they are,
 over the same two-float exposure buffer `post.slang` reads, and `third_party/OxidANT/shaders/bloom/bloom.slang` is bloom, whose three fragment
 entries the C++ engine compiles behind `post.slang`'s vertex, as `third_party/OxidANT/shaders/ssao/ssao.slang`'s occlusion and blur
+and `third_party/OxidANT/shaders/taa/taa.slang`'s two resolves, of the scene alone and under its clouds
 ([`post-processing.md`](post-processing.md)). Every other source compiles to one target. `third_party/OxidANT/shaders/tonemap/tonemap.slang` (WGSL) and `Resources/ShadersSlang/post/post.slang` (SPIR-V) look
 like one pass but are separate sources: the C++ side's `Resources/ShadersSlang/post/post.slang`
 also composites clouds via push constants, so it never merged with the Rust
@@ -124,6 +125,7 @@ tonemap shader.
 | `Resources/ShadersSlang/raytracing/shadow.rmiss.slang` | spirv |
 | `third_party/OxidANT/shaders/sky/sky.slang` | both |
 | `third_party/OxidANT/shaders/ssao/ssao.slang` | both |
+| `third_party/OxidANT/shaders/taa/taa.slang` | both |
 | `third_party/OxidANT/shaders/tex_quad/tex_quad.slang` | wgsl |
 | `third_party/OxidANT/shaders/tonemap/tonemap.slang` | wgsl |
 | `third_party/OxidANT/shaders/tracer/trace_debug.slang` | wgsl |
@@ -221,6 +223,7 @@ so a module that only its vector kernel imports still shows both targets.
 | `third_party/OxidANT/shaders/common/sun_disk.slang` | both |
 | `third_party/OxidANT/shaders/common/sun_mask.slang` | both |
 | `third_party/OxidANT/shaders/common/surface_lighting.slang` | both |
+| `third_party/OxidANT/shaders/common/temporal.slang` | both |
 | `third_party/OxidANT/shaders/common/tonemappers.slang` | both |
 | `third_party/OxidANT/shaders/common/trace_constants.slang` | both |
 | `Resources/ShadersSlang/common/traced_hit.slang` | spirv |

@@ -50,6 +50,7 @@ TEST(QualityPresetDrift, TheRowsAreRustsAndTheEditorsDefaultsAreHigh)
     const Settings low = at(kLow);
     EXPECT_EQ(low.renderer.rasterizationMode, RasterizationMode::Deferred);
     EXPECT_EQ(low.renderer.fxaaMode, FxaaMode::Always);
+    EXPECT_FALSE(low.renderer.temporal_aa);
     EXPECT_EQ(low.renderer.ssao_strength, 0.0F);
     EXPECT_EQ(low.renderer.bloom_strength, 0.0F);
     EXPECT_TRUE(low.renderer.render_scale_auto);
@@ -63,6 +64,7 @@ TEST(QualityPresetDrift, TheRowsAreRustsAndTheEditorsDefaultsAreHigh)
     EXPECT_EQ(medium.renderer.rasterizationMode, RasterizationMode::Deferred);
     EXPECT_EQ(medium.renderer.ssao_strength, GUIRendererSharedVars{}.ssao_strength);
     EXPECT_EQ(medium.renderer.bloom_strength, GUIRendererSharedVars{}.bloom_strength);
+    EXPECT_FALSE(medium.renderer.temporal_aa);
     EXPECT_TRUE(medium.renderer.render_scale_auto);
     EXPECT_EQ(medium.renderer.render_scale, 1.0F);
     EXPECT_EQ(Kataglyphis::shadowResolutionForIndex(medium.scene.shadow_map_res_index), 1024U);
@@ -71,6 +73,7 @@ TEST(QualityPresetDrift, TheRowsAreRustsAndTheEditorsDefaultsAreHigh)
 
     const Settings ultra = at(kUltra);
     EXPECT_EQ(ultra.renderer.rasterizationMode, RasterizationMode::Forward);
+    EXPECT_TRUE(ultra.renderer.temporal_aa) << "Ultra smooths over time, not from one frame";
     EXPECT_FALSE(ultra.renderer.render_scale_auto);
     EXPECT_EQ(Kataglyphis::shadowResolutionForIndex(ultra.scene.shadow_map_res_index), 4096U);
     EXPECT_EQ(ultra.scene.num_shadow_cascades, 3);
@@ -98,6 +101,7 @@ TEST(QualityPresetUnit, EachPresetMatchesItselfAndAnEditIsCustom)
     };
     EXPECT_EQ(edited([](Settings &s) { s.renderer.rasterizationMode = RasterizationMode::Deferred; }), std::nullopt);
     EXPECT_EQ(edited([](Settings &s) { s.renderer.fxaaMode = FxaaMode::Raster; }), std::nullopt);
+    EXPECT_EQ(edited([](Settings &s) { s.renderer.temporal_aa = true; }), std::nullopt);
     EXPECT_EQ(edited([](Settings &s) { s.renderer.ssao_strength = 0.5F; }), std::nullopt);
     EXPECT_EQ(edited([](Settings &s) { s.renderer.render_scale_auto = true; }), std::nullopt);
     EXPECT_EQ(edited([](Settings &s) { s.scene.shadows_enabled = false; }), std::nullopt);

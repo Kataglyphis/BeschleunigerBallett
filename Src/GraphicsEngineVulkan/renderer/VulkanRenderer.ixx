@@ -2,6 +2,7 @@ module;
 #include "renderer/BreadcrumbTrail.hpp"
 #include "renderer/FrameRetireQueue.hpp"
 #include "renderer/PathTracingHistory.hpp"
+#include "renderer/TemporalScene.hpp"
 #include "scene/light/punctual_light/TileLightGrid.hpp"
 #include "scene/sky_box/SkyUniforms.hpp"
 #include <algorithm>
@@ -42,6 +43,7 @@ import kataglyphis.vulkan.exposure_stage;
 import kataglyphis.vulkan.bloom_stage;
 import kataglyphis.vulkan.ssao_stage;
 import kataglyphis.vulkan.fxaa_stage;
+import kataglyphis.vulkan.temporal_stage;
 import kataglyphis.vulkan.rasterizer;
 import kataglyphis.vulkan.render_settings;
 import kataglyphis.vulkan.render_stage_registry;
@@ -91,9 +93,14 @@ struct SceneTargetFootprint
     // Bloom's and SSAO's half-resolution targets.
     SceneTargetGroup post;
     SceneTargetGroup clouds;
+    // Temporal anti-aliasing's last mean and the one before it.
+    SceneTargetGroup temporal;
 
     [[nodiscard]] vk::DeviceSize totalBytes() const
-    { return color.bytes + forward.bytes + deferred.bytes + fxaa.bytes + traced.bytes + post.bytes + clouds.bytes; }
+    {
+        return color.bytes + forward.bytes + deferred.bytes + fxaa.bytes + traced.bytes + post.bytes + clouds.bytes
+               + temporal.bytes;
+    }
 };
 
 class VulkanRenderer
@@ -270,6 +277,7 @@ class VulkanRenderer
     [[nodiscard]] bool ensureFeatureTargets();
     [[nodiscard]] bool tracedTargetsNeeded() const;
     void ensureTracedTargets();
+    void ensureTemporalTargets();
     [[nodiscard]] bool ensureCloudTargets();
     [[nodiscard]] bool prepassDepthNeeded() const;
     // The forward pass draws over SSAO's prepass depth this frame, instead of its own depth buffer.
@@ -287,8 +295,8 @@ class VulkanRenderer
       const Kataglyphis::VulkanRendererInternals::FrontendShared::GUIRendererSharedVars &rendererSettings);
     // Rust's render_to_pixels: kScreenshotWidth x kScreenshotHeight offscreen, full-frame camera, no editor.
     void renderScreenshot();
-    // Records, submits and reads back the shot into `target`; the PNG goes to the writer. False when a step failed.
-    [[nodiscard]] bool submitScreenshot(Texture &target);
+    // Draws a frame of the shot into `target` and waits; the one to `keep` goes to the PNG writer. False on a failure.
+    [[nodiscard]] bool submitScreenshot(Texture &target, bool keep);
     // A model dropped on the window replaces the scene through the asynchronous load.
     void handleDroppedFiles();
     // A frame dropped before its submit takes its captures' copies with it.
@@ -399,9 +407,16 @@ class VulkanRenderer
     void recordCloudShadowStage(const RenderStageFrame &frame);
     void recordCloudsStage(const RenderStageFrame &frame);
     void recordCloudUpsampleStage(const RenderStageFrame &frame);
+    void recordTemporalStage(const RenderStageFrame &frame);
     void recordPostStage(const RenderStageFrame &frame);
     // The one rule post and the fxaa stage decide this frame's target by.
     [[nodiscard]] bool fxaaFiltersFrame(const RenderStageFrame &frame) const;
+    // The one rule the temporal stage, the clouds' compositing and FXAA go by; the projection asks it of its own settings.
+    [[nodiscard]] bool temporalResolvesFrame() const;
+    // What this frame draws, for the temporal stage to tell a picture that stands still.
+    [[nodiscard]] Kataglyphis::VulkanRendererInternals::TemporalScene temporalScene() const;
+    // Counts what changes the picture in place: another model, a transform, a pose, a shadow map.
+    std::uint64_t sceneChanges{ 0 };
 
     // The swapchain's extent at the settings' render scale, set in updateSceneExtent; every scene target takes it.
     vk::Extent2D sceneTargetExtent{};
@@ -431,7 +446,9 @@ class VulkanRenderer
     // cannot dispatch yet, so the raster pass must still run.
     [[nodiscard]] bool raytracingOwnsFrame(uint32_t image_index);
     // raytracingOwnsFrame's mode, per drawnRenderMode(): 0 raster, 1 RT, 2 PT.
-    [[nodiscard]] int drawnRenderMode() const;
+    [[nodiscard]] int drawnRenderMode() const { return drawnRenderMode(frameSettings.renderer); }
+    [[nodiscard]] int drawnRenderMode(
+      const Kataglyphis::VulkanRendererInternals::FrontendShared::GUIRendererSharedVars &rendererSettings) const;
 
     // Records the ray-tracing or path-tracing pass (whichever the GUI selected)
     // when hardware RT is available and the TLAS is built, including the
@@ -499,6 +516,8 @@ class VulkanRenderer
     void createTracedDepthResources();
     Kataglyphis::VulkanRendererInternals::PostStage postStage;
     Kataglyphis::VulkanRendererInternals::FxaaStage fxaaStage;
+    // OxidANT's temporal anti-aliasing: the frames' samples, their mean and its passes.
+    Kataglyphis::VulkanRendererInternals::TemporalStage temporalStage;
     // The histogram and the exposure buffer post reads; declared before postDescriptors, which bind that buffer.
     Kataglyphis::VulkanRendererInternals::ExposureStage exposureStage;
     // OxidANT's poses into the vertex buffers of the meshes a clip moves.
@@ -536,6 +555,8 @@ class VulkanRenderer
     void bindCloudDrawnPathDepth();
     void bindCloudPrepassDepth();
     [[nodiscard]] bool handleCloudDepthSourceChange();
+    // The depth this frame's scene was drawn with, in its layout after the main stage.
+    [[nodiscard]] std::pair<vk::ImageView, vk::ImageLayout> drawnSceneDepth();
     Kataglyphis::CascadedShadowMap dirShadowMap;
     // Set at the end of reinitShadowMapForCurrentSettings(): a re-init leaves
     // every swapchain image but the next one drawFrame() acquires holding

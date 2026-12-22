@@ -465,6 +465,7 @@ TEST(BuildIntegrity, PostSettingsTakeTheRustRenderersDefaultsAndRanges)
 
     const FrontendShared::GUIRendererSharedVars defaults{};
     EXPECT_EQ(rust_default("auto_exposure"), defaults.auto_exposure ? "true" : "false");
+    EXPECT_EQ(rust_default("temporal"), defaults.temporal_aa ? "true" : "false");
     // Compared as floats: the Rust literal is an f32, the C++ constant a float.
     const std::vector<std::tuple<std::string, float, float, float>> floats = {
         { "exposure_ev", defaults.exposure_ev, FrontendShared::kMinExposureEv, FrontendShared::kMaxExposureEv },
@@ -821,7 +822,7 @@ TEST(BuildIntegrity, TheKeyTableIsTheRustEditors)
       << "Rust's ESC row changed: say the C++ one's way too";
 }
 
-// F12 renders at the Rust viewer's size, which save_screenshot hard-codes; source-reading, so a BuildIntegrity case.
+// F12 renders at the Rust viewer's size, which save_screenshot hard-codes, and averages as many frames under temporal AA.
 TEST(BuildIntegrity, TheShotIsTheRustViewersSize)
 {
     const fs::path viewer =
@@ -834,6 +835,14 @@ TEST(BuildIntegrity, TheShotIsTheRustViewersSize)
     ASSERT_TRUE(std::regex_search(*text, size, kSize)) << viewer.string() << " names no screenshot size";
     EXPECT_EQ(std::stoul(size[1].str()), Kataglyphis::kScreenshotWidth);
     EXPECT_EQ(std::stoul(size[2].str()), Kataglyphis::kScreenshotHeight);
+
+    const auto temporal =
+      readFileText(repoRoot() / "third_party" / "OxidANT" / "crates" / "render_core" / "src" / "temporal.rs");
+    ASSERT_TRUE(temporal.has_value()) << "could not read temporal.rs";
+    static const std::regex kFrames(R"(pub const SHOT_FRAMES: u32 = (\d+);)");
+    std::smatch frames;
+    ASSERT_TRUE(std::regex_search(*temporal, frames, kFrames)) << "temporal.rs names no count of a shot's frames";
+    EXPECT_EQ(std::stoul(frames[1].str()), Kataglyphis::kScreenshotTemporalFrames);
 }
 
 // AdapterChoices.ixx is adapter.rs in Vulkan terms: its names, texts, label shape, matching and relaunch, and its cases.

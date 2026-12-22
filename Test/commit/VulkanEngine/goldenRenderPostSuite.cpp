@@ -1,6 +1,9 @@
-// Goldens: the post chain's exposure, auto exposure, bloom and SSAO, each graded against the frame's own radiance.
+// Goldens: exposure, auto exposure, bloom, SSAO and temporal AA, each graded against the frame's own radiance.
 
 #include <map>
+#include <utility>
+
+#include "ScopedTempDir.hpp"
 
 #include "GoldenRenderHarness.hpp"
 
@@ -1363,4 +1366,552 @@ TEST(GoldenRender, DitherBreaksAGradientsBandsAndKeepsItsMean)
     EXPECT_LE(widest, 1) << "the dither moved a byte by more than one level";
     EXPECT_GT(moved, banded.size() / 16U) << "the dither moved almost nothing";
     EXPECT_LT(std::abs(shift), 0.02) << "the dither moved the frame's mean off the exact levels";
+}
+
+namespace {
+
+// Two unlit cards as in temporal.rs, so each pixel's radiance is known: the near one's corner, six degrees off grid.
+struct CardShades
+{
+    glm::dvec3 near_card;
+    glm::dvec3 far_card;
+};
+constexpr CardShades CALM_SHADES{ glm::dvec3(0.9, 0.45, 0.2), glm::dvec3(0.1, 0.25, 0.5) };
+// The near card fifteen times as bright as the far one: a mean that blends radiance lets it grow.
+constexpr CardShades STARK_SHADES{ glm::dvec3(0.9, 0.7, 0.3), glm::dvec3(0.02, 0.05, 0.1) };
+constexpr glm::vec3 NEAR_CORNER(0.15F, 0.4F, 0.0F);
+constexpr glm::vec3 NEAR_ACROSS(9.0F, -0.9F, 0.0F);
+constexpr glm::vec3 NEAR_UP(0.5F, 5.0F, 0.0F);
+constexpr float NEAR_CARD_DISTANCE = 4.0F;
+
+std::optional<GltfVariant> write_two_cards(const CardShades &shades = CALM_SHADES, bool with_camera = false)
+{
+    const char *const name = with_camera ? "kataglyphis_two_seen_cards.gltf" : "kataglyphis_two_cards.gltf";
+    return write_gltf_variant(EMISSIVE_CARD_MODEL, name, [&shades, with_camera](auto &gltf) {
+        const auto unlit = [](const glm::dvec3 &shade) {
+            nlohmann::json material;
+            material["pbrMetallicRoughness"]["baseColorFactor"] = { shade.r, shade.g, shade.b, 1.0 };
+            material["doubleSided"] = true;
+            material["extensions"]["KHR_materials_unlit"] = nlohmann::json::object();
+            return material;
+        };
+        const glm::vec3 near_centre = NEAR_CORNER - 0.5F * (NEAR_ACROSS + NEAR_UP);
+        const glm::vec3 far_across(60.0F, 0.0F, 0.0F);
+        const glm::vec3 far_up(0.0F, 40.0F, 0.0F);
+        make_card_scene(gltf,
+          { unlit(shades.near_card), unlit(shades.far_card) },
+          { { 0U, card_node(near_centre, NEAR_ACROSS, NEAR_UP) },
+            { 1U, card_node(glm::vec3(0.0F, 0.0F, -3.0F), far_across, far_up) } });
+        gltf["extensionsUsed"] = nlohmann::json::array({ "KHR_materials_unlit" });
+        if (!with_camera) { return; }
+        // Where face_the_two_cards looks from, so the load that brings the cards leaves the view as it is.
+        nlohmann::json camera;
+        camera["type"] = "perspective";
+        camera["perspective"] = { { "yfov", glm::radians(45.0) }, { "znear", 0.1 } };
+        gltf["cameras"] = nlohmann::json::array({ camera });
+        nlohmann::json node;
+        node["camera"] = 0;
+        node["translation"] = { 0.0F, 0.0F, NEAR_CARD_DISTANCE };
+        gltf["scenes"][0]["nodes"].push_back(gltf["nodes"].size());
+        gltf["nodes"].push_back(node);
+    });
+}
+
+// The cards head on, at a quarter of the window's resolution.
+GUIRendererSharedVars &face_the_two_cards(EngineHarness &harness)
+{
+    auto &renderer_vars = harness.useForwardRaster();
+    renderer_vars.render_scale = 0.25F;
+    harness.settings.scene.shadows_enabled = false;
+    harness.camera->set_camera_position(glm::vec3(0.0F, 0.0F, NEAR_CARD_DISTANCE));
+    harness.camera->set_orientation(-90.0F, 0.0F);
+    return renderer_vars;
+}
+
+struct ResolvedMode
+{
+    const char *name;
+    RasterizationMode path;
+    bool traced;
+};
+constexpr std::array<ResolvedMode, 3> RESOLVED_MODES = {
+    ResolvedMode{ "forward", RasterizationMode::Forward, false },
+    ResolvedMode{ "deferred", RasterizationMode::Deferred, false },
+    ResolvedMode{ "ray traced", RasterizationMode::Forward, true },
+};
+
+// Settles in `mode` without temporal AA, then turns it on, so the next frame starts a mean. False where the device cannot.
+bool start_a_mean(EngineHarness &harness, const ResolvedMode &mode)
+{
+    if (mode.traced && !harness.renderer->supportsHardwareRaytracing()) { return false; }
+    auto &renderer_vars = harness.settings.renderer;
+    renderer_vars.temporal_aa = false;
+    renderer_vars.rasterizationMode = mode.path;
+    renderer_vars.raytracing = mode.traced;
+    harness.render_frames(SETTLE_FRAMES);
+    renderer_vars.temporal_aa = true;
+    return true;
+}
+
+// The fewest and the most frames a pixel's mean spans, which the resolved picture keeps in its alpha.
+std::pair<float, float> frames_in_mean(const std::vector<float> &hdr)
+{
+    std::pair<float, float> span{ std::numeric_limits<float>::max(), 0.0F };
+    for (std::size_t pixel = 0; pixel < hdr.size() / 4U; ++pixel) {
+        span.first = std::min(span.first, hdr[pixel * 4U + 3U]);
+        span.second = std::max(span.second, hdr[pixel * 4U + 3U]);
+    }
+    return span;
+}
+
+double cross_of(const glm::dvec2 &a, const glm::dvec2 &b) { return a.x * b.y - a.y * b.x; }
+
+// Twice the area a polygon encloses, its sign the winding.
+double doubled_area(std::span<const glm::dvec2> polygon)
+{
+    double sum = 0.0;
+    for (std::size_t i = 0; i < polygon.size(); ++i) {
+        sum += cross_of(polygon[i], polygon[(i + 1U) % polygon.size()]);
+    }
+    return sum;
+}
+
+// The share of the unit pixel at `corner` that the convex `card` covers, by clipping the pixel's square to each side.
+double covered_share(const glm::dvec2 &corner, const std::array<glm::dvec2, 4> &card)
+{
+    const double winding = doubled_area(card) < 0.0 ? -1.0 : 1.0;
+    // How far inside a side a point lies, in pixels.
+    const auto inside = [&](std::size_t side, const glm::dvec2 &point) {
+        const glm::dvec2 along = card[(side + 1U) % card.size()] - card[side];
+        return winding * cross_of(along, point - card[side]) / glm::length(along);
+    };
+    // Most pixels lie farther from every side than half their diagonal, so whole on one side of it.
+    constexpr double kHalfDiagonal = 0.71;
+    double nearest = std::numeric_limits<double>::max();
+    for (std::size_t side = 0; side < card.size(); ++side) {
+        nearest = std::min(nearest, inside(side, corner + glm::dvec2(0.5, 0.5)));
+    }
+    if (nearest > kHalfDiagonal) { return 1.0; }
+    if (nearest < -kHalfDiagonal) { return 0.0; }
+
+    std::vector<glm::dvec2> kept = {
+        corner, corner + glm::dvec2(1.0, 0.0), corner + glm::dvec2(1.0, 1.0), corner + glm::dvec2(0.0, 1.0)
+    };
+    for (std::size_t side = 0; side < card.size(); ++side) {
+        const std::vector<glm::dvec2> shape = std::exchange(kept, {});
+        for (std::size_t i = 0; i < shape.size(); ++i) {
+            const glm::dvec2 &from = shape[i];
+            const glm::dvec2 &to = shape[(i + 1U) % shape.size()];
+            const double at_from = inside(side, from);
+            const double at_to = inside(side, to);
+            if (at_from >= 0.0) { kept.push_back(from); }
+            if (at_from * at_to < 0.0) { kept.push_back(from + (to - from) * (at_from / (at_from - at_to))); }
+        }
+    }
+    return 0.5 * std::abs(doubled_area(kept));
+}
+
+// The near card's share of every pixel the camera sees, `shift` units further right.
+std::vector<double> near_card_shares(EngineHarness &harness, uint32_t width, uint32_t height, float shift = 0.0F)
+{
+    const glm::dmat4 clip(harness_view_projection(harness, width, height));
+    const std::array<glm::vec3, 4> corners = {
+        NEAR_CORNER - NEAR_ACROSS - NEAR_UP, NEAR_CORNER - NEAR_UP, NEAR_CORNER, NEAR_CORNER - NEAR_ACROSS
+    };
+    std::array<glm::dvec2, 4> card{};
+    for (std::size_t i = 0; i < corners.size(); ++i) {
+        const glm::dvec4 at = clip * glm::dvec4(glm::dvec3(corners[i] + glm::vec3(shift, 0.0F, 0.0F)), 1.0);
+        card[i] = (glm::dvec2(at) / at.w * 0.5 + 0.5) * glm::dvec2(width, height);
+    }
+    std::vector<double> shares(static_cast<std::size_t>(width) * height);
+    for (std::size_t pixel = 0; pixel < shares.size(); ++pixel) {
+        shares[pixel] = covered_share(glm::dvec2(pixel % width, pixel / width), card);
+    }
+    return shares;
+}
+
+// temporal_shown and temporal_radiance at exposure 1: the space the means are taken in, and back.
+glm::dvec3 shown_of(const glm::dvec3 &rgb) { return rgb / (1.0 + glm::dot(rgb, glm::dvec3(0.2126, 0.7152, 0.0722))); }
+
+glm::dvec3 radiance_of(const glm::dvec3 &shown)
+{ return shown / (1.0 - glm::dot(shown, glm::dvec3(0.2126, 0.7152, 0.0722))); }
+
+// How far pixels lie from their exact shares of the two cards, as shares: over the edges, and the worst away from them.
+struct CoverageError
+{
+    std::size_t edge = 0;
+    double rms = 0.0;
+    double worst = 0.0;
+    double flat = 0.0;
+};
+
+// Whether no edge passes within `reach` pixels of `pixel`.
+bool clear_of_edges(const std::vector<double> &shares, uint32_t width, std::size_t pixel, int reach)
+{
+    const int columns = static_cast<int>(width);
+    const int rows = static_cast<int>(shares.size() / width);
+    const int column = static_cast<int>(pixel % width);
+    const int row = static_cast<int>(pixel / width);
+    for (int y = std::max(row - reach, 0); y <= std::min(row + reach, rows - 1); ++y) {
+        for (int x = std::max(column - reach, 0); x <= std::min(column + reach, columns - 1); ++x) {
+            if (shares[static_cast<std::size_t>(y) * width + static_cast<std::size_t>(x)] != shares[pixel]) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+CoverageError coverage_error(const std::vector<float> &hdr,
+  const std::vector<double> &shares,
+  uint32_t width,
+  int clear = 0,
+  const CardShades &shades = CALM_SHADES)
+{
+    const glm::dvec3 near_shown = shown_of(shades.near_card);
+    const glm::dvec3 far_shown = shown_of(shades.far_card);
+    CoverageError error;
+    double squares = 0.0;
+    for (std::size_t pixel = 0; pixel < std::min(shares.size(), hdr.size() / 4U); ++pixel) {
+        const glm::dvec3 found = shown_of(glm::dvec3(hdr[pixel * 4U], hdr[pixel * 4U + 1U], hdr[pixel * 4U + 2U]));
+        const double off =
+          glm::length(found - glm::mix(far_shown, near_shown, shares[pixel])) / glm::length(near_shown - far_shown);
+        if (shares[pixel] > 0.0 && shares[pixel] < 1.0) {
+            ++error.edge;
+            squares += off * off;
+            error.worst = std::max(error.worst, off);
+        } else if (off > error.flat && clear_of_edges(shares, width, pixel, clear)) {
+            error.flat = off;
+        }
+    }
+    error.rms = std::sqrt(squares / static_cast<double>(std::max<std::size_t>(error.edge, 1U)));
+    return error;
+}
+
+std::ostream &operator<<(std::ostream &out, const CoverageError &error)
+{
+    return out << error.rms << " rms, " << error.worst << " at worst over " << error.edge << " edge pixels, "
+               << error.flat << " off them";
+}
+
+}// namespace
+
+// Seventy frames from one place: every pixel of an edge holds its share of both sides, which one frame misses by far.
+TEST(GoldenRender, TemporalAaReachesAnEdgesExactCoverageInEveryMode)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto cards = write_two_cards();
+    ASSERT_TRUE(cards.has_value()) << "could not write the two cards";
+    const std::string cards_path = cards->string();
+    const ScopedModelOverride model_override(cards_path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    face_the_two_cards(harness);
+    const ScopedValidationErrorCounter validation_errors;
+
+    for (const ResolvedMode &mode : RESOLVED_MODES) {
+        SCOPED_TRACE(mode.name);
+        if (!start_a_mean(harness, mode)) { continue; }
+        uint32_t width = 0;
+        uint32_t height = 0;
+        const std::vector<float> first = harness.capture_hdr_frame(width, height);
+        harness.render_frames(68);
+        const std::vector<float> seventieth = harness.capture_hdr_frame(width, height);
+        ASSERT_FALSE(harness.renderer->hasDeviceLost());
+        ASSERT_FALSE(first.empty());
+        ASSERT_EQ(seventieth.size(), first.size());
+        EXPECT_EQ(frames_in_mean(first), std::pair(1.0F, 1.0F)) << "the mean did not start over";
+        EXPECT_EQ(frames_in_mean(seventieth), std::pair(64.0F, 64.0F)) << "a still picture's mean is not full";
+
+        const std::vector<double> shares = near_card_shares(harness, width, height);
+        const CoverageError one = coverage_error(first, shares, width);
+        const CoverageError settled = coverage_error(seventieth, shares, width);
+        GTEST_LOG_(INFO) << mode.name << ", one frame: " << one;
+        GTEST_LOG_(INFO) << mode.name << ", seventy: " << settled;
+        ASSERT_GT(one.edge, height) << "the card's edges cross too few pixels";
+        EXPECT_GT(one.rms, 0.1) << "one frame is smooth already, so the measure sees no mean";
+        EXPECT_LT(settled.rms, 0.02);
+        EXPECT_LT(settled.worst, 0.06);
+        // The G-buffer keeps 8 bits of a card's colour.
+        EXPECT_LT(settled.flat, 0.008);
+    }
+    EXPECT_EQ(validation_errors.errorCount(), 0) << "the resolve logged a validation error";
+}
+
+// While the camera pans the mean follows each card at its own speed, and the bright one never grows over the dark one.
+TEST(GoldenRender, TemporalAaKeepsAMovingCamerasEdgesSmooth)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto cards = write_two_cards(STARK_SHADES);
+    ASSERT_TRUE(cards.has_value()) << "could not write the two cards";
+    const std::string cards_path = cards->string();
+    const ScopedModelOverride model_override(cards_path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    auto &renderer_vars = face_the_two_cards(harness);
+    harness.render_frames(SETTLE_FRAMES);
+    const float pixel = 2.0F * NEAR_CARD_DISTANCE * std::tan(glm::radians(45.0F) * 0.5F)
+                        / static_cast<float>(harness.renderer->sceneExtent().height);
+    const auto pan_to = [&](int step) {
+        const float moved = static_cast<float>(step) * pixel;
+        harness.camera->set_camera_position(glm::vec3(0.37F * moved, 0.23F * moved, NEAR_CARD_DISTANCE));
+    };
+    constexpr int kRunUp = 40;
+    constexpr int kMeasured = 8;
+
+    for (const ResolvedMode &mode : RESOLVED_MODES) {
+        SCOPED_TRACE(mode.name);
+        pan_to(0);
+        if (!start_a_mean(harness, mode)) { continue; }
+        for (int step = 0; step < kRunUp; ++step) {
+            pan_to(step);
+            harness.render_frame();
+        }
+        // The same views again without it: one frame's error at each.
+        double moving = 0.0;
+        double single = 0.0;
+        double flat = 0.0;
+        for (const bool temporal : { true, false }) {
+            renderer_vars.temporal_aa = temporal;
+            for (int step = kRunUp; step < kRunUp + kMeasured; ++step) {
+                pan_to(step);
+                uint32_t width = 0;
+                uint32_t height = 0;
+                const std::vector<float> frame = harness.capture_hdr_frame(width, height);
+                ASSERT_FALSE(frame.empty());
+                const CoverageError error =
+                  coverage_error(frame, near_card_shares(harness, width, height), width, 2, STARK_SHADES);
+                (temporal ? moving : single) += error.rms / kMeasured;
+                if (!temporal) { continue; }
+                flat = std::max(flat, error.flat);
+                EXPECT_LE(frames_in_mean(frame).second, 10.0F) << "a moving picture's mean spans more frames";
+            }
+        }
+        GTEST_LOG_(INFO) << mode.name << ": the mean strays " << moving << ", one frame " << single
+                         << "; three pixels off the edges at most " << flat;
+        EXPECT_LT(moving, 0.5 * single);
+        EXPECT_LT(flat, 0.01) << "the edge smears";
+    }
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+}
+
+// A card that jumps aside leaves nothing behind from the first frame on, and the edge it lands on settles again.
+TEST(GoldenRender, TemporalAaLeavesNoTrailBehindAMovedCard)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto cards = write_two_cards();
+    ASSERT_TRUE(cards.has_value()) << "could not write the two cards";
+    const std::string cards_path = cards->string();
+    const ScopedModelOverride model_override(cards_path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    face_the_two_cards(harness);
+    // The far card fills the picture from either place, so only the near one's edges move.
+    constexpr float kAside = 0.8F;
+    auto &scene_vars = harness.settings.scene;
+    const auto move_the_card_to = [&](float across) {
+        scene_vars.model_position[0] = across;
+        scene_vars.model_transform_changed = true;
+    };
+
+    for (const ResolvedMode &mode : RESOLVED_MODES) {
+        SCOPED_TRACE(mode.name);
+        move_the_card_to(0.0F);
+        const bool drawn = start_a_mean(harness, mode);
+        scene_vars.model_transform_changed = false;
+        if (!drawn) { continue; }
+        harness.render_frames(70);
+        move_the_card_to(kAside);
+        uint32_t width = 0;
+        uint32_t height = 0;
+        const std::vector<float> first = harness.capture_hdr_frame(width, height);
+        scene_vars.model_transform_changed = false;
+        harness.render_frames(68);
+        const std::vector<float> later = harness.capture_hdr_frame(width, height);
+        ASSERT_FALSE(harness.renderer->hasDeviceLost());
+        ASSERT_FALSE(first.empty());
+        const std::vector<double> shares = near_card_shares(harness, width, height, kAside);
+        const CoverageError at_once = coverage_error(first, shares, width, 1);
+        const CoverageError settled = coverage_error(later, shares, width);
+        GTEST_LOG_(INFO) << mode.name << ", at once: " << at_once;
+        GTEST_LOG_(INFO) << mode.name << ", settled: " << settled;
+        EXPECT_LT(at_once.flat, 0.01) << "the card left a trail";
+        // Where an edge has come to lie the history is the other card's, of which one frame's clip lets most through.
+        EXPECT_LT(settled.rms, 0.045);
+        EXPECT_LT(settled.flat, 0.04);
+    }
+}
+
+// The mean takes the clouds in, and bloom and post leave them alone then, so the display shows them once.
+TEST(GoldenRender, TemporalAaCompositesTheCloudsOnce)
+{
+    SKIP_WITHOUT_GPU();
+
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    auto &renderer_vars = harness.useForwardRaster();
+    renderer_vars.render_scale = 0.25F;
+    auto &scene_vars = harness.settings.scene;
+    scene_vars.cloud_shadows = false;
+    scene_vars.cloud_coverage_threshold = 0.3F;
+    place_cloud_box(scene_vars, glm::vec3(0.0F, 6.0F, 12.0F), glm::vec3(6.0F, 3.0F, 3.0F), 2.0F);
+
+    const auto mean_gap = [](const std::vector<uint8_t> &a, const std::vector<uint8_t> &b) {
+        double sum = 0.0;
+        for (std::size_t i = 0; i < a.size(); ++i) { sum += std::abs(static_cast<int>(a[i]) - static_cast<int>(b[i])); }
+        return sum / static_cast<double>(std::max<std::size_t>(a.size(), 1U));
+    };
+    for (const float bloom : { 0.0F, 0.6F }) {
+        renderer_vars.bloom_strength = bloom;
+        const auto capture = [&](bool temporal, bool clouds) {
+            renderer_vars.temporal_aa = temporal;
+            scene_vars.clouds_enabled = clouds;
+            harness.render_frames(8);
+            uint32_t width = 0;
+            uint32_t height = 0;
+            return harness.capture_frame(width, height);
+        };
+        const std::vector<uint8_t> resolved = capture(true, true);
+        const std::vector<uint8_t> single = capture(false, true);
+        const std::vector<uint8_t> clear = capture(false, false);
+        ASSERT_FALSE(harness.renderer->hasDeviceLost());
+        ASSERT_FALSE(single.empty());
+        ASSERT_EQ(resolved.size(), single.size());
+        ASSERT_EQ(clear.size(), single.size());
+        const double off = mean_gap(resolved, single);
+        const double clouded = mean_gap(single, clear);
+        GTEST_LOG_(INFO) << "bloom " << bloom << ": the mean is " << off
+                         << " levels off one frame, the clouds move it by " << clouded;
+        EXPECT_GT(clouded, 5.0) << "too little cloud in view to tell once from twice";
+        EXPECT_LT(off, 0.2 * clouded) << "bloom " << bloom;
+    }
+}
+
+// Another scene, another size and a mode with a mean of its own each start the mean over; the path tracer's stays its own.
+TEST(GoldenRender, TheTemporalMeanStartsOverWithAnotherSceneSizeOrMode)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto cards = write_two_cards();
+    ASSERT_TRUE(cards.has_value()) << "could not write the two cards";
+    const auto next_cards = write_two_cards(CALM_SHADES, true);
+    ASSERT_TRUE(next_cards.has_value()) << "could not write the cards that replace them";
+    const std::string cards_path = cards->string();
+    const ScopedModelOverride model_override(cards_path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    auto &renderer_vars = face_the_two_cards(harness);
+    const glm::vec3 eye = harness.camera->get_camera_position();
+    uint32_t width = 0;
+    uint32_t height = 0;
+    const auto mean_after = [&](int frames) {
+        harness.render_frames(frames - 1);
+        return frames_in_mean(harness.capture_hdr_frame(width, height));
+    };
+    ASSERT_TRUE(start_a_mean(harness, RESOLVED_MODES[0]));
+    EXPECT_EQ(mean_after(12), std::pair(12.0F, 12.0F));
+
+    // The frames until it landed drew the old scene; the few since are all the mean may hold.
+    harness.scene->beginModelReplaceAsync(next_cards->string());
+    harness.wait_for_model();
+    EXPECT_LE(mean_after(1).second, 4.0F) << "the last scene's mean outlived it";
+    // Else a moved view ended the mean, whatever the load did.
+    EXPECT_LT(glm::distance(harness.camera->get_camera_position(), eye), 1e-4F) << "the load moved the view";
+
+    EXPECT_GE(mean_after(12).second, 12.0F) << "the new scene's mean does not grow";
+    renderer_vars.render_scale = 0.5F;
+    EXPECT_EQ(mean_after(1), std::pair(1.0F, 1.0F)) << "another size kept the mean";
+    EXPECT_EQ(mean_after(3), std::pair(4.0F, 4.0F));
+
+    if (!harness.renderer->supportsHardwareRaytracing()) { return; }
+    renderer_vars.pathTracingSamplesPerPixel = 1;
+    renderer_vars.pathTracingMaxBounces = 1;
+    const auto path_traced = [&](bool temporal) {
+        renderer_vars.temporal_aa = temporal;
+        renderer_vars.pathTracing = false;
+        harness.render_frames(SETTLE_FRAMES);
+        renderer_vars.pathTracing = true;
+        harness.render_frames(SETTLE_FRAMES);
+        return harness.capture_hdr_frame(width, height);
+    };
+    const std::vector<float> with = path_traced(true);
+    const std::vector<std::string> stages = harness.renderer->renderStageRegistry().lastRecorded();
+    EXPECT_EQ(std::ranges::count(stages, "temporal"), 0) << "a path-traced frame was resolved";
+    // The next frame's mean must not hold what the last raster frame left before the path tracer took over.
+    renderer_vars.pathTracing = false;
+    EXPECT_EQ(mean_after(1), std::pair(1.0F, 1.0F)) << "the mean outlived the path-traced frames";
+    ASSERT_FALSE(with.empty());
+    EXPECT_EQ(path_traced(false), with) << "temporal AA moved a path-traced picture";
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+}
+
+// F12's shot is a mean of its own, smooth where one frame is jagged; the screen's goes on after it.
+TEST(GoldenRender, AScreenshotUnderTemporalAaIsSmoothAndKeepsTheScreensMean)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto cards = write_two_cards();
+    ASSERT_TRUE(cards.has_value()) << "could not write the two cards";
+    const std::string cards_path = cards->string();
+    const ScopedModelOverride model_override(cards_path.c_str());
+    const Kataglyphis::TestSupport::ScopedTempDir dir("f12-temporal");
+    ASSERT_FALSE(dir.path().empty());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    harness.renderer->setScreenshotDirectory(dir.path());
+    auto &renderer_vars = face_the_two_cards(harness);
+    // The shot takes the scale too, and post would smooth what it stretches.
+    renderer_vars.render_scale = 1.0F;
+    ASSERT_TRUE(start_a_mean(harness, RESOLVED_MODES[0]));
+    const ScopedValidationErrorCounter validation_errors;
+    harness.render_frames(20);
+    renderer_vars.screenshot_requested = true;
+    harness.render_frame();
+    harness.renderer->waitForScreenshots();
+    uint32_t width = 0;
+    uint32_t height = 0;
+    const std::vector<float> after = harness.capture_hdr_frame(width, height);
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+    EXPECT_EQ(frames_in_mean(after), std::pair(22.0F, 22.0F)) << "the shot changed the screen's mean";
+    EXPECT_LT(coverage_error(after, near_card_shares(harness, width, height), width).rms, 0.05)
+      << "the screen's mean lost what it held";
+    EXPECT_EQ(validation_errors.errorCount(), 0) << "the shot logged a validation error";
+
+    int png_width = 0;
+    int png_height = 0;
+    int channels = 0;
+    stbi_uc *png = stbi_load(
+      (dir.path() / "screenshot-000.png").string().c_str(), &png_width, &png_height, &channels, STBI_rgb_alpha);
+    ASSERT_NE(png, nullptr) << "the shot saved no PNG";
+    const auto shot_width = static_cast<uint32_t>(png_width);
+    const auto shot_height = static_cast<uint32_t>(png_height);
+    const std::vector<uint8_t> shot(png, png + static_cast<std::size_t>(shot_width) * shot_height * 4U);
+    stbi_image_free(png);
+    const std::vector<double> shares = near_card_shares(harness, shot_width, shot_height);
+    // In display levels, against the same pixels drawn from one sample each.
+    double shot_squares = 0.0;
+    double single_squares = 0.0;
+    std::size_t edge = 0;
+    const auto levels_at = [](double share) {
+        const glm::dvec3 rgb =
+          radiance_of(glm::mix(shown_of(CALM_SHADES.far_card), shown_of(CALM_SHADES.near_card), share));
+        return glm::dvec3(post_display_level(rgb.r), post_display_level(rgb.g), post_display_level(rgb.b));
+    };
+    for (std::size_t pixel = 0; pixel < shares.size(); ++pixel) {
+        if (shares[pixel] <= 0.0 || shares[pixel] >= 1.0) { continue; }
+        ++edge;
+        const glm::dvec3 exact = levels_at(shares[pixel]);
+        const glm::dvec3 found(shot[pixel * 4U], shot[pixel * 4U + 1U], shot[pixel * 4U + 2U]);
+        const glm::dvec3 single = levels_at(shares[pixel] < 0.5 ? 0.0 : 1.0);
+        shot_squares += glm::dot(found - exact, found - exact);
+        single_squares += glm::dot(single - exact, single - exact);
+    }
+    const double count = static_cast<double>(std::max<std::size_t>(edge, 1U));
+    GTEST_LOG_(INFO) << "the shot's " << edge << " edge pixels stray " << std::sqrt(shot_squares / count)
+                     << " levels, one frame's " << std::sqrt(single_squares / count);
+    ASSERT_GT(edge, 1000U) << "the card's edges cross too few pixels";
+    EXPECT_LT(shot_squares, 0.05 * single_squares) << "the shot is jagged";
 }

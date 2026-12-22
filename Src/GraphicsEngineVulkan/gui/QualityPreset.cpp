@@ -84,6 +84,7 @@ ox::QualityKnobs knobsOf(const FrontendShared::GUIRendererSharedVars &renderer, 
         .raster_path = renderer.rasterizationMode == FrontendShared::RasterizationMode::Deferred
                          ? ox::RasterPath::Deferred
                          : ox::RasterPath::Forward,
+        .temporal = renderer.temporal_aa,
         .fxaa = bridged(renderer.fxaaMode),
         .ssao_strength = renderer.ssao_strength,
         .bloom_strength = renderer.bloom_strength,
@@ -128,6 +129,7 @@ bool Kataglyphis::applyQualityPreset(std::size_t index,
     renderer.rasterizationMode = knobs.raster_path == ox::RasterPath::Deferred
                                    ? FrontendShared::RasterizationMode::Deferred
                                    : FrontendShared::RasterizationMode::Forward;
+    renderer.temporal_aa = knobs.temporal;
     renderer.fxaaMode = fromBridge(knobs.fxaa);
     renderer.ssao_strength = knobs.ssao_strength;
     renderer.bloom_strength = knobs.bloom_strength;

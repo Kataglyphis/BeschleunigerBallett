@@ -257,6 +257,18 @@ TEST(GoldenRender, BuiltInStagesRecordInTheFrameOrder)
     harness.render_frame();
     EXPECT_EQ(harness.renderer->renderStageRegistry().lastRecorded(),
       (std::vector<std::string>{ "main", "histogram", "exposure_reduce", "bloom", "post" }));
+
+    // The temporal mean takes the clouds in before anything meters or thresholds the picture; FXAA would only blur it.
+    harness.settings.renderer.temporal_aa = true;
+    harness.settings.renderer.fxaaMode = FxaaMode::Always;
+    scene_vars.clouds_enabled = true;
+    harness.render_frame();
+    EXPECT_EQ(harness.renderer->renderStageRegistry().lastRecorded(),
+      (std::vector<std::string>{ "main", "clouds", "temporal", "histogram", "exposure_reduce", "bloom", "post" }));
+    harness.settings.renderer.temporal_aa = false;
+    harness.render_frame();
+    EXPECT_EQ(harness.renderer->renderStageRegistry().lastRecorded(),
+      (std::vector<std::string>{ "main", "clouds", "histogram", "exposure_reduce", "bloom", "post", "fxaa" }));
 }
 
 // What the registry is for: a pass added from outside VulkanRenderer records, resizes and leaves again.
@@ -910,6 +922,53 @@ TEST(GoldenRender, SharedSceneTargetsAreFreeOfCrossFrameHazards)
       << "synchronization validation logged an error - SYNC-HAZARD-WRITE-AFTER-READ if a pass's first barrier on the "
          "shared HDR target, G-buffer or FXAA intermediate no longer waits out the previous frame's reads "
          "(Rasterizer.cpp, DeferredRasterizer.cpp, Raytracing.cpp, PathTracing.cpp, PostStage.cpp)";
+}
+
+// The resolve reads each mode's depth, the clouds and the last mean, and copies into the HDR target the next stages read.
+TEST(GoldenRender, TemporalResolvesAreFreeOfSyncHazards)
+{
+    SKIP_WITHOUT_GPU();
+
+    ScopedModelOverride rig(SHADOW_RIG_MODEL);
+    ScopedSyncValidation sync_validation;
+    EngineHarness harness;
+    auto &renderer_vars = harness.useForwardRaster();
+    renderer_vars.temporal_aa = true;
+    renderer_vars.auto_exposure = true;
+    renderer_vars.bloom_strength = 0.6F;
+    // The forward clouds read the prepass's depth, and so does the resolve.
+    renderer_vars.ssao_strength = 0.7F;
+    const Kataglyphis::TestSupport::ScopedTempDir shots("temporal-hazards");
+    ASSERT_FALSE(shots.path().empty());
+    harness.renderer->setScreenshotDirectory(shots.path());
+    // From the first frame: the layer reports one message id ten times, then goes quiet, so warmup would spend them.
+    ScopedValidationErrorCounter validation_errors;
+    const auto draw_with_and_without_clouds = [&] {
+        for (const bool clouds : { false, true }) {
+            harness.settings.scene.clouds_enabled = clouds;
+            harness.render_frames(SETTLE_FRAMES);
+        }
+    };
+    draw_with_and_without_clouds();
+    renderer_vars.ssao_strength = 0.0F;
+    draw_with_and_without_clouds();
+    renderer_vars.rasterizationMode = RasterizationMode::Deferred;
+    draw_with_and_without_clouds();
+    if (harness.renderer->supportsHardwareRaytracing()) {
+        renderer_vars.raytracing = true;
+        draw_with_and_without_clouds();
+    }
+    // The shot's frames share one command buffer and follow one another; the swapchain's recreation remakes the pictures.
+    renderer_vars.screenshot_requested = true;
+    harness.render_frames(SETTLE_FRAMES);
+    harness.renderer->waitForScreenshots();
+    harness.renderer->recreateSwapChain();
+    harness.render_frames(SETTLE_FRAMES);
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+
+    EXPECT_EQ(validation_errors.errorCount(), 0) << "synchronization validation logged an error - a barrier of the "
+                                                    "resolve's pictures (TemporalStage.cpp) or of the "
+                                                    "depth it reads (recordTemporalStage) is gone";
 }
 
 // Nothing else recreates the swapchain, so a dangling fence or stale framebuffer would pass every other test.

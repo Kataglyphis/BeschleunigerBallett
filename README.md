@@ -29,7 +29,7 @@ renderer (native + browser), build automation, packaging, testing, documentation
 ## Highlights
 
 - **Vulkan renderer in C++23 modules:** forward, deferred, ray traced and path traced. PBR, glTF animation, soft
-  cascaded shadows, a photo or a computed sky, clouds, FXAA.
+  cascaded shadows, a photo or a computed sky, clouds, FXAA, temporal anti-aliasing.
 - **A docked Dear ImGui editor:** outliner, model library, inspector, a profiler with per-pass GPU timings, DPI-aware; F1 hides it.
 - **Fail-fast engine plumbing:** VMA memory, async uploads, a persisted `VkPipelineCache`, exceptions disabled project-wide.
 - **A Rust WebGPU sibling renderer** from [OxidANT](https://github.com/Kataglyphis/OxidANT), native and

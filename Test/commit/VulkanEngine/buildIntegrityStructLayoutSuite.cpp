@@ -24,6 +24,7 @@
 #include "renderer/GlobalUBO.hpp"
 #include "renderer/SceneUBO.hpp"
 #include "renderer/SsaoUniforms.hpp"
+#include "renderer/TemporalUniforms.hpp"
 #include "renderer/pushConstants/PushConstantPathTracing.hpp"
 #include "renderer/pushConstants/PushConstantPose.hpp"
 #include "renderer/pushConstants/PushConstantPost.hpp"
@@ -420,6 +421,13 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
             { "params", offsetof(Kataglyphis::VulkanRendererInternals::SsaoUniforms, params) } },
           sizeof(Kataglyphis::VulkanRendererInternals::SsaoUniforms),
           alignof(Kataglyphis::VulkanRendererInternals::SsaoUniforms) },
+        // OxidANT's taa.slang, which TemporalStage fills from TemporalUniforms.hpp.
+        { "TemporalUniforms_std140",
+          { { "reprojection", offsetof(Kataglyphis::VulkanRendererInternals::TemporalUniforms, reprojection) },
+            { "view", offsetof(Kataglyphis::VulkanRendererInternals::TemporalUniforms, view) },
+            { "mean", offsetof(Kataglyphis::VulkanRendererInternals::TemporalUniforms, mean) } },
+          sizeof(Kataglyphis::VulkanRendererInternals::TemporalUniforms),
+          alignof(Kataglyphis::VulkanRendererInternals::TemporalUniforms) },
         // OxidANT's fxaa.slang, which FxaaStage fills from FxaaUniforms.hpp.
         { "FxaaUniforms_std140",
           { { "params", offsetof(Kataglyphis::VulkanRendererInternals::FxaaUniforms, params) } },

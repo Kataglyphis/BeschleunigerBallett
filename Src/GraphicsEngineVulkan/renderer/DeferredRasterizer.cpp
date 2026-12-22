@@ -333,7 +333,7 @@ void DeferredRasterizer::recordCommands(vk::CommandBuffer &commandBuffer,
           vk::ImageLayout::eUndefined,
           vk::ImageLayout::eDepthStencilAttachmentOptimal,
           vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests
-            | vk::PipelineStageFlagBits2::eComputeShader,
+            | vk::PipelineStageFlagBits2::eFragmentShader | vk::PipelineStageFlagBits2::eComputeShader,
           vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
           vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests,
           vk::AccessFlagBits2::eDepthStencilAttachmentRead | vk::AccessFlagBits2::eDepthStencilAttachmentWrite,

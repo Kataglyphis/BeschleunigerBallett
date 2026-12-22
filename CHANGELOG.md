@@ -82,6 +82,19 @@ the GitHub releases themselves.
 - `GoldenRender.EveryModeDrawsTheComputedSkyAndTheSunInIt` and three more hold the drawn sky, a mirror's, a white wall's
   light and the Sun's own to what the Rust side computes.
 
+### Added (2026-12-22, temporal anti-aliasing)
+
+- **An edge shows each side's exact share of its pixels.** The Renderer tab's Temporal AA averages the last frames, each
+  sampled at another place in its pixels: 64 while the picture stands still, 10 while the camera moves. Forward, deferred
+  and ray traced; the path tracer keeps its own mean. It runs in FXAA's place, off by default and on in the Ultra preset
+  ([Post-processing](docs/source/post-processing.md)).
+- OxidANT's Rust decides each frame's sample, the reprojection and the weight for both renderers
+  (`kataglyphis_render_core::temporal`), and one shader resolves in both (`taa.slang`).
+- F12 averages 16 frames of its own under it, so a shot is as smooth as the screen, whose mean goes on after it.
+- The new `temporal` stage has its own row in the timing panel and in `KATAGLYPHIS_GPU_TIMING_JSON` (`Temporal`).
+- `GoldenRender.TemporalAaReachesAnEdgesExactCoverageInEveryMode` and five more hold still, panned and moved edges to
+  their exact coverage.
+
 ### Changed (2026-12-22, reversed depth)
 
 - **The camera's depth runs from 1 on the near plane to 0 on the far one**, in both renderers at once, since a float is

@@ -180,23 +180,24 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
     const vk::AccessFlags2 depth_read_write =
       vk::AccessFlagBits2::eDepthStencilAttachmentRead | vk::AccessFlagBits2::eDepthStencilAttachmentWrite;
     // Frames in flight share the depth: this waits out the last frame's use, or only SSAO's read over the prepass.
-    const vk::ImageMemoryBarrier2 depth_to_attachment = depthFromPrepass
-                                                          ? buildImageMemoryBarrier(depth_image,
-                                                              vk::ImageLayout::eShaderReadOnlyOptimal,
-                                                              depth_layout,
-                                                              vk::PipelineStageFlagBits2::eFragmentShader,
-                                                              vk::AccessFlagBits2::eShaderSampledRead,
-                                                              depth_tests,
-                                                              vk::AccessFlagBits2::eDepthStencilAttachmentRead,
-                                                              depth_aspect)
-                                                          : buildImageMemoryBarrier(depth_image,
-                                                              vk::ImageLayout::eUndefined,
-                                                              depth_layout,
-                                                              depth_tests | vk::PipelineStageFlagBits2::eComputeShader,
-                                                              vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
-                                                              depth_tests,
-                                                              depth_read_write,
-                                                              depth_aspect);
+    const vk::ImageMemoryBarrier2 depth_to_attachment =
+      depthFromPrepass
+        ? buildImageMemoryBarrier(depth_image,
+            vk::ImageLayout::eShaderReadOnlyOptimal,
+            depth_layout,
+            vk::PipelineStageFlagBits2::eFragmentShader,
+            vk::AccessFlagBits2::eShaderSampledRead,
+            depth_tests,
+            vk::AccessFlagBits2::eDepthStencilAttachmentRead,
+            depth_aspect)
+        : buildImageMemoryBarrier(depth_image,
+            vk::ImageLayout::eUndefined,
+            depth_layout,
+            depth_tests | vk::PipelineStageFlagBits2::eFragmentShader | vk::PipelineStageFlagBits2::eComputeShader,
+            vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
+            depth_tests,
+            depth_read_write,
+            depth_aspect);
     // UNDEFINED: both cleared; every frame in flight shares them, so this waits out the last one's reads and traces.
     const std::array<vk::ImageMemoryBarrier2, 2> to_attachment = {
         buildImageMemoryBarrier(offscreen_image,
@@ -266,7 +267,7 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
 
     commandBuffer.endRendering();
 
-    // Both leave for sampling: post reads the colour, the clouds' compute pass the depth.
+    // Both leave for sampling: post reads the colour, the clouds' compute pass and the temporal stage the depth.
     const std::array<vk::ImageMemoryBarrier2, 2> to_sampled = {
         buildImageMemoryBarrier(offscreen_image,
           vk::ImageLayout::eColorAttachmentOptimal,

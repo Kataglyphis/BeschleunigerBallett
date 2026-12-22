@@ -10,6 +10,7 @@ module;
 #include "renderer/FrameRetireQueue.hpp"
 #include "renderer/PathTracingHistory.hpp"
 #include "renderer/SwapChainDetails.hpp"
+#include "renderer/TemporalScene.hpp"
 #include "renderer/accelerationStructures/TlasInstance.hpp"
 #include "renderer/pushConstants/PushConstantPost.hpp"
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
@@ -180,6 +181,7 @@ Kataglyphis::VulkanRenderer::VulkanRenderer(Kataglyphis::Frontend::Window *in_wi
     std::array<vk::DescriptorSetLayout, 1> const descriptor_set_layouts_post = { postDescriptors.getLayout() };
     postStage.init(device, &vulkanSwapChain, descriptor_set_layouts_post);
     fxaaStage.init(device, &vulkanSwapChain);
+    temporalStage.init(device, vulkanSwapChain.getNumberSwapChainImages());
     bloomStage.init(device, &vulkanSwapChain, graphics_command_pool.get(), sceneExtent());
 
     if (device->supportsHardwareAcceleratedRRT()) {
@@ -240,10 +242,15 @@ void Kataglyphis::VulkanRenderer::updateUniforms(Scene *scene_data, Camera *came
     camera_data->set_movement_speed(cameraFlySpeed(sceneSettings.camera_fly_speed));
 
     globalUBO.view = camera_data->calculate_viewmatrix();
-    globalUBO.projection =
+    const glm::mat4 projection =
       makeViewportRemap(viewport)
       * makeVulkanProjection(
         camera_data->get_fov(), aspect_ratio, camera_data->get_near_plane(), camera_data->get_far_plane());
+    // Everything that draws or traces the scene goes by this one, so the whole frame moves to its sample.
+    globalUBO.projection = temporalStage.frameProjection(globalUBO.view,
+      projection,
+      sceneExtent(),
+      temporalResolves(settings.renderer, drawnRenderMode(settings.renderer)));
 
     fillSceneUboCamera(sceneUBO, camera_data->get_camera_position(), camera_data->get_camera_direction());
 
@@ -327,8 +334,12 @@ void Kataglyphis::VulkanRenderer::updateUniforms(Scene *scene_data, Camera *came
       sceneSettings.cloud_pillowness,
       sceneSettings.cloud_cirrus_effect,
       sceneSettings.cloud_powder_effect,
-      cloudWindOffset(glm::vec3(sceneSettings.cloud_wind[0], sceneSettings.cloud_wind[1], sceneSettings.cloud_wind[2]),
-        settings.time_seconds));
+      // Clouds nobody draws stand still, or the picture would never count as unchanged.
+      sceneSettings.clouds_enabled
+        ? cloudWindOffset(
+            glm::vec3(sceneSettings.cloud_wind[0], sceneSettings.cloud_wind[1], sceneSettings.cloud_wind[2]),
+            settings.time_seconds)
+        : glm::vec3(0.0F));
     fillSceneUboCloudAmbient(
       sceneUBO, sceneSettings.skybox_enabled, computed_sky ? computedSky.ambient() : skyBox.getCloudAmbient());
     fillSceneUboCloudShadow(sceneUBO, sceneSettings.clouds_enabled, sceneSettings.cloud_shadows);
@@ -435,6 +446,7 @@ bool Kataglyphis::VulkanRenderer::ensureRasterPathTargets()
 bool Kataglyphis::VulkanRenderer::ensureFeatureTargets()
 {
     ensureTracedTargets();
+    ensureTemporalTargets();
     return ensureCloudTargets() && ensurePrepassDepth();
 }
 
@@ -458,6 +470,20 @@ void Kataglyphis::VulkanRenderer::ensureTracedTargets()
         history->cleanUp();
         depth->cleanUp();
     });
+}
+
+void Kataglyphis::VulkanRenderer::ensureTemporalTargets()
+{
+    using Kataglyphis::VulkanRendererInternals::TemporalStage;
+    const bool wanted = temporalResolves(frameSettings.renderer, drawnRenderMode());
+    if (wanted == temporalStage.hasTargets()) { return; }
+    if (wanted) {
+        temporalStage.createTargets(graphics_command_pool.get(), sceneExtent());
+        return;
+    }
+    // The frames in flight may still read both pictures.
+    retireBehindFramesInFlight(
+      [mean = std::make_shared<TemporalStage::Mean>(temporalStage.takeMean())] { mean->pictures = {}; });
 }
 
 bool Kataglyphis::VulkanRenderer::ensureCloudTargets()
@@ -547,6 +573,8 @@ void Kataglyphis::VulkanRenderer::refreshAfterSceneChange(bool rebuildBottomLeve
     if (rebuildBottomLevel) { gpuTiming.restart(output.gpuTimings); }
     // A new scene adapts from the manual EV, as OxidANT's upload_scene resets it, not from the last scene's.
     if (rebuildBottomLevel) { exposureStage.requestReset(manualExposureEv(frameSettings.renderer)); }
+    // Nor does the new scene fade in over the last one's mean.
+    if (rebuildBottomLevel) { temporalStage.restart(); }
     // Skipping any step leaves the model invisible or traced through stale descriptors.
     rebuildObjectDescriptions();
 
@@ -793,6 +821,7 @@ void Kataglyphis::VulkanRenderer::handleShadowResolutionChange(const GUISceneSha
         if (!waitForDeviceIdleOrEndRun("Failed to wait for the device before a shadow-resolution change!")) { return; }
 
         reinitShadowMapForCurrentSettings();
+        ++sceneChanges;
 
         // We must recreate descriptor sets that depend on the shadow map
         updateTexturesInSharedRenderDescriptorSet();
@@ -810,6 +839,7 @@ void Kataglyphis::VulkanRenderer::handleModelTransformChange(const GUISceneShare
             scene->update_model_matrix(modelMatrix, 0);
             // The traced world moved: no descriptor changes to reset the mean, so it restarts here.
             pathTracingAccumulatedSamples = 0;
+            ++sceneChanges;
             if (queueTransformUpdate()) { return; }
             // No drain: the refresh retires the light buffer, cubes and TLAS the frames in flight still read.
             refreshAfterSceneChange(false);
@@ -824,6 +854,7 @@ void Kataglyphis::VulkanRenderer::poseScene(const AnimationClock &clock)
     posePending |= change.meshes;
     // The traced world moved: no descriptor changes to reset the mean, so it restarts here.
     pathTracingAccumulatedSamples = 0;
+    ++sceneChanges;
     // A mesh's winding is part of its object description, which only the refresh uploads; a clip rarely mirrors one.
     if (change.windings || !queueLightUpdate()) { refreshAfterSceneChange(false); }
 }
@@ -930,7 +961,10 @@ void Kataglyphis::VulkanRenderer::markTargetDescriptorsStale()
 { targetDescriptorsStale.assign(vulkanSwapChain.getNumberSwapChainImages(), 1); }
 
 void Kataglyphis::VulkanRenderer::markSceneDescriptorsStale()
-{ sceneDescriptorsStale.assign(vulkanSwapChain.getNumberSwapChainImages(), 1); }
+{
+    sceneDescriptorsStale.assign(vulkanSwapChain.getNumberSwapChainImages(), 1);
+    ++sceneChanges;
+}
 
 void Kataglyphis::VulkanRenderer::refreshStaleSceneDescriptors(uint32_t image_index)
 {
@@ -1028,7 +1062,7 @@ void Kataglyphis::VulkanRenderer::shaderHotReload()
 void Kataglyphis::VulkanRenderer::registerBuiltInStages()
 {
     using Kataglyphis::VulkanRendererInternals::FrontendShared::GpuTimedPass;
-    std::array<RenderStage, 13> built_in{};
+    std::array<RenderStage, 14> built_in{};
 
     // Before every pass that draws or traces the posed meshes.
     built_in[11].name = "pose";
@@ -1157,6 +1191,18 @@ void Kataglyphis::VulkanRenderer::registerBuiltInStages()
     };
     built_in[4].record = [this](const RenderStageFrame &frame) { recordCloudUpsampleStage(frame); };
 
+    // After the clouds, which it takes in, and before everything that reads the picture as the display will show it.
+    built_in[13].name = "temporal";
+    built_in[13].order = RenderStageOrder::Temporal;
+    built_in[13].timedPass = GpuTimedPass::Temporal;
+    built_in[13].labelColor = std::array{ 0.40F, 0.80F, 0.90F, 1.0F };
+    built_in[13].enabled = [this](const RenderStageFrame &) { return temporalResolvesFrame(); };
+    built_in[13].record = [this](const RenderStageFrame &frame) { recordTemporalStage(frame); };
+    built_in[13].resize = [this](const RenderStageResize &resize) {
+        temporalStage.recreateFrameResources(graphics_command_pool.get(), resize.sceneExtent, resize.imageCount);
+    };
+    built_in[13].shaderHotReload = [this] { temporalStage.shaderHotReload(); };
+
     // After the clouds, as Rust's histogram row: it meters the HDR target the scene passes left.
     built_in[7].name = "histogram";
     built_in[7].order = RenderStageOrder::Histogram;
@@ -1189,7 +1235,8 @@ void Kataglyphis::VulkanRenderer::registerBuiltInStages()
     built_in[9].enabled = [this](
                             const RenderStageFrame &) { return frameBloomStrength(frameSettings.renderer) > 0.0F; };
     built_in[9].record = [this](const RenderStageFrame &frame) {
-        bloomStage.recordCommands(frame.commandBuffer, frame.imageIndex, frameSettings.scene.clouds_enabled);
+        const bool clouds_apart = frameSettings.scene.clouds_enabled && !temporalResolvesFrame();
+        bloomStage.recordCommands(frame.commandBuffer, frame.imageIndex, clouds_apart);
     };
     // The half-resolution targets follow the scene extent, the bright pass's sets the swapchain's image count.
     built_in[9].resize = [this](const RenderStageResize &resize) {
@@ -1256,8 +1303,9 @@ bool Kataglyphis::VulkanRenderer::recordCommandsUnsubmittedForBenchmark()
     const bool ended = Kataglyphis::endCommandBuffer(commandBuffer) == vk::Result::eSuccess;
     // None of these queries reach the GPU, so the next readback must not read them.
     gpuTiming.clearPassRecordedMask(image_index);
-    // Nor does a cloud-shadow bake recorded here.
+    // Nor does a cloud-shadow bake recorded here, or a mean.
     clouds.shadowBakeDropped();
+    temporalStage.restart();
     return recorded && ended;
 }
 
@@ -2074,10 +2122,69 @@ void Kataglyphis::VulkanRenderer::recordCloudUpsampleStage(const RenderStageFram
       vk::AccessFlagBits2::eShaderSampledRead);
 }
 
+bool Kataglyphis::VulkanRenderer::temporalResolvesFrame() const
+{ return temporalStage.ready() && temporalResolves(frameSettings.renderer, drawnRenderMode()); }
+
+auto Kataglyphis::VulkanRenderer::temporalScene() const -> Kataglyphis::VulkanRendererInternals::TemporalScene
+{
+    return Kataglyphis::VulkanRendererInternals::TemporalScene{
+        .uniforms = Kataglyphis::VulkanRendererInternals::sceneUniformBytes(sceneUBO),
+        .renderMode = drawnRenderMode(),
+        .rasterPath = static_cast<int>(frameSettings.renderer.rasterizationMode),
+        .ssaoRadius = frameSsaoRadius(frameSettings.renderer),
+        .clouds = frameSettings.scene.clouds_enabled,
+        .cloudsAtHalfResolution = frameSettings.scene.cloud_half_resolution,
+        .skyMode = skyMode,
+        .skyRevision = computedSky.revision(),
+        .changes = sceneChanges,
+    };
+}
+
+auto Kataglyphis::VulkanRenderer::drawnSceneDepth() -> std::pair<vk::ImageView, vk::ImageLayout>
+{
+    const auto sampled = vk::ImageLayout::eShaderReadOnlyOptimal;
+    const CloudDepthSource source = cloudDepthSourceForThisFrame();
+    if (source == CloudDepthSource::Traced) { return { tracedDepth.getImageView(), vk::ImageLayout::eGeneral }; }
+    if (source == CloudDepthSource::DeferredRaster) {
+        return { deferredRasterizer.getDepthBufferImageView(), sampled };
+    }
+    const bool prepass = cloudDepthVariantForThisFrame() == Kataglyphis::Clouds::DepthVariant::ForwardPrepass;
+    return { prepass ? rasterizer.getPrepassDepthImageView() : rasterizer.getDepthImageView(), sampled };
+}
+
+void Kataglyphis::VulkanRenderer::recordTemporalStage(const RenderStageFrame &frame)
+{
+    vk::CommandBuffer commandBuffer = frame.commandBuffer;
+    // A raster depth buffer reaches this read through its pass's closing barrier; traced depth does not.
+    if (frame.tracingOwnsFrame) {
+        recordGeneralImageBarrier(commandBuffer,
+          tracedDepth.getImage(),
+          vk::PipelineStageFlagBits2::eRayTracingShaderKHR | vk::PipelineStageFlagBits2::eComputeShader,
+          vk::PipelineStageFlagBits2::eFragmentShader,
+          vk::AccessFlagBits2::eShaderStorageWrite,
+          vk::AccessFlagBits2::eShaderSampledRead);
+    }
+    const auto [depth_view, depth_layout] = drawnSceneDepth();
+    const auto [cloud_view, cloud_layout] = cloudBinding();
+    temporalStage.recordCommands(commandBuffer,
+      frame.imageIndex,
+      Kataglyphis::VulkanRendererInternals::TemporalPictures{ .scene = sceneColor.getImage(),
+        .sceneView = sceneColor.getImageView(),
+        .depthView = depth_view,
+        .depthLayout = depth_layout,
+        .cloudView = cloud_view,
+        .cloudLayout = cloud_layout,
+        .clouded = frameSettings.scene.clouds_enabled,
+        .exposure = exposureStage.exposureBuffer() },
+      temporalScene());
+}
+
 bool Kataglyphis::VulkanRenderer::fxaaFiltersFrame(const RenderStageFrame &frame) const
 {
-    return Kataglyphis::VulkanRendererInternals::FrontendShared::fxaaFilters(
-      frameSettings.renderer.fxaaMode, frame.tracingOwnsFrame, fxaaStage.ready());
+    // The mean has smooth edges already; FXAA would only blur it.
+    return !temporalResolvesFrame()
+           && Kataglyphis::VulkanRendererInternals::FrontendShared::fxaaFilters(
+             frameSettings.renderer.fxaaMode, frame.tracingOwnsFrame, fxaaStage.ready());
 }
 
 // No swapchain barrier before it: PostStage takes the image from the acquire, or renders into FXAA's intermediate.
@@ -2087,7 +2194,8 @@ void Kataglyphis::VulkanRenderer::recordPostStage(const RenderStageFrame &frame)
     vk::CommandBuffer commandBuffer = frame.commandBuffer;
     const bool fxaa_filters = fxaaFiltersFrame(frame);
     const Kataglyphis::VulkanRendererInternals::PostFrameSettings post_settings{
-        .cloudsEnabled = frameSettings.scene.clouds_enabled,
+        // The temporal stage's picture holds them already.
+        .cloudsEnabled = frameSettings.scene.clouds_enabled && !temporalResolvesFrame(),
         .bloomStrength = frameBloomStrength(frameSettings.renderer),
         .sceneScaled = frame.sceneExtent != frame.outputExtent,
         .tonemapper = static_cast<uint32_t>(frameSettings.renderer.tonemapper),
@@ -2128,26 +2236,36 @@ void Kataglyphis::VulkanRenderer::renderScreenshot()
       vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eTransferSrc,
       "screenshot");
 
-    // The screen's frame feedback and path-tracing mean, which the shot's passes must leave as they are.
+    // The screen's frame feedback and running means, which the shot's passes must leave as they are.
     const RendererFeedback screen_feedback = output;
+    Kataglyphis::VulkanRendererInternals::TemporalStage::Mean screen_mean = temporalStage.takeMean();
     Texture screen_history = std::move(pathTracingAccumulation);
     const uint64_t screen_samples = pathTracingAccumulatedSamples;
     const auto screen_history_key = pathTracingLastHistory;
 
     screenshotOutputExtent = shot_extent;
     resizeStagesToOutput();
+    ensureTemporalTargets();
     // Rust's full_frame_camera: no dock covers an offscreen shot, so the projection is not centred on the free rect.
     RenderSettings shot_settings = frameSettings;
     shot_settings.renderer.scene_viewport = Kataglyphis::VulkanRendererInternals::FrontendShared::SceneViewport{};
-    updateUniforms(scene, camera, shot_settings);
-    if (!submitScreenshot(target)) { spdlog::error("The screenshot did not render; nothing was saved."); }
+    const std::uint32_t shot_frames = temporalResolvesFrame() ? Kataglyphis::kScreenshotTemporalFrames : 1U;
+    bool rendered = true;
+    for (std::uint32_t shot_frame = 1; rendered && shot_frame <= shot_frames; ++shot_frame) {
+        updateUniforms(scene, camera, shot_settings);
+        rendered = submitScreenshot(target, shot_frame == shot_frames);
+    }
+    if (!rendered) { spdlog::error("The screenshot did not render; nothing was saved."); }
 
     screenshotOutputExtent.reset();
+    // The shot's, whose last frame was waited for.
+    std::ignore = temporalStage.takeMean();
     pathTracingAccumulation.cleanUp();
     pathTracingAccumulation = std::move(screen_history);
     keepPathTracingHistory = static_cast<bool>(pathTracingAccumulation.getImage());
     resizeStagesToOutput();
     keepPathTracingHistory = false;
+    temporalStage.giveMean(std::move(screen_mean));
     pathTracingAccumulatedSamples = screen_samples;
     pathTracingLastHistory = screen_history_key;
     updateUniforms(scene, camera, frameSettings);
@@ -2155,7 +2273,7 @@ void Kataglyphis::VulkanRenderer::renderScreenshot()
     target.cleanUp();
 }
 
-bool Kataglyphis::VulkanRenderer::submitScreenshot(Texture &target)
+bool Kataglyphis::VulkanRenderer::submitScreenshot(Texture &target, bool keep)
 {
     // Every slot is idle after the drain; the next frame on it rewrites what the shot wrote.
     constexpr uint32_t image_index = 0;
@@ -2172,7 +2290,7 @@ bool Kataglyphis::VulkanRenderer::submitScreenshot(Texture &target)
         .finalLayout = vk::ImageLayout::eTransferSrcOptimal,
         .drawsEditor = false };
     const bool recorded = update_uniform_buffers(image_index) && record_commands(image_index, &shot);
-    if (recorded) {
+    if (recorded && keep) {
         screenshotCapture.recordOutput(device,
           commandBuffer,
           shot.image,
@@ -2202,6 +2320,13 @@ bool Kataglyphis::VulkanRenderer::submitScreenshot(Texture &target)
     }
     breadcrumbs.markSubmitted(image_index);
     clouds.shadowBakeSubmitted();
+    if (!keep) {
+        // The shot's next frame records into the same command buffer.
+        const vk::Result waited =
+          device->getLogicalDevice().waitForFences(1, &fence.get(), VK_TRUE, std::numeric_limits<uint64_t>::max());
+        if (waited != vk::Result::eSuccess) { endRunOnVulkanError("Failed to wait for a screenshot's frame!", waited); }
+        return waited == vk::Result::eSuccess;
+    }
     screenshotCapture.bindSubmitFence(fence.get());
     uint32_t width = 0;
     uint32_t height = 0;
@@ -2322,11 +2447,12 @@ void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuf
 bool Kataglyphis::VulkanRenderer::raytracingOwnsFrame(uint32_t image_index)
 { return image_index < raytracingDescriptors.sets().size() && drawnRenderMode() != 0; }
 
-int Kataglyphis::VulkanRenderer::drawnRenderMode() const
+int Kataglyphis::VulkanRenderer::drawnRenderMode(
+  const Kataglyphis::VulkanRendererInternals::FrontendShared::GUIRendererSharedVars &rendererSettings) const
 {
     // No TLAS yet during the async model load, so the raster pass must still run.
-    return Kataglyphis::VulkanRendererInternals::FrontendShared::drawnRenderMode(frameSettings.renderer.raytracing,
-      frameSettings.renderer.pathTracing,
+    return Kataglyphis::VulkanRendererInternals::FrontendShared::drawnRenderMode(rendererSettings.raytracing,
+      rendererSettings.pathTracing,
       device->supportsHardwareAcceleratedRRT() && asManager.hasTLAS());
 }
 
@@ -2356,10 +2482,11 @@ void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffe
     const std::array<vk::DescriptorSet, 2> raytracing_descriptor_sets = { sharedRenderDescriptors.sets()[image_index],
         raytracingDescriptors.sets()[image_index] };
 
-    // One traced-depth image across frames: the last frame's write and the clouds' read of it come first.
+    // One traced-depth image across frames: the last frame's write and what read it, clouds and mean, come first.
     recordGeneralImageBarrier(commandBuffer,
       tracedDepth.getImage(),
-      vk::PipelineStageFlagBits2::eRayTracingShaderKHR | vk::PipelineStageFlagBits2::eComputeShader,
+      vk::PipelineStageFlagBits2::eRayTracingShaderKHR | vk::PipelineStageFlagBits2::eComputeShader
+        | vk::PipelineStageFlagBits2::eFragmentShader,
       vk::PipelineStageFlagBits2::eRayTracingShaderKHR | vk::PipelineStageFlagBits2::eComputeShader,
       vk::AccessFlagBits2::eShaderStorageWrite,
       vk::AccessFlagBits2::eShaderStorageWrite);
@@ -2476,6 +2603,7 @@ auto Kataglyphis::VulkanRenderer::sceneTargetFootprint() -> SceneTargetFootprint
     if (clouds.hasFrameTargets()) {
         footprint.clouds = group(std::array{ clouds.getCloudOutputTexture(), clouds.getCloudHalfTexture() });
     }
+    footprint.temporal = group(temporalStage.targetTextures());
     return footprint;
 }
 

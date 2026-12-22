@@ -156,6 +156,8 @@ struct EngineHarness
         gui->setOverlayVisible(false);
         // The goldens grade pixels FXAA would move; FxaaSmoothsTheRasterStaircaseAndLeavesFlatRegionsAlone turns it on.
         settings.renderer.fxaaMode = FxaaMode::Off;
+        // A mean over the last frames would hide which one drew what; the TemporalAa goldens turn it on.
+        settings.renderer.temporal_aa = false;
         // Frames unpaced by the display, as before; VsyncTogglesBetweenFifoAndAnUncappedMode turns VSync on.
         settings.renderer.vsync = false;
         // The goldens grade the frame as before the post chain: manual exposure at 0 EV multiplies by exactly 1.
@@ -460,7 +462,7 @@ inline std::vector<bool> shadow_core(const std::vector<GroundPixel> &predicted, 
 }
 
 // The renderer's own camera matrices (VulkanRenderer::updateUniforms), so a predicted pixel is the rendered one.
-inline glm::mat4 harness_inverse_view_projection(EngineHarness &harness, uint32_t width, uint32_t height)
+inline glm::mat4 harness_view_projection(EngineHarness &harness, uint32_t width, uint32_t height)
 {
     const auto &viewport = harness.settings.renderer.scene_viewport;
     const Kataglyphis::ViewportFraction rect =
@@ -471,8 +473,11 @@ inline glm::mat4 harness_inverse_view_projection(EngineHarness &harness, uint32_
                                    Kataglyphis::viewportAspectRatio(width, height, rect),
                                    camera.get_near_plane(),
                                    camera.get_far_plane());
-    return glm::inverse(projection * camera.calculate_viewmatrix());
+    return projection * camera.calculate_viewmatrix();
 }
+
+inline glm::mat4 harness_inverse_view_projection(EngineHarness &harness, uint32_t width, uint32_t height)
+{ return glm::inverse(harness_view_projection(harness, width, height)); }
 
 // x = 5 frames the card at 78-92% of the width, inside card_crop; the mask cards' 2.5 straddles the panel edge.
 inline glm::mat4 panel_free_card_placement()

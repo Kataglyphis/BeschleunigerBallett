@@ -58,6 +58,8 @@ namespace RenderStageOrder {
     inline constexpr int Clouds = 300;
     // Only while the clouds march at half resolution.
     inline constexpr int CloudUpsample = 350;
+    // Only with temporal anti-aliasing on, and never on a path-traced frame; it takes the clouds into the scene.
+    inline constexpr int Temporal = 375;
     // Only with auto exposure on.
     inline constexpr int Histogram = 400;
     inline constexpr int ExposureReduce = 410;

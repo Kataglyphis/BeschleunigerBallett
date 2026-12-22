@@ -1,0 +1,52 @@
+// A plain translation unit: the bridge header stays out of the module interfaces, which include only the plain header.
+#include "renderer/TemporalView.hpp"
+
+#include <algorithm>
+#include <array>
+
+#include <glm/gtc/type_ptr.hpp>
+
+#include "oxidant_bridge/temporal.h"
+
+namespace Kataglyphis::VulkanRendererInternals {
+
+namespace {
+    namespace ox = kataglyphis::oxidant::temporal;
+
+    std::array<float, 16> columns(const glm::mat4 &matrix)
+    {
+        std::array<float, 16> values{};
+        std::copy_n(glm::value_ptr(matrix), values.size(), values.begin());
+        return values;
+    }
+}// namespace
+
+struct TemporalView::Bridged
+{ rust::Box<ox::TemporalView> view = ox::new_temporal_view(); };
+
+TemporalView::TemporalView() : bridged(std::make_unique<Bridged>()) {}
+TemporalView::~TemporalView() = default;
+TemporalView::TemporalView(TemporalView &&) noexcept = default;
+TemporalView &TemporalView::operator=(TemporalView &&) noexcept = default;
+
+glm::mat4
+  TemporalView::begin(const glm::mat4 &view, const glm::mat4 &projection, std::uint32_t width, std::uint32_t height)
+{
+    const std::array<float, 16> moved = bridged->view->begin(
+      ox::TemporalCamera{ .view = columns(view), .projection = columns(projection), .width = width, .height = height });
+    return glm::make_mat4(moved.data());
+}
+
+TemporalUniforms TemporalView::resolve(bool unchanged)
+{
+    const ox::TemporalResolve frame = bridged->view->resolve(unchanged);
+    return TemporalUniforms{ .reprojection = glm::make_mat4(frame.reprojection.data()),
+        .view = glm::vec4(frame.jitter[0], frame.jitter[1], frame.sky_depth, 0.0F),
+        .mean = glm::vec4(static_cast<float>(frame.frames), frame.held ? 1.0F : 0.0F, 0.0F, 0.0F) };
+}
+
+void TemporalView::restart() { bridged->view->restart(); }
+
+void TemporalView::skip() { bridged->view->skip(); }
+
+}// namespace Kataglyphis::VulkanRendererInternals

@@ -123,6 +123,10 @@ The Slang modules under `common/` that entry points import and never emit direct
   a pixel no texel's surface reaches, as on a wire, keeps its light.
   `ssao.slang` runs it; this engine's forward and deferred lighting upsample through
   `Resources/ShadersSlang/common/screen_occlusion.slang`. Both.
+- `third_party/OxidANT/shaders/common/temporal.slang` — temporal anti-aliasing's resolve: the space the frames are
+  averaged in (`temporal_shown`, `temporal_radiance`), a pixel's place in the last frame (`temporal_place`), what this
+  frame lets the history hold (`temporal_clip`) and its weight (`temporal_frames`). `temporal_resolve` runs them over an
+  `ITemporalTexels`, which `taa.slang` implements over the bound pictures and the vector kernel over a formula. Both.
 - `third_party/OxidANT/shaders/common/noise.slang` — 3D simplex noise, fractal Brownian motion and the 8x8 Bayer tile
   (`bayer_rank`), checked on both targets by OxidANT's `third_party/OxidANT/shaders/tests/noise_test.slang`. The dither
   and SSAO read the tile; no production shader imports the noise yet.
