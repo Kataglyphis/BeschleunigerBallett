@@ -87,11 +87,11 @@ Describe 'MSIX project logo wiring' {
         foreach ($key in $members.Keys) { if ($key -ne $name) { $partial[$key] = $members[$key] } }
         $broken = Join-Path $dir ([guid]::NewGuid().ToString() + '.msix')
         New-TestZipFile -Path $broken -Member $partial -FileValues
-        Assert-Throws -Body { Assert-MsixLicenseContents -Path $broken -WorkspacePath $workspace -BuildPath $build } -MessagePattern 'package license verification failed'
+        Assert-Throws -Body { Assert-MsixLicenseContents -Path $broken -WorkspacePath $workspace -BuildPath $build } -MessagePattern 'package license batch verification failed'
         $partial[$name] = $altered
         $changed = Join-Path $dir ([guid]::NewGuid().ToString() + '.msix')
         New-TestZipFile -Path $changed -Member $partial -FileValues
-        Assert-Throws -Body { Assert-MsixLicenseContents -Path $changed -WorkspacePath $workspace -BuildPath $build } -MessagePattern 'package license verification failed'
+        Assert-Throws -Body { Assert-MsixLicenseContents -Path $changed -WorkspacePath $workspace -BuildPath $build } -MessagePattern 'package license batch verification failed'
       }
     } finally { Remove-TestDir -Path $dir }
   }
