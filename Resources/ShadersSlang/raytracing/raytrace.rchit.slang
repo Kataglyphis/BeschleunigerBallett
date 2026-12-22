@@ -89,8 +89,8 @@ void rchit_main(
             light.radiance * incidence.attenuation, energy);
     }
 
-    // As the raster passes add it, unshadowed: the sky lights what the sun cannot reach, as far as occlusion lets it.
-    float skyAmbient = sceneUBO.dirLight.direction.w * s.occlusion;
+    // As the raster passes add it: the sky lights what the sun cannot reach, as far as occlusion and the clouds let it.
+    float skyAmbient = sceneUBO.dirLight.direction.w * s.occlusion * scene_cloud_ambient(sceneUBO, s.position, N);
     payload.hit_value += skyAmbient * scene_sky_ambient(sceneUBO, N, V, s.albedo, s.metallic, s.roughness, f0, energy);
 
     // Emissive is added after shadowing: emitted light is not shadowed.

@@ -1923,11 +1923,16 @@ TEST(GoldenRender, ShadowUnderTheEditorDocksTakesACoarserCascade)
           static_cast<float>(Kataglyphis::shadowResolutionForIndex(scene_vars.shadow_map_res_index));
         float split_near =
           std::min(camera.get_near_plane(), std::min(scene_vars.shadow_distance, camera.get_far_plane()) * 0.5F);
+        // Where the slice before the current one starts, as cascade_fade measures it: the first from the eye.
+        float fade_start = 0.0F;
         for (uint32_t cascade = 0; cascade < cascades; ++cascade) {
             const float rect_radius = slice_radius(glm::mat4(1.0F), split_near, fit[cascade].splitDepth);
             const float image_radius =
               slice_radius(Kataglyphis::makeViewportRemap(rect), split_near, fit[cascade].splitDepth);
-            split_near = fit[cascade].splitDepth;
+            // The next box reaches back over the band it fades in across.
+            split_near = fit[cascade].splitDepth
+                         - (fit[cascade].splitDepth - fade_start) * static_cast<float>(CASCADE_FADE_PERCENT) / 100.0F;
+            fade_start = fit[cascade].splitDepth;
             // The box pads one texel on each side of the sphere's diameter.
             const float rect_width = 2.0F * rect_radius * resolution / (resolution - 2.0F);
             GTEST_LOG_(INFO) << name << ": cascade " << cascade << " box " << box_width(fit[cascade]) << ", the rect's "

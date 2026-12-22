@@ -29,8 +29,8 @@
 
 #include "common/EnvironmentVariable.hpp"
 #include "common/SceneUboMarshal.hpp"
+#include "oxidant_bridge/frame_math.h"
 #include "oxidant_bridge/gltf.h"
-#include "oxidant_bridge/parity.h"
 #include "oxidant_bridge/settings.h"
 #include "scene/light/punctual_light/TileLightGrid.hpp"
 
@@ -362,7 +362,7 @@ BENCHMARK(BM_UploadCpuHalf)->Arg(64)->Arg(4096)->Arg(65536);
 // Each bridged OxidANT entry the engine calls, through cxx and guarded(), so a slower bridge shows beside the Rust half.
 
 namespace ox_settings = kataglyphis::oxidant::settings;
-namespace ox_parity = kataglyphis::oxidant::parity;
+namespace ox_frame = kataglyphis::oxidant::frame_math;
 namespace ox_gltf = kataglyphis::oxidant::gltf;
 
 void BM_BridgeDefaultSceneSettings(benchmark::State &state)
@@ -396,11 +396,12 @@ void BM_BridgeSanitize(benchmark::State &state)
 }
 BENCHMARK(BM_BridgeSanitize);
 
+// The recorded baselines know the frame maths by these names.
 void BM_BridgeParityViewportRemap(benchmark::State &state)
 {
-    const ox_parity::ViewportRect rect{ 0.2F, 0.05F, 0.8F, 0.75F };
+    const ox_frame::ViewportRect rect{ 0.2F, 0.05F, 0.8F, 0.75F };
     for (auto _ : state) {
-        ox_parity::ViewportRemap remap = ox_parity::parity_viewport_remap(rect);
+        ox_frame::ViewportRemap remap = ox_frame::viewport_remap(rect);
         benchmark::DoNotOptimize(remap);
     }
 }
@@ -408,11 +409,11 @@ BENCHMARK(BM_BridgeParityViewportRemap);
 
 void BM_BridgeParityLens(benchmark::State &state)
 {
-    const ox_parity::Lens lens{
-        45.0F, 1200.0F / 768.0F, 0.1F, 150.0F, ox_parity::ViewportRect{ 0.2F, 0.05F, 0.8F, 0.75F }
+    const ox_frame::Lens lens{
+        45.0F, 1200.0F / 768.0F, 0.1F, 150.0F, ox_frame::ViewportRect{ 0.2F, 0.05F, 0.8F, 0.75F }
     };
     for (auto _ : state) {
-        ox_parity::Matrix4 projection = ox_parity::parity_lens(lens);
+        ox_frame::Matrix4 projection = ox_frame::lens_projection(lens);
         benchmark::DoNotOptimize(projection);
     }
 }
@@ -420,9 +421,9 @@ BENCHMARK(BM_BridgeParityLens);
 
 void BM_BridgeParityModelTransform(benchmark::State &state)
 {
-    const ox_parity::ModelPose pose{ { 1.0F, -2.0F, 3.0F }, { 10.0F, 45.0F, -30.0F } };
+    const ox_frame::ModelPose pose{ { 1.0F, -2.0F, 3.0F }, { 10.0F, 45.0F, -30.0F } };
     for (auto _ : state) {
-        ox_parity::Matrix4 transform = ox_parity::parity_model_transform(pose);
+        ox_frame::Matrix4 transform = ox_frame::model_transform(pose);
         benchmark::DoNotOptimize(transform);
     }
 }

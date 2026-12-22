@@ -17,13 +17,8 @@
 
 namespace Kataglyphis {
 
-// Flips Y for Vulkan clip space; never flip the cascade matrices to match (the shadow pass's culling relies on it).
-inline auto makeVulkanProjection(float fovDegrees, float aspect, float nearPlane, float farPlane) -> glm::mat4
-{
-    glm::mat4 projection = glm::perspective(glm::radians(fovDegrees), aspect, nearPlane, farPlane);
-    projection[1][1] *= -1;
-    return projection;
-}
+// Rust's lens (FrameMath.cpp), Y flipped for Vulkan; never flip the cascade matrices too: the shadow pass's culling needs them.
+auto makeVulkanProjection(float fovDegrees, float aspect, float nearPlane, float farPlane) -> glm::mat4;
 
 // The scene's share of the swapchain image, in fractions of its width and height from the top-left corner.
 struct ViewportFraction
@@ -38,13 +33,7 @@ struct ViewportFraction
 constexpr float kMinViewportFraction = 0.05F;
 
 // GUI, tests and configs may send anything: edges clamp into the image (NaN to 0), a collapsed rect becomes all of it.
-constexpr auto sanitizeViewportFraction(float x0, float y0, float x1, float y1) -> ViewportFraction
-{
-    const auto clamp01 = [](float value) { return (value >= 0.0F) ? ((value <= 1.0F) ? value : 1.0F) : 0.0F; };
-    const ViewportFraction rect{ clamp01(x0), clamp01(y0), clamp01(x1), clamp01(y1) };
-    if (rect.x1 - rect.x0 < kMinViewportFraction || rect.y1 - rect.y0 < kMinViewportFraction) { return {}; }
-    return rect;
-}
+auto sanitizeViewportFraction(float x0, float y0, float x1, float y1) -> ViewportFraction;
 
 // 1 for an empty rect, as OxidANT's lens: a minimized or resizing window reports a zero side, an infinite projection.
 constexpr auto viewportAspectRatio(uint32_t width, uint32_t height, ViewportFraction rect) -> float
@@ -55,15 +44,7 @@ constexpr auto viewportAspectRatio(uint32_t width, uint32_t height, ViewportFrac
 }
 
 // Centres the camera on the rect; every pass still covers the whole image, the docks hide the rest.
-inline auto makeViewportRemap(ViewportFraction rect) -> glm::mat4
-{
-    glm::mat4 remap(1.0F);
-    remap[0][0] = rect.x1 - rect.x0;
-    remap[1][1] = rect.y1 - rect.y0;
-    remap[3][0] = rect.x0 + rect.x1 - 1.0F;
-    remap[3][1] = rect.y0 + rect.y1 - 1.0F;
-    return remap;
-}
+auto makeViewportRemap(ViewportFraction rect) -> glm::mat4;
 
 // A negative value cast to uint32_t would wrap, skip the tap loop and read as fully shadowed.
 constexpr auto clampPcfRadius(int guiValue) -> uint32_t
@@ -92,17 +73,7 @@ constexpr auto clampCloudLightMarchSteps(int numMarchStepsToLight) -> int
 constexpr double kCloudNoisePeriod = 256.0;
 
 // Wrapped in double, so hours of wind keep float precision; OxidANT's CloudSettings::wind_offset.
-inline auto cloudWindOffset(glm::vec3 wind, double timeSeconds) -> glm::vec3
-{
-    const auto wrap = [timeSeconds](float velocity) {
-        double travelled = std::fmod(static_cast<double>(velocity) * timeSeconds, kCloudNoisePeriod);
-        if (travelled < 0.0) { travelled += kCloudNoisePeriod; }
-        const auto offset = static_cast<float>(travelled);
-        // -0 (a negative velocity at time 0) and a float rounded up to the period both mean no shift, bit for bit.
-        return (offset == 0.0F || offset >= static_cast<float>(kCloudNoisePeriod)) ? 0.0F : offset;
-    };
-    return { wrap(wind.x), wrap(wind.y), wrap(wind.z) };
-}
+auto cloudWindOffset(glm::vec3 wind, double timeSeconds) -> glm::vec3;
 
 // Scalars: the global module fragment cannot name GUISceneSharedVars. See docs/source/clouds.md § UBO packing.
 inline void fillSceneUboClouds(VulkanRendererInternals::SceneUBO &ubo,

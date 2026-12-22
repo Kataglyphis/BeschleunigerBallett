@@ -17,7 +17,7 @@ pixels. They catch what the CPU tests cannot: a broken render pass, barrier or d
 3. If the picture changes on purpose, also run the engine for ten seconds and search its output for validation errors.
 4. If every test passes, the refactor draws the same frames.
 
-<!-- golden-counts: defined=140 runnable=138 integration=57 total=195 excluded=3 -->
+<!-- golden-counts: defined=141 runnable=139 integration=57 total=196 excluded=3 -->
 
 The line above this one is a marker that `BuildIntegrity.GoldenTestCountsInDocsMatchTheSuite` compares with the suite.
 
@@ -131,9 +131,13 @@ a damaged file is ignored. The CI scripts give each run a fresh folder; without 
 
 ## The two renderers' frames, compared
 
-The C++ and the Rust renderer draw the same scene from the same view, and the frames are compared by structure, not pixel by
-pixel. Each needs enough contrast, lit pixels and grey levels, and the Rust mean brightness must lie within 10 % of the C++
-one. `GoldenMetrics.hpp` holds the verdict.
+The C++ and the Rust renderer draw the same scene from the same view. Each frame needs enough contrast, lit pixels and grey
+levels, and the Rust mean brightness must lie within 10 % of the C++ one. `GoldenMetrics.hpp` holds that verdict. The Linux
+script then compares pixel by pixel (`RendererFrameVerdict.hpp`). At most 5 % may differ by over 24 levels. In
+`difference.png` red marks a brighter Rust pixel and blue a brighter C++ one.
+
+`--mode forward|deferred|raytraced|pathtraced` picks how both draw. CI runs `forward`. Path-traced frames hold 64 samples
+per pixel. On lavapipe at most 0.01 % of Dinosaurs' pixels differ in any mode.
 
 | Where | How |
 | --- | --- |

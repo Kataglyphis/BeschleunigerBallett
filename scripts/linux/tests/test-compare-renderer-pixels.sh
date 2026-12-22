@@ -23,6 +23,7 @@ make_repo() {
   # The golden writes its frame before it grades it, so a failing golden still leaves one.
   cat > "${repo}/scripts/linux/run-ctest.sh" <<EOF
 echo "run-ctest.sh \$*" >> ${repo}/calls
+echo "golden mode \${KATAGLYPHIS_GRADED_FRAME_MODE:-unset}" >> ${repo}/calls
 [ -e ${repo}/cpp-no-frame ] || echo png > "\${KATAGLYPHIS_GRADED_FRAME_PNG}"
 [ ! -e ${repo}/cpp-fails ] || exit 1
 EOF
@@ -65,7 +66,7 @@ t_assert_grep "${repo}/calls" '^cpu-driver-default$'
 t_assert_grep "${repo}/calls" '^headless_render width= cache-off=$'
 t_assert_grep "${repo}/out" 'PIXEL COMPARISON PASSED'
 # frame_golden_view's camera and the harness's post; no fetched cube here, so no --skybox.
-golden_view='1200 768 --eye 0,6,26 --yaw -90 --pitch -10 --fov 45 --near 0\.1 --far 150 --plain-post'
+golden_view='1200 768 --eye 0,6,26 --yaw -90 --pitch -10 --fov 45 --near 0\.1 --far 150 --plain-post --mode forward'
 t_assert_grep "${repo}/calls" "^headless_render args ${golden_view}\$"
 
 make_repo skybox
@@ -79,6 +80,18 @@ run_env=(KATAGLYPHIS_SKYBOX_DIR=other-sky)
 t_assert_rc 0 run_script "${repo}"
 run_env=()
 t_assert_grep "${repo}/calls" "^headless_render args ${golden_view} --skybox ${repo}/other-sky\$"
+
+make_repo modes
+repo="${work}/modes"
+t_case "--mode asks both renderers for one mode, path tracing for as many samples, into a folder of its name"
+t_assert_rc 0 run_script "${repo}" --mode pathtraced
+t_assert_grep "${repo}/calls" '^golden mode pathtraced$'
+t_assert_grep "${repo}/calls" "^headless_render args ${golden_view/forward/pathtraced} --samples 64 --bounces 8\$"
+t_assert_rc 0 test -f "${repo}/logs/renderer-pixels/pathtraced/rust-webgpu.png"
+t_assert_rc 0 run_script "${repo}" --mode deferred
+t_assert_grep "${repo}/calls" "^headless_render args ${golden_view/forward/deferred}\$"
+t_assert_rc 1 run_script "${repo}" --mode wireframe
+t_assert_grep "${repo}/out" 'Unknown mode: wireframe'
 
 for broken in cpp-fails rust-crash; do
   make_repo "${broken}"
