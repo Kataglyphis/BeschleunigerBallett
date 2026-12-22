@@ -17,6 +17,16 @@ the GitHub releases themselves.
 - Linux releases carry a Flatpak beside the `.deb` and the AppImage, for x86_64 and aarch64. It wraps the `.deb`, so
   it starts through the same launcher, and CI installs it and runs `--version` and `--check_resources`.
 
+### Fixed (2026-12-22, the WebDAV parameters are back)
+
+- `Build-Windows.ps1` takes `-WebDavHostname`, `-WebDavUsername`, `-WebDavPassword`, `-RemoteBasePath` and
+  `-LocalAssetsFolder` again. A given value becomes the variable the hub's driver reads (`WEBDAV_HOSTNAME`,
+  `WEBDAV_USERNAME`, `WEBDAV_PASSWORD`, `REMOTE_BASE_PATH`, `WEBDAV_LOCAL_BASE_PATH`) for that run only, and it beats
+  a value already set. CI keeps passing the variables, so no password reaches a command line there.
+- `BuildWindowsWebDav.Tests.ps1` runs the wrapper over a stub driver.
+- The 2026-12-21 entry said `-SkipBuild` stopped packing. Nothing changed there: the old script cleared its
+  configurations before the package step, so it packed nothing either. That line is gone.
+
 ### Changed
 
 - The CI-image guard `require_container_run` is ANTfrastructure's `linux/scripts/lib/container-guard.sh`;
@@ -29,7 +39,6 @@ the GitHub releases themselves.
   check stay here as hooks in `scripts/windows/modules/Ballett.BuildHooks.psm1`. The hub moves to `ae4146f`.
 - The WebDAV credentials come only from `WEBDAV_HOSTNAME`, `WEBDAV_USERNAME`, `WEBDAV_PASSWORD` and `REMOTE_BASE_PATH`;
   the `-WebDav*` and `-RemoteBasePath` parameters are gone, and so is `-LocalAssetsFolder`.
-- `-SkipBuild` now skips the package and the bundle too, since there is no fresh build to pack.
 - The arm64 ASan suite's `tests.json` entry names `debug_crt`, so the hub's runner finds the debug CRT itself.
 
 ### Fixed (2026-12-21, every test suite carries the crash handler)
