@@ -17,6 +17,14 @@ the GitHub releases themselves.
 - Linux releases carry a Flatpak beside the `.deb` and the AppImage, for x86_64 and aarch64. It wraps the `.deb`, so
   it starts through the same launcher, and CI installs it and runs `--version` and `--check_resources`.
 
+### Changed (2026-12-22, the container wrapper is the hub's template)
+
+- `scripts/linux/run-in-container.sh` is ANTfrastructure's `run-in-container-sh` template, declared in
+  `.antfrastructure-shared.manifest` so the shared-config check compares it. Only the `RUN_IN_CONTAINER_ARGS` line is
+  this repository's: root, `/tmp/home`, and the `bb-build`, `bb-cargo` and `bb-sccache` volumes, as before.
+- `submodule-pins.yml` stops pinning Pester 6.2.0; the hub's workflow reads `PESTER_VERSION` from its `versions.env`.
+- The hub pin moves to `f9ab5df`, the first commit with the template and that default.
+
 ### Fixed (2026-12-22, the WebDAV parameters are back)
 
 - `Build-Windows.ps1` takes `-WebDavHostname`, `-WebDavUsername`, `-WebDavPassword`, `-RemoteBasePath` and
