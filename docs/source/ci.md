@@ -177,6 +177,8 @@ the same steps. A push runs the merged jobs, whose matrix is the single part `al
   `host-command` runs its GPU suites on lavapipe on the runner host after the container exits
   (`Invoke-LavapipeTests.ps1`, about an hour on 4 vCPUs), with `KATAGLYPHIS_VULKAN_VALIDATION` set
   and the layer staged beside the suite.
+- The hub then installs the MSI, the MSIX and the setup on the runner. Each must pass `--check_resources`
+  ([the check](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/windows-installed-package-check.md)).
 - The WebDAV credentials and `MSIX_CERT_PASSWORD` reach the container through the hub's
   `CONTAINER_SECRET_ENV` secret, as an `--env-file`; `Build-Windows.ps1` reads them from the
   environment. `KATAGLYPHIS_CI_HAS_GPU` comes from the repository variable through `container-env`.
@@ -241,10 +243,10 @@ On `windows-11-arm` the commit suite runs whole, in two halves:
   combined outputs, compares every new output to that snapshot, and stages them with both source
   trees. The ARM host compares all mapped outputs and sources by content, because downloaded
   artifact and checkout mtimes are unrelated. The local single-tree mtime guard stays active.
-- **Loader.** The run job borrows the Khronos loader from LunarG's arm64 runtime, pinned by hash,
-  and calls `BeschleunigerBallett.exe --version` and `--check_resources`: the engine imports
-  `vulkan-1.dll`, which a device gets from its GPU driver and the GPU-less runner lacks. The bundle
-  never ships the loader.
+- **Loader.** The engine imports `vulkan-1.dll`, which a device gets from its GPU driver and the
+  GPU-less runner lacks. So the run job borrows the Khronos loader from LunarG's arm64 runtime, pinned by
+  hash; the bundle never ships it. `BeschleunigerBallett.exe --version` and `--check_resources` then run
+  in the bundle and in the installed MSI, MSIX and setup.
 - The hub's `Hardening.cmake` links `/CETCOMPAT` on x64 only.
 - The image's runtime bundle as a whole (GStreamer, WebRTC, HailoRT, the Python wheels) is the
   hub's to gate, in its own `windows-arm64.yml`. An image defect the renderer never touches cannot
