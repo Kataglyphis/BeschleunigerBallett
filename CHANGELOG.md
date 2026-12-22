@@ -12,6 +12,12 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Changed (2026-12-22, CI installs every Windows installer through the hub)
+
+- The Windows lanes install the MSI, the MSIX and the setup `.exe` on a runner without the build image and start the
+  engine from each. Before, no lane installed the MSIX, the x64 setup or the arm64 MSI. The hub's shared check replaces
+  45 lines here.
+
 ### Changed (2026-12-22, build policy and analysis gates come from the hub)
 
 - `cmake/ProjectOptions.cmake` calls the hub's `myproject_set_exceptions` and `myproject_require_cpp_modules`, and the
