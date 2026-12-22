@@ -22,9 +22,7 @@ function Assert-MsixLicenseContents {
     $installed, $source = $line -split '=', 2
     $texts["$licenses/third_party/$installed"] = Join-Path $WorkspacePath $source
   }
-  foreach ($entry in $texts.GetEnumerator()) {
-    Assert-PackageLicense -Path $Path -Pattern $entry.Key -LicensePath $entry.Value
-  }
+  Assert-PackageLicenses -Path $Path -Pattern @($texts.Keys) -LicensePath @($texts.Values)
 }
 
 # Slang's shaders before a configure that compiles them; under -StageTests the regenerated WGSL must match the pinned files.
