@@ -12,6 +12,12 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Changed (2026-12-22, the Windows Pester job is the hub's lane)
+
+- `windows-x64.yml`'s `pester-tests` job calls ANTfrastructure's `cmake-product-pester.yml` instead of its own 36 lines.
+  It runs the same checks: this repo's suites, the formatter wiring, and the hub's generated-artifacts and CMake presets
+  suites. They now run at the hub's `PESTER_VERSION` instead of a copied 6.2.0.
+
 ### Changed (2026-12-22, the container wrapper is the hub's template)
 
 - `scripts/linux/run-in-container.sh` is ANTfrastructure's `run-in-container-sh` template, declared in
