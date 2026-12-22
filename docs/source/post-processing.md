@@ -118,12 +118,12 @@ The Renderer tab's QUALITY row is Rust's: OxidANT's `QualityPreset` table (`kata
 which the C++ editor reads through the bridge's `quality.rs` (`Src/GraphicsEngineVulkan/gui/QualityPreset.ixx`), so both editors set the
 same knobs. A preset sets only these; every other setting, Auto's target included, keeps its value.
 
-| Preset | Raster path | Temporal AA | FXAA | SSAO | Bloom | Shadow map | Cascades | PCF radius | Render scale |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Low | Deferred | off | Always | 0 | 0 | 1024 | 1 | 1 | Auto from 0.75 |
-| Medium | Deferred | off | Always | 0.7 | 0.6 | 1024 | 2 | 1 | Auto from 1 |
-| High (the defaults) | Forward | off | Always | 0.7 | 0.6 | 2048 | 3 | 2 | 1 |
-| Ultra | Forward | on | Always, idle | 0.7 | 0.6 | 4096 | 3 | 3 | 1 |
+| Preset | Raster path | Temporal AA | FXAA | SSAO | Bloom | Shadow map | Cascades | PCF radius | Soft edges | Render scale |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Low | Deferred | off | Always | 0 | 0 | 1024 | 1 | 1 | off | Auto from 0.75 |
+| Medium | Deferred | off | Always | 0.7 | 0.6 | 1024 | 2 | 1 | off | Auto from 1 |
+| High (the defaults) | Forward | off | Always | 0.7 | 0.6 | 2048 | 3 | 2 | on | 1 |
+| Ultra | Forward | on | Always, idle | 0.7 | 0.6 | 4096 | 3 | 3 | on | 1 |
 
 - **Custom** is shown once a covered knob differs from every preset and cannot be picked; under Auto the moving scale
   is not compared, a fixed one is.
@@ -132,6 +132,7 @@ same knobs. A preset sets only these; every other setting, Auto's target include
   MSAA" for that reason (`BuildIntegrity.TheQualityRowIsTheRustEditors`).
 - A preset that changes the shadow map or the cascade count raises `shadow_resolution_changed`, so the renderer
   rebuilds the cascades as after the Sun tab's controls.
+- Soft edges read the shadow maps 24 to 56 times a pixel, the square filter of radius 1 nine times.
 - **The startup preset** is Rust's: `App::run` applies the bridge's `native_startup_preset` for the adapter in use,
   `quality::for_adapter` outside a browser, which is High on every class (llvmpipe included). Only the browser demo
   starts lower, Medium on an integrated, virtual or unknown GPU and Low on a CPU. The golden harness pins its own settings.

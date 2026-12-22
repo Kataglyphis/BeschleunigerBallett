@@ -105,6 +105,8 @@ export struct GUISceneSharedVars
     // needing a measurement of the 4x memory jump index 3 would cost.
     int shadow_map_res_index = 2;
     bool shadow_resolution_changed = false;
+    // OxidANT's ShadowSettings::soft_edges: the sun's size spreads an edge in the maps' filter, not pcf_radius alone.
+    bool soft_shadow_edges = true;
     int num_shadow_cascades = 3;// must stay <= CASCADE_COUNT (SceneUBO array size)
     int pcf_radius = 2;
     float cascaded_shadow_intensity = 0.65f;

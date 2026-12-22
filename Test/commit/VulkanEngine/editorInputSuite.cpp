@@ -336,6 +336,7 @@ TEST(Integration, AQualityPresetPressSetsItsKnobsAndAnEditIsCustom)
     EXPECT_EQ(settings.scene.shadow_map_res_index, defaults.scene.shadow_map_res_index);
     EXPECT_EQ(settings.scene.num_shadow_cascades, defaults.scene.num_shadow_cascades);
     EXPECT_EQ(settings.scene.pcf_radius, defaults.scene.pcf_radius);
+    EXPECT_EQ(settings.scene.soft_shadow_edges, defaults.scene.soft_shadow_edges);
     ASSERT_FALSE(engine.renderer->hasDeviceLost());
 }
 

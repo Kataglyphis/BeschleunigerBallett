@@ -70,6 +70,7 @@ TEST(SceneSettingsDrift, DefaultsMatchOxidantsFieldByField)
     EXPECT_EQ(Kataglyphis::shadowResolutionForIndex(defaults.shadow_map_res_index), rust.shadows.resolution);
     EXPECT_EQ(static_cast<std::uint32_t>(defaults.num_shadow_cascades), rust.shadows.cascade_count);
     EXPECT_EQ(static_cast<std::uint32_t>(defaults.pcf_radius), rust.shadows.pcf_radius);
+    EXPECT_EQ(defaults.soft_shadow_edges, rust.shadows.soft_edges);
     EXPECT_EQ(defaults.cascaded_shadow_intensity, rust.shadows.strength);
     EXPECT_EQ(defaults.shadow_distance, rust.shadows.distance);
     EXPECT_EQ(defaults.cascade_split_lambda, rust.shadows.split_lambda);

@@ -68,6 +68,8 @@ the GitHub releases themselves.
 - The cascades search for blockers and fill a disk as wide as their penumbra (`soft_shadow.slang`). The PCF radius is now
   the least an edge is softened. The ray-traced mode sends 4 shadow rays at the sun instead of 1, and 12 more where they
   disagree; the path tracer aims each at a random point of the disk (`sun_disk.slang`).
+- The Sun tab's Soft edges switch leaves the size out of the shadow maps' filter, which then reads them (2r+1)² times a
+  pixel instead of 24 to 56 times. The Low and Medium presets switch it off; traced rays always go by the size.
 - `GoldenRender.AShadowsEdgeSpreadsOverTheSunsDiskInEveryMode` compares each mode's penumbra with its closed form.
 
 ### Added (2026-12-22, a sky computed from the air)

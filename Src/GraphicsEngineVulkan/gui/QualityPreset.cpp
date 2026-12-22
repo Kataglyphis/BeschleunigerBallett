@@ -92,6 +92,7 @@ ox::QualityKnobs knobsOf(const FrontendShared::GUIRendererSharedVars &renderer, 
         .shadow_resolution = in_range ? Kataglyphis::shadowResolutionForIndex(scene.shadow_map_res_index) : 0U,
         .shadow_cascades = count(scene.num_shadow_cascades),
         .pcf_radius = count(scene.pcf_radius),
+        .soft_edges = scene.soft_shadow_edges,
         .scale = renderer.render_scale,
         .auto_scale = renderer.render_scale_auto,
     };
@@ -145,6 +146,7 @@ bool Kataglyphis::applyQualityPreset(std::size_t index,
     scene.shadow_map_res_index = *resolution;
     scene.num_shadow_cascades = cascades;
     scene.pcf_radius = static_cast<int>(knobs.pcf_radius);
+    scene.soft_shadow_edges = knobs.soft_edges;
     return true;
 }
 

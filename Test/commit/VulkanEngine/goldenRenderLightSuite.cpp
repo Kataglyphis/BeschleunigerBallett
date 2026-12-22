@@ -2209,7 +2209,7 @@ TEST(GoldenRender, AShadowsEdgeSpreadsOverTheSunsDiskInEveryMode)
     }
 }
 
-// Without a size every shadow ray agrees and the map's filter is a point, so an edge is as sharp as the pixels.
+// A sun without a size leaves edges as sharp as the pixels; without soft edges the maps, not the rays, draw any sun so.
 TEST(GoldenRender, ASunWithoutASizeCastsAHardEdgeInEveryMode)
 {
     SKIP_WITHOUT_GPU();
@@ -2229,14 +2229,18 @@ TEST(GoldenRender, ASunWithoutASizeCastsAHardEdgeInEveryMode)
     for (const SunEdgeMode &mode : sun_edge_modes(harness)) {
         SCOPED_TRACE(mode.name);
         // The pixels that hold a part of the sun, for every row of the frame.
-        const auto partly_lit_per_row = [&](float size) {
+        const auto partly_lit_per_row = [&](float size, bool soft_edges) {
+            harness.settings.scene.soft_shadow_edges = soft_edges;
             const SunShares shares = sun_shares(harness, mode, kHeight, size);
             const auto partly =
               std::ranges::count_if(shares.seen, [](float share) { return share > 0.05F && share < 0.95F; });
             return static_cast<double>(partly) / static_cast<double>(std::max(shares.height, 1U));
         };
-        const double hard = partly_lit_per_row(0.0F);
-        const double soft = partly_lit_per_row(5.0F);
+        const double hard = partly_lit_per_row(0.0F, true);
+        const double soft = partly_lit_per_row(5.0F, true);
+        const bool mapped = !mode.raytracing && !mode.pathTracing;
+        EXPECT_EQ(partly_lit_per_row(5.0F, false), mapped ? hard : soft)
+          << "soft edges steer the shadow maps' filter alone";
         ASSERT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost during capture.";
         GTEST_LOG_(INFO) << mode.name << ": " << hard << " partly lit px a row under a hard sun, " << soft
                          << " under one of 5 degrees";

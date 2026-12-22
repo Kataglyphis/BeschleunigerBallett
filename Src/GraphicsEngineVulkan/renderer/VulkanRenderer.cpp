@@ -276,7 +276,9 @@ void Kataglyphis::VulkanRenderer::updateUniforms(Scene *scene_data, Camera *came
     if (std::exchange(computedCubesBound, computed_sky) != computed_sky) { markSceneDescriptorsStale(); }
     fillSceneUboDirectionalLight(
       sceneUBO, towards_sun, glm::vec3(sun_light), sun_light.w, sceneSettings.directional_light_ambient);
-    fillSceneUboSunDisk(sceneUBO, sceneSettings.directional_light_angular_size);
+    // Without soft edges the shadow maps take the sun for one without a size; a traced frame's rays never do.
+    const bool sized_sun = sceneSettings.soft_shadow_edges || drawn_mode != 0;
+    fillSceneUboSunDisk(sceneUBO, sized_sun ? sceneSettings.directional_light_angular_size : 0.0F);
 
     // Populate the settings into SceneUBO
     sceneUBO.pcfRadius = clampPcfRadius(sceneSettings.pcf_radius);

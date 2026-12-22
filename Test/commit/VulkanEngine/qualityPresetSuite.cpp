@@ -59,6 +59,7 @@ TEST(QualityPresetDrift, TheRowsAreRustsAndTheEditorsDefaultsAreHigh)
     EXPECT_EQ(Kataglyphis::shadowResolutionForIndex(low.scene.shadow_map_res_index), 1024U);
     EXPECT_EQ(low.scene.num_shadow_cascades, 1);
     EXPECT_EQ(low.scene.pcf_radius, 1);
+    EXPECT_FALSE(low.scene.soft_shadow_edges);
 
     const Settings medium = at(kMedium);
     EXPECT_EQ(medium.renderer.rasterizationMode, RasterizationMode::Deferred);
@@ -70,6 +71,7 @@ TEST(QualityPresetDrift, TheRowsAreRustsAndTheEditorsDefaultsAreHigh)
     EXPECT_EQ(Kataglyphis::shadowResolutionForIndex(medium.scene.shadow_map_res_index), 1024U);
     EXPECT_EQ(medium.scene.num_shadow_cascades, 2);
     EXPECT_EQ(medium.scene.pcf_radius, 1);
+    EXPECT_FALSE(medium.scene.soft_shadow_edges);
 
     const Settings ultra = at(kUltra);
     EXPECT_EQ(ultra.renderer.rasterizationMode, RasterizationMode::Forward);
@@ -78,6 +80,7 @@ TEST(QualityPresetDrift, TheRowsAreRustsAndTheEditorsDefaultsAreHigh)
     EXPECT_EQ(Kataglyphis::shadowResolutionForIndex(ultra.scene.shadow_map_res_index), 4096U);
     EXPECT_EQ(ultra.scene.num_shadow_cascades, 3);
     EXPECT_EQ(ultra.scene.pcf_radius, 3);
+    EXPECT_TRUE(ultra.scene.soft_shadow_edges);
 }
 
 TEST(QualityPresetUnit, EachPresetMatchesItselfAndAnEditIsCustom)
@@ -108,6 +111,7 @@ TEST(QualityPresetUnit, EachPresetMatchesItselfAndAnEditIsCustom)
     EXPECT_EQ(edited([](Settings &s) { s.scene.shadow_map_res_index = 3; }), std::nullopt);
     EXPECT_EQ(edited([](Settings &s) { s.scene.num_shadow_cascades = 2; }), std::nullopt);
     EXPECT_EQ(edited([](Settings &s) { s.scene.pcf_radius = 1; }), std::nullopt);
+    EXPECT_EQ(edited([](Settings &s) { s.scene.soft_shadow_edges = false; }), std::nullopt);
     // Out of range, as a config may write: Custom, never another preset.
     EXPECT_EQ(edited([](Settings &s) { s.scene.shadow_map_res_index = 9; }), std::nullopt);
     EXPECT_EQ(edited([](Settings &s) { s.scene.num_shadow_cascades = -1; }), std::nullopt);

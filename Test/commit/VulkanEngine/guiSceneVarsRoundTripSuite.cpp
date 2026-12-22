@@ -39,6 +39,7 @@ GUISceneSharedVars makeNonDefaultVars()
     vars.shadow_resolution_changed = true;
     vars.num_shadow_cascades = 2;
     vars.pcf_radius = 4;
+    vars.soft_shadow_edges = false;
     vars.cascaded_shadow_intensity = 0.125F;
     vars.shadow_distance = 42.0F;
     vars.cascade_split_lambda = 0.75F;
@@ -127,6 +128,7 @@ TEST(GuiSceneVarsRoundTrip, ShadowControlsArrive)
     EXPECT_EQ(destination.punctual_shadows_enabled, source.punctual_shadows_enabled);
     EXPECT_EQ(destination.num_shadow_cascades, source.num_shadow_cascades);
     EXPECT_EQ(destination.pcf_radius, source.pcf_radius);
+    EXPECT_EQ(destination.soft_shadow_edges, source.soft_shadow_edges);
     EXPECT_FLOAT_EQ(destination.cascaded_shadow_intensity, source.cascaded_shadow_intensity);
     EXPECT_FLOAT_EQ(destination.shadow_distance, source.shadow_distance);
     EXPECT_FLOAT_EQ(destination.cascade_split_lambda, source.cascade_split_lambda);

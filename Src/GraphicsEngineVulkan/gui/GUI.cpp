@@ -1265,6 +1265,9 @@ void GUI::renderLightInspector()
           std::span<const char *const>(kDigitLabels).first(static_cast<std::size_t>(MAX_PCF_RADIUS) + 1),
           {},
           -1.0F);
+        studioPropertyLabel("Soft edges",
+          "Widens an edge with the distance to what casts it, by the sun's size; off, the PCF radius alone softens it");
+        studioToggle("##soft_shadow_edges", &guiSceneSharedVars.soft_shadow_edges);
         studioPropertyLabel("Strength", "How dark shadowed areas get: 0 leaves them lit, 1 makes them black");
         studioSlider(
           "##strength", &guiSceneSharedVars.cascaded_shadow_intensity, kMinUnitSetting, kMaxUnitSetting, "%.2f");
