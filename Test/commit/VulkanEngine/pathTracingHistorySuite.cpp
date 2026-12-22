@@ -12,6 +12,7 @@ using Kataglyphis::VulkanRendererInternals::PathTracingHistoryKey;
 
 namespace {
 
+using Kataglyphis::FogParams;
 using Kataglyphis::VulkanRendererInternals::DirectionalLightData;
 using Kataglyphis::VulkanRendererInternals::makePathTracingHistoryKey;
 using Kataglyphis::VulkanRendererInternals::PathTracingFurnace;
@@ -24,7 +25,7 @@ constexpr float kSunTanRadius = 0.004625F;
 auto key_for(const DirectionalLightData &light, float sunTanRadius = kSunTanRadius) -> PathTracingHistoryKey
 {
     return makePathTracingHistoryKey(
-      glm::mat4(1.0F), glm::mat4(1.0F), light, sunTanRadius, 4, 3, PathTracingSky{}, PathTracingFurnace{});
+      glm::mat4(1.0F), glm::mat4(1.0F), light, sunTanRadius, 4, 3, PathTracingSky{}, PathTracingFurnace{}, FogParams{});
 }
 
 auto make_key() -> PathTracingHistoryKey
@@ -106,6 +107,18 @@ TEST(PathTracingHistoryUnit, AnotherSkyInvalidatesTheHistory)
     EXPECT_TRUE(a != baked_again);
 }
 
+// Every camera ray ends in the fog, so a mean across a change of it would hold the old air.
+TEST(PathTracingHistoryUnit, AnotherFogInvalidatesTheHistory)
+{
+    const PathTracingHistoryKey clear = make_key();
+    PathTracingHistoryKey foggy = make_key();
+    foggy.fog.air.x = 0.5F;
+    EXPECT_TRUE(clear != foggy);
+    PathTracingHistoryKey glowing = foggy;
+    glowing.fog.sky.w = 0.6F;
+    EXPECT_TRUE(foggy != glowing);
+}
+
 // The Ambient slider moves dirLight.direction.w, which scales the sky a path-traced bounce sees, so it restarts the mean.
 TEST(PathTracingHistoryUnit, TheAmbientInTheLightsWInvalidatesTheHistory)
 {
@@ -178,6 +191,7 @@ auto key_with_clouds(const std::optional<CloudShadowKey> &clouds) -> PathTracing
       3,
       PathTracingSky{},
       PathTracingFurnace{},
+      FogParams{},
       clouds);
 }
 

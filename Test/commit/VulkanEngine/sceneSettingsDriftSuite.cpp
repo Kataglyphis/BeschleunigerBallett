@@ -84,6 +84,11 @@ TEST(SceneSettingsDrift, DefaultsMatchOxidantsFieldByField)
 
     EXPECT_EQ(defaults.atmosphere_enabled, rust.atmosphere.enabled);
     EXPECT_EQ(defaults.atmosphere_haze, rust.atmosphere.haze);
+
+    EXPECT_EQ(defaults.fog_enabled, rust.fog.enabled);
+    EXPECT_EQ(defaults.fog_density, rust.fog.density);
+    EXPECT_EQ(defaults.fog_height, rust.fog.height);
+    EXPECT_EQ(defaults.fog_glow, rust.fog.glow);
 }
 
 // The clock is not one of OxidANT's settings: its start and its speed range come over the animation bridge.
@@ -143,6 +148,9 @@ TEST(SceneSettingsDrift, RangesMatchTheEditorsBounds)
     expectRange(rust.sun.angular_size, 0.0F, kMaxSunAngularSize, "sun size");
     expectRange(rust.sun.ambient, kMinUnitSetting, kMaxAmbient, "ambient");
     expectRange(rust.atmosphere.haze, 0.0F, kMaxAtmosphereHaze, "haze");
+    expectRange(rust.fog.density, kMinUnitSetting, kMaxFogDensity, "fog density");
+    expectRange(rust.fog.height, kMinFogHeight, kMaxFogHeight, "fog height");
+    expectRange(rust.fog.glow, kMinUnitSetting, kMaxFogGlow, "fog glow");
 }
 
 // Finite values inside the editor's upper bounds: the engine's floors keep a NaN and anything above them.
@@ -288,6 +296,30 @@ TEST(SceneSettingsDrift, SanitizeHoldsTheHazeToTheEditorsBoundsAndANonFiniteOneT
     EXPECT_EQ(sanitizedHaze(1e6F), kMaxAtmosphereHaze);
     EXPECT_EQ(sanitizedHaze(-1.0F), 0.0F);
     EXPECT_EQ(sanitizedHaze(std::numeric_limits<float>::quiet_NaN()), GUISceneSharedVars{}.atmosphere_haze);
+}
+
+TEST(SceneSettingsDrift, SanitizeHoldsTheFogToTheEditorsBoundsAndANonFiniteFieldToItsDefault)
+{
+    const auto sanitizedFog = [](float value) {
+        ox::SceneSettings settings = ox::default_scene_settings();
+        settings.fog.density = value;
+        settings.fog.height = value;
+        settings.fog.glow = value;
+        return ox::sanitize(settings).fog;
+    };
+    const ox::FogSettings high = sanitizedFog(1e6F);
+    EXPECT_EQ(high.density, kMaxFogDensity);
+    EXPECT_EQ(high.height, kMaxFogHeight);
+    EXPECT_EQ(high.glow, kMaxFogGlow);
+    const ox::FogSettings low = sanitizedFog(-1.0F);
+    EXPECT_EQ(low.density, kMinUnitSetting);
+    EXPECT_EQ(low.height, kMinFogHeight);
+    EXPECT_EQ(low.glow, kMinUnitSetting);
+    const GUISceneSharedVars defaults{};
+    const ox::FogSettings bad = sanitizedFog(std::numeric_limits<float>::quiet_NaN());
+    EXPECT_EQ(bad.density, defaults.fog_density);
+    EXPECT_EQ(bad.height, defaults.fog_height);
+    EXPECT_EQ(bad.glow, defaults.fog_glow);
 }
 
 // Both renderers send a Sun with no direction straight down; the bridged sanitize points it straight up to match.

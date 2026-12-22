@@ -127,6 +127,11 @@ The Slang modules under `common/` that entry points import and never emit direct
   averaged in (`temporal_shown`, `temporal_radiance`), a pixel's place in the last frame (`temporal_place`), what this
   frame lets the history hold (`temporal_clip`) and its weight (`temporal_frames`). `temporal_resolve` runs them over an
   `ITemporalTexels`, which `taa.slang` implements over the bound pictures and the vector kernel over a formula. Both.
+- `third_party/OxidANT/shaders/common/fog.slang` — height fog: the air along a ray (`fog_optical_depth` and its inverse
+  `fog_distance`), what the eye sees through it (`fogged` over an `IFogVolume`), and the volume that holds how much of it
+  the sun reaches (`fog_column` over an `IFogSun`). `Resources/ShadersSlang/compute/fog_volume_pass.slang` fills that
+  volume here and `Resources/ShadersSlang/common/scene_fog.slang` binds it for the passes that read it; the path
+  integrator draws `fog_drawn_distance` instead ([Height fog](fog.md)). Both.
 - `third_party/OxidANT/shaders/common/noise.slang` — 3D simplex noise, fractal Brownian motion and the 8x8 Bayer tile
   (`bayer_rank`), checked on both targets by OxidANT's `third_party/OxidANT/shaders/tests/noise_test.slang`. The dither
   and SSAO read the tile; no production shader imports the noise yet.

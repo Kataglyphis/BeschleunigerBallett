@@ -1410,6 +1410,20 @@ void GUI::renderSkyInspector()
         endStudioProperties();
     }
 
+    sectionHeader("FOG", "##fog_enabled", &guiSceneSharedVars.fog_enabled);
+    studioBeginDisabled(!guiSceneSharedVars.fog_enabled);
+    if (beginStudioProperties("##fog", propertyLabelWidth())) {
+        studioPropertyLabel(
+          "Density", "The share of what stands as far away as the scene is large that the fog hides at the ground");
+        studioSlider("##fog_density", &guiSceneSharedVars.fog_density, kMinUnitSetting, kMaxFogDensity, "%.2f");
+        studioPropertyLabel("Height", "How high the fog reaches before it thins out, in sizes of the scene");
+        studioSlider("##fog_height", &guiSceneSharedVars.fog_height, kMinFogHeight, kMaxFogHeight, "%.2f");
+        studioPropertyLabel("Glow", "How much brighter the fog is towards the sun than away from it");
+        studioSlider("##fog_glow", &guiSceneSharedVars.fog_glow, kMinUnitSetting, kMaxFogGlow, "%.2f");
+        endStudioProperties();
+    }
+    studioEndDisabled();
+
     sectionHeader("CLOUDS", "##clouds_enabled", &guiSceneSharedVars.clouds_enabled);
     studioBeginDisabled(!guiSceneSharedVars.clouds_enabled);
     if (beginStudioProperties("##clouds", propertyLabelWidth())) {

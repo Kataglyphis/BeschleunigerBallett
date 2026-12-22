@@ -11,6 +11,7 @@ import raster_geometry;
 import material_textures;
 import hdr_safe;
 import punctual_lights;
+import scene_fog;
 import screen_occlusion;
 import surface_lighting;
 
@@ -77,7 +78,7 @@ float4 fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, bool isFrontFa
     float coverage = blend_coverage(material, sampledAlpha);
 
     // KHR_materials_unlit: skip lighting, shadowing and emissive alike.
-    if (material.unlit != 0) return float4(hdr_safe(albedo), coverage);
+    if (material.unlit != 0) return float4(through_fog(sceneUBO, hdr_safe(albedo), In.worldPosition), coverage);
 
     float2 metallicRoughness = resolved_metallic_roughness(obj, material, In.texCoords);
     float metallic = metallicRoughness.x;
@@ -104,8 +105,10 @@ float4 fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, bool isFrontFa
                      * scene_sky_ambient(sceneUBO, N, V, albedo, metallic, roughness, f0, energy);
 
     // Emitted light is not shadowed.
-    return float4(surface_lighting(sunDirect, sunVisibility, sceneUBO.cascadedShadowIntensity, punctual, ambient,
-                                   resolved_emission(obj, material, In.texCoords)),
+    return float4(through_fog(sceneUBO, surface_lighting(sunDirect, sunVisibility, sceneUBO.cascadedShadowIntensity,
+                                                         punctual, ambient,
+                                                         resolved_emission(obj, material, In.texCoords)),
+                              In.worldPosition),
                   coverage);
 }
 // SSAO's depth on the forward path, drawn before fs_main shades: the opaque and MASK fragments it keeps.

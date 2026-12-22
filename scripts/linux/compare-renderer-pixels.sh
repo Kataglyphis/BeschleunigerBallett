@@ -87,8 +87,8 @@ capture_rust() {
   local -a vector_width=()
   # aarch64: 256 bits draw OxidANT's frame as noise, and Mesa's cache, keyed on no width, hands 128 the golden's 256.
   if [[ "$(uname -m)" == aarch64 ]]; then vector_width=(LP_NATIVE_VECTOR_WIDTH=128 MESA_SHADER_CACHE_DISABLE=true); fi
-  # The golden's view, so the means compare the renderers, not two framings: frame_golden_view and the harness's post.
-  local -a golden_view=(--eye "0,6,26" --yaw -90 --pitch -10 --fov 45 --near 0.1 --far 150 --plain-post)
+  # The golden's view, post and sun, so the means compare the renderers: frame_golden_view and the harness's settings.
+  local -a golden_view=(--eye "0,6,26" --yaw -90 --pitch -10 --fov 45 --near 0.1 --far 150 --plain-post --sun-size 0)
   golden_view+=(--mode "${MODE}")
   # RendersNonBlankFrame's GRADED_SAMPLES and the engine's default bounce cap.
   if [[ "${MODE}" == pathtraced ]]; then golden_view+=(--samples 64 --bounces 8); fi

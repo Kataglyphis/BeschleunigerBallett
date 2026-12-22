@@ -14,6 +14,7 @@ import gbuffer;
 import hdr_safe;
 import punctual_lights;
 import scene_depth;
+import scene_fog;
 import screen_occlusion;
 
 // Defined by deferred_uniform_index.slang, the build for a device without non-uniform indexing.
@@ -131,7 +132,8 @@ float4 lighting_fs_main(FullscreenVsOut In) : SV_Target
     t.normalMetallic = inNormal.Load(texel);
     t.albedoOcclusion = inAlbedo.Load(texel);
     // KHR_materials_unlit: skip lighting, shadowing and emissive alike.
-    if (gbuffer_unlit(t.normalMetallic)) return float4(hdr_safe(t.albedoOcclusion.rgb), 1.0);
+    if (gbuffer_unlit(t.normalMetallic))
+        return float4(through_fog(sceneUBO_lighting, hdr_safe(t.albedoOcclusion.rgb), worldPos.xyz), 1.0);
     t.roughnessEmissive = inMaterial.Load(texel);
     SurfacePoint s = gbuffer_unpack(t, worldPos.xyz);
 
@@ -160,7 +162,9 @@ float4 lighting_fs_main(FullscreenVsOut In) : SV_Target
                      * scene_sky_ambient(sceneUBO_lighting, s.n, V, s.albedo, s.metallic, s.roughness, f0, energy);
 
     // Emitted light is not shadowed.
-    return float4(surface_lighting(sunDirect, sunVisibility, sceneUBO_lighting.cascadedShadowIntensity, punctual,
-                                   ambient, s.emissive),
+    return float4(through_fog(sceneUBO_lighting, surface_lighting(sunDirect, sunVisibility,
+                                                                  sceneUBO_lighting.cascadedShadowIntensity, punctual,
+                                                                  ambient, s.emissive),
+                              s.position),
                   1.0);
 }

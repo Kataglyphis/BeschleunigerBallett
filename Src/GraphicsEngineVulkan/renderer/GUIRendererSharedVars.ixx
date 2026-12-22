@@ -81,6 +81,7 @@ enum class GpuTimedPass : int {
     CloudShadow,
     Pose,
     Temporal,
+    FogVolume,
     Count
 };
 
@@ -107,6 +108,7 @@ inline constexpr std::array GPU_TIMED_PASS_NAMES = std::to_array<const char *>({
   "Cloud shadow",
   "Pose (compute)",
   "Temporal AA",
+  "Fog volume",
 });
 inline constexpr int GPU_TIMED_PASS_COUNT = static_cast<int>(GPU_TIMED_PASS_NAMES.size());
 // The Rust renderer's AVERAGE_WINDOW: the GUI and the renderer smooth pass times over the same frames.
@@ -137,6 +139,7 @@ inline constexpr std::array GPU_TIMED_PASS_EXPORT_NAMES = std::to_array<const ch
   "CloudShadow",
   "Pose",
   "Temporal",
+  "FogVolume",
 });
 
 // The pass whose scope encloses each one, Count for a top-level pass: a frame sum adds only the top level.
@@ -157,6 +160,7 @@ inline constexpr std::array GPU_TIMED_PASS_PARENTS = std::to_array<GpuTimedPass>
   GpuTimedPass::Count,
   GpuTimedPass::Count,
   GpuTimedPass::Main,
+  GpuTimedPass::Count,
   GpuTimedPass::Count,
   GpuTimedPass::Count,
   GpuTimedPass::Count,

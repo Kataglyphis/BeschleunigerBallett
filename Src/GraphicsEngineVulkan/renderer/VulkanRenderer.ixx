@@ -42,6 +42,7 @@ import kataglyphis.vulkan.post_stage;
 import kataglyphis.vulkan.exposure_stage;
 import kataglyphis.vulkan.bloom_stage;
 import kataglyphis.vulkan.ssao_stage;
+import kataglyphis.vulkan.fog_stage;
 import kataglyphis.vulkan.fxaa_stage;
 import kataglyphis.vulkan.temporal_stage;
 import kataglyphis.vulkan.rasterizer;
@@ -278,6 +279,8 @@ class VulkanRenderer
     [[nodiscard]] bool tracedTargetsNeeded() const;
     void ensureTracedTargets();
     void ensureTemporalTargets();
+    // Unlike them, once made the fog's volume stays: its size follows no window.
+    void ensureFogVolume();
     [[nodiscard]] bool ensureCloudTargets();
     [[nodiscard]] bool prepassDepthNeeded() const;
     // The forward pass draws over SSAO's prepass depth this frame, instead of its own depth buffer.
@@ -405,6 +408,7 @@ class VulkanRenderer
     void recordPunctualShadowStage(const RenderStageFrame &frame);
     void recordMainStage(const RenderStageFrame &frame);
     void recordCloudShadowStage(const RenderStageFrame &frame);
+    void recordFogStage(const RenderStageFrame &frame);
     void recordCloudsStage(const RenderStageFrame &frame);
     void recordCloudUpsampleStage(const RenderStageFrame &frame);
     void recordTemporalStage(const RenderStageFrame &frame);
@@ -545,6 +549,8 @@ class VulkanRenderer
     // Set 0 names the computed sky's cubes instead of the skybox's.
     bool computedCubesBound{ false };
     Kataglyphis::Clouds clouds;
+    // The share of the sun's light that reaches the fog, which the shared sets and the sky's bind.
+    Kataglyphis::VulkanRendererInternals::FogStage fogStage;
     // The depth the drawn path writes; the clouds' drawn-path set is rewritten only when it changes. Over SSAO's
     // prepass the forward pass draws over that depth instead, and the clouds read it from their other set.
     enum class CloudDepthSource : std::uint8_t { None, ForwardRaster, DeferredRaster, Traced };

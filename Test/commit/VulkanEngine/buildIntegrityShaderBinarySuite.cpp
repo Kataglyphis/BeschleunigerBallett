@@ -563,11 +563,11 @@ TEST(BuildIntegrity, ActivePipelineShadersHaveCompiledBinaries)
 
     const auto referenced = collect_spirv_paths_referenced_by_sources(repo_root);
     // Catches a scanner that silently finds nothing; raise this floor when a pass is added, never lower it.
-    ASSERT_GE(referenced.size(), 25U)
+    ASSERT_GE(referenced.size(), 26U)
       << "collect_spirv_paths_referenced_by_sources found only " << referenced.size()
-      << " .spv reference(s) under Src/ - expected at least 25 from Rasterizer.cpp, DeferredRasterizer.cpp, "
+      << " .spv reference(s) under Src/ - expected at least 26 from Rasterizer.cpp, DeferredRasterizer.cpp, "
          "TemporalStage.cpp, PostStage.cpp, FxaaStage.cpp, SkyBox.cpp, CascadedShadowMap.cpp, Clouds.cpp, "
-         "Raytracing.cpp and PathTracing.cpp. "
+         "FogStage.cpp, Raytracing.cpp and PathTracing.cpp. "
          "Did a source stop using a literal `.spv` string or the `slang_spv_dir` naming convention?";
 
     std::vector<std::string> missing;

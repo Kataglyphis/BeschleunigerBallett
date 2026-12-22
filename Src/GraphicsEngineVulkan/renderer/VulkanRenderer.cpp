@@ -1,4 +1,5 @@
 module;
+#include "common/Fog.hpp"
 #include "common/FormatHelper.hpp"
 #include "common/FrameSubmitHelper.hpp"
 #include "common/GuiModelTransform.hpp"
@@ -175,6 +176,7 @@ Kataglyphis::VulkanRenderer::VulkanRenderer(Kataglyphis::Frontend::Window *in_wi
       sharedRenderDescriptors.getLayout(),
       sceneExtent().width,
       sceneExtent().height);
+    fogStage.init(device, graphics_command_pool.get(), sharedRenderDescriptors.getLayout());
     // Same path as later shadow-setting changes, so the settings' default is the one source of truth.
     reinitShadowMapForCurrentSettings();
     reinitPunctualShadows();
@@ -247,11 +249,10 @@ void Kataglyphis::VulkanRenderer::updateUniforms(Scene *scene_data, Camera *came
       makeViewportRemap(viewport)
       * makeVulkanProjection(
         camera_data->get_fov(), aspect_ratio, camera_data->get_near_plane(), camera_data->get_far_plane());
+    const int drawn_mode = drawnRenderMode(settings.renderer);
     // Everything that draws or traces the scene goes by this one, so the whole frame moves to its sample.
-    globalUBO.projection = temporalStage.frameProjection(globalUBO.view,
-      projection,
-      sceneExtent(),
-      temporalResolves(settings.renderer, drawnRenderMode(settings.renderer)));
+    globalUBO.projection = temporalStage.frameProjection(
+      globalUBO.view, projection, sceneExtent(), temporalResolves(settings.renderer, drawn_mode));
 
     fillSceneUboCamera(sceneUBO, camera_data->get_camera_position(), camera_data->get_camera_direction());
 
@@ -353,6 +354,28 @@ void Kataglyphis::VulkanRenderer::updateUniforms(Scene *scene_data, Camera *came
       computed_sky ? ComputedSky::bakedYaw(sun_travel) : skyBox.skyYaw(sun_travel));
     // By how far a depth lies above infinity's, 1 / distance, the lit fragments tell their surface's SSAO from another's.
     sceneUBO.screenOcclusion = glm::vec4(frameSsaoStrength(settings.renderer), -globalUBO.projection[2][2], 0.0F, 0.0F);
+
+    // Last: the fog scatters the light set above. Only the path tracer's rays find the sun without the volume.
+    const bool fog_is_shadowed = sceneSettings.fog_enabled && drawn_mode != 2 && active_cascades > 0
+                                 && (sceneSettings.shadows_enabled || sceneUBO.cloudShadow.x > 0.5F);
+    const AABB fog_box =
+      scene_data != nullptr ? sceneRestBounds(*scene_data) : AABB{ glm::vec3(1.0F), glm::vec3(-1.0F) };
+    sceneUBO.fog = fogParams(FogView{ .enabled = sceneSettings.fog_enabled,
+      .density = sceneSettings.fog_density,
+      .height = sceneSettings.fog_height,
+      .glow = sceneSettings.fog_glow,
+      .boxMin = fog_box.min,
+      .boxMax = fog_box.max,
+      .eye = camera_data->get_camera_position(),
+      .view = globalUBO.view,
+      .projection = projection,
+      .reach = fog_is_shadowed ? cascadeSplitDepths[active_cascades - 1] : 0.0F,
+      // A traced shadow takes all of the light.
+      .shade = drawn_mode == 0 ? sceneUBO.cascadedShadowIntensity : 1.0F,
+      .skyTop = glm::vec3(sceneUBO.cloudAmbientTop),
+      .skyBottom = glm::vec3(sceneUBO.cloudAmbientBottom),
+      .towardsSun = -sun_travel,
+      .sun = glm::vec3(sun_light) * sun_light.w });
 }
 
 void Kataglyphis::VulkanRenderer::bindSsaoDepths()
@@ -448,6 +471,7 @@ bool Kataglyphis::VulkanRenderer::ensureFeatureTargets()
 {
     ensureTracedTargets();
     ensureTemporalTargets();
+    ensureFogVolume();
     return ensureCloudTargets() && ensurePrepassDepth();
 }
 
@@ -485,6 +509,14 @@ void Kataglyphis::VulkanRenderer::ensureTemporalTargets()
     // The frames in flight may still read both pictures.
     retireBehindFramesInFlight(
       [mean = std::make_shared<TemporalStage::Mean>(temporalStage.takeMean())] { mean->pictures = {}; });
+}
+
+void Kataglyphis::VulkanRenderer::ensureFogVolume()
+{
+    if (sceneUBO.fog.air.w <= 0.0F || fogStage.hasVolume()) { return; }
+    fogStage.createVolume(graphics_command_pool.get());
+    // Each image's sets take it before the next frame that binds them; those in flight go on with the placeholder.
+    markSceneDescriptorsStale();
 }
 
 bool Kataglyphis::VulkanRenderer::ensureCloudTargets()
@@ -1063,7 +1095,7 @@ void Kataglyphis::VulkanRenderer::shaderHotReload()
 void Kataglyphis::VulkanRenderer::registerBuiltInStages()
 {
     using Kataglyphis::VulkanRendererInternals::FrontendShared::GpuTimedPass;
-    std::array<RenderStage, 14> built_in{};
+    std::array<RenderStage, 15> built_in{};
 
     // Before every pass that draws or traces the posed meshes.
     built_in[11].name = "pose";
@@ -1088,9 +1120,9 @@ void Kataglyphis::VulkanRenderer::registerBuiltInStages()
     built_in[0].order = RenderStageOrder::ShadowCascades;
     built_in[0].timedPass = GpuTimedPass::ShadowCascades;
     built_in[0].labelColor = std::array{ 0.55F, 0.35F, 0.10F, 1.0F };
-    // RT traces one binary shadow ray and PT uses NEE: neither samples the cascades.
+    // RT and PT shadow the surfaces by rays; only the fog of a ray-traced frame reads the cascades.
     built_in[0].enabled = [this](const RenderStageFrame &frame) {
-        return frameSettings.scene.shadows_enabled && !frame.tracingOwnsFrame;
+        return frameSettings.scene.shadows_enabled && (!frame.tracingOwnsFrame || sceneUBO.fog.air.w > 0.0F);
     };
     built_in[0].record = [this](const RenderStageFrame &frame) { recordShadowStage(frame); };
     built_in[0].recordSkipped = [this](const RenderStageFrame &frame) {
@@ -1126,6 +1158,15 @@ void Kataglyphis::VulkanRenderer::registerBuiltInStages()
                && clouds.shadowBakeNeeded(Kataglyphis::makeCloudShadowKey(sceneUBO));
     };
     built_in[10].record = [this](const RenderStageFrame &frame) { recordCloudShadowStage(frame); };
+
+    // After both shadow maps it reads, and before the main stage, whose passes read it.
+    built_in[14].name = "fog_volume";
+    built_in[14].order = RenderStageOrder::FogVolume;
+    built_in[14].timedPass = GpuTimedPass::FogVolume;
+    built_in[14].labelColor = std::array{ 0.75F, 0.78F, 0.72F, 1.0F };
+    built_in[14].enabled = [this](const RenderStageFrame &) { return sceneUBO.fog.air.w > 0.0F; };
+    built_in[14].record = [this](const RenderStageFrame &frame) { recordFogStage(frame); };
+    built_in[14].shaderHotReload = [this] { fogStage.shaderHotReload(sharedRenderDescriptors.getLayout()); };
 
     built_in[1].name = "main";
     built_in[1].order = RenderStageOrder::Main;
@@ -1668,7 +1709,8 @@ bool Kataglyphis::VulkanRenderer::update_uniform_buffers(uint32_t image_index)
         sceneUBO.dirLight.color,
         sceneUBO.sunDisk.x,
         skyMode,
-        skyBox.skyYaw(glm::vec3(sceneUBO.dirLight.direction))));
+        skyBox.skyYaw(glm::vec3(sceneUBO.dirLight.direction)),
+        sceneUBO.fog));
 
     if (lightMatricesNeedFullReseed) {
         // After a shadow re-init every image is stale; cascadeData is fresh here, as updateUniforms() already ran.
@@ -2041,6 +2083,32 @@ void Kataglyphis::VulkanRenderer::recordCloudShadowStage(const RenderStageFrame 
     // This frame's lighting samples the bake; nothing else orders the compute write before it.
     recordGeneralImageBarrier(commandBuffer,
       shadow_map,
+      vk::PipelineStageFlagBits2::eComputeShader,
+      readers,
+      vk::AccessFlagBits2::eShaderStorageWrite,
+      vk::AccessFlagBits2::eShaderSampledRead);
+}
+
+// Before the main stage: both barriers name every pass that samples the volume.
+void Kataglyphis::VulkanRenderer::recordFogStage(const RenderStageFrame &frame)
+{
+    const vk::Image volume = fogStage.boundVolume().getImage();
+    // The raster passes and the sky read it in fragments, the ray tracer where it sends its rays from.
+    vk::PipelineStageFlags2 readers = vk::PipelineStageFlagBits2::eFragmentShader;
+    if (device->supportsHardwareAcceleratedRRT()) { readers |= vk::PipelineStageFlagBits2::eRayTracingShaderKHR; }
+
+    // Cross-frame WAR on the single volume, which an earlier frame's passes sampled.
+    recordGeneralImageBarrier(frame.commandBuffer,
+      volume,
+      readers,
+      vk::PipelineStageFlagBits2::eComputeShader,
+      vk::AccessFlagBits2::eNone,
+      vk::AccessFlagBits2::eShaderStorageWrite);
+
+    fogStage.recordCommands(frame.commandBuffer, sharedRenderDescriptors.sets()[frame.imageIndex]);
+
+    recordGeneralImageBarrier(frame.commandBuffer,
+      volume,
       vk::PipelineStageFlagBits2::eComputeShader,
       readers,
       vk::AccessFlagBits2::eShaderStorageWrite,
@@ -2526,6 +2594,7 @@ void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffe
             rendererSettings.pathTracingMaxBounces,
             { .mode = skyMode, .revision = computedSky.revision() },
             furnace,
+            sceneUBO.fog,
             cloud_shadow_shape);
         if (current_history != pathTracingLastHistory) {
             pathTracingAccumulatedSamples = 0;
@@ -2936,21 +3005,25 @@ void Kataglyphis::VulkanRenderer::createSharedRenderDescriptorResources()
 
     const bool raytracing_available = device->supportsHardwareAcceleratedRRT();
 
-    // eFragment: deferred lighting reconstructs position from depth with the inverse matrices.
-    vk::ShaderStageFlags global_ubo_stages = vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment;
-    vk::ShaderStageFlags scene_ubo_stages = vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment;
+    // eFragment: deferred lighting rebuilds positions from depth. eCompute: the clouds' and the fog's compute passes.
+    vk::ShaderStageFlags global_ubo_stages =
+      vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment | vk::ShaderStageFlagBits::eCompute;
+    vk::ShaderStageFlags scene_ubo_stages = global_ubo_stages;
     vk::ShaderStageFlags object_description_stages =
       vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment;
     vk::ShaderStageFlags sampler_stages = vk::ShaderStageFlagBits::eFragment;
     vk::ShaderStageFlags textures_stages = vk::ShaderStageFlagBits::eFragment;
     vk::ShaderStageFlags punctual_light_stages = vk::ShaderStageFlagBits::eFragment;
     vk::ShaderStageFlags ambient_map_stages = vk::ShaderStageFlagBits::eFragment;
-    vk::ShaderStageFlags cloud_shadow_stages = vk::ShaderStageFlagBits::eFragment;
+    // eCompute: the fog's volume takes the shadows of both the cascades and the clouds.
+    const vk::ShaderStageFlags shadow_map_stages =
+      vk::ShaderStageFlagBits::eFragment | vk::ShaderStageFlagBits::eCompute;
+    vk::ShaderStageFlags cloud_shadow_stages = shadow_map_stages;
+    vk::ShaderStageFlags fog_volume_stages = vk::ShaderStageFlagBits::eFragment;
 
     if (raytracing_available) {
-        global_ubo_stages |= vk::ShaderStageFlagBits::eRaygenKHR | vk::ShaderStageFlagBits::eCompute;
-        scene_ubo_stages |= vk::ShaderStageFlagBits::eRaygenKHR | vk::ShaderStageFlagBits::eClosestHitKHR
-                            | vk::ShaderStageFlagBits::eCompute;
+        global_ubo_stages |= vk::ShaderStageFlagBits::eRaygenKHR;
+        scene_ubo_stages |= vk::ShaderStageFlagBits::eRaygenKHR | vk::ShaderStageFlagBits::eClosestHitKHR;
         object_description_stages |= vk::ShaderStageFlagBits::eClosestHitKHR | vk::ShaderStageFlagBits::eAnyHitKHR
                                      | vk::ShaderStageFlagBits::eCompute;
         sampler_stages |= vk::ShaderStageFlagBits::eClosestHitKHR | vk::ShaderStageFlagBits::eAnyHitKHR
@@ -2961,7 +3034,8 @@ void Kataglyphis::VulkanRenderer::createSharedRenderDescriptorResources()
         // eCompute: a path-traced bounce that misses reads the prefiltered map's sharpest level.
         ambient_map_stages |= vk::ShaderStageFlagBits::eClosestHitKHR | vk::ShaderStageFlagBits::eCompute;
         // The ray tracer's closest hit and the path tracer's compute kernel dim the sun by the clouds too.
-        cloud_shadow_stages |= vk::ShaderStageFlagBits::eClosestHitKHR | vk::ShaderStageFlagBits::eCompute;
+        cloud_shadow_stages |= vk::ShaderStageFlagBits::eClosestHitKHR;
+        fog_volume_stages |= vk::ShaderStageFlagBits::eRaygenKHR;
     }
 
     sharedRenderDescriptors.addBinding(globalUBO_BINDING, vk::DescriptorType::eUniformBuffer, 1, global_ubo_stages)
@@ -2971,8 +3045,8 @@ void Kataglyphis::VulkanRenderer::createSharedRenderDescriptorResources()
         TEXTURES_BINDING, vk::DescriptorType::eSampledImage, static_cast<uint32_t>(MAX_TEXTURE_COUNT), textures_stages)
       .addBinding(
         SAMPLER_BINDING, vk::DescriptorType::eSampler, static_cast<uint32_t>(MAX_TEXTURE_COUNT), sampler_stages)
-      // Cascaded shadow map array, consumed by the forward lighting shader.
-      .addBinding(SHADOW_MAP_BINDING, vk::DescriptorType::eCombinedImageSampler, 1, vk::ShaderStageFlagBits::eFragment)
+      // Cascaded shadow map array, consumed by the raster paths' lighting and the fog's volume.
+      .addBinding(SHADOW_MAP_BINDING, vk::DescriptorType::eCombinedImageSampler, 1, shadow_map_stages)
       .addBinding(PUNCTUAL_LIGHTS_BINDING, vk::DescriptorType::eStorageBuffer, 1, punctual_light_stages)
       // The punctual lights' cube shadow maps, sampled by the forward and deferred lighting shaders.
       .addBinding(
@@ -2987,7 +3061,9 @@ void Kataglyphis::VulkanRenderer::createSharedRenderDescriptorResources()
       .addBinding(TILE_LIGHT_GRID_BINDING, vk::DescriptorType::eStorageBuffer, 1, vk::ShaderStageFlagBits::eFragment)
       .addBinding(TILE_LIGHT_INDICES_BINDING, vk::DescriptorType::eStorageBuffer, 1, vk::ShaderStageFlagBits::eFragment)
       // The clouds' optical depth towards the sun, which every lit pass reads (Clouds' cloud shadow map).
-      .addBinding(CLOUD_SHADOW_BINDING, vk::DescriptorType::eSampledImage, 1, cloud_shadow_stages);
+      .addBinding(CLOUD_SHADOW_BINDING, vk::DescriptorType::eSampledImage, 1, cloud_shadow_stages)
+      // The share of the sun's light that reaches the fog (FogStage), which every pass that draws the scene reads.
+      .addBinding(FOG_VOLUME_BINDING, vk::DescriptorType::eCombinedImageSampler, 1, fog_volume_stages);
 
     if (!sharedRenderDescriptors.create(device, "shared render", vulkanSwapChain.getNumberSwapChainImages())) {
         spdlog::error("Failed to create shared render descriptor resources!");
@@ -3141,6 +3217,12 @@ void Kataglyphis::VulkanRenderer::writeTexturesForImage(uint32_t image_index)
         sharedRenderDescriptors.writeImage(
           image_index, CLOUD_SHADOW_BINDING, cloud_shadow->getImageView(), vk::ImageLayout::eGeneral);
     }
+
+    // SceneUBO::fog's reach gates this read, in the sky's own set too.
+    Kataglyphis::Texture &fog_volume = fogStage.boundVolume();
+    sharedRenderDescriptors.writeImage(
+      image_index, FOG_VOLUME_BINDING, fog_volume.getImageView(), vk::ImageLayout::eGeneral, fog_volume.getSampler());
+    skyBox.bindFogVolume(image_index, fog_volume.getImageView());
 
     if (ambientMaps.ready()) {
         Kataglyphis::AmbientCubes &cubes =

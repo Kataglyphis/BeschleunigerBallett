@@ -110,6 +110,15 @@
       ]
     },
     {
+      "_comment": "Compute fog volume: the share of the sun's light that reaches the fog over the whole view (SPIR-V only).",
+      "file": "compute/fog_volume_pass.slang",
+      "entry": "fog_volume_main",
+      "stage": "compute",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
       "_comment": "Compute vertex pose: OxidANT's vertex_pose over a rig's vertices, morph deltas and matrices (SPIR-V only).",
       "file": "compute/pose_vertices.slang",
       "entry": "pose_main",

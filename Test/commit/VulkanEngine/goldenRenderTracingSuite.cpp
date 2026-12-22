@@ -1017,6 +1017,12 @@ TEST(GoldenRender, TracedFramesSkipTheShadowPass)
         if (harness.feedback.gpuTimings.supported) {
             EXPECT_LT(shadow_pass_ms(), 0.0F) << mode << " frames still time a \"Shadow cascades\" pass";
         }
+
+        // Only the ray-traced fog takes its shafts from the cascades: the path tracer's rays look for the sun.
+        harness.settings.scene.fog_enabled = true;
+        harness.render_frame();
+        EXPECT_EQ(harness.feedback.visibility.shadow_casters_total > 0U, raytracing) << mode << " frames in fog";
+        harness.settings.scene.fog_enabled = false;
     }
 }
 

@@ -279,7 +279,7 @@ TEST(SkyBoxUnit, SkyUniformsAimEachPixelAlongItsViewRay)
     const glm::mat4 view = glm::lookAt(eye, eye + forward, glm::vec3(0.0F, 1.0F, 0.0F));
     const glm::mat4 projection = Kataglyphis::makeVulkanProjection(45.0F, 1200.0F / 768.0F, 0.1F, 150.0F);
     const auto uniforms =
-      Kataglyphis::makeSkyUniforms(projection, view, glm::vec3(0.0F, -1.0F, 0.0F), kWhiteSun, 0.0F, kPhoto, 0.0F);
+      Kataglyphis::makeSkyUniforms(projection, view, glm::vec3(0.0F, -1.0F, 0.0F), kWhiteSun, 0.0F, kPhoto, 0.0F, {});
 
     const glm::vec3 centre = skyDirection(uniforms, glm::vec2(0.0F, 0.0F));
     EXPECT_NEAR(glm::dot(centre, forward), 1.0F, 1e-4F);
@@ -294,11 +294,14 @@ TEST(SkyBoxUnit, SkyUniformsPointTheSunTowardsTheLight)
 {
     const glm::mat4 identity(1.0F);
     const glm::vec3 travel(-0.55F, -1.0F, -0.35F);
-    const auto uniforms =
-      Kataglyphis::makeSkyUniforms(identity, identity, travel, glm::vec4(1.0F, 0.5F, 0.25F, 8.0F), 0.02F, kPhoto, 0.0F);
+    Kataglyphis::FogParams fog{};
+    fog.air = glm::vec4(0.5F, 1.0F, 2.0F, 3.0F);
+    const auto uniforms = Kataglyphis::makeSkyUniforms(
+      identity, identity, travel, glm::vec4(1.0F, 0.5F, 0.25F, 8.0F), 0.02F, kPhoto, 0.0F, fog);
     EXPECT_EQ(glm::vec3(uniforms.light_dir_intensity), -travel);
     EXPECT_FLOAT_EQ(uniforms.light_dir_intensity.w, 8.0F);
     EXPECT_EQ(uniforms.sun_disk, glm::vec4(8.0F, 4.0F, 2.0F, 0.02F)) << "the computed sky's disk: its light, its size";
+    EXPECT_TRUE(uniforms.fog == fog) << "the sky lies behind the scene's fog";
 }
 
 // sky.slang looks up turn_about_up(dir, yaw) with mode.y, so the C++ side only has to carry the yaw there.
@@ -306,7 +309,7 @@ TEST(SkyBoxUnit, SkyUniformsCarryThePhotoSkyYawInModeY)
 {
     const glm::mat4 identity(1.0F);
     const auto uniforms =
-      Kataglyphis::makeSkyUniforms(identity, identity, glm::vec3(0.0F), kWhiteSun, 0.0F, kPhoto, 0.25F);
+      Kataglyphis::makeSkyUniforms(identity, identity, glm::vec3(0.0F), kWhiteSun, 0.0F, kPhoto, 0.25F, {});
     EXPECT_FLOAT_EQ(uniforms.mode.x, Kataglyphis::kSkyModeCubeMap);
     EXPECT_FLOAT_EQ(uniforms.mode.y, 0.25F);
 }

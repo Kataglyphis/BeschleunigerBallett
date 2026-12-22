@@ -54,6 +54,8 @@ namespace RenderStageOrder {
     inline constexpr int PunctualShadows = 150;
     // Only while the clouds cast shadows and their shape or the sun changed since the last bake.
     inline constexpr int CloudShadow = 175;
+    // Only while something shadows the fog; the main stage's passes read it.
+    inline constexpr int FogVolume = 180;
     inline constexpr int Main = 200;
     inline constexpr int Clouds = 300;
     // Only while the clouds march at half resolution.

@@ -33,6 +33,9 @@ bool castsIntoPunctualShadow(const AABB &casterBounds, const glm::vec3 &lightPos
 /// The world bounds of every mesh of `scene`, placed by its model; inverted when the scene has none.
 AABB sceneWorldBounds(Scene &scene);
 
+/// The same of every model as its file gives it, so that a clip leaves it alone.
+AABB sceneRestBounds(const Scene &scene);
+
 /// Depth cube maps for the first point and spot lights: one multiview pass per light renders all six faces.
 class PunctualShadowMaps
 {

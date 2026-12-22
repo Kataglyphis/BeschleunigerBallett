@@ -95,6 +95,24 @@ the GitHub releases themselves.
 - `GoldenRender.TemporalAaReachesAnEdgesExactCoverageInEveryMode` and five more hold still, panned and moved edges to
   their exact coverage.
 
+### Added (2026-12-22, height fog)
+
+- **Fog lies over the scene's bottom, and the sun's shafts stand in it**, in forward, deferred, ray traced and path traced.
+  The Sky tab's FOG section sets its density, its height and how much brighter it is towards the sun, all measured in
+  the scene's own size. It is off by default ([Height fog](docs/source/fog.md)).
+- OxidANT computes it for both renderers (`fog.slang`, `kataglyphis_render_core::fog`): the air along a ray has a closed
+  form, and a volume of 160 by 96 by 64 texels holds how much of it the sun reaches past the cascades and the clouds. The
+  path tracer finds the shafts with its own rays.
+- The new `fog_volume` stage has its own row in the timing panel and in `KATAGLYPHIS_GPU_TIMING_JSON` (`FogVolume`).
+- `GoldenRender.UnshadowedFogHasItsClosedFormInEveryMode` and four more hold it to the summed air, to the path tracer's
+  shafts and to its place while a clip plays.
+- The clouds' and the fog's storage textures come from one helper (`StorageTexture.ixx`).
+
+### Fixed (2026-12-22, compute reads of the scene's uniforms)
+
+- **Without hardware ray tracing the shared set's uniforms were not visible to compute**, though the clouds' passes read
+  them on every device. Their bindings name the compute stage always now.
+
 ### Fixed (2026-12-22, path-traced shots)
 
 - **F12 saved one noisy frame while the screen showed a path-traced mean of hundreds.** A shot now takes as many samples a

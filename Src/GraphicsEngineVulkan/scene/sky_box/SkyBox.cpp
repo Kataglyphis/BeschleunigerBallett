@@ -40,11 +40,12 @@ namespace Kataglyphis {
 SkyBox::SkyBox() = default;
 
 namespace {
-    // sky.slang's set 0: its uniforms, the cube map, a separate sampler and the computed sky's table, as in WebGPU.
+    // sky.slang's set 0, as in WebGPU: its uniforms, the cube map, a separate sampler, the computed sky's table, the fog.
     constexpr uint32_t kSkyUniformsBinding = 0;
     constexpr uint32_t kSkyCubeMapBinding = 1;
     constexpr uint32_t kSkySamplerBinding = 2;
     constexpr uint32_t kSkyTableBinding = 3;
+    constexpr uint32_t kSkyFogVolumeBinding = 4;
 }// namespace
 
 void SkyBox::init(const std::shared_ptr<VulkanDevice> &in_device,
@@ -70,7 +71,8 @@ void SkyBox::createFrameResources(uint32_t imageCount)
       .addBinding(kSkyUniformsBinding, vk::DescriptorType::eUniformBuffer, 1, vk::ShaderStageFlagBits::eFragment)
       .addBinding(kSkyCubeMapBinding, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eFragment)
       .addBinding(kSkySamplerBinding, vk::DescriptorType::eSampler, 1, vk::ShaderStageFlagBits::eFragment)
-      .addBinding(kSkyTableBinding, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eFragment);
+      .addBinding(kSkyTableBinding, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eFragment)
+      .addBinding(kSkyFogVolumeBinding, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eFragment);
     if (!descriptors.create(device, "sky", imageCount)) {
         spdlog::error("Failed to create sky descriptor resources!");
         return;
@@ -278,12 +280,20 @@ bool SkyBox::uploadCubeMapFaces(vk::CommandPool commandPool,
     // clang-format off: BuildIntegrity wants the call, its eColor aspect and the marker on one line.
     cubeMapTexture->createImageView(device, vk::Format::eR8G8B8A8Srgb, vk::ImageAspectFlagBits::eColor, 1, vk::ImageViewType::eCube, 6);// COLOR_ATTACHMENT_CHAIN_OK: cubemap-six-layers-cube-compatible
     // clang-format on
-    cubeMapTexture->createTextureSampler(device);
+    // Clamped for the fog's volume, which the sky reads with it too; a cube map's lookups have no edge.
+    cubeMapTexture->createTextureSampler(device, vk::Filter::eLinear, vk::SamplerAddressMode::eClampToEdge);
     cubeFaceSize = width;
     // Hashing every face costs a read of each byte, which only a cached bake repays.
     cubeFacesHash.reset();
     if (ambientBakeCacheDirectory()) { cubeFacesHash = hashCubeFaces(faceData, static_cast<std::size_t>(layerSize)); }
     return true;
+}
+
+void SkyBox::bindFogVolume(uint32_t imageIndex, vk::ImageView volume)
+{
+    // The renderer fills its sets once before the sky has any, and again after it does.
+    if (imageIndex >= descriptors.sets().size()) { return; }
+    descriptors.writeImage(imageIndex, kSkyFogVolumeBinding, volume, vk::ImageLayout::eGeneral);
 }
 
 void SkyBox::writeCubeMapDescriptors()

@@ -1,5 +1,6 @@
 // Host mirror of the scene UBO; BuildIntegrity.SharedStructOffsetsMatchTheCompiledSpirv pins its layout.
 #pragma once
+#include "common/Fog.hpp"
 #include "common/HostDeviceGlmAliases.hpp"
 #include "common/host_device_shared_vars.hpp"
 
@@ -54,5 +55,6 @@ struct SceneUBO
     vec4 cloudShadow;
     // x: the tangent of the sun's angular radius, 0 for a hard sun; yzw are filler.
     vec4 sunDisk;
+    FogParams fog;
 };
 }// namespace Kataglyphis::VulkanRendererInternals

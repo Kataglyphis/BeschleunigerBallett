@@ -61,12 +61,12 @@ emit, so sharing goes through Slang's module system, not textual `#include`:
   non-issue.
 - Where the passes genuinely differ (they composite differently), each
   renderer keeps its own entry points over the same imported math.
-- **Target-local modules** sit beside their entry points, not under `common/`:
-  `third_party/OxidANT/shaders/forward/forward_lighting.slang` (the WebGPU forward and G-buffer lighting)
-  and `third_party/OxidANT/shaders/tracer/bvh_traverse.slang`, `third_party/OxidANT/shaders/tracer/trace_shading.slang` (the WebGPU
-  compute ray and path tracer). Slang
-  finds them in the importer's own directory; they compile to WGSL only, and
-  the reachable-function gate follows those imports as it does `common/`.
+- **Target-local modules** sit beside their entry points, not under `common/`.
+  `third_party/OxidANT/shaders/forward/forward_lighting.slang` is the WebGPU forward and G-buffer lighting.
+  `third_party/OxidANT/shaders/forward/frame_sun.slang` is the frame, cascades and clouds it shares with the fog's
+  volume. The compute tracers have `third_party/OxidANT/shaders/tracer/bvh_traverse.slang` and
+  `third_party/OxidANT/shaders/tracer/trace_shading.slang`. Slang finds them in the importer's own directory. They
+  compile to WGSL only, and the reachable-function gate follows those imports as it does `common/`.
 
 ## What is wired today
 
@@ -100,12 +100,14 @@ tonemap shader.
 | `third_party/OxidANT/shaders/clouds/cloud_noise.slang` | wgsl |
 | `Resources/ShadersSlang/compute/cloud_shadow_pass.slang` | spirv |
 | `Resources/ShadersSlang/compute/clouds.slang` | spirv |
+| `Resources/ShadersSlang/compute/fog_volume_pass.slang` | spirv |
 | `Resources/ShadersSlang/compute/noise_volume.slang` | spirv |
 | `Resources/ShadersSlang/compute/pose_vertices.slang` | spirv |
 | `Resources/ShadersSlang/deferred/deferred.slang` | spirv |
 | `Resources/ShadersSlang/deferred/deferred_uniform_index.slang` | spirv |
 | `third_party/OxidANT/shaders/depth_resolve/depth_resolve.slang` | wgsl |
 | `third_party/OxidANT/shaders/draw_cull/draw_cull.slang` | wgsl |
+| `third_party/OxidANT/shaders/forward/fog_volume.slang` | wgsl |
 | `third_party/OxidANT/shaders/forward/forward.slang` | wgsl |
 | `third_party/OxidANT/shaders/fxaa/fxaa.slang` | both |
 | `third_party/OxidANT/shaders/gpu_cull/gpu_cull.slang` | wgsl |
@@ -193,6 +195,7 @@ so a module that only its vector kernel imports still shows both targets.
 | `third_party/OxidANT/shaders/common/drawn_sky.slang` | both |
 | `Resources/ShadersSlang/common/emission.slang` | spirv |
 | `third_party/OxidANT/shaders/common/exposure.slang` | both |
+| `third_party/OxidANT/shaders/common/fog.slang` | both |
 | `third_party/OxidANT/shaders/common/fullscreen.slang` | both |
 | `third_party/OxidANT/shaders/common/gbuffer.slang` | both |
 | `third_party/OxidANT/shaders/common/gltf_material.slang` | both |
@@ -213,6 +216,7 @@ so a module that only its vector kernel imports still shows both targets.
 | `Resources/ShadersSlang/common/push_constants.slang` | spirv |
 | `Resources/ShadersSlang/common/raster_geometry.slang` | spirv |
 | `third_party/OxidANT/shaders/common/scene_depth.slang` | both |
+| `Resources/ShadersSlang/common/scene_fog.slang` | spirv |
 | `Resources/ShadersSlang/common/scene_types.slang` | spirv |
 | `Resources/ShadersSlang/common/screen_occlusion.slang` | spirv |
 | `Resources/ShadersSlang/common/shared_constants.slang` | spirv |

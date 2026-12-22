@@ -26,6 +26,8 @@ static const int TILE_LIGHT_GRID_BINDING = 12;
 static const int TILE_LIGHT_INDICES_BINDING = 13;
 // The clouds' optical depth towards the sun (OxidANT's cloud_shadow.slang), which every lit pass reads.
 static const int CLOUD_SHADOW_BINDING = 14;
+// The share of the sun's light that reaches the fog (OxidANT's fog.slang), which every pass that draws the scene reads.
+static const int FOG_VOLUME_BINDING = 15;
 
 // Ray-tracing set (ray- and path-traced shaders only).
 static const int TLAS_BINDING = 0;

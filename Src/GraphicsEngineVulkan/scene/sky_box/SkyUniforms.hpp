@@ -3,6 +3,7 @@
 
 #include <glm/glm.hpp>
 
+#include "common/Fog.hpp"
 #include "common/HostDeviceGlmAliases.hpp"
 
 namespace Kataglyphis {
@@ -28,6 +29,7 @@ struct SkyUniforms
     vec4 mode;
     // The computed sky's sun: its light on the scene, w: the tangent of its angular radius.
     vec4 sun_disk;
+    FogParams fog;
 };
 
 // light is SceneUBO's sun: its colour and in w its intensity, which the computed sky's air has dimmed.
@@ -37,13 +39,15 @@ inline auto makeSkyUniforms(const glm::mat4 &projection,
   glm::vec4 light,
   float sunTanRadius,
   float skyMode,
-  float skyYaw) -> SkyUniforms
+  float skyYaw,
+  const FogParams &fog) -> SkyUniforms
 {
     SkyUniforms uniforms{};
     uniforms.inv_view_proj = glm::inverse(projection * view);
     uniforms.light_dir_intensity = glm::vec4(-lightTravelDirection, light.w);
     uniforms.mode = glm::vec4(skyMode, skyYaw, 0.0F, 0.0F);
     uniforms.sun_disk = glm::vec4(glm::vec3(light) * light.w, sunTanRadius);
+    uniforms.fog = fog;
     return uniforms;
 }
 

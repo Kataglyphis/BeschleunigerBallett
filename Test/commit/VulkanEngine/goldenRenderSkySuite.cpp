@@ -2,6 +2,8 @@
 
 #include "scene/sky_box/SkyBaker.hpp"
 
+#include <glm/gtc/type_ptr.hpp>
+
 #include "GoldenRenderHarness.hpp"
 
 import kataglyphis.vulkan.renderer;
@@ -1639,4 +1641,385 @@ TEST(GoldenRender, TheSkyboxTitleSaysWhetherACubeMapLoaded)
     EXPECT_FALSE(harness.feedback.skyIsAnalytic);
     EXPECT_EQ(harness.gui->skyboxSubtitle(), std::string_view("Cube map"));
     EXPECT_EQ(harness.gui->skyNote(), nullptr) << "the Sky tab names the procedural sky while a cube map draws";
+}
+
+namespace {
+
+// An unlit card about `centre` with the sides `across` and `up`: the fog's light is all there is to compute around it.
+struct FogCard
+{
+    glm::dvec4 color;
+    glm::vec3 centre;
+    glm::vec3 across;
+    glm::vec3 up;
+};
+
+std::optional<GltfVariant> write_fog_cards(const char *file_name, std::span<const FogCard> cards)
+{
+    return write_gltf_variant(EMISSIVE_CARD_MODEL, file_name, [cards](auto &gltf) {
+        std::vector<nlohmann::json> materials;
+        std::vector<std::pair<std::size_t, nlohmann::json>> nodes;
+        for (const FogCard &card : cards) {
+            nodes.emplace_back(materials.size(), card_node(card.centre, card.across, card.up));
+            materials.push_back(unlit_material(card.color));
+        }
+        make_card_scene(gltf, materials, nodes);
+        gltf["extensionsUsed"] = nlohmann::json::array({ "KHR_materials_unlit" });
+    });
+}
+
+// One colour all around, and the radiance the sky is drawn with: what ACES shows as that colour (aces.slang).
+TempSkybox flat_skybox()
+{
+    return TempSkybox(1, [](const glm::vec3 &) { return SkyColour{ 64, 128, 188 }; });
+}
+constexpr glm::dvec3 FLAT_SKY(0.054907, 0.150303, 0.359233);
+
+constexpr float FOG_RENDER_SCALE = 0.25F;
+
+// A little over the cards' middle and looking along -z, the horizon in view, at a quarter of the window's resolution.
+GUISceneSharedVars &look_into_the_fog(EngineHarness &harness, float density, float height, float glow)
+{
+    auto &renderer_vars = harness.useForwardRaster();
+    renderer_vars.render_scale = FOG_RENDER_SCALE;
+    renderer_vars.pathTracingSamplesPerPixel = 1;
+    renderer_vars.pathTracingMaxBounces = 1;
+    harness.camera->set_camera_position(glm::vec3(0.0F, 3.4F, 13.8F));
+    harness.camera->set_orientation(-90.0F, -10.0F);
+    auto &vars = harness.settings.scene;
+    vars.directional_light_direction[0] = 0.5F;
+    vars.directional_light_direction[1] = 0.8F;
+    vars.directional_light_direction[2] = 0.6F;
+    vars.directional_light_color[0] = 1.0F;
+    vars.directional_light_color[1] = 0.9F;
+    vars.directional_light_color[2] = 0.8F;
+    vars.directional_light_radiance = 3.0F;
+    vars.cascaded_shadow_intensity = 1.0F;
+    vars.fog_enabled = true;
+    vars.fog_density = density;
+    vars.fog_height = height;
+    vars.fog_glow = glow;
+    return vars;
+}
+
+struct HdrPicture
+{
+    uint32_t width = 0;
+    uint32_t height = 0;
+    std::vector<float> rgba;
+
+    [[nodiscard]] glm::dvec3 at(uint32_t x, uint32_t y) const
+    {
+        const float *texel = &rgba[(static_cast<std::size_t>(y) * width + x) * 4U];
+        return { texel[0], texel[1], texel[2] };
+    }
+};
+
+// What `mode` shows once it has settled; the path tracer's mean of `frames` frames.
+HdrPicture draw_fog(EngineHarness &harness, const SkyLitMode &mode, int frames = 1)
+{
+    std::ignore = choose_mode(harness, mode);
+    harness.render_frames(SETTLE_FRAMES);
+    harness.settings.renderer.pathTracingRestartRequested = true;
+    if (mode.pathTracing) { harness.render_frames(frames - 1); }
+    HdrPicture picture;
+    picture.rgba = harness.capture_hdr_frame(picture.width, picture.height);
+    if (picture.rgba.size() != static_cast<std::size_t>(picture.width) * picture.height * 4U) { picture = {}; }
+    return picture;
+}
+
+// Fog in a scene's box, all in sunlight under the flat sky, its air summed in steps, not by the shaders' closed form.
+struct UnshadowedFog
+{
+    glm::dvec3 low;
+    glm::dvec3 high;
+    GUISceneSharedVars vars;
+
+    // How many times over the air along `dir` hides what stands `distance` away, or infinitely far without one.
+    [[nodiscard]] double
+      optical_depth(const glm::dvec3 &eye, const glm::dvec3 &dir, const std::optional<double> &distance) const
+    {
+        const double size = glm::length(high - low);
+        const double density = -std::log(1.0 - static_cast<double>(vars.fog_density)) / size;
+        const double height = static_cast<double>(vars.fog_height) * size;
+        const auto air = [&](double y) { return std::exp(-std::max(y - low.y, 0.0) / height); };
+        // The eye stands over the base, so a ray that climbs leaves the fog and any other never does.
+        if (!distance.has_value()) {
+            return dir.y > 0.0 ? density * height * air(eye.y) / dir.y : std::numeric_limits<double>::infinity();
+        }
+        constexpr int STEPS = 200;
+        const double step = *distance / STEPS;
+        double sum = 0.0;
+        for (int i = 0; i < STEPS; ++i) { sum += air(eye.y + dir.y * (i + 0.5) * step); }
+        return density * step * sum;
+    }
+
+    [[nodiscard]] glm::dvec3 before(const glm::dvec3 &color,
+      const glm::dvec3 &eye,
+      const glm::dvec3 &dir,
+      const std::optional<double> &distance) const
+    {
+        const double left = std::exp(-optical_depth(eye, dir, distance));
+        const auto g = static_cast<double>(vars.fog_glow);
+        const double towards =
+          glm::dot(dir, glm::normalize(glm::dvec3(glm::make_vec3(vars.directional_light_direction))));
+        const double phase = (1.0 - g * g) / (4.0 * std::numbers::pi * std::pow(1.0 + g * g - 2.0 * g * towards, 1.5));
+        const glm::dvec3 sun = glm::dvec3(glm::make_vec3(vars.directional_light_color))
+                               * static_cast<double>(vars.directional_light_radiance);
+        return color * left + (FLAT_SKY + sun * phase) * (1.0 - left);
+    }
+};
+
+// A ray through the plane at a z: how far away that is, and whether it meets the card there.
+struct PlaneHit
+{
+    double distance = 0.0;
+    bool on_card = false;
+};
+
+// None within two pixels of the edge of the card from `low` to `high`.
+std::optional<PlaneHit>
+  meet_card(const glm::dvec3 &eye, const glm::dvec3 &dir, const glm::dvec3 &low, const glm::dvec3 &high)
+{
+    const double distance = (low.z - eye.z) / dir.z;
+    const glm::dvec3 at = eye + dir * distance;
+    const glm::dvec3 inside = glm::min(at - low, high - at);
+    const double margin = std::min(inside.x, inside.y);
+    const double pixel = distance * glm::radians(45.0) / (WINDOW_HEIGHT * static_cast<double>(FOG_RENDER_SCALE));
+    if (std::abs(margin) < 2.0 * pixel) { return std::nullopt; }
+    return PlaneHit{ .distance = distance, .on_card = margin > 0.0 };
+}
+
+// Over every fourth pixel: how many rays meet the card from `low` to `high` or pass it, and how far off `expected`.
+struct FogMiss
+{
+    std::size_t pixels = 0;
+    double worst = 0.0;
+};
+
+std::array<FogMiss, 2> fog_misses(EngineHarness &harness,
+  const HdrPicture &picture,
+  const glm::dvec3 &low,
+  const glm::dvec3 &high,
+  const std::function<glm::dvec3(const glm::dvec3 &eye, const glm::dvec3 &dir, const PlaneHit &hit)> &expected)
+{
+    const glm::dmat4 to_world(harness_inverse_view_projection(harness, picture.width, picture.height));
+    const glm::dvec3 eye(harness.camera->get_camera_position());
+    std::array<FogMiss, 2> misses{};
+    for (uint32_t y = 2; y < picture.height; y += 4U) {
+        for (uint32_t x = 2; x < picture.width; x += 4U) {
+            const glm::dvec4 along =
+              to_world
+              * glm::dvec4((x + 0.5) / picture.width * 2.0 - 1.0, (y + 0.5) / picture.height * 2.0 - 1.0, 0.5, 1.0);
+            const glm::dvec3 dir = glm::normalize(glm::dvec3(along) / along.w - eye);
+            const std::optional<PlaneHit> hit = meet_card(eye, dir, low, high);
+            if (!hit.has_value()) { continue; }
+            const glm::dvec3 off = glm::abs(picture.at(x, y) - expected(eye, dir, *hit));
+            FogMiss &part = misses[hit->on_card ? 0U : 1U];
+            ++part.pixels;
+            part.worst = std::max({ part.worst, off.r, off.g, off.b });
+        }
+    }
+    return misses;
+}
+
+void expect_few_misses(const std::array<FogMiss, 2> &misses, const char *mode, double limit)
+{
+    for (const FogMiss &part : misses) {
+        GTEST_LOG_(INFO) << mode << ": " << part.pixels << " pixels, off by at most " << part.worst;
+        EXPECT_GT(part.pixels, 500U) << "too few pixels to measure";
+        EXPECT_LT(part.worst, limit);
+    }
+}
+
+}// namespace
+
+// Half the picture a wall, half the sky: without a shadow, and with the wall's own, which falls behind it, out of view.
+TEST(GoldenRender, UnshadowedFogHasItsClosedFormInEveryMode)
+{
+    SKIP_WITHOUT_GPU();
+    const TempSkybox flat_sky = flat_skybox();
+    ASSERT_TRUE(flat_sky.written()) << "could not write the flat skybox";
+    const ScopedEnvVar use_flat_sky("KATAGLYPHIS_SKYBOX_DIR", flat_sky.string().c_str());
+    const std::array<FogCard, 1> cards = { FogCard{ .color = glm::dvec4(0.5, 0.25, 0.75, 1.0),
+      .centre = glm::vec3(-6.0F, 1.0F, 0.0F),
+      .across = glm::vec3(12.0F, 0.0F, 0.0F),
+      .up = glm::vec3(0.0F, 14.0F, 0.0F) } };
+    const auto wall = write_fog_cards("kataglyphis_fog_wall.gltf", cards);
+    ASSERT_TRUE(wall.has_value()) << "could not write the wall";
+    const ScopedModelOverride use_wall(wall->string().c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    ASSERT_FALSE(harness.renderer->skyIsAnalytic()) << "the flat faces did not load, so the test measures nothing";
+    auto &scene_vars = look_into_the_fog(harness, 0.6F, 0.3F, 0.5F);
+    const std::vector<SkyLitMode> modes = every_mode(harness);
+    glm::dvec3 low(-12.0, -6.0, 0.0);
+    glm::dvec3 high(0.0, 8.0, 0.0);
+    const auto expect_the_closed_form = [&](const SkyLitMode &mode, double limit) {
+        const HdrPicture picture = draw_fog(harness, mode);
+        ASSERT_FALSE(harness.renderer->hasDeviceLost());
+        ASSERT_FALSE(picture.rgba.empty()) << "no frame was captured";
+        const UnshadowedFog fog{ .low = low, .high = high, .vars = scene_vars };
+        const auto seen = [&](const glm::dvec3 &eye, const glm::dvec3 &dir, const PlaneHit &hit) {
+            return hit.on_card ? fog.before(glm::dvec3(cards[0].color), eye, dir, hit.distance)
+                               : fog.before(FLAT_SKY, eye, dir, std::nullopt);
+        };
+        expect_few_misses(fog_misses(harness, picture, low, high, seen), mode.name, limit);
+    };
+    for (const bool shadows : { false, true }) {
+        scene_vars.shadows_enabled = shadows;
+        for (const SkyLitMode &mode : modes) {
+            SCOPED_TRACE(std::string(mode.name) + (shadows ? ", with shadows" : ", without shadows"));
+            // The volume's slice at the wall ends behind it, in the wall's shadow.
+            expect_the_closed_form(mode, shadows ? 0.02 : 0.01);
+        }
+    }
+
+    // The box is the file's under the Model tab's transform, so the fog's base goes with the wall.
+    scene_vars.shadows_enabled = false;
+    scene_vars.model_position[1] = 3.0F;
+    scene_vars.model_transform_changed = true;
+    harness.render_frame();
+    scene_vars.model_transform_changed = false;
+    low.y += 3.0;
+    high.y += 3.0;
+    expect_the_closed_form(modes[0], 0.01);
+
+    for (const SkyLitMode &mode : modes) {
+        SCOPED_TRACE(mode.name);
+        scene_vars.fog_enabled = false;
+        const HdrPicture off = draw_fog(harness, mode);
+        scene_vars.fog_enabled = true;
+        const float density = std::exchange(scene_vars.fog_density, 0.0F);
+        const HdrPicture thin = draw_fog(harness, mode);
+        scene_vars.fog_density = density;
+        ASSERT_FALSE(off.rgba.empty()) << "no frame was captured";
+        EXPECT_TRUE(off.rgba == thin.rgba) << "air of no density shows";
+    }
+}
+
+// Alpha blending puts fogged glass over a fogged wall, and that is what light through both comes to.
+TEST(GoldenRender, GlassInFogShowsTheFogBeforeAndBehindIt)
+{
+    SKIP_WITHOUT_GPU();
+    const TempSkybox flat_sky = flat_skybox();
+    ASSERT_TRUE(flat_sky.written()) << "could not write the flat skybox";
+    const ScopedEnvVar use_flat_sky("KATAGLYPHIS_SKYBOX_DIR", flat_sky.string().c_str());
+    const FogCard wall{ .color = glm::dvec4(0.25, 0.75, 0.5, 1.0),
+        .centre = glm::vec3(0.0F, 0.0F, -5.0F),
+        .across = glm::vec3(40.0F, 0.0F, 0.0F),
+        .up = glm::vec3(0.0F, 30.0F, 0.0F) };
+    const FogCard glass{ .color = glm::dvec4(0.8, 0.1, 0.2, 0.4),
+        .centre = glm::vec3(-4.5F, 1.0F, 3.0F),
+        .across = glm::vec3(9.0F, 0.0F, 0.0F),
+        .up = glm::vec3(0.0F, 12.0F, 0.0F) };
+    const auto file = write_fog_cards("kataglyphis_fog_glass.gltf", std::array{ wall, glass });
+    ASSERT_TRUE(file.has_value()) << "could not write the glass";
+    const ScopedModelOverride use_glass(file->string().c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    auto &scene_vars = look_into_the_fog(harness, 0.7F, 0.5F, 0.3F);
+    scene_vars.shadows_enabled = false;
+    const UnshadowedFog fog{
+        .low = glm::dvec3(-20.0, -15.0, -5.0), .high = glm::dvec3(20.0, 15.0, 3.0), .vars = scene_vars
+    };
+    const auto seen = [&](const glm::dvec3 &eye, const glm::dvec3 &dir, const PlaneHit &hit) {
+        const glm::dvec3 behind = fog.before(glm::dvec3(wall.color), eye, dir, (-5.0 - eye.z) / dir.z);
+        if (!hit.on_card) { return behind; }
+        return glm::mix(behind, fog.before(glm::dvec3(glass.color), eye, dir, hit.distance), glass.color.a);
+    };
+    for (const SkyLitMode &mode : every_mode(harness)) {
+        // The tracers take glass for solid.
+        if (mode.raytracing || mode.pathTracing) { continue; }
+        SCOPED_TRACE(mode.name);
+        const HdrPicture picture = draw_fog(harness, mode);
+        ASSERT_FALSE(harness.renderer->hasDeviceLost());
+        ASSERT_FALSE(picture.rgba.empty()) << "no frame was captured";
+        expect_few_misses(
+          fog_misses(harness, picture, glm::dvec3(-9.0, -5.0, 3.0), glm::dvec3(0.0, 7.0, 3.0), seen), mode.name, 0.01);
+    }
+}
+
+namespace {
+
+// The rms difference of two pictures' means over 12 x 12 pixels, but for blocks with a card's edge, which samples blur.
+double block_strays(const HdrPicture &a, const HdrPicture &b, const HdrPicture &fogless)
+{
+    constexpr uint32_t BLOCK = 12;
+    double squares = 0.0;
+    std::size_t blocks = 0;
+    for (uint32_t top = 0; top + BLOCK <= a.height; top += BLOCK) {
+        for (uint32_t left = 0; left + BLOCK <= a.width; left += BLOCK) {
+            glm::dvec3 sum(0.0);
+            bool has_edge = false;
+            for (uint32_t y = top; y < top + BLOCK; ++y) {
+                for (uint32_t x = left; x < left + BLOCK; ++x) {
+                    sum += a.at(x, y) - b.at(x, y);
+                    has_edge = has_edge || glm::distance(fogless.at(x, y), fogless.at(left, top)) > 1e-3;
+                }
+            }
+            if (has_edge) { continue; }
+            const glm::dvec3 mean = sum / static_cast<double>(BLOCK * BLOCK);
+            squares += glm::dot(mean, mean);
+            ++blocks;
+        }
+    }
+    EXPECT_GT(blocks, 200U) << "too few blocks without an edge";
+    return std::sqrt(squares / static_cast<double>(std::max<std::size_t>(blocks, 1U)));
+}
+
+}// namespace
+
+// Slats under a slanted sun: from its first frame on the volume finds the shafts that the path tracer's rays find.
+TEST(GoldenRender, TheSunsShaftsStandWhereThePathTracersRaysFindThem)
+{
+    SKIP_WITHOUT_GPU();
+    const TempSkybox flat_sky = flat_skybox();
+    ASSERT_TRUE(flat_sky.written()) << "could not write the flat skybox";
+    const ScopedEnvVar use_flat_sky("KATAGLYPHIS_SKYBOX_DIR", flat_sky.string().c_str());
+    const glm::dvec4 dark(0.02, 0.02, 0.02, 1.0);
+    std::vector<FogCard> cards = { FogCard{ .color = dark,
+      .centre = glm::vec3(0.0F),
+      .across = glm::vec3(18.0F, 0.0F, 0.0F),
+      .up = glm::vec3(0.0F, 0.0F, 14.0F) } };
+    for (int slat = -3; slat <= 3; ++slat) {
+        cards.push_back(FogCard{ .color = dark,
+          .centre = glm::vec3(2.4F * static_cast<float>(slat), 7.0F, 0.0F),
+          .across = glm::vec3(1.2F, 0.0F, 0.0F),
+          .up = glm::vec3(0.0F, 0.0F, 14.0F) });
+    }
+    const auto slats = write_fog_cards("kataglyphis_fog_slats.gltf", cards);
+    ASSERT_TRUE(slats.has_value()) << "could not write the slats";
+    const ScopedModelOverride use_slats(slats->string().c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    if (!harness.renderer->supportsHardwareRaytracing()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
+    auto &scene_vars = look_into_the_fog(harness, 0.8F, 1.0F, 0.3F);
+    scene_vars.directional_light_direction[0] = 0.4F;
+    scene_vars.directional_light_direction[1] = 1.0F;
+    scene_vars.directional_light_direction[2] = 0.1F;
+    harness.camera->set_camera_position(glm::vec3(2.8F, 4.6F, 15.7F));
+    harness.camera->set_orientation(-100.0F, -4.0F);
+
+    std::vector<SkyLitMode> modes = every_mode(harness);
+    harness.settings.renderer.pathTracingSamplesPerPixel = 8;
+    const HdrPicture traced = draw_fog(harness, modes.back(), path_traced_history(8, 8));
+    scene_vars.fog_enabled = false;
+    const HdrPicture fogless = draw_fog(harness, modes.back());
+    scene_vars.fog_enabled = true;
+    modes.pop_back();
+    scene_vars.shadows_enabled = false;
+    const HdrPicture unshadowed = draw_fog(harness, modes[0]);
+    scene_vars.shadows_enabled = true;
+    ASSERT_FALSE(traced.rgba.empty() || fogless.rgba.empty() || unshadowed.rgba.empty()) << "no frame was captured";
+    const double shafts = block_strays(unshadowed, traced, fogless);
+    EXPECT_GT(shafts, 0.02) << "the slats shadow next to nothing, so the test measures nothing";
+    for (const SkyLitMode &mode : modes) {
+        const HdrPicture drawn = draw_fog(harness, mode);
+        ASSERT_FALSE(harness.renderer->hasDeviceLost());
+        ASSERT_FALSE(drawn.rgba.empty()) << "no frame was captured";
+        const double off = block_strays(drawn, traced, fogless);
+        GTEST_LOG_(INFO) << mode.name << ": " << off << " off the traced shafts, which are " << shafts << " deep";
+        EXPECT_LT(off, 0.1 * shafts) << mode.name << " has the fog's shafts elsewhere";
+    }
 }

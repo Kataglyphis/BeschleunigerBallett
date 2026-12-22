@@ -1388,18 +1388,11 @@ std::optional<GltfVariant> write_two_cards(const CardShades &shades = CALM_SHADE
 {
     const char *const name = with_camera ? "kataglyphis_two_seen_cards.gltf" : "kataglyphis_two_cards.gltf";
     return write_gltf_variant(EMISSIVE_CARD_MODEL, name, [&shades, with_camera](auto &gltf) {
-        const auto unlit = [](const glm::dvec3 &shade) {
-            nlohmann::json material;
-            material["pbrMetallicRoughness"]["baseColorFactor"] = { shade.r, shade.g, shade.b, 1.0 };
-            material["doubleSided"] = true;
-            material["extensions"]["KHR_materials_unlit"] = nlohmann::json::object();
-            return material;
-        };
         const glm::vec3 near_centre = NEAR_CORNER - 0.5F * (NEAR_ACROSS + NEAR_UP);
         const glm::vec3 far_across(60.0F, 0.0F, 0.0F);
         const glm::vec3 far_up(0.0F, 40.0F, 0.0F);
         make_card_scene(gltf,
-          { unlit(shades.near_card), unlit(shades.far_card) },
+          { unlit_material(glm::dvec4(shades.near_card, 1.0)), unlit_material(glm::dvec4(shades.far_card, 1.0)) },
           { { 0U, card_node(near_centre, NEAR_ACROSS, NEAR_UP) },
             { 1U, card_node(glm::vec3(0.0F, 0.0F, -3.0F), far_across, far_up) } });
         gltf["extensionsUsed"] = nlohmann::json::array({ "KHR_materials_unlit" });

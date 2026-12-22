@@ -601,6 +601,47 @@ TEST(GoldenRender, AnAnimatedSceneDrawsAsTheFileStoredAtThatPoseInEveryMode)
     EXPECT_EQ(validation_errors.errorCount(), 0) << "posing or replacing the scene logged a validation error";
 }
 
+// The fog lies in the files' box: in the posed meshes' it would breathe with a clip, and with it all that stands still.
+TEST(GoldenRender, TheFogStaysWhereItIsWhileAClipPlays)
+{
+    SKIP_WITHOUT_GPU();
+    ScopedModelOverride scene(moving_parts().c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    // A moving part's shadow would cross what stands still.
+    harness.settings.scene.shadows_enabled = false;
+    const auto start_and_posed = [&harness] {
+        return std::array{ capture_at(harness, DrawnMode::Forward, AnimationClock{ .playing = false }),
+            capture_at(harness, DrawnMode::Forward, kPosed) };
+    };
+    const auto clear = start_and_posed();
+    harness.settings.scene.fog_enabled = true;
+    const auto foggy = start_and_posed();
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+    ASSERT_FALSE(clear[0].empty()) << "no frame was captured";
+    const auto same = [](const std::vector<float> &a, const std::vector<float> &b, std::size_t pixel) {
+        return a[pixel * 4U] == b[pixel * 4U] && a[pixel * 4U + 1U] == b[pixel * 4U + 1U]
+               && a[pixel * 4U + 2U] == b[pixel * 4U + 2U];
+    };
+    std::size_t still = 0;
+    std::size_t fogged = 0;
+    std::size_t breathing = 0;
+    const std::size_t pixels = clear[0].size() / 4U;
+    for (std::size_t pixel = 0; pixel < pixels; ++pixel) {
+        if (!same(clear[0], clear[1], pixel)) { continue; }
+        ++still;
+        fogged += same(clear[0], foggy[0], pixel) ? 0U : 1U;
+        breathing += same(foggy[0], foggy[1], pixel) ? 0U : 1U;
+    }
+    GTEST_LOG_(INFO) << still << " of " << pixels << " pixels stand still, " << fogged << " of them in fog, "
+                     << breathing << " change with the clip";
+    EXPECT_GT(still, pixels / 4U);
+    EXPECT_LT(still, pixels) << "the clip moves nothing, so the test measures nothing";
+    EXPECT_GT(fogged, still / 2U) << "hardly any fog in view, so the test measures nothing";
+    // A part that moves within its own colour changes a few pixels' depth alone.
+    EXPECT_LT(breathing, still / 1000U) << "the fog follows the clip";
+}
+
 // Deferred rebuilds positions from depth: between the framing's planes, one from 0 to 1 left stripes on the lit faces.
 TEST(GoldenRender, DeferredLightsAFramedSceneAsForwardDoes)
 {

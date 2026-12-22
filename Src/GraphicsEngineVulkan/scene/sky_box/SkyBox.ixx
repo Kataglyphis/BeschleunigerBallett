@@ -41,6 +41,8 @@ class SkyBox
     // One uniform buffer and descriptor set per swapchain image; again whenever the image count changes.
     void createFrameResources(uint32_t imageCount);
     void uploadUniforms(uint32_t imageIndex, const SkyUniforms &uniforms);
+    // FogStage's volume, before the image's first draw and whenever it is another; the image's last frame must be done.
+    void bindFogVolume(uint32_t imageIndex, vk::ImageView volume);
 
     // Inside a raster pass with its depth attached: level with a cleared one only, so it fills what no surface covered.
     void recordRasterDraw(vk::CommandBuffer commandBuffer, uint32_t imageIndex) const;

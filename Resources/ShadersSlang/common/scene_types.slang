@@ -5,6 +5,7 @@ __exported import limits;
 __exported import shared_constants;
 // ObjMaterial.alphaMode's values, which C++ includes too.
 __exported import alpha_mode;
+import fog;
 
 // Vertex layout (matches Src/shared/scene/Vertex.hpp).
 struct Vertex
@@ -124,4 +125,5 @@ struct SceneUBO
     uint4 lightTiles; // xy: the tile grid's tiles across and down, 0 shading every light; zw unused
     float4 cloudShadow; // x: 1 while the clouds shadow the sun, so CLOUD_SHADOW_BINDING holds this frame's bake
     float4 sunDisk; // x: the tangent of the sun's angular radius, 0 for a hard sun
+    FogParams fog;
 };

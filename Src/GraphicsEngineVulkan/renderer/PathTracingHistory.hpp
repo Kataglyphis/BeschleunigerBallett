@@ -4,6 +4,7 @@
 #include <glm/glm.hpp>
 #include <optional>
 
+#include "common/Fog.hpp"
 #include "renderer/SceneUBO.hpp"
 #include "scene/atmospheric_effects/clouds/CloudShadowKey.hpp"
 
@@ -45,6 +46,8 @@ struct PathTracingHistoryKey
     PathTracingSky sky{};
     // Another surface and sky: a mean across the switch would blend the scene into the furnace.
     PathTracingFurnace furnace{};
+    // What every camera ray passes through.
+    FogParams fog{};
     // The clouds' shape and density while they shadow the sun: the wind's drift averages into the mean instead.
     std::optional<CloudShadowKey> cloudShadow{};
 
@@ -60,6 +63,7 @@ inline auto makePathTracingHistoryKey(const glm::mat4 &view,
   int maxBounces,
   const PathTracingSky &sky,
   const PathTracingFurnace &furnace,
+  const FogParams &fog,
   const std::optional<CloudShadowKey> &cloudShadow = std::nullopt) -> PathTracingHistoryKey
 {
     return PathTracingHistoryKey{
@@ -72,6 +76,7 @@ inline auto makePathTracingHistoryKey(const glm::mat4 &view,
         .maxBounces = maxBounces,
         .sky = sky,
         .furnace = furnace,
+        .fog = fog,
         .cloudShadow = cloudShadow,
     };
 }

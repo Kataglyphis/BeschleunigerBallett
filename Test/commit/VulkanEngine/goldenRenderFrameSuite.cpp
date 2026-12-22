@@ -257,6 +257,29 @@ TEST(GoldenRender, BuiltInStagesRecordInTheFrameOrder)
     EXPECT_EQ(harness.renderer->renderStageRegistry().lastRecorded(),
       (std::vector<std::string>{ "main", "histogram", "exposure_reduce", "bloom", "post" }));
 
+    // The fog's volume fills from the shadow maps, so it follows both; without a shadow there is none to fill.
+    harness.settings.renderer.bloom_strength = 0.0F;
+    harness.settings.renderer.auto_exposure = false;
+    scene_vars.fog_enabled = true;
+    harness.render_frame();
+    EXPECT_EQ(harness.renderer->renderStageRegistry().lastRecorded(),
+      (std::vector<std::string>{ "main", "exposure_reduce", "post" }));
+    scene_vars.shadows_enabled = true;
+    scene_vars.clouds_enabled = true;
+    scene_vars.cloud_shadows = true;
+    harness.render_frame();
+    EXPECT_EQ(harness.renderer->renderStageRegistry().lastRecorded(),
+      (std::vector<std::string>{
+        "shadow_cascades", "cloud_shadow", "fog_volume", "main", "clouds", "exposure_reduce", "post" }));
+    // The clouds' shadow alone fills it too.
+    scene_vars.shadows_enabled = false;
+    harness.render_frame();
+    EXPECT_EQ(harness.renderer->renderStageRegistry().lastRecorded(),
+      (std::vector<std::string>{ "fog_volume", "main", "clouds", "exposure_reduce", "post" }));
+    scene_vars.fog_enabled = false;
+    harness.settings.renderer.bloom_strength = 0.6F;
+    harness.settings.renderer.auto_exposure = true;
+
     // The temporal mean takes the clouds in before anything meters or thresholds the picture; FXAA would only blur it.
     harness.settings.renderer.temporal_aa = true;
     harness.settings.renderer.fxaaMode = FxaaMode::Always;
@@ -968,6 +991,54 @@ TEST(GoldenRender, TemporalResolvesAreFreeOfSyncHazards)
     EXPECT_EQ(validation_errors.errorCount(), 0) << "synchronization validation logged an error - a barrier of the "
                                                     "resolve's pictures (TemporalStage.cpp) or of the "
                                                     "depth it reads (recordTemporalStage) is gone";
+}
+
+// The fog's one volume, filled every frame from the cascades and the clouds' shadow while earlier frames still read it.
+TEST(GoldenRender, FogVolumesAreFreeOfSyncHazards)
+{
+    SKIP_WITHOUT_GPU();
+
+    ScopedModelOverride rig(SHADOW_RIG_MODEL);
+    ScopedSyncValidation sync_validation;
+    EngineHarness harness;
+    auto &renderer_vars = harness.useForwardRaster();
+    renderer_vars.pathTracingSamplesPerPixel = 1;
+    renderer_vars.pathTracingMaxBounces = 1;
+    auto &scene_vars = harness.settings.scene;
+    scene_vars.clouds_enabled = true;
+    scene_vars.cloud_shadows = true;
+    place_cloud_box(scene_vars, glm::vec3(0.0F, 8.0F, 12.0F), glm::vec3(2.5F, 1.5F, 2.5F), 8.0F);
+    scene_vars.fog_enabled = true;
+    // From the first frame: the layer reports one message id ten times, then goes quiet, so warmup would spend them.
+    ScopedValidationErrorCounter validation_errors;
+    // The wind moves the clouds each frame, so each frame fills their shadow and the volume anew.
+    const auto drifting_frames = [&](int frames) {
+        for (int frame = 0; frame < frames; ++frame) {
+            harness.settings.time_seconds += 0.1;
+            harness.render_frame();
+        }
+    };
+    drifting_frames(WARMUP_FRAMES);
+    renderer_vars.rasterizationMode = RasterizationMode::Deferred;
+    drifting_frames(SETTLE_FRAMES);
+    renderer_vars.rasterizationMode = RasterizationMode::Forward;
+    if (harness.renderer->supportsHardwareRaytracing()) {
+        renderer_vars.raytracing = true;
+        drifting_frames(SETTLE_FRAMES);
+        renderer_vars.raytracing = false;
+        renderer_vars.pathTracing = true;
+        drifting_frames(SETTLE_FRAMES);
+        renderer_vars.pathTracing = false;
+    }
+    // Every set names the volume again after the swapchain's recreation.
+    harness.renderer->recreateSwapChain();
+    drifting_frames(SETTLE_FRAMES);
+    ASSERT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost filling the fog's volume.";
+
+    EXPECT_EQ(validation_errors.errorCount(), 0)
+      << "synchronization validation logged an error - SYNC-HAZARD-WRITE-AFTER-READ if the fill lost its barrier after "
+         "an earlier frame's passes, READ-AFTER-WRITE if they lost theirs (recordFogStage) or the fill the one after "
+         "the cascades (CascadedShadowMap.cpp)";
 }
 
 // Nothing else recreates the swapchain, so a dangling fence or stale framebuffer would pass every other test.

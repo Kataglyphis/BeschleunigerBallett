@@ -3,6 +3,7 @@ import ambient_maps;
 import camera_ray;
 import cloud_shadow_map;
 import drawn_sky;
+import fog;
 import hdr_safe;
 import path_estimator;
 import path_integrator;
@@ -137,6 +138,10 @@ struct EnginePathScene : ITracedScene
     float sun_transmittance(float3 position)
     {
         return scene_cloud_transmittance(sceneUBO, position);
+    }
+    Fog fog()
+    {
+        return fog_unpack(sceneUBO.fog);
     }
     uint punctual_count()
     {

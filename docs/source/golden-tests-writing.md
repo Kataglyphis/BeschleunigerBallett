@@ -47,6 +47,7 @@ What each test proves beyond "something changed":
 | `ThePhotoSunIsDrawnWhereTheLightIs` | The photo sky turns with the light |
 | `SkyFillsTheHdrTargetInEveryMode` | Every mode draws the sky into the HDR target |
 | `WithoutSkyboxFacesTheSkyIsTheAnalyticGradient` | A missing sky picture gives the gradient sky, not black |
+| `UnshadowedFogHasItsClosedFormInEveryMode` | Fog hides a wall and the sky as much as the air summed along each ray says |
 | `PathTracingPassesTheWhiteFurnaceTest` | A white surface neither loses nor gains light |
 | `PathTracingAntiAliasesGeometricEdges` | Edges blend; it reads the slab's top against the sky, the only edge without another gradient |
 | `FxaaSmoothsTheRasterStaircaseAndLeavesFlatRegionsAlone` | FXAA changes edges and nothing else |

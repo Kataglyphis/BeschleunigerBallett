@@ -52,6 +52,7 @@ impl TimedPass {
             TimedPass::DeferredLighting => "DeferredLighting",
             TimedPass::Clouds => "Clouds",
             TimedPass::CloudShadow => "CloudShadow",
+            TimedPass::FogVolume => "FogVolume",
             TimedPass::RayTrace => "RayTrace",
             TimedPass::PathTrace => "PathTrace",
             TimedPass::Temporal => "Temporal",
@@ -137,11 +138,11 @@ impl TimedPass {
     ($json.Rust -contains 'OcclusionCull') | Should -Be $false
   }
 
-  It 'excludes the light shadow, deferred, histogram, cloud, cloud shadow, tracer, temporal and FXAA passes a forward timing run never records' {
+  It 'excludes the light shadow, deferred, histogram, cloud, cloud shadow, fog, tracer, temporal and FXAA passes a forward timing run never records' {
     $result = Invoke-PrintExpectedPasses -CppPassSourcePath $script:cppFixturePath -RustPassSourcePath $script:rustFixturePath
     $result.ExitCode | Should -Be 0
     $json = $result.Output | ConvertFrom-Json
-    foreach ($pass in @('PunctualShadows', 'GBuffer', 'DeferredLighting', 'Histogram', 'Clouds', 'CloudShadow', 'RayTrace', 'PathTrace', 'Temporal', 'Fxaa')) {
+    foreach ($pass in @('PunctualShadows', 'GBuffer', 'DeferredLighting', 'Histogram', 'Clouds', 'CloudShadow', 'FogVolume', 'RayTrace', 'PathTrace', 'Temporal', 'Fxaa')) {
       ($json.Rust -contains $pass) | Should -Be $false
     }
     ($json.Rust -join ',') | Should -Be 'ShadowCascades,Main,Forward,Bloom,Ssao,ExposureReduce,Tonemap,DrawCull'
@@ -155,7 +156,7 @@ impl TimedPass {
     ($json.Cpp -contains 'Main') | Should -Be $true
   }
 
-  It 'excludes the C++ CloudUpsample, CloudShadow, Pose, PunctualShadows, Temporal and Fxaa passes, which only some frames record' {
+  It 'excludes the C++ CloudUpsample, CloudShadow, FogVolume, Pose, PunctualShadows, Temporal and Fxaa passes, which only some frames record' {
     $fixture = Join-Path $script:tmpDir 'GUIRendererSharedVarsUpsample.ixx'
     @'
 inline constexpr std::array GPU_TIMED_PASS_EXPORT_NAMES = std::to_array<const char *>({
@@ -165,6 +166,7 @@ inline constexpr std::array GPU_TIMED_PASS_EXPORT_NAMES = std::to_array<const ch
   "Post",
   "CloudUpsample",
   "CloudShadow",
+  "FogVolume",
   "Pose",
   "PunctualShadows",
   "Temporal",
@@ -215,7 +217,7 @@ inline constexpr std::array GPU_TIMED_PASS_EXPORT_NAMES = std::to_array<const ch
   It 'passes -ValidationOnly when JSON is missing an optional pass but has every required one' {
     $outDir = Join-Path $script:tmpDir 'validation-ok'
     New-Item -ItemType Directory -Path $outDir -Force | Out-Null
-    # Every required Rust pass present, every optional one (OcclusionCull, light shadows, deferred, histogram, clouds, tracer, temporal, FXAA) absent.
+    # Every required Rust pass present, every optional one (OcclusionCull, light shadows, deferred, histogram, clouds, fog, tracer, temporal, FXAA) absent.
     @'
 {
   "frames_measured": 96,

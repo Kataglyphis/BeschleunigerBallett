@@ -524,6 +524,17 @@ inline nlohmann::json card_node(const glm::vec3 &centre, const glm::vec3 &u, con
       { u.x, u.y, u.z, 0.0, v.x, v.y, v.z, 0.0, n.x, n.y, n.z, 0.0, centre.x, centre.y, centre.z, 1.0 } } };
 }
 
+// One colour from both sides, whatever lights it, and glass below alpha 1; its file must name KHR_materials_unlit.
+inline nlohmann::json unlit_material(const glm::dvec4 &color)
+{
+    nlohmann::json material;
+    material["pbrMetallicRoughness"]["baseColorFactor"] = { color.r, color.g, color.b, color.a };
+    material["doubleSided"] = true;
+    if (color.a < 1.0) { material["alphaMode"] = "BLEND"; }
+    material["extensions"]["KHR_materials_unlit"] = nlohmann::json::object();
+    return material;
+}
+
 // The emissive card's quad as one glTF node per entry, each with its own material and so its own mesh.
 inline void make_card_scene(nlohmann::json &gltf,
   const std::vector<nlohmann::json> &materials,

@@ -29,7 +29,7 @@ renderer (native + browser), build automation, packaging, testing, documentation
 ## Highlights
 
 - **Vulkan renderer in C++23 modules:** forward, deferred, ray traced and path traced. PBR, glTF animation, soft
-  cascaded shadows, a photo or a computed sky, clouds, FXAA, temporal anti-aliasing.
+  cascaded shadows. A photo or a computed sky, clouds, height fog with sun shafts. FXAA, temporal anti-aliasing.
 - **A docked Dear ImGui editor:** outliner, model library, inspector, a profiler with per-pass GPU timings, DPI-aware; F1 hides it.
 - **Fail-fast engine plumbing:** VMA memory, async uploads, a persisted `VkPipelineCache`, exceptions disabled project-wide.
 - **A Rust WebGPU sibling renderer** from [OxidANT](https://github.com/Kataglyphis/OxidANT), native and
@@ -76,6 +76,7 @@ Prerequisites, both platforms, the scenes, packaging and troubleshooting:
 | Path tracing | [docs/source/path-tracing.md](docs/source/path-tracing.md) |
 | Render scale, SSAO, exposure, bloom, tonemap | [docs/source/post-processing.md](docs/source/post-processing.md) |
 | Volumetric clouds | [docs/source/clouds.md](docs/source/clouds.md) |
+| Height fog and the sun's shafts in it | [docs/source/fog.md](docs/source/fog.md) |
 | Running the GPU golden tests | [docs/source/gpu-golden-testing.md](docs/source/gpu-golden-testing.md) |
 | Writing a golden test | [docs/source/golden-tests-writing.md](docs/source/golden-tests-writing.md) |
 | Synchronization validation, device loss | [docs/source/gpu-validation.md](docs/source/gpu-validation.md) |
