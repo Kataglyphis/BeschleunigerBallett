@@ -632,6 +632,16 @@ jobs:
             bash third_party/ANTfrastructure/linux/scripts/06-packaging/verify-elf-hardening.sh "${tree}/usr/lib/beschleunigerballett/BeschleunigerBallett"
           done
 
+      # CPack has no Flatpak generator: its .deb is wrapped as one, installed and started.
+      - name: Flatpak from the .deb
+        if: matrix.part != 'docs'
+        uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
+        with:
+          # flatpak-builder and flatpak run sandbox with bubblewrap.
+          extra-args: --privileged -e KATAGLYPHIS_IN_CONTAINER=1
+          script: bash ./scripts/linux/package-flatpak.sh "${{ env.BUILD_RELEASE_DIR }}" --smoke
+          log-file: output.log
+
       - name: Upload Linux Packages (Clang only)
         if: matrix.part != 'docs'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

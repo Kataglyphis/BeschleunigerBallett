@@ -280,6 +280,9 @@ The Vulkan SDK environment defaults to the image's `/opt/vulkan/<VULKAN_VERSION>
 
 Artifacts land in the build directory: a TGZ, a DEB and an AppImage (`CPACK_ENABLE_APPIMAGE` defaults to `ON`; `-DCPACK_ENABLE_APPIMAGE=OFF` skips it). CPack uses a readable `appimagetool` from `PATH`, or downloads the release pinned with its SHA256 in ANTfrastructure's `versions.env`. A configure that cannot get a verified tool fails instead of silently dropping the AppImage.
 
+`scripts/linux/package-flatpak.sh <build-dir>` wraps that DEB as a Flatpak, as CI does (it needs `flatpak-builder` and
+a privileged container).
+
 Packages include the original Crytek Sponza CC BY 3.0 text and the scene's source notice beside
 the installed model; the AssetANT archive remains unchanged.
 
