@@ -46,40 +46,11 @@ jobs:
         REMOTE_BASE_PATH=${{ secrets.REMOTE_BASE_PATH }}
         MSIX_CERT_PASSWORD=${{ secrets.MSIX_CERT_PASSWORD }}
 
+  # The hub's CMake product Pester lane: this repo's suites, the formatter wiring, generated artifacts and presets.
   pester-tests:
-    runs-on: windows-2025
-    # About a minute per run.
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    steps:
-      # Top-level only: the suites read nothing from the nested submodules.
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          submodules: true
-
-      - name: Check locked formatter wiring
-        shell: pwsh
-        # Rooted: the hub harness resolves a relative -ScriptPath against the hub, not this checkout.
-        run: pwsh -NoProfile -File third_party/ANTfrastructure/shared/windows/tests/Test-CmakeUvProjectWiring.ps1 -ScriptPath (Join-Path $PWD 'third_party/ANTfrastructure/windows/scripts/modules/WindowsCMakeProduct.Common.psm1') -CommandName Invoke-CmakeFormatStep
-
-      # Pinned to the hub's :latest copy, so the runner's own Pester cannot move the lane.
-      - name: Run Pester suites (pinned 6.2.0)
-        uses: Kataglyphis/ANTfrastructure/.github/actions/run-pester-suite@develop
-        with:
-          path: scripts/windows/tests
-          version: '6.2.0'
-
-      # The hub's suite over scripts/windows/generated-artifacts.txt; it finds this repo through GITHUB_WORKSPACE.
-      - name: Run the hub's generated-artifacts suite
-        uses: Kataglyphis/ANTfrastructure/.github/actions/run-pester-suite@develop
-        with:
-          path: third_party/ANTfrastructure/shared/windows/tests/Repo.GeneratedArtifacts.Tests.ps1
-          version: '6.2.0'
-
-      - name: Run the hub's CMake presets suite
-        uses: Kataglyphis/ANTfrastructure/.github/actions/run-pester-suite@develop
-        with:
-          path: third_party/ANTfrastructure/shared/windows/tests/CMakePresets.Integrity.Tests.ps1
-          version: '6.2.0'
+    name: Pester suites
+    uses: Kataglyphis/ANTfrastructure/.github/workflows/cmake-product-pester.yml@develop
+    with:
+      formatter-wiring: true
+      generated-artifacts: true
+      cmake-presets: true
