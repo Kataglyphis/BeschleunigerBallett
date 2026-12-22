@@ -6,25 +6,6 @@ Set-StrictMode -Version Latest
 # The regenerated WGSL Invoke-BallettSlangPrecompile proved, which Add-BallettStagedRuntime stages beside the source tests.
 $script:VerifiedWgslOutputs = @()
 
-function Assert-MsixLicenseContents {
-  param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$WorkspacePath, [Parameter(Mandatory)][string]$BuildPath)
-  $licenses = 'share/licenses/BeschleunigerBallett'
-  $texts = [ordered]@{
-    "$licenses/LICENSE" = Join-Path $WorkspacePath 'LICENSE'
-    'Resources/Models/crytek-sponza/CC-BY-3.0.txt' = Join-Path $WorkspacePath 'licenses/CC-BY-3.0.txt'
-    'Resources/Models/crytek-sponza/crytek-sponza.NOTICE' = Join-Path $WorkspacePath 'licenses/crytek-sponza.NOTICE'
-    "$licenses/third_party/gsl/LICENSE" = Join-Path $BuildPath '_deps/gsl-src/LICENSE'
-    "$licenses/third_party/abseil/LICENSE" = Join-Path $BuildPath '_deps/abseil-cpp-src/LICENSE'
-    "$licenses/cargo/manifest.json" = Join-Path $BuildPath 'cargo-licenses/manifest.json'
-  }
-  # The same <component>/<file>=<source> mapping CMake installs from.
-  foreach ($line in @(Get-Content -LiteralPath (Join-Path $WorkspacePath 'licenses/third-party-licenses.txt') | Where-Object { $_ })) {
-    $installed, $source = $line -split '=', 2
-    $texts["$licenses/third_party/$installed"] = Join-Path $WorkspacePath $source
-  }
-  Assert-PackageLicenses -Path $Path -Pattern @($texts.Keys) -LicensePath @($texts.Values)
-}
-
 # Slang's shaders before a configure that compiles them; under -StageTests the regenerated WGSL must match the pinned files.
 function Invoke-BallettSlangPrecompile {
   param([Parameter(Mandatory)][pscustomobject]$Product, [Parameter(Mandatory)][pscustomobject]$Row)
@@ -89,10 +70,26 @@ function Add-BallettStagedRuntime {
   return @($layerFiles | ForEach-Object { Join-Path $layerDir.FullName (Split-Path -Leaf $_) })
 }
 
-# The finished MSIX must carry every license text, byte for byte.
-function Assert-BallettMsixLicenses {
-  param([Parameter(Mandatory)][pscustomobject]$Product, [Parameter(Mandatory)][string]$Msix)
-  Assert-MsixLicenseContents -Path $Msix -WorkspacePath $Product.Workspace -BuildPath $Product.Rows[$Product.ProductRow].BuildPath
+# PostBundle: the bundle carries each source text byte for byte; the hub's driver compares its texts with every package.
+function Assert-BallettBundleLicenses {
+  param([Parameter(Mandatory)][pscustomobject]$Product, [Parameter(Mandatory)][pscustomobject]$Bundle)
+  $workspace = $Product.Workspace
+  $build = $Product.Rows[$Product.ProductRow].BuildPath
+  $licenses = 'share/licenses/BeschleunigerBallett'
+  $texts = [ordered]@{
+    "$licenses/LICENSE" = Join-Path $workspace 'LICENSE'
+    'Resources/Models/crytek-sponza/CC-BY-3.0.txt' = Join-Path $workspace 'licenses/CC-BY-3.0.txt'
+    'Resources/Models/crytek-sponza/crytek-sponza.NOTICE' = Join-Path $workspace 'licenses/crytek-sponza.NOTICE'
+    "$licenses/third_party/gsl/LICENSE" = Join-Path $build '_deps/gsl-src/LICENSE'
+    "$licenses/third_party/abseil/LICENSE" = Join-Path $build '_deps/abseil-cpp-src/LICENSE'
+    "$licenses/cargo" = Join-Path $build 'cargo-licenses'
+  }
+  # The same <component>/<file>=<source> mapping CMake installs from.
+  foreach ($line in @(Get-Content -LiteralPath (Join-Path $workspace 'licenses/third-party-licenses.txt') | Where-Object { $_ })) {
+    $installed, $source = $line -split '=', 2
+    $texts["$licenses/third_party/$installed"] = Join-Path $workspace $source
+  }
+  Assert-PackageLicenses -Path $Bundle.Bundle -Text $texts
 }
 
-Export-ModuleMember -Function Assert-MsixLicenseContents, Invoke-BallettSlangPrecompile, Add-BallettStagedRuntime, Assert-BallettMsixLicenses
+Export-ModuleMember -Function Invoke-BallettSlangPrecompile, Add-BallettStagedRuntime, Assert-BallettBundleLicenses
