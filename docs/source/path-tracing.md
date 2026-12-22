@@ -50,7 +50,7 @@ punctual-cube passes: the kernel shades its own visibility, and NEE traces its
 own shadow rays. The
 RT mode skips both too. For the clouds, which march to the scene depth, the
 kernel also traces one ray through each pixel centre and writes that primary
-hit's NDC depth to `tracedDepth` (`TRACED_DEPTH_IMAGE_BINDING`, `1.0` on a
+hit's NDC depth to `tracedDepth` (`TRACED_DEPTH_IMAGE_BINDING`, `FAR_DEPTH` on a
 miss); see [`clouds.md`](clouds.md). That ray runs only while clouds are on
 (the push constants' `trace_cloud_depth`, set from the frame's
 `clouds_enabled`); until 2026-11 every frame paid for it. It is the first

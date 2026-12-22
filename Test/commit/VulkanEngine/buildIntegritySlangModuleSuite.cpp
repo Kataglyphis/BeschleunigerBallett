@@ -300,10 +300,16 @@ TEST(BuildIntegrity, NoShaderCopiesASharedLeafModule)
           "a camera ray" },
         { "common/camera_ray.slang",
           std::regex(
-            R"(mul\(\s*[\w.]*(inv_view_proj|inv_projection|clip_to_world)\s*,\s*float4\([^;]*,\s*[01](\.0)?\s*,\s*1(\.0)?\s*\)\s*\))"
-            R"(|float4\s+\w+\s*=\s*float4\(\s*(?![-0-9.]+\s*,)[^;]*,\s*[01](\.0)?\s*,\s*1(\.0)?\s*\)\s*;)"
+            R"(mul\(\s*[\w.]*(inv_view_proj|inv_projection|clip_to_world)\s*,\s*float4\([^;]*,)"
+            R"(\s*([01](\.0)?|(NEAR|FAR)_DEPTH)\s*,\s*1(\.0)?\s*\)\s*\))"
+            R"(|float4\s+\w+\s*=\s*float4\(\s*(?![-0-9.]+\s*,)[^;]*,)"
+            R"(\s*([01](\.0)?|(NEAR|FAR)_DEPTH)\s*,\s*1(\.0)?\s*\)\s*;)"
             R"(|\binv_view\s*,\s*float4\(\s*0(\.0)?\s*,\s*0(\.0)?\s*,\s*0(\.0)?\s*,\s*1(\.0)?\s*\)|\binv_view\s*\[\s*3\s*\])"),
           "a near- or far-plane unprojection, inline or a statement later, or the eye as a ray origin" },
+        { "common/scene_depth.slang",
+          std::regex(R"(\bstatic\s+const\s+\w+\s+(NEAR|FAR)_DEPTH\s*=)"
+                     R"(|\b\w*[dD]epth\w*\s*([<>]=?|[!=]=)\s*[01]\.0\b)"),
+          "the near or the far plane's depth, or a comparison with its literal" },
         { "common/ambient.slang",
           std::regex(kDefines + R"((ambient_split_sum|analytic_ambient)\s*\()"),
           "an ambient term" },

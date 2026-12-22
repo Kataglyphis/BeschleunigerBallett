@@ -220,14 +220,14 @@ the scene is lit:
   sampleable.
 - **Forward**: a single-sample depth prepass of the opaque and MASK meshes (`Rasterizer::recordDepthPrepass`,
   `rasterizer.slang`'s `fs_depth_prepass`, the forward pass's culling and draw walk) into its own depth image. The
-  forward pass draws over that depth (`graphics_pipeline_prepass_depth`: LessEqual, no depth write) and writes no
+  forward pass draws over that depth (`graphics_pipeline_prepass_depth`: a tie passes, no depth write) and writes no
   depth of its own, though its depth image stays allocated while SSAO runs. The clouds read the prepass depth then.
   It exists only while SSAO runs.
 - The same pick with SSAO on and off: the two pipelines must agree on every depth bit and on who wins a tie.
   Slang cannot mark `Position` `Invariant`, so the compile step does it for every vertex shader when
   `shader-manifest.json` sets `spirvInvariantPosition`. `BuildIntegrity.EveryVertexShaderPositionIsInvariant` checks
-  the binaries. Without SSAO the forward pass tests LessEqual too. A tie then goes to the last draw on both paths.
-- The deferred G-buffer pass tests LessEqual as well. Forward and deferred then cover a tie with the same surface.
+  the binaries. Without SSAO a tie passes in the forward pass too. It then goes to the last draw on both paths.
+- A tie passes in the deferred G-buffer pass as well. Forward and deferred then cover a tie with the same surface.
 - The forward and deferred lighting read the blurred occlusion at their pixel and depth through `SSAO_BINDING` and
   `SceneUBO::screenOcclusion` (strength, the depth at infinity) and multiply OxidANT's `screen_space_occlusion` into the
   ambient term (`Resources/ShadersSlang/common/screen_occlusion.slang`); a BLEND surface takes none, as its texel belongs

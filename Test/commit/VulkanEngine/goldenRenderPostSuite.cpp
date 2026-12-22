@@ -719,7 +719,7 @@ OcclusionAgreement compare_with_rays(EngineHarness &harness,
     const auto direction_at = [&](std::size_t pixel, float across, float down) {
         const glm::vec2 at((static_cast<float>(pixel % width) + across) / static_cast<float>(width),
           (static_cast<float>(pixel / width) + down) / static_cast<float>(height));
-        const glm::vec4 far_point = to_world * glm::vec4(at * 2.0F - 1.0F, 1.0F, 1.0F);
+        const glm::vec4 far_point = to_world * glm::vec4(at * 2.0F - 1.0F, FAR_DEPTH, 1.0F);
         return glm::normalize(glm::vec3(far_point) / far_point.w - eye);
     };
     // The rasteriser may give a pixel whose centre lies on an edge to either side.
@@ -941,7 +941,7 @@ TEST(GoldenRender, SsaoKeepsTheForwardPassesPickBetweenCoplanarSurfaces)
     EXPECT_EQ(changed, 0U) << "SSAO changed which coplanar quad covers " << changed << " pixels the Sun alone lights";
 }
 
-// The G-buffer pass tests LessEqual as the forward pass does, so both raster paths give a depth tie to the last draw.
+// The G-buffer pass tests depth as the forward pass does, so both raster paths give a depth tie to the last draw.
 TEST(GoldenRender, DeferredAndForwardPickTheSameCoplanarSurface)
 {
     SKIP_WITHOUT_GPU();
@@ -969,6 +969,57 @@ TEST(GoldenRender, DeferredAndForwardPickTheSameCoplanarSurface)
         const std::array<double, 3> mean = quads_middle_colour(frame, width, height);
         GTEST_LOG_(INFO) << name << ": quads (" << mean[0] << ", " << mean[1] << ", " << mean[2] << ")";
         EXPECT_GT(mean[1], 2.0 * std::max(mean[0], mean[2])) << name << ": the later green quad does not cover the tie";
+    }
+}
+
+// Two cards 4 m apart at 8 km, the nearer drawn first: a depth from 0 to 1 gives both one float, and the last wins.
+TEST(GoldenRender, ANearerSurfaceFarAwayIsNoTie)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto cards = write_gltf_variant(EMISSIVE_CARD_MODEL, "kataglyphis_far_cards.gltf", [](auto &gltf) {
+        const auto paint = [](float red, float green) {
+            return nlohmann::json{ { "pbrMetallicRoughness",
+              { { "baseColorFactor", { red, green, 0.0F, 1.0F } },
+                { "metallicFactor", 0.0 },
+                { "roughnessFactor", 1.0 } } } };
+        };
+        const glm::vec3 across(6000.0F, 0.0F, 0.0F);
+        const glm::vec3 up(0.0F, 6000.0F, 0.0F);
+        make_card_scene(gltf,
+          { paint(1.0F, 0.0F), paint(0.0F, 1.0F) },
+          { { 0U, card_node(glm::vec3(0.0F), across, up) },
+            { 1U, card_node(glm::vec3(0.0F, 0.0F, -4.0F), across, up) } });
+    });
+    ASSERT_TRUE(cards.has_value()) << "could not write the far cards";
+    const std::string cards_path = cards->string();
+    const ScopedModelOverride model_override(cards_path.c_str());
+
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    auto &renderer_vars = face_the_sunlit_quads(harness);
+    harness.camera->set_camera_position(glm::vec3(0.0F, 0.0F, 8000.0F));
+    harness.camera->set_near_plane(0.32F);
+    harness.camera->set_far_plane(16000.0F);
+    ASSERT_EQ(harness.feedback.visibility.meshes_total, 2U) << "the cards did not load as two meshes";
+
+    for (const RasterizationMode path : { RasterizationMode::Forward, RasterizationMode::Deferred }) {
+        for (const float ssao : { 0.0F, 1.0F }) {
+            const std::string name = std::string(path == RasterizationMode::Forward ? "forward" : "deferred")
+                                     + (ssao > 0.0F ? " with SSAO" : "");
+            renderer_vars.rasterizationMode = path;
+            renderer_vars.ssao_strength = ssao;
+            harness.render_frames(SETTLE_FRAMES);
+            uint32_t width = 0;
+            uint32_t height = 0;
+            const std::vector<uint8_t> frame = harness.capture_frame(width, height);
+            ASSERT_FALSE(frame.empty()) << name;
+            EXPECT_FALSE(harness.renderer->hasDeviceLost()) << name;
+            const std::array<double, 3> mean = quads_middle_colour(frame, width, height);
+            GTEST_LOG_(INFO) << name << ": cards (" << mean[0] << ", " << mean[1] << ", " << mean[2] << ")";
+            EXPECT_GT(mean[0], 2.0 * std::max(mean[1], mean[2]))
+              << name << ": the farther green card covers the nearer one";
+        }
     }
 }
 

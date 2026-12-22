@@ -9,6 +9,7 @@ import path_integrator;
 import photo_sky;
 import punctual_light;
 import punctual_lights;
+import scene_depth;
 import sky_model;
 import sky_view;
 import trace_constants;
@@ -206,8 +207,8 @@ void path_tracing_main(uint3 tid : SV_DispatchThreadID)
     if (depthWanted)
     {
         float4 clip = mul(globalUBO.projection, mul(globalUBO.view, float4(probe.position, 1.0)));
-        // 1 on a miss, like a cleared depth buffer.
-        tracedDepth[pixel] = probe.hit ? clip.z / clip.w : 1.0;
+        // The far plane's on a miss, like a cleared depth buffer.
+        tracedDepth[pixel] = probe.hit ? clip.z / clip.w : FAR_DEPTH;
     }
 
     // The running mean weighs every sample alike, however the frames and their dispatches split them.

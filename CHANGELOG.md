@@ -82,6 +82,18 @@ the GitHub releases themselves.
 - `GoldenRender.EveryModeDrawsTheComputedSkyAndTheSunInIt` and three more hold the drawn sky, a mirror's, a white wall's
   light and the Sun's own to what the Rust side computes.
 
+### Changed (2026-12-22, reversed depth)
+
+- **The camera's depth runs from 1 on the near plane to 0 on the far one**, in both renderers at once, since a float is
+  finest near 0, where the projection crowds the distance. It ran from 0 to 1. The projection is OxidANT's
+  (`render_core::lens`), and the shaders and `common/SceneDepth.hpp` take both ends from one file, `scene_depth.slang`.
+- **The deferred path no longer draws stripes over lit faces.** It rebuilds each position from the depth, and between the
+  planes a loaded scene is framed with the old depth missed by more than the shadows' bias
+  (`GoldenRender.DeferredLightsAFramedSceneAsForwardDoes`).
+- Two surfaces 4 m apart at the far end of an 8 km scene keep their order. They had the same depth, so the last one drawn
+  covered the other (`GoldenRender.ANearerSurfaceFarAwayIsNoTie`).
+- Shadow maps keep 0 at the light.
+
 ### Fixed (2026-12-22, the photo sky's light follows the sun)
 
 - Moving the sun turns the photo sky, but the light and reflections baked from it kept the direction the sun had at load.

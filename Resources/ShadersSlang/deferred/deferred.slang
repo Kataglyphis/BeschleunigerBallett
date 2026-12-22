@@ -13,6 +13,7 @@ import fullscreen;
 import gbuffer;
 import hdr_safe;
 import punctual_lights;
+import scene_depth;
 import screen_occlusion;
 
 // Defined by deferred_uniform_index.slang, the build for a device without non-uniform indexing.
@@ -120,7 +121,7 @@ float4 lighting_fs_main(FullscreenVsOut In) : SV_Target
     // The lighting pass covers the G-buffer's full extent, so SV_Position names the texel the geometry pass wrote.
     int3 texel = int3(int2(In.svPosition.xy), 0);
     float depth = inDepth.Load(texel).r;
-    if (depth >= 1.0) discard;
+    if (depth <= FAR_DEPTH) discard;
 
     float4 clipPos = float4(fullscreen_uv_to_ndc(In.uv), depth, 1.0);
     float4 worldPos = mul(globalUBO.inv_view, mul(globalUBO.inv_projection, clipPos));

@@ -12,6 +12,7 @@
 #include <climits>
 #include <limits>
 
+#include "common/SceneDepth.hpp"
 #include "common/SceneUboMarshal.hpp"
 #include "common/host_device_shared_vars.hpp"
 #include "renderer/SceneUBO.hpp"
@@ -182,6 +183,18 @@ TEST(SceneUboMarshalUnit, ViewportRemapKeepsDepthAndW)
     EXPECT_FLOAT_EQ(after.w, before.w);
 }
 
+TEST(SceneUboMarshalUnit, ProjectionReversesTheDepth)
+{
+    const glm::mat4 projection = makeVulkanProjection(60.0F, 1.5F, 0.25F, 400.0F);
+    const auto depth = [&projection](float distance) {
+        const glm::vec4 clip = projection * glm::vec4(0.0F, 0.0F, -distance, 1.0F);
+        return clip.z / clip.w;
+    };
+    EXPECT_NEAR(depth(0.25F), NEAR_DEPTH, 1e-6F);
+    EXPECT_NEAR(depth(400.0F), FAR_DEPTH, 1e-6F);
+    EXPECT_GT(depth(1.0F), depth(2.0F)) << "nearer is larger, which kNearer and kNearerOrLevel test for";
+}
+
 TEST(SceneUboMarshalUnit, ProjectionFlipsYForVulkan)
 {
     constexpr float fov = 60.0F;
@@ -190,7 +203,8 @@ TEST(SceneUboMarshalUnit, ProjectionFlipsYForVulkan)
     constexpr float farPlane = 100.0F;
 
     const glm::mat4 result = makeVulkanProjection(fov, aspect, nearPlane, farPlane);
-    const glm::mat4 reference = glm::perspective(glm::radians(fov), aspect, nearPlane, farPlane);
+    // Swapped planes give glm's matrix the reversed depth.
+    const glm::mat4 reference = glm::perspective(glm::radians(fov), aspect, farPlane, nearPlane);
 
     for (int col = 0; col < 4; ++col) {
         for (int row = 0; row < 4; ++row) {

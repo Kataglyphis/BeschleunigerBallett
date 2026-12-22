@@ -42,9 +42,9 @@ class SkyBox
     void createFrameResources(uint32_t imageCount);
     void uploadUniforms(uint32_t imageIndex, const SkyUniforms &uniforms);
 
-    // Inside a raster pass with its depth attached: depth 1 under LessOrEqual fills what no surface covered.
+    // Inside a raster pass with its depth attached: level with a cleared one only, so it fills what no surface covered.
     void recordRasterDraw(vk::CommandBuffer commandBuffer, uint32_t imageIndex) const;
-    // A ray-traced frame's target in eGeneral, alpha 1 where the primary ray hit and tracedDepth is below 1:
+    // A ray-traced frame's target in eGeneral, alpha 1 where the primary ray hit and tracedDepth is nearer than the far plane:
     // fills the misses and leaves the target for post to sample.
     void recordTracedDraw(vk::CommandBuffer commandBuffer,
       uint32_t imageIndex,

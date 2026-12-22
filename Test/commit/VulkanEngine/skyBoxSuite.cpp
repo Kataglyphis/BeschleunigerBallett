@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "ScopedEnvVar.hpp"
+#include "common/SceneDepth.hpp"
 #include "common/SceneUboMarshal.hpp"
 #include "scene/sky_box/AnalyticSky.hpp"
 #include "scene/sky_box/CloudAmbient.hpp"
@@ -249,8 +250,8 @@ constexpr float kPhoto = Kataglyphis::kSkyModeCubeMap;
 // sky.slang's fs_main: the world direction from the near to the far point through a clip-space pixel.
 glm::vec3 skyDirection(const Kataglyphis::SkyUniforms &uniforms, glm::vec2 ndc)
 {
-    const glm::vec4 near_point = uniforms.inv_view_proj * glm::vec4(ndc, 0.0F, 1.0F);
-    const glm::vec4 far_point = uniforms.inv_view_proj * glm::vec4(ndc, 1.0F, 1.0F);
+    const glm::vec4 near_point = uniforms.inv_view_proj * glm::vec4(ndc, NEAR_DEPTH, 1.0F);
+    const glm::vec4 far_point = uniforms.inv_view_proj * glm::vec4(ndc, FAR_DEPTH, 1.0F);
     return glm::normalize(glm::vec3(far_point) / far_point.w - glm::vec3(near_point) / near_point.w);
 }
 

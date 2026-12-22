@@ -17,6 +17,7 @@ module;
 #include "common/ImageBarrierHelper.hpp"
 #include "common/PipelineLayoutHelper.hpp"
 #include "common/RenderingHelper.hpp"
+#include "common/SceneDepth.hpp"
 #include "common/Utilities.hpp"
 #include "common/ViewportHelper.hpp"
 #include "scene/sky_box/AmbientBakeCache.hpp"
@@ -316,7 +317,7 @@ void SkyBox::createGraphicsPipelines(vk::Format in_color_format, vk::Format in_d
                        .setVertexInput({}, {})
                        .setCullMode(vk::CullModeFlagBits::eNone)
                        .setDepthWrite(false)
-                       .setDepthCompareOp(vk::CompareOp::eLessOrEqual)
+                       .setDepthCompareOp(kNearerOrLevel)
                        .setRenderingFormats({ colorFormat }, depthFormat)
                        .setDebugName("raster sky")
                        .build(device->getLogicalDevice(),

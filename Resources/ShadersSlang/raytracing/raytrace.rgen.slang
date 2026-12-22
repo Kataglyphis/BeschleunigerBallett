@@ -2,6 +2,7 @@ import camera_ray;
 import scene_types;
 import rt_types;
 import hdr_safe;
+import scene_depth;
 
 [vk::binding(globalUBO_BINDING, 0)] ConstantBuffer<GlobalUBO> globalUBO;
 
@@ -41,8 +42,8 @@ void rgen_main()
 
     image[DispatchRaysIndex().xy] = float4(hdr_safe(payload.hit_value), payload.is_hit);
 
-    // NDC depth for the clouds; 1 on a miss, like a cleared depth buffer.
-    float tracedNdcDepth = 1.0;
+    // NDC depth for the clouds; the far plane's on a miss, like a cleared depth buffer.
+    float tracedNdcDepth = FAR_DEPTH;
     if (payload.is_hit > 0.5)
     {
         float4 clip = mul(globalUBO.projection, mul(globalUBO.view, float4(ray.Origin + ray.Direction * payload.hit_t, 1.0)));

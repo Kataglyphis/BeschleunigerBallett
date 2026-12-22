@@ -129,8 +129,9 @@ New in both:
 ### P3: low
 
 - [b] `Rust` **WebXR** (XL) — parked.
-- [ ] `Shared` **Make the forward SSAO prepass pay for itself** (M, both renderers). The forward pass already tests
-  LessEqual over the prepass depth and writes none; SSAO defaults to 0.7 as in Rust, so the prepass runs by default.
+- [ ] `Shared` **Make the forward SSAO prepass pay for itself** (M, both renderers). Over the prepass's
+  depth the forward pass already writes none and passes only its ties; SSAO defaults to 0.7 as in Rust, so the prepass
+  runs by default.
   Measured on llvmpipe (Dinosaurs, forward, shadows on, 1200x768, timing dump over 26 frames, the Debug ASan build):
   with SSAO at 0, `Main` 498-500 ms and `Forward` 491-494; at 0.7, `Main` 972-994 ms, `Ssao` 474-483 ms and `Forward`
   493-506. The prepass draw is a second geometry pass, and `Forward` gets no cheaper over it, so on llvmpipe it does
@@ -206,8 +207,6 @@ New in both:
   pyramid is C12's Hi-Z).
 - [b] `Shared` **GPU particles** (XL, plan N16; parked behind the P2 work). The Rust half first, as the
   roadmap's compute-playground row.
-- [ ] `Shared` **Reversed-Z for the camera in both renderers** (L, plan N17). Owner 2026-11-19: reversed-Z
-  yes, photometric light units no. Moves depth-reading goldens and passes on each side.
 - [b] `Shared` **Coverage-preserving MASK mips** (M, plan X11; after the texture ingest).
 - [b] `Assets` **The full Rust settings schema as cxx shared structs** (L, plan B10; when the view file
   needs it). The view file waits for this entry, so the owner orders the two.

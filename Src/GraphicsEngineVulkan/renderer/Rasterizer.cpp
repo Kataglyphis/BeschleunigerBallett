@@ -18,6 +18,7 @@
 #include "common/ImageBarrierHelper.hpp"
 #include "common/PipelineLayoutHelper.hpp"
 #include "common/RenderingHelper.hpp"
+#include "common/SceneDepth.hpp"
 #include "common/ViewportHelper.hpp"
 
 #include "common/Utilities.hpp"
@@ -71,6 +72,7 @@ auto Kataglyphis::VulkanRendererInternals::buildTransparentScenePipeline(const s
       // Over the opaque pixels and the sky alike the result stays opaque.
       .setCoverageAccumulation(true)
       // Tested against the opaque depth, never written: a nearer translucent layer must not hide a farther one.
+      .setDepthCompareOp(kNearer)
       .setDepthWrite(false)
       .setDynamicCulling(true)
       .setRenderingFormats({ color_format }, depth_format)
@@ -119,7 +121,7 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordDepthPrepass(vk::Co
       vk::ImageLayout::eDepthStencilAttachmentOptimal,
       vk::AttachmentLoadOp::eClear,
       vk::AttachmentStoreOp::eStore,
-      vk::ClearValue{ vk::ClearDepthStencilValue{ 1.0F, 0 } });
+      vk::ClearValue{ vk::ClearDepthStencilValue{ FAR_DEPTH, 0 } });
     commandBuffer.beginRendering(buildRenderingInfo(extent, {}, &depth_attachment));
     setFullExtentViewportAndScissor(commandBuffer, extent);
     commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, prepass_pipeline);
@@ -223,7 +225,7 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
             depth_layout,
             vk::AttachmentLoadOp::eClear,
             vk::AttachmentStoreOp::eStore,
-            vk::ClearValue{ vk::ClearDepthStencilValue{ 1.0F, 0 } });
+            vk::ClearValue{ vk::ClearDepthStencilValue{ FAR_DEPTH, 0 } });
     const vk::RenderingInfo rendering_info = buildRenderingInfo(
       targetExtent, std::span<const vk::RenderingAttachmentInfo>(&color_attachment, 1), &depth_attachment);
 
@@ -245,7 +247,7 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
     meshesDrawn = draw_stats.drawn;
     meshesConsidered = draw_stats.considered;
 
-    // After the opaque draws, so it fills only what they left at depth 1; before BLEND, which shows it through.
+    // After the opaque draws, so it fills only what they left cleared; before BLEND, which shows it through.
     if (drawSky) { drawSky(commandBuffer); }
 
     // glTF BLEND last, farthest first, over the opaque colour and sky and against their depth.
@@ -433,10 +435,10 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::createGraphicsPipeline(
       "Failed to create pipeline layout!");
     debug::nameObject(device->getLogicalDevice(), pipeline_layout, "forward layout");
 
-    // LessEqual on both, so a depth tie goes to the last draw as over the prepass, where every tied draw passes.
+    // A tie passes on both, so it goes to the last draw as over the prepass, where every tied draw passes.
     const auto build_forward = [&](const char *name, bool over_prepass_depth) {
         PipelineBuilder pipeline_builder;
-        pipeline_builder.setDepthCompareOp(vk::CompareOp::eLessOrEqual);
+        pipeline_builder.setDepthCompareOp(kNearerOrLevel);
         // Over SSAO's prepass it is never written, since that depth already holds this pass's draws.
         if (over_prepass_depth) { pipeline_builder.setDepthWrite(false); }
         return pipeline_builder.setShaderStages({ stages.stages().begin(), stages.stages().end() })
@@ -460,6 +462,7 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::createGraphicsPipeline(
       PipelineBuilder()
         .setShaderStages({ prepass_stages.stages().begin(), prepass_stages.stages().end() })
         .setVertexInput({ binding_description }, { attribute_describtions.begin(), attribute_describtions.end() })
+        .setDepthCompareOp(kNearer)
         .setDynamicCulling(true)
         .setRenderingFormats({}, depth_format)
         .setDebugName("depth prepass")

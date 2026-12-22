@@ -339,7 +339,7 @@ void Kataglyphis::VulkanRenderer::updateUniforms(Scene *scene_data, Camera *came
       computed_sky ? ambientMaps.canBakeComputedSky() : ambientMaps.baked(),
       ambientMaps.prefilteredTopMip(),
       computed_sky ? ComputedSky::bakedYaw(sun_travel) : skyBox.skyYaw(sun_travel));
-    // By how far a depth lies below infinity's, 1 / distance, the lit fragments tell their surface's SSAO from another's.
+    // By how far a depth lies above infinity's, 1 / distance, the lit fragments tell their surface's SSAO from another's.
     sceneUBO.screenOcclusion = glm::vec4(frameSsaoStrength(settings.renderer), -globalUBO.projection[2][2], 0.0F, 0.0F);
 }
 
@@ -2371,7 +2371,7 @@ void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffe
         gpuTiming.writeTimestamp(commandBuffer, GpuTimedPass::RayTrace, true);
         raytracingStage.recordCommands(
           commandBuffer, sceneColor.getVulkanImage(), sceneExtent(), raytracing_descriptor_sets);
-        // Where the primary ray missed, tracedDepth is 1 and the target's alpha 0: the sky fills those pixels.
+        // Where the primary ray missed, tracedDepth is FAR_DEPTH and the target's alpha 0: the sky fills those pixels.
         skyBox.recordTracedDraw(
           commandBuffer, image_index, sceneColor.getImage(), sceneColor.getImageView(), sceneExtent());
         gpuTiming.writeTimestamp(commandBuffer, GpuTimedPass::RayTrace, false);

@@ -59,7 +59,7 @@ Binding 2 holds the NDC depth of whatever the frame's main pass drew: the
 forward or the deferred raster path's depth buffer (both stored and left in
 `eShaderReadOnlyOptimal` by their passes' closing barriers), or, when ray or path tracing
 owns the frame, `tracedDepth`, an `r32f` image both tracers write at
-`TRACED_DEPTH_IMAGE_BINDING` (the primary hit through the pixel centre, `1.0` on
+`TRACED_DEPTH_IMAGE_BINDING` (the primary hit through the pixel centre, `FAR_DEPTH` on
 a miss, like a cleared depth buffer). The path tracer traces that extra ray only
 on a frame with clouds on (`trace_cloud_depth`), as the first sample's first loop
 pass (`path_integrator.slang`'s `PathDepth`), so its traversal is the path's own. The RT closest-hit shader records the

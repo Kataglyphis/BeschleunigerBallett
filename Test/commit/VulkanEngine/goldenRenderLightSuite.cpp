@@ -2148,7 +2148,7 @@ EdgeStrays compare_with_the_disk(EngineHarness &harness, const SunShares &shares
     for (std::size_t pixel = 0; pixel < shares.seen.size(); ++pixel) {
         const glm::vec2 at((static_cast<float>(pixel % shares.width) + 0.5F) / static_cast<float>(shares.width),
           (static_cast<float>(pixel / shares.width) + 0.5F) / static_cast<float>(shares.height));
-        const glm::vec4 far_point = to_world * glm::vec4(at * 2.0F - 1.0F, 1.0F, 1.0F);
+        const glm::vec4 far_point = to_world * glm::vec4(at * 2.0F - 1.0F, FAR_DEPTH, 1.0F);
         const glm::vec3 direction = glm::vec3(far_point) / far_point.w - eye;
         const float expected = sun_in_view(eye - direction * (eye.y / direction.y), height, size);
         if (expected <= 0.001F || expected >= 0.999F) { continue; }

@@ -124,7 +124,7 @@ class Rasterizer
     PushConstantRasterizer pushConstant{ glm::mat4(1.f), 0 };
 
     vk::Pipeline graphics_pipeline{};
-    // The forward pipeline over SSAO's prepass depth: LessEqual, never written; shares pipeline_layout.
+    // The forward pipeline over SSAO's prepass depth, whose ties pass, never written; shares pipeline_layout.
     vk::Pipeline graphics_pipeline_prepass_depth{};
     // glTF BLEND meshes, after the opaque ones; shares pipeline_layout.
     vk::Pipeline transparent_pipeline{};

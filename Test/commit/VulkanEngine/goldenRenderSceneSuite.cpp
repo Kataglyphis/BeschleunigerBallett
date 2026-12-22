@@ -601,6 +601,25 @@ TEST(GoldenRender, AnAnimatedSceneDrawsAsTheFileStoredAtThatPoseInEveryMode)
     EXPECT_EQ(validation_errors.errorCount(), 0) << "posing or replacing the scene logged a validation error";
 }
 
+// Deferred rebuilds positions from depth: between the framing's planes, one from 0 to 1 left stripes on the lit faces.
+TEST(GoldenRender, DeferredLightsAFramedSceneAsForwardDoes)
+{
+    SKIP_WITHOUT_GPU();
+    ScopedModelOverride scene(moving_parts().c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    harness.camera->set_camera_position(glm::vec3(0.0F, 1.5F, 7.0F));
+    harness.camera->set_orientation(-90.0F, -10.0F);
+    harness.camera->set_near_plane(0.0004F);
+    harness.camera->set_far_plane(20.0F);
+    const std::vector<float> forward = capture_at(harness, DrawnMode::Forward, kPosed);
+    const std::vector<float> deferred = capture_at(harness, DrawnMode::Deferred, kPosed);
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+    const double off = differing_share(forward, deferred);
+    GTEST_LOG_(INFO) << off << " of the pixels differ between the raster paths";
+    EXPECT_LT(off, 0.002) << "deferred shades a framed scene unlike forward";
+}
+
 // A cube mirrored through its middle is the same cube, so only a winding that was not mirrored with it shows.
 TEST(GoldenRender, AMeshAClipMirrorsKeepsItsFrontFacesInEveryMode)
 {

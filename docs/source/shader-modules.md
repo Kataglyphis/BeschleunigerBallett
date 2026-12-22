@@ -39,6 +39,11 @@ The Slang modules under `common/` that entry points import and never emit direct
   eye), over `scene_types.slang`'s `clip_to_world(GlobalUBO)`, the product of the
   two inverses the UBO carries. In OxidANT the tracer, the sky and the cloud
   march. Both.
+- `third_party/OxidANT/shaders/common/scene_depth.slang` — the camera's depth, reversed: `NEAR_DEPTH` 1 on the near plane
+  and `FAR_DEPTH` 0 on the far one, which a cleared buffer and a traced miss hold. A float is finest near 0, where the
+  projection crowds the distance. `Src/GraphicsEngineVulkan/common/SceneDepth.hpp` includes the same file and names the
+  passes' depth tests, `kNearer` and `kNearerOrLevel`; the projection is `render_core::lens`, through the bridge. Shadow
+  maps keep 0 at the light. Both.
 - `third_party/OxidANT/shaders/common/trace_constants.slang` — every secondary ray's bounds:
   `TRACE_TMIN` 0.001, `TRACE_TMAX` 10000, `TRACE_SURFACE_OFFSET` 0.0001 along
   the face normal, and `TRACE_LIGHT_SPAN` (1 - 1e-4), where a punctual light's

@@ -210,6 +210,7 @@ so a module that only its vector kernel imports still shows both targets.
 | `Resources/ShadersSlang/common/punctual_lights.slang` | spirv |
 | `Resources/ShadersSlang/common/push_constants.slang` | spirv |
 | `Resources/ShadersSlang/common/raster_geometry.slang` | spirv |
+| `third_party/OxidANT/shaders/common/scene_depth.slang` | both |
 | `Resources/ShadersSlang/common/scene_types.slang` | spirv |
 | `Resources/ShadersSlang/common/screen_occlusion.slang` | spirv |
 | `Resources/ShadersSlang/common/shared_constants.slang` | spirv |
