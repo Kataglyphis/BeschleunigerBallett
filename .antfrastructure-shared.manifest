@@ -15,6 +15,7 @@ gcovr
 pre-commit
 antfrastructure-sh
 renovate-git-mode-sh
+run-in-container-sh
 resolve-build-module
 install-paths-native Src/shared/util/install_paths.hpp
 utf8-path-native Src/shared/util/utf8_path.hpp
