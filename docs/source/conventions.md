@@ -76,8 +76,8 @@ private to it.
   `cmake/ProjectOptions.cmake` applies them for every build type on purpose.
 - Only `linux-debug-tsan-clang` and `linux-debug-tsan-GNU` detect data races. There is no Windows
   ThreadSanitizer.
-- With ASan on, three places move the clang-cl Debug build to the release CRT: the hub's `/MDd` strip,
-  the `CMAKE_MSVC_RUNTIME_LIBRARY` override and the Rust bridge's `CXXFLAGS`. Keep UBSan beside ASan on
+- With ASan on, two places move the clang-cl Debug build to the release CRT: the hub's
+  `myproject_apply_compiler_build_flags` and the Rust bridge's `CXXFLAGS`. Keep UBSan beside ASan on
   Windows.
 
 ## Builds

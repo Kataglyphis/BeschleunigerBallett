@@ -114,7 +114,7 @@ builds, so each architecture runs six jobs. Tier 1 runs only `clang-tests`
   between the halves, so `X64-clang-asan` and `X64-clang-tsan` stay apart.
 - `static-analysis`: the clang-format check (`run-static-analysis-format.sh --only-format-check`),
   one `linux-debug-clang` build for coverage (Codecov's `clang` flag) and the analyzers, the
-  renderer pixel comparison, then the OxidANT tests and lints.
+  renderer pixel comparison, then the OxidANT tests and lints. The scan-build step builds a tree of its own.
 - `profiling`: the clang profiling build and its benchmarks, then the gcc ones.
 - `release`: the release build and packages; the hub's `verify-elf-hardening.sh` checks the .deb's
   `usr/lib/beschleunigerballett/BeschleunigerBallett`. On x64 it also builds the docs site and the

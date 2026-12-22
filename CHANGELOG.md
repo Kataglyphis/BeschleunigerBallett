@@ -12,6 +12,23 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Changed (2026-12-22, build policy and analysis gates come from the hub)
+
+- `cmake/ProjectOptions.cmake` calls the hub's `myproject_set_exceptions` and `myproject_require_cpp_modules`, and the
+  hub names the clang-cl Debug runtime with and without ASan. What compiles stays the same in every Linux preset.
+- `kataglyphis_add_test_suites` picks the test suites of each build type, so the suites' own build-type checks are gone,
+  and with them `WINDOWS_CI`, which nothing read. `LogPolicy.hpp` takes the spdlog mapping from the hub's `log_level.hpp`.
+- `scripts/linux/run-static-analysis-format.sh` runs the hub's whole gates and is 200 lines shorter. Its `RUN_*`
+  variables and the two `clang-analyze-html` options are gone.
+
+### Fixed (2026-12-22, the Linux static analysis analyses again)
+
+- scan-build builds the program in a fresh tree of its own. It ran over the tree the job had just built, so it compiled
+  no file of `Src` and reported "No bugs found". The first real run analysed 231 units, 150 of them the renderer's own,
+  and found no bug. The step stays advisory.
+- The second analyzer step is gone. It ran `clang++ --analyze` without the build's flags and stopped at a missing header
+  in 59 of 65 files; `continue-on-error` hid it.
+
 ### Changed (2026-12-22, the Windows Pester job is the hub's lane)
 
 - `windows-x64.yml`'s `pester-tests` job calls ANTfrastructure's `cmake-product-pester.yml` instead of its own 36 lines.

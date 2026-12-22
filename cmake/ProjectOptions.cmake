@@ -10,16 +10,15 @@ include(ProjectOptionsCommon)
 # A stale same-named file in cmake/ wins on CMAKE_MODULE_PATH and loads without these macros.
 if(NOT COMMAND myproject_define_core_options
    OR NOT DEFINED MYPROJECT_PROJECT_OPTIONS_COMMON_VERSION
-   OR MYPROJECT_PROJECT_OPTIONS_COMMON_VERSION LESS 1)
+   OR MYPROJECT_PROJECT_OPTIONS_COMMON_VERSION LESS 2)
   message(FATAL_ERROR "ProjectOptionsCommon resolved to a file that does not provide "
-                      "myproject_define_core_options (version >= 1). CMAKE_MODULE_PATH is: ${CMAKE_MODULE_PATH}")
+                      "myproject_define_core_options (version >= 2). CMAKE_MODULE_PATH is: ${CMAKE_MODULE_PATH}")
 endif()
 
 macro(myproject_setup_options)
   option(myproject_ENABLE_HARDENING "Enable hardening" ON)
   option(myproject_ENABLE_COVERAGE "Enable coverage reporting" OFF)
   option(myproject_ENABLE_GPROF "Enable profiling with gprof (adds -pg flags)" OFF)
-  option(myproject_ENABLE_GLOBAL_HARDENING "Enable global hardening" OFF)
 
   myproject_supports_sanitizers()
   myproject_default_debug_sanitizers()
@@ -68,40 +67,16 @@ macro(myproject_global_options)
 
   message(STATUS "Global C++ modules scan disabled; project targets can opt in explicitly.")
 
-  myproject_cpp_modules_supported()
+  myproject_require_cpp_modules()
 
-  # There is no header-based fallback, so an unsupported toolchain is a hard stop.
-  if(NOT myproject_CPP_MODULES_SUPPORTED)
-    message(FATAL_ERROR "This project is configured for C++ modules only. "
-                        "Use a module-capable toolchain (Clang >= 17, GCC >= 14, or MSVC >= 19.34 with CMake >= 3.28).")
-  endif()
-
-  set(myproject_USE_CPP_MODULES ON)
-  message(STATUS "C++ modules are enabled for compiler '${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}'.")
-
-  # set build type specific flags (upstream: CompilerBuildFlags)
+  # Build type flags and, under clang-cl, the ASan runtime (upstream: CompilerBuildFlags).
   myproject_apply_compiler_build_flags(${myproject_ENABLE_SANITIZER_ADDRESS})
 
   myproject_set_output_directories()
 
-  if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang"
-     AND MSVC
-     AND myproject_ENABLE_SANITIZER_ADDRESS)
-    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
-  endif()
-
   myproject_configure_lwyu_and_ipo()
 
   myproject_supports_sanitizers()
-
-  if(myproject_ENABLE_HARDENING AND myproject_ENABLE_GLOBAL_HARDENING)
-    include(Hardening)
-    set(_MYPROJECT_ENABLE_UBSAN_MINIMAL_RUNTIME FALSE)
-    message(
-      "${myproject_ENABLE_HARDENING} ${_MYPROJECT_ENABLE_UBSAN_MINIMAL_RUNTIME} ${myproject_ENABLE_SANITIZER_UNDEFINED}"
-    )
-    myproject_enable_hardening(myproject_options ON ${_MYPROJECT_ENABLE_UBSAN_MINIMAL_RUNTIME})
-  endif()
 endmacro()
 
 macro(myproject_local_options)
@@ -109,14 +84,7 @@ macro(myproject_local_options)
 
   myproject_enable_profiling(myproject_options)
 
-  # Always disable C++ exceptions - /EHs- for MSVC, -fno-exceptions for GCC/Clang
-  if(MSVC)
-    target_compile_options(myproject_options INTERFACE /EHs-)
-  elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    target_compile_options(myproject_options INTERFACE -fno-exceptions)
-  else()
-    message(WARNING "Disabling exceptions is not supported for this compiler.")
-  endif()
+  myproject_set_exceptions(myproject_options OFF)
 
   # Unconditional: Sanitizers.cmake gates each flag on $<CONFIG:Debug>; see docs/source/conventions.md.
   myproject_apply_sanitizers(myproject_options)
@@ -134,7 +102,7 @@ macro(myproject_local_options)
   myproject_apply_warnings_as_errors_linker_check()
 
   # Not from a function: the macro's CMAKE_POSITION_INDEPENDENT_CODE must reach every later target (hub CON297).
-  if(myproject_ENABLE_HARDENING AND NOT myproject_ENABLE_GLOBAL_HARDENING)
+  if(myproject_ENABLE_HARDENING)
     include(Hardening)
     myproject_enable_hardening(myproject_options OFF FALSE)
   endif()

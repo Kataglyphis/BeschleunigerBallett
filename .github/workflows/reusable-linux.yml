@@ -330,18 +330,7 @@ jobs:
           fail_ci_if_error: false
           verbose: false
 
-      # The two analyzers are advisory (continue-on-error); no --gcc-toolchain needed: the image's <triple>-clang++.cfg selects its GCC.
-      - name: Run Clang static analysis (HTML)
-        if: ${{ !cancelled() && steps.debug-build.outcome == 'success' }}
-        continue-on-error: true
-        uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
-        with:
-          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1
-          script: >-
-            bash ./scripts/linux/run-static-analysis-format.sh
-            --only-clang-analyze-html
-          log-file: output.log
-
+      # Advisory (continue-on-error); it builds the program once more in a tree of its own.
       - name: Run Clang static analysis (scan-build)
         if: ${{ !cancelled() && steps.debug-build.outcome == 'success' }}
         continue-on-error: true
