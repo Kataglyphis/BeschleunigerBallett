@@ -166,9 +166,8 @@ the dual-target test then failed with `E30015 undefined identifier` on
 Shared-module targets: the per-`common/`-module counterpart of the table
 above, computed the same way (an import-graph walk over `shader-manifest.json`)
 and gated by the same kind of test. `tests/*.slang` count as real consumers,
-which is why `brdf` and `noise` show `both` although `noise` has no production
-wgsl consumer yet. `(unused)` would mark a module under `common/` that nothing
-imports.
+so a module that only its vector kernel imports still shows both targets.
+`(unused)` would mark a module under `common/` that nothing imports.
 
 <!-- shared-module-targets:begin -->
 | Module | Target |
@@ -195,6 +194,7 @@ imports.
 | `third_party/OxidANT/shaders/common/fullscreen.slang` | both |
 | `third_party/OxidANT/shaders/common/gbuffer.slang` | both |
 | `third_party/OxidANT/shaders/common/gltf_material.slang` | both |
+| `third_party/OxidANT/shaders/common/gtao.slang` | both |
 | `third_party/OxidANT/shaders/common/hdr_safe.slang` | both |
 | `third_party/OxidANT/shaders/common/light_tiles.slang` | both |
 | `third_party/OxidANT/shaders/common/limits.slang` | both |

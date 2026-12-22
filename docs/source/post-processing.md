@@ -36,7 +36,7 @@ all at `VulkanRenderer::sceneExtent()`, the one scene extent: the swapchain's at
 | G-buffer normal, albedo, material, its depth | RGBA16F, RGBA8 sRGB, RGBA16F, D32 | 24 | while the deferred path is picked |
 | FXAA intermediate | the swapchain's, at the output's extent | 4 | always |
 | path-traced history, traced depth | RGBA32F, R32F | 20 | while a traced mode draws |
-| bloom's two, SSAO's two | RGBA16F, R8, at half the extent | 4.5 | always |
+| bloom's two, SSAO's two | RGBA16F, RG16F, at half the extent | 6 | always |
 | clouds, full and half resolution | RGBA16F | 10 | while the clouds draw |
 
 - **A raster path's targets exist from its first frame until the switch away**, as Rust's transient pool drops
@@ -56,10 +56,10 @@ all at `VulkanRenderer::sceneExtent()`, the one scene extent: the swapchain's at
 - **What it saves**, measured on llvmpipe (4 swapchain images) as the allocator's growth from 1200x768 to 1920x1080,
   which `sceneTargetFootprint()` matches to the byte: every extent-sized image together held 206.5 B/px in both
   modes before, 54.5 forward and 70.5 deferred after, so at 1080p 108 MiB forward and 139 MiB deferred instead of
-  408 MiB. The raster targets and post's alone are 20.5 and 36.5 B/px: plan C6's 12 and 32 plus the SSAO prepass on
-  the forward path and bloom's and SSAO's 4.5. With the features' targets made lazily, a raster frame without clouds
-  holds 24.5 B/px forward and 40.5 deferred. That is 48 and 80 MiB at 1080p. Without SSAO forward holds 20.5. The
-  clouds add 10, a traced mode 20.
+  408 MiB. SSAO's two held one byte a pixel each then. The raster targets and post's alone are 22 and 38 B/px: plan
+  C6's 12 and 32 plus the SSAO prepass on the forward path and bloom's and SSAO's 6. With the features' targets made
+  lazily, a raster frame without clouds holds 26 B/px forward and 42 deferred. That is 51 and 83 MiB at 1080p. Without
+  SSAO forward holds 22. The clouds add 10, a traced mode 20.
 - `VulkanRenderer::sceneTargetFootprint()` sums `vkGetImageMemoryRequirements` by row of this table;
   `Integration.SceneTargetsAreOneSetOfTheDrawnRasterPath` pins one HDR target and one FXAA intermediate, and the
   absent path, across switches, a swapchain recreation and the traced modes.
@@ -198,10 +198,23 @@ dithers (`encode_display`, `PushConstantPost::dither`), as `tonemap.slang` does 
 
 ## SSAO
 
-`Src/GraphicsEngineVulkan/renderer/SsaoStage.cpp` runs OxidANT's `third_party/OxidANT/shaders/ssao/ssao.slang` at half resolution into two R8 targets: 12 hemisphere taps
-around the normal rebuilt from the depth's neighbours (radius 0.6, bias 0.02, intensity 1, the Rust renderer's), then a
-3x3 box blur. It darkens the **ambient and IBL light only**, never the direct light, in both renderers, so it must read
-a depth before the scene is lit:
+`Src/GraphicsEngineVulkan/renderer/SsaoStage.cpp` runs OxidANT's `third_party/OxidANT/shaders/ssao/ssao.slang` at half
+the extent. It is ground-truth ambient occlusion (GTAO), the light a point still sees under a uniform sky, from the depth
+alone. The maths both renderers share is `third_party/OxidANT/shaders/common/gtao.slang`:
+
+- Occlusion: one slice through the view vector, turned pixel by pixel over a 4x4 tile, eight depths on either side.
+  A sample's height over the surface sets the horizon, so a flat surface never darkens itself and needs no bias. Each
+  raised horizon hides light by its occluder's distance: less from 38.5 % of the radius on and none beyond it, as a ray
+  that meets it would. Where a depth leaps over what hides the light, as over a floor seen from walking height, the next
+  ones search the gap.
+- Blur: 5x5 texels, each weighted by how near it lies to the plane of the texel's own surface.
+- Upsampling: a lit pixel takes its four half-size neighbours by the same measure, so neither the blur nor the
+  half size carries a corner's darkness over the silhouette in front of it. A wire that passes between the half-size
+  texels lies on none of their surfaces and keeps its light.
+
+Both targets hold the occlusion and the surface's nearness, 1 / distance to a factor, which tells surfaces apart. SSAO
+darkens the **ambient and IBL light only**, never the direct light, in both renderers, so it must read a depth before
+the scene is lit:
 
 - **Deferred**: the G-buffer's depth, in `DeferredRasterizer`'s `beforeLighting` hook, after the G-buffer turned
   sampleable.
@@ -215,9 +228,10 @@ a depth before the scene is lit:
   `shader-manifest.json` sets `spirvInvariantPosition`. `BuildIntegrity.EveryVertexShaderPositionIsInvariant` checks
   the binaries. Without SSAO the forward pass tests LessEqual too. A tie then goes to the last draw on both paths.
 - The deferred G-buffer pass tests LessEqual as well. Forward and deferred then cover a tie with the same surface.
-- The forward and deferred lighting read the blurred occlusion at their pixel through `SSAO_BINDING` and
-  `SceneUBO::screenOcclusion` (strength, 1 / extent) and multiply OxidANT's `screen_space_occlusion` into the ambient
-  term (`Resources/ShadersSlang/common/screen_occlusion.slang`); a BLEND surface takes none, as its texel belongs to the surface behind it.
+- The forward and deferred lighting read the blurred occlusion at their pixel and depth through `SSAO_BINDING` and
+  `SceneUBO::screenOcclusion` (strength, the depth at infinity) and multiply OxidANT's `screen_space_occlusion` into the
+  ambient term (`Resources/ShadersSlang/common/screen_occlusion.slang`); a BLEND surface takes none, as its texel belongs
+  to the surface behind it.
   The traced modes run no SSAO.
 - The occlusion starts white and sampleable; at strength 0 neither the prepass nor SSAO records and the factor is 1.
 - `KATAGLYPHIS_GPU_TIMING_JSON` names the scope `Ssao`, nested in `Main` as in the Rust renderer, prepass included.
@@ -233,6 +247,7 @@ The Renderer tab's POST section, with the Rust renderer's defaults and ranges (`
 | `auto_exposure_speed` | 3 per second | 0.1 to 10 |
 | `bloom_strength` | 0.6 | 0 to 2 |
 | `ssao_strength` | 0.7 | 0 to 1 |
+| `ssao_radius` | 0.6 scene units | 0.1 to 5 |
 | `tonemapper` | ACES | ACES, PBR Neutral, AgX |
 | `dither` | on | |
 
@@ -271,6 +286,10 @@ against the frame's own HDR capture:
 - `SsaoDarkensTheAmbientLightAndNeverTheDirectLight`: on both raster paths, the Sun alone renders byte-identical with
   SSAO at 0 and 1, and the sky alone darkens over 0.5 % of the frame by 3 levels or more (1.3 % on llvmpipe) and
   brightens no pixel.
+- `SsaoLeavesACornerTheLightThatRaysFind`: a floor, a wall and two cards before them, white under the sky alone, so a
+  pixel's radiance with SSAO over that without it is the occlusion. In the corner it stays within 0.08 (rms) and 0.03
+  (mean) of what 576 rays a point find. Open ground, also behind a card, and the cards keep over 95 % of their light, to
+  the cards' last pixel. Both raster paths, a radius of 0.6 and 0.3, and a centred, a docked and a grazing view.
 - `SsaoKeepsTheForwardPassesPickBetweenCoplanarSurfaces`: two coplanar quads, red drawn before green, lit by the Sun
   alone. The forward path renders them byte-identical with SSAO at 0 and 1, and green covers the tie in both.
 - `DeferredAndForwardPickTheSameCoplanarSurface`: the same quads on both raster paths. Green covers the tie on each.

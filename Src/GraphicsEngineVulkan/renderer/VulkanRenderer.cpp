@@ -227,7 +227,6 @@ Kataglyphis::VulkanRenderer::VulkanRenderer(Kataglyphis::Frontend::Window *in_wi
 void Kataglyphis::VulkanRenderer::updateUniforms(Scene *scene_data, Camera *camera_data, const RenderSettings &settings)
 {
     const GUISceneSharedVars &sceneSettings = settings.scene;
-    const vk::Extent2D extent = sceneExtent();
     // The docks cover the image's edges, so aspect and centre come from the part the scene shows through.
     const auto &scene_viewport = settings.renderer.scene_viewport;
     const ViewportFraction viewport =
@@ -322,11 +321,9 @@ void Kataglyphis::VulkanRenderer::updateUniforms(Scene *scene_data, Camera *came
     fillSceneUboCloudShadow(sceneUBO, sceneSettings.clouds_enabled, sceneSettings.cloud_shadows);
     fillSceneUboAmbientMaps(
       sceneUBO, sceneSettings.skybox_enabled, ambientMaps.baked(), ambientMaps.prefilteredTopMip());
-    // The lit fragments find their SSAO texel by their pixel, as the occlusion covers the whole image.
-    sceneUBO.screenOcclusion = glm::vec4(frameSsaoStrength(settings.renderer),
-      1.0F / static_cast<float>(std::max(extent.width, 1U)),
-      1.0F / static_cast<float>(std::max(extent.height, 1U)),
-      0.0F);
+    // By how far a depth lies below infinity's, 1 / distance, the lit fragments tell their surface's SSAO from another's.
+    sceneUBO.screenOcclusion =
+      glm::vec4(frameSsaoStrength(settings.renderer), -globalUBO.projection[2][2], 0.0F, 0.0F);
 }
 
 void Kataglyphis::VulkanRenderer::bindSsaoDepths()
@@ -2239,7 +2236,8 @@ void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuf
         if (source == Kataglyphis::VulkanRendererInternals::SsaoDepthSource::ForwardPrepass) {
             rasterizer.recordDepthPrepass(passes, scene, rasterizer_descriptor_sets, camera_frustum);
         }
-        ssaoStage.recordCommands(passes, image_index, source, globalUBO.projection);
+        ssaoStage.recordCommands(
+          passes, image_index, source, globalUBO.projection, frameSsaoRadius(frameSettings.renderer));
         gpuTiming.writeTimestamp(passes, GpuTimedPass::Ssao, false);
     };
 
@@ -2813,7 +2811,7 @@ void Kataglyphis::VulkanRenderer::createSharedRenderDescriptorResources()
       .addBinding(IBL_PREFILTERED_BINDING, vk::DescriptorType::eCombinedImageSampler, 1, ambient_map_stages)
       .addBinding(IBL_BRDF_LUT_BINDING, vk::DescriptorType::eCombinedImageSampler, 1, ambient_map_stages)
       // SSAO's occlusion, read by the forward and deferred lighting shaders' ambient term.
-      .addBinding(SSAO_BINDING, vk::DescriptorType::eCombinedImageSampler, 1, vk::ShaderStageFlagBits::eFragment)
+      .addBinding(SSAO_BINDING, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eFragment)
       // The raster lighting's tile-light grid; the traced modes loop over every light.
       .addBinding(TILE_LIGHT_GRID_BINDING, vk::DescriptorType::eStorageBuffer, 1, vk::ShaderStageFlagBits::eFragment)
       .addBinding(TILE_LIGHT_INDICES_BINDING, vk::DescriptorType::eStorageBuffer, 1, vk::ShaderStageFlagBits::eFragment)
@@ -2967,8 +2965,7 @@ void Kataglyphis::VulkanRenderer::writeTexturesForImage(uint32_t image_index)
     sharedRenderDescriptors.writeImage(image_index,
       SSAO_BINDING,
       ssaoStage.getOcclusion().getImageView(),
-      vk::ImageLayout::eShaderReadOnlyOptimal,
-      ssaoStage.getSampler());
+      vk::ImageLayout::eShaderReadOnlyOptimal);
 
     // Bound whether or not the clouds draw: SceneUBO::cloudShadow gates the read, not the descriptor.
     if (Kataglyphis::Texture *cloud_shadow = clouds.getCloudShadowTexture(); cloud_shadow != nullptr) {

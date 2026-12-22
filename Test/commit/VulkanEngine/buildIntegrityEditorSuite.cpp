@@ -474,6 +474,7 @@ TEST(BuildIntegrity, PostSettingsTakeTheRustRenderersDefaultsAndRanges)
           FrontendShared::kMaxAutoExposureSpeed },
         { "bloom_strength", defaults.bloom_strength, 0.0F, FrontendShared::kMaxBloomStrength },
         { "ssao_strength", defaults.ssao_strength, 0.0F, FrontendShared::kMaxSsaoStrength },
+        { "ssao_radius", defaults.ssao_radius, FrontendShared::kMinSsaoRadius, FrontendShared::kMaxSsaoRadius },
     };
     for (const auto &[field, value, lowest, highest] : floats) {
         const std::string rust = rust_default(field);

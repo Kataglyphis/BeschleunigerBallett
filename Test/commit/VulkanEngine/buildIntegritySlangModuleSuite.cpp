@@ -351,6 +351,10 @@ TEST(BuildIntegrity, NoShaderCopiesASharedLeafModule)
         { "common/vertex_pose.slang",
           std::regex(kDefines + R"((is_weighted|blend_joints|posed_normal|posed_tangent)\s*\()"),
           "a vertex pose" },
+        { "common/gtao.slang",
+          std::regex(R"(\bstatic\s+const\s+\w+\s+GTAO_\w+\s*=)"),
+          "an ambient-occlusion constant" },
+        { "common/gtao.slang", std::regex(kDefines + R"((gtao_(?!test_main\b)\w+))" + kGeneric), "an ambient-occlusion rule" },
         { "common/cloud_shadow.slang",
           std::regex(kDefines
                      + R"((cloud_shadow_space|cloud_shadow_texel_position|cloud_shadow_bake|cloud_shadow_bilinear)"

@@ -202,8 +202,8 @@ New in both:
 - [b] `Shared` **A shared SVGF denoiser** (L, plan N13; after the shared integrator and the reference mode).
 - [b] `Shared` **Ray-traced shadows and AO in the deferred raster path** (L, plan N14; after the TLAS
   update and SVGF).
-- [b] `Shared` **GTAO with bent normals; SSR with Hi-Z pyramids** (L + L, plan N15; after the C++ ambient
-  and IBL; the pyramid is C12's Hi-Z).
+- [ ] `Shared` **Bent normals from the GTAO; SSR with Hi-Z pyramids** (M + L, plan N15; the GTAO is in; the
+  pyramid is C12's Hi-Z).
 - [b] `Shared` **GPU particles** (XL, plan N16; parked behind the P2 work). The Rust half first, as the
   roadmap's compute-playground row.
 - [ ] `Shared` **Reversed-Z for the camera in both renderers** (L, plan N17). Owner 2026-11-19: reversed-Z

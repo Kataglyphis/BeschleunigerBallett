@@ -98,7 +98,8 @@ float4 fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, bool isFrontFa
         sceneUBO.punctualShadowCount, In.svPosition.xy, sceneUBO.lightTiles.xy);
     // The sky lights what the sun cannot reach, as far as the surface's occlusion and SSAO let it.
     float3 ambient = sceneUBO.dirLight.direction.w * resolved_occlusion(obj, material, In.texCoords)
-                     * scene_screen_occlusion(sceneUBO, In.svPosition, material.alphaMode == ALPHA_BLEND)
+                     * scene_screen_occlusion(sceneUBO, int2(In.svPosition.xy), In.svPosition.z,
+                                              material.alphaMode == ALPHA_BLEND)
                      * scene_cloud_ambient(sceneUBO, In.worldPosition, N)
                      * scene_sky_ambient(sceneUBO, N, V, albedo, metallic, roughness, f0, energy);
 

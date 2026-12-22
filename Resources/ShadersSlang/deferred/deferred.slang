@@ -154,7 +154,7 @@ float4 lighting_fs_main(FullscreenVsOut In) : SV_Target
                                         sceneUBO_lighting.lightTiles.xy);
     // The sky lights what the sun cannot reach, as far as the surface's occlusion and SSAO let it.
     float3 ambient = sceneUBO_lighting.dirLight.direction.w * s.occlusion
-                     * scene_screen_occlusion(sceneUBO_lighting, In.svPosition, false)
+                     * scene_screen_occlusion(sceneUBO_lighting, texel.xy, depth, false)
                      * scene_cloud_ambient(sceneUBO_lighting, s.position, s.n)
                      * scene_sky_ambient(sceneUBO_lighting, s.n, V, s.albedo, s.metallic, s.roughness, f0, energy);
 

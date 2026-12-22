@@ -47,6 +47,9 @@ inline constexpr float kDefaultBloomStrength = 0.6F;
 inline constexpr float kMaxBloomStrength = 2.0F;
 inline constexpr float kDefaultSsaoStrength = 0.7F;
 inline constexpr float kMaxSsaoStrength = 1.0F;
+inline constexpr float kDefaultSsaoRadius = 0.6F;
+inline constexpr float kMinSsaoRadius = 0.1F;
+inline constexpr float kMaxSsaoRadius = 5.0F;
 
 // The editor's range; NaN and the infinities take the default, as every other setting the renderer reads.
 inline float sanitizePostSetting(float value, float lowest, float highest, float fallback)
@@ -271,6 +274,8 @@ struct GUIRendererSharedVars
     bool dither = true;
     // How far SSAO darkens the ambient and IBL light, never the direct light; 0 turns it and its prepass off.
     float ssao_strength = kDefaultSsaoStrength;
+    // How far away an occluder still darkens a surface, in scene units.
+    float ssao_radius = kDefaultSsaoRadius;
 };
 
 // The manual EV a frame applies: the editor's range, the default for NaN.
@@ -284,6 +289,10 @@ inline float frameBloomStrength(const GUIRendererSharedVars &vars)
 // The SSAO strength a frame applies: the editor's range, the default for NaN; 0 records no SSAO pass.
 inline float frameSsaoStrength(const GUIRendererSharedVars &vars)
 { return sanitizePostSetting(vars.ssao_strength, 0.0F, kMaxSsaoStrength, kDefaultSsaoStrength); }
+
+// The SSAO radius a frame applies: the editor's range, the default for NaN.
+inline float frameSsaoRadius(const GUIRendererSharedVars &vars)
+{ return sanitizePostSetting(vars.ssao_radius, kMinSsaoRadius, kMaxSsaoRadius, kDefaultSsaoRadius); }
 
 /// A loaded glTF's first directional light: the unit direction towards it, as the editor stores it, and its colour.
 struct PublishedSun

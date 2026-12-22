@@ -131,6 +131,7 @@
   {"test": "GoldenRender.EditorShowsTheAdaptedExposure", "reason": "gap: editor Adapted row shows the reduced EV, blank with auto off"},
   {"test": "GoldenRender.BloomSpreadsABrightCardsEnergyAndConservesIt", "twin": "headless.rs::bloom_adds_energy_around_bright_sources"},
   {"test": "GoldenRender.SsaoDarkensTheAmbientLightAndNeverTheDirectLight", "twin": "headless.rs::ssao_darkens_the_ambient_light_and_never_the_direct_light"},
+  {"test": "GoldenRender.SsaoLeavesACornerTheLightThatRaysFind", "twin": "ambient_occlusion.rs::a_corner_darkens_as_rays_find_it_and_nothing_before_it_does"},
   {"test": "GoldenRender.SsaoKeepsTheForwardPassesPickBetweenCoplanarSurfaces", "reason": "gap: a depth tie on the forward path covers the same surface with SSAO on and off"},
   {"test": "GoldenRender.DeferredAndForwardPickTheSameCoplanarSurface", "reason": "gap: a depth tie covers the same surface on the forward and deferred paths"},
   {"test": "GoldenRender.HalfRenderScaleDrawsTheFullScalePictureInEveryMode", "twin": "render_scale.rs::a_half_scale_frame_fills_the_output_with_the_same_picture_from_a_quarter_of_the_pixels"},

@@ -104,9 +104,16 @@ The Slang modules under `common/` that entry points import and never emit direct
 - `third_party/OxidANT/shaders/common/cloud_upsample.slang` — the half-resolution cloud march's nearest
   half-texel depth and its depth-weighted four-texel upsample, behind
   `ICloudUpsampleTexels`, which each renderer's pass implements. Both.
-- `third_party/OxidANT/shaders/common/noise.slang` — 3D simplex noise + fractal Brownian motion, checked
-  on both targets by OxidANT's `third_party/OxidANT/shaders/tests/noise_test.slang`. No production shader
-  imports it yet.
+- `third_party/OxidANT/shaders/common/gtao.slang` — ground-truth ambient occlusion: the horizon on each side of a slice from its
+  samples' heights over the surface (`gtao_rise`, `gtao_horizon`), the light over it (`gtao_visible`), the light a
+  walk outwards loses (`gtao_side` over an `IGtaoSide`, which searches where a sample leaps over an edge), and what
+  keeps the half-size result to a pixel's own surface (`gtao_same_surface`, `gtao_upsample` over an `IGtaoTexels`);
+  a pixel no texel's surface reaches, as on a wire, keeps its light.
+  `ssao.slang` runs it; this engine's forward and deferred lighting upsample through
+  `Resources/ShadersSlang/common/screen_occlusion.slang`. Both.
+- `third_party/OxidANT/shaders/common/noise.slang` — 3D simplex noise, fractal Brownian motion and the 8x8 Bayer tile
+  (`bayer_rank`), checked on both targets by OxidANT's `third_party/OxidANT/shaders/tests/noise_test.slang`. The dither
+  and SSAO read the tile; no production shader imports the noise yet.
 - `third_party/OxidANT/shaders/common/fullscreen.slang` — the fullscreen-triangle vertex trick
   (`vid/2*4-1`), used by every fullscreen pass on both sides. Its `uv` is the
   one per-target difference in shared code. uv (0,0) is always the target's
@@ -114,7 +121,7 @@ The Slang modules under `common/` that entry points import and never emit direct
   (`spirv`: `v = (y + 1) / 2`; every other target: `v = 1 - (y + 1) / 2`). The
   WGSL emit is byte-identical to the single formula it replaced.
   `fullscreen_uv_to_ndc` is its exact inverse, switched the same way, for the
-  passes that reconstruct a position from the uv (`deferred.slang` on SPIR-V, `ssao.slang` on WGSL). `fullscreen_ndc_to_uv` is the reverse, for a
+  passes that reconstruct a position from the uv (`deferred.slang` on SPIR-V, `ssao.slang` on both). `fullscreen_ndc_to_uv` is the reverse, for a
   projected point's texel (`ssao.slang`, `gpu_cull.slang`).
   `BuildIntegrity.NoShaderRedeclaresTheFullscreenUvMapping` fails on a
   hand-written copy in a `fullscreen` importer. A wrong V mirrors the frame

@@ -28,7 +28,6 @@ import kataglyphis.vulkan.color_attachment;
 import kataglyphis.vulkan.descriptor_set_group;
 import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.pipeline_builder;
-import kataglyphis.vulkan.sampler_builder;
 import kataglyphis.vulkan.shader_helper;
 import kataglyphis.vulkan.swapchain;
 import kataglyphis.vulkan.texture;
@@ -79,16 +78,6 @@ void Kataglyphis::VulkanRendererInternals::SsaoStage::init(const std::shared_ptr
 {
     device = in_device;
     vulkanSwapChain = swap_chain;
-
-    // The lit passes filter the half-resolution occlusion up; the edge clamps.
-    const vk::SamplerCreateInfo sampler_info = buildSamplerCreateInfo(vk::Filter::eLinear,
-      vk::SamplerAddressMode::eClampToEdge,
-      0.0F,
-      VK_FALSE,
-      1.0F,
-      vk::BorderColor::eFloatOpaqueWhite);
-    sampler = vkCheck(device->getLogicalDevice().createSampler(sampler_info), "Failed to create the SSAO sampler!");
-    debug::nameObject(device->getLogicalDevice(), sampler, "ssao");
 
     createFrameResources(commandPool, sceneExtent);
     createPipelines();
@@ -238,14 +227,15 @@ bool Kataglyphis::VulkanRendererInternals::SsaoStage::ready(uint32_t imageIndex)
 void Kataglyphis::VulkanRendererInternals::SsaoStage::recordCommands(vk::CommandBuffer commandBuffer,
   uint32_t imageIndex,
   SsaoDepthSource source,
-  const glm::mat4 &projection)
+  const glm::mat4 &projection,
+  float radius)
 {
     if (!ready(imageIndex)) {
         spdlog::error("SsaoStage::recordCommands: no set or pipeline for image {}", imageIndex);
         return;
     }
-    // OxidANT's radius, bias and intensity (render::forward::frame's write_uniforms); the image's last frame is done.
-    const SsaoUniforms values{ projection, glm::inverse(projection), glm::vec4(0.6F, 0.02F, 1.0F, 0.0F) };
+    // The image's last frame is done, so nothing reads its uniforms.
+    const SsaoUniforms values{ projection, glm::inverse(projection), glm::vec4(radius, 0.0F, 0.0F, 0.0F) };
     std::memcpy(uniforms[imageIndex].getMappedData(), &values, sizeof(values));
 
     const auto draw = [&](vk::Pipeline pipeline, uint32_t set, Texture &target) {
@@ -281,10 +271,6 @@ void Kataglyphis::VulkanRendererInternals::SsaoStage::cleanUp()
 
     destroyPipelines();
     releaseFrameResources();
-    if (sampler) {
-        device->getLogicalDevice().destroySampler(sampler);
-        sampler = nullptr;
-    }
 
     device.reset();
 }

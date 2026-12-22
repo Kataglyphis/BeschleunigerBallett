@@ -51,6 +51,15 @@ the GitHub releases themselves.
   A loaded scene starts its first clip.
 - The timing panel and `KATAGLYPHIS_GPU_TIMING_JSON` have the `Pose` pass.
 
+### Changed (2026-12-22, ground-truth ambient occlusion)
+
+- **SSAO is ground-truth ambient occlusion**, OxidANT's `gtao.slang`, in both renderers. A corner darkens as rays cast
+  from it find, a flat surface keeps all its light at any angle, and the occlusion stops at the silhouette in front of
+  it ([Post-processing](docs/source/post-processing.md)).
+- The Renderer tab has an SSAO radius, 0.1 to 5 scene units, 0.6 as before.
+- `SsaoStage`'s two half-size targets are RG16F: the occlusion and the nearness of its surface, 1.5 B/px more.
+- `GoldenRender.SsaoLeavesACornerTheLightThatRaysFind` compares each corner pixel with 576 cast rays.
+
 ### Changed (2026-12-22, the Windows Pester job is the hub's lane)
 
 - `windows-x64.yml`'s `pester-tests` job calls ANTfrastructure's `cmake-product-pester.yml` instead of its own 36 lines.

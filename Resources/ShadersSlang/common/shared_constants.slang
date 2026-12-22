@@ -19,7 +19,7 @@ static const int PUNCTUAL_SHADOW_MAP_BINDING = 7;
 static const int IBL_IRRADIANCE_BINDING = 8;
 static const int IBL_PREFILTERED_BINDING = 9;
 static const int IBL_BRDF_LUT_BINDING = 10;
-// SSAO's half-resolution occlusion (SsaoStage), which the raster paths' ambient light takes.
+// SSAO's half-size occlusion (SsaoStage), which the raster paths' ambient light takes.
 static const int SSAO_BINDING = 11;
 // The tile-light grid the raster lighting reads: each tile's [count, offset], then the light indices behind them.
 static const int TILE_LIGHT_GRID_BINDING = 12;
