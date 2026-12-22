@@ -64,6 +64,7 @@ geometry/material data arrive via buffer-device-address (`ObjectDescription`
 → vertex/index/material-id/material arrays). The record path dispatches only
 when a TLAS exists: during the async model load there is nothing to trace
 against, and dispatching anyway used to consume never-written descriptor sets.
+A playing clip restarts the mean on every frame ([Animation](animation.md)).
 
 Neither the bounce ray nor the NEE shadow ray traces `RAY_FLAG_FORCE_OPAQUE`.
 A ray query has no any-hit stage, so glTF MASK cut-outs are alpha-tested in

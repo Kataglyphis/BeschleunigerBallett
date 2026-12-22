@@ -34,6 +34,7 @@ RenderStage loggingStage(const std::string &name, int order, std::vector<std::st
 TEST(RenderStageRegistry, BuiltInSlotsKeepTheFrameOrder)
 {
     namespace Order = Kataglyphis::RenderStageOrder;
+    EXPECT_LT(Order::Pose, Order::ShadowCascades) << "every pass that draws or traces a mesh reads its posed vertices";
     EXPECT_LT(Order::ShadowCascades, Order::PunctualShadows);
     EXPECT_LT(Order::PunctualShadows, Order::Main);
     EXPECT_LT(Order::PunctualShadows, Order::CloudShadow);

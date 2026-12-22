@@ -121,6 +121,11 @@ The Slang modules under `common/` that entry points import and never emit direct
   about its horizontal centre line, which a vertically symmetric test scene
   cannot show; `GoldenRender.WorldUpIsScreenUp` (C++) and
   `world_up_is_screen_up` (OxidANT `third_party/OxidANT/crates/webgpu_renderer/tests/headless.rs`) pin it.
+- `third_party/OxidANT/shaders/common/vertex_pose.slang` — how a pose moves a vertex. It tells whether a joint holds the
+  vertex at all (`is_weighted`), blends its four joints' matrices (`blend_joints`) and brings its normal
+  and tangent along (`posed_normal`, `posed_tangent`, whose handedness turns with a mirror). This engine's
+  `Resources/ShadersSlang/compute/pose_vertices.slang` writes the posed vertices once a frame ([Animation](animation.md)); OxidANT's
+  `third_party/OxidANT/shaders/forward/forward.slang` skins in its vertex stages. Both.
 - `Resources/ShadersSlang/common/material_fetch.slang` — the `objectDescription` binding and the
   `fetch_object_description`/`fetch_material` lookups on it. Spirv only: the
   raster (`rasterizer.slang`, `deferred.slang`, `shadow_map.slang`),

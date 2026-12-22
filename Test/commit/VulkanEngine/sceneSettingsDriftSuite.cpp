@@ -13,6 +13,7 @@
 #include "common/LightDirection.hpp"
 #include "common/SceneUboMarshal.hpp"
 #include "common/host_device_shared_vars.hpp"
+#include "oxidant_bridge/animation.h"
 #include "oxidant_bridge/settings.h"
 #include "scene/atmospheric_effects/clouds/CloudDispatch.hpp"
 
@@ -79,6 +80,23 @@ TEST(SceneSettingsDrift, DefaultsMatchOxidantsFieldByField)
     EXPECT_EQ(defaults.directional_light_ambient, rust.sun.ambient);
     EXPECT_EQ(vec3Of(defaults.directional_light_color), vec3Of(rust.sun.color));
     EXPECT_EQ(vec3Of(defaults.directional_light_direction), vec3Of(rust.sun.direction));
+}
+
+// The clock is not one of OxidANT's settings: its start and its speed range come over the animation bridge.
+TEST(SceneSettingsDrift, AScenesClockStartsAndRangesAsOxidants)
+{
+    const GUISceneSharedVars defaults{};
+    const kataglyphis::oxidant::animation::Playback rust = kataglyphis::oxidant::animation::default_playback();
+    EXPECT_EQ(defaults.animation.clip, rust.clip);
+    EXPECT_EQ(defaults.animation.playing, rust.playing);
+    EXPECT_EQ(defaults.animation.speed, rust.speed);
+    EXPECT_EQ(defaults.animation.timeS, rust.time_s);
+
+    const kataglyphis::oxidant::animation::SpeedRange speeds = kataglyphis::oxidant::animation::speed_range();
+    const Kataglyphis::AnimationSpeedRange slider = Kataglyphis::animationSpeedRange();
+    EXPECT_EQ(slider.min, speeds.min);
+    EXPECT_EQ(slider.max, speeds.max);
+    EXPECT_LT(slider.min, slider.max) << "a slider without a range steers nothing";
 }
 
 TEST(SceneSettingsDrift, RangesMatchTheEditorsBounds)

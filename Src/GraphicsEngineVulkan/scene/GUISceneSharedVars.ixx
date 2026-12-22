@@ -8,6 +8,9 @@ module;
 
 export module kataglyphis.vulkan.gui_scene_shared_vars;
 
+// Re-exported: the settings hold the scene's clock.
+export import kataglyphis.vulkan.animation_clock;
+
 // The one table of shadow-map resolutions; the combo's labels
 // (GUISceneSharedVars::available_shadow_map_resolutions) and every consumer
 // of shadow_map_res_index must derive from this array instead of re-typing
@@ -161,4 +164,7 @@ export struct GUISceneSharedVars
     bool model_transform_changed = false;
     float model_position[3] = { 0.f, 0.f, 0.f };
     float model_rotation[3] = { 0.f, 0.f, 0.f };
+
+    // The app plays it on every frame, and a load that lands starts it over.
+    Kataglyphis::AnimationClock animation;
 };

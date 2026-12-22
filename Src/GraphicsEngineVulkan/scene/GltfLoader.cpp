@@ -26,6 +26,7 @@ module kataglyphis.vulkan.gltf_loader;
 
 import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.model;
+import kataglyphis.vulkan.model_rig;
 import kataglyphis.vulkan.texture;
 import kataglyphis.vulkan.mesh_range;
 import kataglyphis.vulkan.model_assembly;
@@ -80,6 +81,7 @@ void GltfLoader::adoptParsed(GltfLoader &&other)
     punctualLights = std::move(other.punctualLights);
     sun = other.sun;
     metadata = std::move(other.metadata);
+    rig = std::move(other.rig);
     textureDecodeThread = other.textureDecodeThread;
     // The moved-from loader reads as unparsed, not as a second view of these arrays.
     other.clearParsed();
@@ -100,8 +102,13 @@ std::shared_ptr<Model> GltfLoader::uploadParsed()
     const std::size_t mesh_count = std::max<std::size_t>(meshRanges.size(), 1);
     upload_bytes += vertices.size_bytes() + mesh_indices.size_bytes() + mesh_material_indices.size_bytes()
                     + materials.size() * sizeof(ObjMaterial) * mesh_count;
-    // Every upload's start is aligned in the ring: four buffers per mesh and one chain per texture.
-    upload_bytes += static_cast<std::size_t>(UploadBatch::kOffsetAlignment) * (textures.size() + 4 * mesh_count);
+    // Every upload's start is aligned in the ring: four buffers per mesh, one chain per texture, and the rig's.
+    std::size_t uploads = textures.size() + 4 * mesh_count;
+    if (rig != nullptr) {
+        upload_bytes += ModelRig::uploadBytes(*rig);
+        uploads += ModelRig::kUploads;
+    }
+    upload_bytes += static_cast<std::size_t>(UploadBatch::kOffsetAlignment) * uploads;
     std::vector<Texture> staged(textures.size());
     std::vector<unsigned char> recorded(textures.size(), 0);
     {
@@ -123,6 +130,7 @@ std::shared_ptr<Model> GltfLoader::uploadParsed()
         // One mesh per glTF primitive; each shares the full materials array (materialIndex keeps original indices).
         addMeshesForRangesInPlace(
           *model, device, command_pool, vertices, mesh_indices, mesh_material_indices, materials, meshRanges, batch);
+        if (rig != nullptr) { model->setRig(ModelRig::upload(device, *rig, batch)); }
         std::ignore = batch.finish();
         uploadSubmits = batch.submitCount();
         model->setUploadTicket(batch.ticket());
@@ -159,6 +167,8 @@ void GltfLoader::clearParsed()
     punctualLights.clear();
     sun.reset();
     metadata = {};
+    // Its arrays view the bridge's.
+    rig.reset();
     textureDecodeThread = {};
     bridge.reset();
 }

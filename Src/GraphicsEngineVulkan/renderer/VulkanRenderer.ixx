@@ -35,6 +35,7 @@ import kataglyphis.vulkan.gui_overlay;
 import kataglyphis.vulkan.frustum;
 import kataglyphis.vulkan.instance;
 import kataglyphis.vulkan.path_tracing;
+import kataglyphis.vulkan.pose_pass;
 import kataglyphis.vulkan.post_stage;
 import kataglyphis.vulkan.exposure_stage;
 import kataglyphis.vulkan.bloom_stage;
@@ -303,12 +304,22 @@ class VulkanRenderer
     void applyPunctualShadowSlots(std::vector<glm::vec4> &packedLights);
     void handleModelTransformChange(const GUISceneSharedVars &sceneSettings);
     // Queues the moved models' light rows and TLAS instances for the next frame's command buffer; false when the
-    // change needs the full scene refresh (another light count, a reallocated shadow cube array, no TLAS to update).
+    // change needs the full scene refresh (what queueLightUpdate names, or no TLAS to update).
     [[nodiscard]] bool queueTransformUpdate();
-    // Records what queueTransformUpdate queued, before any pass reads the lights or traces the TLAS.
+    // The light rows alone; false when a change needs the full scene refresh: another light count, new shadow cubes.
+    [[nodiscard]] bool queueLightUpdate();
+    // Records what the two above queued, before any pass reads the lights or traces the TLAS.
     void recordTransformUpdate(vk::CommandBuffer commandBuffer);
     std::vector<glm::vec4> pendingLightRows;
     bool tlasUpdatePending{ false };
+    // Brings the scene to `clock` and queues what the device needs of it; a scene that already stands there is free.
+    void poseScene(const AnimationClock &clock);
+    // Poses the vertices on the device, and for a traced frame the acceleration structures over them.
+    void recordPoseStage(const RenderStageFrame &frame);
+    // The vertices are at an older pose than the scene's boxes, until a frame that poses them is submitted.
+    bool posePending{ false };
+    // Raster frames posed the vertices since the last traced one, which left the posed meshes' BLAS behind.
+    bool posedBlasStale{ false };
     // Every renderer drain goes through here, so a test can count them.
     vk::Result waitForDeviceIdle();
     std::uint64_t deviceIdleWaits{ 0 };
@@ -486,6 +497,8 @@ class VulkanRenderer
     Kataglyphis::VulkanRendererInternals::FxaaStage fxaaStage;
     // The histogram and the exposure buffer post reads; declared before postDescriptors, which bind that buffer.
     Kataglyphis::VulkanRendererInternals::ExposureStage exposureStage;
+    // OxidANT's poses into the vertex buffers of the meshes a clip moves.
+    Kataglyphis::VulkanRendererInternals::PosePass posePass;
     // The settings' clock at the last reduce, whose difference is the adaptation's frame time.
     double lastExposureSeconds{ 0.0 };
     [[nodiscard]] Kataglyphis::VulkanRendererInternals::ExposureFrameParams exposureFrameParams();

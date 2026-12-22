@@ -161,12 +161,9 @@ New in both:
 - [b] `C++` **LOD chains at load time from Rust's QEM** (L, plan B11; per-level material ids first).
   Harden `qem.rs` (`remap[i]` panics on bad indices), return each level's error, pick the level by
   screen-space error at draw time; shadows and BLAS keep full detail.
-- [ ] `C++` **glTF animation through one Rust animator** (XL, plan B12; the skin's rest pose is in since Phase
-  5). Owner 2026-11-19: C++ animates, so FlatModel carries the animation data instead of a baked snapshot.
-  Extract the animator from `ForwardRenderer` into a wgpu-free crate first; skinning in shared Slang, a
-  compute pre-skin with a BLAS update for the traced modes. Since Phase 6 `load_flat` reverses a triangle
-  whose joints mirror space at the rest pose; a pose that changes a joint's mirror sign needs the winding per
-  frame, or both faces drawn.
+- [ ] `Shared` **A joint that mirrors in the middle of a clip shows a single-sided skin's inside** (S; both
+  renderers animate since 2026-12-22). A skin keeps the winding its file's pose gives each triangle, since a
+  triangle's corners can hang from joints of either sign. Drawing both faces while a joint is mirrored closes it.
 - [ ] `C++` **GPU occlusion culling, then multi-draw indirect** (L + L, plan C12). A Hi-Z pyramid
   (R32Float over single-mip storage views), not occlusion queries (owner 2026-11-19; the Rust roadmap's
   queries row changes with it). GPU frustum culling alone gains nothing over the exact CPU cull.

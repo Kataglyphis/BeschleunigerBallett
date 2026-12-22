@@ -23,6 +23,8 @@ import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.model;
 import kataglyphis.vulkan.obj_material;
 import kataglyphis.vulkan.vertex;
+// Re-exported: getRig() returns a ParsedRig.
+export import kataglyphis.vulkan.model_rig;
 // Re-exported: setUploadQueue takes an UploadQueue.
 export import kataglyphis.vulkan.upload_queue;
 // Re-exported: MeshRange appears in getMeshRanges()'s return type, so consumers
@@ -158,6 +160,9 @@ class GltfLoader
     /// The file's cameras, its credit and the vertices' world-space box.
     const SceneMetadata &getMetadata() const { return metadata; }
 
+    /// The file's clips and what they move; null for a file without a clip.
+    const ParsedRig *getRig() const { return rig.get(); }
+
     /// The thread whose parseCpu decoded the textures, so a test sees the device thread decodes none.
     std::thread::id getTextureDecodeThread() const { return textureDecodeThread; }
 
@@ -203,6 +208,7 @@ class GltfLoader
     std::vector<PunctualLight> punctualLights;
     std::optional<PunctualLight> sun;
     SceneMetadata metadata;
+    std::shared_ptr<const ParsedRig> rig;
     std::thread::id textureDecodeThread;
     std::size_t uploadSubmits = 0;
     std::string parseError;

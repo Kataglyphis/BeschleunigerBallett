@@ -7,8 +7,12 @@ module;
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 export module kataglyphis.vulkan.gui_renderer_shared_vars;
+
+// Re-exported: the feedback lists the loaded model's clips.
+export import kataglyphis.vulkan.animation_clock;
 
 export namespace Kataglyphis::VulkanRendererInternals::FrontendShared {
 enum class RasterizationMode { Forward, Deferred };
@@ -72,6 +76,7 @@ enum class GpuTimedPass : int {
     Bloom,
     Ssao,
     CloudShadow,
+    Pose,
     Count
 };
 
@@ -96,6 +101,7 @@ inline constexpr std::array GPU_TIMED_PASS_NAMES = std::to_array<const char *>({
   "Bloom",
   "  SSAO",
   "Cloud shadow",
+  "Pose (compute)",
 });
 inline constexpr int GPU_TIMED_PASS_COUNT = static_cast<int>(GPU_TIMED_PASS_NAMES.size());
 // The Rust renderer's AVERAGE_WINDOW: the GUI and the renderer smooth pass times over the same frames.
@@ -124,6 +130,7 @@ inline constexpr std::array GPU_TIMED_PASS_EXPORT_NAMES = std::to_array<const ch
   "Bloom",
   "Ssao",
   "CloudShadow",
+  "Pose",
 });
 
 // The pass whose scope encloses each one, Count for a top-level pass: a frame sum adds only the top level.
@@ -144,6 +151,7 @@ inline constexpr std::array GPU_TIMED_PASS_PARENTS = std::to_array<GpuTimedPass>
   GpuTimedPass::Count,
   GpuTimedPass::Count,
   GpuTimedPass::Main,
+  GpuTimedPass::Count,
   GpuTimedPass::Count,
 });
 
@@ -297,6 +305,8 @@ struct RendererFeedback
     bool tracingReady = false;
     /// The scene's model as the load named it, empty while it holds none.
     std::string loadedModelPath;
+    /// The loaded model's clips, which the inspector lists and the app plays; empty for a still one.
+    std::vector<Kataglyphis::AnimationClip> animationClips;
 
     // Per-pass GPU timings.
     GpuTimings gpuTimings;

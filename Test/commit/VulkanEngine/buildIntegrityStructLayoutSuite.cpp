@@ -25,9 +25,11 @@
 #include "renderer/SceneUBO.hpp"
 #include "renderer/SsaoUniforms.hpp"
 #include "renderer/pushConstants/PushConstantPathTracing.hpp"
+#include "renderer/pushConstants/PushConstantPose.hpp"
 #include "renderer/pushConstants/PushConstantPost.hpp"
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
 #include "renderer/pushConstants/PushConstantRayTracing.hpp"
+#include "scene/animation/RigTypes.hpp"
 #include "scene/sky_box/SkyUniforms.hpp"
 #include "shared/scene/ObjMaterial.hpp"
 #include "shared/scene/Vertex.hpp"
@@ -38,10 +40,15 @@ using namespace Kataglyphis::TestSupport::BuildIntegrity;
 
 namespace {
 
+using Kataglyphis::PoseMatrix;
+using Kataglyphis::PoseWeight;
+using Kataglyphis::RigDelta;
+using Kataglyphis::RigVertex;
 using Kataglyphis::ShadowPushConstants;
 using Kataglyphis::VulkanRendererInternals::DirectionalLightData;
 using Kataglyphis::VulkanRendererInternals::GlobalUBO;
 using Kataglyphis::VulkanRendererInternals::PushConstantPathTracing;
+using Kataglyphis::VulkanRendererInternals::PushConstantPose;
 using Kataglyphis::VulkanRendererInternals::PushConstantPost;
 using Kataglyphis::VulkanRendererInternals::PushConstantRasterizer;
 using Kataglyphis::VulkanRendererInternals::PushConstantRaytracing;
@@ -293,7 +300,8 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
             { "index_address", offsetof(ObjectDescription, index_address) },
             { "material_index_address", offsetof(ObjectDescription, material_index_address) },
             { "material_address", offsetof(ObjectDescription, material_address) },
-            { "texture_offset", offsetof(ObjectDescription, texture_offset) } },
+            { "texture_offset", offsetof(ObjectDescription, texture_offset) },
+            { "winding_reversed", offsetof(ObjectDescription, winding_reversed) } },
           sizeof(ObjectDescription),
           alignof(ObjectDescription) },
         { "ObjMaterial_natural",
@@ -360,6 +368,41 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
             { "skybox_yaw", offsetof(PushConstantPathTracing, skybox_yaw) } },
           sizeof(PushConstantPathTracing),
           alignof(PushConstantPathTracing) },
+        { "PushConstantPose_std430",
+          { { "rig_vertices", offsetof(PushConstantPose, rig_vertices) },
+            { "rig_deltas", offsetof(PushConstantPose, rig_deltas) },
+            { "matrices", offsetof(PushConstantPose, matrices) },
+            { "weights", offsetof(PushConstantPose, weights) },
+            { "vertices", offsetof(PushConstantPose, vertices) },
+            { "vertex_count", offsetof(PushConstantPose, vertex_count) },
+            { "weight_count", offsetof(PushConstantPose, weight_count) },
+            { "first_vertex", offsetof(PushConstantPose, first_vertex) } },
+          sizeof(PushConstantPose),
+          alignof(PushConstantPose) },
+        // What pose_vertices.slang reads of a clip: OxidANT's parse and pose, in RigTypes.hpp's structs.
+        { "RigVertex_natural",
+          { { "position", offsetof(RigVertex, position) },
+            { "normal", offsetof(RigVertex, normal) },
+            { "tangent", offsetof(RigVertex, tangent) },
+            { "joints", offsetof(RigVertex, joints) },
+            { "weights", offsetof(RigVertex, weights) } },
+          sizeof(RigVertex),
+          alignof(RigVertex) },
+        { "RigDelta_natural",
+          { { "position", offsetof(RigDelta, position) },
+            { "normal", offsetof(RigDelta, normal) },
+            { "tangent", offsetof(RigDelta, tangent) } },
+          sizeof(RigDelta),
+          alignof(RigDelta) },
+        { "PoseWeight_natural",
+          { { "target", offsetof(PoseWeight, target) }, { "weight", offsetof(PoseWeight, weight) } },
+          sizeof(PoseWeight),
+          alignof(PoseWeight) },
+        { "PoseMatrix_natural",
+          { { "rows", offsetof(PoseMatrix, rows) } },
+          sizeof(PoseMatrix),
+          alignof(PoseMatrix),
+          { { "rows", sizeof(glm::vec4) } } },
         { "PushConstantPost_std430",
           { { "clouds_enabled", offsetof(PushConstantPost, clouds_enabled) },
             { "bloom_strength", offsetof(PushConstantPost, bloom_strength) },

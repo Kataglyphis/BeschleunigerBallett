@@ -28,7 +28,8 @@ renderer (native + browser), build automation, packaging, testing, documentation
 
 ## Highlights
 
-- **Vulkan renderer in C++23 modules:** forward and deferred, ray and path tracing, PBR, cascaded shadows, skybox, clouds, FXAA.
+- **Vulkan renderer in C++23 modules:** forward, deferred, ray traced and path traced. PBR, glTF animation, cascaded
+  shadows, skybox, clouds, FXAA.
 - **A docked Dear ImGui editor:** outliner, model library, inspector, a profiler with per-pass GPU timings, DPI-aware; F1 hides it.
 - **Fail-fast engine plumbing:** VMA memory, async uploads, a persisted `VkPipelineCache`, exceptions disabled project-wide.
 - **A Rust WebGPU sibling renderer** from [OxidANT](https://github.com/Kataglyphis/OxidANT), native and
@@ -71,6 +72,7 @@ Prerequisites, both platforms, the scenes, packaging and troubleshooting:
 | Model loading | [docs/source/model-loading.md](docs/source/model-loading.md) |
 | Model formats: the OBJ and glTF readers | [docs/source/model-formats.md](docs/source/model-formats.md) |
 | Async model loading, multi-mesh files | [docs/source/async-model-loading.md](docs/source/async-model-loading.md) |
+| glTF animation: the clock, the pose pass, the traced modes | [docs/source/animation.md](docs/source/animation.md) |
 | Path tracing | [docs/source/path-tracing.md](docs/source/path-tracing.md) |
 | Render scale, SSAO, exposure, bloom, tonemap | [docs/source/post-processing.md](docs/source/post-processing.md) |
 | Volumetric clouds | [docs/source/clouds.md](docs/source/clouds.md) |

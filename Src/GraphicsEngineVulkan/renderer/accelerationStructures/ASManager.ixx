@@ -8,6 +8,7 @@
 #include <vulkan/vulkan.hpp>
 
 #include "renderer/FrameRetireQueue.hpp"
+#include "renderer/accelerationStructures/BlasParts.hpp"
 #include "renderer/accelerationStructures/BottomLevelAccelerationStructure.hpp"
 #include "renderer/accelerationStructures/TopLevelAccelerationStructure.hpp"
 
@@ -85,6 +86,8 @@ class ASManager
     // Records the instances' new transforms and an in-place TLAS update into a frame's command buffer; false, recording
     // nothing, when canUpdateTLAS is not.
     bool recordTLASUpdate(vk::CommandBuffer commandBuffer, Kataglyphis::Scene *scene);
+    // Updates the posed meshes' BLAS, then the TLAS, in place after the pose pass; false when canUpdateTLAS is not.
+    bool recordPoseUpdate(vk::CommandBuffer commandBuffer, Kataglyphis::Scene *scene);
 
     // What the builds since the last call replaced, for the caller to release once no frame in flight reads it.
     [[nodiscard]] Retired takeRetired() { return std::exchange(retired, {}); }
@@ -92,6 +95,8 @@ class ASManager
     // Test instrumentation: a transform change must update the TLAS, not build it again.
     [[nodiscard]] std::uint64_t getTlasBuildCount() const { return tlasBuildCount; }
     [[nodiscard]] std::uint64_t getTlasUpdateCount() const { return tlasUpdateCount; }
+    // Every BLAS a pose updated in place, so a test sees that raster frames update none and that still parts never are.
+    [[nodiscard]] std::uint64_t getBlasUpdateCount() const { return blasUpdateCount; }
     // Test seam, called only by the renderer's: drops the TLAS the way a failed createTLAS leaves it.
     void simulateMissingTlasForTesting()
     {
@@ -130,16 +135,17 @@ class ASManager
         std::vector<VulkanBuffer> transient;
         // The geometry the BLAS builds read: a replace may retire a model behind frames submitted before this build.
         std::vector<std::shared_ptr<Model>> models;
-        // The compacted sizes of the BLAS this batch builds, readable once its submit is done.
+        // The compacted sizes of the still BLAS this batch builds, readable once its submit is done.
         vk::QueryPool compactionSizes;
-        std::size_t compactionFirst = 0;
+        std::vector<std::size_t> compactionSlots;
         std::vector<vk::AccelerationStructureKHR> compactionHandles;
     };
     struct PendingCompaction
     {
         std::uint64_t built = 0;
         vk::QueryPool sizes;
-        std::size_t first = 0;
+        // Ascending places in `blas`, one per handle.
+        std::vector<std::size_t> slots;
         std::vector<vk::AccelerationStructureKHR> handles;
     };
 
@@ -159,9 +165,11 @@ class ASManager
     std::uint64_t testGateValue = 0;
 
     std::vector<BottomLevelAccelerationStructure> blas;
-    // blas[i] was built from blasModels[i]; a model the scene no longer holds at index i invalidates it and the rest.
+    // blas[i] holds blasParts[i]'s meshes of blasModels[i]; a model gone from its index invalidates it and later parts.
+    std::vector<BlasPart> blasParts;
     std::vector<std::weak_ptr<Model>> blasModels;
     std::uint64_t blasBuildCount = 0;
+    std::uint64_t blasUpdateCount = 0;
     TopLevelAccelerationStructure tlas;
     // The models and BLAS the TLAS's instances name, in instance order.
     std::vector<std::weak_ptr<Model>> tlasModels;
@@ -171,20 +179,23 @@ class ASManager
     // Replaced BLAS and TLAS, kept until takeRetired; cleanUp releases them on an idle device.
     Retired retired;
 
-    // One instance per model: its BLAS, its transform and its first mesh's flat index.
+    // Each of the scene's instances' first mesh, by its flat index.
+    [[nodiscard]] std::vector<uint32_t> partMeshBases(const Kataglyphis::Scene &scene) const;
+    // One instance per BLAS: its model's transform and its first mesh's flat index.
     [[nodiscard]] std::vector<vk::AccelerationStructureInstanceKHR> tlasInstances(const VulkanDevice &device,
       const Kataglyphis::Scene &scene,
-      const std::vector<uint32_t> &meshBaseOffsets) const;
+      const std::vector<uint32_t> &partMeshBases) const;
     void releaseTLAS();
     // Records the instances' current transforms and BLAS addresses and an in-place TLAS update; canUpdateTLAS holds.
     void recordInstanceUpdate(vk::CommandBuffer commandBuffer, Kataglyphis::Scene *scene);
 
-    // Records one BLAS per model from blas.size() on, and their compacted-size query, into `batch`.
+    // Records a BLAS per part of the models from blasModels.size() on, and the still ones' compacted-size query.
     bool createBLAS(const std::shared_ptr<VulkanDevice> &device, BuildBatch &batch, Kataglyphis::Scene *scene);
     // Records the TLAS build into `batch`; false, keeping the previous TLAS, when the scene cannot be built.
     bool createTLAS(const std::shared_ptr<VulkanDevice> &device, BuildBatch &batch, Kataglyphis::Scene *scene);
 
-    void destroyBLASFrom(std::size_t first);
+    // Retires the BLAS of every model from `firstModel` on.
+    void destroyBLASFrom(std::size_t firstModel);
 
     // Copies the BLAS `pending` queried compacted and points the TLAS at the copies, once their sizes are readable.
     void compactBLAS(Kataglyphis::Scene *scene, PendingCompaction &&pending);
@@ -206,10 +217,15 @@ class ASManager
       std::size_t index);
 
     static void createAccelerationStructureInfosBLAS(const std::shared_ptr<VulkanDevice> &device,
+      bool posed,
       BuildAccelerationStructure &build_as_structure,
       BlasInput &blas_input,
       vk::DeviceSize &current_scratch_size,
       vk::DeviceSize &current_size);
+
+    // The geometry of one part's meshes, which a build and every later update must describe alike.
+    [[nodiscard]] static BlasInput
+      blasInputOf(const std::shared_ptr<VulkanDevice> &device, Model &model, const BlasPart &part);
 
     static void objectToVkGeometryKHR(const std::shared_ptr<VulkanDevice> &device,
       Kataglyphis::Mesh *mesh,

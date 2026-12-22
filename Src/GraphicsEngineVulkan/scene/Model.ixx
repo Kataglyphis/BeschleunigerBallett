@@ -16,6 +16,8 @@ import kataglyphis.vulkan.texture;
 import kataglyphis.vulkan.upload_queue;
 import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.vertex;
+// Re-exported: ModelRig and what its pose changed are the rig accessors' types.
+export import kataglyphis.vulkan.model_rig;
 export import kataglyphis.vulkan.punctual_light;
 // Re-exported: SceneMetadata is getMetadata()'s return type.
 export import kataglyphis.vulkan.scene_framing;
@@ -63,6 +65,14 @@ class Model
     /// The document's KHR_lights_punctual lights in model space; `model` places them like the meshes.
     const std::vector<PunctualLight> &getPunctualLights() const { return punctualLights; }
     void setPunctualLights(std::vector<PunctualLight> lights) { punctualLights = std::move(lights); }
+    /// The file's clips and the vertices they pose; none for a file without a clip.
+    void setRig(std::unique_ptr<ModelRig> newRig) { rig = std::move(newRig); }
+    [[nodiscard]] const ModelRig *getRig() const { return rig.get(); }
+    /// How many of the meshes, its last ones, a clip moves.
+    [[nodiscard]] uint32_t getPosedMeshCount() const
+    { return rig != nullptr ? static_cast<uint32_t>(rig->getParts().size()) : 0; }
+    /// Brings the lights and the posed meshes' boxes and windings to `clock`; the pose pass brings the vertices.
+    PoseChange pose(const AnimationClock &clock);
     /// The document's first directional light, which the editor adopts as its Sun; none for an OBJ.
     const std::optional<PunctualLight> &getSun() const { return sun; }
     void setSun(const std::optional<PunctualLight> &newSun) { sun = newSun; }
@@ -87,6 +97,7 @@ class Model
     std::vector<PunctualLight> punctualLights;
     std::optional<PunctualLight> sun;
     SceneMetadata metadata;
+    std::unique_ptr<ModelRig> rig;
     UploadTicket uploadTicket;
 
     std::vector<Texture> modelTextures;

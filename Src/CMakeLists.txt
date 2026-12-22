@@ -20,6 +20,7 @@ corrosion_add_cxxbridge(
   kataglyphis_cxx_bridge
   FILES
   gltf.rs
+  animation.rs
   diagnostics.rs
   settings.rs
   render_scale.rs

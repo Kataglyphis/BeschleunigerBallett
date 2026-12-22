@@ -145,6 +145,7 @@ Kataglyphis::VulkanRenderer::VulkanRenderer(Kataglyphis::Frontend::Window *in_wi
     // Before the post descriptors, which bind its buffer; the first frame's reduce writes the starting EV.
     exposureStage.init(device, vulkanSwapChain.getNumberSwapChainImages(), manualExposureEv(settings.renderer));
     lastExposureSeconds = settings.time_seconds;
+    posePass.init(device, vulkanSwapChain.getNumberSwapChainImages());
 
     createSynchronization();
 
@@ -598,6 +599,8 @@ void Kataglyphis::VulkanRenderer::updateStateDueToUserInput(const RenderSettings
     handleShadowResolutionChange(sceneSettings);
     // The load just published resets the inspector, so its pending transform belongs to the replaced model.
     if (!published_load) { handleModelTransformChange(sceneSettings); }
+    // Its clock too: the new model starts at its first clip's start, where applyRendererFeedback puts the editor's.
+    poseScene(published_load ? AnimationClock{} : sceneSettings.animation);
     handleModelReloadRequest(sceneSettings);
     publishLoadProgress();
     handleFrameSceneRequest(sceneSettings);
@@ -615,6 +618,8 @@ void Kataglyphis::VulkanRenderer::publishLoadedModel()
     output.publishedModelIndex =
       sceneConfig::modelIndexOf(sceneConfig::getAvailableModelPaths(), scene->getLoadedModelPath());
     output.loadedModelPath = scene->getLoadedModelPath();
+    const std::span<const AnimationClip> clips = scene->getLoadedModelClips();
+    output.animationClips.assign(clips.begin(), clips.end());
     // The Sun is a glTF's first directional light, which no longer reaches the punctual-light rows.
     output.publishedSun.reset();
     // A glTF light points the way it shines; the editor stores the way towards it.
@@ -798,26 +803,45 @@ void Kataglyphis::VulkanRenderer::handleModelTransformChange(const GUISceneShare
     }
 }
 
+void Kataglyphis::VulkanRenderer::poseScene(const AnimationClock &clock)
+{
+    const ScenePoseChange change = scene->pose(clock);
+    if (!change.meshes && !change.lights) { return; }
+    posePending |= change.meshes;
+    // The traced world moved: no descriptor changes to reset the mean, so it restarts here.
+    pathTracingAccumulatedSamples = 0;
+    // A mesh's winding is part of its object description, which only the refresh uploads; a clip rarely mirrors one.
+    if (change.windings || !queueLightUpdate()) { refreshAfterSceneChange(false); }
+}
+
 bool Kataglyphis::VulkanRenderer::queueTransformUpdate()
+{
+    // No TLAS to update also takes the refresh, whose createTLAS builds one again.
+    const bool traced = device->supportsHardwareAcceleratedRRT();
+    if (traced && !asManager.canUpdateTLAS(scene)) { return false; }
+    if (!queueLightUpdate()) { return false; }
+    tlasUpdatePending = traced;
+    return true;
+}
+
+bool Kataglyphis::VulkanRenderer::queueLightUpdate()
 {
     std::vector<glm::vec4> rows = scene->packPunctualLights();
     if (rows.size() != punctualLightRowCount || rows.size() * sizeof(glm::vec4) > Kataglyphis::kMaxInlineUpdateBytes
         || !punctualLightBuffer.getBuffer()) {
         return false;
     }
-    // No TLAS to update also takes the refresh, whose createTLAS builds one again.
-    const bool traced = device->supportsHardwareAcceleratedRRT();
-    if (traced && !asManager.canUpdateTLAS(scene)) { return false; }
     const AABB bounds = sceneWorldBounds(*scene);
     std::vector<Kataglyphis::PunctualShadowSlot> slots = assignPunctualShadowSlots(rows, bounds.min, bounds.max);
     if (!punctualShadows.keepsCubeArray(slots)) { return false; }
 
     punctualShadowSlots = std::move(slots);
     punctualShadows.setSlots(punctualShadowSlots);
+    // A clip that moves meshes alone leaves the rows as they are, on the device or queued for it.
+    if (rows == cpuLightRows) { return true; }
     // The binner reads the moved lights from this frame on, as the frame's command buffer writes them first.
     cpuLightRows = rows;
     pendingLightRows = std::move(rows);
-    tlasUpdatePending = traced;
     return true;
 }
 
@@ -989,7 +1013,20 @@ void Kataglyphis::VulkanRenderer::shaderHotReload()
 void Kataglyphis::VulkanRenderer::registerBuiltInStages()
 {
     using Kataglyphis::VulkanRendererInternals::FrontendShared::GpuTimedPass;
-    std::array<RenderStage, 11> built_in{};
+    std::array<RenderStage, 12> built_in{};
+
+    // Before every pass that draws or traces the posed meshes.
+    built_in[11].name = "pose";
+    built_in[11].order = RenderStageOrder::Pose;
+    built_in[11].timedPass = GpuTimedPass::Pose;
+    built_in[11].labelColor = std::array{ 0.30F, 0.75F, 0.70F, 1.0F };
+    built_in[11].enabled = [this](const RenderStageFrame &frame) {
+        return posePending || (posedBlasStale && frame.tracingOwnsFrame);
+    };
+    built_in[11].record = [this](const RenderStageFrame &frame) { recordPoseStage(frame); };
+    built_in[11].resize = [this](
+                            const RenderStageResize &resize) { posePass.recreateFrameResources(resize.imageCount); };
+    built_in[11].shaderHotReload = [this] { posePass.shaderHotReload(); };
 
     built_in[0].name = "shadow_cascades";
     built_in[0].order = RenderStageOrder::ShadowCascades;
@@ -1433,9 +1470,11 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
     clouds.shadowBakeSubmitted();
     std::ignore = frameSerials.markSubmitted(frameSync.currentFrame());
     consecutive_dropped_frames = 0;
-    // Submitted: the frames after this one see the moved transforms in place.
+    // Submitted: the frames after this one see the moved transforms and the posed vertices in place.
     pendingLightRows.clear();
     tlasUpdatePending = false;
+    posedBlasStale = (posedBlasStale || posePending) && !raytracingOwnsFrame(image_index);
+    posePending = false;
 
     // takeCapturedFrame() waits on this frame's in-flight fence.
     frameCapture.bindSubmitFence(frameSync.inFlightFence());
@@ -2255,6 +2294,15 @@ int Kataglyphis::VulkanRenderer::drawnRenderMode() const
     return Kataglyphis::VulkanRendererInternals::FrontendShared::drawnRenderMode(frameSettings.renderer.raytracing,
       frameSettings.renderer.pathTracing,
       device->supportsHardwareAcceleratedRRT() && asManager.hasTLAS());
+}
+
+void Kataglyphis::VulkanRenderer::recordPoseStage(const RenderStageFrame &frame)
+{
+    if (posePending) { posePass.recordPose(frame.commandBuffer, frame.imageIndex, *scene); }
+    // Raster frames read no acceleration structure, so only a traced one brings the posed meshes' up to date.
+    if (frame.tracingOwnsFrame && !asManager.recordPoseUpdate(frame.commandBuffer, scene)) {
+        spdlog::error("The posed meshes' BLAS could not be updated in place; ray and path tracing keep the old pose.");
+    }
 }
 
 void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffer &commandBuffer,

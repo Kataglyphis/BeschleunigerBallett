@@ -110,6 +110,15 @@
       ]
     },
     {
+      "_comment": "Compute vertex pose: OxidANT's vertex_pose over a rig's vertices, morph deltas and matrices (SPIR-V only).",
+      "file": "compute/pose_vertices.slang",
+      "entry": "pose_main",
+      "stage": "compute",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
       "_comment": "Forward rasterizer (SPIR-V only).",
       "file": "rasterizer/rasterizer.slang",
       "entry": "vs_main",

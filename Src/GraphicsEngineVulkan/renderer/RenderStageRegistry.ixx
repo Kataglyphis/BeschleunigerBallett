@@ -45,6 +45,8 @@ struct RenderStageResize
 
 // The built-in stages' slots; a new stage takes a free value between them.
 namespace RenderStageOrder {
+    // Only on a frame a clip moved a mesh for, or a traced one after such raster frames.
+    inline constexpr int Pose = 50;
     inline constexpr int ShadowCascades = 100;
     // Only while the scene has a shadowed point or spot light.
     inline constexpr int PunctualShadows = 150;

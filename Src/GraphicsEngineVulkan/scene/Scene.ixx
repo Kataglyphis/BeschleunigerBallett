@@ -4,6 +4,7 @@ module;
 #include <glm/gtc/matrix_transform.hpp>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -28,6 +29,15 @@ import kataglyphis.vulkan.object_description;
 import kataglyphis.vulkan.scene_config;
 
 export namespace Kataglyphis {
+
+/// What posing the scene changed since its last pose.
+struct ScenePoseChange
+{
+    bool meshes = false;
+    bool lights = false;
+    /// A pose mirrored a mesh or turned it back, so its object description changed.
+    bool windings = false;
+};
 
 /// A load that did not install its model: the model as it was asked for, and OxidANT's reason or the upload's.
 struct ModelLoadFailure
@@ -128,6 +138,14 @@ class Scene
         for (uint32_t i = 0; i < static_cast<uint32_t>(model_list.size()); ++i) { counts.push_back(getMeshCount(i)); }
         return counts;
     };
+    /// How many of each model's meshes, its last ones, a clip moves; index-parallel with getMeshCountPerModel().
+    std::vector<uint32_t> getPosedMeshCountPerModel() const
+    {
+        std::vector<uint32_t> counts;
+        counts.reserve(model_list.size());
+        for (const std::shared_ptr<Model> &model : model_list) { counts.push_back(model->getPosedMeshCount()); }
+        return counts;
+    };
     vk::Buffer getVertexBuffer(uint32_t model_index, uint32_t mesh_index) const
     {
         Mesh *mesh = findMesh(model_index, mesh_index);
@@ -176,6 +194,15 @@ class Scene
         const Model *model = loadedModelPath.empty() ? nullptr : findModel(0);
         return model != nullptr ? model->getMetadata() : SceneMetadata{};
     }
+    /// The primary model's clips, which the editor lists; empty for a still model or while nothing has loaded.
+    [[nodiscard]] std::span<const AnimationClip> getLoadedModelClips() const
+    {
+        const Model *model = loadedModelPath.empty() ? nullptr : findModel(0);
+        const ModelRig *rig = model != nullptr ? model->getRig() : nullptr;
+        return rig != nullptr ? std::span<const AnimationClip>(rig->getClips()) : std::span<const AnimationClip>{};
+    }
+    /// Boxes, windings and lights by the one clock; the pose pass moves the vertices, the device needs new windings.
+    ScenePoseChange pose(const AnimationClock &clock);
     std::vector<std::shared_ptr<Model>> const &get_model_list() const { return model_list; };
 
     /// Every model's punctual lights placed by its matrix, packed for the punctual-light buffer.

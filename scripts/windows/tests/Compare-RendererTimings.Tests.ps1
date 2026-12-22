@@ -154,7 +154,7 @@ impl TimedPass {
     ($json.Cpp -contains 'Main') | Should -Be $true
   }
 
-  It 'excludes the C++ CloudUpsample, CloudShadow, PunctualShadows and Fxaa passes, which only some frames record' {
+  It 'excludes the C++ CloudUpsample, CloudShadow, Pose, PunctualShadows and Fxaa passes, which only some frames record' {
     $fixture = Join-Path $script:tmpDir 'GUIRendererSharedVarsUpsample.ixx'
     @'
 inline constexpr std::array GPU_TIMED_PASS_EXPORT_NAMES = std::to_array<const char *>({
@@ -164,6 +164,7 @@ inline constexpr std::array GPU_TIMED_PASS_EXPORT_NAMES = std::to_array<const ch
   "Post",
   "CloudUpsample",
   "CloudShadow",
+  "Pose",
   "PunctualShadows",
   "Fxaa",
 });

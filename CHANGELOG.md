@@ -41,6 +41,16 @@ the GitHub releases themselves.
 - The sweep passed `-Configurations` and its value on as plain words, so the container build took them for its own first
   parameters and stopped at `-Isolation`. It now passes them by name.
 
+### Added (2026-12-22, glTF animation)
+
+- **The Vulkan engine plays a glTF's clips**: node transforms, skins, morph targets and lights, in forward, deferred, ray
+  traced and path traced. It showed the file's first pose only. OxidANT's Rust keeps the clock and samples the pose, the
+  code the WebGPU renderer plays; one compute pass moves the vertices, and a traced frame updates the moved meshes' BLAS
+  in place ([Animation](docs/source/animation.md)).
+- The Model tab's ANIMATION section lists the clips, starts the one pressed, holds the pose and sets the time and the speed.
+  A loaded scene starts its first clip.
+- The timing panel and `KATAGLYPHIS_GPU_TIMING_JSON` have the `Pose` pass.
+
 ### Changed (2026-12-22, the Windows Pester job is the hub's lane)
 
 - `windows-x64.yml`'s `pester-tests` job calls ANTfrastructure's `cmake-product-pester.yml` instead of its own 36 lines.

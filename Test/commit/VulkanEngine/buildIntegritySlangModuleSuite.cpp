@@ -348,6 +348,9 @@ TEST(BuildIntegrity, NoShaderCopiesASharedLeafModule)
         { "common/cloud_upsample.slang",
           std::regex(kDefines + R"((half_texel_depth|cloud_upsample))" + kGeneric),
           "a cloud upsample" },
+        { "common/vertex_pose.slang",
+          std::regex(kDefines + R"((is_weighted|blend_joints|posed_normal|posed_tangent)\s*\()"),
+          "a vertex pose" },
         { "common/cloud_shadow.slang",
           std::regex(kDefines
                      + R"((cloud_shadow_space|cloud_shadow_texel_position|cloud_shadow_bake|cloud_shadow_bilinear)"

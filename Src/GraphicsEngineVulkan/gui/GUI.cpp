@@ -1317,6 +1317,8 @@ void GUI::renderModelInspector()
     }
     studioEndDisabled();
 
+    renderAnimationRows();
+
     sectionHeader("SOURCE");
     if (has_model) {
         ImGui::PushFont(studio->fonts.mono, 0.0F);
@@ -1326,6 +1328,45 @@ void GUI::renderModelInspector()
         ImGui::PopFont();
     } else {
         mutedWrappedText("Pick a model in the scene library.");
+    }
+}
+
+// Rust's ANIMATION section: the loaded model's clips and the clock they play on; a model without one has no section.
+void GUI::renderAnimationRows()
+{
+    const std::vector<Kataglyphis::AnimationClip> &clips = rendererFeedback.animationClips;
+    if (clips.empty()) { return; }
+    Kataglyphis::AnimationClock &clock = guiSceneSharedVars.animation;
+
+    sectionHeader("ANIMATION", "##animation_playing", &clock.playing);
+    ImGui::SetItemTooltip("Off holds the pose, so the path tracer's image can settle");
+    float duration = 0.0F;
+    for (std::size_t index = 0; index < clips.size(); ++index) {
+        const Kataglyphis::AnimationClip &clip = clips[index];
+        const bool playing = index == clock.clip;
+        if (playing) { duration = clip.durationS; }
+        std::array<char, 32> length{};
+        std::snprintf(length.data(), length.size(), "%.2f s", static_cast<double>(clip.durationS));
+        RowSpec spec;
+        spec.name = clip.name;
+        spec.detail = length.data();
+        spec.highlighted = playing;
+        spec.marked = playing;
+        // By index: a file may give two clips one name.
+        ImGui::PushID(static_cast<int>(index));
+        if (listRow("clip", spec).clicked && !playing) {
+            clock.clip = index;
+            clock.timeS = 0.0F;
+        }
+        ImGui::PopID();
+    }
+    if (beginStudioProperties("##animation", propertyLabelWidth())) {
+        studioPropertyLabel("Time", "Seconds into the clip");
+        studioSlider("##animation_time", &clock.timeS, 0.0F, duration, "%.2f s");
+        studioPropertyLabel("Speed", "Clip seconds per second");
+        const Kataglyphis::AnimationSpeedRange speeds = Kataglyphis::animationSpeedRange();
+        studioSlider("##animation_speed", &clock.speed, speeds.min, speeds.max, "%.2f\xC3\x97");
+        endStudioProperties();
     }
 }
 

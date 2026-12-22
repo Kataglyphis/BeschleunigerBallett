@@ -63,8 +63,8 @@ function Get-ExpectedPassNames {
     return , $names
 }
 
-# Recorded only at half-resolution clouds, with a point or spot light, in a deferred or traced frame, with FXAA on, or on a frame whose clouds or sun changed (CloudShadow).
-$CppOptionalPasses = @('CloudUpsample', 'CloudShadow', 'PunctualShadows', 'GBuffer', 'DeferredLighting', 'RayTrace', 'PathTrace', 'Fxaa')
+# Recorded only at half-resolution clouds, with a point or spot light, in a deferred or traced frame, with FXAA on, on a frame whose clouds or sun changed (CloudShadow), or on one a clip poses (Pose).
+$CppOptionalPasses = @('CloudUpsample', 'CloudShadow', 'Pose', 'PunctualShadows', 'GBuffer', 'DeferredLighting', 'RayTrace', 'PathTrace', 'Fxaa')
 if (-not $PSBoundParameters.ContainsKey('CppExpectedPasses')) {
     $cppAllPasses = Get-ExpectedPassNames -Engine Cpp -Path $CppPassSourcePath
     $CppExpectedPasses = @($cppAllPasses | Where-Object { $_ -notin $CppOptionalPasses })

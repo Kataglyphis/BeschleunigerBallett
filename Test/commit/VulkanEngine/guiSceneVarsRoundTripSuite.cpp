@@ -19,7 +19,7 @@ using Kataglyphis::shadowResolutionForIndex;
 namespace {
 
 // Size when makeNonDefaultVars() was last checked against the struct.
-constexpr std::size_t GUI_SCENE_SHARED_VARS_EXPECTED_SIZE = 208;
+constexpr std::size_t GUI_SCENE_SHARED_VARS_EXPECTED_SIZE = 232;
 
 // Must stay exhaustive: a field forgotten here goes untested.
 GUISceneSharedVars makeNonDefaultVars()
@@ -75,6 +75,7 @@ GUISceneSharedVars makeNonDefaultVars()
     vars.model_rotation[0] = 4.5F;
     vars.model_rotation[1] = 5.5F;
     vars.model_rotation[2] = 6.5F;
+    vars.animation = Kataglyphis::AnimationClock{ .clip = 3, .playing = false, .speed = 2.5F, .timeS = 0.75F };
     return vars;
 }
 

@@ -1000,6 +1000,72 @@ TEST(Integration, FrameTheSceneReturnsToTheStartViewAndRefitsTheFlySpeed)
     }
 }
 
+// Rust's ANIMATION section: a press on a clip starts it anew, and the switch, Time and Speed steer the scene's clock.
+TEST(Integration, TheModelTabListsTheClipsAndSteersTheirClock)
+{
+    SKIP_WITHOUT_GPU();
+
+    const std::string model = Kataglyphis::TestSupport::oxidantGltfFixture("moving_parts.gltf");
+    EditorSession session(model.c_str());
+    auto &engine = session.engine;
+    auto &input = session.input;
+    ASSERT_TRUE(input.wired()) << "the window installed no GLFW input callbacks";
+    ASSERT_EQ(engine.feedback.animationClips.size(), 2U) << "the load published no clips";
+    Kataglyphis::AnimationClock &clock = engine.settings.scene.animation;
+    ASSERT_EQ(clock.clip, 0U);
+    ASSERT_TRUE(clock.playing) << "a loaded scene must play";
+
+    const ImGuiWindow *body = activeChildWindow("##studio_inspector", "##inspector_body");
+    ASSERT_NE(body, nullptr) << "the inspector drew no tab body";
+    const ImRect &area = body->InnerClipRect;
+    // The clip's index scopes its row, which listRow then submits as "##row".
+    const ImGuiID second_clip =
+      ImGui::GetIDWithSeed("##row", nullptr, ImGui::GetIDWithSeed("clip", nullptr, ImGui::GetIDWithSeed(1, body->ID)));
+    clock.timeS = 0.5F;
+    const std::optional<ImVec2> row = input.pointAtOnVertical(second_clip, area, area.GetCenter().x);
+    ASSERT_TRUE(row.has_value()) << "the Model tab lists no second clip";
+    input.click(*row);
+    input.frames(1);
+    EXPECT_EQ(clock.clip, 1U) << "a press on the second clip did not pick it";
+    EXPECT_FLOAT_EQ(clock.timeS, 0.0F) << "the picked clip does not start at its beginning";
+
+    // captionLine right-aligns the switch, so it ends where the body's work rect does.
+    const ImGuiID playing = ImGui::GetIDWithSeed("##animation_playing", nullptr, body->ID);
+    const std::optional<ImVec2> toggle = input.pointAtOnVertical(playing, area, body->WorkRect.Max.x - 4.0F);
+    ASSERT_TRUE(toggle.has_value()) << "the ANIMATION header has no switch";
+    input.click(*toggle);
+    input.frames(1);
+    EXPECT_FALSE(clock.playing) << "the switch did not hold the pose";
+
+    // The sliders fill their column from end to end, so its middle is half the clip and half the speed range.
+    const ImGuiID properties = ImGui::GetIDWithSeed("##animation", nullptr, body->ID);
+    const ImGuiTable *table = ImGui::TableFindByID(properties);
+    ASSERT_NE(table, nullptr) << "the ANIMATION section has no Time and Speed rows";
+    const float middle = (table->Columns[1].WorkMinX + table->Columns[1].WorkMaxX) * 0.5F;
+    const auto press_middle_of = [&](const char *slider) {
+        const std::optional<ImVec2> point =
+          input.pointAtOnVertical(ImGui::GetIDWithSeed(slider, nullptr, properties), area, middle);
+        if (!point.has_value()) { return false; }
+        input.click(*point);
+        input.frames(1);
+        return true;
+    };
+    ASSERT_TRUE(press_middle_of("##animation_time")) << "no Time slider";
+    EXPECT_NEAR(clock.timeS, 0.5F, 0.03F) << "half way along the Time slider of a 1 s clip";
+    ASSERT_TRUE(press_middle_of("##animation_speed")) << "no Speed slider";
+    EXPECT_NEAR(clock.speed, 2.0F, 0.1F) << "half way along the Speed slider's 0 to 4";
+    ASSERT_FALSE(engine.renderer->hasDeviceLost());
+
+    engine.scene->beginModelReplaceAsync(RIG_MODEL);
+    engine.waitForModel();
+    input.frames(1);
+    EXPECT_TRUE(engine.feedback.animationClips.empty()) << "a still model kept the last one's clips";
+    EXPECT_EQ(clock.clip, 0U) << "a load kept the last model's clock";
+    EXPECT_FALSE(input.pointAtOnVertical(playing, area, body->WorkRect.Max.x - 4.0F).has_value())
+      << "a still model has an ANIMATION section";
+    ASSERT_FALSE(engine.renderer->hasDeviceLost());
+}
+
 // Rust's startup Notice::Hint: the status bar shows the start's notes until a load starts, and nothing without them.
 TEST(Integration, TheStatusBarShowsTheStartupNoticeUntilTheNextLoad)
 {

@@ -19,10 +19,13 @@ lock='[[package]]\nname = "wasm-bindgen-backend"\nversion = "0.2.99"\n\n[[packag
 # make_repo <name> <lock|missing>: the real script, a common.sh with the hub's logging and stubbed hub calls, cargo and wasm-bindgen stubs.
 make_repo() {
   local repo="${work}/$1" web="${work}/$1/third_party/OxidANT/crates/webgpu_renderer/web"
+  local oxidant="${here}/../../../third_party/OxidANT"
   mkdir -p "${repo}/scripts/linux/lib" "${repo}/bin" "${web}/icons" "${repo}/third_party/OxidANT/scripts/linux"
   cp "${here}/../docs-build-web.sh" "${repo}/scripts/linux/"
-  # OxidANT's own stager, which stamps the page and its service worker with the build's hash.
-  cp "${here}/../../../third_party/OxidANT/scripts/linux/webgpu-demo-stage.sh" "${repo}/third_party/OxidANT/scripts/linux/"
+  # OxidANT's own page and its stager, which stamps the build's hash into it; *.* leaves a local build's pkg/ out.
+  cp "${oxidant}/scripts/linux/webgpu-demo-stage.sh" "${repo}/third_party/OxidANT/scripts/linux/"
+  cp "${oxidant}/crates/webgpu_renderer/web/"*.* "${web}/"
+  cp "${oxidant}/crates/webgpu_renderer/web/icons/"* "${web}/icons/"
   printf 'source %q\nsource %q\nantfrastructure_source() { :; }\nrequire_container_run() { :; }\nantfrastructure_path() { case "$1" in *stage-cargo-licenses.py) echo "${PWD}/stager.py" ;; *) echo "${PWD}/fetcher.py" ;; esac; }\nensure_wasm32_target() { :; }\ndocs_build_main() { echo "docs_build_main reached"; }\n' \
     "${logging}" "${toolchain}" > "${repo}/scripts/linux/lib/common.sh"
   local fonts="${repo}/third_party/OxidANT/crates/webgpu_renderer/assets/fonts"
@@ -56,10 +59,6 @@ EOF
 mkdir -p "$3" && touch "$3/kataglyphis_webgpu_renderer.js" "$3/kataglyphis_webgpu_renderer_bg.wasm"
 EOF
   chmod +x "${repo}/bin/cargo" "${repo}/bin/wasm-bindgen"
-  printf '<!doctype html>\n<meta name="demo-version" content="__DEMO_VERSION__">\n' > "${web}/index.html"
-  printf "const VERSION = '__DEMO_VERSION__';\n" > "${web}/sw.js"
-  printf '{}\n' > "${web}/manifest.json"
-  touch "${web}/icons/icon-192.png"
   [ "$2" = missing ] || printf '%b' "$2" > "${repo}/third_party/OxidANT/Cargo.lock"
 }
 

@@ -59,7 +59,8 @@ struct ObjectDescription
     uint64_t index_address;
     uint64_t material_index_address;
     uint64_t material_address;
-    uint64_t texture_offset;
+    uint texture_offset;
+    uint winding_reversed; // nonzero while a pose mirrors the mesh
 };
 
 // Buffer-reference types: Slang T* maps to SPIR-V PhysicalStorageBuffer.

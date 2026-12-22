@@ -18,6 +18,7 @@ module kataglyphis.vulkan.app;
 
 import kataglyphis.shared.frontend.frame_input;
 
+import kataglyphis.vulkan.animation_clock;
 import kataglyphis.vulkan.camera;
 import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.gltf_loader;
@@ -87,6 +88,9 @@ auto Kataglyphis::App::run(const AppOptions &options) -> AppOutcome
 
         //// retrieve updates from the UI
         gui->render();
+        // After the editor, so a clip picked or a time dragged this frame is what plays on.
+        settings.scene.animation =
+          Kataglyphis::advancedClock(settings.scene.animation, feedback.animationClips, delta_time);
 
         // Then update Scene/Renderer state with the NEW settings
         vulkan_renderer.updateStateDueToUserInput(settings, feedback);

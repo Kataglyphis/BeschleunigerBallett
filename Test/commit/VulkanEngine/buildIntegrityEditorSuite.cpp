@@ -384,8 +384,8 @@ TEST(BuildIntegrity, GpuTimingMatchesTheRustRenderersTaxonomy)
     }
     ASSERT_GE(rust_names.size(), 10U) << "parsed only " << rust_names.size() << " Rust pass names - the scan broke";
 
-    // The C++ renderer's own scopes; any other pass must carry the Rust renderer's name for the same work.
-    static const std::set<std::string> kCppOnly = { "Post", "CloudUpsample" };
+    // The C++ renderer's own scopes; other passes carry Rust's name for the same work. Rust poses in vertex shaders.
+    static const std::set<std::string> kCppOnly = { "Post", "CloudUpsample", "Pose" };
     for (const char *name : FrontendShared::GPU_TIMED_PASS_EXPORT_NAMES) {
         if (kCppOnly.contains(name)) {
             EXPECT_FALSE(rust_names.contains(name)) << name << " is a Rust pass too: drop it from kCppOnly";
