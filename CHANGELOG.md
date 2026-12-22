@@ -12,10 +12,11 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
-### Added
+### Changed (2026-12-22, the Windows Pester job is the hub's lane)
 
-- Linux releases carry a Flatpak beside the `.deb` and the AppImage, for x86_64 and aarch64. It wraps the `.deb`, so
-  it starts through the same launcher, and CI installs it and runs `--version` and `--check_resources`.
+- `windows-x64.yml`'s `pester-tests` job calls ANTfrastructure's `cmake-product-pester.yml` instead of its own 36 lines.
+  It runs the same checks: this repo's suites, the formatter wiring, and the hub's generated-artifacts and CMake presets
+  suites. They now run at the hub's `PESTER_VERSION` instead of a copied 6.2.0.
 
 ### Changed (2026-12-22, the container wrapper is the hub's template)
 
@@ -39,6 +40,11 @@ the GitHub releases themselves.
 
 - The CI-image guard `require_container_run` is ANTfrastructure's `linux/scripts/lib/container-guard.sh`;
   this repository's copy is gone. The hub pin moves to `8077d38`, the first commit that has it.
+
+### Added (2026-12-22, a Flatpak beside the .deb)
+
+- Linux releases carry a Flatpak beside the `.deb` and the AppImage, for x86_64 and aarch64. It wraps the `.deb`, so
+  it starts through the same launcher, and CI installs it and runs `--version` and `--check_resources`.
 
 ### Changed (2026-12-21, the Windows build is the hub's driver)
 
