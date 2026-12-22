@@ -80,8 +80,8 @@ The Slang modules under `common/` that entry points import and never emit direct
   wide as the penumbra, or as the PCF radius where that is wider (`pcf_disk_radius`). Where nothing blocks, the search
   is all it costs. Both.
 - `third_party/OxidANT/shaders/common/sun_disk.slang` — the same sun for shadow rays: a direction towards a point of its
-  disk (`sun_disk_direction`), and a ray-traced pixel's 4 rays near the rim with 12 more where those disagree
-  (`sun_ray_point`, `sun_rays_agree`). `raytrace.rchit.slang` and both path tracers import it. Both.
+  disk (`sun_disk_direction`), and a ray-traced pixel's 4 rays near the rim and one inside, with 11 more where those
+  disagree (`sun_ray_point`, `sun_rays_agree`). `raytrace.rchit.slang` and both path tracers import it. Both.
 - `third_party/OxidANT/shaders/common/punctual_light.slang` — `KHR_lights_punctual` as both renderers
   shade it. The C++ engine reads it through `Resources/ShadersSlang/common/punctual_lights.slang`,
   which owns set 0's `PUNCTUAL_LIGHTS_BINDING` (a count row, then the four
@@ -118,9 +118,9 @@ The Slang modules under `common/` that entry points import and never emit direct
   `ICloudUpsampleTexels`, which each renderer's pass implements. Both.
 - `third_party/OxidANT/shaders/common/gtao.slang` — ground-truth ambient occlusion: the horizon on each side of a slice from its
   samples' heights over the surface (`gtao_rise`, `gtao_horizon`), the light over it (`gtao_visible`), the light a
-  walk outwards loses (`gtao_side` over an `IGtaoSide`, which searches where a sample leaps over an edge), and what
-  keeps the half-size result to a pixel's own surface (`gtao_same_surface`, `gtao_upsample` over an `IGtaoTexels`);
-  a pixel no texel's surface reaches, as on a wire, keeps its light.
+  walk outwards loses (`gtao_side` over an `IGtaoSide`, which searches where a sample leaps over an edge and lets a body
+  go on behind its front), and what keeps the half-size result to a pixel's own surface (`gtao_same_surface`,
+  `gtao_upsample` over an `IGtaoTexels`); a pixel no texel's surface reaches, as on a wire, keeps its light.
   `ssao.slang` runs it; this engine's forward and deferred lighting upsample through
   `Resources/ShadersSlang/common/screen_occlusion.slang`. Both.
 - `third_party/OxidANT/shaders/common/temporal.slang` — temporal anti-aliasing's resolve: the space the frames are

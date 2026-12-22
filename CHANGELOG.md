@@ -55,7 +55,7 @@ the GitHub releases themselves.
 
 - **SSAO is ground-truth ambient occlusion**, OxidANT's `gtao.slang`, in both renderers. A corner darkens as rays cast
   from it find, a flat surface keeps all its light at any angle, and the occlusion stops at the silhouette in front of
-  it ([Post-processing](docs/source/post-processing.md)).
+  it. The floor is dark deep under a car, too ([Post-processing](docs/source/post-processing.md)).
 - The Renderer tab has an SSAO radius, 0.1 to 5 scene units, 0.6 as before.
 - `SsaoStage`'s two half-size targets are RG16F: the occlusion and the nearness of its surface, 1.5 B/px more.
 - `GoldenRender.SsaoLeavesACornerTheLightThatRaysFind` compares each corner pixel with 576 cast rays.
@@ -66,7 +66,7 @@ the GitHub releases themselves.
   same OxidANT shaders as the WebGPU renderer's. The Sun tab's Size is the sun's diameter in degrees: 0.53 by default,
   the real one, up to 10; 0 gives the hard sun as before.
 - The cascades search for blockers and fill a disk as wide as their penumbra (`soft_shadow.slang`). The PCF radius is now
-  the least an edge is softened. The ray-traced mode sends 4 shadow rays at the sun instead of 1, and 12 more where they
+  the least an edge is softened. The ray-traced mode sends 5 shadow rays at the sun instead of 1, and 11 more where they
   disagree; the path tracer aims each at a random point of the disk (`sun_disk.slang`).
 - The Sun tab's Soft edges switch leaves the size out of the shadow maps' filter, which then reads them (2r+1)² times a
   pixel instead of 24 to 56 times. The Low and Medium presets switch it off; traced rays always go by the size.

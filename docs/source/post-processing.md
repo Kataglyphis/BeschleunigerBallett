@@ -243,7 +243,10 @@ alone. The maths both renderers share is `third_party/OxidANT/shaders/common/gta
   A sample's height over the surface sets the horizon, so a flat surface never darkens itself and needs no bias. Each
   raised horizon hides light by its occluder's distance: less from 38.5 % of the radius on and none beyond it, as a ray
   that meets it would. Where a depth leaps over what hides the light, as over a floor seen from walking height, the next
-  ones search the gap.
+  ones search the gap. Three depths in a row between a point and the eye are a body that goes on behind its front, such as
+  a car over its floor. It hides light by how low it hangs, so the floor stays dark deep under it. It is taken to reach
+  three radii back, which casts a faint halo on open floor close behind it. One or two depths may be a wire and hide no
+  more than the image shows.
 - Blur: 5x5 texels, each weighted by how near it lies to the plane of the texel's own surface.
 - Upsampling: a lit pixel takes its four half-size neighbours by the same measure, so neither the blur nor the
   half size carries a corner's darkness over the silhouette in front of it. A wire that passes between the half-size

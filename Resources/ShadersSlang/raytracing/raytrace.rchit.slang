@@ -39,7 +39,7 @@ bool occluded(float3 origin, float3 direction, float tMax)
     return shadowed;
 }
 
-// The share of the sun's disk `origin` sees, as in traced.slang: one ray for a hard sun, else four, more if they split.
+// The share of the sun's disk `origin` sees, as in traced.slang: one ray for a hard sun, else five, more if they split.
 float sun_share(float3 origin, float3 l)
 {
     float tanRadius = sceneUBO.sunDisk.x;
@@ -91,9 +91,12 @@ void rchit_main(
         // The clouds dim the sun at full strength, as the path tracer's sun_transmittance does.
         float3 sun = sceneUBO.dirLight.color.rgb * sceneUBO.dirLight.color.w
           * scene_cloud_transmittance(sceneUBO, s.position);
-        // The disk's middle lights the surface; its points only decide how much of it the surface sees.
-        payload.hit_value += sun_share(shadowOrigin, L)
-          * brdf_direct(N, V, L, s.albedo, s.metallic, s.roughness, f0, sun, energy);
+        // The disk's middle lights the surface; its points only decide how much of it, if it has any light, is seen.
+        if (any(sun > 0.0))
+        {
+            payload.hit_value += sun_share(shadowOrigin, L)
+              * brdf_direct(N, V, L, s.albedo, s.metallic, s.roughness, f0, sun, energy);
+        }
     }
 
     // Each punctual light with its own shadow ray, which stops short of the light.
