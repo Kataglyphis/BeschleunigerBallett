@@ -2015,7 +2015,9 @@ std::optional<GltfVariant> write_flat_quad(const char *file_name, float x0, floa
     return write_gltf_variant(EMISSIVE_CARD_MODEL, file_name, [x0, x1](nlohmann::json &gltf) {
         const nlohmann::json white = {
             { "pbrMetallicRoughness",
-              { { "baseColorFactor", { 1.0, 1.0, 1.0, 1.0 } }, { "metallicFactor", 0.0 }, { "roughnessFactor", 1.0 } } },
+              { { "baseColorFactor", { 1.0, 1.0, 1.0, 1.0 } },
+                { "metallicFactor", 0.0 },
+                { "roughnessFactor", 1.0 } } },
         };
         // The fixture's card is a unit square that faces +z; a quarter turn lays it down.
         const float half_turn = std::numbers::sqrt2_v<float> / 2.0F;

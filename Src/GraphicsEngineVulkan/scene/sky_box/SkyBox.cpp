@@ -39,15 +39,20 @@ namespace Kataglyphis {
 SkyBox::SkyBox() = default;
 
 namespace {
-    // sky.slang's set 0: its uniforms, the cube map and a separate sampler, as the WebGPU layout has them.
+    // sky.slang's set 0: its uniforms, the cube map, a separate sampler and the computed sky's table, as in WebGPU.
     constexpr uint32_t kSkyUniformsBinding = 0;
     constexpr uint32_t kSkyCubeMapBinding = 1;
     constexpr uint32_t kSkySamplerBinding = 2;
+    constexpr uint32_t kSkyTableBinding = 3;
 }// namespace
 
-void SkyBox::init(const std::shared_ptr<VulkanDevice> &in_device, vk::CommandPool commandPool, uint32_t imageCount)
+void SkyBox::init(const std::shared_ptr<VulkanDevice> &in_device,
+  vk::CommandPool commandPool,
+  uint32_t imageCount,
+  vk::ImageView in_sky_table)
 {
     this->device = in_device;
+    skyTable = in_sky_table;
 
     // First: the cube map load below writes into every image's set.
     createFrameResources(imageCount);
@@ -63,7 +68,8 @@ void SkyBox::createFrameResources(uint32_t imageCount)
     descriptors
       .addBinding(kSkyUniformsBinding, vk::DescriptorType::eUniformBuffer, 1, vk::ShaderStageFlagBits::eFragment)
       .addBinding(kSkyCubeMapBinding, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eFragment)
-      .addBinding(kSkySamplerBinding, vk::DescriptorType::eSampler, 1, vk::ShaderStageFlagBits::eFragment);
+      .addBinding(kSkySamplerBinding, vk::DescriptorType::eSampler, 1, vk::ShaderStageFlagBits::eFragment)
+      .addBinding(kSkyTableBinding, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eFragment);
     if (!descriptors.create(device, "sky", imageCount)) {
         spdlog::error("Failed to create sky descriptor resources!");
         return;
@@ -77,6 +83,7 @@ void SkyBox::createFrameResources(uint32_t imageCount)
           vk::BufferUsageFlagBits::eUniformBuffer,
           vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
         descriptors.writeBuffer(i, kSkyUniformsBinding, uniformBuffers[i].getBuffer(), sizeof(SkyUniforms));
+        descriptors.writeImage(i, kSkyTableBinding, skyTable, vk::ImageLayout::eShaderReadOnlyOptimal);
     }
     if (cubeMapTexture && cubeMapTexture->getImageView()) { writeCubeMapDescriptors(); }
 }

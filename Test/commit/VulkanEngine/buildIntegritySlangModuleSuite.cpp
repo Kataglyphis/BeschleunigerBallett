@@ -336,7 +336,8 @@ TEST(BuildIntegrity, NoShaderCopiesASharedLeafModule)
           std::regex(R"(\bstatic\s+const\s+\w+\s+SOFT_\w+\s*=)"),
           "a soft-shadow constant" },
         { "common/sun_disk.slang",
-          std::regex(kDefines + R"((unit_disk_point|sun_disk_direction|sun_ray_count|sun_ray_point|sun_rays_agree)\s*\()"),
+          std::regex(
+            kDefines + R"((unit_disk_point|sun_disk_direction|sun_ray_count|sun_ray_point|sun_rays_agree)\s*\()"),
           "a point of the sun's disk" },
         { "common/sun_disk.slang",
           std::regex(R"(\bstatic\s+const\s+\w+\s+SUN_(RIM_)?RAYS\s*=)"),
@@ -366,7 +367,16 @@ TEST(BuildIntegrity, NoShaderCopiesASharedLeafModule)
         { "common/gtao.slang",
           std::regex(R"(\bstatic\s+const\s+\w+\s+GTAO_\w+\s*=)"),
           "an ambient-occlusion constant" },
-        { "common/gtao.slang", std::regex(kDefines + R"((gtao_(?!test_main\b)\w+))" + kGeneric), "an ambient-occlusion rule" },
+        { "common/gtao.slang",
+          std::regex(kDefines + R"((gtao_(?!test_main\b)\w+))" + kGeneric),
+          "an ambient-occlusion rule" },
+        { "common/sky_view.slang",
+          std::regex(
+            kDefines + R"((over_horizon|sky_view_place|sky_view_radiance|sky_view_sun|computed_sky))" + kGeneric),
+          "the computed sky's table lookup" },
+        { "common/sky_view.slang",
+          std::regex(R"(\bstatic\s+const\s+\w+\s+(SKY_VIEW_SIZE|HORIZON_DIP|SUN_DISK_GAIN)\s*=)"),
+          "a computed sky constant" },
         { "common/cloud_shadow.slang",
           std::regex(kDefines
                      + R"((cloud_shadow_space|cloud_shadow_texel_position|cloud_shadow_bake|cloud_shadow_bilinear)"

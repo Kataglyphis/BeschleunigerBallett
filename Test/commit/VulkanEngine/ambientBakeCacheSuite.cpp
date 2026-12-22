@@ -25,6 +25,7 @@
 #include <vector>
 
 import kataglyphis.vulkan.ambient_maps;
+import kataglyphis.vulkan.computed_sky;
 import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.instance;
 import kataglyphis.vulkan.sky_box;
@@ -44,7 +45,6 @@ AmbientBakeKey sampleKey()
     key.skyboxFacesHash = 0x1234'5678'9abc'def0ULL;
     key.skyboxFaceSize = 512;
     key.skyboxFormat = 43;
-    key.skyYaw = 0.5F;
     key.shaderHash = 0x0fed'cba9'8765'4321ULL;
     key.vendorId = 0x10005;
     key.deviceId = 7;
@@ -109,7 +109,6 @@ TEST(AmbientBakeCacheUnit, EveryInputOfTheBakeChangesTheKey)
         { "skyboxFacesHash", [](AmbientBakeKey &k) { k.skyboxFacesHash ^= 1U; } },
         { "skyboxFaceSize", [](AmbientBakeKey &k) { k.skyboxFaceSize = 256; } },
         { "skyboxFormat", [](AmbientBakeKey &k) { k.skyboxFormat = 37; } },
-        { "skyYaw", [](AmbientBakeKey &k) { k.skyYaw = 0.25F; } },
         { "shaderHash", [](AmbientBakeKey &k) { k.shaderHash ^= 1ULL << 63U; } },
         { "vendorId", [](AmbientBakeKey &k) { k.vendorId = 0x1002; } },
         { "deviceId", [](AmbientBakeKey &k) { k.deviceId = 8; } },
@@ -187,7 +186,7 @@ TEST(AmbientBakeCacheUnit, AnotherVersionKeyOrSizeIsRejectedWithItsReason)
     std::vector<std::byte> file = Kataglyphis::encodeAmbientBakeCache(key, payload);
 
     AmbientBakeKey other = key;
-    other.skyYaw = -0.5F;
+    other.skyboxFacesHash ^= 1U;
     const auto wrongKey = Kataglyphis::decodeAmbientBakeCache(file, other, payload.size());
     EXPECT_EQ(wrongKey.status, AmbientBakeCacheStatus::Rejected);
     EXPECT_NE(wrongKey.reason.find("key"), std::string::npos) << wrongKey.reason;
@@ -314,13 +313,11 @@ void expectTheKeyCarriesTheBakesInputs(const Kataglyphis::AmbientMaps &maps,
   std::uint64_t facesHash,
   const Kataglyphis::VulkanDevice &device)
 {
-    constexpr float kYaw = 0.75F;
-    const std::optional<AmbientBakeKey> key = maps.cacheKey(cube, faceSize, kYaw, facesHash);
+    const std::optional<AmbientBakeKey> key = maps.cacheKey(cube, faceSize, facesHash);
     ASSERT_TRUE(key.has_value()) << "no key with a cache folder, a faces hash and the IBL SPIR-V";
     EXPECT_EQ(key->skyboxFacesHash, facesHash);
     EXPECT_EQ(key->skyboxFaceSize, faceSize);
     EXPECT_EQ(key->skyboxFormat, static_cast<std::uint32_t>(cube.getFormat()));
-    EXPECT_EQ(key->skyYaw, kYaw);
     EXPECT_NE(key->shaderHash, 0U);
     const vk::PhysicalDeviceProperties properties = device.getPhysicalDevice().getProperties();
     EXPECT_EQ(key->vendorId, properties.vendorID);
@@ -339,14 +336,13 @@ void expectTheKeyCarriesTheBakesInputs(const Kataglyphis::AmbientMaps &maps,
     EXPECT_EQ(key->brdfLutSize, Kataglyphis::kAmbientBrdfLutSize);
 
     const std::vector<std::byte> bytes = Kataglyphis::serializeAmbientBakeKey(*key);
-    const auto serialized = [&](std::uint32_t size, float yaw, std::uint64_t hash) {
-        const std::optional<AmbientBakeKey> other = maps.cacheKey(cube, size, yaw, hash);
+    const auto serialized = [&](std::uint32_t size, std::uint64_t hash) {
+        const std::optional<AmbientBakeKey> other = maps.cacheKey(cube, size, hash);
         return other ? Kataglyphis::serializeAmbientBakeKey(*other) : std::vector<std::byte>{};
     };
-    EXPECT_NE(serialized(faceSize / 2, kYaw, facesHash), bytes) << "the face size is not part of the key";
-    EXPECT_NE(serialized(faceSize, kYaw + 0.25F, facesHash), bytes) << "the yaw is not part of the key";
-    EXPECT_NE(serialized(faceSize, kYaw, facesHash ^ 1U), bytes) << "the faces' hash is not part of the key";
-    EXPECT_FALSE(maps.cacheKey(cube, faceSize, kYaw, std::nullopt).has_value()) << "unhashed faces got a key";
+    EXPECT_NE(serialized(faceSize / 2, facesHash), bytes) << "the face size is not part of the key";
+    EXPECT_NE(serialized(faceSize, facesHash ^ 1U), bytes) << "the faces' hash is not part of the key";
+    EXPECT_FALSE(maps.cacheKey(cube, faceSize, std::nullopt).has_value()) << "unhashed faces got a key";
 }
 
 // From the module's sizes, not the cache's table: a map, mip or layer the table left out shows as a short payload.
@@ -381,19 +377,21 @@ TEST(Integration, ACachedIblBakeLoadsTheBytesTheBakeDrew)
     const ScopedEnvVar use_cache(Kataglyphis::kAmbientBakeCacheVariable, folder.c_str());
 
     const BakeDevice gpu;
+    // The sky pass's set names the computed sky's table, drawn or not.
+    Kataglyphis::ComputedSky computed_sky;
+    computed_sky.init(gpu.device, gpu.pool, 1);
     Kataglyphis::SkyBox sky;
-    sky.init(gpu.device, gpu.pool, 1);
+    sky.init(gpu.device, gpu.pool, 1, computed_sky.getTableView());
     Kataglyphis::Texture *cube = sky.getCubeMapTexture();
     ASSERT_NE(cube, nullptr);
     ASSERT_TRUE(sky.getCubeFacesHash().has_value()) << "SkyBox hashed no faces with the cache folder set";
-    constexpr float kYaw = 0.75F;
 
     std::optional<std::vector<std::byte>> drawn;
     {
         Kataglyphis::AmbientMaps first;
         first.init(gpu.device, gpu.pool);
         expectTheKeyCarriesTheBakesInputs(first, *cube, sky.getCubeFaceSize(), *sky.getCubeFacesHash(), *gpu.device);
-        ASSERT_TRUE(first.bake(*cube, sky.getCubeFaceSize(), kYaw, sky.getCubeFacesHash()));
+        ASSERT_TRUE(first.bake(*cube, sky.getCubeFaceSize(), sky.getCubeFacesHash()));
         EXPECT_FALSE(first.loadedFromCache()) << "an empty folder served a bake";
         drawn = first.readBack();
     }
@@ -407,7 +405,7 @@ TEST(Integration, ACachedIblBakeLoadsTheBytesTheBakeDrew)
     {
         Kataglyphis::AmbientMaps second;
         second.init(gpu.device, gpu.pool);
-        ASSERT_TRUE(second.bake(*cube, sky.getCubeFaceSize(), kYaw, sky.getCubeFacesHash()));
+        ASSERT_TRUE(second.bake(*cube, sky.getCubeFaceSize(), sky.getCubeFacesHash()));
         EXPECT_TRUE(second.loadedFromCache()) << "the second bake drew again instead of loading the first";
         EXPECT_TRUE(second.baked());
         loaded = second.readBack();

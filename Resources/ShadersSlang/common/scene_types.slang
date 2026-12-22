@@ -119,7 +119,7 @@ struct SceneUBO
     float4 cloudParameters;
     float4 cloudAmbientTop;
     float4 cloudAmbientBottom;
-    float4 iblParams; // x: 1 when the skybox's baked maps light the scene, y: the prefiltered map's top mip
+    float4 iblParams; // x: 1 when the skybox's baked maps light the scene, y: the prefiltered map's top mip, z: their yaw about up
     float4 screenOcclusion; // x: SSAO strength (0 off), y: the depth of a point infinitely far away
     uint4 lightTiles; // xy: the tile grid's tiles across and down, 0 shading every light; zw unused
     float4 cloudShadow; // x: 1 while the clouds shadow the sun, so CLOUD_SHADOW_BINDING holds this frame's bake

@@ -36,6 +36,8 @@ static const int ACCUMULATION_IMAGE_BINDING = 2;
 static const int TRACED_DEPTH_IMAGE_BINDING = 3;
 // The skybox's cube map, which a path-traced bounce that misses samples as the sky it draws.
 static const int SKYBOX_CUBEMAP_BINDING = 4;
+// The computed sky's table (OxidANT's sky_view.slang), which a camera ray that misses reads while that sky shows.
+static const int SKY_VIEW_BINDING = 5;
 
 // G-buffer textures (set 1), sampled by the deferred lighting pass.
 static const int GBUFFER_NORMAL_BINDING = 0;

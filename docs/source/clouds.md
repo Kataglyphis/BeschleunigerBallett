@@ -141,9 +141,9 @@ in both the primary and the light march. Each step:
 
 `clouds_main` passes the eight-argument `march_clouds` a `CloudAmbient` from the
 `SceneUBO` (`cloudAmbientTop`/`cloudAmbientBottom`), which `fillSceneUboCloudAmbient`
-fills every frame from the skybox switch:
+fills every frame from the sky it draws:
 
-- **Skybox on**: the cube map's mean radiance over the upper and the lower
+- **The photo**: the cube map's mean radiance over the upper and the lower
   hemisphere, as `third_party/OxidANT/shaders/sky/sky.slang` writes it into the HDR target: each texel
   sRGB-decoded, then through the ACES inverse (`untonemapped`, so post's tonemap
   shows the photo's colour). `SkyBox::loadCubeMap` computes it once per load
@@ -151,6 +151,8 @@ fills every frame from the skybox switch:
   face edge; `+Y` counts toward the top, `-Y` toward the bottom, and a side face's
   rows above its middle toward the top (the middle row toward both). Without faces the
   cube map is the baked analytic sky (`AnalyticSky.hpp`), whose means come out the same way. OxidANT's `CloudAmbient::of_cubemap` is the same average.
+- The computed sky: its own means over the directions above and below the horizon (`SkyBaker::light`). The sun
+  that lights the clouds is the one the air has dimmed and reddened.
 - **Skybox off**: the untonemapped navy, the ACES inverse of `(0, 0, 0.5)` in both
   halves (`cloudAmbientOfDisabledSky`).
 

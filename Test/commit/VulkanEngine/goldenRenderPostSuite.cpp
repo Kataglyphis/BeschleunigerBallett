@@ -633,14 +633,6 @@ struct Quad
 
     [[nodiscard]] glm::vec3 normal() const { return glm::normalize(glm::cross(u, v)); }
 
-    // The glTF node that puts the fixtures' card, a unit square about the origin, there.
-    [[nodiscard]] nlohmann::json node() const
-    {
-        const glm::vec3 n = normal();
-        return { { "matrix",
-          { u.x, u.y, u.z, 0.0, v.x, v.y, v.z, 0.0, n.x, n.y, n.z, 0.0, centre.x, centre.y, centre.z, 1.0 } } };
-    }
-
     // How far along `direction` a ray from `origin` meets it.
     [[nodiscard]] std::optional<float> hit(const glm::vec3 &origin, const glm::vec3 &direction) const
     {
@@ -648,8 +640,8 @@ struct Quad
         if (std::abs(towards) < 1e-6F) { return std::nullopt; }
         const float distance = glm::dot(centre - origin, normal()) / towards;
         const glm::vec3 at = origin + direction * distance - centre;
-        const bool inside = std::abs(glm::dot(at, u)) <= 0.5F * glm::dot(u, u)
-                            && std::abs(glm::dot(at, v)) <= 0.5F * glm::dot(v, v);
+        const bool inside =
+          std::abs(glm::dot(at, u)) <= 0.5F * glm::dot(u, u) && std::abs(glm::dot(at, v)) <= 0.5F * glm::dot(v, v);
         return distance > 1e-4F && inside ? std::optional(distance) : std::nullopt;
     }
 };
@@ -780,10 +772,12 @@ TEST(GoldenRender, SsaoLeavesACornerTheLightThatRaysFind)
     const auto corner = write_gltf_variant(EMISSIVE_CARD_MODEL, "kataglyphis_corner.gltf", [](auto &gltf) {
         const nlohmann::json white = {
             { "pbrMetallicRoughness",
-              { { "baseColorFactor", { 1.0, 1.0, 1.0, 1.0 } }, { "metallicFactor", 0.0 }, { "roughnessFactor", 1.0 } } },
+              { { "baseColorFactor", { 1.0, 1.0, 1.0, 1.0 } },
+                { "metallicFactor", 0.0 },
+                { "roughnessFactor", 1.0 } } },
         };
         std::vector<std::pair<std::size_t, nlohmann::json>> nodes;
-        for (const Quad &quad : CORNER_SCENE) { nodes.emplace_back(0U, quad.node()); }
+        for (const Quad &quad : CORNER_SCENE) { nodes.emplace_back(0U, card_node(quad.centre, quad.u, quad.v)); }
         make_card_scene(gltf, { white }, nodes);
     });
     ASSERT_TRUE(corner.has_value()) << "could not write the corner scene";

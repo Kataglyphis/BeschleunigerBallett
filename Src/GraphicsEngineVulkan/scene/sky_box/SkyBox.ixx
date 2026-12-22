@@ -29,7 +29,11 @@ class SkyBox
     SkyBox(const SkyBox &) = delete;
     SkyBox &operator=(const SkyBox &) = delete;
 
-    void init(const std::shared_ptr<VulkanDevice> &device, vk::CommandPool commandPool, uint32_t imageCount);
+    // skyTable is ComputedSky's, sampled in eShaderReadOnlyOptimal while the uniforms ask for the computed sky.
+    void init(const std::shared_ptr<VulkanDevice> &device,
+      vk::CommandPool commandPool,
+      uint32_t imageCount,
+      vk::ImageView skyTable);
 
     // colorFormat: the HDR target; depthFormat: the raster passes' depth attachment. Kept for shaderHotReload().
     void createGraphicsPipelines(vk::Format colorFormat, vk::Format depthFormat);
@@ -75,6 +79,7 @@ class SkyBox
     std::shared_ptr<VulkanDevice> device{ nullptr };
 
     std::unique_ptr<Kataglyphis::Texture> cubeMapTexture;
+    vk::ImageView skyTable{};
     CloudAmbient cloudAmbient{};
     bool analyticSky{ false };
     uint32_t cubeFaceSize{ 0 };

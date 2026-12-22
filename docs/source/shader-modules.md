@@ -175,9 +175,16 @@ The Slang modules under `common/` that entry points import and never emit direct
 - `third_party/OxidANT/shaders/common/drawn_sky.slang` — the sky both renderers draw per direction. `third_party/OxidANT/shaders/sky/sky.slang`'s fragment and both path tracers' camera misses read it,
   with the disabled sky's navy (`SKYBOX_DISABLED`). `BuildIntegrity.CloudAmbientNavyIsTheDisabledSkyDisplay` holds it to
   `render_core`'s `SKY_OFF_DISPLAY`, the value the C++ navy is built from. Both.
+- `third_party/OxidANT/shaders/common/sky_view.slang` — the computed sky, a clear day's after Hillaire (2020), read
+  from one 64 by 96 table. `kataglyphis_render_core::atmosphere` bakes it on the CPU; here `SkyBaker` fetches it over
+  the bridge and `ComputedSky` uploads it into the frame that draws it first. `sky_view_place` finds a direction's
+  texel by its azimuth from the sun and its height over the horizon, `sky_view_radiance` blends the four about it and
+  `sky_view_sun` adds the disk to what a camera sees. The sky pass, the path tracer's camera misses and
+  `ibl.slang`'s `fs_sky_view_to_cube`, `AmbientMaps`'s bake of it, implement its `ISkyViewTexels`. Both.
 - `third_party/OxidANT/shaders/common/photo_sky.slang` — `turn_about_up`, the photo sky's turn about up. It
   puts the photo's sun under the light's azimuth. `sky.slang` turns by `mode.y`, the path tracer's camera
-  miss by the `skybox_yaw` push constant, and `ibl.slang`'s `fs_skybox_to_cube` by the bake's yaw.
+  miss by the `skybox_yaw` push constant, and `ambient.slang` and the path tracer's bounce misses turn what they
+  read from the baked maps by `iblParams.z`, so moving the sun needs no new bake.
   `SkyBox::skyYaw` takes the yaw from OxidANT's `render_core::photo_sun`, which finds the photo's sun once
   per load. Both.
 - `Resources/ShadersSlang/common/traced_hit.slang` — this engine's ray-traced hit. `traced_surface` fetches a committed triangle's vertices and material at

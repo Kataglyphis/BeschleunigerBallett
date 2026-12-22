@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <glm/glm.hpp>
 #include <optional>
 
@@ -19,6 +20,15 @@ struct PathTracingFurnace
     friend auto operator==(const PathTracingFurnace &, const PathTracingFurnace &) -> bool = default;
 };
 
+// The sky a path sees: drawn_sky.slang's mode, and how many computed skies were baked before it.
+struct PathTracingSky
+{
+    float mode{ 1.0F };
+    std::uint32_t revision{ 0 };
+
+    friend auto operator==(const PathTracingSky &, const PathTracingSky &) -> bool = default;
+};
+
 // Inputs whose change must reset accumulation; the cascades and the clouds' wind stay out, as the tracer ignores them.
 struct PathTracingHistoryKey
 {
@@ -31,8 +41,8 @@ struct PathTracingHistoryKey
     float sunTanRadius{ 0.0F };
     int samplesPerPixel{ 0 };
     int maxBounces{ 0 };
-    // A camera miss draws the cube map or the navy, and only a drawn cube lights the bounces through the IBL.
-    bool skyboxEnabled{ true };
+    // A camera miss draws it, and it lights the bounces through the IBL.
+    PathTracingSky sky{};
     // Another surface and sky: a mean across the switch would blend the scene into the furnace.
     PathTracingFurnace furnace{};
     // The clouds' shape and density while they shadow the sun: the wind's drift averages into the mean instead.
@@ -48,7 +58,7 @@ inline auto makePathTracingHistoryKey(const glm::mat4 &view,
   float sunTanRadius,
   int samplesPerPixel,
   int maxBounces,
-  bool skyboxEnabled,
+  const PathTracingSky &sky,
   const PathTracingFurnace &furnace,
   const std::optional<CloudShadowKey> &cloudShadow = std::nullopt) -> PathTracingHistoryKey
 {
@@ -60,7 +70,7 @@ inline auto makePathTracingHistoryKey(const glm::mat4 &view,
         .sunTanRadius = sunTanRadius,
         .samplesPerPixel = samplesPerPixel,
         .maxBounces = maxBounces,
-        .skyboxEnabled = skyboxEnabled,
+        .sky = sky,
         .furnace = furnace,
         .cloudShadow = cloudShadow,
     };

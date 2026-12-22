@@ -21,6 +21,7 @@ corrosion_add_cxxbridge(
   FILES
   gltf.rs
   animation.rs
+  atmosphere.rs
   diagnostics.rs
   settings.rs
   render_scale.rs

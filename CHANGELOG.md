@@ -70,6 +70,24 @@ the GitHub releases themselves.
   disagree; the path tracer aims each at a random point of the disk (`sun_disk.slang`).
 - `GoldenRender.AShadowsEdgeSpreadsOverTheSunsDiskInEveryMode` compares each mode's penumbra with its closed form.
 
+### Added (2026-12-22, a sky computed from the air)
+
+- **A third sky beside the photo and the navy: a clear day's, after Hillaire (2020).** The Sky tab's Sky row picks it and
+  Haze sets the dust and water in the air (0 to 10 times a clear day's). It follows the Sun: blue at noon, red at the
+  horizon, dark once it has set. The air dims and reddens the Sun's own light too. Forward, deferred, ray traced and path
+  traced draw it, mirrors show it, and it lights the scene and the clouds. The photo sky stays the default.
+- OxidANT's Rust computes it for both renderers (`kataglyphis_render_core::atmosphere`): one table of 64 by 96 texels, baked
+  again only when the haze, the Sun's height or its light change. The `sky_bake` stage uploads it and bakes the maps that
+  light the scene into the same frame, so a moved sun waits for nothing.
+- `GoldenRender.EveryModeDrawsTheComputedSkyAndTheSunInIt` and three more hold the drawn sky, a mirror's, a white wall's
+  light and the Sun's own to what the Rust side computes.
+
+### Fixed (2026-12-22, the photo sky's light follows the sun)
+
+- Moving the sun turns the photo sky, but the light and reflections baked from it kept the direction the sun had at load.
+  The bake now keeps the photo's own frame and the lookups turn with the sun, in every mode and without a new bake
+  (`GoldenRender.TheSkysLightTurnsWithTheSunInEveryMode`). Cached bakes of the old layout are ignored.
+
 ### Changed (2026-12-22, the Windows Pester job is the hub's lane)
 
 - `windows-x64.yml`'s `pester-tests` job calls ANTfrastructure's `cmake-product-pester.yml` instead of its own 36 lines.

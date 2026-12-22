@@ -179,8 +179,9 @@ first sample's index and let the chunk continue that stream.
   (unbiased).
 - **Miss**: ends the path (`path_miss`). A camera ray sees the sky the sky
   pass draws (owner decision 2026-11-19): OxidANT's `drawn_sky`
-  (`third_party/OxidANT/shaders/common/drawn_sky.slang`, which `third_party/OxidANT/shaders/sky/sky.slang` draws with), the skybox's
-  cube map untonemapped while it is on, the disabled sky's navy otherwise. A
+  (`third_party/OxidANT/shaders/common/drawn_sky.slang`, which `third_party/OxidANT/shaders/sky/sky.slang` draws with): the
+  skybox's cube map untonemapped, the computed sky with the sun in it
+  (`third_party/OxidANT/shaders/common/sky_view.slang`), or the disabled sky's navy. A
   bounce gets the light the raster's ambient term gets: the baked IBL's
   prefiltered map at its sharpest level, which leaves the photo's sun to NEE
   (OxidANT's `sun_mask.slang`), while the skybox lights the scene
@@ -189,10 +190,11 @@ first sample's index and let the chunk continue that stream.
   strength. The fixed 0.35 is gone. The cube map is `SKYBOX_CUBEMAP_BINDING`
   in the ray-tracing set, compute only, and the IBL maps are the scene set's
   `AmbientMaps` bindings, now visible to compute; both stay
-  `eShaderReadOnlyOptimal` after their upload or bake. The push constants'
-  `skybox_enabled` carries the switch; toggling it or moving the Ambient
-  restarts the running mean (`PathTracingHistoryKey::skyboxEnabled`, the
-  light's direction with the ambient in `.w`).
+  `eShaderReadOnlyOptimal` after their upload or bake. `SKY_VIEW_BINDING` beside
+  the cube map is the computed sky's table. The push constants' `sky_mode` names
+  the sky (`SkyUniforms.hpp`'s `pickedSkyMode`). Another mode, a new table of the
+  computed sky or a moved Ambient restarts the running mean
+  (`PathTracingHistoryKey::sky`, the light's direction with the ambient in `.w`).
   The sun's NEE takes the clouds' transmittance ([`clouds.md`](clouds.md#cloud-shadows)). A shape, density,
   sun or switch change restarts the mean, the sun's Size included; the wind does not.
 

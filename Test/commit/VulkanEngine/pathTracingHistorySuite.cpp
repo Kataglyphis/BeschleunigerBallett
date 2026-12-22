@@ -15,6 +15,7 @@ namespace {
 using Kataglyphis::VulkanRendererInternals::DirectionalLightData;
 using Kataglyphis::VulkanRendererInternals::makePathTracingHistoryKey;
 using Kataglyphis::VulkanRendererInternals::PathTracingFurnace;
+using Kataglyphis::VulkanRendererInternals::PathTracingSky;
 
 // The tangent of the default sun's angular radius.
 constexpr float kSunTanRadius = 0.004625F;
@@ -23,7 +24,7 @@ constexpr float kSunTanRadius = 0.004625F;
 auto key_for(const DirectionalLightData &light, float sunTanRadius = kSunTanRadius) -> PathTracingHistoryKey
 {
     return makePathTracingHistoryKey(
-      glm::mat4(1.0F), glm::mat4(1.0F), light, sunTanRadius, 4, 3, true, PathTracingFurnace{});
+      glm::mat4(1.0F), glm::mat4(1.0F), light, sunTanRadius, 4, 3, PathTracingSky{}, PathTracingFurnace{});
 }
 
 auto make_key() -> PathTracingHistoryKey
@@ -91,14 +92,18 @@ TEST(PathTracingHistoryUnit, ProjectionChangeInvalidatesTheHistory)
     EXPECT_TRUE(a != b);
 }
 
-// A bounce that misses sees the cube map or the navy, so the toggle changes what the mean converges to.
-TEST(PathTracingHistoryUnit, ASkyboxToggleInvalidatesTheHistory)
+// A ray that misses sees the photo, the navy or the computed sky, so another one changes what the mean converges to.
+TEST(PathTracingHistoryUnit, AnotherSkyInvalidatesTheHistory)
 {
     const PathTracingHistoryKey a = make_key();
-    PathTracingHistoryKey b = make_key();
-    b.skyboxEnabled = !a.skyboxEnabled;
+    PathTracingHistoryKey another_mode = make_key();
+    another_mode.sky.mode = a.sky.mode + 1.0F;
+    EXPECT_TRUE(a != another_mode);
 
-    EXPECT_TRUE(a != b);
+    // Haze under a set sun changes the computed sky but not the light on the scene, so only the revision tells.
+    PathTracingHistoryKey baked_again = make_key();
+    baked_again.sky.revision = a.sky.revision + 1U;
+    EXPECT_TRUE(a != baked_again);
 }
 
 // The Ambient slider moves dirLight.direction.w, which scales the sky a path-traced bounce sees, so it restarts the mean.
@@ -171,7 +176,7 @@ auto key_with_clouds(const std::optional<CloudShadowKey> &clouds) -> PathTracing
       kSunTanRadius,
       4,
       3,
-      true,
+      PathTracingSky{},
       PathTracingFurnace{},
       clouds);
 }

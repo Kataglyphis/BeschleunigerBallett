@@ -580,7 +580,10 @@ auto GUI::loadedModelName() const -> std::string_view
 }
 
 auto GUI::skyboxSubtitle() const -> std::string_view
-{ return rendererFeedback.skyIsAnalytic ? std::string_view("Procedural") : std::string_view("Cube map"); }
+{
+    if (guiSceneSharedVars.atmosphere_enabled) { return "Atmosphere"; }
+    return rendererFeedback.skyIsAnalytic ? "Procedural" : "Cube map";
+}
 
 auto GUI::adaptedExposureLabel() const -> std::string
 {
@@ -591,7 +594,10 @@ auto GUI::adaptedExposureLabel() const -> std::string
 }
 
 auto GUI::skyNote() const -> const char *
-{ return rendererFeedback.skyIsAnalytic ? "No cube map loaded, so the procedural sky stands in." : nullptr; }
+{
+    if (guiSceneSharedVars.atmosphere_enabled || !rendererFeedback.skyIsAnalytic) { return nullptr; }
+    return "No cube map loaded, so the procedural sky stands in.";
+}
 
 void GUI::render()
 {
@@ -1252,8 +1258,8 @@ void GUI::renderLightInspector()
             guiSceneSharedVars.num_shadow_cascades = cascades + 1;
             guiSceneSharedVars.shadow_resolution_changed = true;
         }
-        studioPropertyLabel("PCF radius",
-          "Filter taps on each side: the least an edge is softened; the sun's size softens it further");
+        studioPropertyLabel(
+          "PCF radius", "Filter taps on each side: the least an edge is softened; the sun's size softens it further");
         studioSegmented("##pcf_radius",
           &guiSceneSharedVars.pcf_radius,
           std::span<const char *const>(kDigitLabels).first(static_cast<std::size_t>(MAX_PCF_RADIUS) + 1),
@@ -1380,6 +1386,20 @@ void GUI::renderAnimationRows()
 void GUI::renderSkyInspector()
 {
     sectionHeader("SKYBOX", "##skybox_enabled", &guiSceneSharedVars.skybox_enabled);
+    studioBeginDisabled(!guiSceneSharedVars.skybox_enabled);
+    if (beginStudioProperties("##skybox", propertyLabelWidth())) {
+        static constexpr std::array<const char *, 2> kSkies = { "Photo", "Atmosphere" };
+        studioPropertyLabel(
+          "Sky", "Atmosphere computes the sky from the sun's height and the air; it dims and reddens a low sun");
+        int sky = guiSceneSharedVars.atmosphere_enabled ? 1 : 0;
+        if (studioSegmented("##sky", &sky, kSkies, {}, -1.0F)) { guiSceneSharedVars.atmosphere_enabled = sky == 1; }
+        studioBeginDisabled(!guiSceneSharedVars.atmosphere_enabled);
+        studioPropertyLabel("Haze", "Dust and water in the air, as a multiple of a clear day's");
+        studioSlider("##haze", &guiSceneSharedVars.atmosphere_haze, 0.0F, kMaxAtmosphereHaze, "%.2f");
+        studioEndDisabled();
+        endStudioProperties();
+    }
+    studioEndDisabled();
     if (const char *note = skyNote(); note != nullptr) { mutedWrappedText(note); }
 
     // Rust's Sky tab holds it too: the value is the Sun's, the light the sky's.

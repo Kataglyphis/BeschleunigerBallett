@@ -17,6 +17,7 @@ module;
 #include "scene/TextureFit.hpp"
 #include "scene/atmospheric_effects/clouds/CloudShadowKey.hpp"
 #include "scene/light/punctual_light/TileLightGrid.hpp"
+#include "scene/sky_box/SkyBaker.hpp"
 #include "scene/sky_box/SkyUniforms.hpp"
 #include "spdlog/spdlog.h"
 #include <optional>
@@ -193,7 +194,9 @@ Kataglyphis::VulkanRenderer::VulkanRenderer(Kataglyphis::Frontend::Window *in_wi
     updateUniforms(scene, camera, settings);
     updateAllDescriptorSets();
 
-    skyBox.init(device, graphics_command_pool.get(), vulkanSwapChain.getNumberSwapChainImages());
+    const uint32_t image_count = vulkanSwapChain.getNumberSwapChainImages();
+    computedSky.init(device, graphics_command_pool.get(), image_count);
+    skyBox.init(device, graphics_command_pool.get(), image_count, computedSky.getTableView());
     // One raster sky pipeline serves both paths, so their depth buffers must share a format.
     if (rasterizer.getDepthFormat() != deferredRasterizer.getDepthFormat()) {
         spdlog::critical("The forward and deferred depth formats differ; the sky has one raster pipeline.");
@@ -203,10 +206,7 @@ Kataglyphis::VulkanRenderer::VulkanRenderer(Kataglyphis::Frontend::Window *in_wi
       Kataglyphis::VulkanRendererInternals::Rasterizer::OFFSCREEN_FORMAT, rasterizer.getDepthFormat());
     ambientMaps.init(device, graphics_command_pool.get());
     if (Kataglyphis::Texture *cube_map = skyBox.getCubeMapTexture(); cube_map != nullptr) {
-        (void)ambientMaps.bake(*cube_map,
-          skyBox.getCubeFaceSize(),
-          skyBox.skyYaw(glm::vec3(sceneUBO.dirLight.direction)),
-          skyBox.getCubeFacesHash());
+        (void)ambientMaps.bake(*cube_map, skyBox.getCubeFaceSize(), skyBox.getCubeFacesHash());
     }
     output.skyIsAnalytic = skyBox.usesAnalyticSky();
 
@@ -247,15 +247,26 @@ void Kataglyphis::VulkanRenderer::updateUniforms(Scene *scene_data, Camera *came
 
     fillSceneUboCamera(sceneUBO, camera_data->get_camera_position(), camera_data->get_camera_direction());
 
-    fillSceneUboDirectionalLight(sceneUBO,
-      glm::vec3(sceneSettings.directional_light_direction[0],
-        sceneSettings.directional_light_direction[1],
-        sceneSettings.directional_light_direction[2]),
-      glm::vec3(sceneSettings.directional_light_color[0],
-        sceneSettings.directional_light_color[1],
-        sceneSettings.directional_light_color[2]),
-      sceneSettings.directional_light_radiance,
-      sceneSettings.directional_light_ambient);
+    const glm::vec3 towards_sun(sceneSettings.directional_light_direction[0],
+      sceneSettings.directional_light_direction[1],
+      sceneSettings.directional_light_direction[2]);
+    glm::vec4 sun_light(sceneSettings.directional_light_color[0],
+      sceneSettings.directional_light_color[1],
+      sceneSettings.directional_light_color[2],
+      sceneSettings.directional_light_radiance);
+    skyMode = pickedSkyMode(sceneSettings.skybox_enabled, sceneSettings.atmosphere_enabled);
+    const bool computed_sky = skyMode == kSkyModeComputed;
+    if (computed_sky) {
+        const SkyInputs inputs{ .haze = sceneSettings.atmosphere_haze,
+            .towardsSun = towards_sun,
+            .light = glm::vec3(sun_light) * sun_light.w };
+        skyBakePending |= computedSky.follow(inputs);
+        // The setting is the sun over the air, which dims and reddens a low one and hides a set one.
+        sun_light = glm::vec4(computedSky.sunlight(), 1.0F);
+    }
+    if (std::exchange(computedCubesBound, computed_sky) != computed_sky) { markSceneDescriptorsStale(); }
+    fillSceneUboDirectionalLight(
+      sceneUBO, towards_sun, glm::vec3(sun_light), sun_light.w, sceneSettings.directional_light_ambient);
     fillSceneUboSunDisk(sceneUBO, sceneSettings.directional_light_angular_size);
 
     // Populate the settings into SceneUBO
@@ -318,13 +329,18 @@ void Kataglyphis::VulkanRenderer::updateUniforms(Scene *scene_data, Camera *came
       sceneSettings.cloud_powder_effect,
       cloudWindOffset(glm::vec3(sceneSettings.cloud_wind[0], sceneSettings.cloud_wind[1], sceneSettings.cloud_wind[2]),
         settings.time_seconds));
-    fillSceneUboCloudAmbient(sceneUBO, sceneSettings.skybox_enabled, skyBox.getCloudAmbient());
+    fillSceneUboCloudAmbient(
+      sceneUBO, sceneSettings.skybox_enabled, computed_sky ? computedSky.ambient() : skyBox.getCloudAmbient());
     fillSceneUboCloudShadow(sceneUBO, sceneSettings.clouds_enabled, sceneSettings.cloud_shadows);
-    fillSceneUboAmbientMaps(
-      sceneUBO, sceneSettings.skybox_enabled, ambientMaps.baked(), ambientMaps.prefilteredTopMip());
+    const glm::vec3 sun_travel(sceneUBO.dirLight.direction);
+    // The computed sky's cubes are baked in the frame that first samples them.
+    fillSceneUboAmbientMaps(sceneUBO,
+      sceneSettings.skybox_enabled,
+      computed_sky ? ambientMaps.canBakeComputedSky() : ambientMaps.baked(),
+      ambientMaps.prefilteredTopMip(),
+      computed_sky ? ComputedSky::bakedYaw(sun_travel) : skyBox.skyYaw(sun_travel));
     // By how far a depth lies below infinity's, 1 / distance, the lit fragments tell their surface's SSAO from another's.
-    sceneUBO.screenOcclusion =
-      glm::vec4(frameSsaoStrength(settings.renderer), -globalUBO.projection[2][2], 0.0F, 0.0F);
+    sceneUBO.screenOcclusion = glm::vec4(frameSsaoStrength(settings.renderer), -globalUBO.projection[2][2], 0.0F, 0.0F);
 }
 
 void Kataglyphis::VulkanRenderer::bindSsaoDepths()
@@ -996,7 +1012,8 @@ void Kataglyphis::VulkanRenderer::simulateFailedAmbientBakeForTesting()
     ambientMaps.init(device, graphics_command_pool.get());
     // A cube without a view, as SkyBox::uploadCubeMapFaces leaves one it could not fill.
     Kataglyphis::Texture unuploaded;
-    (void)ambientMaps.bake(unuploaded, 0, 0.0F);
+    (void)ambientMaps.bake(unuploaded, 0);
+    skyBakePending = true;
     updateAllDescriptorSets();
 }
 
@@ -1011,7 +1028,7 @@ void Kataglyphis::VulkanRenderer::shaderHotReload()
 void Kataglyphis::VulkanRenderer::registerBuiltInStages()
 {
     using Kataglyphis::VulkanRendererInternals::FrontendShared::GpuTimedPass;
-    std::array<RenderStage, 12> built_in{};
+    std::array<RenderStage, 13> built_in{};
 
     // Before every pass that draws or traces the posed meshes.
     built_in[11].name = "pose";
@@ -1025,6 +1042,12 @@ void Kataglyphis::VulkanRenderer::registerBuiltInStages()
     built_in[11].resize = [this](
                             const RenderStageResize &resize) { posePass.recreateFrameResources(resize.imageCount); };
     built_in[11].shaderHotReload = [this] { posePass.shaderHotReload(); };
+
+    built_in[12].name = "sky_bake";
+    built_in[12].order = RenderStageOrder::SkyBake;
+    built_in[12].labelColor = std::array{ 0.35F, 0.60F, 0.95F, 1.0F };
+    built_in[12].enabled = [this](const RenderStageFrame &) { return skyBakePending && skyMode == kSkyModeComputed; };
+    built_in[12].record = [this](const RenderStageFrame &frame) { recordSkyBakeStage(frame); };
 
     built_in[0].name = "shadow_cascades";
     built_in[0].order = RenderStageOrder::ShadowCascades;
@@ -1101,10 +1124,8 @@ void Kataglyphis::VulkanRenderer::registerBuiltInStages()
         // The sky draws inside the main stage's passes.
         skyBox.shaderHotReload();
         if (Kataglyphis::Texture *cube_map = skyBox.getCubeMapTexture(); cube_map != nullptr) {
-            ambientMaps.shaderHotReload(*cube_map,
-              skyBox.getCubeFaceSize(),
-              skyBox.skyYaw(glm::vec3(sceneUBO.dirLight.direction)),
-              skyBox.getCubeFacesHash());
+            ambientMaps.shaderHotReload(*cube_map, skyBox.getCubeFaceSize(), skyBox.getCubeFacesHash());
+            skyBakePending = true;
         }
         if (device->supportsHardwareAcceleratedRRT()) {
             std::array<vk::DescriptorSetLayout, 2> const layouts = { sharedRenderDescriptors.getLayout(),
@@ -1473,6 +1494,8 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
     tlasUpdatePending = false;
     posedBlasStale = (posedBlasStale || posePending) && !raytracingOwnsFrame(image_index);
     posePending = false;
+    // A frame that showed another sky left the computed one as it was.
+    skyBakePending = skyBakePending && skyMode != kSkyModeComputed;
 
     // takeCapturedFrame() waits on this frame's in-flight fence.
     frameCapture.bindSubmitFence(frameSync.inFlightFence());
@@ -1529,6 +1552,7 @@ void Kataglyphis::VulkanRenderer::reprovisionPerImageResources()
         createRaytracingDescriptorResources();
     }
 
+    computedSky.createFrameResources(vulkanSwapChain.getNumberSwapChainImages());
     skyBox.createFrameResources(vulkanSwapChain.getNumberSwapChainImages());
 }
 
@@ -1592,8 +1616,9 @@ bool Kataglyphis::VulkanRenderer::update_uniform_buffers(uint32_t image_index)
       makeSkyUniforms(globalUBO.projection,
         globalUBO.view,
         glm::vec3(sceneUBO.dirLight.direction),
-        sceneUBO.dirLight.color.w,
-        frameSettings.scene.skybox_enabled,
+        sceneUBO.dirLight.color,
+        sceneUBO.sunDisk.x,
+        skyMode,
         skyBox.skyYaw(glm::vec3(sceneUBO.dirLight.direction))));
 
     if (lightMatricesNeedFullReseed) {
@@ -1771,6 +1796,10 @@ void Kataglyphis::VulkanRenderer::writeRaytracingDescriptorsForImage(uint32_t im
           vk::ImageLayout::eShaderReadOnlyOptimal,
           cube_map->getSampler());
     }
+    if (const vk::ImageView sky_table = computedSky.getTableView()) {
+        raytracingDescriptors.writeImage(
+          image_index, SKY_VIEW_BINDING, sky_table, vk::ImageLayout::eShaderReadOnlyOptimal);
+    }
 }
 
 bool Kataglyphis::VulkanRenderer::record_commands(uint32_t image_index,
@@ -1929,6 +1958,12 @@ void Kataglyphis::VulkanRenderer::recordMainStage(const RenderStageFrame &frame)
     }
 
     recordRaytracingOrPathTracing(commandBuffer, image_index, sceneSettings.clouds_enabled);
+}
+
+void Kataglyphis::VulkanRenderer::recordSkyBakeStage(const RenderStageFrame &frame)
+{
+    computedSky.recordUpload(frame.commandBuffer, frame.imageIndex);
+    ambientMaps.recordComputedSkyBake(frame.commandBuffer, computedSky.getTableView());
 }
 
 // Before the main stage, whose lit passes read the map; both barriers name every pass that samples it.
@@ -2357,7 +2392,7 @@ void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffe
             sceneUBO.sunDisk.x,
             rendererSettings.pathTracingSamplesPerPixel,
             rendererSettings.pathTracingMaxBounces,
-            frameSettings.scene.skybox_enabled,
+            { .mode = skyMode, .revision = computedSky.revision() },
             furnace,
             cloud_shadow_shape);
         if (current_history != pathTracingLastHistory) {
@@ -2371,7 +2406,7 @@ void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffe
             .max_bounces = static_cast<uint32_t>(std::max(rendererSettings.pathTracingMaxBounces, 1)),
             .furnace = furnace,
             .trace_cloud_depth = clouds_enabled,
-            .skybox_enabled = frameSettings.scene.skybox_enabled,
+            .sky_mode = skyMode,
             .skybox_yaw = skyBox.skyYaw(glm::vec3(sceneUBO.dirLight.direction)),
         };
         gpuTiming.writeTimestamp(commandBuffer, GpuTimedPass::PathTrace, true);
@@ -2571,7 +2606,8 @@ void Kataglyphis::VulkanRenderer::createRaytracingDescriptorResources()
       .addBinding(ACCUMULATION_IMAGE_BINDING, vk::DescriptorType::eStorageImage, 1, raytracing_stages)
       .addBinding(TRACED_DEPTH_IMAGE_BINDING, vk::DescriptorType::eStorageImage, 1, raytracing_stages)
       .addBinding(
-        SKYBOX_CUBEMAP_BINDING, vk::DescriptorType::eCombinedImageSampler, 1, vk::ShaderStageFlagBits::eCompute);
+        SKYBOX_CUBEMAP_BINDING, vk::DescriptorType::eCombinedImageSampler, 1, vk::ShaderStageFlagBits::eCompute)
+      .addBinding(SKY_VIEW_BINDING, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eCompute);
 
     if (!raytracingDescriptors.create(device, "raytracing", vulkanSwapChain.getNumberSwapChainImages())) {
         spdlog::error("Failed to create raytracing descriptor resources!");
@@ -2964,10 +3000,8 @@ void Kataglyphis::VulkanRenderer::writeTexturesForImage(uint32_t image_index)
           cubes->getSampler());
     }
 
-    sharedRenderDescriptors.writeImage(image_index,
-      SSAO_BINDING,
-      ssaoStage.getOcclusion().getImageView(),
-      vk::ImageLayout::eShaderReadOnlyOptimal);
+    sharedRenderDescriptors.writeImage(
+      image_index, SSAO_BINDING, ssaoStage.getOcclusion().getImageView(), vk::ImageLayout::eShaderReadOnlyOptimal);
 
     // Bound whether or not the clouds draw: SceneUBO::cloudShadow gates the read, not the descriptor.
     if (Kataglyphis::Texture *cloud_shadow = clouds.getCloudShadowTexture(); cloud_shadow != nullptr) {
@@ -2976,9 +3010,11 @@ void Kataglyphis::VulkanRenderer::writeTexturesForImage(uint32_t image_index)
     }
 
     if (ambientMaps.ready()) {
+        Kataglyphis::AmbientCubes &cubes =
+          computedCubesBound ? ambientMaps.getComputedSkyCubes() : ambientMaps.getSkyboxCubes();
         const std::array<std::pair<int, Kataglyphis::Texture *>, 3> maps = {
-            std::pair{ IBL_IRRADIANCE_BINDING, &ambientMaps.getIrradiance() },
-            std::pair{ IBL_PREFILTERED_BINDING, &ambientMaps.getPrefiltered() },
+            std::pair{ IBL_IRRADIANCE_BINDING, &cubes.irradiance },
+            std::pair{ IBL_PREFILTERED_BINDING, &cubes.prefiltered },
             std::pair{ IBL_BRDF_LUT_BINDING, &ambientMaps.getBrdfLut() },
         };
         for (const auto &[binding, texture] : maps) {

@@ -47,6 +47,8 @@ struct RenderStageResize
 namespace RenderStageOrder {
     // Only on a frame a clip moved a mesh for, or a traced one after such raster frames.
     inline constexpr int Pose = 50;
+    // Only on a frame the computed sky changed for; the lit passes sample what it bakes.
+    inline constexpr int SkyBake = 75;
     inline constexpr int ShadowCascades = 100;
     // Only while the scene has a shadowed point or spot light.
     inline constexpr int PunctualShadows = 150;

@@ -3,6 +3,7 @@ module;
 #include "renderer/FrameRetireQueue.hpp"
 #include "renderer/PathTracingHistory.hpp"
 #include "scene/light/punctual_light/TileLightGrid.hpp"
+#include "scene/sky_box/SkyUniforms.hpp"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -50,6 +51,7 @@ import kataglyphis.vulkan.cascaded_shadow_map;
 import kataglyphis.vulkan.punctual_shadow_map;
 import kataglyphis.vulkan.sky_box;
 import kataglyphis.vulkan.ambient_maps;
+import kataglyphis.vulkan.computed_sky;
 import kataglyphis.vulkan.clouds;
 import kataglyphis.vulkan.scene_ubo;
 import kataglyphis.vulkan.screenshot_writer;
@@ -389,6 +391,8 @@ class VulkanRenderer
 
     // The built-in passes, in RenderStageOrder; each hook below is one stage's record step.
     void registerBuiltInStages();
+    // The computed sky's table and the light maps baked from it.
+    void recordSkyBakeStage(const RenderStageFrame &frame);
     void recordShadowStage(const RenderStageFrame &frame);
     void recordPunctualShadowStage(const RenderStageFrame &frame);
     void recordMainStage(const RenderStageFrame &frame);
@@ -509,10 +513,18 @@ class VulkanRenderer
     // Points SSAO at the forward prepass's and the G-buffer's depth, after either was (re)created.
     void bindSsaoDepths();
 
+    // Declared before the sky pass, whose sets name its table.
+    Kataglyphis::ComputedSky computedSky;
     // Drawn inside the main stage, into the HDR target post reads.
     Kataglyphis::SkyBox skyBox;
-    // Baked from skyBox's cube after its init, and again on a shader reload.
+    // Baked from skyBox's cube after its init and again on a shader reload, and from computedSky's table as it changes.
     Kataglyphis::AmbientMaps ambientMaps;
+    // The sky the last uniforms were filled for, a SkyUniforms.hpp mode.
+    float skyMode{ kSkyModeCubeMap };
+    // The computed sky's table or maps are behind it, until a frame that shows it is submitted.
+    bool skyBakePending{ false };
+    // Set 0 names the computed sky's cubes instead of the skybox's.
+    bool computedCubesBound{ false };
     Kataglyphis::Clouds clouds;
     // The depth the drawn path writes; the clouds' drawn-path set is rewritten only when it changes. Over SSAO's
     // prepass the forward pass draws over that depth instead, and the clouds read it from their other set.

@@ -47,6 +47,8 @@ export inline constexpr float kMaxSunRadiance = 50.0F;
 // Degrees across; 0 is a hard sun.
 export inline constexpr float kMaxSunAngularSize = 10.0F;
 export inline constexpr float kMaxAmbient = 2.0F;
+// The computed sky's Haze: 0 is clean air, 1 a clear day's.
+export inline constexpr float kMaxAtmosphereHaze = 10.0F;
 export inline constexpr float kMaxSunDirectionAxis = 1.0F;
 
 // Clamps out-of-range indices into [0, kShadowMapResolutionCount - 1] rather
@@ -148,6 +150,9 @@ export struct GUISceneSharedVars
 
     // Skybox
     bool skybox_enabled = true;
+    // OxidANT's AtmosphereSettings: the sky computed from the sun and the air in the photo's place.
+    bool atmosphere_enabled = false;
+    float atmosphere_haze = 1.0F;
 
     // Camera
     // 45 mirrors Camera's own default (Camera.cpp's NDEBUG and debug

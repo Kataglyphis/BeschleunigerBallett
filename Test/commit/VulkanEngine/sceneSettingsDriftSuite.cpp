@@ -81,6 +81,9 @@ TEST(SceneSettingsDrift, DefaultsMatchOxidantsFieldByField)
     EXPECT_EQ(vec3Of(defaults.directional_light_color), vec3Of(rust.sun.color));
     EXPECT_EQ(vec3Of(defaults.directional_light_direction), vec3Of(rust.sun.direction));
     EXPECT_EQ(defaults.directional_light_angular_size, rust.sun.angular_size);
+
+    EXPECT_EQ(defaults.atmosphere_enabled, rust.atmosphere.enabled);
+    EXPECT_EQ(defaults.atmosphere_haze, rust.atmosphere.haze);
 }
 
 // The clock is not one of OxidANT's settings: its start and its speed range come over the animation bridge.
@@ -139,6 +142,7 @@ TEST(SceneSettingsDrift, RangesMatchTheEditorsBounds)
     expectRange(rust.sun.radiance, 0.0F, kMaxSunRadiance, "sun radiance");
     expectRange(rust.sun.angular_size, 0.0F, kMaxSunAngularSize, "sun size");
     expectRange(rust.sun.ambient, kMinUnitSetting, kMaxAmbient, "ambient");
+    expectRange(rust.atmosphere.haze, 0.0F, kMaxAtmosphereHaze, "haze");
 }
 
 // Finite values inside the editor's upper bounds: the engine's floors keep a NaN and anything above them.
@@ -272,6 +276,18 @@ TEST(SceneSettingsDrift, SanitizeHoldsTheSunToTheEditorsBoundsAndANonFiniteField
     EXPECT_EQ(lower.ambient, kMinUnitSetting);
     EXPECT_EQ(vec3Of(lower.color), glm::vec3(kMinUnitSetting));
     EXPECT_EQ(vec3Of(lower.direction), glm::vec3(-kMaxSunDirectionAxis));
+}
+
+TEST(SceneSettingsDrift, SanitizeHoldsTheHazeToTheEditorsBoundsAndANonFiniteOneToItsDefault)
+{
+    const auto sanitizedHaze = [](float haze) {
+        ox::SceneSettings settings = ox::default_scene_settings();
+        settings.atmosphere.haze = haze;
+        return ox::sanitize(settings).atmosphere.haze;
+    };
+    EXPECT_EQ(sanitizedHaze(1e6F), kMaxAtmosphereHaze);
+    EXPECT_EQ(sanitizedHaze(-1.0F), 0.0F);
+    EXPECT_EQ(sanitizedHaze(std::numeric_limits<float>::quiet_NaN()), GUISceneSharedVars{}.atmosphere_haze);
 }
 
 // Both renderers send a Sun with no direction straight down; the bridged sanitize points it straight up to match.

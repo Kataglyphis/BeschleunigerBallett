@@ -490,6 +490,14 @@ inline glm::mat4 panel_free_card_placement()
 inline Crop panel_free_card_box(uint32_t w, uint32_t h)
 { return Crop{ (w * 80U) / 100U, (w * 90U) / 100U, (h * 42U) / 100U, (h * 58U) / 100U }; }
 
+// The glTF node that makes the fixtures' card, a unit square facing +z, a parallelogram with the sides `u` and `v`.
+inline nlohmann::json card_node(const glm::vec3 &centre, const glm::vec3 &u, const glm::vec3 &v)
+{
+    const glm::vec3 n = glm::normalize(glm::cross(u, v));
+    return { { "matrix",
+      { u.x, u.y, u.z, 0.0, v.x, v.y, v.z, 0.0, n.x, n.y, n.z, 0.0, centre.x, centre.y, centre.z, 1.0 } } };
+}
+
 // The emissive card's quad as one glTF node per entry, each with its own material and so its own mesh.
 inline void make_card_scene(nlohmann::json &gltf,
   const std::vector<nlohmann::json> &materials,

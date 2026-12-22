@@ -26,8 +26,8 @@ struct PushConstantPathTracing
     float furnace_roughness;
     // Nonzero when the clouds read this frame's traced depth; otherwise its extra primary ray is skipped.
     uint trace_cloud_depth;
-    // Nonzero while the skybox is on: a bounce that misses samples its cube map, else the disabled sky's navy.
-    uint skybox_enabled;
+    // drawn_sky.slang's mode: a camera ray that misses sees the cube map, the disabled sky's navy or the computed sky.
+    float sky_mode;
     // The photo sky's yaw about up: a camera miss turns its cube map lookup by it.
     float skybox_yaw;
 };

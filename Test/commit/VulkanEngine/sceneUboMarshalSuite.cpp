@@ -55,11 +55,11 @@ namespace {
 TEST(SceneUboMarshalUnit, TheBakedMapsLightTheSceneOnlyUnderTheShownSkybox)
 {
     SceneUBO ubo{};
-    fillSceneUboAmbientMaps(ubo, true, true, 4.0F);
-    EXPECT_EQ(ubo.iblParams, glm::vec4(1.0F, 4.0F, 0.0F, 0.0F));
-    fillSceneUboAmbientMaps(ubo, false, true, 4.0F);
+    fillSceneUboAmbientMaps(ubo, true, true, 4.0F, 0.75F);
+    EXPECT_EQ(ubo.iblParams, glm::vec4(1.0F, 4.0F, 0.75F, 0.0F));
+    fillSceneUboAmbientMaps(ubo, false, true, 4.0F, 0.75F);
     EXPECT_EQ(ubo.iblParams.x, 0.0F) << "a switched-off skybox lights with the analytic sky";
-    fillSceneUboAmbientMaps(ubo, true, false, 4.0F);
+    fillSceneUboAmbientMaps(ubo, true, false, 4.0F, 0.75F);
     EXPECT_EQ(ubo.iblParams.x, 0.0F) << "an unbaked environment must not be read";
     EXPECT_EQ(ubo.iblParams.y, 4.0F);
 }
