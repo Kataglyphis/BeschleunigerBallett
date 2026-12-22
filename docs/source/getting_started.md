@@ -185,7 +185,7 @@ sccache caches every compiler, GCC included, through the hub's guarded launcher.
 as header units (`cmake/header-units.json.in`). The commit suite's heavy files compile one at a time (Ninja pool
 `kataglyphis_heavy_tests`). A GCC unit that imports the renderer holds 2.5 GB; Clang's stay near 1.3 GB.
 
-The build, test and lint scripts refuse a host run: `require_container_run` in `scripts/linux/lib/common.sh` stops
+The build, test and lint scripts refuse a host run: `require_container_run`, which `scripts/linux/lib/common.sh` takes from ANTfrastructure, stops
 them unless the runner has set `KATAGLYPHIS_IN_CONTAINER=1`.
 
 Other helpers, also through the launcher: `scripts/linux/run-ctest.sh`, `scripts/linux/build-coverage-gcovr.sh`,
