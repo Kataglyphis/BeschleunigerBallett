@@ -3,7 +3,10 @@
 
 #include "GoldenMetrics.hpp"
 
+#include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <format>
 #include <optional>
 #include <string>
@@ -18,6 +21,53 @@ using GoldenMetrics::FrameStructure;
 inline constexpr int kExitPassed = 0;
 inline constexpr int kExitFailed = 1;
 inline constexpr int kExitNothingChecked = 2;
+
+// How far two frames of one view differ pixel by pixel: the means alone hide a shadow that moved.
+struct PixelDifference
+{
+    // Mean absolute luminance difference, 0..255.
+    double mean = 0.0;
+    // Share of pixels whose luminance differs by more than kPixelDiffersLevel.
+    double share = 0.0;
+};
+
+inline constexpr double kPixelDiffersLevel = 24.0;
+// Edges alone may differ: each renderer rasterises and filters them its own way.
+inline constexpr double kMaxDifferingShare = 0.05;
+
+// Nullopt when the frames differ in size, so no pixel of one belongs to the other's.
+inline std::optional<PixelDifference> pixel_difference(const std::vector<uint8_t> &cpp,
+  const std::vector<uint8_t> &rust)
+{
+    if (cpp.empty() || cpp.size() != rust.size()) { return std::nullopt; }
+    const std::size_t pixels = cpp.size() / 4U;
+    double sum = 0.0;
+    std::size_t differing = 0;
+    for (std::size_t pixel = 0; pixel < pixels; ++pixel) {
+        const double difference =
+          std::abs(GoldenMetrics::luminance_of(cpp, pixel) - GoldenMetrics::luminance_of(rust, pixel));
+        sum += difference;
+        if (difference > kPixelDiffersLevel) { ++differing; }
+    }
+    return PixelDifference{ sum / static_cast<double>(pixels),
+        static_cast<double>(differing) / static_cast<double>(pixels) };
+}
+
+// The differences as an image, four times as strong: grey where the renderers agree, red where Rust is brighter, blue where C++ is.
+inline std::vector<uint8_t> difference_image(const std::vector<uint8_t> &cpp, const std::vector<uint8_t> &rust)
+{
+    std::vector<uint8_t> image(cpp.size(), 255U);
+    for (std::size_t pixel = 0; pixel < std::min(cpp.size(), rust.size()) / 4U; ++pixel) {
+        const double signed_difference =
+          GoldenMetrics::luminance_of(rust, pixel) - GoldenMetrics::luminance_of(cpp, pixel);
+        const auto level = static_cast<uint8_t>(std::lround(std::clamp(4.0 * std::abs(signed_difference), 0.0, 255.0)));
+        const auto grey = static_cast<uint8_t>(std::lround(GoldenMetrics::luminance_of(cpp, pixel) / 8.0));
+        image[pixel * 4U] = signed_difference > 0.0 ? std::max(level, grey) : grey;
+        image[pixel * 4U + 1U] = grey;
+        image[pixel * 4U + 2U] = signed_difference < 0.0 ? std::max(level, grey) : grey;
+    }
+    return image;
+}
 
 struct Verdict
 {
@@ -51,9 +101,10 @@ inline std::string metrics_row(std::string_view renderer, const FrameStructure &
       frame.lit_fraction * 100.0);
 }
 
-// A missing frame is graded as absent, as the PowerShell script does; only no frame at all checks nothing.
+// A missing frame is graded as absent and no frame at all checks nothing; without `pixels` only the structure is compared.
 inline Verdict grade_renderer_frames(const std::optional<FrameStructure> &cpp,
-  const std::optional<FrameStructure> &rust)
+  const std::optional<FrameStructure> &rust,
+  const std::optional<PixelDifference> &pixels = std::nullopt)
 {
     Verdict verdict;
     auto &lines = verdict.lines;
@@ -103,6 +154,17 @@ inline Verdict grade_renderer_frames(const std::optional<FrameStructure> &cpp,
               GoldenMetrics::kRendererMeanRatioMax));
             lines.emplace_back("      This may indicate one renderer producing a blank or degenerate frame.");
             passed = false;
+        }
+        if (pixels) {
+            const bool holds = pixels->share <= kMaxDifferingShare;
+            lines.push_back(
+              std::format("{} Pixels off by over {:.0f} levels: {:.2f}% (at most {:.0f}%), mean difference {:.2f}.",
+                holds ? "OK  " : "FAIL",
+                kPixelDiffersLevel,
+                pixels->share * 100.0,
+                kMaxDifferingShare * 100.0,
+                pixels->mean));
+            passed = passed && holds;
         }
     }
 

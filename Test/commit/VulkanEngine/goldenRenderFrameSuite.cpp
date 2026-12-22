@@ -60,6 +60,29 @@ std::filesystem::path write_card_camera_model(const std::filesystem::path &dir)
     return model;
 }
 
+// headless_render's --mode names, so a comparison asks both renderers for one frame; false for any other name.
+bool use_graded_mode(EngineHarness &harness, const std::string &mode)
+{
+    GUIRendererSharedVars &renderer_vars = harness.useForwardRaster();
+    if (mode == "forward") { return true; }
+    if (mode == "deferred") {
+        renderer_vars.rasterizationMode = RasterizationMode::Deferred;
+        return true;
+    }
+    if (mode == "raytraced") {
+        renderer_vars.raytracing = true;
+        return true;
+    }
+    if (mode == "pathtraced") {
+        renderer_vars.pathTracing = true;
+        return true;
+    }
+    return false;
+}
+
+// Every graded path-traced frame is the mean of this many samples, compare-renderer-pixels.sh's --samples.
+constexpr int GRADED_SAMPLES = 64;
+
 bool is_card_red(const std::uint8_t *pixel) { return pixel[0] > 2 * pixel[1] + 40 && pixel[0] > 2 * pixel[2] + 40; }
 
 }// namespace
@@ -72,16 +95,30 @@ TEST(GoldenRender, RendersNonBlankFrame)
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
 
-    auto &scene_vars = harness.settings.scene;
-    harness.useForwardRaster();
-    scene_vars.shadows_enabled = true;
+    const std::string mode = Kataglyphis::environmentVariable("KATAGLYPHIS_GRADED_FRAME_MODE").value_or("forward");
+    ASSERT_TRUE(use_graded_mode(harness, mode)) << "KATAGLYPHIS_GRADED_FRAME_MODE names no mode: " << mode;
+    auto &renderer_vars = harness.settings.renderer;
+    if ((renderer_vars.raytracing || renderer_vars.pathTracing) && !harness.renderer->supportsHardwareRaytracing()) {
+        GTEST_SKIP() << "Hardware raytracing unsupported; no " << mode << " frame.";
+    }
+    harness.settings.scene.shadows_enabled = true;
 
     harness.render_frames(WARMUP_FRAMES);
     ASSERT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost while warming up.";
+    if (renderer_vars.pathTracing) {
+        // The captured frame adds the last samples, so the mean holds exactly GRADED_SAMPLES.
+        const int per_frame = renderer_vars.pathTracingSamplesPerPixel;
+        renderer_vars.pathTracingRestartRequested = true;
+        harness.render_frame();
+        harness.render_frames(GRADED_SAMPLES / per_frame - 2);
+    }
 
     uint32_t width = 0;
     uint32_t height = 0;
     const std::vector<uint8_t> frame = harness.capture_frame(width, height);
+    if (renderer_vars.pathTracing) {
+        EXPECT_EQ(harness.feedback.pathTracingAccumulatedSamples, static_cast<uint64_t>(GRADED_SAMPLES));
+    }
 
     ASSERT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost during capture.";
     ASSERT_FALSE(frame.empty()) << "Frame capture returned no pixels.";

@@ -1,26 +1,23 @@
-// Each renderer used to mirror the other's matrices only in comments; Rust's are in WebGPU clip space (Y up).
+// The engine composes its lens from Rust's parts with its own aspect; the product must be Rust's whole lens, Y up there.
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <span>
 #include <string>
 #include <vector>
 
 #include <glm/glm.hpp>
 
-#include "common/GuiModelTransform.hpp"
 #include "common/SceneUboMarshal.hpp"
-#include "oxidant_bridge/parity.h"
+#include "oxidant_bridge/frame_math.h"
 
 namespace {
 
-namespace px = kataglyphis::oxidant::parity;
+namespace px = kataglyphis::oxidant::frame_math;
 
 constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
 constexpr float kInf = std::numeric_limits<float>::infinity();
@@ -79,20 +76,6 @@ std::vector<RectCase> rectCases()
 
 }// namespace
 
-TEST(RendererParity, ViewportRemapMatchesOxidantsWithItsYTranslationNegated)
-{
-    for (const RectCase &input : rectCases()) {
-        const px::ViewportRemap rust = px::parity_viewport_remap(input.rect);
-        const Kataglyphis::ViewportFraction sanitized =
-          Kataglyphis::sanitizeViewportFraction(input.rect.x0, input.rect.y0, input.rect.x1, input.rect.y1);
-        EXPECT_EQ(sanitized.x0, rust.sanitized.x0) << input.name;
-        EXPECT_EQ(sanitized.y0, rust.sanitized.y0) << input.name;
-        EXPECT_EQ(sanitized.x1, rust.sanitized.x1) << input.name;
-        EXPECT_EQ(sanitized.y1, rust.sanitized.y1) << input.name;
-        expectNear(Kataglyphis::makeViewportRemap(sanitized), kFlipY * toGlm(rust.remap) * kFlipY, input.name);
-    }
-}
-
 TEST(RendererParity, LensMatchesOxidantsWithRowOneNegated)
 {
     struct Frame
@@ -124,34 +107,11 @@ TEST(RendererParity, LensMatchesOxidantsWithRowOneNegated)
                         .far_plane = far,
                         .viewport = input.rect };
                     expectNear(cpp,
-                      kFlipY * toGlm(px::parity_lens(lens)),
+                      kFlipY * toGlm(px::lens_projection(lens)),
                       input.name + ", fov " + std::to_string(fov) + ", " + std::to_string(frame.width) + "x"
                         + std::to_string(frame.height) + ", far " + std::to_string(far));
                 }
             }
         }
-    }
-}
-
-TEST(RendererParity, ModelTransformMatchesOxidants)
-{
-    struct Pose
-    {
-        std::string name;
-        std::array<float, 3> position;
-        std::array<float, 3> rotation;
-    };
-    const std::vector<Pose> poses{
-        { "the identity", { 0.0F, 0.0F, 0.0F }, { 0.0F, 0.0F, 0.0F } },
-        { "a moved and turned model", { 1.0F, 2.0F, 3.0F }, { 10.0F, 20.0F, 30.0F } },
-        { "quarter and half turns", { -4.0F, 0.5F, 7.0F }, { 90.0F, -45.0F, 180.0F } },
-        { "NaN fields", { kNaN, 2.0F, 3.0F }, { 30.0F, kNaN, 0.0F } },
-        { "infinite fields", { 1.0F, kInf, 3.0F }, { -kInf, 15.0F, 25.0F } },
-    };
-    for (const Pose &pose : poses) {
-        const glm::mat4 cpp = Kataglyphis::makeGuiModelTransform(
-          std::span<const float, 3>(pose.position), std::span<const float, 3>(pose.rotation));
-        const px::Matrix4 rust = px::parity_model_transform(px::ModelPose{ pose.position, pose.rotation });
-        expectNear(cpp, toGlm(rust), pose.name);
     }
 }

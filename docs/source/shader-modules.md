@@ -57,8 +57,8 @@ The Slang modules under `common/` that entry points import and never emit direct
   shading point evaluates it once, `ggx_energy(dot(n, v), roughness)`, and hands
   it to `brdf_direct`, `brdf_sampled`, `brdf_smith_k` and `sample_bounce` as
   `energy`, so a light costs no fit of its own.
-- `third_party/OxidANT/shaders/common/path_estimator.slang` — both path tracers' estimator: the PCG RNG
-  and per-pixel seed (`rng_next`, `path_rng_seed`), Russian roulette
+- `third_party/OxidANT/shaders/common/path_estimator.slang` — both path tracers' estimator: the
+  Owen-scrambled Sobol sampler and its per-pixel seed (`rng_next`, `rng_next_pair`, `path_rng_seed`), Russian roulette
   (`russian_roulette_survives`) and `sample_bounce`, the one-sample MIS over
   the GGX visible-normal and cosine lobes. The C++ `path_tracing.slang`
   imports it; OxidANT's `third_party/OxidANT/shaders/tracer/traced.slang` too, and
@@ -93,7 +93,8 @@ The Slang modules under `common/` that entry points import and never emit direct
   whether its box holds the point), `find_cascade`'s search (the selected
   cascade, else the first coarser box that holds the point, through each
   renderer's `ICascadeSpaces`), the slope bias and `cascade_visibility`'s
-  PCF over `shadow_pcf.slang`. A point no box holds counts as lit. Both fit
+  PCF over `shadow_pcf.slang`. `cascaded_visibility` over a renderer's `ICascadeMap` fades each cascade into the
+  next across the last `CASCADE_FADE_PERCENT` of its slice. A point no box holds counts as lit. Both fit
   the cascades to the scene rect's frustum, not the whole image's. The docks are opaque, and the image's would cost every shown pixel 1.6-1.7x the texel
   size (the default docks at 1200x768), so only ground under them is retried.
 - `third_party/OxidANT/shaders/common/surface_lighting.slang` and `third_party/OxidANT/shaders/common/gbuffer.slang` — the
@@ -220,9 +221,9 @@ The Slang modules under `common/` that entry points import and never emit direct
   interface, which Slang specializes per caller: the C++ `Resources/ShadersSlang/compute/clouds.slang`
   passes its combined `Sampler3D`, OxidANT's `third_party/OxidANT/shaders/clouds/cloud_march.slang` a
   texture plus a sampler. Both. [`clouds.md`](clouds.md) owns the behaviour.
-- `third_party/OxidANT/shaders/common/cloud_shadow.slang` — the clouds' shadow on the sun: the
-  sun-space map's frame, its bake of the box's optical depth and the bilinear lookup lit passes
-  take through `ICloudShadowTexels`. Both. Here `Resources/ShadersSlang/compute/cloud_shadow_pass.slang`
+- `third_party/OxidANT/shaders/common/cloud_shadow.slang` — the clouds' shadow on the sun and
+  the sky: the sun-space map's frame, its bake of the box's optical depth, the bilinear lookup lit passes
+  take through `ICloudShadowTexels`, and the sky's share along a ray or over a surface's hemisphere. Both. Here `Resources/ShadersSlang/compute/cloud_shadow_pass.slang`
   bakes it and the spirv-only `Resources/ShadersSlang/common/cloud_shadow_map.slang` reads it for every lit pass.
 - `third_party/OxidANT/shaders/common/sky_model.slang` — the analytic sky's horizon/zenith/ground gradient
   (`sky_gradient`), sun disk (`sun_disk`) and diffuse hemisphere irradiance

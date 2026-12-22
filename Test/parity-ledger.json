@@ -56,6 +56,7 @@
   {"test": "GoldenRender.CloudShadowRebakesAfterAFrameThatRecordedItWasDropped", "reason": "Vulkan only: a frame dropped after recording its bake (wgpu submits every frame it encodes)"},
   {"test": "GoldenRender.CloudShadowWindKeepsThePathTracedMeanAndADensityChangeRestartsIt", "twin": "traced_modes.rs::the_wind_keeps_the_path_traced_mean_and_a_density_change_restarts_it"},
   {"test": "GoldenRender.CloudShadowsDarkenEveryModeAndAnEmptyBoxCastsNone", "twin": "feature_matrix.rs::the_cloud_shadow_darkens_every_mode_and_an_empty_box_casts_none"},
+  {"test": "GoldenRender.CloudsDimTheSkysLightUnderThemInEveryMode", "twin": "feature_matrix.rs::the_clouds_dim_the_skys_light_under_them_in_every_mode"},
   {"test": "GoldenRender.AnOpaqueCloudShadowMatchesACascadeShadow", "twin": "feature_matrix.rs::an_opaque_cloud_shadow_matches_a_cascade_shadow"},
   {"test": "GoldenRender.SharedSceneTargetsAreFreeOfCrossFrameHazards", "reason": "Vulkan only: sync validation of scene targets shared by frames in flight"},
   {"test": "GoldenRender.SwapchainRecreationKeepsRendering", "reason": "Vulkan only: swapchain recreation with its fences and framebuffers"},

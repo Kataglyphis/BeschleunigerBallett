@@ -13,16 +13,45 @@ struct EngineCloudShadowTexels : ICloudShadowTexels
     }
 };
 
-// The share of the sun the clouds let through to a world point; exactly 1 while they cast no shadow.
-float scene_cloud_transmittance(SceneUBO ubo, float3 position)
+// The scene UBO's clouds, as the cloud pass unpacks them.
+Clouds scene_clouds(SceneUBO ubo)
 {
-    if (ubo.cloudShadow.x < 0.5)
-        return 1.0;
     CloudParams params;
     params.cloudMeshScale = ubo.cloudMeshScale;
     params.cloudMeshOffset = ubo.cloudMeshOffset;
     params.cloudParameters = ubo.cloudParameters;
     params.cloudLightMarch = ubo.cloudLightMarch;
+    return cloud_unpack(params);
+}
+
+float3 scene_towards_sun(SceneUBO ubo)
+{
+    return normalize(-ubo.dirLight.direction.xyz);
+}
+
+// The share of the sun the clouds let through to a world point; exactly 1 while they cast no shadow.
+float scene_cloud_transmittance(SceneUBO ubo, float3 position)
+{
+    if (ubo.cloudShadow.x < 0.5)
+        return 1.0;
     EngineCloudShadowTexels texels;
-    return cloud_sun_transmittance(texels, cloud_unpack(params), normalize(-ubo.dirLight.direction.xyz), position);
+    return cloud_sun_transmittance(texels, scene_clouds(ubo), scene_towards_sun(ubo), position);
+}
+
+// The share of the sky's light they let through to a surface facing `n`, for the raster and ray-traced ambient.
+float scene_cloud_ambient(SceneUBO ubo, float3 position, float3 n)
+{
+    if (ubo.cloudShadow.x < 0.5)
+        return 1.0;
+    EngineCloudShadowTexels texels;
+    return cloud_ambient_transmittance(texels, scene_clouds(ubo), scene_towards_sun(ubo), position, n);
+}
+
+// The same along one ray of the path tracer.
+float scene_cloud_sky(SceneUBO ubo, float3 origin, float3 dir)
+{
+    if (ubo.cloudShadow.x < 0.5)
+        return 1.0;
+    EngineCloudShadowTexels texels;
+    return cloud_sky_transmittance(texels, scene_clouds(ubo), scene_towards_sun(ubo), origin, dir);
 }

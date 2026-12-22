@@ -142,13 +142,14 @@ first sample's index and let the chunk continue that stream.
   lost its diffuse share and a glTF material at the default `metallicFactor`
   1 rendered black.
 - **Next-event estimation**: two shadow rays per bounce, one toward the GUI
-  directional light and one toward a punctual light picked uniformly from
-  `punctual_light_count()`, its radiance times that count so the estimate stays
+  directional light and one toward a punctual light picked by what each would
+  add unshadowed (resampled importance sampling over at most 16 candidates; past
+  16 lights each stands for a stretch of them), weighted so the estimate stays
   unbiased; an unoccluded light adds `throughput * brdf_direct(n, v, l, ..., radiance)`,
   what forward shades for that hit before its shadows. NEE is the only
   connection to the GUI light; before it, the mode's sole light source was an
   accidental radiance-1 "white furnace" on miss.
-- **Bounce**: the RNG, the per-pixel seed, Russian roulette and the bounce
+- **Bounce**: the sampler (an Owen-scrambled Sobol sequence per pixel), its seed, Russian roulette and the bounce
   are OxidANT's `third_party/OxidANT/shaders/common/path_estimator.slang` (`rng_next`, `path_rng_seed`,
   `russian_roulette_survives`, `sample_bounce`), which the Rust compute path
   tracer imports too, so a fix lands in both. One-sample MIS over the two
@@ -442,6 +443,6 @@ the `.spv` and the engine loads it at startup.
 None: all 11 items of the 2026-07-22 PT survey are resolved (`8cf33378`).
 The last, RNG decorrelation (item 11), closed as a measured null result:
 lag-1 autocorrelation of the depth-2 noise field is -0.012 (lag-16: +0.015),
-because the LCG pre-step plus the PCG output hash already decorrelate
-adjacent linear seeds. `PathTracingAccumulatesAndConverges` logs both lags,
+because the LCG pre-step plus the PCG output hash already decorrelated
+adjacent linear seeds. Now each pixel scrambles its own Sobol sequence. `PathTracingAccumulatesAndConverges` logs both lags,
 unasserted, so a future seed change shows its noise character.

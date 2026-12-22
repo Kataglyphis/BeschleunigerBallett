@@ -95,10 +95,11 @@ struct EnginePathScene : ITracedScene
         float3 cube = skyboxCubemap.SampleLevel(turn_about_up(normalize(dir), pc_ray.skybox_yaw), 0.0).rgb;
         return drawn_sky(pc_ray.skybox_enabled != 0u ? 1.0 : 2.0, cube, dir, float3(0.0, 1.0, 0.0), 0.0);
     }
-    float3 bounce_sky(float3 dir)
+    float3 bounce_sky(float3 origin, float3 dir)
     {
         // The Sun's Ambient slider scales it, as the raster's ambient term; the baked IBL while the skybox shows.
         float3 sky = sceneUBO.iblParams.x > 0.5 ? iblPrefiltered.SampleLevel(dir, 0.0).rgb : sky_gradient(dir);
+        sky *= scene_cloud_sky(sceneUBO, origin, dir);
         return sky * sceneUBO.dirLight.direction.w;
     }
     float3 sun_direction()
@@ -163,10 +164,10 @@ void path_tracing_main(uint3 tid : SV_DispatchThreadID)
     float3 summedColor = float3(0.0);
     for (uint sampleIdx = 0u; sampleIdx < pc_ray.samples; sampleIdx++)
     {
-        // The sample's index in the mean picks its stream, so tiles and chunks never change what a pixel draws.
-        uint rngState = path_rng_seed(pixelIndex, pc_ray.accumulated + sampleIdx);
+        // The sample's index in the mean picks its numbers, so tiles and chunks never change what a pixel draws.
+        PathRng rngState = path_rng_seed(pixelIndex, pc_ray.accumulated + sampleIdx);
         // Jitter within the pixel so accumulation anti-aliases edges instead of only denoising.
-        float2 pixelCenter = float2(pixel) + float2(rng_next(rngState), rng_next(rngState));
+        float2 pixelCenter = float2(pixel) + rng_next_pair(rngState);
         // The camera segment runs from the near plane to the far plane, as raster sees; later ones leave a surface.
         CameraRay camera = camera_ray_through_pixel(clipToWorld, pixelCenter, float2(resolution));
         TracedSegment segment;

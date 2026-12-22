@@ -189,8 +189,10 @@ TEST(BuildIntegrity, EveryGuiSceneVarIsComparedWithOxidantsSettingsOrExempt)
         { "skybox_enabled", "OxidANT's settings carry no skybox toggle yet" },
         { "camera_fov", "the camera, which OxidANT's settings do not carry" },
         { "camera_fly_speed", "the camera; TheFlySpeedTakesOxidantsDefaultAndRange compares it with render_core's" },
-        { "model_position", "the Model tab's pose, compared through parity_model_transform (rendererParitySuite.cpp)" },
-        { "model_rotation", "the Model tab's pose, compared through parity_model_transform (rendererParitySuite.cpp)" },
+        { "model_position",
+          "the Model tab's pose, which OxidANT's model_transform turns into a matrix (FrameMath.cpp)" },
+        { "model_rotation",
+          "the Model tab's pose, which OxidANT's model_transform turns into a matrix (FrameMath.cpp)" },
     };
     expect_every_member_has_a_gui_control("GUISceneSharedVars",
       "Src/GraphicsEngineVulkan/scene/GUISceneSharedVars.ixx",

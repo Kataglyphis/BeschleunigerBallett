@@ -58,6 +58,26 @@ void sun_only(EngineHarness &harness)
     harness.camera->set_camera_position(glm::vec3(0.0F, 6.0F, 26.0F));
 }
 
+struct RenderMode
+{
+    const char *name;
+    RasterizationMode raster;
+    bool raytracing;
+    bool pathTracing;
+};
+
+// Every mode this device can draw.
+std::vector<RenderMode> render_modes(const EngineHarness &harness)
+{
+    std::vector<RenderMode> modes = { RenderMode{ "forward", RasterizationMode::Forward, false, false },
+        RenderMode{ "deferred", RasterizationMode::Deferred, false, false } };
+    if (harness.renderer->supportsHardwareRaytracing()) {
+        modes.push_back(RenderMode{ "ray traced", RasterizationMode::Forward, true, false });
+        modes.push_back(RenderMode{ "path traced", RasterizationMode::Forward, false, true });
+    }
+    return modes;
+}
+
 double luminance_at(const std::vector<float> &radiance, size_t pixel)
 {
     return 0.2126 * static_cast<double>(radiance[pixel * 4U]) + 0.7152 * static_cast<double>(radiance[pixel * 4U + 1U])
@@ -206,20 +226,7 @@ TEST(GoldenRender, CloudShadowsDarkenEveryModeAndAnEmptyBoxCastsNone)
     harness.render_frames(WARMUP_FRAMES);
     ASSERT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost while warming up.";
 
-    struct Mode
-    {
-        const char *name;
-        RasterizationMode raster;
-        bool raytracing;
-        bool pathTracing;
-    };
-    std::vector<Mode> modes = { Mode{ "forward", RasterizationMode::Forward, false, false },
-        Mode{ "deferred", RasterizationMode::Deferred, false, false } };
-    if (harness.renderer->supportsHardwareRaytracing()) {
-        modes.push_back(Mode{ "ray traced", RasterizationMode::Forward, true, false });
-        modes.push_back(Mode{ "path traced", RasterizationMode::Forward, false, true });
-    }
-    for (const Mode &mode : modes) {
+    for (const RenderMode &mode : render_modes(harness)) {
         SCOPED_TRACE(mode.name);
         renderer_vars.rasterizationMode = mode.raster;
         renderer_vars.raytracing = mode.raytracing;
@@ -277,6 +284,65 @@ TEST(GoldenRender, CloudShadowsDarkenEveryModeAndAnEmptyBoxCastsNone)
         EXPECT_EQ(moved, 0U) << "the box changed ground outside its shadow: off the map its transmittance must be 1";
         EXPECT_TRUE(empty == bare) << "a box the coverage empties cast a shadow";
         EXPECT_TRUE(hidden == bare) << "hidden clouds cast a shadow";
+    }
+}
+
+// The sky's light dims under the box too, by one share in every mode; a box the coverage empties takes none of it.
+TEST(GoldenRender, CloudsDimTheSkysLightUnderThemInEveryMode)
+{
+    SKIP_WITHOUT_GPU();
+
+    const ScopedModelOverride rig(SHADOW_RIG_MODEL);
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+
+    auto &renderer_vars = harness.useForwardRaster();
+    auto &scene_vars = harness.settings.scene;
+    sun_only(harness);
+    // The sky alone, and a sun straight up, so the box's shadow regions lie right under it.
+    scene_vars.directional_light_radiance = 0.0F;
+    scene_vars.directional_light_ambient = 1.0F;
+    scene_vars.directional_light_direction[0] = 0.0F;
+    scene_vars.directional_light_direction[1] = 1.0F;
+    scene_vars.directional_light_direction[2] = 0.0F;
+    place_shadowing_box(scene_vars);
+    scene_vars.cloud_density_multiplier = kOpaqueCloudDensity;
+    // The hit and one bounce, which is what brings the path tracer the sky.
+    renderer_vars.pathTracingMaxBounces = 2;
+    harness.render_frames(WARMUP_FRAMES);
+    ASSERT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost while warming up.";
+
+    for (const RenderMode &mode : render_modes(harness)) {
+        SCOPED_TRACE(mode.name);
+        renderer_vars.rasterizationMode = mode.raster;
+        renderer_vars.raytracing = mode.raytracing;
+        renderer_vars.pathTracing = mode.pathTracing;
+        const int frames = mode.pathTracing ? path_traced_history(8, 4) : SETTLE_FRAMES;
+        uint32_t width = 0;
+        uint32_t height = 0;
+        const auto capture = [&](bool shadows, float coverage) {
+            scene_vars.cloud_shadows = shadows;
+            scene_vars.cloud_coverage_threshold = coverage;
+            harness.render_frames(frames);
+            return harness.capture_hdr_frame(width, height);
+        };
+        const std::vector<float> dimmed = capture(true, 0.0F);
+        const CloudShadowRegions regions = cloud_shadow_regions(harness, width, height);
+        const std::vector<float> bare = capture(false, 0.0F);
+        const std::vector<float> empty = capture(true, 1.0F);
+        ASSERT_FALSE(harness.renderer->hasDeviceLost());
+        ASSERT_EQ(dimmed.size(), static_cast<size_t>(width) * height * 4U);
+        ASSERT_GT(count_of(regions.core), 2000U) << "Too little ground under the box in view.";
+
+        const double kept = mean_luminance(dimmed, regions.core) / mean_luminance(bare, regions.core);
+        GTEST_LOG_(INFO) << mode.name << ": the ground under the box keeps " << kept << " of the sky's light";
+        // The box covers about a tenth of that ground's sky, by the same form factor the raster modes take.
+        EXPECT_NEAR(kept, 0.9, 0.05) << "the box dims the sky's light by another share than it covers";
+        if (mode.pathTracing) {
+            EXPECT_NEAR(mean_luminance(empty, regions.core) / mean_luminance(bare, regions.core), 1.0, 0.02);
+        } else {
+            EXPECT_TRUE(empty == bare) << "a box the coverage empties dimmed the sky's light";
+        }
     }
 }
 

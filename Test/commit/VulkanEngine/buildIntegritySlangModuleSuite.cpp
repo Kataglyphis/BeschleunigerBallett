@@ -323,10 +323,10 @@ TEST(BuildIntegrity, NoShaderCopiesASharedLeafModule)
           "a texture transform" },
         { "common/gltf_material.slang", std::regex(R"(\bfloat3x3\(\s*t\s*,\s*b\s*,)"), "a tangent frame" },
         { "common/cascade_visibility.slang",
-          std::regex(
-            kDefines
-            + R"((select_cascade|cascade_hit|find_cascade|cascade_bias|cascade_depth_slope|cascade_visibility))"
-            + kGeneric),
+          std::regex(kDefines
+                     + R"((select_cascade|cascade_hit|find_cascade|cascade_bias|cascade_depth_slope|cascade_visibility)"
+                       R"(|cascade_fade|cascaded_visibility))"
+                     + kGeneric),
           "a cascade lookup" },
         { "common/cascade_visibility.slang", std::regex(R"(\bmax\(\s*0\.002\s*\*)"), "the cascades' depth bias" },
         { "common/punctual_shadow.slang",
@@ -351,7 +351,8 @@ TEST(BuildIntegrity, NoShaderCopiesASharedLeafModule)
         { "common/cloud_shadow.slang",
           std::regex(kDefines
                      + R"((cloud_shadow_space|cloud_shadow_texel_position|cloud_shadow_bake|cloud_shadow_bilinear)"
-                       R"(|cloud_sun_transmittance))"
+                       R"(|cloud_sunward_depth|cloud_sun_transmittance|cloud_sky_transmittance|cloud_corner_share)"
+                       R"(|cloud_ambient_transmittance))"
                      + kGeneric),
           "a cloud shadow map rule" },
         { "common/cloud_shadow_map.slang",

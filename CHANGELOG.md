@@ -30,6 +30,23 @@ the GitHub releases themselves.
 - The 2026-12-21 entry said `-SkipBuild` stopped packing. Nothing changed there: the old script cleared its
   configurations before the package step, so it packed nothing either. That line is gone.
 
+### Added (2026-12-22, better shared lighting for both renderers)
+
+- The clouds dim the ambient and IBL light under them in every mode, not the sun alone: `scene_cloud_ambient` in the
+  raster and ray-traced passes, `scene_cloud_sky` in the path tracer, both over OxidANT's `cloud_shadow.slang`.
+  `GoldenRender.CloudsDimTheSkysLightUnderThemInEveryMode` holds all four modes to one share.
+- Shadow cascades fade into each other over the last tenth of a slice, through OxidANT's `cascaded_visibility`.
+- `compare-renderer-pixels.sh --mode forward|deferred|raytraced|pathtraced` compares both renderers in any mode, and the
+  verdict now counts differing pixels and writes `difference.png`; until now it compared the means alone. On Dinosaurs
+  (lavapipe, aarch64) at most 0.01 % of the pixels differ by over 24 levels in any of the four modes.
+
+### Changed (2026-12-22, more of the frame from Rust)
+
+- The path tracer samples with OxidANT's Owen-scrambled Sobol sequence and picks punctual lights by their contribution.
+- The projection, the viewport remap and its sanitizing, the Model tab's transform and the clouds' drift are OxidANT's,
+  called once a frame through `oxidant_bridge/frame_math.h` (`FrameMath.cpp`). The C++ copies are gone, and with them the
+  two parity tests that compared them; `RendererParity.LensMatchesOxidantsWithRowOneNegated` stays.
+
 ### Changed
 
 - The CI-image guard `require_container_run` is ANTfrastructure's `linux/scripts/lib/container-guard.sh`;

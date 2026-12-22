@@ -5,6 +5,7 @@
 #include "RendererFrameVerdict.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -13,10 +14,14 @@
 namespace {
 
 using Kataglyphis::Test::GoldenMetrics::FrameStructure;
+using Kataglyphis::Test::RendererFrames::difference_image;
 using Kataglyphis::Test::RendererFrames::grade_renderer_frames;
 using Kataglyphis::Test::RendererFrames::kExitFailed;
 using Kataglyphis::Test::RendererFrames::kExitNothingChecked;
 using Kataglyphis::Test::RendererFrames::kExitPassed;
+using Kataglyphis::Test::RendererFrames::kMaxDifferingShare;
+using Kataglyphis::Test::RendererFrames::pixel_difference;
+using Kataglyphis::Test::RendererFrames::PixelDifference;
 using Kataglyphis::Test::RendererFrames::Verdict;
 
 constexpr FrameStructure kStructured{ 100.0, 40.0, 0.9, 200U };
@@ -87,4 +92,42 @@ TEST(RendererFrameVerdict, FailsAMeanRatioOutsideItsRange)
     EXPECT_TRUE(has_line_starting(verdict, "FAIL Luminance ratio 5.00 out of expected range [0.9, 1.1]."));
     EXPECT_FALSE(has_line_starting(verdict, "FAIL [C++]"));
     EXPECT_FALSE(has_line_starting(verdict, "FAIL [Rust]"));
+}
+
+// The means of a frame and its mirror image agree; only the pixels tell them apart.
+TEST(RendererFrameVerdict, PixelsFailTwoFramesWhoseMeansAgree)
+{
+    const std::vector<uint8_t> left{ 200, 200, 200, 255, 0, 0, 0, 255 };
+    const std::vector<uint8_t> right{ 0, 0, 0, 255, 200, 200, 200, 255 };
+    const std::optional<PixelDifference> swapped = pixel_difference(left, right);
+    ASSERT_TRUE(swapped.has_value());
+    EXPECT_NEAR(swapped->mean, 200.0, 1e-9);
+    EXPECT_EQ(swapped->share, 1.0);
+    const Verdict verdict = grade_renderer_frames(kStructured, kStructured, swapped);
+    EXPECT_EQ(verdict.exit_code, kExitFailed);
+    EXPECT_TRUE(has_line_starting(verdict, "OK   Luminance ratio within tolerance."));
+    EXPECT_TRUE(has_line_starting(verdict, "FAIL Pixels off by over 24 levels: 100.00%"));
+
+    const std::optional<PixelDifference> same = pixel_difference(left, left);
+    ASSERT_TRUE(same.has_value());
+    EXPECT_EQ(same->share, 0.0);
+    EXPECT_EQ(grade_renderer_frames(kStructured, kStructured, same).exit_code, kExitPassed);
+    EXPECT_EQ(grade_renderer_frames(kStructured, kStructured, PixelDifference{ 1.0, kMaxDifferingShare }).exit_code,
+      kExitPassed)
+      << "the limit itself holds";
+}
+
+TEST(RendererFrameVerdict, PixelsOfTwoSizesAreNotCompared)
+{
+    EXPECT_FALSE(pixel_difference(std::vector<uint8_t>(8, 0U), std::vector<uint8_t>(16, 0U)).has_value());
+    EXPECT_FALSE(pixel_difference({}, {}).has_value());
+}
+
+TEST(RendererFrameVerdict, DifferenceImageIsRedWhereRustIsBrighter)
+{
+    const std::vector<uint8_t> dark{ 0, 0, 0, 255 };
+    const std::vector<uint8_t> bright{ 40, 40, 40, 255 };
+    EXPECT_EQ(difference_image(dark, bright), (std::vector<uint8_t>{ 160, 0, 0, 255 }));
+    EXPECT_EQ(difference_image(bright, dark), (std::vector<uint8_t>{ 5, 5, 160, 255 }));
+    EXPECT_EQ(difference_image(bright, bright), (std::vector<uint8_t>{ 5, 5, 5, 255 }));
 }

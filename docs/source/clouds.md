@@ -258,11 +258,18 @@ set's `CLOUD_SHADOW_BINDING` (14). `SceneUBO::cloudShadow.x` gates it: with the 
 the box's shadow, it is exactly 1. Raster multiplies it into the cascades' visibility inside the strength mix, so
 the strength slider lightens cloud shadows too. RT and PT dim the sun by the full transmittance.
 
+The clouds dim the sky's light too, through the same map and gate. `scene_cloud_ambient` scales the raster and
+ray-traced ambient (analytic or IBL) by the share of the sky the box covers and the light it loses there;
+`scene_cloud_sky` scales a path-traced bounce that misses along its own ray. Diffuse light fades by the two-stream
+`1 / (1 + 0.375 tau)`, slower than the sun's `exp(-tau)`, as a cloud scatters most of it onward. An empty box keeps
+every pixel.
+
 `recordCloudShadowStage` records a sampled-read -> storage-write barrier before the bake and the reverse after it,
 for fragment, compute and, with RT, ray-tracing readers. The path tracer's history key holds the key with the wind
 zeroed (`cloudShadowShape`): shape, density, sun and the switch restart the mean, the wind does not.
 
 `GoldenRender.CloudShadowFallsWhereTheBoxBlocksTheSun`, `CloudShadowsDarkenEveryModeAndAnEmptyBoxCastsNone`,
+`CloudsDimTheSkysLightUnderThemInEveryMode`,
 `AnOpaqueCloudShadowMatchesACascadeShadow`, `CloudShadowRebakesAreFreeOfSyncHazards`,
 `CloudShadowRebakesAfterAFrameThatRecordedItWasDropped` and
 `CloudShadowWindKeepsThePathTracedMeanAndADensityChangeRestartsIt` cover it.

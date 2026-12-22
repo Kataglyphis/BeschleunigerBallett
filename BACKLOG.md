@@ -118,14 +118,12 @@ New in both:
 - [ ] `Shared` **Debug views, wireframe, debug lines and a GPU memory panel** (L, plan N5; the leaf modules
   are in since Phase 6). Material and G-buffer channels from a shared `debug_view.slang`, wireframe as a line
   list over an edge index buffer, `vmaGetHeapBudgets` with `VK_EXT_memory_budget`.
-- [ ] `Shared` **Clouds dim the ambient and IBL light under them** (M; the cloud shadow map is in). OxidANT's
-  BACKLOG owns the shared row; the engine wires the same factor into its ambient and IBL terms.
 - [b] `Shared` **A view file shared by both renderers** (L, plan N6; after the settings schema and the
   framing). serde types bridged as `view_to_json`/`view_from_json`, `--view` in both applications and the
-  golden dump; it unblocks a per-pixel renderer comparison.
-- [ ] `Shared` **Better path-tracer sampling** (XL in seven parts, plan N8; the shared integrator is in since Phase 18).
-  Power-weighted light picks (S), emitter NEE with MIS (L), environment importance sampling (M-L),
-  Sobol or blue noise (M), ray cones (M), a thin lens (S), stochastic BLEND (S-M). One GPU-free alias-table
+  golden dump; it lets the per-pixel renderer comparison leave the golden's one view.
+- [ ] `Shared` **Better path-tracer sampling** (XL, plan N8; the shared integrator, the Sobol sampler and light picks by
+  contribution are in). Emitter NEE with MIS (L), environment importance sampling (M-L), ray cones (M),
+  a thin lens (S), stochastic BLEND (S-M). One GPU-free alias-table
   builder in kataglyphis_assets that survives NaN and zero-sum weights.
 
 ### P3: low
@@ -192,8 +190,8 @@ New in both:
   a dynamic index; and at most 16 sampled images per stage on such a device. Then a run of the forward path on
   a Pi 5 under the validation layer.
 - [ ] `Shared` **HDR output and a grading LUT** (L, plan N2; the tonemapper choice is in).
-- [ ] `Shared` **PCSS with an angular sun, cascade blending, contact shadows** (plan N3; the shared cascade
-  selection and the forward depth prepass are in).
+- [ ] `Shared` **PCSS with an angular sun, contact shadows** (plan N3; the shared cascade selection, its
+  fade between cascades and the forward depth prepass are in).
 - [ ] `C++` **glTF instancing** (L, plan N4). A BLAS per instanced range, TLAS instances, instanced draws.
 - [b] `Shared` **Preferences, camera bookmarks and flythroughs** (M + L, plan N6; after the view file).
 - [ ] `Shared` **Temporal anti-aliasing, upscaling, specular anti-aliasing** (XL, plan N9; FXAA and the render
