@@ -20,9 +20,6 @@ endif()
 
 set(AUTHOR "Jonas Heinle")
 
-set(WINDOWS_CI
-    OFF
-    CACHE BOOL "Enable Windows CI build options")
 set(MYPROJECT_CMAKE_DEBUG_LOG
     OFF
     CACHE BOOL "Enable additional verbose CMake configure logging")
@@ -106,38 +103,20 @@ add_subdirectory(Src)
 if(BUILD_TESTING)
   include(CTest)
   enable_testing()
-  message(STATUS "BUILD_TESTING is ON - enabling CTest.")
-  message(STATUS "Tests are enabled.!")
   # Here, not in Src/KomputePlayground: Src is added before testing is enabled, so a test there never reaches ctest.
   if(KATAGLYPHIS_BUILD_KOMPUTE_PLAYGROUND)
     add_test(NAME KomputePlayground.ArrayMultiply COMMAND kompute_array_mult)
   endif()
-  kataglyphis_fuzztest_enabled(_myproject_fuzz)
-  if(CMAKE_BUILD_TYPE STREQUAL "Debug")
-    add_subdirectory(Test/commit)
-    add_subdirectory(Test/compile)
-    if(_myproject_fuzz)
-      add_subdirectory(Test/fuzz)
-    endif()
-    message(STATUS "Building test suites: commit, compile, fuzz=${_myproject_fuzz} (Debug)")
-  elseif(CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
-    add_subdirectory(Test/perf)
-    message(STATUS "Building test suite: perf (RelWithDebInfo)")
-  elseif(CMAKE_BUILD_TYPE STREQUAL "Release" AND KATAGLYPHIS_RELEASE_TESTS)
-    add_subdirectory(Test/commit)
-    if(_myproject_fuzz)
-      add_subdirectory(Test/fuzz)
-    endif()
-    message(STATUS "Building test suites: commit, fuzz=${_myproject_fuzz} (Release, KATAGLYPHIS_RELEASE_TESTS)")
-  else()
-    message(
-      STATUS
-        "Skipping test suites for CMAKE_BUILD_TYPE='${CMAKE_BUILD_TYPE}'. Use Debug for commit/compile/fuzz or RelWithDebInfo for perf."
-    )
-  endif()
-else()
-  message(STATUS "BUILD_TESTING is OFF - skipping CTest enablement.")
-  message(STATUS "Tests are disabled.!")
+  kataglyphis_add_test_suites(
+    DEBUG
+    commit
+    compile
+    fuzz
+    RELWITHDEBINFO
+    perf
+    RELEASE
+    commit
+    fuzz)
 endif()
 
 # for correct library output needed

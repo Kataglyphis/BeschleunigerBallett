@@ -28,6 +28,7 @@ dist
 .mypy_cache
 .conda
 build*/
+scan-build-reports/
 *.profraw
 
 opencode.json

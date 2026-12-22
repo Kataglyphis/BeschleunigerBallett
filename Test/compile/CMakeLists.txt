@@ -1,11 +1,3 @@
-if(NOT
-   CMAKE_BUILD_TYPE
-   STREQUAL
-   "Debug")
-  message(STATUS "Skipping compile tests: build type is '${CMAKE_BUILD_TYPE}', requires Debug.")
-  return()
-endif()
-
 include(${CMAKE_SOURCE_DIR}/Test/cmake/CommonTestBuild.cmake)
 
 # Build trees persist between container builds, so without CONFIGURE_DEPENDS a new test file never compiles.

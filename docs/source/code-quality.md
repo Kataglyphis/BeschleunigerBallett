@@ -115,10 +115,14 @@ that fixed them is in `.git-blame-ignore-revs`.
 
 **IWYU reports, and fails only on a unit it cannot read** (hub CON295 (a)):
 `run-static-analysis-format.sh --only-iwyu --build-dir <tree>` runs the hub's
-`code_quality_run_iwyu` over the units of `Src` and `Test` that neither declare
+`code_quality_gate_iwyu` over the units of `Src` and `Test` that neither declare
 nor import a module (the image's include-what-you-use is built on clang 19 and
 reads no clang 23 module file), and writes `logs/code-quality/iwyu.txt`. The
 `static-analysis` job runs it after the debug build.
+
+scan-build is advisory (`continue-on-error`): `--only-scan-build` builds the
+program under the analyzer, in a fresh tree beside the build. The step is red on a
+finding, on a unit the analyzer could not parse, and when nothing was analysed.
 
 ## Warnings: errors in every own target, a census behind them
 

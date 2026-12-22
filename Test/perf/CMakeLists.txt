@@ -1,11 +1,3 @@
-if(NOT
-   CMAKE_BUILD_TYPE
-   STREQUAL
-   "RelWithDebInfo")
-  message(STATUS "Skipping perf tests: build type is '${CMAKE_BUILD_TYPE}', requires RelWithDebInfo.")
-  return()
-endif()
-
 include(${CMAKE_SOURCE_DIR}/Test/cmake/CommonTestBuild.cmake)
 include(cmake/SetTestFilters.cmake)
 

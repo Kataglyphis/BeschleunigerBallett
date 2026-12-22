@@ -63,6 +63,26 @@ enum class Level : std::uint8_t { Trace = 0, Debug = 1, Info = 2, Warning = 3, E
     return build_default(release_build);
 }
 
+/// The level as spdlog's `level_enum`, handed in as the template argument, so this header needs no spdlog.
+template<typename SpdlogLevel> [[nodiscard]] constexpr auto to_spdlog(Level level) noexcept -> SpdlogLevel
+{
+    switch (level) {
+    case Level::Trace:
+        return SpdlogLevel::trace;
+    case Level::Debug:
+        return SpdlogLevel::debug;
+    case Level::Info:
+        return SpdlogLevel::info;
+    case Level::Warning:
+        return SpdlogLevel::warn;
+    case Level::Error:
+        return SpdlogLevel::err;
+    case Level::Off:
+        break;
+    }
+    return SpdlogLevel::off;
+}
+
 }// namespace antfrastructure::log_level
 
 #endif
