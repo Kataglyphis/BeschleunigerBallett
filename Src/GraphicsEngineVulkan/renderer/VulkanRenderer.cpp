@@ -1110,7 +1110,11 @@ void Kataglyphis::VulkanRenderer::registerBuiltInStages()
     built_in[11].record = [this](const RenderStageFrame &frame) { recordPoseStage(frame); };
     built_in[11].resize = [this](
                             const RenderStageResize &resize) { posePass.recreateFrameResources(resize.imageCount); };
-    built_in[11].shaderHotReload = [this] { posePass.shaderHotReload(); };
+    built_in[11].shaderHotReload = [this] {
+        posePass.shaderHotReload();
+        // A paused clip would keep showing what the old kernel wrote.
+        posePending = true;
+    };
 
     built_in[12].name = "sky_bake";
     built_in[12].order = RenderStageOrder::SkyBake;

@@ -115,6 +115,11 @@ the GitHub releases themselves.
 - **Without hardware ray tracing the shared set's uniforms were not visible to compute**, though the clouds' passes read
   them on every device. Their bindings name the compute stage always now.
 
+### Fixed (2026-12-22, files that animate through an extension)
+
+- A glTF with an animation channel that targets no node loads, as `KHR_animation_pointer` writes them. OxidANT's reader
+  drops that channel with a warning; it refused the whole file.
+
 ### Fixed (2026-12-22, path-traced shots)
 
 - **F12 saved one noisy frame while the screen showed a path-traced mean of hundreds.** A shot now takes as many samples a

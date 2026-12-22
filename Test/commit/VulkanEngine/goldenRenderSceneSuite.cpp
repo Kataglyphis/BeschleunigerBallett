@@ -766,6 +766,10 @@ TEST(GoldenRender, OnlyATracedFrameUpdatesThePosedMeshsBlas)
     EXPECT_EQ(harness.renderer->bottomLevelBuildCount(), builds) << "a pose built a BLAS instead of updating it";
     EXPECT_EQ(harness.renderer->topLevelBuildCount(), top_builds) << "a pose built the TLAS anew";
     EXPECT_EQ(harness.renderer->deviceIdleWaitCount(), switched) << "a traced frame's pose drained the device";
+    // F5's kernel may write other vertices, so it poses what stands still too.
+    harness.settings.renderer.shader_hot_reload_triggered = true;
+    draw_at(DrawnMode::RayTraced, 0.4F);
+    EXPECT_EQ(structures.getBlasUpdateCount(), updates + 3U) << "a held pose kept what the old kernel wrote";
     EXPECT_FALSE(harness.renderer->hasDeviceLost());
     EXPECT_EQ(validation_errors.errorCount(), 0) << "updating the posed BLAS logged a validation error";
 }
