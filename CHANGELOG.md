@@ -34,6 +34,13 @@ the GitHub releases themselves.
 - The sweep passed `-Configurations` and its value on as plain words, so the container build took them for its own first
   parameters and stopped at `-Isolation`. It now passes them by name.
 
+### Changed (2026-12-22, one click from the docs into the Colosseum)
+
+- The README, the start page and `webgpu_demo.md` show the demo's picture, and a click opens the demo with the Colosseum
+  on screen. The page no longer embeds a second, 800 px wide demo.
+- `docs/source/_static/css/beschleunigerballett.css` is gone: the family theme has a dark start page of its own.
+- `images/webgpu-editor.webp` is a new shot in full resolution: the whole Colosseum, path traced in Chrome.
+
 ### Changed (2026-12-22, the Windows Pester job is the hub's lane)
 
 - `windows-x64.yml`'s `pester-tests` job calls ANTfrastructure's `cmake-product-pester.yml` instead of its own 36 lines.

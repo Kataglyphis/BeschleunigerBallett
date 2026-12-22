@@ -1,30 +1,23 @@
-# WebGPU Demo (Rust, in your browser)
+# The WebGPU demo
 
-The Rust `kataglyphis_webgpu_renderer` crate (`third_party/OxidANT/crates/webgpu_renderer`)
-compiled to WebAssembly on the WebGPU API: the same renderer and editor that run natively on
-Vulkan/DX12/Metal. It starts on an embedded cube; the scene picker switches to the other embedded
-showcase scenes or fetches the Colosseum (25 MB), and a self-contained `.glb` dropped on the page
-loads too. On a phone the editor folds into one menu and opens its docks over the scene; one finger
-orbits, two pinch and pan. The full page installs as an app (its manifest and service worker), and
-once opened it starts offline, with each scene it has loaded.
+The renderer's Rust sibling runs in your browser, with the same editor as on the desktop: raster, ray and path
+tracing, compiled to WebAssembly.
 
-Requires a WebGPU-capable browser (Chrome/Edge 113+, Firefox 141+).
+[![The demo's editor in a browser, path tracing the Colosseum](../../images/webgpu-editor.webp)](https://beschleunigerballette.jonasheinle.de/webgpu-demo/?scene=Colosseum)
 
-<a class="sd-btn sd-btn-primary" href="webgpu-demo/index.html" target="_blank" rel="noopener">
-Open the demo full-page ↗
-</a>
+It opens with the Colosseum, a download of 25 MB. The
+[small start scene](https://beschleunigerballette.jonasheinle.de/webgpu-demo/) is there at once.
 
-```{raw} html
-<iframe
-  src="webgpu-demo/index.html"
-  title="Kataglyphis WebGPU glTF demo"
-  style="width: 100%; aspect-ratio: 16 / 10; border: 1px solid #444; border-radius: 8px; margin-top: 1rem;"
-  allow="fullscreen"
-  loading="lazy"></iframe>
-```
+You need a browser with WebGPU: Chrome or Edge 113, Firefox 141, Safari 26, or anything newer.
+
+- Open your own self-contained `.glb` or `.gltf` from the bar, or drop it on the page.
+- On a phone the editor folds into one menu. One finger orbits, two pinch and pan.
+- The page installs as an app. Once opened it starts without a network, with each scene it has loaded.
 
 ## About
 
+- The code is the `kataglyphis_webgpu_renderer` crate, `third_party/OxidANT/crates/webgpu_renderer`, which also runs
+  natively on Vulkan, DirectX 12 and Metal.
 - **Features shipped**: well past the original milestones. The authoritative per-feature status (IBL,
   skybox, animation/skinning/morph targets, egui overlay, bloom, SSAO, auto-exposure, LOD, GPU
   occlusion culling, and more) is `webgpu-renderer-roadmap.md` in the renderer's own repository,

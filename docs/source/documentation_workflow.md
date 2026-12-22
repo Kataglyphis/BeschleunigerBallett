@@ -43,9 +43,9 @@ python3 third_party/ANTfrastructure/linux/scripts/verify_site_links.py docs/buil
 the hub's nested DocumANTation, so run `git submodule update --init --recursive` first). It brings
 the brand CSS, the logo and favicon, and the link handling: a Markdown link to a page, with or
 without a `#heading`, resolves to the built page as it does on GitHub, and a link to a repository
-file the site does not publish goes to that file on GitHub. Rules only this site has go into
-`docs/source/_static/css/beschleunigerballett.css`, in brand tokens. What the theme does:
-[sphinx-book/README.md](https://github.com/Kataglyphis/DocumANTation/blob/develop/docs-tooling/source_templates/sphinx-book/README.md).
+file the site does not publish goes to that file on GitHub. The site has no style sheet of its own.
+What the theme does:
+[docs-theme.md](https://github.com/Kataglyphis/DocumANTation/blob/develop/docs/docs-theme.md).
 
 ## Optional C++ API Reference
 
