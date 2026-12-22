@@ -391,7 +391,9 @@ TEST(Integration, ACachedIblBakeLoadsTheBytesTheBakeDrew)
         Kataglyphis::AmbientMaps first;
         first.init(gpu.device, gpu.pool);
         expectTheKeyCarriesTheBakesInputs(first, *cube, sky.getCubeFaceSize(), *sky.getCubeFacesHash(), *gpu.device);
+        EXPECT_FALSE(first.canBakeComputedSky()) << "the computed sky would light by an empty BRDF table";
         ASSERT_TRUE(first.bake(*cube, sky.getCubeFaceSize(), sky.getCubeFacesHash()));
+        EXPECT_TRUE(first.canBakeComputedSky());
         EXPECT_FALSE(first.loadedFromCache()) << "an empty folder served a bake";
         drawn = first.readBack();
     }

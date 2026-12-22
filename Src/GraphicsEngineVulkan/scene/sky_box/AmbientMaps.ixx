@@ -68,7 +68,8 @@ class AmbientMaps
 
     // Records the computed sky's bake, its sun towards +X, into a frame; skyTable is the same view in every bake.
     void recordComputedSkyBake(vk::CommandBuffer commandBuffer, vk::ImageView skyTable);
-    [[nodiscard]] bool canBakeComputedSky() const { return static_cast<bool>(skyTableToCube); }
+    // Not before the photo's bake, which draws the BRDF table that both skies light by.
+    [[nodiscard]] bool canBakeComputedSky() const { return bakedOnce && static_cast<bool>(skyTableToCube); }
 
     // F5: new pipelines from the recompiled ibl.slang, then a bake with them; the computed sky's is the caller's to record.
     void
