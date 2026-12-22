@@ -1880,17 +1880,9 @@ TEST(GoldenRender, AScreenshotUnderTemporalAaIsSmoothAndKeepsTheScreensMean)
       << "the screen's mean lost what it held";
     EXPECT_EQ(validation_errors.errorCount(), 0) << "the shot logged a validation error";
 
-    int png_width = 0;
-    int png_height = 0;
-    int channels = 0;
-    stbi_uc *png = stbi_load(
-      (dir.path() / "screenshot-000.png").string().c_str(), &png_width, &png_height, &channels, STBI_rgb_alpha);
-    ASSERT_NE(png, nullptr) << "the shot saved no PNG";
-    const auto shot_width = static_cast<uint32_t>(png_width);
-    const auto shot_height = static_cast<uint32_t>(png_height);
-    const std::vector<uint8_t> shot(png, png + static_cast<std::size_t>(shot_width) * shot_height * 4U);
-    stbi_image_free(png);
-    const std::vector<double> shares = near_card_shares(harness, shot_width, shot_height);
+    const SavedPicture shot = read_png(dir.path() / "screenshot-000.png");
+    ASSERT_FALSE(shot.rgba.empty()) << "the shot saved no PNG";
+    const std::vector<double> shares = near_card_shares(harness, shot.width, shot.height);
     // In display levels, against the same pixels drawn from one sample each.
     double shot_squares = 0.0;
     double single_squares = 0.0;
@@ -1904,7 +1896,7 @@ TEST(GoldenRender, AScreenshotUnderTemporalAaIsSmoothAndKeepsTheScreensMean)
         if (shares[pixel] <= 0.0 || shares[pixel] >= 1.0) { continue; }
         ++edge;
         const glm::dvec3 exact = levels_at(shares[pixel]);
-        const glm::dvec3 found(shot[pixel * 4U], shot[pixel * 4U + 1U], shot[pixel * 4U + 2U]);
+        const glm::dvec3 found(shot.rgba[pixel * 4U], shot.rgba[pixel * 4U + 1U], shot.rgba[pixel * 4U + 2U]);
         const glm::dvec3 single = levels_at(shares[pixel] < 0.5 ? 0.0 : 1.0);
         shot_squares += glm::dot(found - exact, found - exact);
         single_squares += glm::dot(single - exact, single - exact);

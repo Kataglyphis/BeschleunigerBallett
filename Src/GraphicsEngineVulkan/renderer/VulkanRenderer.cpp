@@ -5,6 +5,7 @@ module;
 #include "common/ImageBarrierHelper.hpp"
 #include "common/ResultReturningCalls.hpp"
 #include "common/SceneUboMarshal.hpp"
+#include "common/Shot.hpp"
 #include "common/Utilities.hpp"
 #include "common/host_device_shared_vars.hpp"
 #include "renderer/FrameRetireQueue.hpp"
@@ -2225,9 +2226,14 @@ void Kataglyphis::VulkanRenderer::renderScreenshot()
         spdlog::warn("No screenshot: the frame it was asked in failed.");
         return;
     }
+    const int mode = drawnRenderMode();
+    const Shot shot = shotOf(temporalResolves(frameSettings.renderer, mode),
+      mode == 2 ? pathTracingAccumulatedSamples : 0,
+      static_cast<std::uint32_t>(std::max(frameSettings.renderer.pathTracingSamplesPerPixel, 1)));
+    if (shot.frames == 0) { return; }// The bridge failed, and logged why.
     // The shot resizes the scene targets the frames in flight read.
     if (!waitForDeviceIdleOrEndRun("Failed to wait for the device before a screenshot!")) { return; }
-    const vk::Extent2D shot_extent{ kScreenshotWidth, kScreenshotHeight };
+    const vk::Extent2D shot_extent{ shot.width, shot.height };
     Texture target;
     Kataglyphis::VulkanRendererInternals::createColorAttachment(target,
       device,
@@ -2249,11 +2255,10 @@ void Kataglyphis::VulkanRenderer::renderScreenshot()
     // Rust's full_frame_camera: no dock covers an offscreen shot, so the projection is not centred on the free rect.
     RenderSettings shot_settings = frameSettings;
     shot_settings.renderer.scene_viewport = Kataglyphis::VulkanRendererInternals::FrontendShared::SceneViewport{};
-    const std::uint32_t shot_frames = temporalResolvesFrame() ? Kataglyphis::kScreenshotTemporalFrames : 1U;
     bool rendered = true;
-    for (std::uint32_t shot_frame = 1; rendered && shot_frame <= shot_frames; ++shot_frame) {
+    for (std::uint32_t frame = 1; rendered && frame <= shot.frames; ++frame) {
         updateUniforms(scene, camera, shot_settings);
-        rendered = submitScreenshot(target, shot_frame == shot_frames);
+        rendered = submitScreenshot(target, frame == shot.frames);
     }
     if (!rendered) { spdlog::error("The screenshot did not render; nothing was saved."); }
 

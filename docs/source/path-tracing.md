@@ -284,6 +284,11 @@ The history resets whenever its premises die:
 | AS rebuilt - model load or reload | `updateRaytracingDescriptorSets` |
 | GUI transform moved the traced world (the TLAS updates in place, so no descriptor changes) | `handleModelTransformChange` |
 
+F12's shot has a size of its own, so it cannot take the screen's history: `renderScreenshot` sets that aside,
+accumulates as many samples a pixel as it holds in one of the shot's size, and hands it back. `render_core::shot` counts
+the frames for both renderers, 64 at most, as the editor waits for them. `GoldenRender.APathTracedShotHasTheScreensSamples`
+and `F12KeepsThePathTracedMeanOnScreen` cover both halves.
+
 The AS-rebuild trigger was found the hard way: without it, the mean kept
 blending frames of the *half-loaded* scene until the camera happened to move,
 and that healing motion mimicked convergence well enough to make a naive

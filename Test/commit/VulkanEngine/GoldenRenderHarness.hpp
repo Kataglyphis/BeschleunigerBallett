@@ -332,6 +332,27 @@ inline std::optional<GltfVariant>
   write_gltf_variant(const char *fixture, const char *file_name, const std::function<void(nlohmann::json &)> &edit)
 { return GltfVariant::create(sceneConfig::resolveModelPath(fixture), file_name, edit); }
 
+// A picture the renderer saved, as RGBA8; empty where there is none.
+struct SavedPicture
+{
+    uint32_t width = 0;
+    uint32_t height = 0;
+    std::vector<uint8_t> rgba;
+};
+
+inline SavedPicture read_png(const std::filesystem::path &path)
+{
+    int width = 0;
+    int height = 0;
+    int channels = 0;
+    stbi_uc *png = stbi_load(path.string().c_str(), &width, &height, &channels, STBI_rgb_alpha);
+    if (png == nullptr) { return {}; }
+    SavedPicture picture{ static_cast<uint32_t>(width), static_cast<uint32_t>(height), {} };
+    picture.rgba.assign(png, png + static_cast<size_t>(picture.width) * picture.height * 4U);
+    stbi_image_free(png);
+    return picture;
+}
+
 // Largest per-channel difference of one pixel between two RGBA8 captures.
 inline int channel_delta(const std::vector<uint8_t> &a, const std::vector<uint8_t> &b, size_t pixel)
 {

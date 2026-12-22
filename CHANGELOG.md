@@ -95,6 +95,14 @@ the GitHub releases themselves.
 - `GoldenRender.TemporalAaReachesAnEdgesExactCoverageInEveryMode` and five more hold still, panned and moved edges to
   their exact coverage.
 
+### Fixed (2026-12-22, path-traced shots)
+
+- **F12 saved one noisy frame while the screen showed a path-traced mean of hundreds.** A shot now takes as many samples a
+  pixel as the screen's mean holds, in at most 64 frames, and the screen's mean goes on after it. Size and frame count
+  come from OxidANT (`kataglyphis_render_core::shot`), so both renderers save the same picture; the engine's copy of the
+  size and the source scan that compared it are gone. `GoldenRender.APathTracedShotHasTheScreensSamples` counts the
+  pixels an edge blends in the PNG.
+
 ### Changed (2026-12-22, reversed depth)
 
 - **The camera's depth runs from 1 on the near plane to 0 on the far one**, in both renderers at once, since a float is

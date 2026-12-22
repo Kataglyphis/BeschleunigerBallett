@@ -46,7 +46,6 @@ import kataglyphis.vulkan.model;
 import kataglyphis.vulkan.quality_preset;
 import kataglyphis.vulkan.render_settings;
 import kataglyphis.vulkan.renderer;
-import kataglyphis.vulkan.screenshot_writer;
 import kataglyphis.vulkan.scene;
 import kataglyphis.vulkan.scene_config;
 import kataglyphis.vulkan.scene_framing;
@@ -541,8 +540,8 @@ TEST(Integration, F12RendersTheShotWithoutTheEditorOrItsViewport)
         int channels = 0;
         stbi_uc *png = stbi_load(path.string().c_str(), &png_width, &png_height, &channels, STBI_rgb_alpha);
         ASSERT_NE(png, nullptr) << path.string() << " is missing or no PNG";
-        EXPECT_EQ(png_width, static_cast<int>(Kataglyphis::kScreenshotWidth));
-        EXPECT_EQ(png_height, static_cast<int>(Kataglyphis::kScreenshotHeight));
+        EXPECT_EQ(png_width, 1920);
+        EXPECT_EQ(png_height, 1080);
         shots[index].assign(png, png + static_cast<std::ptrdiff_t>(png_width) * png_height * 4);
         stbi_image_free(png);
     }

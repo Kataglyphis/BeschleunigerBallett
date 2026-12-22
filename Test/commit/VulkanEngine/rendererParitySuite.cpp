@@ -13,6 +13,7 @@
 #include <glm/glm.hpp>
 
 #include "common/SceneUboMarshal.hpp"
+#include "common/Shot.hpp"
 #include "oxidant_bridge/frame_math.h"
 
 namespace {
@@ -114,4 +115,15 @@ TEST(RendererParity, LensMatchesOxidantsWithRowOneNegated)
             }
         }
     }
+}
+
+// F12's picture is the Rust viewer's: its size, and a mean where the screen shows one.
+TEST(RendererParity, TheShotIsOxidants)
+{
+    const Kataglyphis::Shot raster = Kataglyphis::shotOf(false, 0, 8);
+    EXPECT_EQ(raster.width, 1920U);
+    EXPECT_EQ(raster.height, 1080U);
+    EXPECT_EQ(raster.frames, 1U);
+    EXPECT_GT(Kataglyphis::shotOf(true, 0, 8).frames, 1U) << "one jittered frame is jagged";
+    EXPECT_EQ(Kataglyphis::shotOf(false, 40, 8).frames, 5U) << "as many samples as the screen's path-traced mean";
 }

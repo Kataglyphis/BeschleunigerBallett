@@ -30,7 +30,6 @@ import kataglyphis.vulkan.command_line;
 import kataglyphis.vulkan.gui_renderer_shared_vars;
 import kataglyphis.vulkan.gui_scene_shared_vars;
 import kataglyphis.vulkan.render_scale;
-import kataglyphis.vulkan.screenshot_writer;
 
 using namespace Kataglyphis::TestSupport::BuildIntegrity;
 
@@ -820,29 +819,6 @@ TEST(BuildIntegrity, TheKeyTableIsTheRustEditors)
     }
     EXPECT_NE(rust->find(R"(action: "Leave the focused field or menu; pressed again, quit")"), std::string::npos)
       << "Rust's ESC row changed: say the C++ one's way too";
-}
-
-// F12 renders at the Rust viewer's size, which save_screenshot hard-codes, and averages as many frames under temporal AA.
-TEST(BuildIntegrity, TheShotIsTheRustViewersSize)
-{
-    const fs::path viewer =
-      repoRoot() / "third_party" / "OxidANT" / "crates" / "webgpu_renderer" / "examples" / "viewer.rs";
-    if (!sourceExists(viewer)) { GTEST_SKIP() << "the OxidANT submodule is not checked out here"; }
-    const auto text = readFileText(viewer);
-    ASSERT_TRUE(text.has_value()) << viewer.string();
-    static const std::regex kSize(R"(let \(width, height\) = \((\d+)u32, (\d+)u32\);)");
-    std::smatch size;
-    ASSERT_TRUE(std::regex_search(*text, size, kSize)) << viewer.string() << " names no screenshot size";
-    EXPECT_EQ(std::stoul(size[1].str()), Kataglyphis::kScreenshotWidth);
-    EXPECT_EQ(std::stoul(size[2].str()), Kataglyphis::kScreenshotHeight);
-
-    const auto temporal =
-      readFileText(repoRoot() / "third_party" / "OxidANT" / "crates" / "render_core" / "src" / "temporal.rs");
-    ASSERT_TRUE(temporal.has_value()) << "could not read temporal.rs";
-    static const std::regex kFrames(R"(pub const SHOT_FRAMES: u32 = (\d+);)");
-    std::smatch frames;
-    ASSERT_TRUE(std::regex_search(*temporal, frames, kFrames)) << "temporal.rs names no count of a shot's frames";
-    EXPECT_EQ(std::stoul(frames[1].str()), Kataglyphis::kScreenshotTemporalFrames);
 }
 
 // AdapterChoices.ixx is adapter.rs in Vulkan terms: its names, texts, label shape, matching and relaunch, and its cases.

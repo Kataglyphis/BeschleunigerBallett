@@ -87,7 +87,9 @@ both renderers read through the same code: the C++ engine through the bridge's `
   their sizes. F12's shot is an output of its own, 1920x1080 as Rust's viewer renders it: while it renders,
   `outputExtent()` returns its size, every stage resizes to it and the projection takes the whole 16:9 frame, without
   the scene viewport's remap; post or FXAA write the offscreen target, without the editor, and leave it in
-  `eTransferSrcOptimal` (`RenderStageFrame::outputLayout`) for the copy. The path tracer's history goes aside for it. `updateSceneExtent()` derives it from the swapchain's;
+  `eTransferSrcOptimal` (`RenderStageFrame::outputLayout`) for the copy. The path tracer's history goes aside for it, and
+  a path-traced shot takes as many samples a pixel as that history holds, in at most 64 frames
+  (`render_core::shot`, through `shotOf`). `updateSceneExtent()` derives the scene's extent from the swapchain's;
   `RenderStageFrame` and `RenderStageResize` carry both extents.
 - **Post filters the scene up**: at full scale it fetches texels 1:1, as before; below it the HDR target and the
   clouds are sampled bilinearly through post's clamped sampler, as Rust's `tonemap.slang` upsamples. The projection

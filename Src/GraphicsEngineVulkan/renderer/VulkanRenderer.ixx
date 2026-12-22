@@ -293,7 +293,7 @@ class VulkanRenderer
     void handleShadowResolutionChange(const GUISceneSharedVars &sceneSettings);
     void handleScreenshotRequest(
       const Kataglyphis::VulkanRendererInternals::FrontendShared::GUIRendererSharedVars &rendererSettings);
-    // Rust's render_to_pixels: kScreenshotWidth x kScreenshotHeight offscreen, full-frame camera, no editor.
+    // Rust's render_shot: Shot's size and frames, offscreen, full-frame camera, no editor.
     void renderScreenshot();
     // Draws a frame of the shot into `target` and waits; the one to `keep` goes to the PNG writer. False on a failure.
     [[nodiscard]] bool submitScreenshot(Texture &target, bool keep);

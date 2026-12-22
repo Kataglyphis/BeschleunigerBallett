@@ -1,9 +1,11 @@
 // The frame's maths from OxidANT, turned to Vulkan's clip Y; a plain translation unit, as the bridge header needs.
 #include "common/GuiModelTransform.hpp"
 #include "common/SceneUboMarshal.hpp"
+#include "common/Shot.hpp"
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <span>
 
 #include <glm/glm.hpp>
@@ -58,6 +60,12 @@ auto cloudWindOffset(glm::vec3 wind, double timeSeconds) -> glm::vec3
 }
 
 auto sunTanRadius(float angularSizeDegrees) -> float { return frame_math::sun_tan_radius(angularSizeDegrees); }
+
+auto shotOf(bool temporal, std::uint64_t screenSamples, std::uint32_t samplesPerFrame) -> Shot
+{
+    const frame_math::Shot shot = frame_math::shot(temporal, screenSamples, samplesPerFrame);
+    return { .width = shot.width, .height = shot.height, .frames = shot.frames };
+}
 
 auto makeGuiModelTransform(std::span<const float, 3> position, std::span<const float, 3> rotationDegrees) -> glm::mat4
 { return toGlm(frame_math::model_transform(frame_math::ModelPose{ toArray(position), toArray(rotationDegrees) })); }
