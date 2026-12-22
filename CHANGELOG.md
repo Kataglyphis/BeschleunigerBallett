@@ -41,6 +41,11 @@ the GitHub releases themselves.
 - The CI-image guard `require_container_run` is ANTfrastructure's `linux/scripts/lib/container-guard.sh`;
   this repository's copy is gone. The hub pin moves to `8077d38`, the first commit that has it.
 
+### Added (2026-12-22, a Flatpak beside the .deb)
+
+- Linux releases carry a Flatpak beside the `.deb` and the AppImage, for x86_64 and aarch64. It wraps the `.deb`, so
+  it starts through the same launcher, and CI installs it and runs `--version` and `--check_resources`.
+
 ### Changed (2026-12-21, the Windows build is the hub's driver)
 
 - `Build-Windows.ps1` hands its steps to ANTfrastructure's `Invoke-CmakeProductBuild.ps1`, which reads
