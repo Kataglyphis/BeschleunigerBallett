@@ -165,6 +165,8 @@ struct EngineHarness
         settings.renderer.bloom_strength = 0.0F;
         // The goldens predate SSAO; SsaoDarkensTheAmbientLightAndNeverTheDirectLight turns it on.
         settings.renderer.ssao_strength = 0.0F;
+        // The goldens predate the sun's size; AShadowsEdgeSpreadsOverTheSunsDiskInEveryMode gives it one.
+        settings.scene.directional_light_angular_size = 0.0F;
         // The goldens grade exact display bytes; DitherBreaksAGradientsBandsAndKeepsItsMean turns the dither on.
         settings.renderer.dither = false;
         renderer =

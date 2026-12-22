@@ -33,6 +33,7 @@ GUISceneSharedVars makeNonDefaultVars()
     vars.directional_light_direction[0] = -0.1F;
     vars.directional_light_direction[1] = -0.2F;
     vars.directional_light_direction[2] = -0.3F;
+    vars.directional_light_angular_size = 2.25F;
     vars.directional_light_ambient = 1.25F;
     vars.shadow_map_res_index = 1;
     vars.shadow_resolution_changed = true;

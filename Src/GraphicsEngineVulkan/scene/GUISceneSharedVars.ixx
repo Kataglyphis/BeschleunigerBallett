@@ -42,8 +42,10 @@ export inline constexpr float kMinCloudMeshOffset = -200.0F;
 export inline constexpr float kMaxCloudMeshOffset = 400.0F;
 // Either way along each axis; 100 in both renderers (owner 2026-11-19).
 export inline constexpr float kMaxCloudWindSpeed = 100.0F;
-// The Sun's controls: Radiance, Ambient, and each axis of the Direction drag (the way the light travels).
+// The Sun's controls: Radiance, Size, Ambient, and each axis of the Direction drag (the way the light travels).
 export inline constexpr float kMaxSunRadiance = 50.0F;
+// Degrees across; 0 is a hard sun.
+export inline constexpr float kMaxSunAngularSize = 10.0F;
 export inline constexpr float kMaxAmbient = 2.0F;
 export inline constexpr float kMaxSunDirectionAxis = 1.0F;
 
@@ -85,6 +87,8 @@ export struct GUISceneSharedVars
     float directional_light_color[3] = { 1.f, 0.97f, 0.92f };
     // Towards the Sun, as OxidANT stores it; the Sun tab shows and edits the way the light travels.
     float directional_light_direction[3] = { 0.5f, 0.8f, 0.3f };
+    // Degrees across, the real sun's: how fast shadows soften with the distance to what casts them.
+    float directional_light_angular_size = 0.53f;
     // How strongly the sky lights the scene: the analytic ambient's scale, the Sky tab's Ambient slider.
     float directional_light_ambient = 0.35f;
 

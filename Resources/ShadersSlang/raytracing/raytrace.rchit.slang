@@ -3,9 +3,11 @@ import rt_types;
 import ambient_maps;
 import brdf;
 import cloud_shadow_map;
+import noise;
 import path_integrator;
 import punctual_light;
 import punctual_lights;
+import sun_disk;
 import surface_lighting;
 import trace_constants;
 import traced_hit;
@@ -35,6 +37,23 @@ bool occluded(float3 origin, float3 direction, float tMax)
         shadowRay,
         shadowed);
     return shadowed;
+}
+
+// The share of the sun's disk `origin` sees, as in traced.slang: one ray for a hard sun, else four, more if they split.
+float sun_share(float3 origin, float3 l)
+{
+    float tanRadius = sceneUBO.sunDisk.x;
+    uint rays = sun_ray_count(tanRadius);
+    float turn = (float(bayer_rank(DispatchRaysIndex().xy)) + 0.5) / 64.0;
+    uint traced = 0u;
+    uint lit = 0u;
+    while (traced < rays && !sun_rays_agree(traced, lit))
+    {
+        float3 towards = tanRadius > 0.0 ? sun_disk_direction(l, tanRadius, sun_ray_point(traced, turn)) : l;
+        lit += occluded(origin, towards, TRACE_TMAX) ? 0u : 1u;
+        traced++;
+    }
+    return float(lit) / float(traced);
 }
 
 [shader("closesthit")]
@@ -67,12 +86,14 @@ void rchit_main(
     float2 energy = ggx_energy(dot(N, V), s.roughness);
 
     payload.hit_value = float3(0.0);
-    if (dot(N, L) > 0.0 && !occluded(shadowOrigin, L, TRACE_TMAX))
+    if (dot(N, L) > 0.0)
     {
         // The clouds dim the sun at full strength, as the path tracer's sun_transmittance does.
-        payload.hit_value += brdf_direct(N, V, L, s.albedo, s.metallic, s.roughness, f0,
-            sceneUBO.dirLight.color.rgb * sceneUBO.dirLight.color.w * scene_cloud_transmittance(sceneUBO, s.position),
-            energy);
+        float3 sun = sceneUBO.dirLight.color.rgb * sceneUBO.dirLight.color.w
+          * scene_cloud_transmittance(sceneUBO, s.position);
+        // The disk's middle lights the surface; its points only decide how much of it the surface sees.
+        payload.hit_value += sun_share(shadowOrigin, L)
+          * brdf_direct(N, V, L, s.albedo, s.metallic, s.roughness, f0, sun, energy);
     }
 
     // Each punctual light with its own shadow ray, which stops short of the light.

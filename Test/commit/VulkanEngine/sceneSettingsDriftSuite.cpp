@@ -80,6 +80,7 @@ TEST(SceneSettingsDrift, DefaultsMatchOxidantsFieldByField)
     EXPECT_EQ(defaults.directional_light_ambient, rust.sun.ambient);
     EXPECT_EQ(vec3Of(defaults.directional_light_color), vec3Of(rust.sun.color));
     EXPECT_EQ(vec3Of(defaults.directional_light_direction), vec3Of(rust.sun.direction));
+    EXPECT_EQ(defaults.directional_light_angular_size, rust.sun.angular_size);
 }
 
 // The clock is not one of OxidANT's settings: its start and its speed range come over the animation bridge.
@@ -136,6 +137,7 @@ TEST(SceneSettingsDrift, RangesMatchTheEditorsBounds)
     expectRange(rust.sun.direction, -kMaxSunDirectionAxis, kMaxSunDirectionAxis, "sun direction");
     expectRange(rust.sun.color, kMinUnitSetting, kMaxUnitSetting, "sun colour");
     expectRange(rust.sun.radiance, 0.0F, kMaxSunRadiance, "sun radiance");
+    expectRange(rust.sun.angular_size, 0.0F, kMaxSunAngularSize, "sun size");
     expectRange(rust.sun.ambient, kMinUnitSetting, kMaxAmbient, "ambient");
 }
 
@@ -233,11 +235,13 @@ TEST(SceneSettingsDrift, SanitizeHoldsTheSunToTheEditorsBoundsAndANonFiniteField
            -std::numeric_limits<float>::infinity() }) {
         ox::SceneSettings settings = ox::default_scene_settings();
         settings.sun.radiance = bad;
+        settings.sun.angular_size = bad;
         settings.sun.ambient = bad;
         settings.sun.color = { bad, bad, bad };
         settings.sun.direction = { bad, bad, bad };
         const ox::SunSettings sun = ox::sanitize(settings).sun;
         EXPECT_EQ(sun.radiance, defaults.directional_light_radiance) << bad;
+        EXPECT_EQ(sun.angular_size, defaults.directional_light_angular_size) << bad;
         EXPECT_EQ(sun.ambient, defaults.directional_light_ambient) << bad;
         EXPECT_EQ(vec3Of(sun.color), vec3Of(defaults.directional_light_color)) << bad;
         EXPECT_EQ(vec3Of(sun.direction), vec3Of(defaults.directional_light_direction)) << bad;
@@ -245,22 +249,26 @@ TEST(SceneSettingsDrift, SanitizeHoldsTheSunToTheEditorsBoundsAndANonFiniteField
 
     ox::SceneSettings high = ox::default_scene_settings();
     high.sun.radiance = 1e6F;
+    high.sun.angular_size = 1e6F;
     high.sun.ambient = 1e6F;
     high.sun.color = { 2.0F, 2.0F, 2.0F };
     high.sun.direction = { 5.0F, 5.0F, 5.0F };
     const ox::SunSettings upper = ox::sanitize(high).sun;
     EXPECT_EQ(upper.radiance, kMaxSunRadiance);
+    EXPECT_EQ(upper.angular_size, kMaxSunAngularSize);
     EXPECT_EQ(upper.ambient, kMaxAmbient);
     EXPECT_EQ(vec3Of(upper.color), glm::vec3(kMaxUnitSetting));
     EXPECT_EQ(vec3Of(upper.direction), glm::vec3(kMaxSunDirectionAxis));
 
     ox::SceneSettings low = ox::default_scene_settings();
     low.sun.radiance = -1.0F;
+    low.sun.angular_size = -1.0F;
     low.sun.ambient = -1.0F;
     low.sun.color = { -1.0F, -1.0F, -1.0F };
     low.sun.direction = { -5.0F, -5.0F, -5.0F };
     const ox::SunSettings lower = ox::sanitize(low).sun;
     EXPECT_EQ(lower.radiance, 0.0F);
+    EXPECT_EQ(lower.angular_size, 0.0F);
     EXPECT_EQ(lower.ambient, kMinUnitSetting);
     EXPECT_EQ(vec3Of(lower.color), glm::vec3(kMinUnitSetting));
     EXPECT_EQ(vec3Of(lower.direction), glm::vec3(-kMaxSunDirectionAxis));

@@ -38,7 +38,8 @@ What each test proves beyond "something changed":
 | Test | Proves |
 | --- | --- |
 | `ShadowFootprintMatchesTheAnalyticCaster` | The shadow lies where a ray per pixel predicts it, for several lights, cameras and a moved model |
-| `WidestPcfLeavesLitGroundLit` | The widest soft shadow does not darken lit ground |
+| `WidestPcfLeavesLitGroundLit` | The widest filter of a hard sun and of the widest one does not darken lit ground |
+| `AShadowsEdgeSpreadsOverTheSunsDiskInEveryMode` | At every point of a straight shadow edge, each mode leaves the share of the sun's disk still in view there |
 | `PostEncodesEachHdrTexelThroughAcesAndSrgb` | Every pixel is the ACES and sRGB value of its HDR texel |
 | `TheSkyLightsShadowedGroundInEveryRasterAndRayTracedFrame` | Shadowed ground gets blue sky light in proportion to *Ambient*, equal in every mode |
 | `AMirrorInTheSunsShadowReflectsTheSkyAndNoSun` | A mirror in the shadow shows the sky without a sun |
@@ -57,7 +58,8 @@ move one, measure both again.
 
 `MAX_PCF_RADIUS` is 5, the default radius 2. Since each shadow sample is compared at the depth of the surface under it, no
 radius darkens lit ground, and only the cost limits the radius: from 0 to 5 the main pass takes about eleven times as long.
-OxidANT's `forward_lighting.slang` uses the same bound. To measure again:
+OxidANT's `forward_lighting.slang` uses the same bound. The sweep measures a hard sun, as the harness sets it; under a sun
+with a size the radius only sets the narrowest disk and costs nothing. To measure again:
 
 ```bash
 xvfb-run -a commitTestSuite --gtest_also_run_disabled_tests \

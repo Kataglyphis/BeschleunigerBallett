@@ -52,5 +52,7 @@ struct SceneUBO
     uvec4 lightTiles;
     // x: 1 while the clouds shadow the sun, so CLOUD_SHADOW_BINDING holds this frame's bake; yzw are filler.
     vec4 cloudShadow;
+    // x: the tangent of the sun's angular radius, 0 for a hard sun; yzw are filler.
+    vec4 sunDisk;
 };
 }// namespace Kataglyphis::VulkanRendererInternals

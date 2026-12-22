@@ -3,7 +3,7 @@ AGENTS.md | avg-sentence | 10.9
 AGENTS.md | long-share | 0.0
 AGENTS.md | ids-per-k | 0.0
 AGENTS.md | bold-per-k | 0.0
-README.md | avg-sentence | 13.1
+README.md | avg-sentence | 13.2
 README.md | long-share | 0.0
 README.md | ids-per-k | 0.0
 README.md | bold-per-k | 7.0
@@ -51,7 +51,7 @@ docs/source/model-loading.md | avg-sentence | 22.7
 docs/source/model-loading.md | long-share | 28.8
 docs/source/model-loading.md | ids-per-k | 0.6
 docs/source/model-loading.md | bold-per-k | 5.4
-docs/source/path-tracing.md | avg-sentence | 31.4
+docs/source/path-tracing.md | avg-sentence | 31.5
 docs/source/path-tracing.md | long-share | 43.6
 docs/source/path-tracing.md | ids-per-k | 4.3
 docs/source/path-tracing.md | bold-per-k | 3.1

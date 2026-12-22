@@ -881,6 +881,7 @@ TEST(GoldenRender, GuiInputSweepNeverCrashesOrLosesTheDevice)
     r.fxaaMode = FxaaMode::Always;
     s.skybox_enabled = true;
     s.directional_light_radiance = 50.0F;
+    s.directional_light_angular_size = 10.0F;
     s.shadows_enabled = true;
     s.num_shadow_cascades = 8;
     s.shadow_map_res_index = 3;// 4096
@@ -925,6 +926,7 @@ TEST(GoldenRender, GuiInputSweepNeverCrashesOrLosesTheDevice)
         s.directional_light_radiance = rng.uf(0.0F, 50.0F);
         for (float &c : s.directional_light_color) { c = rng.uf(0.0F, 1.0F); }
         for (float &d : s.directional_light_direction) { d = rng.uf(-1.0F, 1.0F); }
+        s.directional_light_angular_size = rng.uf(0.0F, 10.0F);
 
         s.shadows_enabled = rng.ub();
         s.num_shadow_cascades = rng.ui(1, 8);// slider allows 1..8 (clamped to CASCADE_COUNT in use)

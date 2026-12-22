@@ -27,6 +27,7 @@ using Kataglyphis::fillSceneUboCascades;
 using Kataglyphis::fillSceneUboClouds;
 using Kataglyphis::fillSceneUboCloudShadow;
 using Kataglyphis::fillSceneUboDirectionalLight;
+using Kataglyphis::fillSceneUboSunDisk;
 using Kataglyphis::kCloudNoisePeriod;
 using Kataglyphis::kMaxCloudLightMarchSteps;
 using Kataglyphis::kMaxCloudMarchSteps;
@@ -73,6 +74,23 @@ TEST(SceneUboMarshalUnit, TheCloudShadowGateOpensOnlyWhileTheCloudsDrawAndShadow
     EXPECT_EQ(ubo.cloudShadow.x, 0.0F) << "the Cloud shadows switch is off";
     fillSceneUboCloudShadow(ubo, false, true);
     EXPECT_EQ(ubo.cloudShadow.x, 0.0F) << "hidden clouds cast no shadow";
+}
+
+// The shaders multiply a blocker's distance by it, so 0 is a hard sun and the slider's end is the widest one.
+TEST(SceneUboMarshalUnit, TheSunDiskHoldsTheTangentOfTheSunsAngularRadius)
+{
+    const auto packed = [](float degrees) {
+        SceneUBO ubo{};
+        fillSceneUboSunDisk(ubo, degrees);
+        EXPECT_EQ(glm::vec3(ubo.sunDisk.y, ubo.sunDisk.z, ubo.sunDisk.w), glm::vec3(0.0F)) << degrees;
+        return ubo.sunDisk.x;
+    };
+    EXPECT_EQ(packed(0.0F), 0.0F) << "a sun without a size casts hard shadows";
+    EXPECT_NEAR(packed(0.53F), std::tan(glm::radians(0.265F)), 1e-7F);
+    EXPECT_NEAR(packed(10.0F), std::tan(glm::radians(5.0F)), 1e-6F);
+    EXPECT_EQ(packed(90.0F), packed(10.0F)) << "past the slider's end";
+    EXPECT_EQ(packed(-1.0F), 0.0F);
+    EXPECT_EQ(packed(std::numeric_limits<float>::quiet_NaN()), packed(0.53F)) << "a NaN takes the default";
 }
 
 TEST(SceneUboMarshalUnit, ZeroHeightExtentDoesNotDivideByZero)

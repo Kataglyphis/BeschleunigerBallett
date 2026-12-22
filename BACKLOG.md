@@ -187,8 +187,8 @@ New in both:
   a dynamic index; and at most 16 sampled images per stage on such a device. Then a run of the forward path on
   a Pi 5 under the validation layer.
 - [ ] `Shared` **HDR output and a grading LUT** (L, plan N2; the tonemapper choice is in).
-- [ ] `Shared` **PCSS with an angular sun, contact shadows** (plan N3; the shared cascade selection, its
-  fade between cascades and the forward depth prepass are in).
+- [ ] `Shared` **Contact shadows** (plan N3; the sun's size and its soft shadows are in, and so is the forward
+  depth prepass).
 - [ ] `C++` **glTF instancing** (L, plan N4). A BLAS per instanced range, TLAS instances, instanced draws.
 - [b] `Shared` **Preferences, camera bookmarks and flythroughs** (M + L, plan N6; after the view file).
 - [ ] `Shared` **Temporal anti-aliasing, upscaling, specular anti-aliasing** (XL, plan N9; FXAA and the render

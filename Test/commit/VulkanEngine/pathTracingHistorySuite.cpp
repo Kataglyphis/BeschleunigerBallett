@@ -16,9 +16,15 @@ using Kataglyphis::VulkanRendererInternals::DirectionalLightData;
 using Kataglyphis::VulkanRendererInternals::makePathTracingHistoryKey;
 using Kataglyphis::VulkanRendererInternals::PathTracingFurnace;
 
+// The tangent of the default sun's angular radius.
+constexpr float kSunTanRadius = 0.004625F;
+
 // The renderer's own key for `light`, so the tests hold whatever the key keeps of it.
-auto key_for(const DirectionalLightData &light) -> PathTracingHistoryKey
-{ return makePathTracingHistoryKey(glm::mat4(1.0F), glm::mat4(1.0F), light, 4, 3, true, PathTracingFurnace{}); }
+auto key_for(const DirectionalLightData &light, float sunTanRadius = kSunTanRadius) -> PathTracingHistoryKey
+{
+    return makePathTracingHistoryKey(
+      glm::mat4(1.0F), glm::mat4(1.0F), light, sunTanRadius, 4, 3, true, PathTracingFurnace{});
+}
 
 auto make_key() -> PathTracingHistoryKey
 {
@@ -44,6 +50,16 @@ TEST(PathTracingHistoryUnit, ALightDirectionChangeInvalidatesTheHistory)
       .direction = glm::vec4(1.0F, 0.0F, 0.0F, 0.35F), .color = glm::vec4(1.0F, 1.0F, 1.0F, 2.0F) });
 
     EXPECT_TRUE(a != b);
+}
+
+// Every path draws a point of the sun's disk, so a mean across two sizes holds two penumbrae.
+TEST(PathTracingHistoryUnit, ASunSizeChangeInvalidatesTheHistory)
+{
+    const DirectionalLightData light{ .direction = glm::vec4(0.0F, -1.0F, 0.0F, 0.35F),
+        .color = glm::vec4(1.0F, 1.0F, 1.0F, 2.0F) };
+
+    EXPECT_TRUE(key_for(light) == key_for(light));
+    EXPECT_TRUE(key_for(light) != key_for(light, 2.0F * kSunTanRadius)) << "the Size slider kept the mean";
 }
 
 // Radiance rides in .w, which an rgb-only comparison would drop.
@@ -152,6 +168,7 @@ auto key_with_clouds(const std::optional<CloudShadowKey> &clouds) -> PathTracing
       glm::mat4(1.0F),
       DirectionalLightData{
         .direction = glm::vec4(0.0F, -1.0F, 0.0F, 0.35F), .color = glm::vec4(1.0F, 1.0F, 1.0F, 2.0F) },
+      kSunTanRadius,
       4,
       3,
       true,

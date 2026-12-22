@@ -1224,6 +1224,10 @@ void GUI::renderLightInspector()
               ImGuiSliderFlags_AlwaysClamp)) {
             for (std::size_t axis = 0; axis < travel.size(); ++axis) { towards_sun[axis] = -travel[axis]; }
         }
+        studioPropertyLabel("Size",
+          "How wide the sun looks, in degrees; a shadow softens with the distance to what casts it, 0 keeps it hard");
+        studioSlider(
+          "##sun_size", &guiSceneSharedVars.directional_light_angular_size, 0.0F, kMaxSunAngularSize, "%.2f");
         endStudioProperties();
     }
 
@@ -1248,7 +1252,8 @@ void GUI::renderLightInspector()
             guiSceneSharedVars.num_shadow_cascades = cascades + 1;
             guiSceneSharedVars.shadow_resolution_changed = true;
         }
-        studioPropertyLabel("PCF radius", "Filter taps on each side; 0 gives hard edges");
+        studioPropertyLabel("PCF radius",
+          "Filter taps on each side: the least an edge is softened; the sun's size softens it further");
         studioSegmented("##pcf_radius",
           &guiSceneSharedVars.pcf_radius,
           std::span<const char *const>(kDigitLabels).first(static_cast<std::size_t>(MAX_PCF_RADIUS) + 1),

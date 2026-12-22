@@ -68,8 +68,15 @@ The Slang modules under `common/` that entry points import and never emit direct
   taken from the shading normal and the affine light matrix, so no derivatives
   are needed. Taps go through the `IShadowTaps` interface, whose
   implementations bounds-check in the sampling statement:
-  `cascaded_shadow.slang`'s `CombinedTaps` (the C++ forward and deferred
-  paths) and OxidANT's `third_party/OxidANT/shaders/forward/forward_lighting.slang`. Both.
+  `cascaded_shadow.slang`'s `UboCascadeMap` (the C++ forward and deferred
+  paths) and OxidANT's `third_party/OxidANT/shaders/forward/forward_lighting.slang`. It filters for a sun without a size. Both.
+- `third_party/OxidANT/shaders/common/soft_shadow.slang` — the filter for a sun with a size. `soft_visibility` reads the
+  map 24 times for what blocks the receiver, over the cone the sun's disk opens, then compares 32 taps over a disk as
+  wide as the penumbra, or as the PCF radius where that is wider (`pcf_disk_radius`). Where nothing blocks, the search
+  is all it costs. Both.
+- `third_party/OxidANT/shaders/common/sun_disk.slang` — the same sun for shadow rays: a direction towards a point of its
+  disk (`sun_disk_direction`), and a ray-traced pixel's 4 rays near the rim with 12 more where those disagree
+  (`sun_ray_point`, `sun_rays_agree`). `raytrace.rchit.slang` and both path tracers import it. Both.
 - `third_party/OxidANT/shaders/common/punctual_light.slang` — `KHR_lights_punctual` as both renderers
   shade it. The C++ engine reads it through `Resources/ShadersSlang/common/punctual_lights.slang`,
   which owns set 0's `PUNCTUAL_LIGHTS_BINDING` (a count row, then the four
@@ -92,8 +99,8 @@ The Slang modules under `common/` that entry points import and never emit direct
 - `third_party/OxidANT/shaders/common/cascade_visibility.slang` — the sun's cascades for both. It holds the split selection, a cascade's hit (map uv through `fullscreen_ndc_to_uv`, depth and
   whether its box holds the point), `find_cascade`'s search (the selected
   cascade, else the first coarser box that holds the point, through each
-  renderer's `ICascadeSpaces`), the slope bias and `cascade_visibility`'s
-  PCF over `shadow_pcf.slang`. `cascaded_visibility` over a renderer's `ICascadeMap` fades each cascade into the
+  renderer's `ICascadeSpaces`), the slope bias and `cascade_visibility`, which filters through `shadow_pcf.slang` under a
+  hard sun and `soft_shadow.slang` under one with a size. `cascaded_visibility` over a renderer's `ICascadeMap` fades each cascade into the
   next across the last `CASCADE_FADE_PERCENT` of its slice. A point no box holds counts as lit. Both fit
   the cascades to the scene rect's frustum, not the whole image's. The docks are opaque, and the image's would cost every shown pixel 1.6-1.7x the texel
   size (the default docks at 1200x768), so only ground under them is retried.

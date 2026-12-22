@@ -60,6 +60,16 @@ the GitHub releases themselves.
 - `SsaoStage`'s two half-size targets are RG16F: the occlusion and the nearness of its surface, 1.5 B/px more.
 - `GoldenRender.SsaoLeavesACornerTheLightThatRaysFind` compares each corner pixel with 576 cast rays.
 
+### Added (2026-12-22, a sun with a size)
+
+- **Shadows soften with the distance to what casts them**, in forward, deferred, ray traced and path traced, through the
+  same OxidANT shaders as the WebGPU renderer's. The Sun tab's Size is the sun's diameter in degrees: 0.53 by default,
+  the real one, up to 10; 0 gives the hard sun as before.
+- The cascades search for blockers and fill a disk as wide as their penumbra (`soft_shadow.slang`). The PCF radius is now
+  the least an edge is softened. The ray-traced mode sends 4 shadow rays at the sun instead of 1, and 12 more where they
+  disagree; the path tracer aims each at a random point of the disk (`sun_disk.slang`).
+- `GoldenRender.AShadowsEdgeSpreadsOverTheSunsDiskInEveryMode` compares each mode's penumbra with its closed form.
+
 ### Changed (2026-12-22, the Windows Pester job is the hub's lane)
 
 - `windows-x64.yml`'s `pester-tests` job calls ANTfrastructure's `cmake-product-pester.yml` instead of its own 36 lines.

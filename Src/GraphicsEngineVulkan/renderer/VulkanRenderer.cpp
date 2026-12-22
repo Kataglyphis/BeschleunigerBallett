@@ -256,6 +256,7 @@ void Kataglyphis::VulkanRenderer::updateUniforms(Scene *scene_data, Camera *came
         sceneSettings.directional_light_color[2]),
       sceneSettings.directional_light_radiance,
       sceneSettings.directional_light_ambient);
+    fillSceneUboSunDisk(sceneUBO, sceneSettings.directional_light_angular_size);
 
     // Populate the settings into SceneUBO
     sceneUBO.pcfRadius = clampPcfRadius(sceneSettings.pcf_radius);
@@ -2353,6 +2354,7 @@ void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffe
           Kataglyphis::VulkanRendererInternals::makePathTracingHistoryKey(camera->calculate_viewmatrix(),
             globalUBO.projection,
             sceneUBO.dirLight,
+            sceneUBO.sunDisk.x,
             rendererSettings.pathTracingSamplesPerPixel,
             rendererSettings.pathTracingMaxBounces,
             frameSettings.scene.skybox_enabled,

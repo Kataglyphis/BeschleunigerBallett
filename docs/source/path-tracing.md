@@ -142,8 +142,8 @@ first sample's index and let the chunk continue that stream.
   0.901 now. Until 2026-11 the kernel had no specular lobe, so a metal only
   lost its diffuse share and a glTF material at the default `metallicFactor`
   1 rendered black.
-- **Next-event estimation**: two shadow rays per bounce, one toward the GUI
-  directional light and one toward a punctual light picked by what each would
+- **Next-event estimation**: two shadow rays per bounce, one toward a random point of the GUI directional
+  light's disk (`drawn_sun_direction`; its middle, without a random number, at Size 0) and one toward a punctual light picked by what each would
   add unshadowed (resampled importance sampling over at most 16 candidates; past
   16 lights each stands for a stretch of them), weighted so the estimate stays
   unbiased; an unoccluded light adds `throughput * brdf_direct(n, v, l, ..., radiance)`,
@@ -194,7 +194,7 @@ first sample's index and let the chunk continue that stream.
   restarts the running mean (`PathTracingHistoryKey::skyboxEnabled`, the
   light's direction with the ambient in `.w`).
   The sun's NEE takes the clouds' transmittance ([`clouds.md`](clouds.md#cloud-shadows)). A shape, density,
-  sun or switch change restarts the mean; the wind does not.
+  sun or switch change restarts the mean, the sun's Size included; the wind does not.
 
 Self-intersection is guarded by a 1e-4 offset along the face normal **and**
 ray-query `t_min = 0.001` (matches the RT path).

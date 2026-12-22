@@ -27,6 +27,8 @@ struct PathTracingHistoryKey
     // w is the Ambient slider, which scales the sky a bounce that misses sees.
     glm::vec4 lightDirectionAndAmbient{ 0.0F };
     glm::vec4 lightColorAndRadiance{ 0.0F };
+    // Every path draws a point of the sun's disk.
+    float sunTanRadius{ 0.0F };
     int samplesPerPixel{ 0 };
     int maxBounces{ 0 };
     // A camera miss draws the cube map or the navy, and only a drawn cube lights the bounces through the IBL.
@@ -43,6 +45,7 @@ struct PathTracingHistoryKey
 inline auto makePathTracingHistoryKey(const glm::mat4 &view,
   const glm::mat4 &projection,
   const DirectionalLightData &light,
+  float sunTanRadius,
   int samplesPerPixel,
   int maxBounces,
   bool skyboxEnabled,
@@ -54,6 +57,7 @@ inline auto makePathTracingHistoryKey(const glm::mat4 &view,
         .projection = projection,
         .lightDirectionAndAmbient = light.direction,
         .lightColorAndRadiance = light.color,
+        .sunTanRadius = sunTanRadius,
         .samplesPerPixel = samplesPerPixel,
         .maxBounces = maxBounces,
         .skyboxEnabled = skyboxEnabled,

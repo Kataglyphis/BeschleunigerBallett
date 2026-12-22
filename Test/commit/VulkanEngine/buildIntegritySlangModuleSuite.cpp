@@ -324,11 +324,23 @@ TEST(BuildIntegrity, NoShaderCopiesASharedLeafModule)
         { "common/gltf_material.slang", std::regex(R"(\bfloat3x3\(\s*t\s*,\s*b\s*,)"), "a tangent frame" },
         { "common/cascade_visibility.slang",
           std::regex(kDefines
-                     + R"((select_cascade|cascade_hit|find_cascade|cascade_bias|cascade_depth_slope|cascade_visibility)"
-                       R"(|cascade_fade|cascaded_visibility))"
+                     + R"((select_cascade|cascade_hit|find_cascade|cascade_bias|cascade_depth_slope)"
+                       R"(|cascade_cone_reach|cascade_visibility|cascade_fade|cascaded_visibility|light_rows))"
                      + kGeneric),
           "a cascade lookup" },
         { "common/cascade_visibility.slang", std::regex(R"(\bmax\(\s*0\.002\s*\*)"), "the cascades' depth bias" },
+        { "common/soft_shadow.slang",
+          std::regex(kDefines + R"((golden_turn|pcf_disk_radius|soft_visibility))" + kGeneric),
+          "the soft-shadow filter" },
+        { "common/soft_shadow.slang",
+          std::regex(R"(\bstatic\s+const\s+\w+\s+SOFT_\w+\s*=)"),
+          "a soft-shadow constant" },
+        { "common/sun_disk.slang",
+          std::regex(kDefines + R"((unit_disk_point|sun_disk_direction|sun_ray_count|sun_ray_point|sun_rays_agree)\s*\()"),
+          "a point of the sun's disk" },
+        { "common/sun_disk.slang",
+          std::regex(R"(\bstatic\s+const\s+\w+\s+SUN_(RIM_)?RAYS\s*=)"),
+          "the sun's shadow-ray count" },
         { "common/punctual_shadow.slang",
           std::regex(kDefines
                      + R"((unpack_punctual_shadow|fetch_punctual_shadow|punctual_shadow_depth|punctual_shadow_face)"

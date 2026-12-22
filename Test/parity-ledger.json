@@ -96,6 +96,8 @@
   {"test": "GoldenRender.MaskCardCastsItsCutoutIntoTheCascades", "twin": "headless.rs::masked_card_casts_half_the_shadow_of_an_opaque_one"},
   {"test": "GoldenRender.MaskCardCastsItsCutoutIntoThePunctualShadowCubes", "reason": "gap: mask cut-out reaches the punctual shadow cubes"},
   {"test": "GoldenRender.ShadowUnderTheEditorDocksTakesACoarserCascade", "reason": "gap: a point outside the docked frustum takes a coarser cascade"},
+  {"test": "GoldenRender.AShadowsEdgeSpreadsOverTheSunsDiskInEveryMode", "twin": "sun_size.rs::a_shadows_edge_spreads_over_the_suns_disk_in_every_mode"},
+  {"test": "GoldenRender.ASunWithoutASizeCastsAHardEdgeInEveryMode", "twin": "sun_size.rs::a_sun_without_a_size_casts_a_hard_edge_in_every_mode"},
   {"test": "GoldenRender.EmissiveMaterialBrightensTheFrame", "reason": "gap: emissive material brightens a forward frame (Rust tests emission in deferred)"},
   {"test": "GoldenRender.EmissiveStrengthSurvivesTheDeferredGBuffer", "twin": "deferred.rs::deferred_matches_forward_on_an_emissive_strength_above_one"},
   {"test": "GoldenRender.SponzaBindsEveryTextureSlot", "reason": "C++ only: Sponza texture-slot count (the C++ release default scene)"},

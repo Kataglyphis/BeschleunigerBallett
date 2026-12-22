@@ -646,7 +646,7 @@ TEST(GoldenRender, ShadowFootprintMatchesTheAnalyticCaster)
       << predicted_shift.x << ", " << predicted_shift.y << ").";
 }
 
-// The receiver-plane kernel's point: a lit receiver far from any shadow stays lit at the widest PCF radius.
+// The receiver-plane kernel's point: a lit receiver far from any shadow stays lit under the widest filter of either sun.
 TEST(GoldenRender, WidestPcfLeavesLitGroundLit)
 {
     SKIP_WITHOUT_GPU();
@@ -662,51 +662,63 @@ TEST(GoldenRender, WidestPcfLeavesLitGroundLit)
     harness.render_frames(WARMUP_FRAMES);
     ASSERT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost while warming up.";
 
-    uint32_t width = 0;
-    uint32_t height = 0;
-    scene_vars.cascaded_shadow_intensity = 0.0F;
-    harness.render_frames(SETTLE_FRAMES);
-    const std::vector<uint8_t> unshadowed = harness.capture_frame(width, height);
-    scene_vars.cascaded_shadow_intensity = 1.0F;
-    harness.render_frames(SETTLE_FRAMES);
-    const std::vector<uint8_t> shadowed = harness.capture_frame(width, height);
-    ASSERT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost during capture.";
-    ASSERT_EQ(unshadowed.size(), static_cast<size_t>(width) * height * 4U);
-    ASSERT_EQ(shadowed.size(), unshadowed.size());
+    struct Filter
+    {
+        const char *name;
+        float sun_size;
+        // Past the filter's widest penumbra: a sun of 10 degrees spreads it over 1.3 units of ground each way.
+        uint32_t far_px;
+    };
+    for (const Filter &filter :
+      { Filter{ "a hard sun's square", 0.0F, 16U }, Filter{ "the widest sun's disk", kMaxSunAngularSize, 64U } }) {
+        SCOPED_TRACE(filter.name);
+        scene_vars.directional_light_angular_size = filter.sun_size;
+        uint32_t width = 0;
+        uint32_t height = 0;
+        scene_vars.cascaded_shadow_intensity = 0.0F;
+        harness.render_frames(SETTLE_FRAMES);
+        const std::vector<uint8_t> unshadowed = harness.capture_frame(width, height);
+        scene_vars.cascaded_shadow_intensity = 1.0F;
+        harness.render_frames(SETTLE_FRAMES);
+        const std::vector<uint8_t> shadowed = harness.capture_frame(width, height);
+        ASSERT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost during capture.";
+        ASSERT_EQ(unshadowed.size(), static_cast<size_t>(width) * height * 4U);
+        ASSERT_EQ(shadowed.size(), unshadowed.size());
 
-    // The settings hold the way towards the Sun; the prediction takes the way its light travels.
-    const glm::vec3 light = -glm::vec3(scene_vars.directional_light_direction[0],
-      scene_vars.directional_light_direction[1],
-      scene_vars.directional_light_direction[2]);
-    const GroundShadowPrediction prediction =
-      predict_ground_shadow(harness_inverse_view_projection(harness, width, height),
-        width,
-        height,
-        SHADOW_RIG_GROUND,
-        SHADOW_RIG_SLAB,
-        light);
+        // The settings hold the way towards the Sun; the prediction takes the way its light travels.
+        const glm::vec3 light = -glm::vec3(scene_vars.directional_light_direction[0],
+          scene_vars.directional_light_direction[1],
+          scene_vars.directional_light_direction[2]);
+        const GroundShadowPrediction prediction =
+          predict_ground_shadow(harness_inverse_view_projection(harness, width, height),
+            width,
+            height,
+            SHADOW_RIG_GROUND,
+            SHADOW_RIG_SLAB,
+            light);
 
-    // Lit ground 16 px or more from any predicted shadow or non-ground pixel, past the widest penumbra.
-    constexpr uint32_t FAR_PX = 16U;
-    std::vector<bool> darkened(unshadowed.size() / 4U, false);
-    for (size_t pixel = 0; pixel < darkened.size(); ++pixel) {
-        darkened[pixel] = luminance_of(unshadowed, pixel) - luminance_of(shadowed, pixel) >= 3.0;
+        // Lit ground that far from any predicted shadow or non-ground pixel.
+        std::vector<bool> darkened(unshadowed.size() / 4U, false);
+        for (size_t pixel = 0; pixel < darkened.size(); ++pixel) {
+            darkened[pixel] = luminance_of(unshadowed, pixel) - luminance_of(shadowed, pixel) >= 3.0;
+        }
+        std::vector<GroundPixel> lit_only = prediction.pixels;
+        for (GroundPixel &kind : lit_only) {
+            if (kind == GroundPixel::Shadowed) { kind = GroundPixel::NotGround; }
+        }
+        const ShadowAgreement far_lit = compare_shadow_masks(lit_only, darkened, width, height, filter.far_px);
+        const double darkened_fraction =
+          far_lit.compared > 0U ? static_cast<double>(far_lit.measured_shadowed) / static_cast<double>(far_lit.compared)
+                                : 1.0;
+        GTEST_LOG_(INFO) << filter.name << " at PCF radius " << MAX_PCF_RADIUS << ": " << far_lit.measured_shadowed
+                         << " of " << far_lit.compared << " far-lit ground pixels darkened by 3+ levels ("
+                         << darkened_fraction * 100.0 << " %)";
+
+        ASSERT_GT(far_lit.compared, 20000U) << "Too little lit ground in view; the test measures nothing.";
+        // Measured 0 % with the receiver plane; the kernel before it darkened 62 % here (gpu-golden-testing.md).
+        EXPECT_LT(darkened_fraction, 0.01)
+          << "the filter darkens lit ground far from any shadow: shadow acne from the kernel.";
     }
-    std::vector<GroundPixel> lit_only = prediction.pixels;
-    for (GroundPixel &kind : lit_only) {
-        if (kind == GroundPixel::Shadowed) { kind = GroundPixel::NotGround; }
-    }
-    const ShadowAgreement far_lit = compare_shadow_masks(lit_only, darkened, width, height, FAR_PX);
-    const double darkened_fraction =
-      far_lit.compared > 0U ? static_cast<double>(far_lit.measured_shadowed) / static_cast<double>(far_lit.compared)
-                            : 1.0;
-    GTEST_LOG_(INFO) << "PCF radius " << MAX_PCF_RADIUS << ": " << far_lit.measured_shadowed << " of "
-                     << far_lit.compared << " far-lit ground pixels darkened by 3+ levels ("
-                     << darkened_fraction * 100.0 << " %)";
-
-    ASSERT_GT(far_lit.compared, 20000U) << "Too little lit ground in view; the test measures nothing.";
-    // Measured 0 % with the receiver plane; the kernel before it darkened 62 % here (gpu-golden-testing.md).
-    EXPECT_LT(darkened_fraction, 0.01) << "PCF darkens lit ground far from any shadow: shadow acne from the kernel.";
 }
 
 // Forward and deferred never match exactly, but a broken path diverges far beyond this.
@@ -1989,5 +2001,245 @@ TEST(GoldenRender, ShadowUnderTheEditorDocksTakesACoarserCascade)
         // The opaque docks hide every miss, so the image's frustum would only coarsen what the rect shows.
         ASSERT_GT(shown_core, 300U) << "the rect shows no core shadow, so it proves nothing about the fit";
         EXPECT_EQ(shown_missed, 0U) << "the scene rect shows a point its selected cascade misses";
+    }
+}
+
+namespace {
+
+// Lights a straight shadow edge: a sun of any size sees past a card over x > 0, so the edge crosses the ground along z.
+glm::vec3 edge_sun() { return glm::normalize(glm::vec3(0.25F, 1.0F, 0.15F)); }
+
+// A white quad facing up in the plane y = 0, from `x0` to `x1` and 16 deep.
+std::optional<GltfVariant> write_flat_quad(const char *file_name, float x0, float x1)
+{
+    return write_gltf_variant(EMISSIVE_CARD_MODEL, file_name, [x0, x1](nlohmann::json &gltf) {
+        const nlohmann::json white = {
+            { "pbrMetallicRoughness",
+              { { "baseColorFactor", { 1.0, 1.0, 1.0, 1.0 } }, { "metallicFactor", 0.0 }, { "roughnessFactor", 1.0 } } },
+        };
+        // The fixture's card is a unit square that faces +z; a quarter turn lays it down.
+        const float half_turn = std::numbers::sqrt2_v<float> / 2.0F;
+        const nlohmann::json flat = {
+            { "translation", { 0.5F * (x0 + x1), 0.0F, 0.0F } },
+            { "rotation", { -half_turn, 0.0F, 0.0F, half_turn } },
+            { "scale", { x1 - x0, 16.0F, 1.0F } },
+        };
+        make_card_scene(gltf, { white }, { { 0U, flat } });
+    });
+}
+
+struct SunEdgeMode
+{
+    const char *name;
+    RasterizationMode raster;
+    bool raytracing;
+    bool pathTracing;
+};
+
+std::vector<SunEdgeMode> sun_edge_modes(const EngineHarness &harness)
+{
+    std::vector<SunEdgeMode> modes = { SunEdgeMode{ "forward", RasterizationMode::Forward, false, false },
+        SunEdgeMode{ "deferred", RasterizationMode::Deferred, false, false } };
+    if (harness.renderer->supportsHardwareRaytracing()) {
+        modes.push_back(SunEdgeMode{ "ray traced", RasterizationMode::Forward, true, false });
+        modes.push_back(SunEdgeMode{ "path traced", RasterizationMode::Forward, false, true });
+    }
+    return modes;
+}
+
+// The card is the startup model, which the settings move, so the ground comes second. The sun alone lights both.
+bool lay_ground_under_the_card(EngineHarness &harness, const std::string &ground)
+{
+    if (!harness.renderer->addModel(ground, glm::mat4(1.0F)).has_value()) { return false; }
+    auto &scene_vars = harness.settings.scene;
+    const glm::vec3 sun = edge_sun();
+    for (int axis = 0; axis < 3; ++axis) { scene_vars.directional_light_direction[axis] = sun[axis]; }
+    scene_vars.directional_light_ambient = 0.0F;
+    scene_vars.shadows_enabled = true;
+    scene_vars.cascaded_shadow_intensity = 1.0F;
+    scene_vars.shadow_distance = 15.0F;
+    auto &renderer_vars = harness.settings.renderer;
+    // One segment: the hit and its sun ray, no bounce that could carry light under the card.
+    renderer_vars.pathTracingSamplesPerPixel = 16;
+    renderer_vars.pathTracingMaxBounces = 1;
+    // A quarter of the size still holds 14 pixels across the narrowest penumbra measured.
+    renderer_vars.render_scale = 0.25F;
+    return true;
+}
+
+// Looks down on the middle of the shadow's edge from under the card, which is therefore never in view.
+void look_at_the_edge_under(EngineHarness &harness, float height)
+{
+    constexpr float kPitch = 80.0F;
+    const glm::vec3 sun = edge_sun();
+    const glm::vec3 edge = glm::vec3(0.0F, height, 0.0F) - sun * (height / sun.y);
+    const float away = 0.6F * height;
+    harness.camera->set_camera_position(
+      edge + away * glm::vec3(0.0F, std::sin(glm::radians(kPitch)), std::cos(glm::radians(kPitch))));
+    harness.camera->set_orientation(-90.0F, -kPitch);
+}
+
+struct SunShares
+{
+    std::vector<float> seen;
+    uint32_t width = 0;
+    uint32_t height = 0;
+};
+
+// The share of the sun's light each ground pixel keeps under a card `height` up, against the card out of its way.
+SunShares sun_shares(EngineHarness &harness, const SunEdgeMode &mode, float height, float size)
+{
+    auto &renderer_vars = harness.settings.renderer;
+    renderer_vars.rasterizationMode = mode.raster;
+    renderer_vars.raytracing = mode.raytracing;
+    renderer_vars.pathTracing = mode.pathTracing;
+    auto &scene_vars = harness.settings.scene;
+    scene_vars.directional_light_angular_size = size;
+    SunShares shares;
+    const auto radiance_with_the_card_at = [&](float y) {
+        scene_vars.model_position[1] = y;
+        scene_vars.model_transform_changed = true;
+        harness.render_frame();
+        scene_vars.model_transform_changed = false;
+        harness.render_frames(mode.pathTracing ? path_traced_history(4, 2) : SETTLE_FRAMES);
+        return harness.capture_hdr_frame(shares.width, shares.height);
+    };
+    // Under the ground the card shades nothing in view.
+    const std::vector<float> open = radiance_with_the_card_at(-5.0F);
+    const std::vector<float> under = radiance_with_the_card_at(height);
+    for (std::size_t pixel = 0; pixel < std::min(open.size(), under.size()) / 4U; ++pixel) {
+        const float light = open[pixel * 4U + 1U];
+        shares.seen.push_back(light > 0.0F ? under[pixel * 4U + 1U] / light : std::numeric_limits<float>::quiet_NaN());
+    }
+    return shares;
+}
+
+// The share of a sun `size` degrees across that the ground at `point` sees past a card over x > 0 at `height`.
+float sun_in_view(const glm::vec3 &point, float height, float size)
+{
+    const glm::vec3 sun = edge_sun();
+    const glm::vec3 t = glm::normalize(glm::cross(sun, glm::vec3(0.0F, 0.0F, 1.0F)));
+    const glm::vec3 b = glm::cross(sun, t);
+    // A ray meets the card where this is positive, so the edge cuts the sun's disk along a straight line.
+    const auto past = [&](const glm::vec3 &ray) { return point.x * ray.y + height * ray.x; };
+    const float across = std::tan(glm::radians(0.5F * size)) * glm::length(glm::vec2(past(t), past(b)));
+    const float x = std::clamp(-past(sun) / across, -1.0F, 1.0F);
+    return 0.5F + (x * std::sqrt(1.0F - x * x) + std::asin(x)) / std::numbers::pi_v<float>;
+}
+
+// How far measured shares stray from the expected: over the penumbra's pixels, and the mean of its worst tenth.
+struct EdgeStrays
+{
+    std::size_t pixels = 0;
+    double rms = 0.0;
+    double worst_tenth = 0.0;
+};
+
+EdgeStrays compare_with_the_disk(EngineHarness &harness, const SunShares &shares, float height, float size)
+{
+    const glm::mat4 to_world = harness_inverse_view_projection(harness, shares.width, shares.height);
+    const glm::vec3 eye = harness.camera->get_camera_position();
+    EdgeStrays strays;
+    double squares = 0.0;
+    std::array<double, 10> sums{};
+    std::array<std::size_t, 10> counts{};
+    for (std::size_t pixel = 0; pixel < shares.seen.size(); ++pixel) {
+        const glm::vec2 at((static_cast<float>(pixel % shares.width) + 0.5F) / static_cast<float>(shares.width),
+          (static_cast<float>(pixel / shares.width) + 0.5F) / static_cast<float>(shares.height));
+        const glm::vec4 far_point = to_world * glm::vec4(at * 2.0F - 1.0F, 1.0F, 1.0F);
+        const glm::vec3 direction = glm::vec3(far_point) / far_point.w - eye;
+        const float expected = sun_in_view(eye - direction * (eye.y / direction.y), height, size);
+        if (expected <= 0.001F || expected >= 0.999F) { continue; }
+        const double off = static_cast<double>(shares.seen[pixel]) - static_cast<double>(expected);
+        const auto tenth = static_cast<std::size_t>(expected * 10.0F);
+        sums[tenth] += off;
+        ++counts[tenth];
+        squares += off * off;
+        ++strays.pixels;
+    }
+    strays.rms = std::sqrt(squares / static_cast<double>(std::max<std::size_t>(strays.pixels, 1U)));
+    for (std::size_t tenth = 0; tenth < counts.size(); ++tenth) {
+        const double mean = std::abs(sums[tenth]) / static_cast<double>(std::max<std::size_t>(counts[tenth], 1U));
+        strays.worst_tenth = std::max(strays.worst_tenth, mean);
+    }
+    return strays;
+}
+
+}// namespace
+
+// A straight edge cuts the sun's disk along a line, so the share of it a point still sees has a closed form.
+TEST(GoldenRender, AShadowsEdgeSpreadsOverTheSunsDiskInEveryMode)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto card = write_flat_quad("kataglyphis_edge_card.gltf", 0.0F, 10.0F);
+    const auto ground = write_flat_quad("kataglyphis_edge_ground.gltf", -12.0F, 12.0F);
+    ASSERT_TRUE(card.has_value() && ground.has_value()) << "could not write the card and its ground";
+    const std::string card_path = card->string();
+    const ScopedModelOverride model_override(card_path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    ASSERT_TRUE(lay_ground_under_the_card(harness, ground->string())) << "the ground did not load";
+
+    struct Case
+    {
+        float height;
+        std::array<float, 3> sizes;
+    };
+    for (const Case &edge : { Case{ 4.0F, { 2.0F, 5.0F, 10.0F } }, Case{ 1.5F, { 3.0F, 5.0F, 10.0F } } }) {
+        look_at_the_edge_under(harness, edge.height);
+        for (const SunEdgeMode &mode : sun_edge_modes(harness)) {
+            for (const float size : edge.sizes) {
+                std::ostringstream name;
+                name << mode.name << ", a card " << edge.height << " up, a sun of " << size << " degrees";
+                SCOPED_TRACE(name.str());
+                const SunShares shares = sun_shares(harness, mode, edge.height, size);
+                ASSERT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost during capture.";
+                ASSERT_EQ(shares.seen.size(), static_cast<std::size_t>(shares.width) * shares.height);
+                const EdgeStrays strays = compare_with_the_disk(harness, shares, edge.height, size);
+                GTEST_LOG_(INFO) << name.str() << ": " << strays.pixels << " penumbra px stray " << strays.rms
+                                 << " (rms), " << strays.worst_tenth << " (a tenth's mean, at worst)";
+                ASSERT_GT(strays.pixels, 1000U) << "the penumbra is not in view; the test measures nothing";
+                EXPECT_LT(strays.rms, 0.08) << "the edge does not follow the sun's disk";
+                EXPECT_LT(strays.worst_tenth, 0.05) << "a part of the edge is too light or too dark";
+            }
+        }
+    }
+}
+
+// Without a size every shadow ray agrees and the map's filter is a point, so an edge is as sharp as the pixels.
+TEST(GoldenRender, ASunWithoutASizeCastsAHardEdgeInEveryMode)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto card = write_flat_quad("kataglyphis_edge_card.gltf", 0.0F, 10.0F);
+    const auto ground = write_flat_quad("kataglyphis_edge_ground.gltf", -12.0F, 12.0F);
+    ASSERT_TRUE(card.has_value() && ground.has_value()) << "could not write the card and its ground";
+    const std::string card_path = card->string();
+    const ScopedModelOverride model_override(card_path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    ASSERT_TRUE(lay_ground_under_the_card(harness, ground->string())) << "the ground did not load";
+    harness.settings.scene.pcf_radius = 0;
+
+    constexpr float kHeight = 4.0F;
+    look_at_the_edge_under(harness, kHeight);
+    for (const SunEdgeMode &mode : sun_edge_modes(harness)) {
+        SCOPED_TRACE(mode.name);
+        // The pixels that hold a part of the sun, for every row of the frame.
+        const auto partly_lit_per_row = [&](float size) {
+            const SunShares shares = sun_shares(harness, mode, kHeight, size);
+            const auto partly =
+              std::ranges::count_if(shares.seen, [](float share) { return share > 0.05F && share < 0.95F; });
+            return static_cast<double>(partly) / static_cast<double>(std::max(shares.height, 1U));
+        };
+        const double hard = partly_lit_per_row(0.0F);
+        const double soft = partly_lit_per_row(5.0F);
+        ASSERT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost during capture.";
+        GTEST_LOG_(INFO) << mode.name << ": " << hard << " partly lit px a row under a hard sun, " << soft
+                         << " under one of 5 degrees";
+        // The edge crosses every row once, and a pixel's jitter or a texel's border spans two at most.
+        EXPECT_LE(hard, 2.0) << "a sun without a size casts a soft edge";
+        EXPECT_GT(soft, 10.0) << "the edge is hard whatever the sun's size, or not in view";
     }
 }

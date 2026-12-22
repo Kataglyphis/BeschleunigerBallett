@@ -106,6 +106,10 @@ struct EnginePathScene : ITracedScene
     {
         return normalize(-sceneUBO.dirLight.direction.xyz);
     }
+    float sun_tan_radius()
+    {
+        return sceneUBO.sunDisk.x;
+    }
     float3 sun_radiance()
     {
         return sceneUBO.dirLight.color.rgb * sceneUBO.dirLight.color.w;

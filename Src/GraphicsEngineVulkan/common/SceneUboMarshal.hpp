@@ -75,6 +75,9 @@ constexpr double kCloudNoisePeriod = 256.0;
 // Wrapped in double, so hours of wind keep float precision; OxidANT's CloudSettings::wind_offset.
 auto cloudWindOffset(glm::vec3 wind, double timeSeconds) -> glm::vec3;
 
+// The tangent of the angular radius of a sun this many degrees across, within the editor's range; OxidANT's sun::tan_radius.
+auto sunTanRadius(float angularSizeDegrees) -> float;
+
 // Scalars: the global module fragment cannot name GUISceneSharedVars. See docs/source/clouds.md § UBO packing.
 inline void fillSceneUboClouds(VulkanRendererInternals::SceneUBO &ubo,
   glm::vec3 meshScale,
@@ -133,6 +136,10 @@ inline void fillSceneUboDirectionalLight(VulkanRendererInternals::SceneUBO &ubo,
     ubo.dirLight.direction = glm::vec4(sunTravelDirection(towardsSun), ambient);
     ubo.dirLight.color = glm::vec4(color, radiance);
 }
+
+// x: how far the sun's disk spreads a shadow, 0 for a hard sun; yzw are filler.
+inline void fillSceneUboSunDisk(VulkanRendererInternals::SceneUBO &ubo, float angularSizeDegrees)
+{ ubo.sunDisk = glm::vec4(sunTanRadius(angularSizeDegrees), 0.0F, 0.0F, 0.0F); }
 
 // Truncates to the shorter span, since NDEBUG drops the assert; disabled shadows only zero numCascades.
 inline auto fillSceneUboCascades(VulkanRendererInternals::SceneUBO &ubo,

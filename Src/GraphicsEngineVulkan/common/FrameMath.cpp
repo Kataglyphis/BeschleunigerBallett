@@ -57,6 +57,8 @@ auto cloudWindOffset(glm::vec3 wind, double timeSeconds) -> glm::vec3
     return { offset[0], offset[1], offset[2] };
 }
 
+auto sunTanRadius(float angularSizeDegrees) -> float { return frame_math::sun_tan_radius(angularSizeDegrees); }
+
 auto makeGuiModelTransform(std::span<const float, 3> position, std::span<const float, 3> rotationDegrees) -> glm::mat4
 { return toGlm(frame_math::model_transform(frame_math::ModelPose{ toArray(position), toArray(rotationDegrees) })); }
 
