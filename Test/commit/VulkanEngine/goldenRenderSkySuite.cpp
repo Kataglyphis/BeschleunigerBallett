@@ -1,5 +1,6 @@
 // Goldens: the drawn sky, its ambient and IBL light, the HDR target, and post's encode and FXAA.
 
+#include "ScopedTempDir.hpp"
 #include "scene/sky_box/SkyBaker.hpp"
 
 #include <glm/gtc/type_ptr.hpp>
@@ -249,18 +250,13 @@ glm::vec3 face_direction(std::size_t face, float u, float v)
 
 using SkyColour = std::array<unsigned char, 3>;
 
-// A skybox in a per-process temp folder for KATAGLYPHIS_SKYBOX_DIR, removed with the handle.
+// A skybox in a temp folder for KATAGLYPHIS_SKYBOX_DIR, removed with the handle.
 class TempSkybox
 {
   public:
     // Six faces `size` texels wide, each texel in the colour of the direction it looks along.
     TempSkybox(int size, const std::function<SkyColour(const glm::vec3 &)> &colour)
     {
-        std::error_code error;
-        dir_ = std::filesystem::temp_directory_path(error)
-               / ("kataglyphis-sky-" + std::to_string(Kataglyphis::TestSupport::GltfVariant::processId()));
-        if (error) { return; }
-        std::filesystem::create_directories(dir_, error);
         constexpr std::array<const char *, 6> kFaces = { "RT.png", "LF.png", "UP.png", "DN.png", "FT.png", "BK.png" };
         for (std::size_t face = 0; face < kFaces.size(); ++face) {
             std::vector<unsigned char> texels;
@@ -272,24 +268,17 @@ class TempSkybox
                     texels.insert(texels.end(), texel.begin(), texel.end());
                 }
             }
-            const std::string path = (dir_ / kFaces[face]).string();
+            const std::string path = (dir_.path() / kFaces[face]).string();
             written_ = written_ && stbi_write_png(path.c_str(), size, size, 3, texels.data(), size * 3) != 0;
         }
     }
-    TempSkybox(const TempSkybox &) = delete;
-    TempSkybox &operator=(const TempSkybox &) = delete;
-    ~TempSkybox()
-    {
-        std::error_code ignored;
-        std::filesystem::remove_all(dir_, ignored);
-    }
 
-    [[nodiscard]] bool written() const { return written_ && !dir_.empty(); }
-    [[nodiscard]] std::string string() const { return dir_.string(); }
+    [[nodiscard]] bool written() const { return written_; }
+    [[nodiscard]] std::string string() const { return dir_.path().string(); }
 
   private:
-    std::filesystem::path dir_;
-    bool written_{ true };
+    Kataglyphis::TestSupport::ScopedTempDir dir_{ "sky" };
+    bool written_{ !dir_.path().empty() };
 };
 
 // One red all around, whose bake must light a card red.
