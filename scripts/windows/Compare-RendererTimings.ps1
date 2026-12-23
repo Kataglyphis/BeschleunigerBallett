@@ -63,14 +63,14 @@ function Get-ExpectedPassNames {
     return , $names
 }
 
-# Recorded only at half-resolution clouds, with a point or spot light, in a deferred or traced frame, with FXAA on, or on a frame whose clouds or sun changed (CloudShadow).
-$CppOptionalPasses = @('CloudUpsample', 'CloudShadow', 'PunctualShadows', 'GBuffer', 'DeferredLighting', 'RayTrace', 'PathTrace', 'Fxaa')
+# Recorded only at half-resolution clouds, with a point or spot light, in a deferred or traced frame, with fog, FXAA or temporal AA on, on a frame whose clouds or sun changed (CloudShadow), or on one a clip poses (Pose).
+$CppOptionalPasses = @('CloudUpsample', 'CloudShadow', 'FogVolume', 'Pose', 'PunctualShadows', 'GBuffer', 'DeferredLighting', 'RayTrace', 'PathTrace', 'Temporal', 'Fxaa')
 if (-not $PSBoundParameters.ContainsKey('CppExpectedPasses')) {
     $cppAllPasses = Get-ExpectedPassNames -Engine Cpp -Path $CppPassSourcePath
     $CppExpectedPasses = @($cppAllPasses | Where-Object { $_ -notin $CppOptionalPasses })
 }
-# dump_gpu_timings renders the forward path with clouds off, manual exposure (no Histogram), no tracer and no point or spot light (FXAA on every frame since the 2026-11-21 pin, optional for older dumps); DrawCull runs every raster frame.
-$RustOptionalPasses = @('OcclusionCull', 'PunctualShadows', 'GBuffer', 'DeferredLighting', 'Histogram', 'Clouds', 'CloudShadow', 'RayTrace', 'PathTrace', 'Fxaa')
+# dump_gpu_timings renders the forward path with clouds, fog and temporal AA off, manual exposure (no Histogram), no tracer and no point or spot light (FXAA on every frame since the 2026-11-21 pin, optional for older dumps); DrawCull runs every raster frame.
+$RustOptionalPasses = @('OcclusionCull', 'PunctualShadows', 'GBuffer', 'DeferredLighting', 'Histogram', 'Clouds', 'CloudShadow', 'FogVolume', 'RayTrace', 'PathTrace', 'Temporal', 'Fxaa')
 if (-not $PSBoundParameters.ContainsKey('RustExpectedPasses')) {
     $rustAllPasses = Get-ExpectedPassNames -Engine Rust -Path $RustPassSourcePath
     $RustExpectedPasses = @($rustAllPasses | Where-Object { $_ -notin $RustOptionalPasses })

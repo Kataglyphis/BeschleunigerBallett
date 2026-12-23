@@ -286,16 +286,17 @@ weekly, in shards, never on a push.
   build, and `ctest --no-tests=error` fails a shard whose filter matches nothing.
   `RISCV64_GPU_SHARD=all` is the serial lane (CPU suites, then every GPU test), for a local host.
 - **The shards:**
-  - `raster-1` to `raster-4`: every GPU test in no other shard, every fourth by ctest number in
-    each (`-I k,,4`, which intersects with the filter); 90 min per test. Phase 26's four post goldens
+  - `raster-1` to `raster-8`: every GPU test in no other shard, every eighth by ctest number in
+    each (`-I k,,8`, which intersects with the filter); 90 min per test. Phase 26's four post goldens
     take 5-10 min each. Run 47463511555 timed exposure at 282 s and auto exposure at 615 s.
     Bloom took 417 s and SSAO 384 s.
   - `clouds`: the cloud goldens; 150 min per test.
   - one solo shard each, 300 min, for the heavy path-traced tests (eight of the ten
     `GoldenRender.PathTracing*`, `PathTracedMaskCardShowsItsCutout`,
     `PathTracedMetalCardReflectsTheSkyAndTheSun`, `AddedModelAppearsInPathTracing`,
-    `ReloadedModelIsVisibleInPathTracing`) and for `RaytracingFrameSkipsTheRasterPass`, the
-    costliest ray-traced one.
+    `ReloadedModelIsVisibleInPathTracing`). `RaytracingFrameSkipsTheRasterPass`, the costliest
+    ray-traced one, has one too. So has `SsaoLeavesACornerTheLightThatRaysFind`: it casts its reference
+    rays on the emulated CPU.
 - **How a shard runs.** `Integration.` and `GoldenRender.` run serially (`-j1`) under `xvfb-run`
   with the `libkata_fp16_helpers.so` `LD_PRELOAD`, built from `scripts/riscv64/fp16_helpers.c`:
   riscv64 glibc lacks the fp16 conversion helpers llvmpipe's ORC JIT calls. The shard re-runs the

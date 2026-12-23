@@ -4,6 +4,7 @@ module;
 #include "renderer/FrameRetireQueue.hpp"
 #include "renderer/accelerationStructures/BlasCompaction.hpp"
 #include "renderer/accelerationStructures/BlasGeometryLimits.hpp"
+#include "renderer/accelerationStructures/BlasParts.hpp"
 #include "renderer/accelerationStructures/BlasReuse.hpp"
 #include "renderer/accelerationStructures/BottomLevelAccelerationStructure.hpp"
 #include "renderer/accelerationStructures/TlasInstance.hpp"
@@ -14,6 +15,7 @@ module;
 #include <cstring>
 #include <deque>
 #include <memory>
+#include <span>
 #include <spdlog/spdlog.h>
 #include <tuple>
 #include <utility>
@@ -34,6 +36,14 @@ namespace {
 // An update must name the flags the build did, and only a build with eAllowUpdate can be updated.
 constexpr vk::BuildAccelerationStructureFlagsKHR kTlasBuildFlags =
   vk::BuildAccelerationStructureFlagBitsKHR::ePreferFastTrace | vk::BuildAccelerationStructureFlagBitsKHR::eAllowUpdate;
+
+// A posed mesh's BLAS is updated every traced pose instead of compacted once; neither flag slows the trace.
+constexpr auto blasBuildFlags(bool posed) -> vk::BuildAccelerationStructureFlagsKHR
+{
+    return vk::BuildAccelerationStructureFlagBitsKHR::ePreferFastTrace
+           | (posed ? vk::BuildAccelerationStructureFlagBitsKHR::eAllowUpdate
+                    : vk::BuildAccelerationStructureFlagBitsKHR::eAllowCompaction);
+}
 }// namespace
 
 Kataglyphis::VulkanRendererInternals::ASManager::ASManager() = default;
@@ -46,8 +56,9 @@ void Kataglyphis::VulkanRendererInternals::ASManager::createASForScene(const std
     buildPool = commandPool;
     if (scene == nullptr || scene->getModelCount() == 0 || !ensureBuildTimeline()) { return; }
     // An addModel or a finished async load appends, so only the new model builds; a reload replaces model 0.
-    const std::size_t kept = Kataglyphis::reusableBlasPrefix(blasModels, scene->get_model_list());
-    destroyBLASFrom(kept);
+    const std::size_t kept_models = Kataglyphis::reusableBlasPrefix(blasModels, scene->get_model_list());
+    destroyBLASFrom(kept_models);
+    const std::size_t kept = blas.size();
     BuildBatch batch;
     if (!beginBatch(batch)) {
         spdlog::error("ASManager::createASForScene: no command buffer; ray and path tracing keep the previous TLAS.");
@@ -64,7 +75,7 @@ void Kataglyphis::VulkanRendererInternals::ASManager::createASForScene(const std
     if (submitBatch(batch) == 0) {
         // Nothing ran, so the structures it recorded were never built.
         discardBatch(batch);
-        destroyBLASFrom(kept);
+        destroyBLASFrom(kept_models);
         if (top_level_recorded) { releaseTLAS(); }
         spdlog::error("ASManager::createASForScene: the build's submit failed; ray and path tracing are off.");
         return;
@@ -77,30 +88,18 @@ bool Kataglyphis::VulkanRendererInternals::ASManager::createBLAS(const std::shar
   BuildBatch &batch,
   Kataglyphis::Scene *scene)
 {
+    const std::vector<BlasPart> parts =
+      Kataglyphis::blasPartsOf(scene->getMeshCountPerModel(), scene->getPosedMeshCountPerModel());
     const std::size_t first = blas.size();
-    if (first >= scene->getModelCount()) { return true; }
-    const std::size_t new_count = scene->getModelCount() - first;
+    if (first >= parts.size()) { return true; }
+    const std::span<const BlasPart> new_parts = std::span(parts).subspan(first);
+    const std::size_t new_count = new_parts.size();
 
     std::vector<BlasInput> blas_input(new_count);
-
-    for (std::size_t input_index = 0; input_index < new_count; input_index++) {
-        std::shared_ptr<Model> const mesh_model = scene->get_model_list()[first + input_index];
-        batch.models.push_back(mesh_model);
-        blas_input[input_index].as_geometry.reserve(mesh_model->getMeshCount());
-        blas_input[input_index].as_build_offset_info.reserve(mesh_model->getMeshCount());
-
-        for (size_t mesh_index = 0; mesh_index < mesh_model->getMeshCount(); mesh_index++) {
-            vk::AccelerationStructureGeometryKHR acceleration_structure_geometry{};
-            vk::AccelerationStructureBuildRangeInfoKHR acceleration_structure_build_range_info{};
-
-            objectToVkGeometryKHR(device,
-              mesh_model->getMesh(mesh_index),
-              acceleration_structure_geometry,
-              acceleration_structure_build_range_info);
-
-            blas_input[input_index].as_geometry.push_back(acceleration_structure_geometry);
-            blas_input[input_index].as_build_offset_info.push_back(acceleration_structure_build_range_info);
-        }
+    for (std::size_t i = 0; i < new_count; i++) {
+        const std::shared_ptr<Model> &model = scene->get_model_list()[new_parts[i].model];
+        batch.models.push_back(model);
+        blas_input[i] = blasInputOf(device, *model, new_parts[i]);
     }
 
     std::vector<BuildAccelerationStructure> build_as_structures;
@@ -113,7 +112,7 @@ bool Kataglyphis::VulkanRendererInternals::ASManager::createBLAS(const std::shar
         vk::DeviceSize current_size = 0;
 
         createAccelerationStructureInfosBLAS(
-          device, build_as_structures[i], blas_input[i], current_scratch_size, current_size);
+          device, new_parts[i].posed, build_as_structures[i], blas_input[i], current_scratch_size, current_size);
 
         max_scratch_size = std::max(max_scratch_size, current_scratch_size);
     }
@@ -135,54 +134,65 @@ bool Kataglyphis::VulkanRendererInternals::ASManager::createBLAS(const std::shar
       VULKAN_HPP_DEFAULT_DISPATCHER.vkGetBufferDeviceAddress(static_cast<VkDevice>(device->getLogicalDevice()),
         reinterpret_cast<VkBufferDeviceAddressInfo *>(&scratch_buffer_device_address_info));
 
-    // Read once this batch's submit is done, so compaction needs no wait.
-    vk::QueryPoolCreateInfo query_pool_create_info{};
-    query_pool_create_info.queryType = vk::QueryType::eAccelerationStructureCompactedSizeKHR;
-    query_pool_create_info.queryCount = static_cast<uint32_t>(new_count);
-    const vk::Device logical = device->getLogicalDevice();
-    batch.compactionSizes =
-      vkCheck(logical.createQueryPool(query_pool_create_info), "Failed to create query pool for BLAS compaction!");
-    debug::nameObject(logical, batch.compactionSizes, "blas compaction sizes");
-    batch.compactionFirst = first;
-    batch.commands.resetQueryPool(batch.compactionSizes, 0, static_cast<uint32_t>(new_count));
-
     for (std::size_t i = 0; i < new_count; i++) {
         createSingleBlas(device, batch.commands, build_as_structures[i], scratch_buffer_address, first + i);
 
-        // The next model's build writes the same scratch buffer, so a read-only dst scope left a WAW (sync validation).
+        // The next part's build writes the same scratch buffer, so a read-only dst scope left a WAW (sync validation).
         Kataglyphis::recordMemoryBarrier(batch.commands,
           vk::PipelineStageFlagBits2::eAccelerationStructureBuildKHR,
           vk::AccessFlagBits2::eAccelerationStructureWriteKHR,
           vk::PipelineStageFlagBits2::eAccelerationStructureBuildKHR,
           vk::AccessFlagBits2::eAccelerationStructureReadKHR | vk::AccessFlagBits2::eAccelerationStructureWriteKHR);
-        batch.compactionHandles.push_back(build_as_structures[i].single_blas.vulkanAS);
+        if (new_parts[i].posed) {
+            build_as_structures[i].single_blas.updateScratchBuffer.create(device,
+              debug::ObjectName("blas update scratch", first + i),
+              std::max<vk::DeviceSize>(build_as_structures[i].size_info.updateScratchSize, 1),
+              vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eShaderDeviceAddress,
+              vk::MemoryPropertyFlagBits::eDeviceLocal,
+              vk::MemoryAllocateFlagBits::eDeviceAddress);
+        } else {
+            batch.compactionSlots.push_back(first + i);
+            batch.compactionHandles.push_back(build_as_structures[i].single_blas.vulkanAS);
+        }
     }
-    batch.commands.writeAccelerationStructuresPropertiesKHR(static_cast<uint32_t>(new_count),
-      batch.compactionHandles.data(),
-      vk::QueryType::eAccelerationStructureCompactedSizeKHR,
-      batch.compactionSizes,
-      0);
+    if (!batch.compactionHandles.empty()) {
+        const auto still_count = static_cast<uint32_t>(batch.compactionHandles.size());
+        // Read once this batch's submit is done, so compaction needs no wait.
+        vk::QueryPoolCreateInfo query_pool_create_info{};
+        query_pool_create_info.queryType = vk::QueryType::eAccelerationStructureCompactedSizeKHR;
+        query_pool_create_info.queryCount = still_count;
+        const vk::Device logical = device->getLogicalDevice();
+        batch.compactionSizes =
+          vkCheck(logical.createQueryPool(query_pool_create_info), "Failed to create query pool for BLAS compaction!");
+        debug::nameObject(logical, batch.compactionSizes, "blas compaction sizes");
+        batch.commands.resetQueryPool(batch.compactionSizes, 0, still_count);
+        batch.commands.writeAccelerationStructuresPropertiesKHR(still_count,
+          batch.compactionHandles.data(),
+          vk::QueryType::eAccelerationStructureCompactedSizeKHR,
+          batch.compactionSizes,
+          0);
+    }
 
-    for (std::size_t i = 0; i < new_count; i++) {
-        blas.emplace_back(std::move(build_as_structures[i].single_blas));
-        blasModels.emplace_back(scene->get_model_list()[first + i]);
-    }
+    for (BuildAccelerationStructure &built : build_as_structures) { blas.emplace_back(std::move(built.single_blas)); }
+    blasParts.assign(parts.begin(), parts.end());
+    blasModels.assign(scene->get_model_list().begin(), scene->get_model_list().end());
     return true;
 }
 
-void Kataglyphis::VulkanRendererInternals::ASManager::destroyBLASFrom(std::size_t first)
+void Kataglyphis::VulkanRendererInternals::ASManager::destroyBLASFrom(std::size_t firstModel)
 {
+    const std::size_t first = Kataglyphis::blasPartsOfModels(blasParts, firstModel);
     // Frames in flight may still trace them.
     for (std::size_t i = first; i < blas.size(); i++) {
         retired.add(blas[i].vulkanAS, std::move(blas[i].vulkanBuffer));
+        retired.addBuffer(std::move(blas[i].updateScratchBuffer));
         blas[i].vulkanAS = nullptr;
     }
     if (first < blas.size()) { blas.resize(first); }
-    if (first < blasModels.size()) { blasModels.resize(first); }
+    blasParts.resize(first);
+    if (firstModel < blasModels.size()) { blasModels.resize(firstModel); }
     // A later BLAS may reuse a destroyed handle, so a pending compaction must not mistake it for the one it queried.
-    const auto overlaps = [first](const PendingCompaction &pending) {
-        return pending.first + pending.handles.size() > first;
-    };
+    const auto overlaps = [first](const PendingCompaction &pending) { return pending.slots.back() >= first; };
     for (const PendingCompaction &pending : pendingCompactions) {
         if (!overlaps(pending)) { continue; }
         // Its build may still be writing the query.
@@ -230,7 +240,7 @@ namespace {
     vk::DeviceSize recordCompactingCopies(const std::shared_ptr<VulkanDevice> &device,
       vk::CommandBuffer commands,
       const std::vector<BottomLevelAccelerationStructure> &blas,
-      std::size_t first,
+      const std::vector<std::size_t> &slots,
       const std::vector<vk::DeviceSize> &compacted_sizes,
       std::vector<BottomLevelAccelerationStructure> &swapped)
     {
@@ -240,7 +250,7 @@ namespace {
             total_compacted += compacted_sizes[i];
 
             swapped[i].vulkanBuffer.create(device,
-              debug::ObjectName("blas", first + i),
+              debug::ObjectName("blas", slots[i]),
               compacted_sizes[i],
               vk::BufferUsageFlagBits::eAccelerationStructureStorageKHR | vk::BufferUsageFlagBits::eShaderDeviceAddress
                 | vk::BufferUsageFlagBits::eTransferDst,
@@ -253,10 +263,10 @@ namespace {
             create_info.buffer = swapped[i].vulkanBuffer.getBuffer();
             swapped[i].vulkanAS = vkCheck(logical.createAccelerationStructureKHR(create_info),
               "Failed to create compacted acceleration structure!");
-            debug::nameObject(logical, swapped[i].vulkanAS, debug::ObjectName("blas", first + i));
+            debug::nameObject(logical, swapped[i].vulkanAS, debug::ObjectName("blas", slots[i]));
 
             vk::CopyAccelerationStructureInfoKHR copy_info{};
-            copy_info.src = blas[first + i].vulkanAS;
+            copy_info.src = blas[slots[i]].vulkanAS;
             copy_info.dst = swapped[i].vulkanAS;
             copy_info.mode = vk::CopyAccelerationStructureModeKHR::eCompact;
             commands.copyAccelerationStructureKHR(copy_info);
@@ -267,12 +277,12 @@ namespace {
     // Swaps each entry of swapped into its BLAS slot and repoints the TLAS; a second call restores the slots.
     void swapBlasSlots(std::vector<BottomLevelAccelerationStructure> &blas,
       std::vector<vk::AccelerationStructureKHR> &tlasBlas,
-      std::size_t first,
+      const std::vector<std::size_t> &slots,
       std::vector<BottomLevelAccelerationStructure> &swapped)
     {
         for (std::size_t i = 0; i < swapped.size(); ++i) {
-            std::swap(blas[first + i], swapped[i]);
-            tlasBlas[first + i] = blas[first + i].vulkanAS;
+            std::swap(blas[slots[i]], swapped[i]);
+            tlasBlas[slots[i]] = blas[slots[i]].vulkanAS;
         }
     }
 
@@ -302,15 +312,14 @@ void Kataglyphis::VulkanRendererInternals::ASManager::compactBLAS(Kataglyphis::S
   PendingCompaction &&pending)
 {
     const vk::Device logical = vulkanDevice->getLogicalDevice();
-    const std::size_t first = pending.first;
-    const std::size_t count = pending.handles.size();
+    const std::vector<std::size_t> &slots = pending.slots;
+    const std::size_t count = slots.size();
     // The build is done, so the pool is idle and every way out may destroy it.
     const auto drop_pool = [&] { logical.destroyQueryPool(pending.sizes); };
 
     // The TLAS traces the originals, so compaction needs the update that points it at the copies.
-    bool applies =
-      count > 0 && first + count <= blas.size() && first + count <= tlasBlas.size() && canUpdateTLAS(scene);
-    for (std::size_t i = 0; applies && i < count; ++i) { applies = blas[first + i].vulkanAS == pending.handles[i]; }
+    bool applies = count > 0 && slots.back() < std::min(blas.size(), tlasBlas.size()) && canUpdateTLAS(scene);
+    for (std::size_t i = 0; applies && i < count; ++i) { applies = blas[slots[i]].vulkanAS == pending.handles[i]; }
     if (!applies) {
         drop_pool();
         return;
@@ -337,15 +346,15 @@ void Kataglyphis::VulkanRendererInternals::ASManager::compactBLAS(Kataglyphis::S
     }
     std::vector<BottomLevelAccelerationStructure> swapped(count);
     const vk::DeviceSize total_compacted =
-      recordCompactingCopies(vulkanDevice, batch.commands, blas, first, compacted_sizes, swapped);
+      recordCompactingCopies(vulkanDevice, batch.commands, blas, slots, compacted_sizes, swapped);
     // The update reads the instances' new addresses, so the copies take their slots first; swapped holds the originals.
-    swapBlasSlots(blas, tlasBlas, first, swapped);
+    swapBlasSlots(blas, tlasBlas, slots, swapped);
     // Its first barrier orders the update after the copies, which write at the build stage.
     recordInstanceUpdate(batch.commands, scene);
     const std::uint64_t submitted = submitBatch(batch);
     if (submitted == 0) {
         discardBatch(batch);
-        swapBlasSlots(blas, tlasBlas, first, swapped);
+        swapBlasSlots(blas, tlasBlas, slots, swapped);
         destroyCopies(logical, swapped);
         spdlog::error("ASManager::compactBLAS: the copies' submit failed; keeping uncompacted BLAS.");
         return;
@@ -360,27 +369,26 @@ bool Kataglyphis::VulkanRendererInternals::ASManager::createTLAS(const std::shar
   BuildBatch &batch,
   Kataglyphis::Scene *scene)
 {
-    if (blas.size() < scene->getModelCount()) {
+    // instanceCustomIndex is the flat index of the part's first mesh, not the part's own; shaders add GeometryIndex().
+    const std::vector<uint32_t> part_mesh_bases = partMeshBases(*scene);
+    if (blasModels.size() < scene->getModelCount() || blas.size() < part_mesh_bases.size()) {
         spdlog::error(
-          "ASManager::createTLAS: fewer BLAS ({}) than models ({}); a prior BLAS build failed, skipping TLAS "
-          "build and keeping the previous TLAS.",
-          blas.size(),
+          "ASManager::createTLAS: {} of {} models have a BLAS; a prior BLAS build failed, skipping TLAS build and "
+          "keeping the previous TLAS.",
+          blasModels.size(),
           scene->getModelCount());
         return false;
     }
-
-    // instanceCustomIndex is the flat index of the model's first mesh, not model_index; shaders add GeometryIndex().
-    const std::vector<uint32_t> mesh_base_offsets = Kataglyphis::meshBaseOffsets(scene->getMeshCountPerModel());
-    if (!Kataglyphis::meshBasesFitInstanceCustomIndex(mesh_base_offsets)) {
+    if (!Kataglyphis::meshBasesFitInstanceCustomIndex(part_mesh_bases)) {
         spdlog::error(
-          "ASManager::createTLAS: the last model's first mesh ({}) is past instanceCustomIndex's 24 bits, skipping "
+          "ASManager::createTLAS: the last instance's first mesh ({}) is past instanceCustomIndex's 24 bits, skipping "
           "TLAS build and keeping the previous TLAS.",
-          mesh_base_offsets.back());
+          part_mesh_bases.back());
         return false;
     }
 
     const std::vector<vk::AccelerationStructureInstanceKHR> tlas_instances =
-      tlasInstances(*device, *scene, mesh_base_offsets);
+      tlasInstances(*device, *scene, part_mesh_bases);
     const vk::DeviceSize instance_bytes = tlas_instances.size() * sizeof(vk::AccelerationStructureInstanceKHR);
 
     VulkanBuffer &instanceStaging = batch.transient.emplace_back();
@@ -495,7 +503,7 @@ bool Kataglyphis::VulkanRendererInternals::ASManager::createTLAS(const std::shar
     acceleration_structure_build_geometry_info.dstAccelerationStructure = tlAS;
 
     vk::AccelerationStructureBuildRangeInfoKHR acceleration_structure_build_range_info{};
-    acceleration_structure_build_range_info.primitiveCount = scene->getModelCount();
+    acceleration_structure_build_range_info.primitiveCount = count_instance;
     acceleration_structure_build_range_info.primitiveOffset = 0;
     acceleration_structure_build_range_info.firstVertex = 0;
     acceleration_structure_build_range_info.transformOffset = 0;
@@ -509,9 +517,7 @@ bool Kataglyphis::VulkanRendererInternals::ASManager::createTLAS(const std::shar
 
     tlasModels.assign(scene->get_model_list().begin(), scene->get_model_list().end());
     tlasBlas.clear();
-    for (std::size_t model_index = 0; model_index < scene->getModelCount(); ++model_index) {
-        tlasBlas.push_back(blas[model_index].vulkanAS);
-    }
+    for (std::size_t i = 0; i < tlas_instances.size(); ++i) { tlasBlas.push_back(blas[i].vulkanAS); }
     return true;
 }
 
@@ -621,8 +627,10 @@ auto Kataglyphis::VulkanRendererInternals::ASManager::submitBatch(BuildBatch &ba
     lastBuildValue = value;
     ++buildSubmits;
     if (batch.compactionSizes) {
-        pendingCompactions.push_back(PendingCompaction{
-          value, std::exchange(batch.compactionSizes, {}), batch.compactionFirst, std::move(batch.compactionHandles) });
+        pendingCompactions.push_back(PendingCompaction{ value,
+          std::exchange(batch.compactionSizes, {}),
+          std::move(batch.compactionSlots),
+          std::move(batch.compactionHandles) });
     }
     auto held = std::make_shared<BuildBatch>(std::exchange(batch, {}));
     buildRetireQueue.retire(value, [logical = vulkanDevice->getLogicalDevice(), pool = buildPool, held] {
@@ -653,21 +661,28 @@ auto Kataglyphis::VulkanRendererInternals::ASManager::completedBuildValue() cons
     return completed;
 }
 
+auto Kataglyphis::VulkanRendererInternals::ASManager::partMeshBases(const Kataglyphis::Scene &scene) const
+  -> std::vector<uint32_t>
+{
+    const std::span<const BlasPart> parts =
+      std::span(blasParts).first(Kataglyphis::blasPartsOfModels(blasParts, scene.getModelCount()));
+    return Kataglyphis::blasPartMeshBases(parts, Kataglyphis::meshBaseOffsets(scene.getMeshCountPerModel()));
+}
+
 auto Kataglyphis::VulkanRendererInternals::ASManager::tlasInstances(const VulkanDevice &device,
   const Kataglyphis::Scene &scene,
-  const std::vector<uint32_t> &meshBaseOffsets) const -> std::vector<vk::AccelerationStructureInstanceKHR>
+  const std::vector<uint32_t> &partMeshBases) const -> std::vector<vk::AccelerationStructureInstanceKHR>
 {
     std::vector<vk::AccelerationStructureInstanceKHR> instances;
-    instances.reserve(scene.getModelCount());
-    for (std::size_t model_index = 0; model_index < scene.getModelCount(); model_index++) {
+    instances.reserve(partMeshBases.size());
+    for (std::size_t i = 0; i < partMeshBases.size(); i++) {
         vk::AccelerationStructureDeviceAddressInfoKHR acceleration_structure_device_address_info{};
-        acceleration_structure_device_address_info.accelerationStructure = blas[model_index].vulkanAS;
+        acceleration_structure_device_address_info.accelerationStructure = blas[i].vulkanAS;
 
         vk::AccelerationStructureInstanceKHR geometry_instance{};
-        geometry_instance.transform =
-          Kataglyphis::tlasInstanceTransform(scene.getModelMatrix(static_cast<uint32_t>(model_index)));
+        geometry_instance.transform = Kataglyphis::tlasInstanceTransform(scene.getModelMatrix(blasParts[i].model));
         // The callers' guard keeps every base inside the mask; the mask tells the compiler the 24-bit field holds it.
-        geometry_instance.instanceCustomIndex = meshBaseOffsets[model_index] & Kataglyphis::kMaxInstanceCustomIndex;
+        geometry_instance.instanceCustomIndex = partMeshBases[i] & Kataglyphis::kMaxInstanceCustomIndex;
         geometry_instance.mask = 0xFF;
         geometry_instance.instanceShaderBindingTableRecordOffset = 0;
         geometry_instance.flags =
@@ -686,13 +701,15 @@ bool Kataglyphis::VulkanRendererInternals::ASManager::canUpdateTLAS(const Katagl
         return false;
     }
     const std::vector<std::shared_ptr<Model>> &models = scene->get_model_list();
-    if (models.size() != tlasModels.size() || models.size() > blas.size()
-        || models.size() * sizeof(vk::AccelerationStructureInstanceKHR) > Kataglyphis::kMaxInlineUpdateBytes) {
+    if (models.size() != tlasModels.size() || tlasBlas.size() > blas.size()
+        || tlasBlas.size() * sizeof(vk::AccelerationStructureInstanceKHR) > Kataglyphis::kMaxInlineUpdateBytes) {
         return false;
     }
     for (std::size_t model_index = 0; model_index < models.size(); ++model_index) {
         if (tlasModels[model_index].lock() != models[model_index]) { return false; }
-        if (blas[model_index].vulkanAS != tlasBlas[model_index]) { return false; }
+    }
+    for (std::size_t i = 0; i < tlasBlas.size(); ++i) {
+        if (blas[i].vulkanAS != tlasBlas[i]) { return false; }
     }
     return true;
 }
@@ -706,12 +723,56 @@ bool Kataglyphis::VulkanRendererInternals::ASManager::recordTLASUpdate(vk::Comma
     return true;
 }
 
+bool Kataglyphis::VulkanRendererInternals::ASManager::recordPoseUpdate(vk::CommandBuffer commandBuffer,
+  Kataglyphis::Scene *scene)
+{
+    if (!canUpdateTLAS(scene)) { return false; }
+    std::vector<std::size_t> posed;
+    for (std::size_t i = 0; i < tlasBlas.size(); ++i) {
+        if (blasParts[i].posed) { posed.push_back(i); }
+    }
+    if (!posed.empty()) {
+        const vk::Device logical = vulkanDevice->getLogicalDevice();
+        // Sized once: each info points at its input's geometry.
+        std::vector<BlasInput> inputs(posed.size());
+        std::vector<vk::AccelerationStructureBuildGeometryInfoKHR> infos(posed.size());
+        std::vector<const vk::AccelerationStructureBuildRangeInfoKHR *> ranges(posed.size());
+        for (std::size_t i = 0; i < posed.size(); ++i) {
+            const BlasPart &part = blasParts[posed[i]];
+            const BottomLevelAccelerationStructure &structure = blas[posed[i]];
+            inputs[i] = blasInputOf(vulkanDevice, *scene->get_model_list()[part.model], part);
+            vk::BufferDeviceAddressInfo scratch_address_info{};
+            scratch_address_info.buffer = structure.updateScratchBuffer.getBuffer();
+            vk::AccelerationStructureBuildGeometryInfoKHR &info = infos[i];
+            info.type = vk::AccelerationStructureTypeKHR::eBottomLevel;
+            info.flags = blasBuildFlags(true);
+            info.mode = vk::BuildAccelerationStructureModeKHR::eUpdate;
+            info.srcAccelerationStructure = structure.vulkanAS;
+            info.dstAccelerationStructure = structure.vulkanAS;
+            info.geometryCount = static_cast<uint32_t>(inputs[i].as_geometry.size());
+            info.pGeometries = inputs[i].as_geometry.data();
+            info.scratchData.deviceAddress = logical.getBufferAddress(scratch_address_info);
+            ranges[i] = inputs[i].as_build_offset_info.data();
+        }
+        // The frames before this one traced them, and the last build or update wrote them and the same scratch.
+        Kataglyphis::recordMemoryBarrier(commandBuffer,
+          vk::PipelineStageFlagBits2::eAccelerationStructureBuildKHR | vk::PipelineStageFlagBits2::eRayTracingShaderKHR
+            | vk::PipelineStageFlagBits2::eComputeShader,
+          vk::AccessFlagBits2::eAccelerationStructureWriteKHR,
+          vk::PipelineStageFlagBits2::eAccelerationStructureBuildKHR,
+          vk::AccessFlagBits2::eAccelerationStructureReadKHR | vk::AccessFlagBits2::eAccelerationStructureWriteKHR);
+        commandBuffer.buildAccelerationStructuresKHR(static_cast<uint32_t>(infos.size()), infos.data(), ranges.data());
+        blasUpdateCount += infos.size();
+    }
+    // Its first barrier orders the TLAS's update after the BLAS's: the instances' boxes follow from theirs.
+    return recordTLASUpdate(commandBuffer, scene);
+}
+
 void Kataglyphis::VulkanRendererInternals::ASManager::recordInstanceUpdate(vk::CommandBuffer commandBuffer,
   Kataglyphis::Scene *scene)
 {
-    const std::vector<uint32_t> mesh_base_offsets = Kataglyphis::meshBaseOffsets(scene->getMeshCountPerModel());
     const std::vector<vk::AccelerationStructureInstanceKHR> instances =
-      tlasInstances(*vulkanDevice, *scene, mesh_base_offsets);
+      tlasInstances(*vulkanDevice, *scene, partMeshBases(*scene));
 
     // The last build read the instances and wrote the TLAS, and the frames before this one traced it.
     Kataglyphis::recordMemoryBarrier(commandBuffer,
@@ -800,8 +861,10 @@ void Kataglyphis::VulkanRendererInternals::ASManager::cleanUp()
         bla.vulkanAS = nullptr;
 
         bla.vulkanBuffer.cleanUp();
+        bla.updateScratchBuffer.cleanUp();
     }
     blas.clear();
+    blasParts.clear();
     blasModels.clear();
 
     vulkanDevice.reset();
@@ -841,15 +904,14 @@ void Kataglyphis::VulkanRendererInternals::ASManager::createSingleBlas(const std
 
 void Kataglyphis::VulkanRendererInternals::ASManager::createAccelerationStructureInfosBLAS(
   const std::shared_ptr<VulkanDevice> &device,
+  bool posed,
   BuildAccelerationStructure &build_as_structure,
   BlasInput &blas_input,
   vk::DeviceSize &current_scratch_size,
   vk::DeviceSize &current_size)
 {
     build_as_structure.build_info.type = vk::AccelerationStructureTypeKHR::eBottomLevel;
-    // eAllowCompaction enables compactBLAS without slowing the trace.
-    build_as_structure.build_info.flags = vk::BuildAccelerationStructureFlagBitsKHR::ePreferFastTrace
-                                          | vk::BuildAccelerationStructureFlagBitsKHR::eAllowCompaction;
+    build_as_structure.build_info.flags = blasBuildFlags(posed);
     build_as_structure.build_info.mode = vk::BuildAccelerationStructureModeKHR::eBuild;
     build_as_structure.build_info.geometryCount = static_cast<uint32_t>(blas_input.as_geometry.size());
     build_as_structure.build_info.pGeometries = blas_input.as_geometry.data();
@@ -869,6 +931,20 @@ void Kataglyphis::VulkanRendererInternals::ASManager::createAccelerationStructur
 
     current_size = build_as_structure.size_info.accelerationStructureSize;
     current_scratch_size = build_as_structure.size_info.buildScratchSize;
+}
+
+auto Kataglyphis::VulkanRendererInternals::ASManager::blasInputOf(const std::shared_ptr<VulkanDevice> &device,
+  Model &model,
+  const BlasPart &part) -> BlasInput
+{
+    BlasInput input;
+    input.as_geometry.reserve(part.meshCount);
+    input.as_build_offset_info.reserve(part.meshCount);
+    for (uint32_t mesh = part.firstMesh; mesh < part.firstMesh + part.meshCount; ++mesh) {
+        objectToVkGeometryKHR(
+          device, model.getMesh(mesh), input.as_geometry.emplace_back(), input.as_build_offset_info.emplace_back());
+    }
+    return input;
 }
 
 void Kataglyphis::VulkanRendererInternals::ASManager::objectToVkGeometryKHR(const std::shared_ptr<VulkanDevice> &device,

@@ -24,10 +24,13 @@
 #include "renderer/GlobalUBO.hpp"
 #include "renderer/SceneUBO.hpp"
 #include "renderer/SsaoUniforms.hpp"
+#include "renderer/TemporalUniforms.hpp"
 #include "renderer/pushConstants/PushConstantPathTracing.hpp"
+#include "renderer/pushConstants/PushConstantPose.hpp"
 #include "renderer/pushConstants/PushConstantPost.hpp"
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
 #include "renderer/pushConstants/PushConstantRayTracing.hpp"
+#include "scene/animation/RigTypes.hpp"
 #include "scene/sky_box/SkyUniforms.hpp"
 #include "shared/scene/ObjMaterial.hpp"
 #include "shared/scene/Vertex.hpp"
@@ -38,10 +41,15 @@ using namespace Kataglyphis::TestSupport::BuildIntegrity;
 
 namespace {
 
+using Kataglyphis::PoseMatrix;
+using Kataglyphis::PoseWeight;
+using Kataglyphis::RigDelta;
+using Kataglyphis::RigVertex;
 using Kataglyphis::ShadowPushConstants;
 using Kataglyphis::VulkanRendererInternals::DirectionalLightData;
 using Kataglyphis::VulkanRendererInternals::GlobalUBO;
 using Kataglyphis::VulkanRendererInternals::PushConstantPathTracing;
+using Kataglyphis::VulkanRendererInternals::PushConstantPose;
 using Kataglyphis::VulkanRendererInternals::PushConstantPost;
 using Kataglyphis::VulkanRendererInternals::PushConstantRasterizer;
 using Kataglyphis::VulkanRendererInternals::PushConstantRaytracing;
@@ -265,7 +273,10 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
             { "iblParams", offsetof(SceneUBO, iblParams) },
             { "screenOcclusion", offsetof(SceneUBO, screenOcclusion) },
             { "lightTiles", offsetof(SceneUBO, lightTiles) },
-            { "cloudShadow", offsetof(SceneUBO, cloudShadow) } },
+            { "cloudShadow", offsetof(SceneUBO, cloudShadow) },
+            { "sunDisk", offsetof(SceneUBO, sunDisk) },
+            { "skyGround", offsetof(SceneUBO, skyGround) },
+            { "fog", offsetof(SceneUBO, fog) } },
           sizeof(SceneUBO),
           alignof(SceneUBO),
           { { "cascadeLightSpaceMatrices", sizeof(SceneUBO::cascadeLightSpaceMatrices[0]) } } },
@@ -280,9 +291,24 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
         { "SkyUniforms_std140",
           { { "inv_view_proj", offsetof(Kataglyphis::SkyUniforms, inv_view_proj) },
             { "light_dir_intensity", offsetof(Kataglyphis::SkyUniforms, light_dir_intensity) },
-            { "mode", offsetof(Kataglyphis::SkyUniforms, mode) } },
+            { "mode", offsetof(Kataglyphis::SkyUniforms, mode) },
+            { "sun_disk", offsetof(Kataglyphis::SkyUniforms, sun_disk) },
+            { "fog", offsetof(Kataglyphis::SkyUniforms, fog) } },
           sizeof(Kataglyphis::SkyUniforms),
           alignof(Kataglyphis::SkyUniforms) },
+        // OxidANT's fog.slang, inside both of the above.
+        { "FogParams_std140",
+          { { "air", offsetof(Kataglyphis::FogParams, air) },
+            { "sky", offsetof(Kataglyphis::FogParams, sky) },
+            { "eye", offsetof(Kataglyphis::FogParams, eye) },
+            { "axis", offsetof(Kataglyphis::FogParams, axis) },
+            { "corner", offsetof(Kataglyphis::FogParams, corner) },
+            { "across", offsetof(Kataglyphis::FogParams, across) },
+            { "down", offsetof(Kataglyphis::FogParams, down) },
+            { "to_sun", offsetof(Kataglyphis::FogParams, to_sun) },
+            { "sun", offsetof(Kataglyphis::FogParams, sun) } },
+          sizeof(Kataglyphis::FogParams),
+          alignof(Kataglyphis::FogParams) },
         { "DirectionalLightData_std140",
           { { "direction", offsetof(DirectionalLightData, direction) },
             { "color", offsetof(DirectionalLightData, color) } },
@@ -293,7 +319,8 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
             { "index_address", offsetof(ObjectDescription, index_address) },
             { "material_index_address", offsetof(ObjectDescription, material_index_address) },
             { "material_address", offsetof(ObjectDescription, material_address) },
-            { "texture_offset", offsetof(ObjectDescription, texture_offset) } },
+            { "texture_offset", offsetof(ObjectDescription, texture_offset) },
+            { "winding_reversed", offsetof(ObjectDescription, winding_reversed) } },
           sizeof(ObjectDescription),
           alignof(ObjectDescription) },
         { "ObjMaterial_natural",
@@ -356,10 +383,45 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
             { "furnace_metallic", offsetof(PushConstantPathTracing, furnace_metallic) },
             { "furnace_roughness", offsetof(PushConstantPathTracing, furnace_roughness) },
             { "trace_cloud_depth", offsetof(PushConstantPathTracing, trace_cloud_depth) },
-            { "skybox_enabled", offsetof(PushConstantPathTracing, skybox_enabled) },
+            { "sky_mode", offsetof(PushConstantPathTracing, sky_mode) },
             { "skybox_yaw", offsetof(PushConstantPathTracing, skybox_yaw) } },
           sizeof(PushConstantPathTracing),
           alignof(PushConstantPathTracing) },
+        { "PushConstantPose_std430",
+          { { "rig_vertices", offsetof(PushConstantPose, rig_vertices) },
+            { "rig_deltas", offsetof(PushConstantPose, rig_deltas) },
+            { "matrices", offsetof(PushConstantPose, matrices) },
+            { "weights", offsetof(PushConstantPose, weights) },
+            { "vertices", offsetof(PushConstantPose, vertices) },
+            { "vertex_count", offsetof(PushConstantPose, vertex_count) },
+            { "weight_count", offsetof(PushConstantPose, weight_count) },
+            { "first_vertex", offsetof(PushConstantPose, first_vertex) } },
+          sizeof(PushConstantPose),
+          alignof(PushConstantPose) },
+        // What pose_vertices.slang reads of a clip: OxidANT's parse and pose, in RigTypes.hpp's structs.
+        { "RigVertex_natural",
+          { { "position", offsetof(RigVertex, position) },
+            { "normal", offsetof(RigVertex, normal) },
+            { "tangent", offsetof(RigVertex, tangent) },
+            { "joints", offsetof(RigVertex, joints) },
+            { "weights", offsetof(RigVertex, weights) } },
+          sizeof(RigVertex),
+          alignof(RigVertex) },
+        { "RigDelta_natural",
+          { { "position", offsetof(RigDelta, position) },
+            { "normal", offsetof(RigDelta, normal) },
+            { "tangent", offsetof(RigDelta, tangent) } },
+          sizeof(RigDelta),
+          alignof(RigDelta) },
+        { "PoseWeight_natural",
+          { { "target", offsetof(PoseWeight, target) }, { "weight", offsetof(PoseWeight, weight) } },
+          sizeof(PoseWeight),
+          alignof(PoseWeight) },
+        { "PoseMatrix_natural",
+          { { "rows", offsetof(PoseMatrix, rows) } },
+          sizeof(PoseMatrix),
+          alignof(PoseMatrix),
+          { { "rows", sizeof(glm::vec4) } } },
         { "PushConstantPost_std430",
           { { "clouds_enabled", offsetof(PushConstantPost, clouds_enabled) },
             { "bloom_strength", offsetof(PushConstantPost, bloom_strength) },
@@ -375,6 +437,13 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
             { "params", offsetof(Kataglyphis::VulkanRendererInternals::SsaoUniforms, params) } },
           sizeof(Kataglyphis::VulkanRendererInternals::SsaoUniforms),
           alignof(Kataglyphis::VulkanRendererInternals::SsaoUniforms) },
+        // OxidANT's taa.slang, which TemporalStage fills from TemporalUniforms.hpp.
+        { "TemporalUniforms_std140",
+          { { "reprojection", offsetof(Kataglyphis::VulkanRendererInternals::TemporalUniforms, reprojection) },
+            { "view", offsetof(Kataglyphis::VulkanRendererInternals::TemporalUniforms, view) },
+            { "mean", offsetof(Kataglyphis::VulkanRendererInternals::TemporalUniforms, mean) } },
+          sizeof(Kataglyphis::VulkanRendererInternals::TemporalUniforms),
+          alignof(Kataglyphis::VulkanRendererInternals::TemporalUniforms) },
         // OxidANT's fxaa.slang, which FxaaStage fills from FxaaUniforms.hpp.
         { "FxaaUniforms_std140",
           { { "params", offsetof(Kataglyphis::VulkanRendererInternals::FxaaUniforms, params) } },

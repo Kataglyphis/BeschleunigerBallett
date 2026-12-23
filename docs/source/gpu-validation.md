@@ -24,9 +24,10 @@ the newest SDK under `C:\VulkanSDK`.
 
 ### GPU-assisted validation of buffer-device-address reads
 
-Shaders read materials, vertices and indices through raw addresses, which no bounds check covers. With GPU-assisted
-validation the layer checks each read and reports one outside every buffer as
-`VUID-RuntimeSpirv-PhysicalStorageBuffer64-11819`. It does not see a read that lands in a neighbouring buffer.
+Shaders read materials, vertices and indices through raw addresses, and `pose_vertices.slang` writes the posed vertices
+through one. No bounds check covers them. With GPU-assisted validation the layer checks each access and reports one
+outside every buffer as `VUID-RuntimeSpirv-PhysicalStorageBuffer64-11819`. It does not see one that lands in a
+neighbouring buffer.
 
 The `gpu-av` job runs it on Sundays and on request over the tests in `scripts/linux/gpu-av-goldens.txt`. It doubles their time.
 Locally:

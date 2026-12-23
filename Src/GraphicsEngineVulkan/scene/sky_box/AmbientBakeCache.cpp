@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -116,7 +115,6 @@ auto serializeAmbientBakeKey(const AmbientBakeKey &key) -> std::vector<std::byte
     putU64(out, key.skyboxFacesHash);
     putU32(out, key.skyboxFaceSize);
     putU32(out, key.skyboxFormat);
-    putU32(out, std::bit_cast<std::uint32_t>(key.skyYaw));
     putU64(out, key.shaderHash);
     putU32(out, key.vendorId);
     putU32(out, key.deviceId);
@@ -130,10 +128,10 @@ auto serializeAmbientBakeKey(const AmbientBakeKey &key) -> std::vector<std::byte
            key.prefilterSize,
            key.prefilterMips,
            key.prefilterSamples,
-           key.brdfLutSize,
-           key.bakeRevision }) {
+           key.brdfLutSize }) {
         putU32(out, value);
     }
+    putU64(out, key.bakeRevision);
     return out;
 }
 

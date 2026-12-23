@@ -26,4 +26,7 @@ auto loadSkyboxFaces(const std::filesystem::path &dir) -> LoadedSkybox;
 // The yaw about up that turns the photo's sun under lightTowards; defined in SkyboxFaces.cpp.
 auto photoSkyYaw(glm::vec3 photoSun, glm::vec3 lightTowards) -> float;
 
+// The radiance of the ground a photo sky stands over, under this sunlight; defined in SkyboxFaces.cpp.
+auto photoSkyGround(glm::vec3 lightTowards, glm::vec3 sunlight) -> glm::vec3;
+
 }// namespace Kataglyphis

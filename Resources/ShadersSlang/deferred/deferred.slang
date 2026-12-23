@@ -13,6 +13,8 @@ import fullscreen;
 import gbuffer;
 import hdr_safe;
 import punctual_lights;
+import scene_depth;
+import scene_fog;
 import screen_occlusion;
 
 // Defined by deferred_uniform_index.slang, the build for a device without non-uniform indexing.
@@ -120,7 +122,7 @@ float4 lighting_fs_main(FullscreenVsOut In) : SV_Target
     // The lighting pass covers the G-buffer's full extent, so SV_Position names the texel the geometry pass wrote.
     int3 texel = int3(int2(In.svPosition.xy), 0);
     float depth = inDepth.Load(texel).r;
-    if (depth >= 1.0) discard;
+    if (depth <= FAR_DEPTH) discard;
 
     float4 clipPos = float4(fullscreen_uv_to_ndc(In.uv), depth, 1.0);
     float4 worldPos = mul(globalUBO.inv_view, mul(globalUBO.inv_projection, clipPos));
@@ -130,7 +132,8 @@ float4 lighting_fs_main(FullscreenVsOut In) : SV_Target
     t.normalMetallic = inNormal.Load(texel);
     t.albedoOcclusion = inAlbedo.Load(texel);
     // KHR_materials_unlit: skip lighting, shadowing and emissive alike.
-    if (gbuffer_unlit(t.normalMetallic)) return float4(hdr_safe(t.albedoOcclusion.rgb), 1.0);
+    if (gbuffer_unlit(t.normalMetallic))
+        return float4(through_fog(sceneUBO_lighting, hdr_safe(t.albedoOcclusion.rgb), worldPos.xyz), 1.0);
     t.roughnessEmissive = inMaterial.Load(texel);
     SurfacePoint s = gbuffer_unpack(t, worldPos.xyz);
 
@@ -154,12 +157,14 @@ float4 lighting_fs_main(FullscreenVsOut In) : SV_Target
                                         sceneUBO_lighting.lightTiles.xy);
     // The sky lights what the sun cannot reach, as far as the surface's occlusion and SSAO let it.
     float3 ambient = sceneUBO_lighting.dirLight.direction.w * s.occlusion
-                     * scene_screen_occlusion(sceneUBO_lighting, In.svPosition, false)
+                     * scene_screen_occlusion(sceneUBO_lighting, texel.xy, depth, false)
                      * scene_cloud_ambient(sceneUBO_lighting, s.position, s.n)
                      * scene_sky_ambient(sceneUBO_lighting, s.n, V, s.albedo, s.metallic, s.roughness, f0, energy);
 
     // Emitted light is not shadowed.
-    return float4(surface_lighting(sunDirect, sunVisibility, sceneUBO_lighting.cascadedShadowIntensity, punctual,
-                                   ambient, s.emissive),
+    return float4(through_fog(sceneUBO_lighting, surface_lighting(sunDirect, sunVisibility,
+                                                                  sceneUBO_lighting.cascadedShadowIntensity, punctual,
+                                                                  ambient, s.emissive),
+                              s.position),
                   1.0);
 }

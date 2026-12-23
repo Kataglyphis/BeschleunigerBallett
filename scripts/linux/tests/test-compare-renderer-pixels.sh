@@ -65,8 +65,8 @@ t_assert_grep "${repo}/calls" '^cargo build --locked --quiet --workspace --examp
 t_assert_grep "${repo}/calls" '^cpu-driver-default$'
 t_assert_grep "${repo}/calls" '^headless_render width= cache-off=$'
 t_assert_grep "${repo}/out" 'PIXEL COMPARISON PASSED'
-# frame_golden_view's camera and the harness's post; no fetched cube here, so no --skybox.
-golden_view='1200 768 --eye 0,6,26 --yaw -90 --pitch -10 --fov 45 --near 0\.1 --far 150 --plain-post --mode forward'
+# frame_golden_view's camera, the harness's post and sun; no fetched cube here, so no --skybox.
+golden_view='1200 768 --eye 0,6,26 --yaw -90 --pitch -10 --fov 45 --near 0\.1 --far 150 --plain-post --sun-size 0 --mode forward'
 t_assert_grep "${repo}/calls" "^headless_render args ${golden_view}\$"
 
 make_repo skybox

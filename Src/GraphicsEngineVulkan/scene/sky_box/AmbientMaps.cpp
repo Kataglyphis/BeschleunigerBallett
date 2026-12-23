@@ -12,6 +12,7 @@ module;
 #include <span>
 #include <spdlog/spdlog.h>
 #include <string>
+#include <utility>
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
@@ -35,8 +36,9 @@ import kataglyphis.vulkan.color_attachment;
 namespace Kataglyphis {
 
 namespace {
-    // ibl.slang's set 0; binding 1, the Rust bake's equirect source, is read by no entry this engine draws.
+    // ibl.slang's set 0. Binding 1 is the Rust bake's panorama in an entry this engine never draws.
     constexpr uint32_t kParamsBinding = 0;
+    constexpr uint32_t kSkyTableBinding = 1;
     constexpr uint32_t kSourceCubeBinding = 2;
     constexpr uint32_t kSourceSamplerBinding = 3;
     constexpr uint32_t kSunMaskBinding = 4;
@@ -44,10 +46,13 @@ namespace {
     constexpr vk::Format kCubeFormat = vk::Format::eR16G16B16A16Sfloat;
     constexpr vk::Format kLutFormat = vk::Format::eR16G16Sfloat;
 
+    // One set and parameter slot a draw, the computed sky's behind the photo's.
+    constexpr uint32_t kBakeSets = kAmbientBakeDraws + kComputedSkyBakeDraws;
+
     const std::string kIblSpirvDir = "Resources/ShadersSlang/build/spirv/ibl/";
 
     // Raised when bake() records other passes or parameters, so a kept file never stands for another bake.
-    constexpr std::uint32_t kAmbientBakeRevision = 1;
+    constexpr std::uint32_t kAmbientBakeRevision = 2;
 
     constexpr uint32_t texelBytes(vk::Format format)
     {
@@ -182,13 +187,14 @@ namespace {
         return view;
     }
 
+    // UNDEFINED, as the draws cover every texel; a frame in flight may still sample the last bake in any stage.
     vk::ImageMemoryBarrier2 toTarget(vk::Image image, uint32_t mips, uint32_t layers)
     {
         return buildImageMemoryBarrier(image,
           vk::ImageLayout::eUndefined,
           vk::ImageLayout::eColorAttachmentOptimal,
-          vk::PipelineStageFlagBits2::eFragmentShader,
-          vk::AccessFlagBits2::eShaderSampledRead,
+          vk::PipelineStageFlagBits2::eAllCommands,
+          vk::AccessFlagBits2::eNone,
           vk::PipelineStageFlagBits2::eColorAttachmentOutput,
           vk::AccessFlagBits2::eColorAttachmentWrite,
           vk::ImageAspectFlagBits::eColor,
@@ -233,15 +239,16 @@ void AmbientMaps::init(const std::shared_ptr<VulkanDevice> &in_device, vk::Comma
     paramsStride = (sizeof(AmbientBakeParams) + alignment - 1) / alignment * alignment;
     params.create(device,
       "IBL bake parameters",
-      paramsStride * kAmbientBakeDraws,
+      paramsStride * kBakeSets,
       vk::BufferUsageFlagBits::eUniformBuffer,
       vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
 
     descriptors.addBinding(kParamsBinding, vk::DescriptorType::eUniformBuffer, 1, vk::ShaderStageFlagBits::eFragment)
+      .addBinding(kSkyTableBinding, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eFragment)
       .addBinding(kSourceCubeBinding, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eFragment)
       .addBinding(kSourceSamplerBinding, vk::DescriptorType::eSampler, 1, vk::ShaderStageFlagBits::eFragment)
       .addBinding(kSunMaskBinding, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eFragment);
-    if (!descriptors.create(device, "IBL bake", kAmbientBakeDraws)) {
+    if (!descriptors.create(device, "IBL bake", kBakeSets)) {
         spdlog::error("AmbientMaps: no descriptor sets; the scene keeps the analytic ambient.");
         return;
     }
@@ -268,9 +275,12 @@ void AmbientMaps::createMaps()
         // clang-format on
         texture.createTextureSampler(device, vk::Filter::eLinear, vk::SamplerAddressMode::eClampToEdge);
     };
-    cube(environment, "IBL environment", kEnvironmentShape);
-    cube(irradiance, "IBL irradiance", kIrradianceShape);
-    cube(prefiltered, "IBL prefiltered", kPrefilterShape);
+    cube(photo.environment, "IBL environment", kEnvironmentShape);
+    cube(photo.irradiance, "IBL irradiance", kIrradianceShape);
+    cube(photo.prefiltered, "IBL prefiltered", kPrefilterShape);
+    cube(computed.environment, "computed sky environment", kEnvironmentShape);
+    cube(computed.irradiance, "computed sky irradiance", kIrradianceShape);
+    cube(computed.prefiltered, "computed sky prefiltered", kPrefilterShape);
     VulkanRendererInternals::createColorAttachment(sunMask,
       device,
       vk::Extent2D{ kSunMaskShape.width, kSunMaskShape.height },
@@ -314,11 +324,17 @@ bool AmbientMaps::clearMaps()
     if (!commandBuffer) { return false; }
 
     // The same table the cache copies, so every subresource the cache stores starts zeroed.
-    const std::array<vk::Image, 5> images = cachedImages();
-    std::array<vk::ImageMemoryBarrier2, 5> barriers{};
+    const std::array<vk::Image, 5> cached = cachedImages();
+    std::array<vk::Image, 8> images{
+        computed.environment.getImage(), computed.irradiance.getImage(), computed.prefiltered.getImage()
+    };
+    std::array<CachedMapShape, 8> shapes{ kEnvironmentShape, kIrradianceShape, kPrefilterShape };
+    std::ranges::copy(cached, images.begin() + 3);
+    std::ranges::copy(kCachedMapShapes, shapes.begin() + 3);
+    std::array<vk::ImageMemoryBarrier2, 8> barriers{};
     for (std::size_t i = 0; i < images.size(); ++i) {
         barriers[i] = cachedMapBarrier(images[i],
-          kCachedMapShapes[i],
+          shapes[i],
           vk::ImageLayout::eUndefined,
           vk::ImageLayout::eTransferDstOptimal,
           vk::PipelineStageFlagBits2::eNone,
@@ -330,13 +346,13 @@ bool AmbientMaps::clearMaps()
     const vk::ClearColorValue zero{ std::array<float, 4>{ 0.0F, 0.0F, 0.0F, 0.0F } };
     for (std::size_t i = 0; i < images.size(); ++i) {
         const vk::ImageSubresourceRange range{
-            vk::ImageAspectFlagBits::eColor, 0, kCachedMapShapes[i].mips, 0, kCachedMapShapes[i].layers
+            vk::ImageAspectFlagBits::eColor, 0, shapes[i].mips, 0, shapes[i].layers
         };
         commandBuffer.clearColorImage(images[i], vk::ImageLayout::eTransferDstOptimal, zero, range);
     }
     for (std::size_t i = 0; i < images.size(); ++i) {
         barriers[i] = cachedMapBarrier(images[i],
-          kCachedMapShapes[i],
+          shapes[i],
           vk::ImageLayout::eTransferDstOptimal,
           vk::ImageLayout::eShaderReadOnlyOptimal,
           vk::PipelineStageFlagBits2::eClear,
@@ -379,6 +395,7 @@ void AmbientMaps::createPipelines()
             "Failed to create an IBL pipeline!");
     };
     skyboxToCube = build("fs_skybox_to_cube", kCubeFormat, "IBL skybox to cube");
+    skyTableToCube = build("fs_sky_view_to_cube", kCubeFormat, "IBL computed sky to cube");
     findSun = build("fs_find_sun", kCubeFormat, "IBL sun search");
     downsample = build("fs_downsample_cube", kCubeFormat, "IBL downsample");
     irradianceFilter = build("fs_irradiance", kCubeFormat, "IBL irradiance");
@@ -396,7 +413,10 @@ void AmbientMaps::createPipelines()
 void AmbientMaps::destroyFilterPipelines()
 {
     const vk::Device logical = device->getLogicalDevice();
-    for (vk::Pipeline *pipeline : { &skyboxToCube, &findSun, &downsample, &irradianceFilter, &prefilter }) {
+    // Its steps name the pipelines.
+    dropPlan(computedPlan);
+    for (vk::Pipeline *pipeline :
+      { &skyboxToCube, &skyTableToCube, &findSun, &downsample, &irradianceFilter, &prefilter }) {
         if (*pipeline) {
             logical.destroyPipeline(*pipeline);
             *pipeline = nullptr;
@@ -404,36 +424,134 @@ void AmbientMaps::destroyFilterPipelines()
     }
 }
 
-bool AmbientMaps::bake(Texture &skybox, uint32_t faceSize, float skyYaw, std::optional<std::uint64_t> skyboxFacesHash)
+bool AmbientMaps::bake(Texture &skybox, uint32_t faceSize, std::optional<std::uint64_t> skyboxFacesHash)
 {
     bakedOnce = false;
     fromCache = false;
-    if (!device || descriptors.sets().size() < kAmbientBakeDraws || !skyboxToCube || !skybox.getImageView()) {
+    if (!device || descriptors.sets().size() < kBakeSets || !skyboxToCube || !skybox.getImageView()) {
         spdlog::warn("AmbientMaps: nothing to bake with; the scene keeps the analytic ambient.");
         return false;
     }
     const auto started = std::chrono::steady_clock::now();
-    const std::optional<AmbientBakeKey> key = cacheKey(skybox, faceSize, skyYaw, skyboxFacesHash);
+    const std::optional<AmbientBakeKey> key = cacheKey(skybox, faceSize, skyboxFacesHash);
     if (key && loadFromCache(*key)) {
         bakedOnce = true;
         fromCache = true;
         spdlog::info("AmbientMaps: loaded the cached bake in {} ms.", millisecondsSince(started));
         return true;
     }
-    if (!drawBake(skybox, faceSize, skyYaw)) { return false; }
+    if (!drawBake(skybox, faceSize)) { return false; }
     bakedOnce = true;
     spdlog::info("AmbientMaps: baked in {} ms.", millisecondsSince(started));
     if (key) { storeInCache(*key); }
     return true;
 }
 
-bool AmbientMaps::drawBake(Texture &skybox, uint32_t faceSize, float skyYaw)
+void AmbientMaps::planBarriers(BakePlan &plan, std::vector<vk::ImageMemoryBarrier2> barriers)
+{ plan.steps.push_back(BakeStep{ .barriers = std::move(barriers) }); }
+
+void AmbientMaps::planDraw(BakePlan &plan,
+  vk::Pipeline pipeline,
+  vk::ImageView target,
+  vk::Extent2D extent,
+  const BakeSource &source,
+  const AmbientBakeParams &values)
+{
+    const uint32_t set = plan.nextSet++;
+    const vk::DeviceSize offset = set * paramsStride;
+    std::memcpy(static_cast<char *>(params.getMappedData()) + offset, &values, sizeof(values));
+    descriptors.writeBuffer(set, kParamsBinding, params.getBuffer(), sizeof(AmbientBakeParams), offset);
+    descriptors.writeImage(set, kSourceSamplerBinding, nullptr, vk::ImageLayout::eUndefined, bakeSampler);
+    const std::array<std::pair<uint32_t, vk::ImageView>, 3> images = {
+        std::pair{ kSourceCubeBinding, source.cube },
+        std::pair{ kSunMaskBinding, source.sunMask },
+        std::pair{ kSkyTableBinding, source.skyTable },
+    };
+    for (const auto &[binding, view] : images) {
+        if (view) { descriptors.writeImage(set, binding, view, vk::ImageLayout::eShaderReadOnlyOptimal); }
+    }
+    plan.steps.push_back(BakeStep{ .pipeline = pipeline, .target = target, .extent = extent, .set = set });
+}
+
+void AmbientMaps::planFaces(BakePlan &plan,
+  vk::Pipeline pipeline,
+  Texture &target,
+  uint32_t mip,
+  uint32_t size,
+  const BakeSource &source,
+  AmbientBakeParams values)
+{
+    for (uint32_t face = 0; face < 6; ++face) {
+        plan.views.push_back(faceView(device->getLogicalDevice(), target.getImage(), kCubeFormat, face, mip));
+        values.faceRoughnessSamplesMip[0] = static_cast<float>(face);
+        planDraw(plan, pipeline, plan.views.back(), vk::Extent2D{ size, size }, source, values);
+    }
+}
+
+void AmbientMaps::planMips(BakePlan &plan, Texture &environment)
+{
+    for (uint32_t mip = 1; mip < kAmbientEnvironmentMips; ++mip) {
+        planBarriers(plan, { toSampled(environment.getImage(), mip - 1, 1, 6) });
+        plan.views.push_back(cubeMipView(device->getLogicalDevice(), environment.getImage(), mip - 1));
+        const float sourceTexels = static_cast<float>(kAmbientEnvironmentSize >> (mip - 1));
+        planFaces(plan,
+          downsample,
+          environment,
+          mip,
+          kAmbientEnvironmentSize >> mip,
+          BakeSource{ .cube = plan.views.back() },
+          AmbientBakeParams{ {}, { sourceTexels, 0.0F, 0.0F, 0.0F } });
+    }
+    planBarriers(plan, { toSampled(environment.getImage(), kAmbientEnvironmentMips - 1, 1, 6) });
+}
+
+void AmbientMaps::planFilters(BakePlan &plan, AmbientCubes &cubes)
+{
+    const BakeSource source{ .cube = cubes.environment.getImageView() };
+    const std::array<float, 4> resolution = { static_cast<float>(kAmbientEnvironmentSize), 0.0F, 0.0F, 0.0F };
+    planFaces(
+      plan, irradianceFilter, cubes.irradiance, 0, kAmbientIrradianceSize, source, AmbientBakeParams{ {}, resolution });
+    for (uint32_t mip = 0; mip < kAmbientPrefilterMips; ++mip) {
+        const float roughness = static_cast<float>(mip) / static_cast<float>(kAmbientPrefilterMips - 1);
+        planFaces(plan,
+          prefilter,
+          cubes.prefiltered,
+          mip,
+          kAmbientPrefilterSize >> mip,
+          source,
+          AmbientBakeParams{ { 0.0F, roughness, static_cast<float>(kAmbientPrefilterSamples), 0.0F }, resolution });
+    }
+    planBarriers(plan,
+      { toSampled(cubes.irradiance.getImage(), 0, 1, 6),
+        toSampled(cubes.prefiltered.getImage(), 0, kAmbientPrefilterMips, 6) });
+}
+
+void AmbientMaps::recordPlan(vk::CommandBuffer commandBuffer, const BakePlan &plan) const
+{
+    for (const BakeStep &step : plan.steps) {
+        if (!step.barriers.empty()) { recordImageBarriers(commandBuffer, step.barriers); }
+        if (!step.pipeline) { continue; }
+        const std::array<vk::RenderingAttachmentInfo, 1> colour = { buildRenderingAttachmentInfo(
+          step.target, vk::ImageLayout::eColorAttachmentOptimal, vk::AttachmentLoadOp::eDontCare) };
+        commandBuffer.beginRendering(buildRenderingInfo(step.extent, colour, nullptr));
+        setFullExtentViewportAndScissor(commandBuffer, step.extent);
+        commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, step.pipeline);
+        commandBuffer.bindDescriptorSets(
+          vk::PipelineBindPoint::eGraphics, pipelineLayout, 0, 1, &descriptors.sets()[step.set], 0, nullptr);
+        commandBuffer.draw(3, 1, 0, 0);
+        commandBuffer.endRendering();
+    }
+}
+
+void AmbientMaps::dropPlan(BakePlan &plan)
+{
+    for (vk::ImageView view : plan.views) { device->getLogicalDevice().destroyImageView(view); }
+    plan = BakePlan{};
+}
+
+bool AmbientMaps::drawBake(Texture &skybox, uint32_t faceSize)
 {
     const vk::Device logical = device->getLogicalDevice();
-    std::vector<vk::ImageView> transientViews;
-    auto *mapped = static_cast<char *>(params.getMappedData());
-    uint32_t drawIndex = 0;
-
     vk::CommandBuffer commandBuffer =
       VulkanRendererInternals::CommandBufferManager::beginCommandBuffer(logical, commandPool);
     if (!commandBuffer) {
@@ -441,125 +559,50 @@ bool AmbientMaps::drawBake(Texture &skybox, uint32_t faceSize, float skyYaw)
         return false;
     }
 
-    // One fullscreen triangle into target, reading source (and the sun mask); each draw has its own params slot and set.
-    const auto drawInto = [&](vk::Pipeline pipeline,
-                            vk::ImageView target,
-                            vk::Extent2D extent,
-                            vk::ImageView source,
-                            const AmbientBakeParams &values,
-                            vk::ImageView mask) {
-        const uint32_t set = drawIndex++;
-        std::memcpy(mapped + set * paramsStride, &values, sizeof(values));
-        descriptors.writeBuffer(set, kParamsBinding, params.getBuffer(), sizeof(AmbientBakeParams), set * paramsStride);
-        if (source) {
-            descriptors.writeImage(set, kSourceCubeBinding, source, vk::ImageLayout::eShaderReadOnlyOptimal);
-        }
-        descriptors.writeImage(set, kSourceSamplerBinding, nullptr, vk::ImageLayout::eUndefined, bakeSampler);
-        if (mask) { descriptors.writeImage(set, kSunMaskBinding, mask, vk::ImageLayout::eShaderReadOnlyOptimal); }
-
-        const std::array<vk::RenderingAttachmentInfo, 1> colour = { buildRenderingAttachmentInfo(
-          target, vk::ImageLayout::eColorAttachmentOptimal, vk::AttachmentLoadOp::eDontCare) };
-        commandBuffer.beginRendering(buildRenderingInfo(extent, colour, nullptr));
-        setFullExtentViewportAndScissor(commandBuffer, extent);
-        commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline);
-        commandBuffer.bindDescriptorSets(
-          vk::PipelineBindPoint::eGraphics, pipelineLayout, 0, 1, &descriptors.sets()[set], 0, nullptr);
-        commandBuffer.draw(3, 1, 0, 0);
-        commandBuffer.endRendering();
-    };
-    const auto draw = [&](vk::Pipeline pipeline,
-                        vk::ImageView target,
-                        uint32_t size,
-                        vk::ImageView source,
-                        const AmbientBakeParams &values) {
-        drawInto(pipeline, target, vk::Extent2D{ size, size }, source, values, nullptr);
-    };
-    const auto face = [&](Texture &texture, uint32_t index, uint32_t mip) {
-        transientViews.push_back(faceView(logical, texture.getImage(), kCubeFormat, index, mip));
-        return transientViews.back();
-    };
-
     // The table depends on nothing but the BRDF; baked with the rest, so a reload rebakes it too.
-    {
-        const std::array<vk::ImageMemoryBarrier2, 4> barriers = { toTarget(brdfLut.getImage(), 1, 1),
-            toTarget(environment.getImage(), kAmbientEnvironmentMips, 6),
-            toTarget(irradiance.getImage(), 1, 6),
-            toTarget(prefiltered.getImage(), kAmbientPrefilterMips, 6) };
-        recordImageBarriers(commandBuffer, barriers);
-    }
-    draw(brdfTable, brdfLut.getImageView(), kAmbientBrdfLutSize, nullptr, AmbientBakeParams{});
+    BakePlan plan;
+    planBarriers(plan,
+      { toTarget(brdfLut.getImage(), 1, 1),
+        toTarget(photo.environment.getImage(), kAmbientEnvironmentMips, 6),
+        toTarget(photo.irradiance.getImage(), 1, 6),
+        toTarget(photo.prefiltered.getImage(), kAmbientPrefilterMips, 6) });
+    planDraw(plan,
+      brdfTable,
+      brdfLut.getImageView(),
+      vk::Extent2D{ kAmbientBrdfLutSize, kAmbientBrdfLutSize },
+      BakeSource{},
+      AmbientBakeParams{});
 
     // The drawn skybox's radiance at mip 0, then each mip from the one above; masked leaves out the sun found.
-    const float faceTexels = static_cast<float>(faceSize);
     const auto environmentPasses = [&](bool masked) {
-        const float leaveOutSun = masked ? 1.0F : 0.0F;
-        for (uint32_t f = 0; f < 6; ++f) {
-            drawInto(skyboxToCube,
-              face(environment, f, 0),
-              vk::Extent2D{ kAmbientEnvironmentSize, kAmbientEnvironmentSize },
-              skybox.getImageView(),
-              AmbientBakeParams{
-                { static_cast<float>(f), 0.0F, 0.0F, 0.0F }, { faceTexels, leaveOutSun, skyYaw, 0.0F } },
-              sunMask.getImageView());
-        }
-        for (uint32_t mip = 1; mip < kAmbientEnvironmentMips; ++mip) {
-            recordImageBarrier(commandBuffer, toSampled(environment.getImage(), mip - 1, 1, 6));
-            transientViews.push_back(cubeMipView(logical, environment.getImage(), mip - 1));
-            const vk::ImageView source = transientViews.back();
-            const float sourceTexels = static_cast<float>(kAmbientEnvironmentSize >> (mip - 1));
-            for (uint32_t f = 0; f < 6; ++f) {
-                draw(downsample,
-                  face(environment, f, mip),
-                  kAmbientEnvironmentSize >> mip,
-                  source,
-                  AmbientBakeParams{ { static_cast<float>(f), 0.0F, 0.0F, 0.0F }, { sourceTexels, 0.0F, 0.0F, 0.0F } });
-            }
-        }
-        recordImageBarrier(commandBuffer, toSampled(environment.getImage(), kAmbientEnvironmentMips - 1, 1, 6));
+        planFaces(plan,
+          skyboxToCube,
+          photo.environment,
+          0,
+          kAmbientEnvironmentSize,
+          BakeSource{ .cube = skybox.getImageView(), .sunMask = sunMask.getImageView() },
+          AmbientBakeParams{ {}, { static_cast<float>(faceSize), masked ? 1.0F : 0.0F, 0.0F, 0.0F } });
+        planMips(plan, photo.environment);
     };
     // The search reads the whole unmasked chain, so the masked environment is drawn again over it.
     environmentPasses(false);
-    recordImageBarrier(commandBuffer, toTarget(sunMask.getImage(), 1, 1));
-    drawInto(
-      findSun, sunMask.getImageView(), vk::Extent2D{ 2, 1 }, environment.getImageView(), AmbientBakeParams{}, nullptr);
-    {
-        const std::array<vk::ImageMemoryBarrier2, 2> barriers = { toSampled(sunMask.getImage(), 0, 1, 1),
-            toTarget(environment.getImage(), kAmbientEnvironmentMips, 6) };
-        recordImageBarriers(commandBuffer, barriers);
-    }
+    planBarriers(plan, { toTarget(sunMask.getImage(), 1, 1) });
+    planDraw(plan,
+      findSun,
+      sunMask.getImageView(),
+      vk::Extent2D{ 2, 1 },
+      BakeSource{ .cube = photo.environment.getImageView() },
+      AmbientBakeParams{});
+    planBarriers(plan,
+      { toSampled(sunMask.getImage(), 0, 1, 1), toTarget(photo.environment.getImage(), kAmbientEnvironmentMips, 6) });
     environmentPasses(true);
+    planFilters(plan, photo);
+    planBarriers(plan, { toSampled(brdfLut.getImage(), 0, 1, 1) });
 
-    const float environmentTexels = static_cast<float>(kAmbientEnvironmentSize);
-    for (uint32_t f = 0; f < 6; ++f) {
-        draw(irradianceFilter,
-          face(irradiance, f, 0),
-          kAmbientIrradianceSize,
-          environment.getImageView(),
-          AmbientBakeParams{ { static_cast<float>(f), 0.0F, 0.0F, 0.0F }, { environmentTexels, 0.0F, 0.0F, 0.0F } });
-    }
-    for (uint32_t mip = 0; mip < kAmbientPrefilterMips; ++mip) {
-        const float roughness = static_cast<float>(mip) / static_cast<float>(kAmbientPrefilterMips - 1);
-        for (uint32_t f = 0; f < 6; ++f) {
-            draw(prefilter,
-              face(prefiltered, f, mip),
-              kAmbientPrefilterSize >> mip,
-              environment.getImageView(),
-              AmbientBakeParams{
-                { static_cast<float>(f), roughness, static_cast<float>(kAmbientPrefilterSamples), 0.0F },
-                { environmentTexels, 0.0F, 0.0F, 0.0F } });
-        }
-    }
-
-    {
-        const std::array<vk::ImageMemoryBarrier2, 3> barriers = { toSampled(brdfLut.getImage(), 0, 1, 1),
-            toSampled(irradiance.getImage(), 0, 1, 6),
-            toSampled(prefiltered.getImage(), 0, kAmbientPrefilterMips, 6) };
-        recordImageBarriers(commandBuffer, barriers);
-    }
-
+    recordPlan(commandBuffer, plan);
     const bool submitted = VulkanRendererInternals::CommandBufferManager::endAndSubmitCommandBuffer(
       logical, commandPool, device->getGraphicsQueue(), commandBuffer);
-    for (vk::ImageView view : transientViews) { logical.destroyImageView(view); }
+    dropPlan(plan);
     if (!submitted) {
         spdlog::error("AmbientMaps: the bake did not submit; the scene keeps the analytic ambient.");
         return false;
@@ -567,17 +610,40 @@ bool AmbientMaps::drawBake(Texture &skybox, uint32_t faceSize, float skyYaw)
     return true;
 }
 
-std::array<vk::Image, 5> AmbientMaps::cachedImages()
+void AmbientMaps::recordComputedSkyBake(vk::CommandBuffer commandBuffer, vk::ImageView skyTable)
 {
-    return {
-        environment.getImage(), sunMask.getImage(), irradiance.getImage(), prefiltered.getImage(), brdfLut.getImage()
-    };
+    if (!canBakeComputedSky() || !skyTable) { return; }
+    if (computedPlan.steps.empty()) {
+        // Its sets lie behind the photo's, which a cached bake may never have written.
+        computedPlan.nextSet = kAmbientBakeDraws;
+        planBarriers(computedPlan,
+          { toTarget(computed.environment.getImage(), kAmbientEnvironmentMips, 6),
+            toTarget(computed.irradiance.getImage(), 1, 6),
+            toTarget(computed.prefiltered.getImage(), kAmbientPrefilterMips, 6) });
+        planFaces(computedPlan,
+          skyTableToCube,
+          computed.environment,
+          0,
+          kAmbientEnvironmentSize,
+          BakeSource{ .skyTable = skyTable },
+          AmbientBakeParams{});
+        planMips(computedPlan, computed.environment);
+        planFilters(computedPlan, computed);
+    }
+    recordPlan(commandBuffer, computedPlan);
 }
 
-std::optional<AmbientBakeKey> AmbientMaps::cacheKey(const Texture &skybox,
-  uint32_t faceSize,
-  float skyYaw,
-  std::optional<std::uint64_t> skyboxFacesHash) const
+std::array<vk::Image, 5> AmbientMaps::cachedImages()
+{
+    return { photo.environment.getImage(),
+        sunMask.getImage(),
+        photo.irradiance.getImage(),
+        photo.prefiltered.getImage(),
+        brdfLut.getImage() };
+}
+
+std::optional<AmbientBakeKey>
+  AmbientMaps::cacheKey(const Texture &skybox, uint32_t faceSize, std::optional<std::uint64_t> skyboxFacesHash) const
 {
     if (!cacheDirectory || !skyboxFacesHash || !shaderHash) { return std::nullopt; }
     const vk::PhysicalDeviceProperties properties = device->getPhysicalDevice().getProperties();
@@ -585,7 +651,6 @@ std::optional<AmbientBakeKey> AmbientMaps::cacheKey(const Texture &skybox,
     key.skyboxFacesHash = *skyboxFacesHash;
     key.skyboxFaceSize = faceSize;
     key.skyboxFormat = static_cast<std::uint32_t>(skybox.getFormat());
-    key.skyYaw = skyYaw;
     key.shaderHash = *shaderHash;
     key.vendorId = properties.vendorID;
     key.deviceId = properties.deviceID;
@@ -749,17 +814,14 @@ bool AmbientMaps::upload(std::span<const std::byte> payload)
     return submitted;
 }
 
-void AmbientMaps::shaderHotReload(Texture &skybox,
-  uint32_t faceSize,
-  float skyYaw,
-  std::optional<std::uint64_t> skyboxFacesHash)
+void AmbientMaps::shaderHotReload(Texture &skybox, uint32_t faceSize, std::optional<std::uint64_t> skyboxFacesHash)
 {
     // Without the sets init built no pipeline, and the layout would name a set layout that does not exist.
-    if (!device || descriptors.sets().size() < kAmbientBakeDraws) { return; }
+    if (!device || descriptors.sets().size() < kBakeSets) { return; }
     destroyFilterPipelines();
     destroyPipelineAndLayout(device->getLogicalDevice(), brdfTable, pipelineLayout);
     createPipelines();
-    (void)bake(skybox, faceSize, skyYaw, skyboxFacesHash);
+    (void)bake(skybox, faceSize, skyboxFacesHash);
 }
 
 void AmbientMaps::cleanUp()
@@ -775,9 +837,11 @@ void AmbientMaps::cleanUp()
     }
     brdfLut.cleanUp();
     sunMask.cleanUp();
-    prefiltered.cleanUp();
-    irradiance.cleanUp();
-    environment.cleanUp();
+    for (AmbientCubes *cubes : { &photo, &computed }) {
+        cubes->prefiltered.cleanUp();
+        cubes->irradiance.cleanUp();
+        cubes->environment.cleanUp();
+    }
     mapsCreated = false;
     bakedOnce = false;
     fromCache = false;

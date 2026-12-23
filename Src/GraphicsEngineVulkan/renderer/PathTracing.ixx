@@ -3,6 +3,7 @@
 
 #include "renderer/PathTracingHistory.hpp"
 #include "renderer/pushConstants/PushConstantPathTracing.hpp"
+#include "scene/sky_box/SkyUniforms.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <glm/glm.hpp>
@@ -28,7 +29,8 @@ struct PathTracingFrame
     PathTracingFurnace furnace{};
     // The clouds read this frame's traced depth.
     bool trace_cloud_depth = false;
-    bool skybox_enabled = true;
+    // drawn_sky.slang's mode: the sky a camera ray that misses sees.
+    float sky_mode = kSkyModeCubeMap;
     // The photo sky's yaw about up: a camera miss turns its cube map lookup by it.
     float skybox_yaw = 0.0F;
 };

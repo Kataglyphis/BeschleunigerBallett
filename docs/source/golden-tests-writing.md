@@ -28,8 +28,8 @@ How to write a test that looks at pixels and can really fail. Running them: [GPU
 - **Start a validation counter after the harness and before the frames it judges.** The layer reports one message ten times and then
   stays silent.
 - **Drive the editor with input,** through `ImGuiInputDriver`. Writing the shared variables skips the click and the focus.
-- **The harness switches off** the editor, FXAA and VSync. A test that needs one turns it on itself. The integration suites keep
-  the defaults.
+- **The harness switches off** the editor, FXAA, temporal AA and VSync. A test that needs one turns it on itself. The
+  integration suites keep the defaults.
 
 ## Shadow and post oracles
 
@@ -38,17 +38,21 @@ What each test proves beyond "something changed":
 | Test | Proves |
 | --- | --- |
 | `ShadowFootprintMatchesTheAnalyticCaster` | The shadow lies where a ray per pixel predicts it, for several lights, cameras and a moved model |
-| `WidestPcfLeavesLitGroundLit` | The widest soft shadow does not darken lit ground |
+| `WidestPcfLeavesLitGroundLit` | The widest filter of a hard sun and of the widest one does not darken lit ground |
+| `AShadowsEdgeSpreadsOverTheSunsDiskInEveryMode` | At every point of a straight shadow edge, each mode leaves the share of the sun's disk still in view there |
 | `PostEncodesEachHdrTexelThroughAcesAndSrgb` | Every pixel is the ACES and sRGB value of its HDR texel |
 | `TheSkyLightsShadowedGroundInEveryRasterAndRayTracedFrame` | Shadowed ground gets blue sky light in proportion to *Ambient*, equal in every mode |
 | `AMirrorInTheSunsShadowReflectsTheSkyAndNoSun` | A mirror in the shadow shows the sky without a sun |
 | `AMirrorFacingThePhotoSunReflectsTheSkyAroundIt` | The photo's sun is not counted twice |
 | `ThePhotoSunIsDrawnWhereTheLightIs` | The photo sky turns with the light |
+| `APhotoSkyStandsOverASunlitGroundInEveryMode` | Under a photo, a side takes half of the light off the ground and an underside all of it |
 | `SkyFillsTheHdrTargetInEveryMode` | Every mode draws the sky into the HDR target |
-| `WithoutSkyboxFacesTheSkyIsTheAnalyticGradient` | A missing sky picture gives the computed sky, not black |
+| `WithoutSkyboxFacesTheSkyIsTheAnalyticGradient` | A missing sky picture gives the gradient sky, not black |
+| `UnshadowedFogHasItsClosedFormInEveryMode` | Fog hides a wall and the sky as much as the air summed along each ray says |
 | `PathTracingPassesTheWhiteFurnaceTest` | A white surface neither loses nor gains light |
 | `PathTracingAntiAliasesGeometricEdges` | Edges blend; it reads the slab's top against the sky, the only edge without another gradient |
 | `FxaaSmoothsTheRasterStaircaseAndLeavesFlatRegionsAlone` | FXAA changes edges and nothing else |
+| `TemporalAaReachesAnEdgesExactCoverageInEveryMode` | A still picture's edge pixels hold each side's exact share |
 
 The exact limits stand in each test. They sit between the measured value and the value with the property broken. When you
 move one, measure both again.
@@ -57,7 +61,8 @@ move one, measure both again.
 
 `MAX_PCF_RADIUS` is 5, the default radius 2. Since each shadow sample is compared at the depth of the surface under it, no
 radius darkens lit ground, and only the cost limits the radius: from 0 to 5 the main pass takes about eleven times as long.
-OxidANT's `forward_lighting.slang` uses the same bound. To measure again:
+OxidANT's `forward_lighting.slang` uses the same bound. The sweep measures a hard sun, as the harness sets it; under a sun
+with a size the radius only sets the narrowest disk and costs nothing. To measure again:
 
 ```bash
 xvfb-run -a commitTestSuite --gtest_also_run_disabled_tests \

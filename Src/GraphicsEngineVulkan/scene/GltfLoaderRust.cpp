@@ -17,6 +17,7 @@ module;
 #include <glm/glm.hpp>
 
 #include "scene/TextureFit.hpp"
+#include "scene/animation/RigTypes.hpp"
 #include "spdlog/spdlog.h"
 
 #include "oxidant_bridge/gltf.h"
@@ -26,6 +27,8 @@ module kataglyphis.vulkan.gltf_loader;
 
 import kataglyphis.shared.util.utf8_path;
 import kataglyphis.vulkan.mesh_range;
+import kataglyphis.vulkan.model_animator;
+import kataglyphis.vulkan.model_rig;
 import kataglyphis.vulkan.obj_material;
 import kataglyphis.vulkan.oxidant_diagnostics;
 import kataglyphis.vulkan.punctual_light;
@@ -47,6 +50,20 @@ namespace {
     static_assert(offsetof(ox::GltfVertex, tangent) == offsetof(Vertex, tangent));
     static_assert(offsetof(ox::GltfVertex, uv1) == offsetof(Vertex, texture_coords1));
     static_assert(std::is_same_v<std::uint32_t, unsigned int> && std::is_same_v<std::uint8_t, unsigned char>);
+
+    // So are its unposed vertices and morph deltas, whose C++ types the pose shader's layout is pinned to.
+    static_assert(sizeof(ox::RigVertex) == sizeof(RigVertex));
+    static_assert(alignof(ox::RigVertex) >= alignof(RigVertex));
+    static_assert(offsetof(ox::RigVertex, position) == offsetof(RigVertex, position));
+    static_assert(offsetof(ox::RigVertex, normal) == offsetof(RigVertex, normal));
+    static_assert(offsetof(ox::RigVertex, tangent) == offsetof(RigVertex, tangent));
+    static_assert(offsetof(ox::RigVertex, joints) == offsetof(RigVertex, joints));
+    static_assert(offsetof(ox::RigVertex, weights) == offsetof(RigVertex, weights));
+    static_assert(sizeof(ox::RigDelta) == sizeof(RigDelta));
+    static_assert(alignof(ox::RigDelta) >= alignof(RigDelta));
+    static_assert(offsetof(ox::RigDelta, position) == offsetof(RigDelta, position));
+    static_assert(offsetof(ox::RigDelta, normal) == offsetof(RigDelta, normal));
+    static_assert(offsetof(ox::RigDelta, tangent) == offsetof(RigDelta, tangent));
 
     // The bridge's tag is read as ChainFormat, so the two enumerations must agree value by value.
     constexpr bool sameTag(ox::GltfTextureFormat tag, ChainFormat format)
@@ -138,20 +155,6 @@ namespace {
         return desc;
     }
 
-    PunctualLight toPunctualLight(const ox::GltfLight &source)
-    {
-        PunctualLight light;
-        light.kind = static_cast<PunctualLightKind>(source.kind);
-        light.color = toVec3(source.color);
-        light.intensity = source.intensity;
-        light.range = source.range;
-        light.position = toVec3(source.position);
-        light.direction = toVec3(source.direction);
-        light.cosInner = source.cos_inner;
-        light.cosOuter = source.cos_outer;
-        return light;
-    }
-
     // The editor adopts this Sun, so it takes the editor's ranges once, at load, through OxidANT's sanitize.
     PunctualLight toSun(const ox::GltfLight &source)
     {
@@ -177,6 +180,25 @@ namespace {
             range.tri_count,
             range.double_sided,
             range.alpha_blended };
+    }
+
+    ParsedRig toParsedRig(const ox::GltfModel &model)
+    {
+        ParsedRig rig{ .animator = ModelAnimator(*model.animator),
+            .clips = {},
+            .parts = {},
+            .vertices = { reinterpret_cast<const RigVertex *>(model.rig_vertices.data()), model.rig_vertices.size() },
+            .deltas = { reinterpret_cast<const RigDelta *>(model.rig_deltas.data()), model.rig_deltas.size() } };
+        for (const ox::AnimationClip &clip : model.clips) {
+            rig.clips.push_back(AnimationClip{ .name = std::string(clip.name), .durationS = clip.duration_s });
+        }
+        for (const ox::RigPart &part : model.rig_parts) {
+            rig.parts.push_back(RigPart{ .mesh = static_cast<std::uint32_t>(part.range),
+              .firstVertex = static_cast<std::uint32_t>(part.first_vertex),
+              .firstDelta = static_cast<std::uint32_t>(part.first_delta),
+              .firstMatrix = static_cast<std::uint32_t>(part.first_matrix) });
+        }
+        return rig;
     }
 
     // What GltfLoader::bridge keeps alive, local to this file so the module interface names no bridge type.
@@ -249,6 +271,7 @@ bool GltfLoader::parseWithRust(const std::string &modelFile, const GltfLoadOptio
     for (const ox::GltfLight &light : model.lights) { punctualLights.push_back(toPunctualLight(light)); }
     if (model.has_sun) { sun = toSun(model.sun); }
     metadata = toMetadata(model);
+    if (!model.clips.empty()) { rig = std::make_shared<const ParsedRig>(toParsedRig(model)); }
     bridge = std::move(parsed);
     // The engine draws no empty scene, where Rust's would show nothing.
     if (vertices.empty()) { parseError = "it holds no triangles"; }

@@ -26,6 +26,7 @@ import kataglyphis.vulkan.shader_helper;
 import kataglyphis.vulkan.scene;
 import kataglyphis.vulkan.frustum;
 import kataglyphis.vulkan.mesh;
+import kataglyphis.vulkan.model;
 import kataglyphis.vulkan.buffer;
 import kataglyphis.vulkan.pipeline_builder;
 import kataglyphis.vulkan.mesh_draw_recorder;
@@ -42,6 +43,13 @@ namespace {
     constexpr uint32_t kFaceMatrixBinding = 2;
     constexpr vk::DeviceSize kFaceMatricesSize = sizeof(glm::mat4) * kCubeFaces;
     static_assert(kFaceMatricesSize <= PUNCTUAL_SHADOW_SLOT_STRIDE, "a slot's six matrices must fit its stride");
+
+    // Around both; an invalid box counts for nothing.
+    AABB united(const AABB &a, const AABB &b)
+    {
+        if (!a.isValid() || !b.isValid()) { return a.isValid() ? a : b; }
+        return AABB{ glm::min(a.min, b.min), glm::max(a.max, b.max) };
+    }
 }// namespace
 
 bool castsIntoPunctualShadow(const AABB &casterBounds, const glm::vec3 &lightPosition, float farPlane)
@@ -58,11 +66,20 @@ AABB sceneWorldBounds(Scene &scene)
     for (uint32_t m = 0; m < scene.getModelCount(); m++) {
         const glm::mat4 model = scene.getModelMatrix(m);
         for (uint32_t k = 0; k < scene.getMeshCount(m); k++) {
-            const AABB placed = transformAABB(model, scene.getMeshBounds(m, k));
-            if (!placed.isValid()) { continue; }
-            bounds =
-              bounds.isValid() ? AABB{ glm::min(bounds.min, placed.min), glm::max(bounds.max, placed.max) } : placed;
+            bounds = united(bounds, transformAABB(model, scene.getMeshBounds(m, k)));
         }
+    }
+    return bounds;
+}
+
+AABB sceneRestBounds(const Scene &scene)
+{
+    AABB bounds{ glm::vec3(1.0F), glm::vec3(-1.0F) };
+    for (uint32_t m = 0; m < scene.getModelCount(); m++) {
+        const Model *model = scene.findModel(m);
+        if (model == nullptr || !model->getMetadata().bounds.valid) { continue; }
+        const SceneBounds &file = model->getMetadata().bounds;
+        bounds = united(bounds, transformAABB(model->getModel(), AABB{ file.min, file.max }));
     }
     return bounds;
 }

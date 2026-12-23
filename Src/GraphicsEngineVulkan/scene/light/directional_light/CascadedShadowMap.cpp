@@ -37,6 +37,11 @@ import kataglyphis.vulkan.mesh_draw_recorder;
 
 namespace Kataglyphis {
 
+namespace {
+    // The lit passes' fragments, and the compute pass that finds how much of the fog the sun reaches.
+    constexpr vk::PipelineStageFlags2 kMapReaders =
+      vk::PipelineStageFlagBits2::eFragmentShader | vk::PipelineStageFlagBits2::eComputeShader;
+}// namespace
 
 void CascadedShadowMap::init(const std::shared_ptr<VulkanDevice> &in_device,
   uint32_t width,
@@ -307,7 +312,7 @@ void CascadedShadowMap::recordCommands(vk::CommandBuffer &commandBuffer,
       Kataglyphis::buildImageMemoryBarrier(shadowMapArray->getImage(),
         vk::ImageLayout::eUndefined,
         vk::ImageLayout::eDepthStencilAttachmentOptimal,
-        vk::PipelineStageFlagBits2::eFragmentShader,
+        kMapReaders,
         vk::AccessFlagBits2::eNone,
         vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests,
         vk::AccessFlagBits2::eDepthStencilAttachmentRead | vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
@@ -385,14 +390,14 @@ void CascadedShadowMap::recordCommands(vk::CommandBuffer &commandBuffer,
 
     commandBuffer.endRendering();
 
-    // The forward and deferred lighting fragment shaders sample the cascades next.
+    // The fog's volume and the forward and deferred lighting sample the cascades next.
     Kataglyphis::recordImageBarrier(commandBuffer,
       Kataglyphis::buildImageMemoryBarrier(shadowMapArray->getImage(),
         vk::ImageLayout::eDepthStencilAttachmentOptimal,
         vk::ImageLayout::eShaderReadOnlyOptimal,
         vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests,
         vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
-        vk::PipelineStageFlagBits2::eFragmentShader,
+        kMapReaders,
         vk::AccessFlagBits2::eShaderSampledRead,
         depth_aspect,
         0,
@@ -413,9 +418,9 @@ void CascadedShadowMap::recordSkippedPass(vk::CommandBuffer &commandBuffer)
       Kataglyphis::buildImageMemoryBarrier(shadowMapArray->getImage(),
         vk::ImageLayout::eUndefined,
         vk::ImageLayout::eShaderReadOnlyOptimal,
-        vk::PipelineStageFlagBits2::eFragmentShader,
+        kMapReaders,
         vk::AccessFlagBits2::eNone,
-        vk::PipelineStageFlagBits2::eFragmentShader,
+        kMapReaders,
         vk::AccessFlagBits2::eShaderSampledRead,
         Kataglyphis::depthStencilTransitionAspect(depth_format),
         0,

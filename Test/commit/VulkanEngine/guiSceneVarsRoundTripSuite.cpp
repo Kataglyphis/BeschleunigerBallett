@@ -19,7 +19,7 @@ using Kataglyphis::shadowResolutionForIndex;
 namespace {
 
 // Size when makeNonDefaultVars() was last checked against the struct.
-constexpr std::size_t GUI_SCENE_SHARED_VARS_EXPECTED_SIZE = 208;
+constexpr std::size_t GUI_SCENE_SHARED_VARS_EXPECTED_SIZE = 256;
 
 // Must stay exhaustive: a field forgotten here goes untested.
 GUISceneSharedVars makeNonDefaultVars()
@@ -33,11 +33,13 @@ GUISceneSharedVars makeNonDefaultVars()
     vars.directional_light_direction[0] = -0.1F;
     vars.directional_light_direction[1] = -0.2F;
     vars.directional_light_direction[2] = -0.3F;
+    vars.directional_light_angular_size = 2.25F;
     vars.directional_light_ambient = 1.25F;
     vars.shadow_map_res_index = 1;
     vars.shadow_resolution_changed = true;
     vars.num_shadow_cascades = 2;
     vars.pcf_radius = 4;
+    vars.soft_shadow_edges = false;
     vars.cascaded_shadow_intensity = 0.125F;
     vars.shadow_distance = 42.0F;
     vars.cascade_split_lambda = 0.75F;
@@ -63,6 +65,12 @@ GUISceneSharedVars makeNonDefaultVars()
     vars.shadows_enabled = false;
     vars.punctual_shadows_enabled = false;
     vars.skybox_enabled = false;
+    vars.atmosphere_enabled = true;
+    vars.atmosphere_haze = 4.5F;
+    vars.fog_enabled = true;
+    vars.fog_density = 0.15F;
+    vars.fog_height = 0.55F;
+    vars.fog_glow = 0.35F;
     vars.camera_fov = 77.0F;
     vars.camera_fly_speed = 0.25F;
     vars.frame_scene_requested = true;
@@ -75,6 +83,7 @@ GUISceneSharedVars makeNonDefaultVars()
     vars.model_rotation[0] = 4.5F;
     vars.model_rotation[1] = 5.5F;
     vars.model_rotation[2] = 6.5F;
+    vars.animation = Kataglyphis::AnimationClock{ .clip = 3, .playing = false, .speed = 2.5F, .timeS = 0.75F };
     return vars;
 }
 
@@ -119,6 +128,7 @@ TEST(GuiSceneVarsRoundTrip, ShadowControlsArrive)
     EXPECT_EQ(destination.punctual_shadows_enabled, source.punctual_shadows_enabled);
     EXPECT_EQ(destination.num_shadow_cascades, source.num_shadow_cascades);
     EXPECT_EQ(destination.pcf_radius, source.pcf_radius);
+    EXPECT_EQ(destination.soft_shadow_edges, source.soft_shadow_edges);
     EXPECT_FLOAT_EQ(destination.cascaded_shadow_intensity, source.cascaded_shadow_intensity);
     EXPECT_FLOAT_EQ(destination.shadow_distance, source.shadow_distance);
     EXPECT_FLOAT_EQ(destination.cascade_split_lambda, source.cascade_split_lambda);

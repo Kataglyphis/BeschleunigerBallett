@@ -2,7 +2,7 @@
 # run-riscv64-tests.sh - the riscv64 lane: Debug cross build on the amd64 image, ctest under QEMU; CPU suites per push, one GPU shard per weekly job (owner 2026-10-06).
 set -euo pipefail
 
-# Under QEMU the path-traced tests cost 32-200x their x64 time and the ray-traced one 17x, so each is a weekly job of its own.
+# Under QEMU path-traced tests cost 32-200x their x64 time, the ray-traced one 17x, and the occlusion corner casts rays on the CPU: a weekly job each.
 RISCV64_GPU_SOLO_TESTS=(
   PathTracingAccumulatesAndConverges
   PathTracingAntiAliasesGeometricEdges
@@ -17,16 +17,17 @@ RISCV64_GPU_SOLO_TESTS=(
   AddedModelAppearsInPathTracing
   ReloadedModelIsVisibleInPathTracing
   RaytracingFrameSkipsTheRasterPass
+  SsaoLeavesACornerTheLightThatRaysFind
 )
 # The clouds cost 22-28x, too much for the raster shard's 90 min a test.
 RISCV64_GPU_CLOUD_TESTS='CloudsAcrossManyFramesDoesNotLoseTheDevice|EnablingCloudsChangesTheFrameAndAddsDetail'
 RISCV64_GPU_CLOUD_TESTS+='|CloudOffsetMovesTheCloudVolume|CloudsStopAtTheSceneDepth|CloudsStopAtTracedGeometry'
 RISCV64_GPU_CLOUD_TESTS+='|CloudsCompositeOverTheSkyAsOverGeometry|CloudsInFrontOfGeometryCoverItInEveryMode'
 RISCV64_GPU_CLOUD_TESTS+='|CloudsAreLitByTheSkyTheyDraw|CloudWindMovesTheNoiseAndRepeatsWithItsPeriod'
-RISCV64_GPU_CLOUD_TESTS+='|HalfResolutionCloudsKeepOffTheSlabAndCloseToTheFullMarch'
+RISCV64_GPU_CLOUD_TESTS+='|HalfResolutionCloudsKeepOffTheSlabAndCloseToTheFullMarch|TemporalAaCompositesTheCloudsOnce'
 RISCV64_GPU_SWEEP_TEST='GuiInputSweepNeverCrashesOrLosesTheDevice'
-# The rest splits by ctest number, every fourth test a shard; at three, run 46021554231's slowest took 4 h 46 of 6 h.
-RISCV64_GPU_RASTER_SHARDS=4
+# The rest splits by ctest number, every eighth test a shard; at four, run 50427400883's slowest took 5 h 02 of 6 h.
+RISCV64_GPU_RASTER_SHARDS=8
 
 # The weekly matrix reads its shards here, before any hub library loads, so the list has one home.
 if [[ "${1:-}" == "--list-gpu-shards" ]]; then

@@ -23,7 +23,7 @@ struct RenderSettings
 };
 
 /// Called after VulkanRenderer::updateStateDueToUserInput: the one-shot requests it acted on are spent, and a model
-/// that landed resets the inspector to the identity the load placed it at.
+/// that landed resets the inspector to the identity the load placed it at and the clock to its first clip's start.
 inline void applyRendererFeedback(RenderSettings &settings, const RendererFeedback &feedback)
 {
     settings.scene.shadow_resolution_changed = false;
@@ -37,6 +37,7 @@ inline void applyRendererFeedback(RenderSettings &settings, const RendererFeedba
         settings.scene.selected_model_index = *feedback.publishedModelIndex;
         std::fill(std::begin(settings.scene.model_position), std::end(settings.scene.model_position), 0.0F);
         std::fill(std::begin(settings.scene.model_rotation), std::end(settings.scene.model_rotation), 0.0F);
+        settings.scene.animation = AnimationClock{};
     }
     if (feedback.publishedShadowDistance.has_value()) {
         settings.scene.shadow_distance =

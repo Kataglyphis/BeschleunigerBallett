@@ -7,8 +7,12 @@ module;
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 export module kataglyphis.vulkan.gui_renderer_shared_vars;
+
+// Re-exported: the feedback lists the loaded model's clips.
+export import kataglyphis.vulkan.animation_clock;
 
 export namespace Kataglyphis::VulkanRendererInternals::FrontendShared {
 enum class RasterizationMode { Forward, Deferred };
@@ -43,6 +47,9 @@ inline constexpr float kDefaultBloomStrength = 0.6F;
 inline constexpr float kMaxBloomStrength = 2.0F;
 inline constexpr float kDefaultSsaoStrength = 0.7F;
 inline constexpr float kMaxSsaoStrength = 1.0F;
+inline constexpr float kDefaultSsaoRadius = 0.6F;
+inline constexpr float kMinSsaoRadius = 0.1F;
+inline constexpr float kMaxSsaoRadius = 5.0F;
 
 // The editor's range; NaN and the infinities take the default, as every other setting the renderer reads.
 inline float sanitizePostSetting(float value, float lowest, float highest, float fallback)
@@ -72,6 +79,9 @@ enum class GpuTimedPass : int {
     Bloom,
     Ssao,
     CloudShadow,
+    Pose,
+    Temporal,
+    FogVolume,
     Count
 };
 
@@ -96,6 +106,9 @@ inline constexpr std::array GPU_TIMED_PASS_NAMES = std::to_array<const char *>({
   "Bloom",
   "  SSAO",
   "Cloud shadow",
+  "Pose (compute)",
+  "Temporal AA",
+  "Fog volume",
 });
 inline constexpr int GPU_TIMED_PASS_COUNT = static_cast<int>(GPU_TIMED_PASS_NAMES.size());
 // The Rust renderer's AVERAGE_WINDOW: the GUI and the renderer smooth pass times over the same frames.
@@ -124,6 +137,9 @@ inline constexpr std::array GPU_TIMED_PASS_EXPORT_NAMES = std::to_array<const ch
   "Bloom",
   "Ssao",
   "CloudShadow",
+  "Pose",
+  "Temporal",
+  "FogVolume",
 });
 
 // The pass whose scope encloses each one, Count for a top-level pass: a frame sum adds only the top level.
@@ -144,6 +160,9 @@ inline constexpr std::array GPU_TIMED_PASS_PARENTS = std::to_array<GpuTimedPass>
   GpuTimedPass::Count,
   GpuTimedPass::Count,
   GpuTimedPass::Main,
+  GpuTimedPass::Count,
+  GpuTimedPass::Count,
+  GpuTimedPass::Count,
   GpuTimedPass::Count,
 });
 
@@ -229,6 +248,8 @@ struct GUIRendererSharedVars
 
     // Always by default: forward has no MSAA yet, so FXAA is the only anti-aliasing a raster frame gets.
     FxaaMode fxaaMode = FxaaMode::Always;
+    // The mean of the last frames, each sampled at another place in its pixels; it stands in for FXAA while it runs.
+    bool temporal_aa = false;
 
     // On, as the Rust renderer and the browser present; a toggle rebuilds the swapchain, whose present mode is fixed.
     bool vsync = true;
@@ -263,6 +284,8 @@ struct GUIRendererSharedVars
     bool dither = true;
     // How far SSAO darkens the ambient and IBL light, never the direct light; 0 turns it and its prepass off.
     float ssao_strength = kDefaultSsaoStrength;
+    // How far away an occluder still darkens a surface, in scene units.
+    float ssao_radius = kDefaultSsaoRadius;
 };
 
 // The manual EV a frame applies: the editor's range, the default for NaN.
@@ -276,6 +299,10 @@ inline float frameBloomStrength(const GUIRendererSharedVars &vars)
 // The SSAO strength a frame applies: the editor's range, the default for NaN; 0 records no SSAO pass.
 inline float frameSsaoStrength(const GUIRendererSharedVars &vars)
 { return sanitizePostSetting(vars.ssao_strength, 0.0F, kMaxSsaoStrength, kDefaultSsaoStrength); }
+
+// The SSAO radius a frame applies: the editor's range, the default for NaN.
+inline float frameSsaoRadius(const GUIRendererSharedVars &vars)
+{ return sanitizePostSetting(vars.ssao_radius, kMinSsaoRadius, kMaxSsaoRadius, kDefaultSsaoRadius); }
 
 /// A loaded glTF's first directional light: the unit direction towards it, as the editor stores it, and its colour.
 struct PublishedSun
@@ -297,6 +324,8 @@ struct RendererFeedback
     bool tracingReady = false;
     /// The scene's model as the load named it, empty while it holds none.
     std::string loadedModelPath;
+    /// The loaded model's clips, which the inspector lists and the app plays; empty for a still one.
+    std::vector<Kataglyphis::AnimationClip> animationClips;
 
     // Per-pass GPU timings.
     GpuTimings gpuTimings;
@@ -361,6 +390,10 @@ constexpr int drawnRenderMode(bool raytracing, bool pathTracing, bool tracingAva
     if (pathTracing) { return 2; }
     return raytracing ? 1 : 0;
 }
+
+// Whether a frame of that drawnRenderMode() joins the mean of the last ones: a path-traced one keeps its own.
+inline bool temporalResolves(const GUIRendererSharedVars &vars, int drawnMode)
+{ return vars.temporal_aa && drawnMode != 2; }
 
 // A drawnRenderMode() value as the renderer's logs name it.
 constexpr const char *renderModeLogName(int drawnMode)

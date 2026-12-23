@@ -135,7 +135,7 @@ std::set<std::string> resolve_slang_import_closure(const fs::path &slang_root, c
 {
     std::set<std::string> file_set;
     std::vector<std::string> worklist{ entry_relative };
-    static const std::regex kImportRe(R"(^\s*import\s+([A-Za-z_]\w*)\s*;)");
+    static const std::regex kImportRe(R"(^\s*(?:__exported\s+)?import\s+([A-Za-z_]\w*)\s*;)");
 
     while (!worklist.empty()) {
         const std::string relative = worklist.back();

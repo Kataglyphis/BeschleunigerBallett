@@ -1,9 +1,12 @@
 // The frame's maths from OxidANT, turned to Vulkan's clip Y; a plain translation unit, as the bridge header needs.
+#include "common/Fog.hpp"
 #include "common/GuiModelTransform.hpp"
 #include "common/SceneUboMarshal.hpp"
+#include "common/Shot.hpp"
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <span>
 
 #include <glm/glm.hpp>
@@ -19,10 +22,21 @@ namespace {
 
     auto toGlm(const frame_math::Matrix4 &matrix) -> glm::mat4 { return glm::make_mat4(matrix.columns.data()); }
 
+    auto toGlm(const std::array<float, 4> &row) -> glm::vec4 { return { row[0], row[1], row[2], row[3] }; }
+
+    auto toRust(const glm::mat4 &matrix) -> frame_math::Matrix4
+    {
+        frame_math::Matrix4 columns{};
+        std::copy_n(glm::value_ptr(matrix), columns.columns.size(), columns.columns.begin());
+        return columns;
+    }
+
     auto toRust(ViewportFraction rect) -> frame_math::ViewportRect { return { rect.x0, rect.y0, rect.x1, rect.y1 }; }
 
     auto toArray(std::span<const float, 3> values) -> std::array<float, 3>
     { return { values[0], values[1], values[2] }; }
+
+    auto toArray(const glm::vec3 &value) -> std::array<float, 3> { return { value.x, value.y, value.z }; }
 
 }// namespace
 
@@ -53,8 +67,44 @@ auto makeViewportRemap(ViewportFraction rect) -> glm::mat4
 
 auto cloudWindOffset(glm::vec3 wind, double timeSeconds) -> glm::vec3
 {
-    const std::array<float, 3> offset = frame_math::cloud_wind_offset({ wind.x, wind.y, wind.z }, timeSeconds);
+    const std::array<float, 3> offset = frame_math::cloud_wind_offset(toArray(wind), timeSeconds);
     return { offset[0], offset[1], offset[2] };
+}
+
+auto sunTanRadius(float angularSizeDegrees) -> float { return frame_math::sun_tan_radius(angularSizeDegrees); }
+
+auto shotOf(bool temporal, std::uint64_t screenSamples, std::uint32_t samplesPerFrame) -> Shot
+{
+    const frame_math::Shot shot = frame_math::shot(temporal, screenSamples, samplesPerFrame);
+    return { .width = shot.width, .height = shot.height, .frames = shot.frames };
+}
+
+auto fogParams(const FogView &view) -> FogParams
+{
+    const frame_math::FogParams fog = frame_math::fog_params(frame_math::FogView{ .enabled = view.enabled,
+      .density = view.density,
+      .height = view.height,
+      .glow = view.glow,
+      .box_min = toArray(view.boxMin),
+      .box_max = toArray(view.boxMax),
+      .eye = toArray(view.eye),
+      .view = toRust(view.view),
+      .projection = toRust(view.projection),
+      .reach = view.reach,
+      .shade = view.shade,
+      .sky_top = toArray(view.skyTop),
+      .sky_bottom = toArray(view.skyBottom),
+      .towards_sun = toArray(view.towardsSun),
+      .sun = toArray(view.sun) });
+    return { .air = toGlm(fog.air),
+        .sky = toGlm(fog.sky),
+        .eye = toGlm(fog.eye),
+        .axis = toGlm(fog.axis),
+        .corner = toGlm(fog.corner),
+        .across = toGlm(fog.across),
+        .down = toGlm(fog.down),
+        .to_sun = toGlm(fog.to_sun),
+        .sun = toGlm(fog.sun) };
 }
 
 auto makeGuiModelTransform(std::span<const float, 3> position, std::span<const float, 3> rotationDegrees) -> glm::mat4

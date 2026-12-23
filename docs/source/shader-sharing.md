@@ -13,11 +13,7 @@ their `include_str!` calls are unchanged and now read Slang-emitted text,
 `histogram.wgsl` included.
 
 Ownership: OxidANT's `shaders/` owns all WebGPU Slang entry points and the
-shared modules under `shaders/common/`: `aces`, `brdf`, `brdf_energy_fit`,
-`camera_ray`, `cascade_visibility`, `cloud_shadow`, `cloud_upsample`, `constants`, `drawn_sky`,
-`fullscreen`, `gbuffer`, `hdr_safe`, `light_tiles`, `noise`, `path_estimator`,
-`path_integrator`, `punctual_light`, `punctual_shadow`, `shadow_pcf`,
-`sky_model`, `surface_lighting`, `tonemappers`, `trace_constants` and `volumetric_clouds`. This repo
+shared modules under `shaders/common/`; the last table on this page lists them. This repo
 consumes them through `third_party/OxidANT/shaders`; Vulkan entry points and
 Vulkan-specific material modules stay in `Resources/ShadersSlang/`. OxidANT
 can compile and check its generated WGSL without a superproject checkout.
@@ -55,29 +51,29 @@ Slang is module- and entry-point-centric: a no-entry-point math module cannot
 be emitted to GLSL/WGSL text, and imported functions are name-mangled in the
 emit, so sharing goes through Slang's module system, not textual `#include`:
 
-- **Shared math** lives under `third_party/OxidANT/shaders/common/`. All of
+- Shared math lives under `third_party/OxidANT/shaders/common/`. All of
   its modules are imported on both targets. The C++-only modules sit under
   `Resources/ShadersSlang/common/`, shared across the raster, deferred,
   shadow-map, ray tracing and path tracing paths. The shared-module-targets
   table below is the exact, gated mapping.
-- **Entry points** `import` the math modules and compile to the target(s)
+- Entry points `import` the math modules and compile to the target(s)
   their renderer needs. Slang links modules internally, so mangling is a
   non-issue.
 - Where the passes genuinely differ (they composite differently), each
   renderer keeps its own entry points over the same imported math.
-- **Target-local modules** sit beside their entry points, not under `common/`:
-  `third_party/OxidANT/shaders/forward/forward_lighting.slang` (the WebGPU forward and G-buffer lighting)
-  and `third_party/OxidANT/shaders/tracer/bvh_traverse.slang`, `third_party/OxidANT/shaders/tracer/trace_shading.slang` (the WebGPU
-  compute ray and path tracer). Slang
-  finds them in the importer's own directory; they compile to WGSL only, and
-  the reachable-function gate follows those imports as it does `common/`.
+- Target-local modules sit beside their entry points, not under `common/`.
+  `third_party/OxidANT/shaders/forward/forward_lighting.slang` is the WebGPU forward and G-buffer lighting.
+  `third_party/OxidANT/shaders/forward/frame_sun.slang` is the frame, cascades and clouds it shares with the fog's
+  volume. The compute tracers have `third_party/OxidANT/shaders/tracer/bvh_traverse.slang` and
+  `third_party/OxidANT/shaders/tracer/trace_shading.slang`. Slang finds them in the importer's own directory. They
+  compile to WGSL only, and the reachable-function gate follows those imports as it does `common/`.
 
 ## What is wired today
 
 The shared math modules, imported by entry points and never emitted directly, each have a line on
 [Shared shader modules](shader-modules.md).
 
-**Entry-point shader targets:** five entry-point sources serve both renderers.
+These entry-point sources serve both renderers.
 `third_party/OxidANT/shaders/sky/sky.slang` is the sky each draws into its HDR target: the C++ engine
 compiles its `vs_vulkan_main` (`SV_VulkanVertexID`, since `SV_VertexID` needs
 draw parameters a Raspberry Pi 5's v3dv lacks) and `fs_main` to SPIR-V through
@@ -90,6 +86,7 @@ tonemap: the C++ engine compiles only its `fs_main`, behind `post.slang`'s
 bytes). `third_party/OxidANT/shaders/histogram/histogram.slang` is auto exposure: the C++ engine dispatches its three kernels as they are,
 over the same two-float exposure buffer `post.slang` reads, and `third_party/OxidANT/shaders/bloom/bloom.slang` is bloom, whose three fragment
 entries the C++ engine compiles behind `post.slang`'s vertex, as `third_party/OxidANT/shaders/ssao/ssao.slang`'s occlusion and blur
+and `third_party/OxidANT/shaders/taa/taa.slang`'s two resolves, of the scene alone and under its clouds
 ([`post-processing.md`](post-processing.md)). Every other source compiles to one target. `third_party/OxidANT/shaders/tonemap/tonemap.slang` (WGSL) and `Resources/ShadersSlang/post/post.slang` (SPIR-V) look
 like one pass but are separate sources: the C++ side's `Resources/ShadersSlang/post/post.slang`
 also composites clouds via push constants, so it never merged with the Rust
@@ -103,11 +100,14 @@ tonemap shader.
 | `third_party/OxidANT/shaders/clouds/cloud_noise.slang` | wgsl |
 | `Resources/ShadersSlang/compute/cloud_shadow_pass.slang` | spirv |
 | `Resources/ShadersSlang/compute/clouds.slang` | spirv |
+| `Resources/ShadersSlang/compute/fog_volume_pass.slang` | spirv |
 | `Resources/ShadersSlang/compute/noise_volume.slang` | spirv |
+| `Resources/ShadersSlang/compute/pose_vertices.slang` | spirv |
 | `Resources/ShadersSlang/deferred/deferred.slang` | spirv |
 | `Resources/ShadersSlang/deferred/deferred_uniform_index.slang` | spirv |
 | `third_party/OxidANT/shaders/depth_resolve/depth_resolve.slang` | wgsl |
 | `third_party/OxidANT/shaders/draw_cull/draw_cull.slang` | wgsl |
+| `third_party/OxidANT/shaders/forward/fog_volume.slang` | wgsl |
 | `third_party/OxidANT/shaders/forward/forward.slang` | wgsl |
 | `third_party/OxidANT/shaders/fxaa/fxaa.slang` | both |
 | `third_party/OxidANT/shaders/gpu_cull/gpu_cull.slang` | wgsl |
@@ -127,6 +127,7 @@ tonemap shader.
 | `Resources/ShadersSlang/raytracing/shadow.rmiss.slang` | spirv |
 | `third_party/OxidANT/shaders/sky/sky.slang` | both |
 | `third_party/OxidANT/shaders/ssao/ssao.slang` | both |
+| `third_party/OxidANT/shaders/taa/taa.slang` | both |
 | `third_party/OxidANT/shaders/tex_quad/tex_quad.slang` | wgsl |
 | `third_party/OxidANT/shaders/tonemap/tonemap.slang` | wgsl |
 | `third_party/OxidANT/shaders/tracer/trace_debug.slang` | wgsl |
@@ -134,23 +135,16 @@ tonemap shader.
 | `third_party/OxidANT/shaders/tracer/traced.slang` | wgsl |
 <!-- shader-targets:end -->
 
-CI guards: OxidANT's vector kernels, `tests/<module>_test.slang` for
-`brdf`, `noise`, `path_estimator`, `hdr_safe`, `aces`, `fullscreen`,
-`camera_ray`, `ambient`, `gltf_material`, `cascade_visibility`,
-`punctual_shadow`, `surface_lighting`, `gbuffer`, `cloud_upsample`, `drawn_sky`,
-`path_integrator`, `sun_mask`, `exposure`, `bloom_filter`, `tonemappers`, `cloud_shadow` and `light_tiles`, run every
-public function of their `common/` module once per case of
+CI guards: OxidANT's vector kernels, `tests/<module>_test.slang`, run every public
+function of their `common/` module once per case of
 `tests/vectors/<module>.json` (inputs, f64 references, a tolerance per output;
 OxidANT's `third_party/OxidANT/docs/shaders.md` § Vector kernels). Both targets are checked on a
-device: OxidANT's `shader_vectors.rs` dispatches the WGSL, and
+device. OxidANT's `shader_vectors.rs` dispatches the WGSL.
 `Integration.SharedSlangKernelsMeetTheirVectors`
-(`Test/commit/VulkanEngine/sharedShaderVectorsSuite.cpp`) the SPIR-V this
-engine's build emits from the imported manifest rows, on a headless Vulkan
-device, naming module, case and component of every miss. It loops over every
-vector file, so the next module's kernel needs no edit here. The first two
-were this engine's compile-only guards once. The table above
-excludes them (see its gating test). A spirv-only module has nothing to guard until it gains a real wgsl
-consumer, which the table below makes checkable. OxidANT's
+(`Test/commit/VulkanEngine/sharedShaderVectorsSuite.cpp`) dispatches the SPIR-V
+of this engine's build. A miss names its module, case and component. The test
+loops over every vector file, so the next kernel needs no edit here. The table above
+excludes them (see its gating test). OxidANT's
 `third_party/OxidANT/shaders/tests/volumetric_clouds_test.slang` and `third_party/OxidANT/shaders/tests/shadow_pcf_test.slang` are the
 reverse guards: SPIR-V only, they import `volumetric_clouds` with a
 `Sampler3D` and `shadow_pcf` with a `Sampler2DArrayShadow` the way the C++
@@ -173,9 +167,8 @@ the dual-target test then failed with `E30015 undefined identifier` on
 Shared-module targets: the per-`common/`-module counterpart of the table
 above, computed the same way (an import-graph walk over `shader-manifest.json`)
 and gated by the same kind of test. `tests/*.slang` count as real consumers,
-which is why `brdf` and `noise` show `both` although `noise` has no production
-wgsl consumer yet. `(unused)` would mark a module under `common/` that nothing
-imports.
+so a module that only its vector kernel imports still shows both targets.
+`(unused)` would mark a module under `common/` that nothing imports.
 
 <!-- shared-module-targets:begin -->
 | Module | Target |
@@ -199,9 +192,11 @@ imports.
 | `third_party/OxidANT/shaders/common/drawn_sky.slang` | both |
 | `Resources/ShadersSlang/common/emission.slang` | spirv |
 | `third_party/OxidANT/shaders/common/exposure.slang` | both |
+| `third_party/OxidANT/shaders/common/fog.slang` | both |
 | `third_party/OxidANT/shaders/common/fullscreen.slang` | both |
 | `third_party/OxidANT/shaders/common/gbuffer.slang` | both |
 | `third_party/OxidANT/shaders/common/gltf_material.slang` | both |
+| `third_party/OxidANT/shaders/common/gtao.slang` | both |
 | `third_party/OxidANT/shaders/common/hdr_safe.slang` | both |
 | `third_party/OxidANT/shaders/common/light_tiles.slang` | both |
 | `third_party/OxidANT/shaders/common/limits.slang` | both |
@@ -217,17 +212,24 @@ imports.
 | `Resources/ShadersSlang/common/punctual_lights.slang` | spirv |
 | `Resources/ShadersSlang/common/push_constants.slang` | spirv |
 | `Resources/ShadersSlang/common/raster_geometry.slang` | spirv |
+| `third_party/OxidANT/shaders/common/scene_depth.slang` | both |
+| `Resources/ShadersSlang/common/scene_fog.slang` | spirv |
 | `Resources/ShadersSlang/common/scene_types.slang` | spirv |
 | `Resources/ShadersSlang/common/screen_occlusion.slang` | spirv |
 | `Resources/ShadersSlang/common/shared_constants.slang` | spirv |
 | `third_party/OxidANT/shaders/common/shadow_pcf.slang` | both |
 | `third_party/OxidANT/shaders/common/sky_model.slang` | both |
+| `third_party/OxidANT/shaders/common/sky_view.slang` | both |
+| `third_party/OxidANT/shaders/common/soft_shadow.slang` | both |
+| `third_party/OxidANT/shaders/common/sun_disk.slang` | both |
 | `third_party/OxidANT/shaders/common/sun_mask.slang` | both |
 | `third_party/OxidANT/shaders/common/surface_lighting.slang` | both |
+| `third_party/OxidANT/shaders/common/temporal.slang` | both |
 | `third_party/OxidANT/shaders/common/tonemappers.slang` | both |
 | `third_party/OxidANT/shaders/common/trace_constants.slang` | both |
 | `Resources/ShadersSlang/common/traced_hit.slang` | spirv |
 | `Resources/ShadersSlang/common/uv1_slots.slang` | spirv |
+| `third_party/OxidANT/shaders/common/vertex_pose.slang` | both |
 | `third_party/OxidANT/shaders/common/volumetric_clouds.slang` | both |
 <!-- shared-module-targets:end -->
 
@@ -267,10 +269,7 @@ shades a colour. A cell names the expression or helper that reads the field on
 that path, or says "not read" and why. The asymmetries it pins, so they stop
 being rediscovered one field at a time:
 
-- `metallic` and `roughness` are a full factor-or-texture read on all four
-  paths. Until 2026-11 `path_tracing.slang` read metallic on the texture
-  branch alone, so an untextured factor (`metallic_card.gltf`'s 0.75) was
-  ignored, and had no specular lobe to use roughness with.
+- `metallic` and `roughness` are a full factor-or-texture read on all four paths.
 - `shininess` is only reachable through `roughness_factor()`'s
   negative-`roughness` fallback ("(fallback)" in its row).
 - `dissolve` is read only inside `material_masked_out()`, so a path with no MASK

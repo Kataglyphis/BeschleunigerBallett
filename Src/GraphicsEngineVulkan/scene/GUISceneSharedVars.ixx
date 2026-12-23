@@ -8,6 +8,9 @@ module;
 
 export module kataglyphis.vulkan.gui_scene_shared_vars;
 
+// Re-exported: the settings hold the scene's clock.
+export import kataglyphis.vulkan.animation_clock;
+
 // The one table of shadow-map resolutions; the combo's labels
 // (GUISceneSharedVars::available_shadow_map_resolutions) and every consumer
 // of shadow_map_res_index must derive from this array instead of re-typing
@@ -39,9 +42,18 @@ export inline constexpr float kMinCloudMeshOffset = -200.0F;
 export inline constexpr float kMaxCloudMeshOffset = 400.0F;
 // Either way along each axis; 100 in both renderers (owner 2026-11-19).
 export inline constexpr float kMaxCloudWindSpeed = 100.0F;
-// The Sun's controls: Radiance, Ambient, and each axis of the Direction drag (the way the light travels).
+// The Sun's controls: Radiance, Size, Ambient, and each axis of the Direction drag (the way the light travels).
 export inline constexpr float kMaxSunRadiance = 50.0F;
+// Degrees across; 0 is a hard sun.
+export inline constexpr float kMaxSunAngularSize = 10.0F;
 export inline constexpr float kMaxAmbient = 2.0F;
+// The computed sky's Haze: 0 is clean air, 1 a clear day's.
+export inline constexpr float kMaxAtmosphereHaze = 10.0F;
+// The fog's controls: the share it hides a scene's size away, its height in such sizes, and phase_HG's g.
+export inline constexpr float kMaxFogDensity = 0.95F;
+export inline constexpr float kMinFogHeight = 0.02F;
+export inline constexpr float kMaxFogHeight = 2.0F;
+export inline constexpr float kMaxFogGlow = 0.9F;
 export inline constexpr float kMaxSunDirectionAxis = 1.0F;
 
 // Clamps out-of-range indices into [0, kShadowMapResolutionCount - 1] rather
@@ -82,6 +94,8 @@ export struct GUISceneSharedVars
     float directional_light_color[3] = { 1.f, 0.97f, 0.92f };
     // Towards the Sun, as OxidANT stores it; the Sun tab shows and edits the way the light travels.
     float directional_light_direction[3] = { 0.5f, 0.8f, 0.3f };
+    // Degrees across, the real sun's: how fast shadows soften with the distance to what casts them.
+    float directional_light_angular_size = 0.53f;
     // How strongly the sky lights the scene: the analytic ambient's scale, the Sky tab's Ambient slider.
     float directional_light_ambient = 0.35f;
 
@@ -91,6 +105,8 @@ export struct GUISceneSharedVars
     // needing a measurement of the 4x memory jump index 3 would cost.
     int shadow_map_res_index = 2;
     bool shadow_resolution_changed = false;
+    // OxidANT's ShadowSettings::soft_edges: the sun's size spreads an edge in the maps' filter, not pcf_radius alone.
+    bool soft_shadow_edges = true;
     int num_shadow_cascades = 3;// must stay <= CASCADE_COUNT (SceneUBO array size)
     int pcf_radius = 2;
     float cascaded_shadow_intensity = 0.65f;
@@ -141,6 +157,14 @@ export struct GUISceneSharedVars
 
     // Skybox
     bool skybox_enabled = true;
+    // OxidANT's AtmosphereSettings: the sky computed from the sun and the air in the photo's place.
+    bool atmosphere_enabled = false;
+    float atmosphere_haze = 1.0F;
+    // Fog over the scene's bottom, measured in the scene's own size: OxidANT's FogSettings.
+    bool fog_enabled = false;
+    float fog_density = 0.4F;
+    float fog_height = 0.2F;
+    float fog_glow = 0.6F;
 
     // Camera
     // 45 mirrors Camera's own default (Camera.cpp's NDEBUG and debug
@@ -161,4 +185,7 @@ export struct GUISceneSharedVars
     bool model_transform_changed = false;
     float model_position[3] = { 0.f, 0.f, 0.f };
     float model_rotation[3] = { 0.f, 0.f, 0.f };
+
+    // The app plays it on every frame, and a load that lands starts it over.
+    Kataglyphis::AnimationClock animation;
 };

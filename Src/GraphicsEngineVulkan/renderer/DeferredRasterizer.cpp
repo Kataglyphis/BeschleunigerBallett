@@ -16,6 +16,7 @@
 #include "common/ImageBarrierHelper.hpp"
 #include "common/PipelineLayoutHelper.hpp"
 #include "common/RenderingHelper.hpp"
+#include "common/SceneDepth.hpp"
 #include "common/Utilities.hpp"
 #include "common/ViewportHelper.hpp"
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
@@ -178,8 +179,8 @@ void DeferredRasterizer::createPipelines(std::span<const vk::DescriptorSetLayout
     debug::nameObject(device->getLogicalDevice(), geometryPipelineLayout, "g-buffer layout");
 
     PipelineBuilder geometryPipelineBuilder;
-    // LessEqual, as the forward pass tests: a depth tie goes to the last draw on both paths.
-    geometryPipelineBuilder.setDepthCompareOp(vk::CompareOp::eLessOrEqual);
+    // As the forward pass tests: a depth tie goes to the last draw on both paths.
+    geometryPipelineBuilder.setDepthCompareOp(kNearerOrLevel);
     geometryPipeline =
       geometryPipelineBuilder.setShaderStages({ geomStages.stages().begin(), geomStages.stages().end() })
         .setVertexInput({ bindingDescription }, { attributeDescriptions.begin(), attributeDescriptions.end() })
@@ -332,7 +333,7 @@ void DeferredRasterizer::recordCommands(vk::CommandBuffer &commandBuffer,
           vk::ImageLayout::eUndefined,
           vk::ImageLayout::eDepthStencilAttachmentOptimal,
           vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests
-            | vk::PipelineStageFlagBits2::eComputeShader,
+            | vk::PipelineStageFlagBits2::eFragmentShader | vk::PipelineStageFlagBits2::eComputeShader,
           vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
           vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests,
           vk::AccessFlagBits2::eDepthStencilAttachmentRead | vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
@@ -363,7 +364,7 @@ void DeferredRasterizer::recordCommands(vk::CommandBuffer &commandBuffer,
       vk::ImageLayout::eDepthStencilAttachmentOptimal,
       vk::AttachmentLoadOp::eClear,
       vk::AttachmentStoreOp::eStore,
-      vk::ClearValue{ vk::ClearDepthStencilValue{ 1.0F, 0 } });
+      vk::ClearValue{ vk::ClearDepthStencilValue{ FAR_DEPTH, 0 } });
     commandBuffer.beginRendering(buildRenderingInfo(targetExtent, gbuffer_attachments, &depth_attachment));
 
     setFullExtentViewportAndScissor(commandBuffer, targetExtent);

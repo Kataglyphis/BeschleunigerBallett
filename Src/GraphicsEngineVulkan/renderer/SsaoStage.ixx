@@ -21,11 +21,12 @@ export namespace Kataglyphis::VulkanRendererInternals {
 // The depth SSAO reads: the forward path's prepass, or the deferred path's G-buffer.
 enum class SsaoDepthSource : std::uint8_t { ForwardPrepass = 0, Deferred = 1 };
 
-// OxidANT's ssao.slang at half resolution: depth-only occlusion, then its 3x3 blur, which the lit passes' ambient reads.
+// OxidANT's ssao.slang at half size; the lit passes bring it up (gtao_upsample) and darken their ambient light by it.
 class SsaoStage
 {
   public:
-    static constexpr vk::Format kFormat = vk::Format::eR8Unorm;
+    // The occlusion, and the nearness that tells its surface from the one behind it.
+    static constexpr vk::Format kFormat = vk::Format::eR16G16Sfloat;
 
     SsaoStage();
 
@@ -43,13 +44,14 @@ class SsaoStage
     void shaderHotReload();
 
     // Reads `source`'s depth in eShaderReadOnlyOptimal; leaves the blurred occlusion there for the lit fragments.
+    // `radius` is how far away an occluder still hides the sky, in scene units.
     void recordCommands(vk::CommandBuffer commandBuffer,
       uint32_t imageIndex,
       SsaoDepthSource source,
-      const glm::mat4 &projection);
+      const glm::mat4 &projection,
+      float radius);
 
     [[nodiscard]] Kataglyphis::Texture &getOcclusion() { return *blurred; }
-    [[nodiscard]] vk::Sampler getSampler() const { return sampler; }
     [[nodiscard]] vk::Extent2D getExtent() const { return extent; }
     // Both half-resolution targets, for the scene-target footprint.
     [[nodiscard]] std::array<Kataglyphis::Texture *, 2> targetTextures() const { return { raw.get(), blurred.get() }; }
@@ -67,7 +69,6 @@ class SsaoStage
     std::unique_ptr<Kataglyphis::Texture> raw{};
     std::unique_ptr<Kataglyphis::Texture> blurred{};
     std::vector<VulkanBuffer> uniforms{};
-    vk::Sampler sampler{};
     // Per source, one occlusion set per swapchain image; then per source the blur's.
     DescriptorSetGroup descriptors;
 

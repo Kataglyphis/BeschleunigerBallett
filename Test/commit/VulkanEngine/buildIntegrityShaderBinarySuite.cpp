@@ -563,11 +563,11 @@ TEST(BuildIntegrity, ActivePipelineShadersHaveCompiledBinaries)
 
     const auto referenced = collect_spirv_paths_referenced_by_sources(repo_root);
     // Catches a scanner that silently finds nothing; raise this floor when a pass is added, never lower it.
-    ASSERT_GE(referenced.size(), 22U)
+    ASSERT_GE(referenced.size(), 26U)
       << "collect_spirv_paths_referenced_by_sources found only " << referenced.size()
-      << " .spv reference(s) under Src/ - expected at least 22 from Rasterizer.cpp, DeferredRasterizer.cpp, "
-         "PostStage.cpp, FxaaStage.cpp, SkyBox.cpp, CascadedShadowMap.cpp, Clouds.cpp, Raytracing.cpp and "
-         "PathTracing.cpp. "
+      << " .spv reference(s) under Src/ - expected at least 26 from Rasterizer.cpp, DeferredRasterizer.cpp, "
+         "TemporalStage.cpp, PostStage.cpp, FxaaStage.cpp, SkyBox.cpp, CascadedShadowMap.cpp, Clouds.cpp, "
+         "FogStage.cpp, Raytracing.cpp and PathTracing.cpp. "
          "Did a source stop using a literal `.spv` string or the `slang_spv_dir` naming convention?";
 
     std::vector<std::string> missing;
@@ -706,6 +706,7 @@ TEST(BuildIntegrity, SharedConstantsMatchTheCompiledHostValues)
     EXPECT_EQ(shader.at("ACCUMULATION_IMAGE_BINDING"), ACCUMULATION_IMAGE_BINDING);
     EXPECT_EQ(shader.at("TRACED_DEPTH_IMAGE_BINDING"), TRACED_DEPTH_IMAGE_BINDING);
     EXPECT_EQ(shader.at("SKYBOX_CUBEMAP_BINDING"), SKYBOX_CUBEMAP_BINDING);
+    EXPECT_EQ(shader.at("SKY_VIEW_BINDING"), SKY_VIEW_BINDING);
     EXPECT_EQ(shader.at("GBUFFER_NORMAL_BINDING"), GBUFFER_NORMAL_BINDING);
     EXPECT_EQ(shader.at("GBUFFER_ALBEDO_BINDING"), GBUFFER_ALBEDO_BINDING);
     EXPECT_EQ(shader.at("GBUFFER_MATERIAL_BINDING"), GBUFFER_MATERIAL_BINDING);

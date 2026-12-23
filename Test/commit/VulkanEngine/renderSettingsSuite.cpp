@@ -31,6 +31,8 @@ RenderSettings settingsWithEveryRequestRaised()
     settings.scene.model_rotation[1] = 45.0F;
     settings.scene.shadow_map_res_index = 1;
     settings.scene.num_shadow_cascades = 2;
+    settings.scene.animation =
+      Kataglyphis::AnimationClock{ .clip = 2, .playing = false, .speed = 0.5F, .timeS = 1.25F };
     return settings;
 }
 
@@ -63,6 +65,22 @@ TEST(RenderSettingsUnit, FeedbackWithoutALoadKeepsTheSelectionAndTheTransform)
     EXPECT_FLOAT_EQ(settings.scene.model_rotation[1], 45.0F);
     EXPECT_EQ(settings.scene.shadow_map_res_index, 1);
     EXPECT_EQ(settings.scene.num_shadow_cascades, 2);
+    EXPECT_EQ(settings.scene.animation.clip, 2U) << "a frame without a load must not restart the clip";
+    EXPECT_FLOAT_EQ(settings.scene.animation.timeS, 1.25F);
+}
+
+// Another file's clips are not the ones the clock counted, so every load starts at its first clip's start, playing.
+TEST(RenderSettingsUnit, APublishedLoadRestartsTheAnimationClock)
+{
+    RenderSettings settings = settingsWithEveryRequestRaised();
+    RendererFeedback feedback;
+    feedback.publishedModelIndex = 5;
+    applyRendererFeedback(settings, feedback);
+
+    EXPECT_EQ(settings.scene.animation.clip, 0U);
+    EXPECT_TRUE(settings.scene.animation.playing);
+    EXPECT_FLOAT_EQ(settings.scene.animation.speed, 1.0F);
+    EXPECT_FLOAT_EQ(settings.scene.animation.timeS, 0.0F);
 }
 
 // A load places the model at the identity, so the inspector must restart there on the row the load names.

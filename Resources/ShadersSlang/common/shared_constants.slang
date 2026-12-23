@@ -19,13 +19,15 @@ static const int PUNCTUAL_SHADOW_MAP_BINDING = 7;
 static const int IBL_IRRADIANCE_BINDING = 8;
 static const int IBL_PREFILTERED_BINDING = 9;
 static const int IBL_BRDF_LUT_BINDING = 10;
-// SSAO's half-resolution occlusion (SsaoStage), which the raster paths' ambient light takes.
+// SSAO's half-size occlusion (SsaoStage), which the raster paths' ambient light takes.
 static const int SSAO_BINDING = 11;
 // The tile-light grid the raster lighting reads: each tile's [count, offset], then the light indices behind them.
 static const int TILE_LIGHT_GRID_BINDING = 12;
 static const int TILE_LIGHT_INDICES_BINDING = 13;
 // The clouds' optical depth towards the sun (OxidANT's cloud_shadow.slang), which every lit pass reads.
 static const int CLOUD_SHADOW_BINDING = 14;
+// The share of the sun's light that reaches the fog (OxidANT's fog.slang), which every pass that draws the scene reads.
+static const int FOG_VOLUME_BINDING = 15;
 
 // Ray-tracing set (ray- and path-traced shaders only).
 static const int TLAS_BINDING = 0;
@@ -36,6 +38,8 @@ static const int ACCUMULATION_IMAGE_BINDING = 2;
 static const int TRACED_DEPTH_IMAGE_BINDING = 3;
 // The skybox's cube map, which a path-traced bounce that misses samples as the sky it draws.
 static const int SKYBOX_CUBEMAP_BINDING = 4;
+// The computed sky's table (OxidANT's sky_view.slang), which a camera ray that misses reads while that sky shows.
+static const int SKY_VIEW_BINDING = 5;
 
 // G-buffer textures (set 1), sampled by the deferred lighting pass.
 static const int GBUFFER_NORMAL_BINDING = 0;

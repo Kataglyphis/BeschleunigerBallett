@@ -158,6 +158,8 @@ struct EngineHarness
         gui->setOverlayVisible(false);
         // The goldens grade pixels FXAA would move; FxaaSmoothsTheRasterStaircaseAndLeavesFlatRegionsAlone turns it on.
         settings.renderer.fxaaMode = FxaaMode::Off;
+        // A mean over the last frames would hide which one drew what; the TemporalAa goldens turn it on.
+        settings.renderer.temporal_aa = false;
         // Frames unpaced by the display, as before; VsyncTogglesBetweenFifoAndAnUncappedMode turns VSync on.
         settings.renderer.vsync = false;
         // The goldens grade the frame as before the post chain: manual exposure at 0 EV multiplies by exactly 1.
@@ -167,6 +169,8 @@ struct EngineHarness
         settings.renderer.bloom_strength = 0.0F;
         // The goldens predate SSAO; SsaoDarkensTheAmbientLightAndNeverTheDirectLight turns it on.
         settings.renderer.ssao_strength = 0.0F;
+        // The goldens predate the sun's size; AShadowsEdgeSpreadsOverTheSunsDiskInEveryMode gives it one.
+        settings.scene.directional_light_angular_size = 0.0F;
         // The goldens grade exact display bytes; DitherBreaksAGradientsBandsAndKeepsItsMean turns the dither on.
         settings.renderer.dither = false;
         renderer =
@@ -330,6 +334,27 @@ inline std::optional<GltfVariant>
   write_gltf_variant(const char *fixture, const char *file_name, const std::function<void(nlohmann::json &)> &edit)
 { return GltfVariant::create(sceneConfig::resolveModelPath(fixture), file_name, edit); }
 
+// A picture the renderer saved, as RGBA8; empty where there is none.
+struct SavedPicture
+{
+    uint32_t width = 0;
+    uint32_t height = 0;
+    std::vector<uint8_t> rgba;
+};
+
+inline SavedPicture read_png(const std::filesystem::path &path)
+{
+    int width = 0;
+    int height = 0;
+    int channels = 0;
+    stbi_uc *png = stbi_load(path.string().c_str(), &width, &height, &channels, STBI_rgb_alpha);
+    if (png == nullptr) { return {}; }
+    SavedPicture picture{ static_cast<uint32_t>(width), static_cast<uint32_t>(height), {} };
+    picture.rgba.assign(png, png + static_cast<size_t>(picture.width) * picture.height * 4U);
+    stbi_image_free(png);
+    return picture;
+}
+
 // Largest per-channel difference of one pixel between two RGBA8 captures.
 inline int channel_delta(const std::vector<uint8_t> &a, const std::vector<uint8_t> &b, size_t pixel)
 {
@@ -460,7 +485,7 @@ inline std::vector<bool> shadow_core(const std::vector<GroundPixel> &predicted, 
 }
 
 // The renderer's own camera matrices (VulkanRenderer::updateUniforms), so a predicted pixel is the rendered one.
-inline glm::mat4 harness_inverse_view_projection(EngineHarness &harness, uint32_t width, uint32_t height)
+inline glm::mat4 harness_view_projection(EngineHarness &harness, uint32_t width, uint32_t height)
 {
     const auto &viewport = harness.settings.renderer.scene_viewport;
     const Kataglyphis::ViewportFraction rect =
@@ -471,8 +496,11 @@ inline glm::mat4 harness_inverse_view_projection(EngineHarness &harness, uint32_
                                    Kataglyphis::viewportAspectRatio(width, height, rect),
                                    camera.get_near_plane(),
                                    camera.get_far_plane());
-    return glm::inverse(projection * camera.calculate_viewmatrix());
+    return projection * camera.calculate_viewmatrix();
 }
+
+inline glm::mat4 harness_inverse_view_projection(EngineHarness &harness, uint32_t width, uint32_t height)
+{ return glm::inverse(harness_view_projection(harness, width, height)); }
 
 // A card in front of the golden view; the variable x_name, MASK_Y, MASK_Z and MASK_SCALE tune it without a rebuild.
 inline glm::mat4 card_placement(const char *x_name, float x, float turn_degrees = 0.0F)
@@ -492,6 +520,25 @@ inline glm::mat4 panel_free_card_placement() { return card_placement("CARD_X", 5
 // The inside of the card panel_free_card_placement frames, so a mean measures the card and not the sky around it.
 inline Crop panel_free_card_box(uint32_t w, uint32_t h)
 { return Crop{ (w * 80U) / 100U, (w * 90U) / 100U, (h * 42U) / 100U, (h * 58U) / 100U }; }
+
+// The glTF node that makes the fixtures' card, a unit square facing +z, a parallelogram with the sides `u` and `v`.
+inline nlohmann::json card_node(const glm::vec3 &centre, const glm::vec3 &u, const glm::vec3 &v)
+{
+    const glm::vec3 n = glm::normalize(glm::cross(u, v));
+    return { { "matrix",
+      { u.x, u.y, u.z, 0.0, v.x, v.y, v.z, 0.0, n.x, n.y, n.z, 0.0, centre.x, centre.y, centre.z, 1.0 } } };
+}
+
+// One colour from both sides, whatever lights it, and glass below alpha 1; its file must name KHR_materials_unlit.
+inline nlohmann::json unlit_material(const glm::dvec4 &color)
+{
+    nlohmann::json material;
+    material["pbrMetallicRoughness"]["baseColorFactor"] = { color.r, color.g, color.b, color.a };
+    material["doubleSided"] = true;
+    if (color.a < 1.0) { material["alphaMode"] = "BLEND"; }
+    material["extensions"]["KHR_materials_unlit"] = nlohmann::json::object();
+    return material;
+}
 
 // The emissive card's quad as one glTF node per entry, each with its own material and so its own mesh.
 inline void make_card_scene(nlohmann::json &gltf,

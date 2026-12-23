@@ -133,7 +133,8 @@ constexpr WorldBox TOP_DOWN_CASTER{ glm::vec3(-2.0F, 4.0F, -2.0F), glm::vec3(2.0
 GroundShadowPrediction top_down_prediction(glm::vec3 light_travel)
 {
     const glm::mat4 view = glm::lookAt(glm::vec3(0.0F, 50.0F, 0.0F), glm::vec3(0.0F), glm::vec3(0.0F, 0.0F, -1.0F));
-    const glm::mat4 projection = glm::ortho(-10.0F, 10.0F, -10.0F, 10.0F, 1.0F, 100.0F);
+    // Swapped planes give the camera's reversed depth.
+    const glm::mat4 projection = glm::ortho(-10.0F, 10.0F, -10.0F, 10.0F, 100.0F, 1.0F);
     return predict_ground_shadow(
       glm::inverse(projection * view), TOP_DOWN_SIZE, TOP_DOWN_SIZE, TOP_DOWN_GROUND, TOP_DOWN_CASTER, light_travel);
 }

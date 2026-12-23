@@ -45,15 +45,23 @@ struct RenderStageResize
 
 // The built-in stages' slots; a new stage takes a free value between them.
 namespace RenderStageOrder {
+    // Only on a frame a clip moved a mesh for, or a traced one after such raster frames.
+    inline constexpr int Pose = 50;
+    // Only on a frame the computed sky changed for; the lit passes sample what it bakes.
+    inline constexpr int SkyBake = 75;
     inline constexpr int ShadowCascades = 100;
     // Only while the scene has a shadowed point or spot light.
     inline constexpr int PunctualShadows = 150;
     // Only while the clouds cast shadows and their shape or the sun changed since the last bake.
     inline constexpr int CloudShadow = 175;
+    // Only while something shadows the fog; the main stage's passes read it.
+    inline constexpr int FogVolume = 180;
     inline constexpr int Main = 200;
     inline constexpr int Clouds = 300;
     // Only while the clouds march at half resolution.
     inline constexpr int CloudUpsample = 350;
+    // Only with temporal anti-aliasing on, and never on a path-traced frame; it takes the clouds into the scene.
+    inline constexpr int Temporal = 375;
     // Only with auto exposure on.
     inline constexpr int Histogram = 400;
     inline constexpr int ExposureReduce = 410;

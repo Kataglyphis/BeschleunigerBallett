@@ -15,6 +15,7 @@
 
 #include "BuildIntegrityScan.hpp"
 #include "renderer/PathTracingDispatch.hpp"
+#include "renderer/PoseDispatch.hpp"
 
 using namespace Kataglyphis::TestSupport::BuildIntegrity;
 
@@ -312,6 +313,19 @@ TEST(BuildIntegrity, PathTracingDispatchMatchesTheShaderWorkgroupSize)
     EXPECT_EQ((*path_tracing_threads)[2], 1)
       << path_tracing_path.string() << "'s [numthreads(" << (*path_tracing_threads)[0] << ", "
       << (*path_tracing_threads)[1] << ", " << (*path_tracing_threads)[2] << ")] Z is not 1";
+}
+
+// A larger group than the shader's would leave vertices at the file's pose, in the drawn and the traced mesh alike.
+TEST(BuildIntegrity, PoseDispatchMatchesTheShaderWorkgroupSize)
+{
+    ASSERT_FALSE(repoRoot().empty()) << "could not locate the repository root";
+    const fs::path pose_path = slangRoot() / "compute" / "pose_vertices.slang";
+    const auto threads = parse_numthreads(pose_path);
+    ASSERT_TRUE(threads.has_value()) << "no [numthreads(...)] attribute found in " << pose_path.string();
+    EXPECT_EQ((*threads)[0], static_cast<int>(Kataglyphis::kPoseWorkgroupSize))
+      << pose_path.string() << "'s X does not match PoseDispatch.hpp's kPoseWorkgroupSize";
+    EXPECT_EQ((*threads)[1], 1) << pose_path.string() << " poses a line of vertices, so Y must be 1";
+    EXPECT_EQ((*threads)[2], 1) << pose_path.string() << " poses a line of vertices, so Z must be 1";
 }
 
 // TMin and TMax assume a unit bounce direction (see docs/source/path-tracing.md's Bounce bullet).

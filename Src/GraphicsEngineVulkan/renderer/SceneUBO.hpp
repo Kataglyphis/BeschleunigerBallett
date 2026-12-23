@@ -1,5 +1,6 @@
 // Host mirror of the scene UBO; BuildIntegrity.SharedStructOffsetsMatchTheCompiledSpirv pins its layout.
 #pragma once
+#include "common/Fog.hpp"
 #include "common/HostDeviceGlmAliases.hpp"
 #include "common/host_device_shared_vars.hpp"
 
@@ -44,13 +45,18 @@ struct SceneUBO
     // The sky's hemisphere means the clouds scatter; both .w are filler.
     vec4 cloudAmbientTop;
     vec4 cloudAmbientBottom;
-    // x: 1 when the skybox's baked maps light the scene (AmbientMaps), y: the prefiltered map's top mip.
+    // x: 1 when the skybox's baked maps light the scene (AmbientMaps), y: the prefiltered map's top mip, z: their yaw.
     vec4 iblParams;
-    // x: SSAO strength (0 off), yz: 1 / the scene extent, the occlusion's uv at a fragment.
+    // x: SSAO strength (0 off), y: the depth of a point infinitely far away, which gtao_nearness measures from; zw unused.
     vec4 screenOcclusion;
     // xy: the tile grid's tiles across and down, 0 shading every light (light_tiles.slang); zw unused.
     uvec4 lightTiles;
     // x: 1 while the clouds shadow the sun, so CLOUD_SHADOW_BINDING holds this frame's bake; yzw are filler.
     vec4 cloudShadow;
+    // x: the tangent of the sun's angular radius, 0 for a hard sun; yzw are filler.
+    vec4 sunDisk;
+    // The sunlit ground's radiance under a photo sky, 0 where the bake holds a ground; .w is filler.
+    vec4 skyGround;
+    FogParams fog;
 };
 }// namespace Kataglyphis::VulkanRendererInternals

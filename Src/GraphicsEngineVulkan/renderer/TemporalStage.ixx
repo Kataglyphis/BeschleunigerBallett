@@ -1,0 +1,114 @@
+module;
+
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <vector>
+#include <vulkan/vulkan.hpp>
+
+#include "renderer/TemporalScene.hpp"
+#include "renderer/TemporalView.hpp"
+
+export module kataglyphis.vulkan.temporal_stage;
+
+import kataglyphis.vulkan.bloom_stage;
+import kataglyphis.vulkan.buffer;
+import kataglyphis.vulkan.descriptor_set_group;
+import kataglyphis.vulkan.device;
+import kataglyphis.vulkan.texture;
+
+export namespace Kataglyphis::VulkanRendererInternals {
+
+// What one frame's resolve reads besides the last mean.
+struct TemporalPictures
+{
+    // The HDR target in eShaderReadOnlyOptimal, which takes the resolved picture and is left in that layout.
+    vk::Image scene{};
+    vk::ImageView sceneView{};
+    // The depth it was drawn with.
+    vk::ImageView depthView{};
+    vk::ImageLayout depthLayout = vk::ImageLayout::eUndefined;
+    // Premultiplied, composited over the scene first where `clouded`; else any readable picture.
+    vk::ImageView cloudView{};
+    vk::ImageLayout cloudLayout = vk::ImageLayout::eUndefined;
+    bool clouded = false;
+    vk::Buffer exposure{};
+};
+
+// OxidANT's taa.slang: the scene under its clouds joins the last frames' mean before the histogram, bloom and post.
+class TemporalStage
+{
+  public:
+    // The HDR target's, into which the resolved picture is copied. a: the frames a pixel's mean spans.
+    static constexpr vk::Format kFormat = vk::Format::eR16G16B16A16Sfloat;
+
+    // The last resolved picture and the one before it, whose place the next takes, and what the last was drawn from.
+    struct Mean
+    {
+        std::array<std::unique_ptr<Kataglyphis::Texture>, 2> pictures{};
+        vk::Extent2D extent{};
+        std::uint32_t newest{ 0 };
+        TemporalView view{};
+        std::optional<TemporalScene> scene{};
+    };
+
+    TemporalStage();
+
+    TemporalStage(const TemporalStage &) = delete;
+    TemporalStage &operator=(const TemporalStage &) = delete;
+
+    void init(const std::shared_ptr<VulkanDevice> &in_device, uint32_t swapchainImages);
+    // A set and a uniform buffer per swapchain image, and pictures of the new extent where there are any.
+    void recreateFrameResources(vk::CommandPool commandPool, vk::Extent2D sceneExtent, uint32_t swapchainImages);
+    void shaderHotReload();
+
+    // The pictures exist only while the stage runs. The pool records the one-off clear that leaves them sampleable.
+    [[nodiscard]] bool hasTargets() const { return mean.pictures[0] != nullptr; }
+    void createTargets(vk::CommandPool commandPool, vk::Extent2D sceneExtent);
+    // Handed out, so the frames in flight that still read them can finish first, or a screenshot can draw meanwhile.
+    [[nodiscard]] Mean takeMean();
+    void giveMean(Mean &&taken);
+    // Both pictures, for the scene-target footprint; null while released.
+    [[nodiscard]] std::array<Kataglyphis::Texture *, 2> targetTextures() const
+    { return { mean.pictures[0].get(), mean.pictures[1].get() }; }
+
+    // `projection` moved to the frame's sample of every pixel; unmoved where nothing is resolved and the mean restarts.
+    [[nodiscard]] glm::mat4
+      frameProjection(const glm::mat4 &view, const glm::mat4 &projection, vk::Extent2D sceneExtent, bool resolves);
+    // The next frame stands alone: another scene, or one whose recording never ran.
+    void restart() { mean.view.restart(); }
+
+    // Whether recordCommands can resolve a frame.
+    [[nodiscard]] bool ready() const
+    { return hasTargets() && !descriptors.sets().empty() && static_cast<bool>(scenePipeline); }
+
+    // The image's last frame must be done: its set and uniforms are rewritten.
+    void recordCommands(vk::CommandBuffer commandBuffer,
+      uint32_t imageIndex,
+      const TemporalPictures &pictures,
+      const TemporalScene &scene);
+
+    void cleanUp();
+
+    ~TemporalStage();
+
+  private:
+    std::shared_ptr<VulkanDevice> device{ nullptr };
+
+    Mean mean{};
+    std::vector<VulkanBuffer> uniforms{};
+    DescriptorSetGroup descriptors;
+
+    vk::PipelineLayout pipelineLayout{};
+    vk::Pipeline scenePipeline{};
+    vk::Pipeline cloudedPipeline{};
+
+    void createSets(uint32_t swapchainImages);
+    void releaseSets();
+    void createPipelines();
+    void destroyPipelines();
+    void writeSet(uint32_t imageIndex, const TemporalPictures &pictures, vk::ImageView last);
+};
+
+}// namespace Kataglyphis::VulkanRendererInternals

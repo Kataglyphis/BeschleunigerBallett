@@ -145,7 +145,7 @@ jobs:
     name: GPU-assisted validation (llvmpipe)
     if: ${{ github.event.schedule == '17 3 * * 0' || inputs.gpu-av }}
     runs-on: ubuntu-26.04
-    # A debug build like clang-tests', then the list's goldens: 607 s with GPU-AV, 319 s without, on 6 aarch64 cores.
+    # clang-tests' debug build, then the list's goldens: eight took 607 s with GPU-AV, 319 s without, on 6 aarch64 cores.
     timeout-minutes: 120
     steps:
       - name: Prepare host

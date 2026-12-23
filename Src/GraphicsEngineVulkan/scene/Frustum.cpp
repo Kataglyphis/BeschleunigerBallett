@@ -32,9 +32,9 @@ FrustumPlanes extractFrustumPlanes(const glm::mat4 &m)
     planes[1] = normalizePlane(row3 - row0);// right
     planes[2] = normalizePlane(row3 + row1);// bottom
     planes[3] = normalizePlane(row3 - row1);// top
-    // Near is row2 alone, not OpenGL's row3 + row2: GLM_FORCE_DEPTH_ZERO_TO_ONE makes it clip.z >= 0.
-    planes[4] = normalizePlane(row2);// near
-    planes[5] = normalizePlane(row3 - row2);// far
+    // clip.z >= 0, not OpenGL's row3 + row2, since the depth runs over 0..1: a light's near plane, the camera's far one.
+    planes[4] = normalizePlane(row2);
+    planes[5] = normalizePlane(row3 - row2);
     return planes;
 }
 
@@ -62,7 +62,7 @@ namespace {
         return true;
     }
 
-    /// Index of the near plane in the array extractFrustumPlanes builds.
+    /// Index of a light's near plane in the array extractFrustumPlanes builds.
     constexpr int kNearPlaneIndex = 4;
 }// namespace
 

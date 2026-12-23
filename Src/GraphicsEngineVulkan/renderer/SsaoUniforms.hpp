@@ -7,7 +7,7 @@ struct SsaoUniforms
 {
     mat4 proj;
     mat4 inv_proj;
-    // x: radius, y: bias, z: intensity, w: unused.
+    // x: how far away an occluder still hides the sky, in view space; yzw: unused.
     vec4 params;
 };
 

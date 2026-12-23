@@ -12,13 +12,21 @@ using Kataglyphis::VulkanRendererInternals::PathTracingHistoryKey;
 
 namespace {
 
+using Kataglyphis::FogParams;
 using Kataglyphis::VulkanRendererInternals::DirectionalLightData;
 using Kataglyphis::VulkanRendererInternals::makePathTracingHistoryKey;
 using Kataglyphis::VulkanRendererInternals::PathTracingFurnace;
+using Kataglyphis::VulkanRendererInternals::PathTracingSky;
+
+// The tangent of the default sun's angular radius.
+constexpr float kSunTanRadius = 0.004625F;
 
 // The renderer's own key for `light`, so the tests hold whatever the key keeps of it.
-auto key_for(const DirectionalLightData &light) -> PathTracingHistoryKey
-{ return makePathTracingHistoryKey(glm::mat4(1.0F), glm::mat4(1.0F), light, 4, 3, true, PathTracingFurnace{}); }
+auto key_for(const DirectionalLightData &light, float sunTanRadius = kSunTanRadius) -> PathTracingHistoryKey
+{
+    return makePathTracingHistoryKey(
+      glm::mat4(1.0F), glm::mat4(1.0F), light, sunTanRadius, 4, 3, PathTracingSky{}, PathTracingFurnace{}, FogParams{});
+}
 
 auto make_key() -> PathTracingHistoryKey
 {
@@ -44,6 +52,16 @@ TEST(PathTracingHistoryUnit, ALightDirectionChangeInvalidatesTheHistory)
       .direction = glm::vec4(1.0F, 0.0F, 0.0F, 0.35F), .color = glm::vec4(1.0F, 1.0F, 1.0F, 2.0F) });
 
     EXPECT_TRUE(a != b);
+}
+
+// Every path draws a point of the sun's disk, so a mean across two sizes holds two penumbrae.
+TEST(PathTracingHistoryUnit, ASunSizeChangeInvalidatesTheHistory)
+{
+    const DirectionalLightData light{ .direction = glm::vec4(0.0F, -1.0F, 0.0F, 0.35F),
+        .color = glm::vec4(1.0F, 1.0F, 1.0F, 2.0F) };
+
+    EXPECT_TRUE(key_for(light) == key_for(light));
+    EXPECT_TRUE(key_for(light) != key_for(light, 2.0F * kSunTanRadius)) << "the Size slider kept the mean";
 }
 
 // Radiance rides in .w, which an rgb-only comparison would drop.
@@ -75,14 +93,30 @@ TEST(PathTracingHistoryUnit, ProjectionChangeInvalidatesTheHistory)
     EXPECT_TRUE(a != b);
 }
 
-// A bounce that misses sees the cube map or the navy, so the toggle changes what the mean converges to.
-TEST(PathTracingHistoryUnit, ASkyboxToggleInvalidatesTheHistory)
+// A ray that misses sees the photo, the navy or the computed sky, so another one changes what the mean converges to.
+TEST(PathTracingHistoryUnit, AnotherSkyInvalidatesTheHistory)
 {
     const PathTracingHistoryKey a = make_key();
-    PathTracingHistoryKey b = make_key();
-    b.skyboxEnabled = !a.skyboxEnabled;
+    PathTracingHistoryKey another_mode = make_key();
+    another_mode.sky.mode = a.sky.mode + 1.0F;
+    EXPECT_TRUE(a != another_mode);
 
-    EXPECT_TRUE(a != b);
+    // Haze under a set sun changes the computed sky but not the light on the scene, so only the revision tells.
+    PathTracingHistoryKey baked_again = make_key();
+    baked_again.sky.revision = a.sky.revision + 1U;
+    EXPECT_TRUE(a != baked_again);
+}
+
+// Every camera ray ends in the fog, so a mean across a change of it would hold the old air.
+TEST(PathTracingHistoryUnit, AnotherFogInvalidatesTheHistory)
+{
+    const PathTracingHistoryKey clear = make_key();
+    PathTracingHistoryKey foggy = make_key();
+    foggy.fog.air.x = 0.5F;
+    EXPECT_TRUE(clear != foggy);
+    PathTracingHistoryKey glowing = foggy;
+    glowing.fog.sky.w = 0.6F;
+    EXPECT_TRUE(foggy != glowing);
 }
 
 // The Ambient slider moves dirLight.direction.w, which scales the sky a path-traced bounce sees, so it restarts the mean.
@@ -152,10 +186,12 @@ auto key_with_clouds(const std::optional<CloudShadowKey> &clouds) -> PathTracing
       glm::mat4(1.0F),
       DirectionalLightData{
         .direction = glm::vec4(0.0F, -1.0F, 0.0F, 0.35F), .color = glm::vec4(1.0F, 1.0F, 1.0F, 2.0F) },
+      kSunTanRadius,
       4,
       3,
-      true,
+      PathTracingSky{},
       PathTracingFurnace{},
+      FogParams{},
       clouds);
 }
 

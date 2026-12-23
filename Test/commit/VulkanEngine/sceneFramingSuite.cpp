@@ -82,7 +82,7 @@ TEST(SceneFramingUnit, ASceneWithItsOwnCameraStartsAtItAndLooksItsWay)
     EXPECT_NEAR(glm::distance(eye, arenaCamera().eye), 0.0F, 1e-3F);
     EXPECT_NEAR(glm::dot(camera.get_camera_direction(), arenaCamera().forward), 1.0F, 1e-5F);
     EXPECT_NEAR(camera.get_fov(), glm::degrees(0.7427F), 1e-3F);
-    // The far plane reaches the scene's farthest corner, and the near plane keeps 32-bit depth precision.
+    // The far plane reaches the scene's farthest corner, and the near plane follows it.
     EXPECT_GT(camera.get_far_plane(), 8000.0F);
     EXPECT_LE(camera.get_far_plane() / camera.get_near_plane(), 50000.0F * 1.001F);
     EXPECT_GT(framing.pose.shadowDistance, 120.0F) << "twice the view distance to the arena";

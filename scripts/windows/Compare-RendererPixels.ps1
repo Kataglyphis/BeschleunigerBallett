@@ -93,8 +93,8 @@ if (-not $SkipRust -and -not $ValidationOnly) {
     # Convert Dinosaurs OBJ -> glTF (shared helper, reuses cached version)
     $dinoGltf = Join-Path $OutDir 'dinosaurs.gltf'
     Convert-DinosaursObjToGltf -RepoRoot $RepoRoot -OutputGltf $dinoGltf
-    # The golden's view, so the means compare the renderers, not two framings: frame_golden_view and the harness's post.
-    $goldenView = @('--eye', '0,6,26', '--yaw', '-90', '--pitch', '-10', '--fov', '45', '--near', '0.1', '--far', '150', '--plain-post')
+    # The golden's view, post and sun, so the means compare the renderers: frame_golden_view and the harness's settings.
+    $goldenView = @('--eye', '0,6,26', '--yaw', '-90', '--pitch', '-10', '--fov', '45', '--near', '0.1', '--far', '150', '--plain-post', '--sun-size', '0')
     # The golden's sky, KATAGLYPHIS_SKYBOX_DIR or the fetched cube; without one both renderers draw the procedural sky.
     $skybox = if ($env:KATAGLYPHIS_SKYBOX_DIR) { $env:KATAGLYPHIS_SKYBOX_DIR } else { 'Resources\Textures\Skybox\kloofendal_43d_clear_puresky' }
     if (-not [IO.Path]::IsPathRooted($skybox)) { $skybox = Join-Path $RepoRoot $skybox }
