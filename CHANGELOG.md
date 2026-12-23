@@ -17,6 +17,7 @@ the GitHub releases themselves.
 - The lint workflow and the push hook run every suite in `scripts/linux/tests` through the hub's shared runner, and a
   new suite needs no entry anywhere. Before, a job of its own named eight of the nine. `test-gpu-timing-export.sh` ran
   only in the nightly mutation lane, and the push hook ran none.
+- The two test suites that switch the working directory share one guard, `ScopedWorkingDirectory.hpp`.
 
 ### Changed (2026-12-23, environment variables and test files come from the hub)
 
