@@ -12,6 +12,12 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Added (2026-12-23, a test for the analysis script)
+
+- `test-static-analysis-format.sh` runs `run-static-analysis-format.sh` over the hub's stand-in tools. It fails when
+  clang-format, clang-tidy or IWYU reads the wrong folders, or scan-build another target or the build's own tree. The
+  script had no test, and its scan-build step graded nothing for months.
+
 ### Changed (2026-12-23, the Doxygen settings come from the hub)
 
 - `Doxyfile.in` names only this project's own settings, 8 lines instead of 2,891. The rest comes from the hub's

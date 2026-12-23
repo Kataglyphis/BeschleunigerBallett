@@ -214,5 +214,53 @@
     "replace": "",
     "test": "bash scripts/linux/tests/test-gpu-timing-export.sh",
     "why": "About 240 sky-only frames drawn while Dinosaurs parses once outweighed its six frames in the dump; a restart must drop them."
+  },
+  {
+    "id": "static.format-roots",
+    "target": "scripts/linux/run-static-analysis-format.sh",
+    "find": "FORMAT_SOURCE_ROOTS=(Src Test scripts/riscv64)",
+    "replace": "FORMAT_SOURCE_ROOTS=(Src Test)",
+    "test": "bash scripts/linux/tests/test-static-analysis-format.sh",
+    "why": "The format check must read the one C file outside Src and Test, as the Windows check does."
+  },
+  {
+    "id": "static.no-fix",
+    "target": "scripts/linux/run-static-analysis-format.sh",
+    "find": "CODE_QUALITY_CLANG_TIDY_FIX=false",
+    "replace": "CODE_QUALITY_CLANG_TIDY_FIX=true",
+    "test": "bash scripts/linux/tests/test-static-analysis-format.sh",
+    "why": "clang-tidy reports unless --fix asks it to rewrite the sources."
+  },
+  {
+    "id": "static.crashing-check",
+    "target": "scripts/linux/run-static-analysis-format.sh",
+    "find": "CODE_QUALITY_CLANG_TIDY_ARGS=(-checks=-modernize-use-scoped-lock)",
+    "replace": "CODE_QUALITY_CLANG_TIDY_ARGS=()",
+    "test": "bash scripts/linux/tests/test-static-analysis-format.sh",
+    "why": "clang-tidy crashes in that check, and a crash fails the whole analysis."
+  },
+  {
+    "id": "static.iwyu-roots",
+    "target": "scripts/linux/run-static-analysis-format.sh",
+    "find": "IWYU_SOURCE_ROOTS=(Src/GraphicsEngineVulkan Src/shared Test)",
+    "replace": "IWYU_SOURCE_ROOTS=(Src Test)",
+    "test": "bash scripts/linux/tests/test-static-analysis-format.sh",
+    "why": "The playground has no compile database entry, so IWYU cannot read it and the report would be red."
+  },
+  {
+    "id": "static.scan-own-tree",
+    "target": "scripts/linux/run-static-analysis-format.sh",
+    "find": "\"${BUILD_DIR}-scan-build\" \"${SCAN_BUILD_OUT}\"",
+    "replace": "\"${BUILD_DIR}\" \"${SCAN_BUILD_OUT}\"",
+    "test": "bash scripts/linux/tests/test-static-analysis-format.sh",
+    "why": "The gate deletes its tree first, so it must not get the build tree."
+  },
+  {
+    "id": "static.scan-target",
+    "target": "scripts/linux/run-static-analysis-format.sh",
+    "find": "\"${PRESET}\" BeschleunigerBallett ",
+    "replace": "\"${PRESET}\" all ",
+    "test": "bash scripts/linux/tests/test-static-analysis-format.sh",
+    "why": "scan-build must analyse the program and not every test and dependency."
   }
 ]
