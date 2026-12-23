@@ -33,4 +33,11 @@ auto photoSkyYaw(glm::vec3 photoSun, glm::vec3 lightTowards) -> float
     return kataglyphis::oxidant::skybox::photo_sky_yaw(sun, lightTowards.x, lightTowards.y, lightTowards.z);
 }
 
+auto photoSkyGround(glm::vec3 lightTowards, glm::vec3 sunlight) -> glm::vec3
+{
+    const auto ground = kataglyphis::oxidant::skybox::photo_sky_ground(
+      { lightTowards.x, lightTowards.y, lightTowards.z }, { sunlight.x, sunlight.y, sunlight.z });
+    return { ground[0], ground[1], ground[2] };
+}
+
 }// namespace Kataglyphis

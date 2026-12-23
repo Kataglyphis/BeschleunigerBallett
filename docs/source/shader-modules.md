@@ -25,7 +25,9 @@ The Slang modules under `common/` that entry points import and never emit direct
   the faces as `sky.slang` draws them, without the sun `fs_find_sun` finds in them.
   OxidANT's `third_party/OxidANT/shaders/common/sun_mask.slang` caps 10 degrees around
   the sun at the 12-degree ring and fades the cap out by the ring, so the
-  directional Sun alone lights with it. A switched-off skybox lights with the analytic sky. In
+  directional Sun alone lights with it. A photo's own ground is dark, so OxidANT's `ground_light` puts one of albedo 0.3
+  under it, lit by the scene's Sun (`SceneUBO::skyGround`), as the computed sky has one.
+  A switched-off skybox lights with the analytic sky. In
   OxidANT `forward_lighting.slang` and the tracer's `trace_shading.slang` call
   it over their own maps. The path tracers get the sky through their bounces'
   misses. Both.

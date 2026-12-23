@@ -101,6 +101,9 @@ void SkyBox::uploadUniforms(uint32_t imageIndex, const SkyUniforms &uniforms)
 float SkyBox::skyYaw(glm::vec3 lightTravelDirection) const
 { return photoSun ? photoSkyYaw(*photoSun, -lightTravelDirection) : 0.0F; }
 
+glm::vec3 SkyBox::groundLight(glm::vec3 lightTravelDirection, glm::vec3 sunlight) const
+{ return analyticSky ? glm::vec3(0.0F) : photoSkyGround(-lightTravelDirection, sunlight); }
+
 void SkyBox::loadCubeMap(vk::CommandPool commandPool)
 {
     photoSun.reset();

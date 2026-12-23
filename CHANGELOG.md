@@ -12,6 +12,13 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Added (2026-12-23, light off the ground under a photo sky)
+
+- **A photo sky stands over a sunlit ground**, as the computed one does, in every mode: albedo 0.3 under the scene's
+  Sun, scaled by Ambient like the sky. Undersides were nearly black, since a photo's own ground is dark. The rule is
+  OxidANT's, so both renderers light a scene alike.
+- `SceneUBO` holds the ground's light (`skyGround`), 640 bytes in all.
+
 ### Changed (2026-12-22, CI installs every Windows installer through the hub)
 
 - The Windows lanes install the MSI, the MSIX and the setup `.exe` on a runner without the build image and start the

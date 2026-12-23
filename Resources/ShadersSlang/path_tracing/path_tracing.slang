@@ -1,4 +1,5 @@
 import scene_types;
+import ambient;
 import ambient_maps;
 import camera_ray;
 import cloud_shadow_map;
@@ -118,7 +119,8 @@ struct EnginePathScene : ITracedScene
     float3 bounce_sky(float3 origin, float3 dir)
     {
         // The Sun's Ambient slider scales it, as the raster's ambient term; the baked IBL while the skybox shows.
-        float3 baked = iblPrefiltered.SampleLevel(turn_about_up(dir, sceneUBO.iblParams.z), 0.0).rgb;
+        float3 baked = iblPrefiltered.SampleLevel(turn_about_up(dir, sceneUBO.iblParams.z), 0.0).rgb
+                       + sceneUBO.skyGround.rgb * share_below_horizon(dir.y, 0.0);
         float3 sky = sceneUBO.iblParams.x > 0.5 ? baked : sky_gradient(dir);
         sky *= scene_cloud_sky(sceneUBO, origin, dir);
         return sky * sceneUBO.dirLight.direction.w;

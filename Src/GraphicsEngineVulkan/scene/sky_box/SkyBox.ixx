@@ -75,6 +75,9 @@ class SkyBox
     // takes it; zero without a sun, so an analytic or sunless sky draws as before.
     [[nodiscard]] float skyYaw(glm::vec3 lightTravelDirection) const;
 
+    // The sunlit ground under a loaded photo, whose own is dark; none under the analytic sky, which holds one.
+    [[nodiscard]] glm::vec3 groundLight(glm::vec3 lightTravelDirection, glm::vec3 sunlight) const;
+
     ~SkyBox();
 
   private:

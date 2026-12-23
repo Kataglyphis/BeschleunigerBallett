@@ -275,6 +275,7 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
             { "lightTiles", offsetof(SceneUBO, lightTiles) },
             { "cloudShadow", offsetof(SceneUBO, cloudShadow) },
             { "sunDisk", offsetof(SceneUBO, sunDisk) },
+            { "skyGround", offsetof(SceneUBO, skyGround) },
             { "fog", offsetof(SceneUBO, fog) } },
           sizeof(SceneUBO),
           alignof(SceneUBO),

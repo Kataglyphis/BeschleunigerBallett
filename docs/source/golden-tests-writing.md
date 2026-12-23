@@ -45,6 +45,7 @@ What each test proves beyond "something changed":
 | `AMirrorInTheSunsShadowReflectsTheSkyAndNoSun` | A mirror in the shadow shows the sky without a sun |
 | `AMirrorFacingThePhotoSunReflectsTheSkyAroundIt` | The photo's sun is not counted twice |
 | `ThePhotoSunIsDrawnWhereTheLightIs` | The photo sky turns with the light |
+| `APhotoSkyStandsOverASunlitGroundInEveryMode` | Under a photo, a side takes half of the light off the ground and an underside all of it |
 | `SkyFillsTheHdrTargetInEveryMode` | Every mode draws the sky into the HDR target |
 | `WithoutSkyboxFacesTheSkyIsTheAnalyticGradient` | A missing sky picture gives the gradient sky, not black |
 | `UnshadowedFogHasItsClosedFormInEveryMode` | Fog hides a wall and the sky as much as the air summed along each ray says |

@@ -56,11 +56,13 @@ namespace {
 TEST(SceneUboMarshalUnit, TheBakedMapsLightTheSceneOnlyUnderTheShownSkybox)
 {
     SceneUBO ubo{};
-    fillSceneUboAmbientMaps(ubo, true, true, 4.0F, 0.75F);
+    const glm::vec3 ground(0.3F, 0.2F, 0.1F);
+    fillSceneUboAmbientMaps(ubo, true, true, 4.0F, 0.75F, ground);
     EXPECT_EQ(ubo.iblParams, glm::vec4(1.0F, 4.0F, 0.75F, 0.0F));
-    fillSceneUboAmbientMaps(ubo, false, true, 4.0F, 0.75F);
+    EXPECT_EQ(ubo.skyGround, glm::vec4(ground, 0.0F)) << "the maps' ground, which scene_sky_ambient adds to them";
+    fillSceneUboAmbientMaps(ubo, false, true, 4.0F, 0.75F, ground);
     EXPECT_EQ(ubo.iblParams.x, 0.0F) << "a switched-off skybox lights with the analytic sky";
-    fillSceneUboAmbientMaps(ubo, true, false, 4.0F, 0.75F);
+    fillSceneUboAmbientMaps(ubo, true, false, 4.0F, 0.75F, ground);
     EXPECT_EQ(ubo.iblParams.x, 0.0F) << "an unbaked environment must not be read";
     EXPECT_EQ(ubo.iblParams.y, 4.0F);
 }

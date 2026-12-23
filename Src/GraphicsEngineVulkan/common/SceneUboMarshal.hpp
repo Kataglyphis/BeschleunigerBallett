@@ -108,13 +108,17 @@ inline void
     ubo.cloudAmbientBottom = glm::vec4(ambient.bottom, 0.0F);
 }
 
-// The drawn sky's maps light the scene, turned by skyYaw as the sky is; under the switched-off navy the analytic sky.
+// The drawn sky's maps light the scene over the ground, turned by skyYaw; under the switched-off navy the analytic sky.
 inline void fillSceneUboAmbientMaps(VulkanRendererInternals::SceneUBO &ubo,
   bool skyboxEnabled,
   bool baked,
   float prefilteredTopMip,
-  float skyYaw)
-{ ubo.iblParams = glm::vec4(skyboxEnabled && baked ? 1.0F : 0.0F, prefilteredTopMip, skyYaw, 0.0F); }
+  float skyYaw,
+  glm::vec3 ground)
+{
+    ubo.iblParams = glm::vec4(skyboxEnabled && baked ? 1.0F : 0.0F, prefilteredTopMip, skyYaw, 0.0F);
+    ubo.skyGround = glm::vec4(ground, 0.0F);
+}
 
 // x: 1 while the clouds shadow the sun, so the lit passes read the cloud stage's bake; yzw are filler.
 inline void fillSceneUboCloudShadow(VulkanRendererInternals::SceneUBO &ubo, bool cloudsEnabled, bool shadowsEnabled)

@@ -353,7 +353,8 @@ void Kataglyphis::VulkanRenderer::updateUniforms(Scene *scene_data, Camera *came
       sceneSettings.skybox_enabled,
       computed_sky ? ambientMaps.canBakeComputedSky() : ambientMaps.baked(),
       ambientMaps.prefilteredTopMip(),
-      computed_sky ? ComputedSky::bakedYaw(sun_travel) : skyBox.skyYaw(sun_travel));
+      computed_sky ? ComputedSky::bakedYaw(sun_travel) : skyBox.skyYaw(sun_travel),
+      computed_sky ? glm::vec3(0.0F) : skyBox.groundLight(sun_travel, glm::vec3(sun_light) * sun_light.w));
     // By how far a depth lies above infinity's, 1 / distance, the lit fragments tell their surface's SSAO from another's.
     sceneUBO.screenOcclusion = glm::vec4(frameSsaoStrength(settings.renderer), -globalUBO.projection[2][2], 0.0F, 0.0F);
 

@@ -37,6 +37,7 @@ TEST(SceneUboLayoutUnit, MatchesTheCompiledStd140Block)
     EXPECT_EQ(offsetof(SceneUBO, lightTiles), 432U);
     EXPECT_EQ(offsetof(SceneUBO, cloudShadow), 448U);
     EXPECT_EQ(offsetof(SceneUBO, sunDisk), 464U);
-    EXPECT_EQ(offsetof(SceneUBO, fog), 480U);
-    EXPECT_EQ(sizeof(SceneUBO), 624U);
+    EXPECT_EQ(offsetof(SceneUBO, skyGround), 480U);
+    EXPECT_EQ(offsetof(SceneUBO, fog), 496U);
+    EXPECT_EQ(sizeof(SceneUBO), 640U);
 }

@@ -187,7 +187,8 @@ first sample's index and let the chunk continue that stream.
   (OxidANT's `sun_mask.slang`), while the skybox lights the scene
   (`iblParams.x`), the analytic `sky_gradient` otherwise, times the Sun's
   Ambient slider (`dirLight.direction.w`), as Rust's bounce takes its ambient
-  strength. The fixed 0.35 is gone. The cube map is `SKYBOX_CUBEMAP_BINDING`
+  strength. Under a photo it finds the sunlit ground too (`skyGround`).
+  The fixed 0.35 is gone. The cube map is `SKYBOX_CUBEMAP_BINDING`
   in the ray-tracing set, compute only, and the IBL maps are the scene set's
   `AmbientMaps` bindings, now visible to compute; both stay
   `eShaderReadOnlyOptimal` after their upload or bake. `SKY_VIEW_BINDING` beside

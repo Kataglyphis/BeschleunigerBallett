@@ -618,7 +618,7 @@ namespace {
 glm::vec3 at_azimuth(float degrees, float height)
 { return { std::cos(glm::radians(degrees)), height, std::sin(glm::radians(degrees)) }; }
 
-// A box of side 2 about the origin, open below, from the fixtures' card: white, or its side towards +x a mirror.
+// A box of side 2 about the origin from the fixtures' card: white, or its side towards +x a mirror.
 std::optional<Kataglyphis::TestSupport::GltfVariant> write_box(const char *file_name, bool mirrored_side = false)
 {
     return write_white_card(file_name, [mirrored_side](auto &gltf) {
@@ -635,6 +635,7 @@ std::optional<Kataglyphis::TestSupport::GltfVariant> write_box(const char *file_
             sides.emplace_back(material, card_node(normal, 2.0F * glm::cross(up, normal), 2.0F * up));
         }
         sides.emplace_back(0U, card_node(up, glm::vec3(2.0F, 0.0F, 0.0F), glm::vec3(0.0F, 0.0F, -2.0F)));
+        sides.emplace_back(0U, card_node(-up, glm::vec3(2.0F, 0.0F, 0.0F), glm::vec3(0.0F, 0.0F, 2.0F)));
         make_card_scene(gltf, { white, mirror }, sides);
     });
 }
@@ -979,6 +980,74 @@ TEST(GoldenRender, TheComputedSkyLightsAMirrorAndAWhiteSideInEveryMode)
             EXPECT_GT(turned_off, 0.15) << "a turned sky looks much the same, so the test sees nothing";
             EXPECT_LT(white_off, 0.02F) << "the white side takes another light than the sky's";
         }
+    }
+}
+
+// The photo is black, so the light on a side turned from the sun and on the underside comes off the ground, albedo 0.3.
+TEST(GoldenRender, APhotoSkyStandsOverASunlitGroundInEveryMode)
+{
+    SKIP_WITHOUT_GPU();
+
+    const TempSkybox black_sky(64, [](const glm::vec3 &) { return SkyColour{ 0, 0, 0 }; });
+    ASSERT_TRUE(black_sky.written()) << "could not write the black skybox";
+    const ScopedEnvVar use_sky("KATAGLYPHIS_SKYBOX_DIR", black_sky.string().c_str());
+    const auto box = write_box("kataglyphis_ground_lit_box.gltf");
+    ASSERT_TRUE(box.has_value()) << "could not write the box";
+    const std::string box_path = box->string();
+    const ScopedModelOverride use_box(box_path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    ASSERT_FALSE(harness.renderer->skyIsAnalytic()) << "the faces did not load, so the test measures nothing";
+    auto &renderer_vars = harness.useForwardRaster();
+    auto &scene_vars = harness.settings.scene;
+    const glm::vec3 color(1.0F, 0.5F, 0.25F);
+    for (int channel = 0; channel < 3; ++channel) { scene_vars.directional_light_color[channel] = color[channel]; }
+    scene_vars.directional_light_radiance = 10.0F;
+    scene_vars.directional_light_ambient = 0.5F;
+    scene_vars.shadows_enabled = false;
+    renderer_vars.pathTracingSamplesPerPixel = 16;
+    renderer_vars.pathTracingMaxBounces = 2;
+    renderer_vars.render_scale = 0.25F;
+    // The box is 0.9 white, the Ambient 0.5, and a sun 30 degrees high puts half of its 10 on the ground.
+    const glm::dvec3 ground(0.9F * 0.5F * (0.3F * 5.0F * std::numbers::inv_pi_v<float>)*color);
+
+    // The mean light in the middle of the box's face towards `out`, which the camera looks at along this yaw and pitch.
+    const auto light = [&](const glm::vec3 &sun, const glm::vec3 &out, float yaw, float pitch, int frames) {
+        set_sun(scene_vars, sun);
+        const float along = std::cos(glm::radians(pitch));
+        const glm::vec3 look(
+          along * std::cos(glm::radians(yaw)), std::sin(glm::radians(pitch)), along * std::sin(glm::radians(yaw)));
+        harness.camera->set_camera_position(-5.0F * look);
+        harness.camera->set_orientation(yaw, pitch);
+        harness.render_frames(frames);
+        uint32_t width = 0;
+        uint32_t height = 0;
+        const std::vector<float> radiance = harness.capture_hdr_frame(width, height);
+        return radiance.size() == static_cast<size_t>(width) * height * 4U
+                 ? mean_radiance_at(harness, radiance, width, height, out)
+                 : std::nullopt;
+    };
+    const glm::vec3 side(1.0F, 0.0F, 0.0F);
+    const glm::vec3 underside(0.0F, -1.0F, 0.0F);
+    const glm::vec3 day = towards(30.0F, 180.0F);
+    const glm::vec3 night = -towards(30.0F, 0.0F);
+    for (const SkyLitMode &mode : every_mode(harness)) {
+        SCOPED_TRACE(mode.name);
+        const int frames = choose_mode(harness, mode);
+        const auto on_side = light(day, side, 180.0F, 0.0F, frames);
+        const auto below = light(day, underside, 180.0F, 80.0F, frames);
+        const auto after_sunset = light(night, side, 180.0F, 0.0F, frames);
+        ASSERT_FALSE(harness.renderer->hasDeviceLost());
+        ASSERT_TRUE(on_side && below && after_sunset) << "a face of the box is off the frame";
+        GTEST_LOG_(INFO) << mode.name << ": the side (" << on_side->r << ", " << on_side->g << ", " << on_side->b
+                         << "), the underside (" << below->r << ", " << below->g << ", " << below->b
+                         << "), of a ground that sends (" << ground.r << ", " << ground.g << ", " << ground.b
+                         << "); after sunset " << after_sunset->r;
+        for (int channel = 0; channel < 3; ++channel) {
+            EXPECT_NEAR((*below)[channel], ground[channel], 0.03 * ground[channel]) << "channel " << channel;
+            EXPECT_NEAR((*on_side)[channel], 0.5 * ground[channel], 0.015 * ground[channel]) << "channel " << channel;
+        }
+        EXPECT_LT(after_sunset->r, 1e-4) << "a set sun lights the ground";
     }
 }
 

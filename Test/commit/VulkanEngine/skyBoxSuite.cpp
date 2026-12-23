@@ -322,3 +322,14 @@ TEST(SkyBoxUnit, PhotoSunTurnsUnderTheLight)
     EXPECT_NEAR(Kataglyphis::photoSkyYaw(photo_sun, light), std::numbers::pi_v<float> / 2.0F, 1e-5F);
     EXPECT_NEAR(Kataglyphis::photoSkyYaw(photo_sun, photo_sun), 0.0F, 1e-5F);
 }
+
+// The ground under a photo sends back 0.3 of what a sun at that height puts on it, and nothing of a set one.
+TEST(SkyBoxUnit, ThePhotosGroundIsLitByTheSunOverIt)
+{
+    const glm::vec3 at_30_degrees(0.0F, 1.0F, std::numbers::sqrt3_v<float>);
+    const glm::vec3 ground = Kataglyphis::photoSkyGround(at_30_degrees, glm::vec3(4.0F, 2.0F, 1.0F));
+    EXPECT_NEAR(ground.x, 0.3F * std::numbers::inv_pi_v<float> * 2.0F, 1e-5F);
+    EXPECT_NEAR(ground.y, 0.5F * ground.x, 1e-6F);
+    EXPECT_NEAR(ground.z, 0.25F * ground.x, 1e-6F);
+    EXPECT_EQ(Kataglyphis::photoSkyGround(-at_30_degrees, glm::vec3(4.0F)), glm::vec3(0.0F));
+}

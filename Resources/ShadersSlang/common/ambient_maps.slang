@@ -32,5 +32,6 @@ float3 scene_sky_ambient(SceneUBO ubo, float3 n, float3 v, float3 albedo, float 
 {
     EngineAmbientMaps maps;
     maps.prefilteredTopMip = ubo.iblParams.y;
-    return sky_ambient(maps, ubo.iblParams.x > 0.5, ubo.iblParams.z, n, v, albedo, metallic, roughness, f0, energy);
+    return sky_ambient(maps, ubo.iblParams.x > 0.5, ubo.iblParams.z, ubo.skyGround.rgb, n, v, albedo, metallic, roughness, f0,
+        energy);
 }
