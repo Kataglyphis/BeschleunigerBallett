@@ -12,9 +12,9 @@ Reading and fixing CI status from a shell with `gh`:
 CI runs in the family's three tiers
 ([nightly](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/branch-and-release-strategy.md#nightly)).
 
-- Tier 1, a PR into `main`/`develop` and a push to `develop`: the gates, the script suites and
-  `clang-tests` with the format check at its end, and `gcc` beside it. `clang-tests` is the only build
-  that runs the GPU suites and Kompute, and it has a warm cache.
+- Tier 1, a PR into `main`/`develop` and a push to `develop`: the gates, the script suites,
+  `clang-tests` and `gcc`. `clang-tests` ends with the format check. It is the only build that runs
+  the GPU suites and Kompute, and it has a warm cache.
 - Tier 2, `nightly.yml` at 01:47 UTC, only when `develop` moved: the full Linux x64 round, the
   mutation gates, the code quality report and Windows x64. It publishes the docs site, and its
   `Nightly verdict` grades the commit.
@@ -109,8 +109,8 @@ builds, so each architecture runs six jobs. Tier 1 runs `clang-tests` and `gcc`
   (`run-ctest.sh --virtual-display`), where a skipped GPU test fails the run and so does a test that
   logs `SYNC-HAZARD` or `VUID-` (the hub's `--fail-on-log-pattern`). The GUI input sweep is left out. It is also the only build
   of `Src/KomputePlayground` ([below](#rust-and-kompute-in-the-linux-jobs)).
-- `gcc`: the GCC build, its CPU tests and coverage (Codecov's `gcc` flag). In tier 1 because GCC refuses module
-  setups that clang accepts; it runs beside `clang-tests` and is the shorter of the two.
+- `gcc`: the GCC build, its CPU tests and coverage (Codecov's `gcc` flag). In tier 1:
+  GCC refuses module setups that clang accepts.
 - `sanitizers`: ASan, then TSan. The fuzz seeds run in the ASan ctest. It empties the compiler-cache directory
   between the halves, so `X64-clang-asan` and `X64-clang-tsan` stay apart.
 - `static-analysis`: the clang-format check (`run-static-analysis-format.sh --only-format-check`),
