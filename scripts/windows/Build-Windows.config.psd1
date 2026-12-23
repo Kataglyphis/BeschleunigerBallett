@@ -142,8 +142,8 @@
   Hooks = @{
     # Slang's shaders before each configure that compiles them; -StageTests also proves the WGSL snapshot.
     PreConfigure = @{ 'clangcl-debug' = 'Invoke-BallettSlangPrecompile'; 'clangcl-release' = 'Invoke-BallettSlangPrecompile' }
+    PostBundle = 'Assert-BallettBundleLicenses'
     StageTests = 'Add-BallettStagedRuntime'
-    MsixVerify = 'Assert-BallettMsixLicenses'
     HubModules = @('WindowsSlang.Common', 'WindowsMsiLicense.Common')
   }
 }

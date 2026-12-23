@@ -12,6 +12,12 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Changed (2026-12-22, every Windows package is checked for every license text)
+
+- The build reads the finished ZIP, MSI and setup too and wants each of the bundle's roughly 260 license texts in them. Until
+  now only the MSIX was checked, for 21 texts. The comparison is ANTfrastructure's; this repository only compares the
+  bundle with the texts' sources, now including each crate's license.
+
 ### Changed (2026-12-22, CI installs every Windows installer through the hub)
 
 - The Windows lanes install the MSI, the MSIX and the setup `.exe` on a runner without the build image and start the
