@@ -243,8 +243,8 @@ pwsh -ExecutionPolicy Bypass -File .\scripts\windows\Build-Windows-Container.ps1
   `check-deb-layout.sh` and `Build-Windows.ps1`'s `New-PortableBundle -ForbidBuildTimeFiles` apply the
   hub's install-tree rule. googletest stays out through `INSTALL_GTEST=OFF`.
 - The hub's hardening gates read the shipped binaries. The Linux release job runs `verify-elf-hardening.sh`
-  on the .deb's `usr/lib/beschleunigerballett/BeschleunigerBallett` (PIE, RELRO, BIND_NOW, stack protector,
-  `_FORTIFY_SOURCE`). `Build-Windows.ps1` runs `Assert-PeHardening` over every `.exe` and `.dll` of the
+  on the .deb, the tarball and the AppImage. It wants PIE, RELRO, BIND_NOW, the stack protector and
+  `_FORTIFY_SOURCE`. `Build-Windows.ps1` runs `Assert-PeHardening` over every `.exe` and `.dll` of the
   portable bundle (ASLR, DEP, high-entropy VA, CFG).
 - Every package installs the third-party licence texts under `share/licenses/BeschleunigerBallett/`.
   `licenses/third-party-licenses.txt` maps each shipped library to its original file; GSL's and abseil's

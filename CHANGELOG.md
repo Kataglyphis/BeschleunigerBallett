@@ -12,6 +12,13 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Changed (2026-12-23, the finished Linux packages are checked by the hub)
+
+- The hub's hardening gate now also reads the program in the tarball and the AppImage. Before, the lane unpacked only the
+  .deb for it.
+- The hub installs and starts the finished Flatpak, which replaces our own code for that. The Flatpak must carry every
+  license text of the .deb it wraps; only the project's own license was checked before.
+
 ### Changed (2026-12-23, one run for all script suites)
 
 - The lint workflow and the push hook run every suite in `scripts/linux/tests` through the hub's shared runner, and a

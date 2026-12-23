@@ -116,8 +116,8 @@ builds, so each architecture runs six jobs. Tier 1 runs only `clang-tests`
   one `linux-debug-clang` build for coverage (Codecov's `clang` flag) and the analyzers, the
   renderer pixel comparison, then the OxidANT tests and lints. The scan-build step builds a tree of its own.
 - `profiling`: the clang profiling build and its benchmarks, then the gcc ones.
-- `release`: the release build and packages; the hub's `verify-elf-hardening.sh` checks the .deb's
-  `usr/lib/beschleunigerballett/BeschleunigerBallett`. On x64 it also builds the docs site and the
+- `release`: the release build and packages; the hub's `verify-elf-hardening.sh` checks the program in the .deb,
+  the tarball and the AppImage. On x64 it also builds the docs site and the
   wasm demo ([below](#the-docs-site)).
 
 Each part after the first runs whatever the one before did (`if: !cancelled()`) and checks its
