@@ -79,8 +79,7 @@ The Slang modules under `common/` that entry points import and never emit direct
   paths) and OxidANT's `third_party/OxidANT/shaders/forward/forward_lighting.slang`. It filters for a sun without a size. Both.
 - `third_party/OxidANT/shaders/common/soft_shadow.slang` — the filter for a sun with a size. `soft_visibility` reads the
   map 24 times for what blocks the receiver, over the cone the sun's disk opens, then compares 32 taps over a disk as
-  wide as the penumbra, or as the PCF radius where that is wider (`pcf_disk_radius`). Where nothing blocks, the search
-  is all it costs. Both.
+  wide as the penumbra, or as the PCF radius where that is wider (`pcf_disk_radius`). Both.
 - `third_party/OxidANT/shaders/common/sun_disk.slang` — the same sun for shadow rays: a direction towards a point of its
   disk (`sun_disk_direction`), and a ray-traced pixel's 4 rays near the rim and one inside, with 11 more where those
   disagree (`sun_ray_point`, `sun_rays_agree`). `raytrace.rchit.slang` and both path tracers import it. Both.
@@ -122,13 +121,13 @@ The Slang modules under `common/` that entry points import and never emit direct
   samples' heights over the surface (`gtao_rise`, `gtao_horizon`), the light over it (`gtao_visible`), the light a
   walk outwards loses (`gtao_side` over an `IGtaoSide`, which searches where a sample leaps over an edge and lets a body
   go on behind its front), and what keeps the half-size result to a pixel's own surface (`gtao_same_surface`,
-  `gtao_upsample` over an `IGtaoTexels`); a pixel no texel's surface reaches, as on a wire, keeps its light.
+  `gtao_upsample` over an `IGtaoTexels`).
   `ssao.slang` runs it; this engine's forward and deferred lighting upsample through
   `Resources/ShadersSlang/common/screen_occlusion.slang`. Both.
 - `third_party/OxidANT/shaders/common/temporal.slang` — temporal anti-aliasing's resolve: the space the frames are
   averaged in (`temporal_shown`, `temporal_radiance`), a pixel's place in the last frame (`temporal_place`), what this
-  frame lets the history hold (`temporal_clip`) and its weight (`temporal_frames`). `temporal_resolve` runs them over an
-  `ITemporalTexels`, which `taa.slang` implements over the bound pictures and the vector kernel over a formula. Both.
+  frame lets the history hold (`temporal_clip`) and its weight (`temporal_frames`). `temporal_resolve` runs them over
+  `taa.slang`'s `ITemporalTexels`. Both.
 - `third_party/OxidANT/shaders/common/fog.slang` — height fog: the air along a ray (`fog_optical_depth` and its inverse
   `fog_distance`), what the eye sees through it (`fogged` over an `IFogVolume`), and the volume that holds how much of it
   the sun reaches (`fog_column` over an `IFogSun`). `Resources/ShadersSlang/compute/fog_volume_pass.slang` fills that
@@ -151,9 +150,8 @@ The Slang modules under `common/` that entry points import and never emit direct
   about its horizontal centre line, which a vertically symmetric test scene
   cannot show; `GoldenRender.WorldUpIsScreenUp` (C++) and
   `world_up_is_screen_up` (OxidANT `third_party/OxidANT/crates/webgpu_renderer/tests/headless.rs`) pin it.
-- `third_party/OxidANT/shaders/common/vertex_pose.slang` — how a pose moves a vertex. It tells whether a joint holds the
-  vertex at all (`is_weighted`), blends its four joints' matrices (`blend_joints`) and brings its normal
-  and tangent along (`posed_normal`, `posed_tangent`, whose handedness turns with a mirror). This engine's
+- `third_party/OxidANT/shaders/common/vertex_pose.slang` — how a pose moves a vertex. `blend_joints` blends its four
+  joints' matrices, and `posed_normal` and `posed_tangent` bring its frame along. This engine's
   `Resources/ShadersSlang/compute/pose_vertices.slang` writes the posed vertices once a frame ([Animation](animation.md)); OxidANT's
   `third_party/OxidANT/shaders/forward/forward.slang` skins in its vertex stages. Both.
 - `Resources/ShadersSlang/common/material_fetch.slang` — the `objectDescription` binding and the
@@ -192,15 +190,14 @@ The Slang modules under `common/` that entry points import and never emit direct
   with the disabled sky's navy (`SKYBOX_DISABLED`). `BuildIntegrity.CloudAmbientNavyIsTheDisabledSkyDisplay` holds it to
   `render_core`'s `SKY_OFF_DISPLAY`, the value the C++ navy is built from. Both.
 - `third_party/OxidANT/shaders/common/sky_view.slang` — the computed sky, a clear day's after Hillaire (2020), read
-  from one 64 by 96 table. `kataglyphis_render_core::atmosphere` bakes it on the CPU; here `SkyBaker` fetches it over
-  the bridge and `ComputedSky` uploads it into the frame that draws it first. `sky_view_place` finds a direction's
+  from one 64 by 96 table. `kataglyphis_render_core::atmosphere` bakes it on the CPU and `ComputedSky` uploads it. `sky_view_place` finds a direction's
   texel by its azimuth from the sun and its height over the horizon, `sky_view_radiance` blends the four about it and
   `sky_view_sun` adds the disk to what a camera sees. The sky pass, the path tracer's camera misses and
   `ibl.slang`'s `fs_sky_view_to_cube`, `AmbientMaps`'s bake of it, implement its `ISkyViewTexels`. Both.
 - `third_party/OxidANT/shaders/common/photo_sky.slang` — `turn_about_up`, the photo sky's turn about up. It
   puts the photo's sun under the light's azimuth. `sky.slang` turns by `mode.y`, the path tracer's camera
   miss by the `skybox_yaw` push constant, and `ambient.slang` and the path tracer's bounce misses turn what they
-  read from the baked maps by `iblParams.z`, so moving the sun needs no new bake.
+  read from the baked maps by `iblParams.z`.
   `SkyBox::skyYaw` takes the yaw from OxidANT's `render_core::photo_sun`, which finds the photo's sun once
   per load. Both.
 - `Resources/ShadersSlang/common/traced_hit.slang` — this engine's ray-traced hit. `traced_surface` fetches a committed triangle's vertices and material at

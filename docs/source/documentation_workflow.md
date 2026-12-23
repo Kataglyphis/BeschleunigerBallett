@@ -60,6 +60,13 @@ file the site does not publish goes to that file on GitHub. Rules only this site
 
 Without one, `conf.py` writes a placeholder api/library_root.rst (generated, not in the tree) that says so. The rest of the docs still builds.
 
+The site builds with warnings as errors, and only the nightly run has these pages. Three things in the C++ sources break them:
+
+- An exported function outside every namespace. Put it into `Kataglyphis`.
+- A parenthesis in a return type, such as `std::array<std::byte, sizeof(T)>`. Breathe then no longer finds the function; give the
+  type a name.
+- A namespace that differs from another one only in upper and lower case. Hide it with `/// \cond` and `/// \endcond`.
+
 ## Graphviz Include Graphs
 
 `scripts/linux/docs-build-web.sh` automates the Graphviz flow:

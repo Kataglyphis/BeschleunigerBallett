@@ -51,17 +51,17 @@ Slang is module- and entry-point-centric: a no-entry-point math module cannot
 be emitted to GLSL/WGSL text, and imported functions are name-mangled in the
 emit, so sharing goes through Slang's module system, not textual `#include`:
 
-- **Shared math** lives under `third_party/OxidANT/shaders/common/`. All of
+- Shared math lives under `third_party/OxidANT/shaders/common/`. All of
   its modules are imported on both targets. The C++-only modules sit under
   `Resources/ShadersSlang/common/`, shared across the raster, deferred,
   shadow-map, ray tracing and path tracing paths. The shared-module-targets
   table below is the exact, gated mapping.
-- **Entry points** `import` the math modules and compile to the target(s)
+- Entry points `import` the math modules and compile to the target(s)
   their renderer needs. Slang links modules internally, so mangling is a
   non-issue.
 - Where the passes genuinely differ (they composite differently), each
   renderer keeps its own entry points over the same imported math.
-- **Target-local modules** sit beside their entry points, not under `common/`.
+- Target-local modules sit beside their entry points, not under `common/`.
   `third_party/OxidANT/shaders/forward/forward_lighting.slang` is the WebGPU forward and G-buffer lighting.
   `third_party/OxidANT/shaders/forward/frame_sun.slang` is the frame, cascades and clouds it shares with the fog's
   volume. The compute tracers have `third_party/OxidANT/shaders/tracer/bvh_traverse.slang` and
@@ -139,15 +139,12 @@ CI guards: OxidANT's vector kernels, `tests/<module>_test.slang`, run every publ
 function of their `common/` module once per case of
 `tests/vectors/<module>.json` (inputs, f64 references, a tolerance per output;
 OxidANT's `third_party/OxidANT/docs/shaders.md` § Vector kernels). Both targets are checked on a
-device: OxidANT's `shader_vectors.rs` dispatches the WGSL, and
+device. OxidANT's `shader_vectors.rs` dispatches the WGSL.
 `Integration.SharedSlangKernelsMeetTheirVectors`
-(`Test/commit/VulkanEngine/sharedShaderVectorsSuite.cpp`) the SPIR-V this
-engine's build emits from the imported manifest rows, on a headless Vulkan
-device, naming module, case and component of every miss. It loops over every
-vector file, so the next module's kernel needs no edit here. The first two
-were this engine's compile-only guards once. The table above
-excludes them (see its gating test). A spirv-only module has nothing to guard until it gains a real wgsl
-consumer, which the table below makes checkable. OxidANT's
+(`Test/commit/VulkanEngine/sharedShaderVectorsSuite.cpp`) dispatches the SPIR-V
+of this engine's build. A miss names its module, case and component. The test
+loops over every vector file, so the next kernel needs no edit here. The table above
+excludes them (see its gating test). OxidANT's
 `third_party/OxidANT/shaders/tests/volumetric_clouds_test.slang` and `third_party/OxidANT/shaders/tests/shadow_pcf_test.slang` are the
 reverse guards: SPIR-V only, they import `volumetric_clouds` with a
 `Sampler3D` and `shadow_pcf` with a `Sampler2DArrayShadow` the way the C++
@@ -272,10 +269,7 @@ shades a colour. A cell names the expression or helper that reads the field on
 that path, or says "not read" and why. The asymmetries it pins, so they stop
 being rediscovered one field at a time:
 
-- `metallic` and `roughness` are a full factor-or-texture read on all four
-  paths. Until 2026-11 `path_tracing.slang` read metallic on the texture
-  branch alone, so an untextured factor (`metallic_card.gltf`'s 0.75) was
-  ignored, and had no specular lobe to use roughness with.
+- `metallic` and `roughness` are a full factor-or-texture read on all four paths.
 - `shininess` is only reachable through `roughness_factor()`'s
   negative-`roughness` fallback ("(fallback)" in its row).
 - `dissolve` is read only inside `material_masked_out()`, so a path with no MASK
