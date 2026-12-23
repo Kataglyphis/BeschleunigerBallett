@@ -37,14 +37,14 @@ hand. Linux x64 skips a docs-only commit through `paths-ignore` (`'**.md'`, `doc
 
 | Lane | Workflow | Trigger |
 | --- | --- | --- |
-| Lint gates (`lint` + `powershell-lint`) | `lint-gates.yml`: `lint` is one `uses:` of the hub's reusable lane, with `ratchets: true` and `agents-drift: true` | always, docs-only commits included; no `paths-ignore` |
+| Lint gates (`lint` + `powershell-lint`) | `lint-gates.yml`: `lint` is one `uses:` of the hub's reusable lane, with `ratchets: true` and `agents-drift: true`, then the script suites (`script-suites: true`) | always, docs-only commits included; no `paths-ignore` |
 | Submodule pins | `submodule-pins.yml`: one `uses:` of the hub's lane | always; no `paths-ignore` |
 | Security audit (osv-scanner over `uv.lock`; a new HIGH or CRITICAL advisory fails a push) | `security-audit.yml`: one `uses:` of the hub's lane | push and PR on `main`/`develop`, Mondays 07:50 UTC (report only), by hand |
 | Code quality measurements (`quality-report.sh` against the newest develop record; a regression is reported, an incomplete run fails) | `code-quality-report.yml`, with `quality-report: true` | nightly, by hand |
 | Mutation gates | `mutation-gates.yml`: one `uses:` of the hub's lane | nightly, by hand |
 | Coverage-guided fuzzing from a kept corpus | `fuzz.yml`: the hub's lane | Tuesdays and Fridays 04:17 UTC, by hand, before a release |
 | Python static analysis, PowerShell quality, Renovate entrypoint | `python-static.yml`, `powershell-quality.yml`, `renovate-entrypoint.yml`: one `uses:` each of the hub's lane | push and PR |
-| Linux x86_64 tier 1 (script suites, `clang-tests`, format check) | `linux-x64.yml` → `reusable-linux.yml` | push to `develop` minus docs-only commits, PR |
+| Linux x86_64 tier 1 (`clang-tests`, format check) | `linux-x64.yml` → `reusable-linux.yml` | push to `develop` minus docs-only commits, PR |
 | Linux x86_64 full round (every job, packages on a clean host, docs) | `linux-x64.yml` → `reusable-linux.yml` | nightly, release, by hand |
 | Linux x86_64 GUI input sweep (`gui-sweep`: the debug build, then only `GuiInputSweepNeverCrashesOrLosesTheDevice` on llvmpipe) | `linux-x64.yml` | Sundays 03:17 UTC, or by hand with `gui-sweep`; skips the lane's push jobs |
 | Linux x86_64 GPU-assisted validation (`gpu-av`: the debug build, then the goldens of `scripts/linux/gpu-av-goldens.txt` on llvmpipe, GPU-AV on) | `linux-x64.yml` | Sundays 03:17 UTC, or by hand with `gpu-av`; skips the lane's push jobs |
@@ -407,6 +407,8 @@ mutation staleness; with the ratchets the run reports 13 gates. All gates run ev
 
   The path is absolute because a linked worktree without the hub finds no relative hooks directory;
   the wrapper warns about one. The commit hook runs the wrapper with `--staged` (the large-file
-  check, a secret scan and the shell line-ending check of the staged blobs), the push hook in full.
+  check, a secret scan and the shell line-ending check of the staged blobs), the push hook in full. The push
+  hook then runs the script suites (`scripts/linux/pre-push-checks.sh`,
+  [the hub's rules](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/test-tiers.md#a-consumers-script-suites)).
   Without the hooks every local run warns `core.hooksPath is unset`, and running the wrapper before
   a push is on you.

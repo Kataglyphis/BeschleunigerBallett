@@ -12,6 +12,12 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Changed (2026-12-23, one run for all script suites)
+
+- The lint workflow and the push hook run every suite in `scripts/linux/tests` through the hub's shared runner, and a
+  new suite needs no entry anywhere. Before, a job of its own named eight of the nine. `test-gpu-timing-export.sh` ran
+  only in the nightly mutation lane, and the push hook ran none.
+
 ### Changed (2026-12-23, environment variables and test files come from the hub)
 
 - The engine and the suites read and set environment variables through the hub's `shared/native/environment.hpp`, which
