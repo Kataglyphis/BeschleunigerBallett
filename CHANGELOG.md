@@ -12,6 +12,17 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Changed (2026-12-23, environment variables and test files come from the hub)
+
+- The engine and the suites read and set environment variables through the hub's `shared/native/environment.hpp`, which
+  replaces `common/EnvironmentVariable.hpp`, three setters and one class here. The sync-validation tests now give the
+  caller's own layer settings back instead of clearing them.
+- Every test file and folder has a name of its own and goes with its test, through the hub's
+  `shared/native/temp_files.hpp`. About 30 tests used fixed names, so two runs on one host shared them, and a failed
+  assertion left the files behind.
+- The test that every lane script refuses a host run starts each script now, through the hub's
+  `t_assert_container_only`. Before, it searched them for the call.
+
 ### Changed (2026-12-22, every Windows package is checked for every license text)
 
 - The build reads the finished ZIP, MSI and setup too and wants each of the bundle's roughly 260 license texts in them. Until

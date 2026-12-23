@@ -2,7 +2,6 @@
 
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -11,22 +10,24 @@
 #include <gtest/gtest.h>
 #include <vulkan/vulkan.hpp>
 
+#include "ScopedTempDir.hpp"
 #include "scene/TextureFit.hpp"
 
 import kataglyphis.shared.util.file_reader;
 import kataglyphis.shared.util.resource_paths;
 import kataglyphis.vulkan.texture;
 
+using antfrastructure::temp_files::fresh_path;
+using antfrastructure::temp_files::TempFile;
 using Kataglyphis::Shared::fileExists;
 using Kataglyphis::Shared::getBaseDir;
 using Kataglyphis::Shared::isWindowsReservedDeviceName;
 using Kataglyphis::Shared::readBinaryFile;
 using Kataglyphis::Shared::readTextFile;
 using Kataglyphis::Shared::resolveResourceRelativePathFrom;
+using Kataglyphis::TestSupport::ScopedTempDir;
 
 namespace {
-
-std::filesystem::path uniqueTempPath(const std::string &name) { return std::filesystem::temp_directory_path() / name; }
 
 // No executable directory: these pin the working-directory walk alone, whatever tree the suite binary sits in.
 auto resolveFromWorkingDirectory(std::string_view relative)
@@ -58,10 +59,7 @@ class ScopedWorkingDirectory
 
 TEST(FileReaderUnit, FileExistsFalseForMissingPath)
 {
-    const auto missing = uniqueTempPath("kat_filereader_does_not_exist.txt");
-    std::error_code ec;
-    std::filesystem::remove(missing, ec);
-
+    const auto missing = fresh_path("filereader-missing", ".txt");
     EXPECT_FALSE(fileExists(missing.string()));
 }
 
@@ -76,22 +74,14 @@ TEST(FileReaderUnit, FileExistsFalseNotCrashForUnstattablePath)
 
 TEST(FileReaderUnit, ReadTextFileEmptyForMissingPath)
 {
-    const auto missing = uniqueTempPath("kat_filereader_missing.txt");
-    std::error_code ec;
-    std::filesystem::remove(missing, ec);
-
+    const auto missing = fresh_path("filereader-missing", ".txt");
     EXPECT_TRUE(readTextFile(missing.string()).empty());
 }
 
 TEST(FileReaderUnit, ReadTextFileEmptyForDirectoryPath)
 {
-    const auto dir = uniqueTempPath("kat_filereader_text_dir");
-    std::error_code ec;
-    std::filesystem::create_directory(dir, ec);
-
-    EXPECT_TRUE(readTextFile(dir.string()).empty());
-
-    std::filesystem::remove(dir, ec);
+    const ScopedTempDir dir("filereader-text-dir");
+    EXPECT_TRUE(readTextFile(dir.path().string()).empty());
 }
 
 // Opening a DOS device name such as "con" on Windows attaches the console and blocks the reader forever.
@@ -138,84 +128,47 @@ TEST(FileReaderUnit, ReadersRefuseCharacterDevicesInsteadOfBlocking)
 
 TEST(FileReaderUnit, ReadBinaryFileEmptyForMissingPath)
 {
-    const auto missing = uniqueTempPath("kat_filereader_missing.bin");
-    std::error_code ec;
-    std::filesystem::remove(missing, ec);
-
+    const auto missing = fresh_path("filereader-missing", ".bin");
     EXPECT_TRUE(readBinaryFile(missing.string()).empty());
 }
 
 TEST(FileReaderUnit, ReadBinaryFileEmptyForDirectoryPath)
 {
-    const auto dir = uniqueTempPath("kat_filereader_binary_dir");
-    std::error_code ec;
-    std::filesystem::create_directory(dir, ec);
-
-    EXPECT_TRUE(readBinaryFile(dir.string()).empty());
-
-    std::filesystem::remove(dir, ec);
+    const ScopedTempDir dir("filereader-binary-dir");
+    EXPECT_TRUE(readBinaryFile(dir.path().string()).empty());
 }
 
 TEST(FileReaderUnit, ReadBinaryFileRoundTripsEmbeddedNulAndCrlfBytes)
 {
-    const auto path = uniqueTempPath("kat_filereader_roundtrip.bin");
     const std::vector<char> contents = { 'A', '\0', '\r', '\n', 'B', '\r', '\n', '\0' };
-    {
-        std::ofstream out(path, std::ios::binary | std::ios::trunc);
-        out.write(contents.data(), static_cast<std::streamsize>(contents.size()));
-    }
+    const TempFile file("filereader_roundtrip", ".bin", std::string_view(contents.data(), contents.size()));
 
-    const std::vector<char> read_back = readBinaryFile(path.string());
+    const std::vector<char> read_back = readBinaryFile(file.path().string());
     EXPECT_EQ(read_back, contents) << "binary read must not do text translation "
                                       "(CRLF collapsing / NUL truncation)";
-
-    std::error_code ec;
-    std::filesystem::remove(path, ec);
 }
 
 TEST(FileReaderUnit, ReadBinaryFileEmptyFileReturnsEmptyVectorNotNullRead)
 {
-    const auto path = uniqueTempPath("kat_filereader_empty.bin");
-    {
-        std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    }
-
-    EXPECT_TRUE(readBinaryFile(path.string()).empty());
-
-    std::error_code ec;
-    std::filesystem::remove(path, ec);
+    const TempFile file("filereader_empty", ".bin", "");
+    EXPECT_TRUE(readBinaryFile(file.path().string()).empty());
 }
 
 TEST(FileReaderUnit, ReadTextFileAppendsTrailingNewlineWhenSourceHasNone)
 {
-    const auto path = uniqueTempPath("kat_filereader_no_trailing_newline.txt");
-    {
-        std::ofstream out(path, std::ios::binary | std::ios::trunc);
-        out << "abc";// deliberately no trailing '\n'
-    }
-
-    EXPECT_EQ(readTextFile(path.string()), "abc\n");
-
-    std::error_code ec;
-    std::filesystem::remove(path, ec);
+    const TempFile file("filereader_no_trailing_newline", ".txt", "abc");
+    EXPECT_EQ(readTextFile(file.path().string()), "abc\n");
 }
 
 TEST(FileReaderUnit, ReadTextFilePreservesEmbeddedNulByte)
 {
     // std::getline stops at '\n', not NUL, so an embedded NUL must survive rather than truncate.
-    const auto path = uniqueTempPath("kat_filereader_embedded_nul.bin");
     const std::vector<char> contents = { 'A', '\0', 'B', '\n' };
-    {
-        std::ofstream out(path, std::ios::binary | std::ios::trunc);
-        out.write(contents.data(), static_cast<std::streamsize>(contents.size()));
-    }
+    const TempFile file("filereader_embedded_nul", ".bin", std::string_view(contents.data(), contents.size()));
 
-    const std::string text = readTextFile(path.string());
+    const std::string text = readTextFile(file.path().string());
     const std::string expected(contents.data(), contents.size());
     EXPECT_EQ(text, expected) << "embedded NUL byte was dropped or truncated by a text-mode read";
-
-    std::error_code ec;
-    std::filesystem::remove(path, ec);
 }
 
 TEST(FileReaderUnit, GetBaseDirSlashOnly) { EXPECT_EQ(getBaseDir("a/b/c.txt"), "a/b"); }
@@ -229,26 +182,18 @@ TEST(FileReaderUnit, GetBaseDirNoSeparatorReturnsEmpty) { EXPECT_TRUE(getBaseDir
 // Texture::loadTextureData is static and device-free, so it is tested here rather than in a GPU suite.
 TEST(TextureLoadUnit, FailedDecodeZeroesAllOutputs)
 {
-    const auto path = uniqueTempPath("kat_texture_not_an_image.bin");
-    {
-        std::ofstream out(path, std::ios::binary | std::ios::trunc);
-        const std::vector<uint8_t> garbage = { 0x00, 0x01, 0x02, 0x03, 0x04 };
-        out.write(reinterpret_cast<const char *>(garbage.data()), static_cast<std::streamsize>(garbage.size()));
-    }
+    const TempFile file("not_an_image", ".bin", std::string_view("\x00\x01\x02\x03\x04", 5));
 
     // Sentinels, so a failed decode that leaves outputs untouched would size a staging buffer from garbage.
     int width = -1;
     int height = -1;
     vk::DeviceSize image_size = 4;
-    unsigned char *pixels = Kataglyphis::Texture::loadTextureData(path.string(), &width, &height, &image_size);
+    unsigned char *pixels = Kataglyphis::Texture::loadTextureData(file.path().string(), &width, &height, &image_size);
 
     EXPECT_EQ(pixels, nullptr);
     EXPECT_EQ(width, 0);
     EXPECT_EQ(height, 0);
     EXPECT_EQ(image_size, 0U);
-
-    std::error_code ec;
-    std::filesystem::remove(path, ec);
 }
 
 // Past maxImageDimension2D vmaCreateImage failed and vkCheck aborted; uploadRgba now starts at the first level that fits.
@@ -404,9 +349,9 @@ TEST(TextureLoadUnit, HalvingAveragesSrgbColourInLinearSpace)
 // A scratch tree pins the Resources/ walk independent of the real repo layout.
 TEST(ResourcePathsUnit, ResolvesAtDepthZero)
 {
-    const auto root = uniqueTempPath("kat_respath_depth0");
+    const ScopedTempDir tree("respath_depth0");
+    const auto &root = tree.path();
     std::error_code ec;
-    std::filesystem::remove_all(root, ec);
     std::filesystem::create_directories(root / "Resources" / "Models", ec);
     ASSERT_FALSE(ec);
 
@@ -414,15 +359,13 @@ TEST(ResourcePathsUnit, ResolvesAtDepthZero)
     const auto resolved = resolveFromWorkingDirectory("Models");
     ASSERT_TRUE(resolved.has_value());
     EXPECT_TRUE(std::filesystem::equivalent(*resolved, root / "Resources" / "Models"));
-
-    std::filesystem::remove_all(root, ec);
 }
 
 TEST(ResourcePathsUnit, ResolvesAtDepthThree)
 {
-    const auto root = uniqueTempPath("kat_respath_depth3");
+    const ScopedTempDir tree("respath_depth3");
+    const auto &root = tree.path();
     std::error_code ec;
-    std::filesystem::remove_all(root, ec);
     const auto leaf = root / "a" / "b" / "c";
     std::filesystem::create_directories(leaf, ec);
     std::filesystem::create_directories(root / "Resources" / "Models", ec);
@@ -432,15 +375,13 @@ TEST(ResourcePathsUnit, ResolvesAtDepthThree)
     const auto resolved = resolveFromWorkingDirectory("Models");
     ASSERT_TRUE(resolved.has_value());
     EXPECT_TRUE(std::filesystem::equivalent(*resolved, root / "Resources" / "Models"));
-
-    std::filesystem::remove_all(root, ec);
 }
 
 TEST(ResourcePathsUnit, MissesPastTheDepthCap)
 {
-    const auto root = uniqueTempPath("kat_respath_toodeep");
+    const ScopedTempDir tree("respath_toodeep");
+    const auto &root = tree.path();
     std::error_code ec;
-    std::filesystem::remove_all(root, ec);
     // kResourceSearchDepth 8 is cwd plus 7 parents, so a leaf 8 levels down is one hop out of reach.
     auto leaf = root;
     for (int i = 0; i < 8; ++i) { leaf /= "d" + std::to_string(i); }
@@ -450,16 +391,14 @@ TEST(ResourcePathsUnit, MissesPastTheDepthCap)
 
     ScopedWorkingDirectory cwdGuard(leaf);
     EXPECT_FALSE(resolveFromWorkingDirectory("Models").has_value());
-
-    std::filesystem::remove_all(root, ec);
 }
 
 // The cached Resources roots must not stop the walk at the nearest tree: an outer one can hold what an inner lacks.
 TEST(ResourcePathsUnit, FindsAnOuterResourcesTreeWhenTheInnerOneLacksTheFile)
 {
-    const auto root = uniqueTempPath("kat_respath_nested");
+    const ScopedTempDir tree("respath_nested");
+    const auto &root = tree.path();
     std::error_code ec;
-    std::filesystem::remove_all(root, ec);
     std::filesystem::create_directories(root / "inner" / "Resources", ec);
     std::filesystem::create_directories(root / "Resources" / "Models", ec);
     ASSERT_FALSE(ec);
@@ -468,16 +407,14 @@ TEST(ResourcePathsUnit, FindsAnOuterResourcesTreeWhenTheInnerOneLacksTheFile)
     const auto resolved = resolveFromWorkingDirectory("Models");
     ASSERT_TRUE(resolved.has_value());
     EXPECT_TRUE(std::filesystem::equivalent(*resolved, root / "Resources" / "Models"));
-
-    std::filesystem::remove_all(root, ec);
 }
 
 // Only the Resources directories are cached, never an answer: a file that appears after a miss is found.
 TEST(ResourcePathsUnit, AFileCreatedAfterAMissResolves)
 {
-    const auto root = uniqueTempPath("kat_respath_late_file");
+    const ScopedTempDir tree("respath_late_file");
+    const auto &root = tree.path();
     std::error_code ec;
-    std::filesystem::remove_all(root, ec);
     std::filesystem::create_directories(root / "Resources", ec);
     ASSERT_FALSE(ec);
 
@@ -488,47 +425,38 @@ TEST(ResourcePathsUnit, AFileCreatedAfterAMissResolves)
     const auto resolved = resolveFromWorkingDirectory("Models");
     ASSERT_TRUE(resolved.has_value());
     EXPECT_TRUE(std::filesystem::equivalent(*resolved, root / "Resources" / "Models"));
-
-    std::filesystem::remove_all(root, ec);
 }
 
 // The cache is keyed on the working directory, so a chdir must not keep answering from the old tree.
 TEST(ResourcePathsUnit, FollowsAWorkingDirectoryChange)
 {
-    const auto first = uniqueTempPath("kat_respath_cwd_a");
-    const auto second = uniqueTempPath("kat_respath_cwd_b");
+    const ScopedTempDir first("respath_cwd_a");
+    const ScopedTempDir second("respath_cwd_b");
     std::error_code ec;
-    std::filesystem::remove_all(first, ec);
-    std::filesystem::remove_all(second, ec);
-    std::filesystem::create_directories(first / "Resources" / "OnlyInFirst", ec);
-    std::filesystem::create_directories(second / "Resources" / "OnlyInSecond", ec);
+    std::filesystem::create_directories(first.path() / "Resources" / "OnlyInFirst", ec);
+    std::filesystem::create_directories(second.path() / "Resources" / "OnlyInSecond", ec);
     ASSERT_FALSE(ec);
 
     {
-        ScopedWorkingDirectory cwdGuard(first);
+        ScopedWorkingDirectory cwdGuard(first.path());
         EXPECT_TRUE(resolveFromWorkingDirectory("OnlyInFirst").has_value());
         EXPECT_FALSE(resolveFromWorkingDirectory("OnlyInSecond").has_value());
     }
     {
-        ScopedWorkingDirectory cwdGuard(second);
+        ScopedWorkingDirectory cwdGuard(second.path());
         EXPECT_TRUE(resolveFromWorkingDirectory("OnlyInSecond").has_value());
         EXPECT_FALSE(resolveFromWorkingDirectory("OnlyInFirst").has_value());
     }
-
-    std::filesystem::remove_all(first, ec);
-    std::filesystem::remove_all(second, ec);
 }
 
 TEST(ResourcePathsUnit, RejectsRelativePathEscapingTheTree)
 {
-    const auto root = uniqueTempPath("kat_respath_escape");
+    const ScopedTempDir tree("respath_escape");
+    const auto &root = tree.path();
     std::error_code ec;
-    std::filesystem::remove_all(root, ec);
     std::filesystem::create_directories(root, ec);
     ASSERT_FALSE(ec);
 
     ScopedWorkingDirectory cwdGuard(root);
     EXPECT_FALSE(resolveFromWorkingDirectory("../etc/passwd").has_value());
-
-    std::filesystem::remove_all(root, ec);
 }

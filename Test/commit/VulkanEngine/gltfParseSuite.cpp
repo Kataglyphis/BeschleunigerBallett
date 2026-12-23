@@ -7,7 +7,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
 #include <glm/geometric.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/mat4x4.hpp>
@@ -21,6 +20,7 @@
 
 #include "GltfVariant.hpp"
 #include "RepoFiles.hpp"
+#include "ScopedTempDir.hpp"
 #include "scene/TextureFit.hpp"
 
 import kataglyphis.shared.util.utf8_path;
@@ -32,6 +32,7 @@ import kataglyphis.vulkan.scene_config;
 
 namespace {
 
+using antfrastructure::temp_files::TempFile;
 using Kataglyphis::TestSupport::oxidantGltfFixture;
 
 std::string test_gltf() { return oxidantGltfFixture("cube.glb"); }
@@ -185,15 +186,10 @@ TEST(GltfParseUnit, ReadsSamplerWrapAndFilterFromTheDocument)
       "buffers": [ { "byteLength": 36,
         "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA" } ]
     })GLTF";
-    const auto tmp = std::filesystem::temp_directory_path() / "kat_sampler_wrap_filter.gltf";
-    {
-        std::ofstream out(tmp, std::ios::binary);
-        out << doc;
-    }
+    const TempFile file("sampler_wrap_filter", ".gltf", doc);
 
     Kataglyphis::GltfLoader loader;
-    ASSERT_TRUE(loader.parseCpu(tmp.string()));
-    std::filesystem::remove(tmp);
+    ASSERT_TRUE(loader.parseCpu(file.path().string()));
 
     ASSERT_EQ(loader.getTextureSamplerDescs().size(), 1U);
     const Kataglyphis::GltfSamplerDesc &desc = loader.getTextureSamplerDescs()[0];
@@ -233,15 +229,10 @@ TEST(GltfParseUnit, MipmaplessMinFiltersReadTheBaseLevelOnly)
       "buffers": [ { "byteLength": 36,
         "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA" } ]
     })GLTF";
-    const auto tmp = std::filesystem::temp_directory_path() / "kat_mipmapless_min_filters.gltf";
-    {
-        std::ofstream out(tmp, std::ios::binary);
-        out << doc;
-    }
+    const TempFile file("mipmapless_min_filters", ".gltf", doc);
 
     Kataglyphis::GltfLoader loader;
-    ASSERT_TRUE(loader.parseCpu(tmp.string()));
-    std::filesystem::remove(tmp);
+    ASSERT_TRUE(loader.parseCpu(file.path().string()));
 
     const auto &descs = loader.getTextureSamplerDescs();
     ASSERT_EQ(descs.size(), 4U) << "one slot per (image, sampler)";
@@ -282,15 +273,10 @@ TEST(GltfParseUnit, OneImageWithTwoSamplersGetsTwoSlots)
       "buffers": [ { "byteLength": 36,
         "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA" } ]
     })GLTF";
-    const auto tmp = std::filesystem::temp_directory_path() / "kat_two_samplers_one_image.gltf";
-    {
-        std::ofstream out(tmp, std::ios::binary);
-        out << doc;
-    }
+    const TempFile file("two_samplers_one_image", ".gltf", doc);
 
     Kataglyphis::GltfLoader loader;
-    ASSERT_TRUE(loader.parseCpu(tmp.string()));
-    std::filesystem::remove(tmp);
+    ASSERT_TRUE(loader.parseCpu(file.path().string()));
 
     ASSERT_EQ(loader.getTextures().size(), 2U) << "same image, different sampler must still get two slots";
     ASSERT_EQ(loader.getTextureSamplerDescs().size(), 2U);
@@ -323,15 +309,10 @@ TEST(GltfParseUnit, GltfShininessIsThePinnedFallbackValue)
       "buffers": [ { "byteLength": 36,
         "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA" } ]
     })GLTF";
-    const auto tmp = std::filesystem::temp_directory_path() / "kat_shininess_pinned.gltf";
-    {
-        std::ofstream out(tmp, std::ios::binary);
-        out << doc;
-    }
+    const TempFile file("shininess_pinned", ".gltf", doc);
 
     Kataglyphis::GltfLoader loader;
-    ASSERT_TRUE(loader.parseCpu(tmp.string()));
-    std::filesystem::remove(tmp);
+    ASSERT_TRUE(loader.parseCpu(file.path().string()));
 
     ASSERT_GE(loader.getMaterials().size(), 2U);
     const auto &withPbr = loader.getMaterials()[0];
@@ -544,17 +525,11 @@ std::string dual_uv_triangle(const std::string &material, bool with_uv1 = true)
     })";
 }
 
-std::optional<Kataglyphis::GltfLoader> parse_document(const std::string &doc, const char *file_name)
+std::optional<Kataglyphis::GltfLoader> parse_document(const std::string &doc)
 {
-    const auto tmp = std::filesystem::temp_directory_path() / file_name;
-    {
-        std::ofstream out(tmp, std::ios::binary);
-        out << doc;
-    }
+    const TempFile file("document", ".gltf", doc);
     Kataglyphis::GltfLoader loader;
-    const bool parsed = loader.parseCpu(tmp.string());
-    std::filesystem::remove(tmp);
-    if (!parsed) { return std::nullopt; }
+    if (!loader.parseCpu(file.path().string())) { return std::nullopt; }
     return loader;
 }
 
@@ -563,10 +538,8 @@ std::optional<Kataglyphis::GltfLoader> parse_document(const std::string &doc, co
 TEST(GltfParseUnit, GeneratedTangentsFollowTheNormalTexturesUvSet)
 {
     // TEXCOORD_1 is TEXCOORD_0 turned a quarter, so a frame built from the wrong set points 90 degrees off.
-    const auto on_uv0 =
-      parse_document(dual_uv_triangle(R"({ "normalTexture": { "index": 0, "texCoord": 0 } })"), "kat_tangent_uv0.gltf");
-    const auto on_uv1 =
-      parse_document(dual_uv_triangle(R"({ "normalTexture": { "index": 0, "texCoord": 1 } })"), "kat_tangent_uv1.gltf");
+    const auto on_uv0 = parse_document(dual_uv_triangle(R"({ "normalTexture": { "index": 0, "texCoord": 0 } })"));
+    const auto on_uv1 = parse_document(dual_uv_triangle(R"({ "normalTexture": { "index": 0, "texCoord": 1 } })"));
     ASSERT_TRUE(on_uv0.has_value() && on_uv1.has_value());
 
     // One triangle: its frame is dP/du of the chosen set, orthogonal to the normal, with the sign of dP/dv.
@@ -746,20 +719,16 @@ TEST(GltfParseUnit, ParsesAModelUnderADirectoryWithAnUmlaut)
 {
     if (!std::filesystem::exists(test_gltf())) { GTEST_SKIP() << "test glb not present"; }
 
+    const Kataglyphis::TestSupport::ScopedTempDir dir(std::filesystem::path(u8"gltf-\u00fcber"));
+    ASSERT_FALSE(dir.path().empty()) << "could not make a directory named with an umlaut";
+    const std::filesystem::path copy = dir.path() / "cube.glb";
     std::error_code error;
-    const std::filesystem::path dir =
-      std::filesystem::temp_directory_path(error) / std::filesystem::path(u8"kat_gltf_\u00fcber");
-    ASSERT_FALSE(error) << error.message();
-    std::filesystem::create_directories(dir, error);
-    ASSERT_FALSE(error) << error.message();
-    const std::filesystem::path copy = dir / "cube.glb";
     std::filesystem::copy_file(test_gltf(), copy, std::filesystem::copy_options::overwrite_existing, error);
     ASSERT_FALSE(error) << error.message();
 
     Kataglyphis::GltfLoader loader;
     // The engine's callers hand parseCpu a path's string(), the ANSI code page on Windows.
-    const bool parsed = loader.parseCpu(copy.string());
-    std::filesystem::remove_all(dir, error);
-    ASSERT_TRUE(parsed) << "the loader could not open a model under a directory named with an umlaut";
+    ASSERT_TRUE(loader.parseCpu(copy.string()))
+      << "the loader could not open a model under a directory named with an umlaut";
     EXPECT_GE(loader.getVertices().size(), 8U);
 }

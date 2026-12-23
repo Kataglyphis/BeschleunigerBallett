@@ -1,8 +1,6 @@
 // Callers memcpy image_size bytes, so a size that disagrees with width * height * 4 is a heap overflow.
 
 #include <cstdint>
-#include <filesystem>
-#include <fstream>
 #include <string>
 #include <vector>
 
@@ -13,8 +11,11 @@
 #include <stb_image.h>
 
 #include "fuzztest/fuzztest.h"
+#include "temp_files.hpp"
 
 import kataglyphis.vulkan.texture_decode;
+
+using namespace antfrastructure::temp_files;
 
 namespace {
 
@@ -22,25 +23,15 @@ void DecodingArbitraryImageBytesRespectsTheSizeContract(const std::vector<uint8_
 {
     if (contents.size() > 1u << 18) { return; }
 
-    std::error_code ec;
-    const std::filesystem::path dir = std::filesystem::temp_directory_path(ec);
-    if (ec) { return; }
-    const std::filesystem::path path = dir / "kataglyphis_texture_fuzz.img";
-
-    {
-        std::ofstream out(path, std::ios::binary | std::ios::trunc);
-        if (!out) { return; }
-        if (!contents.empty()) {
-            out.write(reinterpret_cast<const char *>(contents.data()), static_cast<std::streamsize>(contents.size()));
-        }
-        if (!out) { return; }
-    }
+    const TempPath file(fresh_path("kataglyphis_texture_fuzz", ".img"));
+    if (!write_file(file.path(), { reinterpret_cast<const char *>(contents.data()), contents.size() })) { return; }
 
     // Sentinels, not 0; callers may rely on these only on the success path.
     int width = -1;
     int height = -1;
     std::uint64_t image_size = 0;
-    unsigned char *pixels = Kataglyphis::TextureDecode::decodeImageRGBA8(path.string(), &width, &height, &image_size);
+    unsigned char *pixels =
+      Kataglyphis::TextureDecode::decodeImageRGBA8(file.path().string(), &width, &height, &image_size);
 
     if (pixels != nullptr) {
         EXPECT_GT(width, 0) << "decode succeeded but reported a non-positive width";
@@ -51,8 +42,6 @@ void DecodingArbitraryImageBytesRespectsTheSizeContract(const std::vector<uint8_
              "buffer sized from this would over- or under-run";
         stbi_image_free(pixels);
     }
-
-    std::filesystem::remove(path, ec);
 }
 
 FUZZ_TEST(TextureLoadingFuzz, DecodingArbitraryImageBytesRespectsTheSizeContract)

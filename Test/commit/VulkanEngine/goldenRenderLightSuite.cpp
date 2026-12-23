@@ -157,7 +157,7 @@ TEST(GoldenRender, DISABLED_PcfRadiusSweepMeasuresTheShadowRig)
                   << sample.wall_ms << "\n";
     }
 
-    if (const auto out_path = Kataglyphis::environmentVariable("KATAGLYPHIS_FRAME_DUMP")) {
+    if (const auto out_path = antfrastructure::environment::variable("KATAGLYPHIS_FRAME_DUMP")) {
         for (const Sample &sample : samples) {
             const std::string path = *out_path + "-pcf" + std::to_string(sample.radius) + ".png";
             EXPECT_NE(stbi_write_png(path.c_str(),

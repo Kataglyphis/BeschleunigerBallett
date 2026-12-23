@@ -17,12 +17,12 @@
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
-#include "common/EnvironmentVariable.hpp"
 #include "common/ImageBarrierHelper.hpp"
 #include "common/PipelineLayoutHelper.hpp"
 #include "renderer/PathTracingDispatch.hpp"
 #include "renderer/PathTracingHistory.hpp"
 #include "renderer/pushConstants/PushConstantPathTracing.hpp"
+#include "shared/util/environment.hpp"
 
 module kataglyphis.vulkan.path_tracing;
 
@@ -37,7 +37,7 @@ namespace {
 // A furnace variable as a float, or nullopt when it is unset, empty or not finite, as Rust's clamped() heals one.
 std::optional<float> furnaceVariable(const char *name)
 {
-    const auto value = Kataglyphis::environmentVariable(name);
+    const auto value = antfrastructure::environment::variable(name);
     if (!value.has_value() || value->empty()) { return std::nullopt; }
     const float parsed = std::strtof(value->c_str(), nullptr);
     return std::isfinite(parsed) ? std::optional<float>(parsed) : std::nullopt;
@@ -46,7 +46,7 @@ std::optional<float> furnaceVariable(const char *name)
 // Read per frame, as the furnace's variables are: several tests share one process.
 uint64_t dispatchSegmentsFromEnvironment()
 {
-    const auto value = Kataglyphis::environmentVariable("KATAGLYPHIS_PT_DISPATCH_SEGMENTS");
+    const auto value = antfrastructure::environment::variable("KATAGLYPHIS_PT_DISPATCH_SEGMENTS");
     return Kataglyphis::pathTracingDispatchBudget(value.has_value() ? std::string_view(*value) : std::string_view{});
 }
 
@@ -56,7 +56,7 @@ auto Kataglyphis::VulkanRendererInternals::resolvePathTracingFurnace(bool editor
 {
     // Read per frame, not cached, because several tests share one process.
     PathTracingFurnace furnace;
-    furnace.on = editor_furnace || Kataglyphis::environmentFlag("KATAGLYPHIS_PT_FURNACE");
+    furnace.on = editor_furnace || antfrastructure::environment::flag("KATAGLYPHIS_PT_FURNACE");
     if (const std::optional<float> radiance = furnaceVariable("KATAGLYPHIS_PT_FURNACE"); radiance.has_value()) {
         furnace.radiance = std::max(*radiance, 0.0F);
     }

@@ -9,9 +9,9 @@
 #include <string>
 #include <vector>
 
-#include "common/EnvironmentVariable.hpp"
 #include "scene/TextureFit.hpp"
 #include "scene/sky_box/SkyboxFaces.hpp"
+#include "shared/util/environment.hpp"
 
 namespace Kataglyphis {
 
@@ -39,7 +39,7 @@ inline auto fitCubemapFacesToLimit(std::span<const unsigned char *const, 6> face
 // KATAGLYPHIS_SKYBOX_DIR names another folder of the six faces; empty or unset keeps the fetched sky.
 inline auto skyboxDirectoryOverride() -> std::optional<std::filesystem::path>
 {
-    const std::optional<std::string> value = environmentVariable("KATAGLYPHIS_SKYBOX_DIR");
+    const std::optional<std::string> value = antfrastructure::environment::variable("KATAGLYPHIS_SKYBOX_DIR");
     if (!value.has_value() || value->empty()) { return std::nullopt; }
     return std::filesystem::path(*value);
 }

@@ -1,17 +1,20 @@
 // The build-integrity suites rely on these readers for every source scan.
 
 #include <filesystem>
-#include <fstream>
 #include <string>
 #include <vector>
 
 #include <gtest/gtest.h>
 
 #include "RepoFiles.hpp"
+#include "ScopedTempDir.hpp"
 
+using antfrastructure::temp_files::fresh_path;
+using antfrastructure::temp_files::TempFile;
 using Kataglyphis::TestSupport::joinViolations;
 using Kataglyphis::TestSupport::readFileLines;
 using Kataglyphis::TestSupport::readFileText;
+using Kataglyphis::TestSupport::ScopedTempDir;
 
 TEST(RepoFilesUnit, ReadsOwnedShadersWithoutALocalSourceCopy)
 {
@@ -40,136 +43,78 @@ TEST(RepoFilesUnit, SourceCorpusContainsVulkanAndThePinnedOwnersShaders)
     EXPECT_TRUE(webgpu);
 }
 
-namespace {
-
-std::filesystem::path uniqueTempPath(const std::string &name) { return std::filesystem::temp_directory_path() / name; }
-
-void writeFile(const std::filesystem::path &path, const std::string &contents)
-{
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    out.write(contents.data(), static_cast<std::streamsize>(contents.size()));
-}
-
-}// namespace
-
 TEST(RepoFilesUnit, ReadFileLinesNulloptForMissingPath)
-{
-    const auto missing = uniqueTempPath("kat_repofiles_missing.txt");
-    std::error_code ec;
-    std::filesystem::remove(missing, ec);
-
-    EXPECT_FALSE(readFileLines(missing).has_value());
-}
+{ EXPECT_FALSE(readFileLines(fresh_path("repofiles-missing", ".txt")).has_value()); }
 
 TEST(RepoFilesUnit, ReadFileLinesNulloptForDirectoryPath)
 {
-    const auto dir = uniqueTempPath("kat_repofiles_dir");
-    std::error_code ec;
-    std::filesystem::create_directory(dir, ec);
-
-    EXPECT_FALSE(readFileLines(dir).has_value());
-
-    std::filesystem::remove(dir, ec);
+    const ScopedTempDir dir("repofiles-dir");
+    EXPECT_FALSE(readFileLines(dir.path()).has_value());
 }
 
 // On Linux a directory opens fine and only fails on read.
 TEST(RepoFilesUnit, ReadFileTextNulloptForDirectoryPath)
 {
-    const auto dir = uniqueTempPath("kat_repofiles_text_dir");
-    std::error_code ec;
-    std::filesystem::create_directory(dir, ec);
-
-    EXPECT_FALSE(readFileText(dir).has_value());
-
-    std::filesystem::remove(dir, ec);
+    const ScopedTempDir dir("repofiles-dir");
+    EXPECT_FALSE(readFileText(dir.path()).has_value());
 }
 
 TEST(RepoFilesUnit, ReadFileTextNulloptForMissingPath)
-{
-    const auto missing = uniqueTempPath("kat_repofiles_text_missing.txt");
-    std::error_code ec;
-    std::filesystem::remove(missing, ec);
-
-    EXPECT_FALSE(readFileText(missing).has_value());
-}
+{ EXPECT_FALSE(readFileText(fresh_path("repofiles-missing", ".txt")).has_value()); }
 
 TEST(RepoFilesUnit, ReadFileTextEmptyFileReturnsEmptyStringNotNullopt)
 {
-    const auto path = uniqueTempPath("kat_repofiles_text_empty.txt");
-    writeFile(path, "");
+    const TempFile file("repofiles_text_empty", ".txt", "");
 
-    const auto text = readFileText(path);
+    const auto text = readFileText(file.path());
     ASSERT_TRUE(text.has_value());
     EXPECT_TRUE(text->empty());
-
-    std::error_code ec;
-    std::filesystem::remove(path, ec);
 }
 
 TEST(RepoFilesUnit, ReadFileTextKeepsBytesVerbatim)
 {
-    const auto path = uniqueTempPath("kat_repofiles_text_verbatim.txt");
-    writeFile(path, "a\r\nb\n");
+    const TempFile file("repofiles_text_verbatim", ".txt", "a\r\nb\n");
 
-    const auto text = readFileText(path);
+    const auto text = readFileText(file.path());
     ASSERT_TRUE(text.has_value());
     EXPECT_EQ(*text, "a\r\nb\n") << "binary mode must not translate line endings on Windows";
-
-    std::error_code ec;
-    std::filesystem::remove(path, ec);
 }
 
 TEST(RepoFilesUnit, ReadFileLinesEmptyFileReturnsEmptyVectorNotNullopt)
 {
-    const auto path = uniqueTempPath("kat_repofiles_empty.txt");
-    writeFile(path, "");
+    const TempFile file("repofiles_empty", ".txt", "");
 
-    const auto lines = readFileLines(path);
+    const auto lines = readFileLines(file.path());
     ASSERT_TRUE(lines.has_value());
     EXPECT_TRUE(lines->empty());
-
-    std::error_code ec;
-    std::filesystem::remove(path, ec);
 }
 
 TEST(RepoFilesUnit, ReadFileLinesSplitsOnLf)
 {
-    const auto path = uniqueTempPath("kat_repofiles_lf.txt");
-    writeFile(path, "a\nb\n");
+    const TempFile file("repofiles_lf", ".txt", "a\nb\n");
 
-    const auto lines = readFileLines(path);
+    const auto lines = readFileLines(file.path());
     ASSERT_TRUE(lines.has_value());
     EXPECT_EQ(*lines, (std::vector<std::string>{ "a", "b" }));
-
-    std::error_code ec;
-    std::filesystem::remove(path, ec);
 }
 
 TEST(RepoFilesUnit, ReadFileLinesStripsCrlf)
 {
-    const auto path = uniqueTempPath("kat_repofiles_crlf.txt");
-    writeFile(path, "a\r\nb\r\n");
+    const TempFile file("repofiles_crlf", ".txt", "a\r\nb\r\n");
 
-    const auto lines = readFileLines(path);
+    const auto lines = readFileLines(file.path());
     ASSERT_TRUE(lines.has_value());
     EXPECT_EQ(*lines, (std::vector<std::string>{ "a", "b" }))
       << "CRLF line endings must produce the same lines on Linux and Windows";
-
-    std::error_code ec;
-    std::filesystem::remove(path, ec);
 }
 
 TEST(RepoFilesUnit, ReadFileLinesReturnsLastLineWithNoTrailingNewline)
 {
-    const auto path = uniqueTempPath("kat_repofiles_no_trailing_newline.txt");
-    writeFile(path, "a\nb");
+    const TempFile file("repofiles_no_trailing_newline", ".txt", "a\nb");
 
-    const auto lines = readFileLines(path);
+    const auto lines = readFileLines(file.path());
     ASSERT_TRUE(lines.has_value());
     EXPECT_EQ(*lines, (std::vector<std::string>{ "a", "b" }));
-
-    std::error_code ec;
-    std::filesystem::remove(path, ec);
 }
 
 TEST(RepoFilesUnit, JoinViolationsEmptyVectorReturnsEmptyString) { EXPECT_EQ(joinViolations({}), ""); }

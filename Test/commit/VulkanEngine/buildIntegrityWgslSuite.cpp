@@ -3,10 +3,8 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <chrono>
 #include <cstddef>
 #include <filesystem>
-#include <fstream>
 #include <regex>
 #include <set>
 #include <string>
@@ -15,7 +13,8 @@
 #include <vector>
 
 #include "BuildIntegrityScan.hpp"
-#include "common/EnvironmentVariable.hpp"
+#include "ScopedTempDir.hpp"
+#include "shared/util/environment.hpp"
 
 using namespace Kataglyphis::TestSupport::BuildIntegrity;
 
@@ -120,7 +119,7 @@ TEST(BuildIntegrity, CheckedInWgslIsNotOlderThanItsSlangSource)
     const auto &manifest = shader_manifest();
     ASSERT_TRUE(manifest.has_value()) << "shader-manifest.json is missing or malformed";
 
-    if (const auto generated_root_env = Kataglyphis::environmentVariable("KATAGLYPHIS_STAGED_WGSL_ROOT")) {
+    if (const auto generated_root_env = antfrastructure::environment::variable("KATAGLYPHIS_STAGED_WGSL_ROOT")) {
         ASSERT_FALSE(generated_root_env->empty()) << "staged WGSL root is empty";
         const fs::path generated_root = *generated_root_env;
         const fs::path artifact_root = generated_root.parent_path();
@@ -197,13 +196,12 @@ TEST(BuildIntegrity, WgslContentComparisonRejectsChangedCode)
 // This fixture checks file identity, not whether slangc compiled the shader correctly.
 TEST(BuildIntegrity, StagedWgslSourceAuditRejectsAlteredAndExtraSources)
 {
+    using antfrastructure::temp_files::write_file;
+    const Kataglyphis::TestSupport::ScopedTempDir root("wgsl-source");
+    ASSERT_FALSE(root.path().empty());
+    const fs::path host = root.path() / "host";
+    const fs::path artifact = root.path() / "artifact";
     std::error_code error;
-    const fs::path root =
-      fs::temp_directory_path(error)
-      / ("ballett-wgsl-source-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-    ASSERT_FALSE(error);
-    const fs::path host = root / "host";
-    const fs::path artifact = root / "artifact";
     for (const auto &relative : { fs::path("Resources/ShadersSlang"), fs::path("third_party/OxidANT/shaders") }) {
         fs::create_directories(host / relative, error);
         ASSERT_FALSE(error);
@@ -211,29 +209,24 @@ TEST(BuildIntegrity, StagedWgslSourceAuditRejectsAlteredAndExtraSources)
         ASSERT_FALSE(error);
     }
     const fs::path relative = "Resources/ShadersSlang/forward.slang";
-    std::ofstream(host / relative, std::ios::binary) << "float4 color = 1;\r\n";
-    std::ofstream(artifact / relative, std::ios::binary) << "float4 color = 1;\n";
+    write_file(host / relative, "float4 color = 1;\r\n");
+    write_file(artifact / relative, "float4 color = 1;\n");
     int checked = 0;
     const auto baseline_differences = staged_source_differences(host, artifact, checked);
     EXPECT_TRUE(baseline_differences.empty()) << joinViolations(baseline_differences);
     EXPECT_EQ(checked, 1);
-    fs::create_directories(artifact / "Resources/ShadersSlang/build", error);
-    ASSERT_FALSE(error);
-    std::ofstream(artifact / "Resources/ShadersSlang/build/ignored.slang", std::ios::binary) << "build artifact\n";
+    write_file(artifact / "Resources/ShadersSlang/build/ignored.slang", "build artifact\n");
     const auto ignored_differences = staged_source_differences(host, artifact, checked);
     EXPECT_TRUE(ignored_differences.empty()) << joinViolations(ignored_differences);
-    std::ofstream(artifact / relative, std::ios::binary) << "float4 color = 2;\n";
+    write_file(artifact / relative, "float4 color = 2;\n");
     const auto differences = staged_source_differences(host, artifact, checked);
     EXPECT_EQ(differences.size(), 1u);
     if (!differences.empty()) { EXPECT_NE(differences.front().find("forward.slang"), std::string::npos); }
-    std::ofstream(artifact / relative, std::ios::binary) << "float4 color = 1;\n";
-    const fs::path extra = "third_party/OxidANT/shaders/extra.slang";
-    std::ofstream(artifact / extra, std::ios::binary) << "float4 unexpected = 1;\n";
+    write_file(artifact / relative, "float4 color = 1;\n");
+    write_file(artifact / "third_party/OxidANT/shaders/extra.slang", "float4 unexpected = 1;\n");
     const auto extra_differences = staged_source_differences(host, artifact, checked);
     EXPECT_EQ(extra_differences.size(), 1u) << joinViolations(extra_differences);
     if (!extra_differences.empty()) { EXPECT_NE(extra_differences.front().find("extra.slang"), std::string::npos); }
-    fs::remove_all(root, error);
-    EXPECT_FALSE(error);
 }
 
 // WGSL has no string literals and the backend emits no comments, so any "//" is a hand-edit the next regenerate drops.

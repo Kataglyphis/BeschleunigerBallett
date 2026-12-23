@@ -3,8 +3,6 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <filesystem>
-#include <fstream>
 #include <memory>
 #include <regex>
 #include <sstream>
@@ -17,12 +15,14 @@
 #include "RepoFiles.hpp"
 #include "ScopedLogCapture.hpp"
 #include "oxidant_bridge/diagnostics.h"
+#include "temp_files.hpp"
 
 import kataglyphis.vulkan.gltf_loader;
 import kataglyphis.vulkan.oxidant_diagnostics;
 
 namespace {
 
+using antfrastructure::temp_files::TempFile;
 using Kataglyphis::TestSupport::CapturedRecord;
 using Kataglyphis::TestSupport::ScopedLogCapture;
 
@@ -43,14 +43,6 @@ constexpr const char *kOutOfRangeIndexGltf = R"GLTF({
   "buffers": [ { "byteLength": 48,
     "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAABAAIABwABAAIA" } ]
 })GLTF";
-
-std::filesystem::path writeOutOfRangeIndexGltf(const char *name)
-{
-    const std::filesystem::path path = std::filesystem::temp_directory_path() / name;
-    std::ofstream out(path, std::ios::binary);
-    out << kOutOfRangeIndexGltf;
-    return path;
-}
 
 // [workspace.package]'s version in OxidANT's Cargo.toml, empty when the checkout is not beside the suite.
 std::string workspaceVersion()
@@ -85,11 +77,10 @@ TEST(RustBridgeUnit, ReportsTheOxidantVersionItWasBuiltFrom)
 
 TEST(RustBridgeUnit, ALoaderWarningReachesSpdlogAndLeavesNothingBehind)
 {
-    const std::filesystem::path path = writeOutOfRangeIndexGltf("kat_bridge_log_oob.gltf");
+    const TempFile file("bridge-log", ".gltf", kOutOfRangeIndexGltf);
     ScopedLogCapture capture;
     Kataglyphis::GltfLoader loader;
-    ASSERT_TRUE(loader.parseCpu(path.string()));
-    std::filesystem::remove(path);
+    ASSERT_TRUE(loader.parseCpu(file.path().string()));
 
     EXPECT_TRUE(loggedTheDroppedTriangle(capture.records()))
       << "the loader's dropped-triangle warning did not reach spdlog as a warning naming its module";
@@ -100,15 +91,14 @@ TEST(RustBridgeUnit, ALoaderWarningReachesSpdlogAndLeavesNothingBehind)
 // The records wait on the thread that logged them, so a parse worker logs its own and drains no other's.
 TEST(RustBridgeUnit, AWorkerThreadLogsItsOwnLoaderWarnings)
 {
-    const std::filesystem::path path = writeOutOfRangeIndexGltf("kat_bridge_log_worker.gltf");
+    const TempFile file("bridge-log-worker", ".gltf", kOutOfRangeIndexGltf);
     ScopedLogCapture capture;
     bool parsed = false;
     std::thread worker([&] {
         Kataglyphis::GltfLoader loader;
-        parsed = loader.parseCpu(path.string());
+        parsed = loader.parseCpu(file.path().string());
     });
     worker.join();
-    std::filesystem::remove(path);
 
     ASSERT_TRUE(parsed);
     EXPECT_TRUE(loggedTheDroppedTriangle(capture.records())) << "the worker's warning never reached spdlog";

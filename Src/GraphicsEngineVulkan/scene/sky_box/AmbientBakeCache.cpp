@@ -23,7 +23,7 @@
 #include <unistd.h>
 #endif
 
-#include "common/EnvironmentVariable.hpp"
+#include "shared/util/environment.hpp"
 #include "shared/util/file_read.hpp"
 // The header, not the utf8_path module: GCC 16 mangled its vector-iterator == twice beside textual includes.
 #include "shared/util/utf8_path.hpp"
@@ -262,7 +262,7 @@ auto writeAmbientBakeCache(const std::filesystem::path &directory,
 
 auto ambientBakeCacheDirectory() -> std::optional<std::filesystem::path>
 {
-    const std::optional<std::string> value = environmentVariable(kAmbientBakeCacheVariable);
+    const std::optional<std::string> value = antfrastructure::environment::variable(kAmbientBakeCacheVariable);
     if (!value || value->empty()) { return std::nullopt; }
     return std::filesystem::path(*value);
 }

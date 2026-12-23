@@ -21,27 +21,16 @@ using Kataglyphis::TestSupport::DispatchFault;
 using Kataglyphis::TestSupport::FaultedBuffers;
 using Kataglyphis::TestSupport::ScopedDispatchFault;
 using Kataglyphis::TestSupport::ScopedLogCapture;
+using Kataglyphis::TestSupport::ScopedTempDir;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kDefaultSsaoStrength;
 
 namespace {
 
-// The renderer reads KATAGLYPHIS_GPU_TIMING_JSON in cleanUp, so it must outlive the harness.
-class ScopedGpuTimingJsonPath
-{
-  public:
-    explicit ScopedGpuTimingJsonPath(const std::string &path) : env_("KATAGLYPHIS_GPU_TIMING_JSON", path.c_str()) {}
-
-  private:
-    ScopedEnvVar env_;
-};
-
 // An unlit red 2-unit card at x = 100, which the golden view never sees, and a narrow camera ten units in front of it.
 std::filesystem::path write_card_camera_model(const std::filesystem::path &dir)
 {
-    const std::filesystem::path model = dir / "card_camera.gltf";
-    {
-        std::ofstream out(model, std::ios::binary);
-        out << R"GLTF({
+    std::filesystem::path model = dir / "card_camera.gltf";
+    antfrastructure::temp_files::write_file(model, R"GLTF({
           "asset": { "version": "2.0", "copyright": "Card by Somebody, CC0" },
           "extensionsUsed": [ "KHR_materials_unlit" ],
           "scene": 0,
@@ -55,8 +44,7 @@ std::filesystem::path write_card_camera_model(const std::filesystem::path &dir)
                            "min": [100, 0, 0], "max": [102, 2, 0], "bufferView": 0 } ],
           "bufferViews": [ { "buffer": 0, "byteLength": 72 } ],
           "buffers": [ { "byteLength": 72, "uri": "data:application/octet-stream;base64,AADIQgAAAAAAAAAAAADMQgAAAAAAAAAAAADMQgAAAEAAAAAAAADIQgAAAAAAAAAAAADMQgAAAEAAAAAAAADIQgAAAEAAAAAA" } ]
-        })GLTF";
-    }
+        })GLTF");
     return model;
 }
 
@@ -95,7 +83,8 @@ TEST(GoldenRender, RendersNonBlankFrame)
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
 
-    const std::string mode = Kataglyphis::environmentVariable("KATAGLYPHIS_GRADED_FRAME_MODE").value_or("forward");
+    const std::string mode =
+      antfrastructure::environment::variable("KATAGLYPHIS_GRADED_FRAME_MODE").value_or("forward");
     ASSERT_TRUE(use_graded_mode(harness, mode)) << "KATAGLYPHIS_GRADED_FRAME_MODE names no mode: " << mode;
     auto &renderer_vars = harness.settings.renderer;
     if ((renderer_vars.raytracing || renderer_vars.pathTracing) && !harness.renderer->supportsHardwareRaytracing()) {
@@ -128,7 +117,7 @@ TEST(GoldenRender, RendersNonBlankFrame)
       << "Captured buffer size does not match the reported extent.";
 
     // The renderer comparisons grade this very frame beside the Rust renderer's (gpu-golden-testing.md).
-    if (const auto png = Kataglyphis::environmentVariable("KATAGLYPHIS_GRADED_FRAME_PNG"); png && !png->empty()) {
+    if (const auto png = antfrastructure::environment::variable("KATAGLYPHIS_GRADED_FRAME_PNG"); png && !png->empty()) {
         EXPECT_NE(stbi_write_png(png->c_str(),
                     static_cast<int>(width),
                     static_cast<int>(height),
@@ -345,7 +334,7 @@ TEST(GoldenRender, DISABLED_DumpsFrameToPng)
 
     harness.useForwardRaster();
     // A screenshot of the editor itself, for looking at the GUI; the pixel comparisons below then differ.
-    if (Kataglyphis::environmentFlag("KATAGLYPHIS_FRAME_DUMP_WITH_UI")) { harness.gui->setOverlayVisible(true); }
+    if (antfrastructure::environment::flag("KATAGLYPHIS_FRAME_DUMP_WITH_UI")) { harness.gui->setOverlayVisible(true); }
     harness.settings.scene.shadows_enabled = true;
     // Must match ShadowsDarkenSomePixels' configuration, or the two cannot be compared.
     harness.settings.scene.cascaded_shadow_intensity = 1.0F;
@@ -358,7 +347,7 @@ TEST(GoldenRender, DISABLED_DumpsFrameToPng)
     const std::vector<uint8_t> frame = harness.capture_frame(width, height);
     ASSERT_FALSE(frame.empty()) << "Capture returned no pixels.";
 
-    const std::string base = Kataglyphis::environmentVariable("KATAGLYPHIS_FRAME_DUMP").value_or("frame-dump");
+    const std::string base = antfrastructure::environment::variable("KATAGLYPHIS_FRAME_DUMP").value_or("frame-dump");
     const auto write = [&](const std::string &suffix, const std::vector<uint8_t> &pixels) {
         const std::string path = base + suffix + ".png";
         ASSERT_NE(stbi_write_png(path.c_str(),
@@ -593,14 +582,11 @@ TEST(GoldenRender, GpuTimingJsonDumpIsWrittenAndSane)
 {
     SKIP_WITHOUT_GPU();
 
-    const std::filesystem::path json_path =
-      std::filesystem::temp_directory_path() / "kataglyphis-gpu-timing-dump-test.json";
-    std::error_code filesystem_error;
-    std::filesystem::remove(json_path, filesystem_error);
-    ASSERT_FALSE(std::filesystem::exists(json_path, filesystem_error))
-      << "Stale dump at " << json_path << " could not be removed; the test would read a lie.";
-
-    const ScopedGpuTimingJsonPath scoped_path(json_path.string());
+    const ScopedTempDir dir("gpu-timing");
+    ASSERT_FALSE(dir.path().empty());
+    const std::filesystem::path json_path = dir.path() / "dump.json";
+    // The renderer reads it in cleanUp, so it must outlive the harness.
+    const ScopedEnvVar scoped_path("KATAGLYPHIS_GPU_TIMING_JSON", json_path.string());
     constexpr int LOADED_FRAMES = 30;
 
     {
@@ -613,11 +599,8 @@ TEST(GoldenRender, GpuTimingJsonDumpIsWrittenAndSane)
         ASSERT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost while rendering.";
     }// the renderer's destructor writes the dump
 
-    ASSERT_TRUE(std::filesystem::exists(json_path, filesystem_error))
-      << "Renderer teardown did not write " << json_path;
-
     std::ifstream file(json_path);
-    ASSERT_TRUE(file.is_open()) << "Cannot read back " << json_path;
+    ASSERT_TRUE(file.is_open()) << "Renderer teardown did not write " << json_path;
     std::stringstream content;
     content << file.rdbuf();
 
@@ -751,37 +734,12 @@ TEST(GoldenRender, VsyncTogglesBetweenFifoAndAnUncappedMode)
 }
 
 // The layer reads them at instance creation, so one harness gets sync validation whatever the lane's settings say.
-class ScopedSyncValidation
+struct ScopedSyncValidation
 {
-  public:
-    ScopedSyncValidation() { setAll("1"); }
-    ScopedSyncValidation(const ScopedSyncValidation &) = delete;
-    ScopedSyncValidation &operator=(const ScopedSyncValidation &) = delete;
-    ~ScopedSyncValidation() { setAll(""); }
-
-  private:
+    ScopedEnvVar sync{ "VK_KHRONOS_VALIDATION_VALIDATE_SYNC", "1" };
     // Both extras default off and hide a whole class: a load op after another pass's store, and a shader's reads.
-    static constexpr std::array<const char *, 3> kSettings = { "VK_KHRONOS_VALIDATION_VALIDATE_SYNC",
-        "VK_KHRONOS_VALIDATION_SYNCVAL_LOAD_OP_AFTER_STORE_OP_VALIDATION",
-        "VK_KHRONOS_VALIDATION_SYNCVAL_SHADER_ACCESSES_HEURISTIC" };
-
-    static void setAll(const char *value)
-    {
-        for (const char *name : kSettings) { set(name, value); }
-    }
-
-    static void set(const char *name, const char *value)
-    {
-#ifdef _WIN32
-        std::ignore = _putenv_s(name, value);
-#else
-        if (*value == '\0') {
-            std::ignore = unsetenv(name);
-        } else {
-            std::ignore = setenv(name, value, 1);
-        }
-#endif
-    }
+    ScopedEnvVar load_ops{ "VK_KHRONOS_VALIDATION_SYNCVAL_LOAD_OP_AFTER_STORE_OP_VALIDATION", "1" };
+    ScopedEnvVar shader_reads{ "VK_KHRONOS_VALIDATION_SYNCVAL_SHADER_ACCESSES_HEURISTIC", "1" };
 };
 
 // Both wrote without a barrier before: the deferred pass's G-buffer stores and back-to-back BLAS builds on one scratch.
@@ -957,51 +915,46 @@ TEST(GoldenRender, ASceneWithItsOwnCameraIsDrawnFromIt)
 {
     SKIP_WITHOUT_GPU();
 
-    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "kat_golden_scene_camera";
-    std::error_code ignored;
-    std::filesystem::remove_all(dir, ignored);
-    std::filesystem::create_directories(dir);
-    const std::filesystem::path model = write_card_camera_model(dir);
-    {
-        ScopedModelOverride card(model.string().c_str());
-        EngineHarness harness;
-        SKIP_WITHOUT_FRAME_CAPTURE(harness);
-        harness.useForwardRaster();
-        harness.render_frames(SETTLE_FRAMES);
-        ASSERT_FALSE(harness.renderer->hasDeviceLost());
-        ASSERT_EQ(harness.scene->getModelCount(), 1U) << "the card did not load";
+    const ScopedTempDir dir("golden-scene-camera");
+    const std::filesystem::path model = write_card_camera_model(dir.path());
 
-        EXPECT_NEAR(glm::distance(harness.camera->get_camera_position(), glm::vec3(101.0F, 1.0F, 10.0F)), 0.0F, 1e-3F);
-        EXPECT_NEAR(glm::dot(harness.camera->get_camera_direction(), glm::vec3(0.0F, 0.0F, -1.0F)), 1.0F, 1e-5F);
-        EXPECT_EQ(harness.feedback.loadedModelCredit, "Card by Somebody, CC0");
-        // The renderer sets the lens from the Camera tab every frame, so the framing's must reach the tab.
-        EXPECT_NEAR(harness.settings.scene.camera_fov, glm::degrees(0.4F), 1e-3F);
-        EXPECT_NEAR(harness.camera->get_fov(), glm::degrees(0.4F), 1e-3F);
-        // The fly speed too, fitted to the card's 2.8-unit diagonal (OxidANT's quarter per second), not the default 10.
-        EXPECT_LT(harness.settings.scene.camera_fly_speed, 1.0F);
-        EXPECT_FLOAT_EQ(harness.camera->get_movement_speed(), harness.settings.scene.camera_fly_speed);
+    ScopedModelOverride card(model.string().c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    harness.useForwardRaster();
+    harness.render_frames(SETTLE_FRAMES);
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+    ASSERT_EQ(harness.scene->getModelCount(), 1U) << "the card did not load";
 
-        uint32_t width = 0;
-        uint32_t height = 0;
-        const std::vector<uint8_t> rgba = harness.capture_frame(width, height);
-        ASSERT_EQ(rgba.size(), static_cast<size_t>(width) * height * 4U);
-        // The card fills the middle of the frame only when it is drawn from its own camera.
-        const size_t centre = (static_cast<size_t>(height / 2U) * width + width / 2U) * 4U;
-        const int red = rgba[centre];
-        const int green = rgba[centre + 1U];
-        const int blue = rgba[centre + 2U];
-        EXPECT_GT(red, 2 * green + 40) << "centre " << red << ", " << green << ", " << blue;
-        EXPECT_GT(red, 2 * blue + 40) << "centre " << red << ", " << green << ", " << blue;
-        // The 2-unit card at 10 units spans 2 / (20 tan 0.2) = 0.493 of a 0.4 rad frame, 0.241 of a 45 degree one.
-        size_t card_rows = 0;
-        for (uint32_t y = 0; y < height; ++y) {
-            const size_t pixel = (static_cast<size_t>(y) * width + width / 2U) * 4U;
-            if (rgba[pixel] > 2 * rgba[pixel + 1U] + 40 && rgba[pixel] > 2 * rgba[pixel + 2U] + 40) { ++card_rows; }
-        }
-        const double share = static_cast<double>(card_rows) / static_cast<double>(height);
-        EXPECT_NEAR(share, 2.0 / (20.0 * std::tan(0.2)), 0.02) << card_rows << " of " << height << " rows";
+    EXPECT_NEAR(glm::distance(harness.camera->get_camera_position(), glm::vec3(101.0F, 1.0F, 10.0F)), 0.0F, 1e-3F);
+    EXPECT_NEAR(glm::dot(harness.camera->get_camera_direction(), glm::vec3(0.0F, 0.0F, -1.0F)), 1.0F, 1e-5F);
+    EXPECT_EQ(harness.feedback.loadedModelCredit, "Card by Somebody, CC0");
+    // The renderer sets the lens from the Camera tab every frame, so the framing's must reach the tab.
+    EXPECT_NEAR(harness.settings.scene.camera_fov, glm::degrees(0.4F), 1e-3F);
+    EXPECT_NEAR(harness.camera->get_fov(), glm::degrees(0.4F), 1e-3F);
+    // The fly speed too, fitted to the card's 2.8-unit diagonal (OxidANT's quarter per second), not the default 10.
+    EXPECT_LT(harness.settings.scene.camera_fly_speed, 1.0F);
+    EXPECT_FLOAT_EQ(harness.camera->get_movement_speed(), harness.settings.scene.camera_fly_speed);
+
+    uint32_t width = 0;
+    uint32_t height = 0;
+    const std::vector<uint8_t> rgba = harness.capture_frame(width, height);
+    ASSERT_EQ(rgba.size(), static_cast<size_t>(width) * height * 4U);
+    // The card fills the middle of the frame only when it is drawn from its own camera.
+    const size_t centre = (static_cast<size_t>(height / 2U) * width + width / 2U) * 4U;
+    const int red = rgba[centre];
+    const int green = rgba[centre + 1U];
+    const int blue = rgba[centre + 2U];
+    EXPECT_GT(red, 2 * green + 40) << "centre " << red << ", " << green << ", " << blue;
+    EXPECT_GT(red, 2 * blue + 40) << "centre " << red << ", " << green << ", " << blue;
+    // The 2-unit card at 10 units spans 2 / (20 tan 0.2) = 0.493 of a 0.4 rad frame, 0.241 of a 45 degree one.
+    size_t card_rows = 0;
+    for (uint32_t y = 0; y < height; ++y) {
+        const size_t pixel = (static_cast<size_t>(y) * width + width / 2U) * 4U;
+        if (rgba[pixel] > 2 * rgba[pixel + 1U] + 40 && rgba[pixel] > 2 * rgba[pixel + 2U] + 40) { ++card_rows; }
     }
-    std::filesystem::remove_all(dir, ignored);
+    const double share = static_cast<double>(card_rows) / static_cast<double>(height);
+    EXPECT_NEAR(share, 2.0 / (20.0 * std::tan(0.2)), 0.02) << card_rows << " of " << height << " rows";
 }
 
 // Rust's F12: 1920x1080 offscreen, full-frame camera, through FXAA or post alone, once a press; the window keeps its frame.
@@ -1009,7 +962,7 @@ TEST(GoldenRender, F12RendersTheSceneOffscreenAtRustsSize)
 {
     SKIP_WITHOUT_GPU();
 
-    const Kataglyphis::TestSupport::ScopedTempDir dir("f12-golden");
+    const ScopedTempDir dir("f12-golden");
     ASSERT_FALSE(dir.path().empty());
     const std::filesystem::path model = write_card_camera_model(dir.path());
     ScopedModelOverride card(model.string().c_str());
@@ -1216,7 +1169,7 @@ TEST(Integration, AScreenshotWhoseCommandBufferFailsToEndSavesNothingAndTheNextO
 {
     SKIP_WITHOUT_GPU();
 
-    const Kataglyphis::TestSupport::ScopedTempDir dir("f12-fault");
+    const ScopedTempDir dir("f12-fault");
     ASSERT_FALSE(dir.path().empty());
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);

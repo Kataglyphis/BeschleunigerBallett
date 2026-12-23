@@ -77,7 +77,7 @@ TEST(GoldenRender, EnablingCloudsChangesTheFrameAndAddsDetail)
     ASSERT_EQ(width, width2);
     ASSERT_EQ(height, height2);
 
-    if (const auto dump = Kataglyphis::environmentVariable("KATAGLYPHIS_CLOUDS_DUMP")) {
+    if (const auto dump = antfrastructure::environment::variable("KATAGLYPHIS_CLOUDS_DUMP")) {
         const std::string base = *dump;
         const auto stride = static_cast<int>(width) * 4;
         stbi_write_png((base + "-baseline.png").c_str(), int(width), int(height), 4, baseline.data(), stride);

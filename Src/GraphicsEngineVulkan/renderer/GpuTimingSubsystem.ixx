@@ -10,8 +10,8 @@ module;
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
-#include "common/EnvironmentVariable.hpp"
 #include "renderer/GpuTimingExportTotals.hpp"
+#include "shared/util/environment.hpp"
 #include "spdlog/spdlog.h"
 
 export module kataglyphis.vulkan.gpu_timing;
@@ -263,7 +263,8 @@ class GpuTimingSubsystem
     // supported flag still describe the finished run.
     void writeJsonIfRequested()
     {
-        const std::optional<std::string> out_path = environmentVariable("KATAGLYPHIS_GPU_TIMING_JSON");
+        const std::optional<std::string> out_path =
+          antfrastructure::environment::variable("KATAGLYPHIS_GPU_TIMING_JSON");
         if (!out_path.has_value() || out_path->empty()) { return; }
 
         const nlohmann::json dump = timingExport(gpu_timing_export.sums(),

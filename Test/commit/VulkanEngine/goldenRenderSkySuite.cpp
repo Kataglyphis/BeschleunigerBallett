@@ -1,5 +1,8 @@
 // Goldens: the drawn sky, its ambient and IBL light, the HDR target, and post's encode and FXAA.
 
+#include "ScopedTempDir.hpp"
+
+// Last: it imports the engine.
 #include "GoldenRenderHarness.hpp"
 
 import kataglyphis.vulkan.renderer;
@@ -237,37 +240,23 @@ constexpr std::string_view RED_FACE_PNG{
     69
 };
 
-// Six faces of RED_FACE_PNG in a per-process temp folder for KATAGLYPHIS_SKYBOX_DIR, removed with the handle.
+// Six faces of RED_FACE_PNG in a folder of their own for KATAGLYPHIS_SKYBOX_DIR, removed with the handle.
 class RedSkybox
 {
   public:
     RedSkybox()
     {
-        std::error_code error;
-        dir_ = std::filesystem::temp_directory_path(error)
-               / ("kataglyphis-red-sky-" + std::to_string(Kataglyphis::TestSupport::GltfVariant::processId()));
-        if (error) { return; }
-        std::filesystem::create_directories(dir_, error);
         for (const char *face : { "RT.png", "LF.png", "UP.png", "DN.png", "FT.png", "BK.png" }) {
-            std::ofstream out(dir_ / face, std::ios::binary | std::ios::trunc);
-            out.write(RED_FACE_PNG.data(), static_cast<std::streamsize>(RED_FACE_PNG.size()));
-            written_ = written_ && static_cast<bool>(out);
+            written_ = written_ && antfrastructure::temp_files::write_file(dir_.path() / face, RED_FACE_PNG);
         }
     }
-    RedSkybox(const RedSkybox &) = delete;
-    RedSkybox &operator=(const RedSkybox &) = delete;
-    ~RedSkybox()
-    {
-        std::error_code ignored;
-        std::filesystem::remove_all(dir_, ignored);
-    }
 
-    [[nodiscard]] bool written() const { return written_ && !dir_.empty(); }
-    [[nodiscard]] std::string string() const { return dir_.string(); }
+    [[nodiscard]] bool written() const { return written_; }
+    [[nodiscard]] std::string string() const { return dir_.path().string(); }
 
   private:
-    std::filesystem::path dir_;
-    bool written_{ true };
+    Kataglyphis::TestSupport::ScopedTempDir dir_{ "red-sky" };
+    bool written_{ !dir_.path().empty() };
 };
 
 // The mean HDR radiance of the 7x7 pixels around where world_point projects; nullopt when it falls off the frame.
