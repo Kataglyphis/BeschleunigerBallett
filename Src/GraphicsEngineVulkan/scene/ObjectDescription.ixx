@@ -25,7 +25,7 @@ inline void assignTextureOffsets(std::span<ObjectDescription> descriptions,
 {
     const std::size_t modelCount = std::min(meshCountPerModel.size(), textureCountPerModel.size());
     std::size_t descIndex = 0;
-    uint64_t offset = 0;
+    uint32_t offset = 0;
     for (std::size_t m = 0; m < modelCount; ++m) {
         for (uint32_t k = 0; k < meshCountPerModel[m]; ++k) {
             if (descIndex >= descriptions.size()) { return; }

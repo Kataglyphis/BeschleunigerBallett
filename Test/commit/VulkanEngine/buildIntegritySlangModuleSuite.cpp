@@ -300,10 +300,16 @@ TEST(BuildIntegrity, NoShaderCopiesASharedLeafModule)
           "a camera ray" },
         { "common/camera_ray.slang",
           std::regex(
-            R"(mul\(\s*[\w.]*(inv_view_proj|inv_projection|clip_to_world)\s*,\s*float4\([^;]*,\s*[01](\.0)?\s*,\s*1(\.0)?\s*\)\s*\))"
-            R"(|float4\s+\w+\s*=\s*float4\(\s*(?![-0-9.]+\s*,)[^;]*,\s*[01](\.0)?\s*,\s*1(\.0)?\s*\)\s*;)"
+            R"(mul\(\s*[\w.]*(inv_view_proj|inv_projection|clip_to_world)\s*,\s*float4\([^;]*,)"
+            R"(\s*([01](\.0)?|(NEAR|FAR)_DEPTH)\s*,\s*1(\.0)?\s*\)\s*\))"
+            R"(|float4\s+\w+\s*=\s*float4\(\s*(?![-0-9.]+\s*,)[^;]*,)"
+            R"(\s*([01](\.0)?|(NEAR|FAR)_DEPTH)\s*,\s*1(\.0)?\s*\)\s*;)"
             R"(|\binv_view\s*,\s*float4\(\s*0(\.0)?\s*,\s*0(\.0)?\s*,\s*0(\.0)?\s*,\s*1(\.0)?\s*\)|\binv_view\s*\[\s*3\s*\])"),
           "a near- or far-plane unprojection, inline or a statement later, or the eye as a ray origin" },
+        { "common/scene_depth.slang",
+          std::regex(R"(\bstatic\s+const\s+\w+\s+(NEAR|FAR)_DEPTH\s*=)"
+                     R"(|\b\w*[dD]epth\w*\s*([<>]=?|[!=]=)\s*[01]\.0\b)"),
+          "the near or the far plane's depth, or a comparison with its literal" },
         { "common/ambient.slang",
           std::regex(kDefines + R"((ambient_split_sum|analytic_ambient)\s*\()"),
           "an ambient term" },
@@ -324,11 +330,24 @@ TEST(BuildIntegrity, NoShaderCopiesASharedLeafModule)
         { "common/gltf_material.slang", std::regex(R"(\bfloat3x3\(\s*t\s*,\s*b\s*,)"), "a tangent frame" },
         { "common/cascade_visibility.slang",
           std::regex(kDefines
-                     + R"((select_cascade|cascade_hit|find_cascade|cascade_bias|cascade_depth_slope|cascade_visibility)"
-                       R"(|cascade_fade|cascaded_visibility))"
+                     + R"((select_cascade|cascade_hit|find_cascade|cascade_bias|cascade_depth_slope)"
+                       R"(|cascade_cone_reach|cascade_visibility|cascade_fade|cascaded_visibility|light_rows))"
                      + kGeneric),
           "a cascade lookup" },
         { "common/cascade_visibility.slang", std::regex(R"(\bmax\(\s*0\.002\s*\*)"), "the cascades' depth bias" },
+        { "common/soft_shadow.slang",
+          std::regex(kDefines + R"((golden_turn|pcf_disk_radius|soft_visibility))" + kGeneric),
+          "the soft-shadow filter" },
+        { "common/soft_shadow.slang",
+          std::regex(R"(\bstatic\s+const\s+\w+\s+SOFT_\w+\s*=)"),
+          "a soft-shadow constant" },
+        { "common/sun_disk.slang",
+          std::regex(
+            kDefines + R"((unit_disk_point|sun_disk_direction|sun_ray_count|sun_ray_point|sun_rays_agree)\s*\()"),
+          "a point of the sun's disk" },
+        { "common/sun_disk.slang",
+          std::regex(R"(\bstatic\s+const\s+\w+\s+SUN_(RIM_)?RAYS\s*=)"),
+          "the sun's shadow-ray count" },
         { "common/punctual_shadow.slang",
           std::regex(kDefines
                      + R"((unpack_punctual_shadow|fetch_punctual_shadow|punctual_shadow_depth|punctual_shadow_face)"
@@ -348,6 +367,39 @@ TEST(BuildIntegrity, NoShaderCopiesASharedLeafModule)
         { "common/cloud_upsample.slang",
           std::regex(kDefines + R"((half_texel_depth|cloud_upsample))" + kGeneric),
           "a cloud upsample" },
+        { "common/vertex_pose.slang",
+          std::regex(kDefines + R"((is_weighted|blend_joints|posed_normal|posed_tangent)\s*\()"),
+          "a vertex pose" },
+        { "common/gtao.slang",
+          std::regex(R"(\bstatic\s+const\s+\w+\s+GTAO_\w+\s*=)"),
+          "an ambient-occlusion constant" },
+        { "common/gtao.slang",
+          std::regex(kDefines + R"((gtao_(?!test_main\b)\w+))" + kGeneric),
+          "an ambient-occlusion rule" },
+        { "common/temporal.slang",
+          std::regex(R"(\bstatic\s+const\s+\w+\s+TEMPORAL_\w+\s*=)"),
+          "a temporal anti-aliasing constant" },
+        { "common/temporal.slang",
+          std::regex(kDefines + R"((temporal_(?!test_main\b)\w+))" + kGeneric),
+          "a temporal anti-aliasing rule" },
+        { "common/temporal.slang", std::regex(R"(\bstruct\s+TemporalFrame\b)"), "the temporal resolve's frame" },
+        { "common/limits.slang",
+          std::regex(R"(\bstatic\s+const\s+\w+\s+FOG_(COLUMNS|ROWS|SLICES|WORKGROUP)\s*=)"),
+          "a size of the fog's volume" },
+        { "common/fog.slang",
+          std::regex(R"(\bstatic\s+const\s+\w+\s+FOG_(SLICE_\w+|SKY_HEIGHTS)\s*=)"),
+          "a fog constant" },
+        { "common/fog.slang",
+          std::regex(kDefines + R"((fog_(?!(test|volume)_main\b)\w+|fogged))" + kGeneric),
+          "a rule of the fog" },
+        { "common/fog.slang", std::regex(R"(\bstruct\s+Fog(Params)?\b)"), "the fog's record" },
+        { "common/sky_view.slang",
+          std::regex(
+            kDefines + R"((over_horizon|sky_view_place|sky_view_radiance|sky_view_sun|computed_sky))" + kGeneric),
+          "the computed sky's table lookup" },
+        { "common/sky_view.slang",
+          std::regex(R"(\bstatic\s+const\s+\w+\s+(SKY_VIEW_SIZE|HORIZON_DIP|SUN_DISK_GAIN)\s*=)"),
+          "a computed sky constant" },
         { "common/cloud_shadow.slang",
           std::regex(kDefines
                      + R"((cloud_shadow_space|cloud_shadow_texel_position|cloud_shadow_bake|cloud_shadow_bilinear)"

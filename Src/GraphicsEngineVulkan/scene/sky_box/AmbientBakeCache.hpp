@@ -15,16 +15,17 @@ namespace Kataglyphis {
 inline constexpr const char *kAmbientBakeCacheVariable = "KATAGLYPHIS_IBL_CACHE_DIR";
 
 // Raised when the file layout changes, so an old file is refused rather than misread.
-inline constexpr std::uint32_t kAmbientBakeCacheFormatVersion = 1;
+inline constexpr std::uint32_t kAmbientBakeCacheFormatVersion = 2;
 
 // Every input one bake reads, widest first: no padding, so a new field changes sizeof (asserted below).
 struct AmbientBakeKey
 {
     std::uint64_t skyboxFacesHash = 0;
     std::uint64_t shaderHash = 0;
+    // 64 bits only so the fields fill the struct: a tail of padding would hide a new field from the assert below.
+    std::uint64_t bakeRevision = 0;
     std::uint32_t skyboxFaceSize = 0;
     std::uint32_t skyboxFormat = 0;
-    float skyYaw = 0.0F;
     std::uint32_t vendorId = 0;
     std::uint32_t deviceId = 0;
     std::uint32_t driverVersion = 0;
@@ -38,11 +39,10 @@ struct AmbientBakeKey
     std::uint32_t prefilterMips = 0;
     std::uint32_t prefilterSamples = 0;
     std::uint32_t brdfLutSize = 0;
-    std::uint32_t bakeRevision = 0;
 };
 
 // The serialized key's length; a field added to AmbientBakeKey must raise it, or the cache would ignore that input.
-inline constexpr std::size_t kAmbientBakeKeyBytes = 8 + 4 + 4 + 4 + 8 + 4 + 4 + 4 + 16 + 4 * 10;
+inline constexpr std::size_t kAmbientBakeKeyBytes = 8 + 4 + 4 + 8 + 4 + 4 + 4 + 16 + 4 * 9 + 8;
 // A new field grows the struct and fails here; AmbientBakeCacheUnit then holds the serializer to the raised length.
 static_assert(sizeof(AmbientBakeKey) == kAmbientBakeKeyBytes,
   "serialize the new AmbientBakeKey field, then raise this");

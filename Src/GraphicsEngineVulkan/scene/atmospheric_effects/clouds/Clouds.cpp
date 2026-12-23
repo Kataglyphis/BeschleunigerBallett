@@ -15,9 +15,12 @@ module kataglyphis.vulkan.clouds;
 import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.texture;
 import kataglyphis.vulkan.shader_helper;
+import kataglyphis.vulkan.storage_texture;
 import kataglyphis.vulkan.command_buffer_manager;
 
 namespace Kataglyphis {
+
+using VulkanRendererInternals::createStorageTexture;
 
 namespace {
     // The set of `stage` that reads `variant`: the variants' sets follow one another, kCloudStageCount apart.
@@ -40,72 +43,18 @@ void Clouds::init(const std::shared_ptr<VulkanDevice> &in_device,
     dispatchNoiseGeneration(commandPool);
 }
 
-std::unique_ptr<Kataglyphis::Texture> Clouds::createStorageTexture(vk::CommandPool commandPool,
-  const char *name,
-  uint32_t w,
-  uint32_t h,
-  uint32_t depth,
-  vk::ImageType type,
-  vk::ImageViewType viewType,
-  vk::Format format)
-{
-    auto texture = std::make_unique<Texture>();
-    texture->createImage(device,
-      name,
-      w,
-      h,
-      1,
-      format,
-      vk::ImageTiling::eOptimal,
-      vk::ImageUsageFlagBits::eStorage | vk::ImageUsageFlagBits::eSampled,
-      vk::MemoryPropertyFlagBits::eDeviceLocal,
-      1,
-      vk::ImageCreateFlags{},
-      type,
-      depth);
-    // clang-format off: BuildIntegrity wants the call, its eColor aspect and the marker on one line.
-    texture->createImageView(device, format, vk::ImageAspectFlagBits::eColor, 1, viewType, 1);// COLOR_ATTACHMENT_CHAIN_OK: storage-texture-3d-or-array-view-type
-    // clang-format on
-    texture->createTextureSampler(device);
-
-    vk::CommandBuffer commandBuffer = Kataglyphis::VulkanRendererInternals::CommandBufferManager::beginCommandBuffer(
-      device->getLogicalDevice(), commandPool);
-    if (!commandBuffer) {
-        // Fatal rather than a null texture: the post pipeline's binding 1 is not optional.
-        vkFail("Clouds: failed to begin a command buffer for a storage texture!");
-    }
-    texture->getVulkanImage().transitionImageLayout(
-      commandBuffer, vk::ImageLayout::eUndefined, vk::ImageLayout::eGeneral, 1, vk::ImageAspectFlagBits::eColor);
-    // clang-format off: BuildIntegrity reads a submit's result off the call's own line.
-    bool const transition_submitted = Kataglyphis::VulkanRendererInternals::CommandBufferManager::endAndSubmitCommandBuffer(device->getLogicalDevice(), commandPool, device->getGraphicsQueue(), commandBuffer);
-    // clang-format on
-    if (!transition_submitted) {
-        // Fatal too: the descriptor written later declares eGeneral for an image still in eUndefined.
-        vkFail("Clouds: failed to submit the layout transition for a storage texture!");
-    }
-
-    return texture;
-}
-
 void Clouds::createTextures(vk::CommandPool commandPool)
 {
     // 3D Texture for Noise
-    cloudNoiseTexture = createStorageTexture(commandPool,
+    cloudNoiseTexture = createStorageTexture(device,
+      commandPool,
       "cloud noise",
-      kNoiseVolumeExtent,
-      kNoiseVolumeExtent,
-      kNoiseVolumeExtent,
-      vk::ImageType::e3D,
-      vk::ImageViewType::e3D);
+      { .extent = { kNoiseVolumeExtent, kNoiseVolumeExtent, kNoiseVolumeExtent }, .type = vk::ImageType::e3D });
     // One float a texel, the optical depth, as OxidANT's bake writes it: R32 is a storage format every device has.
-    cloudShadowTexture = createStorageTexture(commandPool,
+    cloudShadowTexture = createStorageTexture(device,
+      commandPool,
       "cloud shadow",
-      kCloudShadowExtent,
-      kCloudShadowExtent,
-      1,
-      vk::ImageType::e2D,
-      vk::ImageViewType::e2D,
-      vk::Format::eR32Sfloat);
+      { .extent = { kCloudShadowExtent, kCloudShadowExtent, 1 }, .format = vk::Format::eR32Sfloat });
     shadowBakes.forget();
 }
 
@@ -118,16 +67,10 @@ void Clouds::createFrameTargets(vk::CommandPool commandPool)
 void Clouds::createFrameTextures(vk::CommandPool commandPool)
 {
     // Full resolution: one cloud texel per scene pixel, matching the scene depth it reads.
-    cloudOutputTexture =
-      createStorageTexture(commandPool, "clouds", width, height, 1, vk::ImageType::e2D, vk::ImageViewType::e2D);
+    cloudOutputTexture = createStorageTexture(device, commandPool, "clouds", { .extent = { width, height, 1 } });
     // Both exist while the clouds draw, so switching half resolution rewrites no descriptor.
-    cloudHalfTexture = createStorageTexture(commandPool,
-      "clouds half",
-      cloudHalfExtent(width),
-      cloudHalfExtent(height),
-      1,
-      vk::ImageType::e2D,
-      vk::ImageViewType::e2D);
+    cloudHalfTexture = createStorageTexture(
+      device, commandPool, "clouds half", { .extent = { cloudHalfExtent(width), cloudHalfExtent(height), 1 } });
 }
 
 void Clouds::writeFrameTextureDescriptors()

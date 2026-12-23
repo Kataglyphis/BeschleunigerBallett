@@ -4,6 +4,8 @@
 
 #include <vulkan/vulkan.hpp>
 
+#include "common/SceneDepth.hpp"
+
 import kataglyphis.vulkan.pipeline_builder;
 
 using Kataglyphis::GraphicsPipelineState;
@@ -296,19 +298,19 @@ TEST(PipelineBuilderUnit, MatchesCascadedShadowMapCallSite)
 
 TEST(PipelineBuilderUnit, MatchesSkyBoxRasterCallSite)
 {
-    // SkyBox.cpp's raster pipeline: at depth 1, it passes LessOrEqual only where no surface wrote depth.
+    // SkyBox.cpp's raster pipeline: on the far plane, it is level only where no surface wrote depth.
     const GraphicsPipelineState state = PipelineBuilder()
                                           .setVertexInput({}, {})
                                           .setCullMode(vk::CullModeFlagBits::eNone)
                                           .setDepthWrite(false)
-                                          .setDepthCompareOp(vk::CompareOp::eLessOrEqual)
+                                          .setDepthCompareOp(Kataglyphis::kNearerOrLevel)
                                           .setRenderingFormats({ kColor }, kDepth)
                                           .buildState();
 
     EXPECT_EQ(state.rasterizer_create_info.cullMode, vk::CullModeFlagBits::eNone);
     EXPECT_EQ(state.depth_stencil_create_info.depthTestEnable, VK_TRUE);
     EXPECT_EQ(state.depth_stencil_create_info.depthWriteEnable, VK_FALSE);
-    EXPECT_EQ(state.depth_stencil_create_info.depthCompareOp, vk::CompareOp::eLessOrEqual);
+    EXPECT_EQ(state.depth_stencil_create_info.depthCompareOp, vk::CompareOp::eGreaterOrEqual);
     ASSERT_EQ(state.color_states.size(), 1U);
     EXPECT_EQ(state.color_states[0].blendEnable, VK_FALSE);
     EXPECT_EQ(state.rendering_create_info.depthAttachmentFormat, kDepth);

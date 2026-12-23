@@ -24,6 +24,15 @@ struct UboCascadeMap : ICascadeMap
           : 1.0;
     }
 
+    float depth(int cascade, float2 uv)
+    {
+        if (uv.x < 0.0 || uv.x >= 1.0 || uv.y < 0.0 || uv.y >= 1.0)
+            return 1.0;
+        uint width, height, layers;
+        directionalShadowMaps.GetDimensions(width, height, layers);
+        return directionalShadowMaps.Load(int4(int2(uv * float2(float(width), float(height))), cascade, 0));
+    }
+
     float bias_scale(int cascade)
     {
         return ubo.cascadeBiasScales[cascade];
@@ -47,5 +56,5 @@ float calc_cascaded_shadow(float3 worldPos, float3 N, float3 L, ConstantBuffer<S
     int radius = clamp(int(sceneUBO.pcfRadius), 0, MAX_PCF_RADIUS);
     UboCascadeMap map = { sceneUBO };
     return 1.0 - cascaded_visibility(map, worldPos, fragDistance, sceneUBO.cascadeSplits.xy, cascadeCount, N,
-        max(dot(N, L), 0.0), radius);
+        max(dot(N, L), 0.0), radius, sceneUBO.sunDisk.x);
 }

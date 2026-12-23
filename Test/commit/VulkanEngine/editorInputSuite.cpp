@@ -46,7 +46,6 @@ import kataglyphis.vulkan.model;
 import kataglyphis.vulkan.quality_preset;
 import kataglyphis.vulkan.render_settings;
 import kataglyphis.vulkan.renderer;
-import kataglyphis.vulkan.screenshot_writer;
 import kataglyphis.vulkan.scene;
 import kataglyphis.vulkan.scene_config;
 import kataglyphis.vulkan.scene_framing;
@@ -337,6 +336,7 @@ TEST(Integration, AQualityPresetPressSetsItsKnobsAndAnEditIsCustom)
     EXPECT_EQ(settings.scene.shadow_map_res_index, defaults.scene.shadow_map_res_index);
     EXPECT_EQ(settings.scene.num_shadow_cascades, defaults.scene.num_shadow_cascades);
     EXPECT_EQ(settings.scene.pcf_radius, defaults.scene.pcf_radius);
+    EXPECT_EQ(settings.scene.soft_shadow_edges, defaults.scene.soft_shadow_edges);
     ASSERT_FALSE(engine.renderer->hasDeviceLost());
 }
 
@@ -455,8 +455,9 @@ TEST(Integration, F5RequestsAShaderReload)
         engine.renderer->updateUniforms(engine.scene.get(), engine.camera.get(), engine.settings);
         engine.renderer->drawFrame(engine.settings, engine.feedback);
     };
-    ImGuiInputDriver input{ engine.window->get_window(), frame };
+    auto &input = session.input;
     ASSERT_TRUE(input.wired()) << "the window installed no GLFW input callbacks";
+    input.drawWith(frame);
 
     input.frames(2);
     ASSERT_EQ(requests, 0) << "a shader reload was requested before any key";
@@ -541,8 +542,8 @@ TEST(Integration, F12RendersTheShotWithoutTheEditorOrItsViewport)
         int channels = 0;
         stbi_uc *png = stbi_load(path.string().c_str(), &png_width, &png_height, &channels, STBI_rgb_alpha);
         ASSERT_NE(png, nullptr) << path.string() << " is missing or no PNG";
-        EXPECT_EQ(png_width, static_cast<int>(Kataglyphis::kScreenshotWidth));
-        EXPECT_EQ(png_height, static_cast<int>(Kataglyphis::kScreenshotHeight));
+        EXPECT_EQ(png_width, 1920);
+        EXPECT_EQ(png_height, 1080);
         shots[index].assign(png, png + static_cast<std::ptrdiff_t>(png_width) * png_height * 4);
         stbi_image_free(png);
     }
@@ -1000,6 +1001,72 @@ TEST(Integration, FrameTheSceneReturnsToTheStartViewAndRefitsTheFlySpeed)
     }
 }
 
+// Rust's ANIMATION section: a press on a clip starts it anew, and the switch, Time and Speed steer the scene's clock.
+TEST(Integration, TheModelTabListsTheClipsAndSteersTheirClock)
+{
+    SKIP_WITHOUT_GPU();
+
+    const std::string model = Kataglyphis::TestSupport::oxidantGltfFixture("moving_parts.gltf");
+    EditorSession session(model.c_str());
+    auto &engine = session.engine;
+    auto &input = session.input;
+    ASSERT_TRUE(input.wired()) << "the window installed no GLFW input callbacks";
+    ASSERT_EQ(engine.feedback.animationClips.size(), 2U) << "the load published no clips";
+    Kataglyphis::AnimationClock &clock = engine.settings.scene.animation;
+    ASSERT_EQ(clock.clip, 0U);
+    ASSERT_TRUE(clock.playing) << "a loaded scene must play";
+
+    const ImGuiWindow *body = activeChildWindow("##studio_inspector", "##inspector_body");
+    ASSERT_NE(body, nullptr) << "the inspector drew no tab body";
+    const ImRect &area = body->InnerClipRect;
+    // The clip's index scopes its row, which listRow then submits as "##row".
+    const ImGuiID second_clip =
+      ImGui::GetIDWithSeed("##row", nullptr, ImGui::GetIDWithSeed("clip", nullptr, ImGui::GetIDWithSeed(1, body->ID)));
+    clock.timeS = 0.5F;
+    const std::optional<ImVec2> row = input.pointAtOnVertical(second_clip, area, area.GetCenter().x);
+    ASSERT_TRUE(row.has_value()) << "the Model tab lists no second clip";
+    input.click(*row);
+    input.frames(1);
+    EXPECT_EQ(clock.clip, 1U) << "a press on the second clip did not pick it";
+    EXPECT_FLOAT_EQ(clock.timeS, 0.0F) << "the picked clip does not start at its beginning";
+
+    // captionLine right-aligns the switch, so it ends where the body's work rect does.
+    const ImGuiID playing = ImGui::GetIDWithSeed("##animation_playing", nullptr, body->ID);
+    const std::optional<ImVec2> toggle = input.pointAtOnVertical(playing, area, body->WorkRect.Max.x - 4.0F);
+    ASSERT_TRUE(toggle.has_value()) << "the ANIMATION header has no switch";
+    input.click(*toggle);
+    input.frames(1);
+    EXPECT_FALSE(clock.playing) << "the switch did not hold the pose";
+
+    // The sliders fill their column from end to end, so its middle is half the clip and half the speed range.
+    const ImGuiID properties = ImGui::GetIDWithSeed("##animation", nullptr, body->ID);
+    const ImGuiTable *table = ImGui::TableFindByID(properties);
+    ASSERT_NE(table, nullptr) << "the ANIMATION section has no Time and Speed rows";
+    const float middle = (table->Columns[1].WorkMinX + table->Columns[1].WorkMaxX) * 0.5F;
+    const auto press_middle_of = [&](const char *slider) {
+        const std::optional<ImVec2> point =
+          input.pointAtOnVertical(ImGui::GetIDWithSeed(slider, nullptr, properties), area, middle);
+        if (!point.has_value()) { return false; }
+        input.click(*point);
+        input.frames(1);
+        return true;
+    };
+    ASSERT_TRUE(press_middle_of("##animation_time")) << "no Time slider";
+    EXPECT_NEAR(clock.timeS, 0.5F, 0.03F) << "half way along the Time slider of a 1 s clip";
+    ASSERT_TRUE(press_middle_of("##animation_speed")) << "no Speed slider";
+    EXPECT_NEAR(clock.speed, 2.0F, 0.1F) << "half way along the Speed slider's 0 to 4";
+    ASSERT_FALSE(engine.renderer->hasDeviceLost());
+
+    engine.scene->beginModelReplaceAsync(RIG_MODEL);
+    engine.waitForModel();
+    input.frames(1);
+    EXPECT_TRUE(engine.feedback.animationClips.empty()) << "a still model kept the last one's clips";
+    EXPECT_EQ(clock.clip, 0U) << "a load kept the last model's clock";
+    EXPECT_FALSE(input.pointAtOnVertical(playing, area, body->WorkRect.Max.x - 4.0F).has_value())
+      << "a still model has an ANIMATION section";
+    ASSERT_FALSE(engine.renderer->hasDeviceLost());
+}
+
 // Rust's startup Notice::Hint: the status bar shows the start's notes until a load starts, and nothing without them.
 TEST(Integration, TheStatusBarShowsTheStartupNoticeUntilTheNextLoad)
 {
@@ -1214,4 +1281,27 @@ TEST(Integration, TheLooksPressOverTheSceneLeavesTheFocusedPanel)
     EXPECT_FALSE(Kataglyphis::Frontend::imgui_holds_escape()) << "the panel kept its focus through the look";
     input.release(look);
     ASSERT_FALSE(engine.renderer->hasDeviceLost());
+}
+
+// The GPU tests share one display: a window that another one opens lies over this one and takes the pointer from it.
+TEST(Integration, AWindowOpenedOverTheEditorLeavesTheDriversPointerAlone)
+{
+    SKIP_WITHOUT_GPU();
+
+    EditorSession session;
+    auto &input = session.input;
+    ASSERT_TRUE(input.wired()) << "the window installed no GLFW input callbacks";
+    // Raised, or a window of a test running beside this one holds the pointer, and it cannot leave.
+    glfwFocusWindow(session.engine.window->get_window());
+    const ImVec2 point(40.0F, 40.0F);
+    input.moveTo(point);
+    glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+    GLFWwindow *over = glfwCreateWindow(1200, 768, "over", nullptr, nullptr);
+    ASSERT_NE(over, nullptr);
+    input.frames(3);
+    const ImVec2 pointer = ImGui::GetIO().MousePos;
+    glfwDestroyWindow(over);
+    EXPECT_EQ(pointer.x, point.x) << "the display's own event reached the editor";
+    EXPECT_EQ(pointer.y, point.y) << "the display's own event reached the editor";
+    ASSERT_FALSE(session.engine.renderer->hasDeviceLost());
 }

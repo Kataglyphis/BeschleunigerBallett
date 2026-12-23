@@ -354,8 +354,10 @@ TEST(BuildIntegrity, EmissiveIsConsumedByEveryShadingPath)
     const fs::path integrator_path = sharedSlangRoot() / "common" / "path_integrator.slang";
     const auto integrator_text_opt = readFileText(integrator_path);
     ASSERT_TRUE(integrator_text_opt.has_value()) << "could not open " << integrator_path.string();
-    EXPECT_NE(integrator_text_opt->find("radiance += throughput * (s.emissive + "), std::string::npos)
-      << "path_integrator.slang no longer adds throughput * the hit's emission. " << kFailureMessage;
+    for (const char *step : { "float3 own = s.unlit ? s.albedo : s.emissive;", "radiance += throughput * own + " }) {
+        EXPECT_NE(integrator_text_opt->find(step), std::string::npos)
+          << "path_integrator.slang no longer adds throughput * the hit's emission. " << kFailureMessage;
+    }
 }
 
 // The emissive texture lights only through emission.slang's shared helper, which must multiply it into the factor.

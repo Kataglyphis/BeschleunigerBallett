@@ -17,8 +17,8 @@ export namespace Kataglyphis::VulkanRendererInternals {
 // Rasterizer's and VulkanRenderer's layout transitions are caller decisions,
 // not part of the chain itself. Five deliberate non-goals stay out of this
 // helper because they are not plain single-layer 2D colour attachments:
-// Clouds::createStorageTexture (a 3D/array storage texture that passes
-// vk::ImageType, depth and a view type), SkyBox (six layers +
+// createStorageTexture (StorageTexture.ixx: a 2D or 3D texture that compute
+// writes, in eGeneral for good), SkyBox (six layers +
 // eCubeCompatible), CascadedShadowMap (a sampled depth 2D array behind a
 // comparison sampler, not a colour attachment at all), Texture::createFromRgba
 // (a real mip chain) and VulkanSwapChain (a view over an image the swapchain

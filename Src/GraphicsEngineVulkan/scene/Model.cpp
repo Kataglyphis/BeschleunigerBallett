@@ -3,6 +3,7 @@
 
 #include "common/Utilities.hpp"
 #include "vulkan_base/PhysicalDeviceChoices.hpp"
+#include <cstddef>
 #include <cstdint>
 #include <glm/ext/matrix_float4x4.hpp>
 #include <optional>
@@ -17,6 +18,7 @@ import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.obj_material;
 import kataglyphis.vulkan.texture;
 import kataglyphis.vulkan.mesh;
+import kataglyphis.vulkan.model_rig;
 import kataglyphis.vulkan.vertex;
 import kataglyphis.vulkan.sampler_builder;
 import kataglyphis.vulkan.upload_queue;
@@ -42,6 +44,7 @@ void Model::cleanUp()
 
     for (Mesh &m : meshes) { m.cleanUp(); }
     meshes.clear();
+    rig.reset();
 }
 
 void Model::add_new_mesh(const std::shared_ptr<VulkanDevice> &vulkan_device,
@@ -62,6 +65,23 @@ void Model::add_new_mesh(const std::shared_ptr<VulkanDevice> &vulkan_device,
 }
 
 void Model::set_model(glm::mat4 new_model) { this->model = new_model; }
+
+PoseChange Model::pose(const AnimationClock &clock)
+{
+    if (rig == nullptr) { return {}; }
+    const PoseChange change = rig->pose(clock);
+    if (change.meshes) {
+        const std::vector<RigPart> &parts = rig->getParts();
+        const std::vector<MeshPose> &poses = rig->getMeshPoses();
+        for (std::size_t i = 0; i < parts.size() && i < poses.size(); ++i) {
+            if (Mesh *mesh = getMesh(parts[i].mesh); mesh != nullptr) {
+                mesh->setPose(poses[i].bounds, poses[i].windingReversed);
+            }
+        }
+    }
+    if (change.lights) { punctualLights = rig->getAnimator().lights(); }
+    return change;
+}
 
 void Model::addTexture(Texture &&newTexture, GltfSamplerDesc samplerDesc)
 {

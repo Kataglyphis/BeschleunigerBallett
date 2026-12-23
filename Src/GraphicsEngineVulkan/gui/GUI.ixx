@@ -78,6 +78,7 @@ class GUI
     void renderLightInspector();
     void renderCameraInspector();
     void renderModelInspector();
+    void renderAnimationRows();
     void renderSkyInspector();
     void renderRenderInspector();
     void renderQualityRows();

@@ -12,6 +12,7 @@
 #include <climits>
 #include <limits>
 
+#include "common/SceneDepth.hpp"
 #include "common/SceneUboMarshal.hpp"
 #include "common/host_device_shared_vars.hpp"
 #include "renderer/SceneUBO.hpp"
@@ -27,6 +28,7 @@ using Kataglyphis::fillSceneUboCascades;
 using Kataglyphis::fillSceneUboClouds;
 using Kataglyphis::fillSceneUboCloudShadow;
 using Kataglyphis::fillSceneUboDirectionalLight;
+using Kataglyphis::fillSceneUboSunDisk;
 using Kataglyphis::kCloudNoisePeriod;
 using Kataglyphis::kMaxCloudLightMarchSteps;
 using Kataglyphis::kMaxCloudMarchSteps;
@@ -54,11 +56,13 @@ namespace {
 TEST(SceneUboMarshalUnit, TheBakedMapsLightTheSceneOnlyUnderTheShownSkybox)
 {
     SceneUBO ubo{};
-    fillSceneUboAmbientMaps(ubo, true, true, 4.0F);
-    EXPECT_EQ(ubo.iblParams, glm::vec4(1.0F, 4.0F, 0.0F, 0.0F));
-    fillSceneUboAmbientMaps(ubo, false, true, 4.0F);
+    const glm::vec3 ground(0.3F, 0.2F, 0.1F);
+    fillSceneUboAmbientMaps(ubo, true, true, 4.0F, 0.75F, ground);
+    EXPECT_EQ(ubo.iblParams, glm::vec4(1.0F, 4.0F, 0.75F, 0.0F));
+    EXPECT_EQ(ubo.skyGround, glm::vec4(ground, 0.0F)) << "the maps' ground, which scene_sky_ambient adds to them";
+    fillSceneUboAmbientMaps(ubo, false, true, 4.0F, 0.75F, ground);
     EXPECT_EQ(ubo.iblParams.x, 0.0F) << "a switched-off skybox lights with the analytic sky";
-    fillSceneUboAmbientMaps(ubo, true, false, 4.0F);
+    fillSceneUboAmbientMaps(ubo, true, false, 4.0F, 0.75F, ground);
     EXPECT_EQ(ubo.iblParams.x, 0.0F) << "an unbaked environment must not be read";
     EXPECT_EQ(ubo.iblParams.y, 4.0F);
 }
@@ -73,6 +77,23 @@ TEST(SceneUboMarshalUnit, TheCloudShadowGateOpensOnlyWhileTheCloudsDrawAndShadow
     EXPECT_EQ(ubo.cloudShadow.x, 0.0F) << "the Cloud shadows switch is off";
     fillSceneUboCloudShadow(ubo, false, true);
     EXPECT_EQ(ubo.cloudShadow.x, 0.0F) << "hidden clouds cast no shadow";
+}
+
+// The shaders multiply a blocker's distance by it, so 0 is a hard sun and the slider's end is the widest one.
+TEST(SceneUboMarshalUnit, TheSunDiskHoldsTheTangentOfTheSunsAngularRadius)
+{
+    const auto packed = [](float degrees) {
+        SceneUBO ubo{};
+        fillSceneUboSunDisk(ubo, degrees);
+        EXPECT_EQ(glm::vec3(ubo.sunDisk.y, ubo.sunDisk.z, ubo.sunDisk.w), glm::vec3(0.0F)) << degrees;
+        return ubo.sunDisk.x;
+    };
+    EXPECT_EQ(packed(0.0F), 0.0F) << "a sun without a size casts hard shadows";
+    EXPECT_NEAR(packed(0.53F), std::tan(glm::radians(0.265F)), 1e-7F);
+    EXPECT_NEAR(packed(10.0F), std::tan(glm::radians(5.0F)), 1e-6F);
+    EXPECT_EQ(packed(90.0F), packed(10.0F)) << "past the slider's end";
+    EXPECT_EQ(packed(-1.0F), 0.0F);
+    EXPECT_EQ(packed(std::numeric_limits<float>::quiet_NaN()), packed(0.53F)) << "a NaN takes the default";
 }
 
 TEST(SceneUboMarshalUnit, ZeroHeightExtentDoesNotDivideByZero)
@@ -164,6 +185,18 @@ TEST(SceneUboMarshalUnit, ViewportRemapKeepsDepthAndW)
     EXPECT_FLOAT_EQ(after.w, before.w);
 }
 
+TEST(SceneUboMarshalUnit, ProjectionReversesTheDepth)
+{
+    const glm::mat4 projection = makeVulkanProjection(60.0F, 1.5F, 0.25F, 400.0F);
+    const auto depth = [&projection](float distance) {
+        const glm::vec4 clip = projection * glm::vec4(0.0F, 0.0F, -distance, 1.0F);
+        return clip.z / clip.w;
+    };
+    EXPECT_NEAR(depth(0.25F), NEAR_DEPTH, 1e-6F);
+    EXPECT_NEAR(depth(400.0F), FAR_DEPTH, 1e-6F);
+    EXPECT_GT(depth(1.0F), depth(2.0F)) << "nearer is larger, which kNearer and kNearerOrLevel test for";
+}
+
 TEST(SceneUboMarshalUnit, ProjectionFlipsYForVulkan)
 {
     constexpr float fov = 60.0F;
@@ -172,7 +205,8 @@ TEST(SceneUboMarshalUnit, ProjectionFlipsYForVulkan)
     constexpr float farPlane = 100.0F;
 
     const glm::mat4 result = makeVulkanProjection(fov, aspect, nearPlane, farPlane);
-    const glm::mat4 reference = glm::perspective(glm::radians(fov), aspect, nearPlane, farPlane);
+    // Swapped planes give glm's matrix the reversed depth.
+    const glm::mat4 reference = glm::perspective(glm::radians(fov), aspect, farPlane, nearPlane);
 
     for (int col = 0; col < 4; ++col) {
         for (int row = 0; row < 4; ++row) {

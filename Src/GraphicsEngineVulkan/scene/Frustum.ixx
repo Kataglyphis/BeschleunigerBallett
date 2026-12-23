@@ -21,9 +21,9 @@ struct AABB
 /// Six clipping planes in world space, each stored as (nx, ny, nz, d) with
 /// the convention `dot(n, p) + d >= 0` meaning "inside".
 ///
-/// Order is left, right, bottom, top, near, far - but nothing should depend
-/// on it: the intersection test treats them as an unordered set, which is
-/// what makes the extraction robust to a different projection convention.
+/// Order is left, right, bottom, top, near, far as a light's matrix has them;
+/// the camera's depth is reversed, so there the last two are swapped. Only the
+/// caster test depends on it: the other treats them as an unordered set.
 using FrustumPlanes = std::array<glm::vec4, 6>;
 
 /// Extracts world-space frustum planes from a view-projection matrix
@@ -42,7 +42,8 @@ FrustumPlanes extractFrustumPlanes(const glm::mat4 &viewProjection);
 /// volume.
 bool isVisible(const FrustumPlanes &planes, const AABB &boxWorldSpace);
 
-/// Visibility test for SHADOW CASTERS against a light frustum.
+/// Visibility test for SHADOW CASTERS against a light frustum, never the
+/// camera's, whose near plane is another.
 ///
 /// Identical to [`isVisible`] except that the NEAR plane is ignored, and that
 /// difference is a correctness requirement rather than an optimisation.

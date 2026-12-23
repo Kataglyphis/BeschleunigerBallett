@@ -34,13 +34,17 @@ RenderStage loggingStage(const std::string &name, int order, std::vector<std::st
 TEST(RenderStageRegistry, BuiltInSlotsKeepTheFrameOrder)
 {
     namespace Order = Kataglyphis::RenderStageOrder;
+    EXPECT_LT(Order::Pose, Order::ShadowCascades) << "every pass that draws or traces a mesh reads its posed vertices";
+    EXPECT_LT(Order::SkyBake, Order::Main) << "the lit passes sample the maps it bakes";
     EXPECT_LT(Order::ShadowCascades, Order::PunctualShadows);
     EXPECT_LT(Order::PunctualShadows, Order::Main);
     EXPECT_LT(Order::PunctualShadows, Order::CloudShadow);
     EXPECT_LT(Order::CloudShadow, Order::Main) << "every lit pass of the main stage reads the cloud shadow bake";
     EXPECT_LT(Order::Main, Order::Clouds);
     EXPECT_LT(Order::Clouds, Order::CloudUpsample);
-    EXPECT_LT(Order::CloudUpsample, Order::Post);
+    EXPECT_LT(Order::CloudUpsample, Order::Temporal) << "the temporal mean takes the clouds in";
+    EXPECT_LT(Order::Temporal, Order::Histogram) << "the exposure, bloom and post read the mean";
+    EXPECT_LT(Order::Histogram, Order::Post);
     EXPECT_LT(Order::Post, Order::Fxaa) << "FXAA filters what post wrote";
 }
 

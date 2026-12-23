@@ -50,6 +50,7 @@ TEST(QualityPresetDrift, TheRowsAreRustsAndTheEditorsDefaultsAreHigh)
     const Settings low = at(kLow);
     EXPECT_EQ(low.renderer.rasterizationMode, RasterizationMode::Deferred);
     EXPECT_EQ(low.renderer.fxaaMode, FxaaMode::Always);
+    EXPECT_FALSE(low.renderer.temporal_aa);
     EXPECT_EQ(low.renderer.ssao_strength, 0.0F);
     EXPECT_EQ(low.renderer.bloom_strength, 0.0F);
     EXPECT_TRUE(low.renderer.render_scale_auto);
@@ -58,23 +59,28 @@ TEST(QualityPresetDrift, TheRowsAreRustsAndTheEditorsDefaultsAreHigh)
     EXPECT_EQ(Kataglyphis::shadowResolutionForIndex(low.scene.shadow_map_res_index), 1024U);
     EXPECT_EQ(low.scene.num_shadow_cascades, 1);
     EXPECT_EQ(low.scene.pcf_radius, 1);
+    EXPECT_FALSE(low.scene.soft_shadow_edges);
 
     const Settings medium = at(kMedium);
     EXPECT_EQ(medium.renderer.rasterizationMode, RasterizationMode::Deferred);
     EXPECT_EQ(medium.renderer.ssao_strength, GUIRendererSharedVars{}.ssao_strength);
     EXPECT_EQ(medium.renderer.bloom_strength, GUIRendererSharedVars{}.bloom_strength);
+    EXPECT_FALSE(medium.renderer.temporal_aa);
     EXPECT_TRUE(medium.renderer.render_scale_auto);
     EXPECT_EQ(medium.renderer.render_scale, 1.0F);
     EXPECT_EQ(Kataglyphis::shadowResolutionForIndex(medium.scene.shadow_map_res_index), 1024U);
     EXPECT_EQ(medium.scene.num_shadow_cascades, 2);
     EXPECT_EQ(medium.scene.pcf_radius, 1);
+    EXPECT_FALSE(medium.scene.soft_shadow_edges);
 
     const Settings ultra = at(kUltra);
     EXPECT_EQ(ultra.renderer.rasterizationMode, RasterizationMode::Forward);
+    EXPECT_TRUE(ultra.renderer.temporal_aa) << "Ultra smooths over time, not from one frame";
     EXPECT_FALSE(ultra.renderer.render_scale_auto);
     EXPECT_EQ(Kataglyphis::shadowResolutionForIndex(ultra.scene.shadow_map_res_index), 4096U);
     EXPECT_EQ(ultra.scene.num_shadow_cascades, 3);
     EXPECT_EQ(ultra.scene.pcf_radius, 3);
+    EXPECT_TRUE(ultra.scene.soft_shadow_edges);
 }
 
 TEST(QualityPresetUnit, EachPresetMatchesItselfAndAnEditIsCustom)
@@ -98,12 +104,14 @@ TEST(QualityPresetUnit, EachPresetMatchesItselfAndAnEditIsCustom)
     };
     EXPECT_EQ(edited([](Settings &s) { s.renderer.rasterizationMode = RasterizationMode::Deferred; }), std::nullopt);
     EXPECT_EQ(edited([](Settings &s) { s.renderer.fxaaMode = FxaaMode::Raster; }), std::nullopt);
+    EXPECT_EQ(edited([](Settings &s) { s.renderer.temporal_aa = true; }), std::nullopt);
     EXPECT_EQ(edited([](Settings &s) { s.renderer.ssao_strength = 0.5F; }), std::nullopt);
     EXPECT_EQ(edited([](Settings &s) { s.renderer.render_scale_auto = true; }), std::nullopt);
     EXPECT_EQ(edited([](Settings &s) { s.scene.shadows_enabled = false; }), std::nullopt);
     EXPECT_EQ(edited([](Settings &s) { s.scene.shadow_map_res_index = 3; }), std::nullopt);
     EXPECT_EQ(edited([](Settings &s) { s.scene.num_shadow_cascades = 2; }), std::nullopt);
     EXPECT_EQ(edited([](Settings &s) { s.scene.pcf_radius = 1; }), std::nullopt);
+    EXPECT_EQ(edited([](Settings &s) { s.scene.soft_shadow_edges = false; }), std::nullopt);
     // Out of range, as a config may write: Custom, never another preset.
     EXPECT_EQ(edited([](Settings &s) { s.scene.shadow_map_res_index = 9; }), std::nullopt);
     EXPECT_EQ(edited([](Settings &s) { s.scene.num_shadow_cascades = -1; }), std::nullopt);

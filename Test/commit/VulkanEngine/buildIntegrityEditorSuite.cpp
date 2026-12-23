@@ -30,7 +30,6 @@ import kataglyphis.vulkan.command_line;
 import kataglyphis.vulkan.gui_renderer_shared_vars;
 import kataglyphis.vulkan.gui_scene_shared_vars;
 import kataglyphis.vulkan.render_scale;
-import kataglyphis.vulkan.screenshot_writer;
 
 using namespace Kataglyphis::TestSupport::BuildIntegrity;
 
@@ -384,8 +383,8 @@ TEST(BuildIntegrity, GpuTimingMatchesTheRustRenderersTaxonomy)
     }
     ASSERT_GE(rust_names.size(), 10U) << "parsed only " << rust_names.size() << " Rust pass names - the scan broke";
 
-    // The C++ renderer's own scopes; any other pass must carry the Rust renderer's name for the same work.
-    static const std::set<std::string> kCppOnly = { "Post", "CloudUpsample" };
+    // The C++ renderer's own scopes; other passes carry Rust's name for the same work. Rust poses in vertex shaders.
+    static const std::set<std::string> kCppOnly = { "Post", "CloudUpsample", "Pose" };
     for (const char *name : FrontendShared::GPU_TIMED_PASS_EXPORT_NAMES) {
         if (kCppOnly.contains(name)) {
             EXPECT_FALSE(rust_names.contains(name)) << name << " is a Rust pass too: drop it from kCppOnly";
@@ -465,6 +464,7 @@ TEST(BuildIntegrity, PostSettingsTakeTheRustRenderersDefaultsAndRanges)
 
     const FrontendShared::GUIRendererSharedVars defaults{};
     EXPECT_EQ(rust_default("auto_exposure"), defaults.auto_exposure ? "true" : "false");
+    EXPECT_EQ(rust_default("temporal"), defaults.temporal_aa ? "true" : "false");
     // Compared as floats: the Rust literal is an f32, the C++ constant a float.
     const std::vector<std::tuple<std::string, float, float, float>> floats = {
         { "exposure_ev", defaults.exposure_ev, FrontendShared::kMinExposureEv, FrontendShared::kMaxExposureEv },
@@ -474,6 +474,7 @@ TEST(BuildIntegrity, PostSettingsTakeTheRustRenderersDefaultsAndRanges)
           FrontendShared::kMaxAutoExposureSpeed },
         { "bloom_strength", defaults.bloom_strength, 0.0F, FrontendShared::kMaxBloomStrength },
         { "ssao_strength", defaults.ssao_strength, 0.0F, FrontendShared::kMaxSsaoStrength },
+        { "ssao_radius", defaults.ssao_radius, FrontendShared::kMinSsaoRadius, FrontendShared::kMaxSsaoRadius },
     };
     for (const auto &[field, value, lowest, highest] : floats) {
         const std::string rust = rust_default(field);
@@ -818,21 +819,6 @@ TEST(BuildIntegrity, TheKeyTableIsTheRustEditors)
     }
     EXPECT_NE(rust->find(R"(action: "Leave the focused field or menu; pressed again, quit")"), std::string::npos)
       << "Rust's ESC row changed: say the C++ one's way too";
-}
-
-// F12 renders at the Rust viewer's size, which save_screenshot hard-codes; source-reading, so a BuildIntegrity case.
-TEST(BuildIntegrity, TheShotIsTheRustViewersSize)
-{
-    const fs::path viewer =
-      repoRoot() / "third_party" / "OxidANT" / "crates" / "webgpu_renderer" / "examples" / "viewer.rs";
-    if (!sourceExists(viewer)) { GTEST_SKIP() << "the OxidANT submodule is not checked out here"; }
-    const auto text = readFileText(viewer);
-    ASSERT_TRUE(text.has_value()) << viewer.string();
-    static const std::regex kSize(R"(let \(width, height\) = \((\d+)u32, (\d+)u32\);)");
-    std::smatch size;
-    ASSERT_TRUE(std::regex_search(*text, size, kSize)) << viewer.string() << " names no screenshot size";
-    EXPECT_EQ(std::stoul(size[1].str()), Kataglyphis::kScreenshotWidth);
-    EXPECT_EQ(std::stoul(size[2].str()), Kataglyphis::kScreenshotHeight);
 }
 
 // AdapterChoices.ixx is adapter.rs in Vulkan terms: its names, texts, label shape, matching and relaunch, and its cases.

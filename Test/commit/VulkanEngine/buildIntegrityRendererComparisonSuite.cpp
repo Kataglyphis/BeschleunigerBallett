@@ -1,4 +1,4 @@
-// Build integrity: both renderer-comparison scripts draw the Rust frame from the golden's view, under its sky and post.
+// Build integrity: both renderer-comparison scripts draw the Rust frame from the golden's view: its sky, sun and post.
 
 #include <gtest/gtest.h>
 
@@ -63,9 +63,13 @@ TEST(BuildIntegrity, RendererComparisonDrawsTheRustFrameFromTheGoldensView)
     const auto numbers = golden_view_numbers(body);
     ASSERT_TRUE(numbers.has_value()) << "frame_golden_view sets no eye, orientation, fov, near or far plane";
     const auto &n = *numbers;
+    std::smatch pinned;
+    ASSERT_TRUE(std::regex_search(*harness, pinned, std::regex(R"(directional_light_angular_size = ([0-9.]+F);)")))
+      << harness_path.string() << " no longer pins the sun's size";
+    const std::string sun_size = script_number(pinned[1].str());
 
     const std::string shell_view =
-      std::format("--eye \"{},{},{}\" --yaw {} --pitch {} --fov {} --near {} --far {} --plain-post",
+      std::format("--eye \"{},{},{}\" --yaw {} --pitch {} --fov {} --near {} --far {} --plain-post --sun-size {}",
         n[0],
         n[1],
         n[2],
@@ -73,10 +77,11 @@ TEST(BuildIntegrity, RendererComparisonDrawsTheRustFrameFromTheGoldensView)
         n[4],
         n[5],
         n[6],
-        n[7]);
+        n[7],
+        sun_size);
     const std::string pwsh_view = std::format(
       "'--eye', '{},{},{}', '--yaw', '{}', '--pitch', '{}', '--fov', '{}', '--near', '{}', '--far', '{}', "
-      "'--plain-post'",
+      "'--plain-post', '--sun-size', '{}'",
       n[0],
       n[1],
       n[2],
@@ -84,7 +89,8 @@ TEST(BuildIntegrity, RendererComparisonDrawsTheRustFrameFromTheGoldensView)
       n[4],
       n[5],
       n[6],
-      n[7]);
+      n[7],
+      sun_size);
 
     struct Script
     {
@@ -100,7 +106,7 @@ TEST(BuildIntegrity, RendererComparisonDrawsTheRustFrameFromTheGoldensView)
         ASSERT_TRUE(text.has_value()) << "could not open " << script.path.string();
         EXPECT_NE(text->find(script.view), std::string::npos)
           << script.path.string()
-          << " must hand headless_render frame_golden_view's camera and the harness's post: " << script.view;
+          << " must hand headless_render frame_golden_view's camera and the harness's post and sun: " << script.view;
         EXPECT_NE(text->find(script.passes_view), std::string::npos)
           << script.path.string() << " never passes that view to headless_render";
         for (const char *sky : { "KATAGLYPHIS_SKYBOX_DIR", "kloofendal_43d_clear_puresky", "--skybox" }) {

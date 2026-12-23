@@ -17,6 +17,7 @@ module;
 #include "common/ImageBarrierHelper.hpp"
 #include "common/PipelineLayoutHelper.hpp"
 #include "common/RenderingHelper.hpp"
+#include "common/SceneDepth.hpp"
 #include "common/Utilities.hpp"
 #include "common/ViewportHelper.hpp"
 #include "scene/sky_box/AmbientBakeCache.hpp"
@@ -39,15 +40,21 @@ namespace Kataglyphis {
 SkyBox::SkyBox() = default;
 
 namespace {
-    // sky.slang's set 0: its uniforms, the cube map and a separate sampler, as the WebGPU layout has them.
+    // sky.slang's set 0, as in WebGPU: its uniforms, the cube map, a separate sampler, the computed sky's table, the fog.
     constexpr uint32_t kSkyUniformsBinding = 0;
     constexpr uint32_t kSkyCubeMapBinding = 1;
     constexpr uint32_t kSkySamplerBinding = 2;
+    constexpr uint32_t kSkyTableBinding = 3;
+    constexpr uint32_t kSkyFogVolumeBinding = 4;
 }// namespace
 
-void SkyBox::init(const std::shared_ptr<VulkanDevice> &in_device, vk::CommandPool commandPool, uint32_t imageCount)
+void SkyBox::init(const std::shared_ptr<VulkanDevice> &in_device,
+  vk::CommandPool commandPool,
+  uint32_t imageCount,
+  vk::ImageView in_sky_table)
 {
     this->device = in_device;
+    skyTable = in_sky_table;
 
     // First: the cube map load below writes into every image's set.
     createFrameResources(imageCount);
@@ -63,7 +70,9 @@ void SkyBox::createFrameResources(uint32_t imageCount)
     descriptors
       .addBinding(kSkyUniformsBinding, vk::DescriptorType::eUniformBuffer, 1, vk::ShaderStageFlagBits::eFragment)
       .addBinding(kSkyCubeMapBinding, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eFragment)
-      .addBinding(kSkySamplerBinding, vk::DescriptorType::eSampler, 1, vk::ShaderStageFlagBits::eFragment);
+      .addBinding(kSkySamplerBinding, vk::DescriptorType::eSampler, 1, vk::ShaderStageFlagBits::eFragment)
+      .addBinding(kSkyTableBinding, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eFragment)
+      .addBinding(kSkyFogVolumeBinding, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eFragment);
     if (!descriptors.create(device, "sky", imageCount)) {
         spdlog::error("Failed to create sky descriptor resources!");
         return;
@@ -77,6 +86,7 @@ void SkyBox::createFrameResources(uint32_t imageCount)
           vk::BufferUsageFlagBits::eUniformBuffer,
           vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
         descriptors.writeBuffer(i, kSkyUniformsBinding, uniformBuffers[i].getBuffer(), sizeof(SkyUniforms));
+        descriptors.writeImage(i, kSkyTableBinding, skyTable, vk::ImageLayout::eShaderReadOnlyOptimal);
     }
     if (cubeMapTexture && cubeMapTexture->getImageView()) { writeCubeMapDescriptors(); }
 }
@@ -90,6 +100,9 @@ void SkyBox::uploadUniforms(uint32_t imageIndex, const SkyUniforms &uniforms)
 
 float SkyBox::skyYaw(glm::vec3 lightTravelDirection) const
 { return photoSun ? photoSkyYaw(*photoSun, -lightTravelDirection) : 0.0F; }
+
+glm::vec3 SkyBox::groundLight(glm::vec3 lightTravelDirection, glm::vec3 sunlight) const
+{ return analyticSky ? glm::vec3(0.0F) : photoSkyGround(-lightTravelDirection, sunlight); }
 
 void SkyBox::loadCubeMap(vk::CommandPool commandPool)
 {
@@ -270,12 +283,20 @@ bool SkyBox::uploadCubeMapFaces(vk::CommandPool commandPool,
     // clang-format off: BuildIntegrity wants the call, its eColor aspect and the marker on one line.
     cubeMapTexture->createImageView(device, vk::Format::eR8G8B8A8Srgb, vk::ImageAspectFlagBits::eColor, 1, vk::ImageViewType::eCube, 6);// COLOR_ATTACHMENT_CHAIN_OK: cubemap-six-layers-cube-compatible
     // clang-format on
-    cubeMapTexture->createTextureSampler(device);
+    // Clamped for the fog's volume, which the sky reads with it too; a cube map's lookups have no edge.
+    cubeMapTexture->createTextureSampler(device, vk::Filter::eLinear, vk::SamplerAddressMode::eClampToEdge);
     cubeFaceSize = width;
     // Hashing every face costs a read of each byte, which only a cached bake repays.
     cubeFacesHash.reset();
     if (ambientBakeCacheDirectory()) { cubeFacesHash = hashCubeFaces(faceData, static_cast<std::size_t>(layerSize)); }
     return true;
+}
+
+void SkyBox::bindFogVolume(uint32_t imageIndex, vk::ImageView volume)
+{
+    // The renderer fills its sets once before the sky has any, and again after it does.
+    if (imageIndex >= descriptors.sets().size()) { return; }
+    descriptors.writeImage(imageIndex, kSkyFogVolumeBinding, volume, vk::ImageLayout::eGeneral);
 }
 
 void SkyBox::writeCubeMapDescriptors()
@@ -309,7 +330,7 @@ void SkyBox::createGraphicsPipelines(vk::Format in_color_format, vk::Format in_d
                        .setVertexInput({}, {})
                        .setCullMode(vk::CullModeFlagBits::eNone)
                        .setDepthWrite(false)
-                       .setDepthCompareOp(vk::CompareOp::eLessOrEqual)
+                       .setDepthCompareOp(kNearerOrLevel)
                        .setRenderingFormats({ colorFormat }, depthFormat)
                        .setDebugName("raster sky")
                        .build(device->getLogicalDevice(),

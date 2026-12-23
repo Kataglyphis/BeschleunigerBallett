@@ -27,6 +27,7 @@ back-to-back on the calling (device-owning) thread.
 
 - [Model formats](model-formats.md): the OBJ reader and the glTF parser.
 - [Async model loading](async-model-loading.md): the parse/upload split and one file with many meshes.
+- [Animation](animation.md): what a load keeps of a file with clips, and how a clip moves it.
 
 ## What downstream gets for free
 
@@ -40,8 +41,8 @@ meshes feeds the systems that were already mesh-aware:
 - **Culling** — the record loops iterate meshes with per-mesh AABBs, so a
   multi-mesh model culls per mesh instead of all-or-nothing.
 - **Acceleration structures** — one BLAS per model with one geometry per
-  mesh; RT/PT kernels fetch the per-mesh material with
-  `instanceCustomIndex (= the model's first-mesh flat index) + gl_GeometryIndexEXT`
+  mesh, and a second one for the meshes a clip moves ([Animation](animation.md)). RT/PT kernels fetch the per-mesh
+  material with `instanceCustomIndex (= the BLAS's first-mesh flat index) + gl_GeometryIndexEXT`
   (`GoldenRender.TracedSecondModelResolvesItsOwnMeshAndTextures`). An `addModel`
   or a finished load builds only the new model's BLAS: a BLAS stays while the
   scene holds the model object it was built from at its index (`BlasReuse.hpp`),
@@ -63,7 +64,7 @@ meshes feeds the systems that were already mesh-aware:
   timeline semaphore tells when it is done. Then `ASManager::collect`, once a
   frame, frees its scratch, staging and command buffer and the models it read.
   The same submit writes the compacted BLAS sizes into a query pool. A later
-  `collect` reads them without a wait. It copies each BLAS compacted and updates
+  `collect` reads them without a wait. It copies each still BLAS compacted and updates
   the TLAS in place to point at the copies, in one submit. The originals go once
   that submit is done. A reload that drops a BLAS drops its pending compaction too
   (`Integration.ALoadOnARayTracingDeviceBuildsItsAccelerationStructuresWithoutACpuWait`,

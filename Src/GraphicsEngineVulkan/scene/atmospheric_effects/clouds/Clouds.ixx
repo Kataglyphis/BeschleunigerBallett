@@ -121,14 +121,5 @@ class Clouds
     void createDescriptorSets();
     void createComputePipelines(vk::DescriptorSetLayout sharedLayout);
     void dispatchNoiseGeneration(vk::CommandPool commandPool);// Run once during init
-
-    std::unique_ptr<Kataglyphis::Texture> createStorageTexture(vk::CommandPool commandPool,
-      const char *name,
-      uint32_t w,
-      uint32_t h,
-      uint32_t depth,
-      vk::ImageType type,
-      vk::ImageViewType viewType,
-      vk::Format format = vk::Format::eR16G16B16A16Sfloat);
 };
 }// namespace Kataglyphis

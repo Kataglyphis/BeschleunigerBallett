@@ -75,6 +75,9 @@ constexpr double kCloudNoisePeriod = 256.0;
 // Wrapped in double, so hours of wind keep float precision; OxidANT's CloudSettings::wind_offset.
 auto cloudWindOffset(glm::vec3 wind, double timeSeconds) -> glm::vec3;
 
+// The tangent of the angular radius of a sun this many degrees across, within the editor's range; OxidANT's sun::tan_radius.
+auto sunTanRadius(float angularSizeDegrees) -> float;
+
 // Scalars: the global module fragment cannot name GUISceneSharedVars. See docs/source/clouds.md § UBO packing.
 inline void fillSceneUboClouds(VulkanRendererInternals::SceneUBO &ubo,
   glm::vec3 meshScale,
@@ -96,21 +99,26 @@ inline void fillSceneUboClouds(VulkanRendererInternals::SceneUBO &ubo,
       pillowness, cirrusEffect, powderEffect ? 1.0F : 0.0F, static_cast<float>(clampCloudMarchSteps(numMarchSteps)));
 }
 
-// The drawn sky's ambient: the cube map's, or the navy when the skybox is off. Both .w are filler.
+// The drawn sky's ambient: the photo's or the computed sky's, or the navy when the skybox is off. Both .w are filler.
 inline void
-  fillSceneUboCloudAmbient(VulkanRendererInternals::SceneUBO &ubo, bool skyboxEnabled, const CloudAmbient &cubemap)
+  fillSceneUboCloudAmbient(VulkanRendererInternals::SceneUBO &ubo, bool skyboxEnabled, const CloudAmbient &sky)
 {
-    const CloudAmbient ambient = skyboxEnabled ? cubemap : cloudAmbientOfDisabledSky();
+    const CloudAmbient ambient = skyboxEnabled ? sky : cloudAmbientOfDisabledSky();
     ubo.cloudAmbientTop = glm::vec4(ambient.top, 0.0F);
     ubo.cloudAmbientBottom = glm::vec4(ambient.bottom, 0.0F);
 }
 
-// The skybox's baked maps light the scene while it is shown; the switched-off navy is no sky, so the analytic one does.
+// The drawn sky's maps light the scene over the ground, turned by skyYaw; under the switched-off navy the analytic sky.
 inline void fillSceneUboAmbientMaps(VulkanRendererInternals::SceneUBO &ubo,
   bool skyboxEnabled,
   bool baked,
-  float prefilteredTopMip)
-{ ubo.iblParams = glm::vec4(skyboxEnabled && baked ? 1.0F : 0.0F, prefilteredTopMip, 0.0F, 0.0F); }
+  float prefilteredTopMip,
+  float skyYaw,
+  glm::vec3 ground)
+{
+    ubo.iblParams = glm::vec4(skyboxEnabled && baked ? 1.0F : 0.0F, prefilteredTopMip, skyYaw, 0.0F);
+    ubo.skyGround = glm::vec4(ground, 0.0F);
+}
 
 // x: 1 while the clouds shadow the sun, so the lit passes read the cloud stage's bake; yzw are filler.
 inline void fillSceneUboCloudShadow(VulkanRendererInternals::SceneUBO &ubo, bool cloudsEnabled, bool shadowsEnabled)
@@ -133,6 +141,10 @@ inline void fillSceneUboDirectionalLight(VulkanRendererInternals::SceneUBO &ubo,
     ubo.dirLight.direction = glm::vec4(sunTravelDirection(towardsSun), ambient);
     ubo.dirLight.color = glm::vec4(color, radiance);
 }
+
+// x: how far the sun's disk spreads a shadow, 0 for a hard sun; yzw are filler.
+inline void fillSceneUboSunDisk(VulkanRendererInternals::SceneUBO &ubo, float angularSizeDegrees)
+{ ubo.sunDisk = glm::vec4(sunTanRadius(angularSizeDegrees), 0.0F, 0.0F, 0.0F); }
 
 // Truncates to the shorter span, since NDEBUG drops the assert; disabled shadows only zero numCascades.
 inline auto fillSceneUboCascades(VulkanRendererInternals::SceneUBO &ubo,

@@ -13,7 +13,6 @@
 import kataglyphis.vulkan.command_buffer_manager;
 import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.renderer;
-import kataglyphis.vulkan.screenshot_writer;
 
 using namespace Kataglyphis::TestSupport::GoldenRender;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kDefaultBloomStrength;
@@ -246,6 +245,41 @@ TEST(GoldenRender, BuiltInStagesRecordInTheFrameOrder)
     harness.render_frame();
     EXPECT_EQ(harness.renderer->renderStageRegistry().lastRecorded(),
       (std::vector<std::string>{ "main", "histogram", "exposure_reduce", "bloom", "post" }));
+
+    // The fog's volume fills from the shadow maps, so it follows both; without a shadow there is none to fill.
+    harness.settings.renderer.bloom_strength = 0.0F;
+    harness.settings.renderer.auto_exposure = false;
+    scene_vars.fog_enabled = true;
+    harness.render_frame();
+    EXPECT_EQ(harness.renderer->renderStageRegistry().lastRecorded(),
+      (std::vector<std::string>{ "main", "exposure_reduce", "post" }));
+    scene_vars.shadows_enabled = true;
+    scene_vars.clouds_enabled = true;
+    scene_vars.cloud_shadows = true;
+    harness.render_frame();
+    EXPECT_EQ(harness.renderer->renderStageRegistry().lastRecorded(),
+      (std::vector<std::string>{
+        "shadow_cascades", "cloud_shadow", "fog_volume", "main", "clouds", "exposure_reduce", "post" }));
+    // The clouds' shadow alone fills it too.
+    scene_vars.shadows_enabled = false;
+    harness.render_frame();
+    EXPECT_EQ(harness.renderer->renderStageRegistry().lastRecorded(),
+      (std::vector<std::string>{ "fog_volume", "main", "clouds", "exposure_reduce", "post" }));
+    scene_vars.fog_enabled = false;
+    harness.settings.renderer.bloom_strength = 0.6F;
+    harness.settings.renderer.auto_exposure = true;
+
+    // The temporal mean takes the clouds in before anything meters or thresholds the picture; FXAA would only blur it.
+    harness.settings.renderer.temporal_aa = true;
+    harness.settings.renderer.fxaaMode = FxaaMode::Always;
+    scene_vars.clouds_enabled = true;
+    harness.render_frame();
+    EXPECT_EQ(harness.renderer->renderStageRegistry().lastRecorded(),
+      (std::vector<std::string>{ "main", "clouds", "temporal", "histogram", "exposure_reduce", "bloom", "post" }));
+    harness.settings.renderer.temporal_aa = false;
+    harness.render_frame();
+    EXPECT_EQ(harness.renderer->renderStageRegistry().lastRecorded(),
+      (std::vector<std::string>{ "main", "clouds", "histogram", "exposure_reduce", "bloom", "post", "fxaa" }));
 }
 
 // What the registry is for: a pass added from outside VulkanRenderer records, resizes and leaves again.
@@ -870,6 +904,101 @@ TEST(GoldenRender, SharedSceneTargetsAreFreeOfCrossFrameHazards)
          "(Rasterizer.cpp, DeferredRasterizer.cpp, Raytracing.cpp, PathTracing.cpp, PostStage.cpp)";
 }
 
+// The resolve reads each mode's depth, the clouds and the last mean, and copies into the HDR target the next stages read.
+TEST(GoldenRender, TemporalResolvesAreFreeOfSyncHazards)
+{
+    SKIP_WITHOUT_GPU();
+
+    ScopedModelOverride rig(SHADOW_RIG_MODEL);
+    ScopedSyncValidation sync_validation;
+    EngineHarness harness;
+    auto &renderer_vars = harness.useForwardRaster();
+    renderer_vars.temporal_aa = true;
+    renderer_vars.auto_exposure = true;
+    renderer_vars.bloom_strength = 0.6F;
+    // The forward clouds read the prepass's depth, and so does the resolve.
+    renderer_vars.ssao_strength = 0.7F;
+    const Kataglyphis::TestSupport::ScopedTempDir shots("temporal-hazards");
+    ASSERT_FALSE(shots.path().empty());
+    harness.renderer->setScreenshotDirectory(shots.path());
+    // From the first frame: the layer reports one message id ten times, then goes quiet, so warmup would spend them.
+    ScopedValidationErrorCounter validation_errors;
+    const auto draw_with_and_without_clouds = [&] {
+        for (const bool clouds : { false, true }) {
+            harness.settings.scene.clouds_enabled = clouds;
+            harness.render_frames(SETTLE_FRAMES);
+        }
+    };
+    draw_with_and_without_clouds();
+    renderer_vars.ssao_strength = 0.0F;
+    draw_with_and_without_clouds();
+    renderer_vars.rasterizationMode = RasterizationMode::Deferred;
+    draw_with_and_without_clouds();
+    if (harness.renderer->supportsHardwareRaytracing()) {
+        renderer_vars.raytracing = true;
+        draw_with_and_without_clouds();
+    }
+    // The shot's frames share one command buffer and follow one another; the swapchain's recreation remakes the pictures.
+    renderer_vars.screenshot_requested = true;
+    harness.render_frames(SETTLE_FRAMES);
+    harness.renderer->waitForScreenshots();
+    harness.renderer->recreateSwapChain();
+    harness.render_frames(SETTLE_FRAMES);
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+
+    EXPECT_EQ(validation_errors.errorCount(), 0) << "synchronization validation logged an error - a barrier of the "
+                                                    "resolve's pictures (TemporalStage.cpp) or of the "
+                                                    "depth it reads (recordTemporalStage) is gone";
+}
+
+// The fog's one volume, filled every frame from the cascades and the clouds' shadow while earlier frames still read it.
+TEST(GoldenRender, FogVolumesAreFreeOfSyncHazards)
+{
+    SKIP_WITHOUT_GPU();
+
+    ScopedModelOverride rig(SHADOW_RIG_MODEL);
+    ScopedSyncValidation sync_validation;
+    EngineHarness harness;
+    auto &renderer_vars = harness.useForwardRaster();
+    renderer_vars.pathTracingSamplesPerPixel = 1;
+    renderer_vars.pathTracingMaxBounces = 1;
+    auto &scene_vars = harness.settings.scene;
+    scene_vars.clouds_enabled = true;
+    scene_vars.cloud_shadows = true;
+    place_cloud_box(scene_vars, glm::vec3(0.0F, 8.0F, 12.0F), glm::vec3(2.5F, 1.5F, 2.5F), 8.0F);
+    scene_vars.fog_enabled = true;
+    // From the first frame: the layer reports one message id ten times, then goes quiet, so warmup would spend them.
+    ScopedValidationErrorCounter validation_errors;
+    // The wind moves the clouds each frame, so each frame fills their shadow and the volume anew.
+    const auto drifting_frames = [&](int frames) {
+        for (int frame = 0; frame < frames; ++frame) {
+            harness.settings.time_seconds += 0.1;
+            harness.render_frame();
+        }
+    };
+    drifting_frames(WARMUP_FRAMES);
+    renderer_vars.rasterizationMode = RasterizationMode::Deferred;
+    drifting_frames(SETTLE_FRAMES);
+    renderer_vars.rasterizationMode = RasterizationMode::Forward;
+    if (harness.renderer->supportsHardwareRaytracing()) {
+        renderer_vars.raytracing = true;
+        drifting_frames(SETTLE_FRAMES);
+        renderer_vars.raytracing = false;
+        renderer_vars.pathTracing = true;
+        drifting_frames(SETTLE_FRAMES);
+        renderer_vars.pathTracing = false;
+    }
+    // Every set names the volume again after the swapchain's recreation.
+    harness.renderer->recreateSwapChain();
+    drifting_frames(SETTLE_FRAMES);
+    ASSERT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost filling the fog's volume.";
+
+    EXPECT_EQ(validation_errors.errorCount(), 0)
+      << "synchronization validation logged an error - SYNC-HAZARD-WRITE-AFTER-READ if the fill lost its barrier after "
+         "an earlier frame's passes, READ-AFTER-WRITE if they lost theirs (recordFogStage) or the fill the one after "
+         "the cascades (CascadedShadowMap.cpp)";
+}
+
 // Nothing else recreates the swapchain, so a dangling fence or stale framebuffer would pass every other test.
 TEST(GoldenRender, SwapchainRecreationKeepsRendering)
 {
@@ -1011,38 +1140,32 @@ TEST(GoldenRender, F12RendersTheSceneOffscreenAtRustsSize)
     }
     EXPECT_LE(moved, before.size() / 1000U) << moved << " channels changed across the shots";
 
-    constexpr uint32_t kWidth = Kataglyphis::kScreenshotWidth;
-    constexpr uint32_t kHeight = Kataglyphis::kScreenshotHeight;
+    constexpr uint32_t kWidth = 1920;
+    constexpr uint32_t kHeight = 1080;
     for (const char *name : { "screenshot-000.png", "screenshot-001.png" }) {
-        int png_width = 0;
-        int png_height = 0;
-        int channels = 0;
-        stbi_uc *png = stbi_load((shots / name).string().c_str(), &png_width, &png_height, &channels, STBI_rgb_alpha);
-        ASSERT_NE(png, nullptr) << name << " is missing or no PNG";
-        EXPECT_EQ(png_width, static_cast<int>(kWidth)) << name;
-        EXPECT_EQ(png_height, static_cast<int>(kHeight)) << name;
-        if (png_width == static_cast<int>(kWidth) && png_height == static_cast<int>(kHeight)) {
-            size_t see_through = 0;
-            for (size_t i = 3; i < static_cast<size_t>(kWidth) * kHeight * 4U; i += 4U) {
-                if (png[i] != 255) { ++see_through; }
-            }
-            EXPECT_EQ(see_through, 0U) << name;
-            EXPECT_TRUE(is_card_red(png + (static_cast<size_t>(kHeight / 2U) * kWidth + kWidth / 2U) * 4U))
-              << name << ": the card is off the shot's centre";
-            // The square card as tall as the 0.4 rad lens makes it and as wide again: the shot's own 16:9 aspect.
-            size_t rows = 0;
-            for (uint32_t y = 0; y < kHeight; ++y) {
-                if (is_card_red(png + (static_cast<size_t>(y) * kWidth + kWidth / 2U) * 4U)) { ++rows; }
-            }
-            size_t columns = 0;
-            for (uint32_t x = 0; x < kWidth; ++x) {
-                if (is_card_red(png + (static_cast<size_t>(kHeight / 2U) * kWidth + x) * 4U)) { ++columns; }
-            }
-            EXPECT_NEAR(static_cast<double>(rows) / kHeight, 2.0 / (20.0 * std::tan(0.2)), 0.02) << name;
-            EXPECT_NEAR(static_cast<double>(columns), static_cast<double>(rows), 0.02 * static_cast<double>(rows))
-              << name << ": the card is stretched, so the projection took another aspect than the shot's";
+        const SavedPicture shot = read_png(shots / name);
+        ASSERT_EQ(shot.width, kWidth) << name << " is missing, no PNG or of another size";
+        ASSERT_EQ(shot.height, kHeight) << name;
+        const auto pixel = [&shot](
+                             uint32_t x, uint32_t y) { return &shot.rgba[(static_cast<size_t>(y) * kWidth + x) * 4U]; };
+        size_t see_through = 0;
+        for (size_t i = 3; i < shot.rgba.size(); i += 4U) {
+            if (shot.rgba[i] != 255) { ++see_through; }
         }
-        stbi_image_free(png);
+        EXPECT_EQ(see_through, 0U) << name;
+        EXPECT_TRUE(is_card_red(pixel(kWidth / 2U, kHeight / 2U))) << name << ": the card is off the shot's centre";
+        // The square card as tall as the 0.4 rad lens makes it and as wide again: the shot's own 16:9 aspect.
+        size_t rows = 0;
+        for (uint32_t y = 0; y < kHeight; ++y) {
+            if (is_card_red(pixel(kWidth / 2U, y))) { ++rows; }
+        }
+        size_t columns = 0;
+        for (uint32_t x = 0; x < kWidth; ++x) {
+            if (is_card_red(pixel(x, kHeight / 2U))) { ++columns; }
+        }
+        EXPECT_NEAR(static_cast<double>(rows) / kHeight, 2.0 / (20.0 * std::tan(0.2)), 0.02) << name;
+        EXPECT_NEAR(static_cast<double>(columns), static_cast<double>(rows), 0.02 * static_cast<double>(rows))
+          << name << ": the card is stretched, so the projection took another aspect than the shot's";
     }
 }
 

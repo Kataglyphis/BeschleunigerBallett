@@ -1,4 +1,4 @@
-// Goldens: added, reloaded and multi-primitive models draw with their own meshes and textures; the editor drives them.
+// Goldens: added, reloaded, multi-primitive and animated models draw with their own meshes, textures and poses.
 
 #include "GoldenRenderHarness.hpp"
 
@@ -477,6 +477,325 @@ TEST(GoldenRender, TracedSecondModelResolvesItsOwnMeshAndTextures)
     EXPECT_GT(path_traced.magenta, 0.05) << "path traced: the second cube's magenta checker cells are missing";
 }
 
+namespace {
+
+using Kataglyphis::AnimationClock;
+
+// OxidANT's fixture: a clip slides, bends and morphs a mesh each and moves a lamp; the second mirrors the sliding cube.
+const std::string &moving_parts()
+{
+    static const std::string path = Kataglyphis::TestSupport::oxidantGltfFixture("moving_parts.gltf");
+    return path;
+}
+
+// Each part at its furthest, on keys of the first clip; the second clip before and after its mirror.
+constexpr AnimationClock kPosed{ .clip = 0, .playing = false, .speed = 1.0F, .timeS = 1.0F };
+constexpr AnimationClock kUnmirrored{ .clip = 1, .playing = false, .speed = 1.0F, .timeS = 0.25F };
+constexpr AnimationClock kMirrored{ .clip = 1, .playing = false, .speed = 1.0F, .timeS = 0.75F };
+
+// The fixture without its clips, its nodes and weights stored where the first clip has them at kPosed.
+std::optional<GltfVariant> moving_parts_stored_posed()
+{
+    return GltfVariant::create(moving_parts(), "moving_parts_posed.gltf", [](nlohmann::json &gltf) {
+        const float half_turn = glm::radians(-60.0F) * 0.5F;
+        gltf["nodes"][1]["translation"] = { -1.5, 0.7, 0.0 };
+        gltf["nodes"][4]["rotation"] = { 0.0, 0.0, std::sin(half_turn), std::cos(half_turn) };
+        gltf["meshes"][3]["weights"] = { 1.0, 0.5 };
+        gltf["nodes"][6]["translation"] = { 1.5, 1.8, 1.5 };
+        gltf.erase("animations");
+    });
+}
+
+enum class DrawnMode : std::uint8_t { Forward, Deferred, RayTraced, PathTraced };
+
+struct NamedMode
+{
+    DrawnMode mode;
+    const char *name;
+};
+
+// Raster alone on a device that traces nothing.
+std::vector<NamedMode> drawable_modes(const EngineHarness &harness)
+{
+    std::vector<NamedMode> modes{ { DrawnMode::Forward, "forward" }, { DrawnMode::Deferred, "deferred" } };
+    if (harness.renderer->supportsHardwareRaytracing()) {
+        modes.push_back({ DrawnMode::RayTraced, "ray traced" });
+        modes.push_back({ DrawnMode::PathTraced, "path traced" });
+    }
+    return modes;
+}
+
+void draw_in(EngineHarness &harness, DrawnMode mode)
+{
+    auto &vars = harness.useForwardRaster();
+    if (mode == DrawnMode::Deferred) { vars.rasterizationMode = RasterizationMode::Deferred; }
+    vars.raytracing = mode == DrawnMode::RayTraced;
+    vars.pathTracing = mode == DrawnMode::PathTraced;
+    vars.pathTracingSamplesPerPixel = 4;
+    vars.pathTracingMaxBounces = 2;
+}
+
+// Radiance of `mode` with the scene at `clock`; the path tracer starts over, so two captures hold the same samples.
+std::vector<float> capture_at(EngineHarness &harness, DrawnMode mode, const AnimationClock &clock)
+{
+    draw_in(harness, mode);
+    harness.settings.scene.animation = clock;
+    harness.render_frames(SETTLE_FRAMES);
+    harness.settings.renderer.pathTracingRestartRequested = true;
+    uint32_t width = 0;
+    uint32_t height = 0;
+    return harness.capture_hdr_frame(width, height);
+}
+
+// The share of pixels whose radiance is further apart than a rounded vertex or a shadow texel's edge moves it.
+double differing_share(const std::vector<float> &a, const std::vector<float> &b)
+{
+    if (a.empty() || a.size() != b.size()) { return 1.0; }
+    std::size_t differing = 0;
+    for (std::size_t i = 0; i + 3U < a.size(); i += 4U) {
+        const float x = a[i] + a[i + 1U] + a[i + 2U];
+        const float y = b[i] + b[i + 1U] + b[i + 2U];
+        if (std::abs(x - y) > 0.05F * std::max({ x, y, 0.1F })) { ++differing; }
+    }
+    return static_cast<double>(differing) / static_cast<double>(a.size() / 4U);
+}
+
+}// namespace
+
+// The control is a still file the loader bakes; the pose pass must put each vertex, normal, light and triangle there.
+TEST(GoldenRender, AnAnimatedSceneDrawsAsTheFileStoredAtThatPoseInEveryMode)
+{
+    SKIP_WITHOUT_GPU();
+    const std::optional<GltfVariant> stored = moving_parts_stored_posed();
+    ASSERT_TRUE(stored.has_value()) << "could not write the posed twin of " << moving_parts();
+
+    ScopedModelOverride scene(moving_parts().c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    ASSERT_EQ(harness.feedback.animationClips.size(), 2U) << "the fixture's clips did not reach the editor";
+    const std::vector<NamedMode> modes = drawable_modes(harness);
+    ScopedValidationErrorCounter validation_errors;
+
+    std::vector<std::vector<float>> unposed;
+    std::vector<std::vector<float>> posed;
+    // The start pose first, so each mode's capture follows a move of its own.
+    for (const NamedMode &drawn : modes) {
+        unposed.push_back(capture_at(harness, drawn.mode, AnimationClock{ .playing = false }));
+        posed.push_back(capture_at(harness, drawn.mode, kPosed));
+    }
+    ASSERT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost posing the scene.";
+
+    harness.scene->beginModelReplaceAsync(stored->string());
+    harness.render_frames(1);
+    ASSERT_TRUE(harness.feedback.animationClips.empty()) << "the still twin did not replace the animated scene";
+    for (std::size_t i = 0; i < modes.size(); ++i) {
+        const std::vector<float> control = capture_at(harness, modes[i].mode, AnimationClock{});
+        const double off = differing_share(posed[i], control);
+        const double moved = differing_share(unposed[i], control);
+        GTEST_LOG_(INFO) << modes[i].name << ": " << off << " of the pixels differ from the stored pose, " << moved
+                         << " do before the clip moves";
+        EXPECT_LT(off, 0.004) << modes[i].name << " draws the posed scene unlike the file stored at that pose";
+        EXPECT_GT(moved, 0.05) << modes[i].name << " cannot tell the pose from the start: the control shows nothing";
+    }
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
+    EXPECT_EQ(validation_errors.errorCount(), 0) << "posing or replacing the scene logged a validation error";
+}
+
+// The fog lies in the files' box: in the posed meshes' it would breathe with a clip, and with it all that stands still.
+TEST(GoldenRender, TheFogStaysWhereItIsWhileAClipPlays)
+{
+    SKIP_WITHOUT_GPU();
+    ScopedModelOverride scene(moving_parts().c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    // A moving part's shadow would cross what stands still.
+    harness.settings.scene.shadows_enabled = false;
+    const auto start_and_posed = [&harness] {
+        return std::array{ capture_at(harness, DrawnMode::Forward, AnimationClock{ .playing = false }),
+            capture_at(harness, DrawnMode::Forward, kPosed) };
+    };
+    const auto clear = start_and_posed();
+    harness.settings.scene.fog_enabled = true;
+    const auto foggy = start_and_posed();
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+    ASSERT_FALSE(clear[0].empty()) << "no frame was captured";
+    const auto same = [](const std::vector<float> &a, const std::vector<float> &b, std::size_t pixel) {
+        return a[pixel * 4U] == b[pixel * 4U] && a[pixel * 4U + 1U] == b[pixel * 4U + 1U]
+               && a[pixel * 4U + 2U] == b[pixel * 4U + 2U];
+    };
+    std::size_t still = 0;
+    std::size_t fogged = 0;
+    std::size_t breathing = 0;
+    const std::size_t pixels = clear[0].size() / 4U;
+    for (std::size_t pixel = 0; pixel < pixels; ++pixel) {
+        if (!same(clear[0], clear[1], pixel)) { continue; }
+        ++still;
+        fogged += same(clear[0], foggy[0], pixel) ? 0U : 1U;
+        breathing += same(foggy[0], foggy[1], pixel) ? 0U : 1U;
+    }
+    GTEST_LOG_(INFO) << still << " of " << pixels << " pixels stand still, " << fogged << " of them in fog, "
+                     << breathing << " change with the clip";
+    EXPECT_GT(still, pixels / 4U);
+    EXPECT_LT(still, pixels) << "the clip moves nothing, so the test measures nothing";
+    EXPECT_GT(fogged, still / 2U) << "hardly any fog in view, so the test measures nothing";
+    // A part that moves within its own colour changes a few pixels' depth alone.
+    EXPECT_LT(breathing, still / 1000U) << "the fog follows the clip";
+}
+
+// Deferred rebuilds positions from depth: between the framing's planes, one from 0 to 1 left stripes on the lit faces.
+TEST(GoldenRender, DeferredLightsAFramedSceneAsForwardDoes)
+{
+    SKIP_WITHOUT_GPU();
+    ScopedModelOverride scene(moving_parts().c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    harness.camera->set_camera_position(glm::vec3(0.0F, 1.5F, 7.0F));
+    harness.camera->set_orientation(-90.0F, -10.0F);
+    harness.camera->set_near_plane(0.0004F);
+    harness.camera->set_far_plane(20.0F);
+    const std::vector<float> forward = capture_at(harness, DrawnMode::Forward, kPosed);
+    const std::vector<float> deferred = capture_at(harness, DrawnMode::Deferred, kPosed);
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+    const double off = differing_share(forward, deferred);
+    GTEST_LOG_(INFO) << off << " of the pixels differ between the raster paths";
+    EXPECT_LT(off, 0.002) << "deferred shades a framed scene unlike forward";
+}
+
+// A cube mirrored through its middle is the same cube, so only a winding that was not mirrored with it shows.
+TEST(GoldenRender, AMeshAClipMirrorsKeepsItsFrontFacesInEveryMode)
+{
+    SKIP_WITHOUT_GPU();
+
+    ScopedModelOverride scene(moving_parts().c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    ScopedValidationErrorCounter validation_errors;
+    for (const NamedMode &drawn : drawable_modes(harness)) {
+        const std::vector<float> before = capture_at(harness, drawn.mode, kUnmirrored);
+        ASSERT_EQ(harness.scene->getObjectDescriptions()[2].winding_reversed, 0U);
+        const std::vector<float> after = capture_at(harness, drawn.mode, kMirrored);
+        ASSERT_EQ(harness.scene->getObjectDescriptions()[2].winding_reversed, 1U) << "the clip did not mirror the cube";
+        ASSERT_FALSE(harness.renderer->hasDeviceLost());
+        const double off = differing_share(before, after);
+        GTEST_LOG_(INFO) << drawn.name << ": " << off << " of the pixels change when the cube is mirrored";
+        // The cube covers about 2 % of the frame.
+        EXPECT_LT(off, 0.002) << drawn.name << " shows the mirrored cube from its inside";
+    }
+    EXPECT_EQ(validation_errors.errorCount(), 0) << "mirroring a mesh logged a validation error";
+}
+
+// Each model has its own matrices, weights and meshes after another's in the same buffers and acceleration structures.
+TEST(GoldenRender, TwoAnimatedModelsEachTakeTheirOwnPose)
+{
+    SKIP_WITHOUT_GPU();
+    const std::string sliding = Kataglyphis::TestSupport::oxidantGltfFixture("cube_animated.gltf");
+    // At 1 s its cube stands half way between -1.5 and 1.5.
+    const std::optional<GltfVariant> slid = GltfVariant::create(sliding, "cube_slid.gltf", [](nlohmann::json &gltf) {
+        gltf["nodes"][0]["translation"] = { 0.0, 0.0, 0.0 };
+        gltf.erase("animations");
+    });
+    const std::optional<GltfVariant> stored = moving_parts_stored_posed();
+    ASSERT_TRUE(slid.has_value() && stored.has_value()) << "could not write the posed twins";
+
+    // The first model stands in front of the second's wall, above its moving parts.
+    const glm::mat4 behind = glm::translate(glm::mat4(1.0F), glm::vec3(0.0F, -2.0F, -2.0F));
+    const auto capture_both = [&behind](const std::string &first, const std::string &second) {
+        ScopedModelOverride scene(first.c_str());
+        EngineHarness harness;
+        std::vector<std::vector<float>> frames;
+        if (!Kataglyphis::TestSupport::frameCaptureAvailable(harness)) { return frames; }
+        ScopedValidationErrorCounter validation_errors;
+        EXPECT_EQ(harness.renderer->addModel(second, behind), std::optional<uint32_t>(1U)) << second;
+        harness.camera->set_camera_position(glm::vec3(0.0F, 0.0F, 6.0F));
+        harness.camera->set_orientation(-90.0F, -8.0F);
+        // The load fitted them to where the first file's cube starts, which is not where its posed twin has it.
+        harness.camera->set_near_plane(0.1F);
+        harness.camera->set_far_plane(100.0F);
+        for (const NamedMode &drawn : drawable_modes(harness)) {
+            frames.push_back(capture_at(harness, drawn.mode, kPosed));
+        }
+        EXPECT_FALSE(harness.renderer->hasDeviceLost());
+        EXPECT_EQ(validation_errors.errorCount(), 0) << "posing two models logged a validation error";
+        return frames;
+    };
+    const std::vector<std::vector<float>> posed = capture_both(sliding, moving_parts());
+    if (posed.empty()) { GTEST_SKIP() << "Surface does not support eTransferSrc; frame capture unavailable."; }
+    const std::vector<std::vector<float>> control = capture_both(slid->string(), stored->string());
+    ASSERT_EQ(posed.size(), control.size());
+    for (std::size_t i = 0; i < posed.size(); ++i) {
+        const double off = differing_share(posed[i], control[i]);
+        GTEST_LOG_(INFO) << "mode " << i << ": " << off << " of the pixels differ from the two stored poses";
+        EXPECT_LT(off, 0.004) << "in mode " << i << " a model takes another's matrices, weights or meshes";
+    }
+}
+
+// Raster frames leave the posed meshes' structure alone; the next traced one updates it in place, no build, no wait.
+TEST(GoldenRender, OnlyATracedFrameUpdatesThePosedMeshsBlas)
+{
+    SKIP_WITHOUT_GPU();
+
+    ScopedModelOverride scene(moving_parts().c_str());
+    EngineHarness harness;
+    if (!harness.renderer->supportsHardwareRaytracing()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
+    auto &structures = harness.renderer->accelerationStructures();
+    const auto draw_at = [&harness](DrawnMode mode, float time) {
+        draw_in(harness, mode);
+        harness.settings.scene.animation = AnimationClock{ .playing = false, .timeS = time };
+        harness.render_frame();
+    };
+    draw_at(DrawnMode::Forward, 0.0F);
+    ASSERT_EQ(harness.renderer->bottomLevelHandles().size(), 2U) << "one BLAS for the still meshes, one for the posed";
+    const std::uint64_t builds = harness.renderer->bottomLevelBuildCount();
+    const std::uint64_t top_builds = harness.renderer->topLevelBuildCount();
+    const std::uint64_t updates = structures.getBlasUpdateCount();
+    const std::uint64_t drains = harness.renderer->deviceIdleWaitCount();
+    ScopedValidationErrorCounter validation_errors;
+
+    for (const float time : { 0.1F, 0.2F, 0.3F }) { draw_at(DrawnMode::Forward, time); }
+    EXPECT_EQ(structures.getBlasUpdateCount(), updates) << "a raster frame updated a BLAS nothing traced";
+    EXPECT_EQ(harness.renderer->deviceIdleWaitCount(), drains) << "a raster frame's pose drained the device";
+    draw_at(DrawnMode::RayTraced, 0.3F);
+    EXPECT_EQ(structures.getBlasUpdateCount(), updates + 1U) << "the first traced frame kept the BLAS of an older pose";
+    // The switch of mode itself drains once, for the clouds' depth.
+    const std::uint64_t switched = harness.renderer->deviceIdleWaitCount();
+    draw_at(DrawnMode::RayTraced, 0.3F);
+    EXPECT_EQ(structures.getBlasUpdateCount(), updates + 1U) << "a held pose updated the BLAS again";
+    draw_at(DrawnMode::RayTraced, 0.4F);
+    EXPECT_EQ(structures.getBlasUpdateCount(), updates + 2U) << "a new pose left the BLAS behind";
+
+    EXPECT_EQ(harness.renderer->bottomLevelBuildCount(), builds) << "a pose built a BLAS instead of updating it";
+    EXPECT_EQ(harness.renderer->topLevelBuildCount(), top_builds) << "a pose built the TLAS anew";
+    EXPECT_EQ(harness.renderer->deviceIdleWaitCount(), switched) << "a traced frame's pose drained the device";
+    // F5's kernel may write other vertices, so it poses what stands still too.
+    harness.settings.renderer.shader_hot_reload_triggered = true;
+    draw_at(DrawnMode::RayTraced, 0.4F);
+    EXPECT_EQ(structures.getBlasUpdateCount(), updates + 3U) << "a held pose kept what the old kernel wrote";
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
+    EXPECT_EQ(validation_errors.errorCount(), 0) << "updating the posed BLAS logged a validation error";
+}
+
+// Samples of an older pose must not stay in the mean, and a held pose must not throw its own away.
+TEST(GoldenRender, APoseRestartsThePathTracedMeanAndAHeldOneConverges)
+{
+    SKIP_WITHOUT_GPU();
+
+    ScopedModelOverride scene(moving_parts().c_str());
+    EngineHarness harness;
+    if (!harness.renderer->supportsHardwareRaytracing()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
+    draw_in(harness, DrawnMode::PathTraced);
+    harness.settings.renderer.pathTracingSamplesPerPixel = 1;
+    harness.settings.scene.animation = AnimationClock{ .playing = false, .timeS = 0.5F };
+    harness.render_frame();
+    EXPECT_EQ(harness.feedback.pathTracingAccumulatedSamples, 1U);
+    harness.render_frames(SETTLE_FRAMES);
+    EXPECT_EQ(harness.feedback.pathTracingAccumulatedSamples, 1U + static_cast<std::uint64_t>(SETTLE_FRAMES))
+      << "a held pose keeps restarting the mean";
+    harness.settings.scene.animation.timeS = 0.6F;
+    harness.render_frame();
+    EXPECT_EQ(harness.feedback.pathTracingAccumulatedSamples, 1U) << "the mean kept samples of the older pose";
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
+}
+
 // The library marks what the startup load opened; it once marked the default scene whatever the override said.
 TEST(GoldenRender, EditorMarksTheModelTheSceneLoaded)
 {
@@ -625,11 +944,19 @@ TEST(GoldenRender, GuiInputSweepNeverCrashesOrLosesTheDevice)
     r.frustum_culling_enabled = false;
     r.fxaaMode = FxaaMode::Always;
     s.skybox_enabled = true;
+    s.atmosphere_enabled = true;
+    s.atmosphere_haze = 10.0F;
+    s.fog_enabled = true;
+    s.fog_density = 0.95F;
+    s.fog_height = 2.0F;
+    s.fog_glow = 0.9F;
     s.directional_light_radiance = 50.0F;
+    s.directional_light_angular_size = 10.0F;
     s.shadows_enabled = true;
     s.num_shadow_cascades = 8;
     s.shadow_map_res_index = 3;// 4096
     s.pcf_radius = MAX_PCF_RADIUS;
+    s.soft_shadow_edges = true;
     s.cascaded_shadow_intensity = 1.0F;
     s.shadow_distance = 200.0F;
     s.shadow_resolution_changed = true;
@@ -665,16 +992,25 @@ TEST(GoldenRender, GuiInputSweepNeverCrashesOrLosesTheDevice)
         r.pathTracingSamplesPerPixel = rng.ui(1, 64);
         r.pathTracingMaxBounces = rng.ui(1, 16);
         r.fxaaMode = static_cast<FxaaMode>(rng.ui(0, 2));
+        r.temporal_aa = rng.ub();
 
         s.skybox_enabled = rng.ub();
+        s.atmosphere_enabled = rng.ub();
+        s.atmosphere_haze = rng.uf(0.0F, 10.0F);
+        s.fog_enabled = rng.ub();
+        s.fog_density = rng.uf(0.0F, 0.95F);
+        s.fog_height = rng.uf(0.02F, 2.0F);
+        s.fog_glow = rng.uf(0.0F, 0.9F);
         s.directional_light_radiance = rng.uf(0.0F, 50.0F);
         for (float &c : s.directional_light_color) { c = rng.uf(0.0F, 1.0F); }
         for (float &d : s.directional_light_direction) { d = rng.uf(-1.0F, 1.0F); }
+        s.directional_light_angular_size = rng.uf(0.0F, 10.0F);
 
         s.shadows_enabled = rng.ub();
         s.num_shadow_cascades = rng.ui(1, 8);// slider allows 1..8 (clamped to CASCADE_COUNT in use)
         s.shadow_map_res_index = rng.ui(0, 3);// combo: 512 / 1024 / 2048 / 4096
         s.pcf_radius = rng.ui(1, MAX_PCF_RADIUS);
+        s.soft_shadow_edges = rng.ub();
         s.cascaded_shadow_intensity = rng.uf(0.0F, 1.0F);
         s.shadow_distance = rng.uf(1.0F, 200.0F);
         // Force the shadow map to honour the new cascade count / resolution.
@@ -696,6 +1032,8 @@ TEST(GoldenRender, GuiInputSweepNeverCrashesOrLosesTheDevice)
                                  + " cascades=" + std::to_string(s.num_shadow_cascades)
                                  + " res=" + std::to_string(s.shadow_map_res_index)
                                  + " clouds=" + std::to_string(static_cast<int>(s.clouds_enabled))
+                                 + " atmosphere=" + std::to_string(static_cast<int>(s.atmosphere_enabled))
+                                 + " fog=" + std::to_string(static_cast<int>(s.fog_enabled))
                                  + " radiance=" + std::to_string(s.directional_light_radiance);
 
         // A few frames let a shadow-map re-init settle.

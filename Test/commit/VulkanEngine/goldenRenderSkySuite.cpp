@@ -1,6 +1,9 @@
 // Goldens: the drawn sky, its ambient and IBL light, the HDR target, and post's encode and FXAA.
 
 #include "ScopedTempDir.hpp"
+#include "scene/sky_box/SkyBaker.hpp"
+
+#include <glm/gtc/type_ptr.hpp>
 
 // Last: it imports the engine.
 #include "GoldenRenderHarness.hpp"
@@ -232,22 +235,42 @@ TEST(GoldenRender, AMirrorInTheSunsShadowReflectsTheSkyAndNoSun)
     }
 }
 
-// One texel (200, 30, 30) as PNG bytes: a uniformly red skybox face, whose bake must light a card red.
-constexpr std::string_view RED_FACE_PNG{
-    "\x89\x50\x4E\x47\x0D\x0A\x1A\x0A\x00\x00\x00\x0D\x49\x48\x44\x52\x00\x00\x00\x01\x00\x00\x00"
-    "\x01\x08\x02\x00\x00\x00\x90\x77\x53\xDE\x00\x00\x00\x0C\x49\x44\x41\x54\x78\xDA\x63\x38\x21"
-    "\x27\x07\x00\x02\xB6\x01\x05\x0A\x5B\xA6\x06\x00\x00\x00\x00\x49\x45\x4E\x44\xAE\x42\x60\x82",
-    69
-};
+// The direction a cube face's texel looks along, u and v from its top left; the faces lie in SKYBOX_FACES's order.
+glm::vec3 face_direction(std::size_t face, float u, float v)
+{
+    const float a = 2.0F * u - 1.0F;
+    const float b = 1.0F - 2.0F * v;
+    const std::array<glm::vec3, 6> through = { glm::vec3(1.0F, b, -a),
+        glm::vec3(-1.0F, b, a),
+        glm::vec3(a, 1.0F, -b),
+        glm::vec3(a, -1.0F, b),
+        glm::vec3(a, b, 1.0F),
+        glm::vec3(-a, b, -1.0F) };
+    return glm::normalize(through[face]);
+}
 
-// Six faces of RED_FACE_PNG in a folder of their own for KATAGLYPHIS_SKYBOX_DIR, removed with the handle.
-class RedSkybox
+using SkyColour = std::array<unsigned char, 3>;
+
+// A skybox in a temp folder for KATAGLYPHIS_SKYBOX_DIR, removed with the handle.
+class TempSkybox
 {
   public:
-    RedSkybox()
+    // Six faces `size` texels wide, each texel in the colour of the direction it looks along.
+    TempSkybox(int size, const std::function<SkyColour(const glm::vec3 &)> &colour)
     {
-        for (const char *face : { "RT.png", "LF.png", "UP.png", "DN.png", "FT.png", "BK.png" }) {
-            written_ = written_ && antfrastructure::temp_files::write_file(dir_.path() / face, RED_FACE_PNG);
+        constexpr std::array<const char *, 6> kFaces = { "RT.png", "LF.png", "UP.png", "DN.png", "FT.png", "BK.png" };
+        for (std::size_t face = 0; face < kFaces.size(); ++face) {
+            std::vector<unsigned char> texels;
+            for (int row = 0; row < size; ++row) {
+                for (int column = 0; column < size; ++column) {
+                    const glm::vec2 at((static_cast<float>(column) + 0.5F) / static_cast<float>(size),
+                      (static_cast<float>(row) + 0.5F) / static_cast<float>(size));
+                    const SkyColour texel = colour(face_direction(face, at.x, at.y));
+                    texels.insert(texels.end(), texel.begin(), texel.end());
+                }
+            }
+            const std::string path = (dir_.path() / kFaces[face]).string();
+            written_ = written_ && stbi_write_png(path.c_str(), size, size, 3, texels.data(), size * 3) != 0;
         }
     }
 
@@ -255,9 +278,15 @@ class RedSkybox
     [[nodiscard]] std::string string() const { return dir_.path().string(); }
 
   private:
-    Kataglyphis::TestSupport::ScopedTempDir dir_{ "red-sky" };
+    Kataglyphis::TestSupport::ScopedTempDir dir_{ "sky" };
     bool written_{ !dir_.path().empty() };
 };
+
+// One red all around, whose bake must light a card red.
+TempSkybox red_skybox()
+{
+    return TempSkybox(1, [](const glm::vec3 &) { return SkyColour{ 200, 30, 30 }; });
+}
 
 // The mean HDR radiance of the 7x7 pixels around where world_point projects; nullopt when it falls off the frame.
 std::optional<glm::dvec3> mean_radiance_at(EngineHarness &harness,
@@ -319,7 +348,7 @@ TEST(GoldenRender, TheDrawnSkyboxLightsACardThroughItsBakeInEveryMode)
 {
     SKIP_WITHOUT_GPU();
 
-    const RedSkybox red_sky;
+    const TempSkybox red_sky = red_skybox();
     ASSERT_TRUE(red_sky.written()) << "could not write the red skybox";
     const ScopedEnvVar use_red_sky("KATAGLYPHIS_SKYBOX_DIR", red_sky.string().c_str());
     const auto card = write_white_card("kataglyphis_sky_lit_card.gltf");
@@ -573,12 +602,551 @@ TEST(GoldenRender, ThePhotoSunIsDrawnWhereTheLightIs)
     }
 }
 
+namespace {
+
+// A direction `degrees` about up from +x towards +z, `height` over the horizontal unit.
+glm::vec3 at_azimuth(float degrees, float height)
+{ return { std::cos(glm::radians(degrees)), height, std::sin(glm::radians(degrees)) }; }
+
+// A box of side 2 about the origin from the fixtures' card: white, or its side towards +x a mirror.
+std::optional<Kataglyphis::TestSupport::GltfVariant> write_box(const char *file_name, bool mirrored_side = false)
+{
+    return write_white_card(file_name, [mirrored_side](auto &gltf) {
+        const nlohmann::json white = gltf["materials"][0];
+        nlohmann::json mirror = white;
+        mirror["pbrMetallicRoughness"] = {
+            { "baseColorFactor", { 1.0, 1.0, 1.0, 1.0 } }, { "metallicFactor", 1.0 }, { "roughnessFactor", 0.0 }
+        };
+        std::vector<std::pair<std::size_t, nlohmann::json>> sides;
+        const glm::vec3 up(0.0F, 1.0F, 0.0F);
+        for (const glm::vec3 &normal :
+          { at_azimuth(0.0F, 0.0F), at_azimuth(90.0F, 0.0F), at_azimuth(180.0F, 0.0F), at_azimuth(270.0F, 0.0F) }) {
+            const std::size_t material = mirrored_side && sides.empty() ? 1U : 0U;
+            sides.emplace_back(material, card_node(normal, 2.0F * glm::cross(up, normal), 2.0F * up));
+        }
+        sides.emplace_back(0U, card_node(up, glm::vec3(2.0F, 0.0F, 0.0F), glm::vec3(0.0F, 0.0F, -2.0F)));
+        sides.emplace_back(0U, card_node(-up, glm::vec3(2.0F, 0.0F, 0.0F), glm::vec3(0.0F, 0.0F, 2.0F)));
+        make_card_scene(gltf, { white, mirror }, sides);
+    });
+}
+
+struct SkyLitMode
+{
+    const char *name;
+    RasterizationMode raster;
+    bool raytracing;
+    bool pathTracing;
+};
+
+std::vector<SkyLitMode> every_mode(EngineHarness &harness)
+{
+    std::vector<SkyLitMode> modes = { SkyLitMode{ "forward", RasterizationMode::Forward, false, false },
+        SkyLitMode{ "deferred", RasterizationMode::Deferred, false, false } };
+    if (harness.renderer->supportsHardwareRaytracing()) {
+        modes.push_back(SkyLitMode{ "ray traced", RasterizationMode::Forward, true, false });
+        modes.push_back(SkyLitMode{ "path traced", RasterizationMode::Forward, false, true });
+    }
+    return modes;
+}
+
+// How many frames a mode takes until its image stands.
+int choose_mode(EngineHarness &harness, const SkyLitMode &mode)
+{
+    harness.settings.renderer.rasterizationMode = mode.raster;
+    harness.settings.renderer.raytracing = mode.raytracing;
+    harness.settings.renderer.pathTracing = mode.pathTracing;
+    return mode.pathTracing ? path_traced_history(8, 8) : SETTLE_FRAMES;
+}
+
+}// namespace
+
+// The photo sky turns with the sun, and so must its light: a quarter turn of sun and camera leaves a box as it was.
+TEST(GoldenRender, TheSkysLightTurnsWithTheSunInEveryMode)
+{
+    SKIP_WITHOUT_GPU();
+
+    // Bright towards +x and dark towards -x, with a saturated sun 6 degrees wide, which the turn follows.
+    const glm::vec3 photo_sun = glm::normalize(at_azimuth(10.0F, 0.6F));
+    const TempSkybox sky(64, [&photo_sun](const glm::vec3 &direction) {
+        const bool in_the_sun = glm::dot(direction, photo_sun) > std::cos(glm::radians(6.0F));
+        const auto level = static_cast<unsigned char>(in_the_sun ? 255.0F : 110.0F + 90.0F * direction.x);
+        return SkyColour{ level, level, level };
+    });
+    ASSERT_TRUE(sky.written()) << "could not write the skybox";
+    const ScopedEnvVar use_sky("KATAGLYPHIS_SKYBOX_DIR", sky.string().c_str());
+    const auto box = write_box("kataglyphis_sky_lit_box.gltf");
+    ASSERT_TRUE(box.has_value()) << "could not write the box";
+    const std::string box_path = box->string();
+    const ScopedModelOverride use_box(box_path.c_str());
+
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    ASSERT_FALSE(harness.renderer->skyIsAnalytic()) << "the faces did not load, so the test measures nothing";
+    auto &renderer_vars = harness.useForwardRaster();
+    auto &scene_vars = harness.settings.scene;
+    // The sky alone lights the box.
+    scene_vars.directional_light_radiance = 0.0F;
+    scene_vars.directional_light_ambient = 1.0F;
+    scene_vars.shadows_enabled = false;
+    renderer_vars.pathTracingSamplesPerPixel = 16;
+    renderer_vars.pathTracingMaxBounces = 2;
+    renderer_vars.render_scale = 0.25F;
+
+    // The light on the two sides in view with the sun and the camera at these azimuths.
+    const auto light = [&](float sun, float eye, int frames) -> std::optional<glm::dvec2> {
+        const glm::vec3 to_sun = at_azimuth(sun, 0.6F);
+        for (int axis = 0; axis < 3; ++axis) { scene_vars.directional_light_direction[axis] = to_sun[axis]; }
+        harness.camera->set_camera_position(5.0F * at_azimuth(eye, 0.0F));
+        harness.camera->set_orientation(eye + 180.0F, 0.0F);
+        harness.render_frames(frames);
+        uint32_t width = 0;
+        uint32_t height = 0;
+        const std::vector<float> radiance = harness.capture_hdr_frame(width, height);
+        if (radiance.size() != static_cast<std::size_t>(width) * height * 4U) { return std::nullopt; }
+        const auto left = mean_radiance_at(harness, radiance, width, height, at_azimuth(eye + 45.0F, 0.0F));
+        const auto right = mean_radiance_at(harness, radiance, width, height, at_azimuth(eye - 45.0F, 0.0F));
+        if (!left || !right) { return std::nullopt; }
+        return glm::dvec2(left->g, right->g);
+    };
+    for (const SkyLitMode &mode : every_mode(harness)) {
+        SCOPED_TRACE(mode.name);
+        const int frames = choose_mode(harness, mode);
+        const auto before = light(40.0F, 45.0F, frames);
+        const auto turned = light(130.0F, 135.0F, frames);
+        const auto camera_alone = light(40.0F, 135.0F, frames);
+        ASSERT_FALSE(harness.renderer->hasDeviceLost());
+        ASSERT_TRUE(before && turned && camera_alone) << "a side of the box is off the frame";
+        GTEST_LOG_(INFO) << mode.name << ": the box's sides (" << before->x << ", " << before->y << "), turned ("
+                         << turned->x << ", " << turned->y << "), the camera alone (" << camera_alone->x << ", "
+                         << camera_alone->y << ")";
+        for (int side = 0; side < 2; ++side) {
+            EXPECT_NEAR((*turned)[side], (*before)[side], 0.02 * (*before)[side]) << "the sky's light stayed behind";
+            // The control: a light that stays behind is far outside that bound.
+            EXPECT_GT(std::abs((*camera_alone)[side] - (*before)[side]), 0.1 * (*before)[side])
+              << "every side takes the same light, so the test sees nothing";
+        }
+    }
+}
+
+namespace {
+
+// A direction `height` degrees over the horizontal at `azimuth` degrees about up from +x towards +z.
+glm::vec3 towards(float height, float azimuth)
+{
+    const float along = std::cos(glm::radians(height));
+    const float up = std::sin(glm::radians(height));
+    return { along * std::cos(glm::radians(azimuth)), up, along * std::sin(glm::radians(azimuth)) };
+}
+
+void set_sun(GUISceneSharedVars &scene_vars, const glm::vec3 &towards_sun)
+{
+    for (int axis = 0; axis < 3; ++axis) { scene_vars.directional_light_direction[axis] = towards_sun[axis]; }
+}
+
+glm::vec3 suns_light(const GUISceneSharedVars &scene_vars)
+{
+    return scene_vars.directional_light_radiance
+           * glm::vec3(scene_vars.directional_light_color[0],
+             scene_vars.directional_light_color[1],
+             scene_vars.directional_light_color[2]);
+}
+
+// The computed sky the settings ask for, baked by OxidANT apart from the renderer.
+Kataglyphis::SkyBaker computed_sky_of(const GUISceneSharedVars &scene_vars)
+{
+    Kataglyphis::SkyBaker sky;
+    sky.follow({ .haze = scene_vars.atmosphere_haze,
+      .towardsSun = { scene_vars.directional_light_direction[0],
+        scene_vars.directional_light_direction[1],
+        scene_vars.directional_light_direction[2] },
+      .light = suns_light(scene_vars) });
+    return sky;
+}
+
+// The direction each pixel's centre looks along, row by row.
+std::vector<glm::vec3> pixel_directions(EngineHarness &harness, uint32_t width, uint32_t height)
+{
+    const glm::mat4 to_world = harness_inverse_view_projection(harness, width, height);
+    const glm::vec3 eye = harness.camera->get_camera_position();
+    const glm::vec2 size(width, height);
+    std::vector<glm::vec3> directions;
+    directions.reserve(static_cast<size_t>(width) * height);
+    for (uint32_t y = 0; y < height; ++y) {
+        for (uint32_t x = 0; x < width; ++x) {
+            const glm::vec2 ndc = (glm::vec2(x, y) + 0.5F) / size * 2.0F - 1.0F;
+            const glm::vec4 point = to_world * glm::vec4(ndc, 0.5F, 1.0F);
+            directions.push_back(glm::normalize(glm::vec3(point) / point.w - eye));
+        }
+    }
+    return directions;
+}
+
+// How far `dir` looks over the computed sky's horizon, in radians; the dip is sky_view.slang's HORIZON_DIP.
+float over_horizon(const glm::vec3 &dir) { return std::asin(dir.y) + 0.012538834F; }
+
+// The largest relative difference of a channel.
+float channels_off(const glm::vec3 &seen, const glm::vec3 &expected)
+{
+    const glm::vec3 off = glm::abs(seen - expected) / expected;
+    return std::max({ off.r, off.g, off.b });
+}
+
+glm::vec3 texel_rgb(const std::vector<float> &rgba, size_t pixel)
+{ return { rgba[pixel * 4U], rgba[pixel * 4U + 1U], rgba[pixel * 4U + 2U] }; }
+
+// Where a ray from `eye` meets the inside of the box's side towards +x, a little away from its edges.
+bool meets_mirrored_side(const glm::vec3 &eye, const glm::vec3 &dir)
+{
+    const float distance = (1.0F - eye.x) / dir.x;
+    const glm::vec3 at = eye + distance * dir;
+    return distance > 0.0F && std::abs(at.y) < 0.93F && std::abs(at.z) < 0.93F;
+}
+
+// The sky's mean over the half of the sphere about `axis`, weighed by the cosine: the light on a surface facing it.
+glm::vec3 cosine_mean(const Kataglyphis::SkyBaker &sky, const glm::vec3 &towards_sun, const glm::vec3 &axis)
+{
+    constexpr int kRows = 90;
+    glm::vec3 light(0.0F);
+    float weight = 0.0F;
+    for (int row = 0; row < kRows; ++row) {
+        const float up = (static_cast<float>(row) + 0.5F) / static_cast<float>(kRows) * 2.0F - 1.0F;
+        const float flat = std::sqrt(1.0F - up * up);
+        for (int column = 0; column < 2 * kRows; ++column) {
+            const float round = glm::radians((static_cast<float>(column) + 0.5F) * 180.0F / static_cast<float>(kRows));
+            const glm::vec3 dir(flat * std::cos(round), up, flat * std::sin(round));
+            const float cosine = std::max(glm::dot(dir, axis), 0.0F);
+            light += sky.radiance(dir, towards_sun) * cosine;
+            weight += cosine;
+        }
+    }
+    return light / weight;
+}
+
+}// namespace
+
+// The drawn sky against OxidANT's own: on the ground, over the horizon and in the sun, down to one the horizon cuts.
+TEST(GoldenRender, EveryModeDrawsTheComputedSkyAndTheSunInIt)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto box = write_box("kataglyphis_computed_sky_box.gltf");
+    ASSERT_TRUE(box.has_value()) << "could not write the box";
+    const std::string box_path = box->string();
+    const ScopedModelOverride use_box(box_path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    auto &renderer_vars = harness.useForwardRaster();
+    auto &scene_vars = harness.settings.scene;
+    constexpr float kSunSize = 10.0F;
+    // sky_view.slang's: the drawn disk over the light it gives.
+    constexpr float kSunDiskGain = 10.0F;
+    scene_vars.atmosphere_enabled = true;
+    scene_vars.directional_light_angular_size = kSunSize;
+    renderer_vars.pathTracingSamplesPerPixel = 16;
+    renderer_vars.pathTracingMaxBounces = 1;
+    renderer_vars.render_scale = 0.25F;
+
+    for (const glm::vec2 &height_azimuth : { glm::vec2(20.0F, 30.0F), glm::vec2(3.0F, 200.0F) }) {
+        SCOPED_TRACE(height_azimuth.x);
+        const glm::vec3 sun = towards(height_azimuth.x, height_azimuth.y);
+        set_sun(scene_vars, sun);
+        // Its back to the box.
+        const float azimuth = height_azimuth.y + 10.0F;
+        harness.camera->set_camera_position(5.0F * towards(8.0F, azimuth));
+        harness.camera->set_orientation(azimuth, 8.0F);
+        const Kataglyphis::SkyBaker sky = computed_sky_of(scene_vars);
+        for (const SkyLitMode &mode : every_mode(harness)) {
+            SCOPED_TRACE(mode.name);
+            harness.render_frames(choose_mode(harness, mode));
+            uint32_t width = 0;
+            uint32_t height = 0;
+            const std::vector<float> radiance = harness.capture_hdr_frame(width, height);
+            ASSERT_FALSE(harness.renderer->hasDeviceLost());
+            ASSERT_EQ(radiance.size(), static_cast<size_t>(width) * height * 4U);
+            const std::vector<glm::vec3> looks = pixel_directions(harness, width, height);
+            const float pixel_angle = glm::radians(harness.camera->get_fov()) / static_cast<float>(height);
+            const float rim = glm::radians(0.5F * kSunSize);
+            // Pixels on the ground, in the sky and in the sun, and the worst of each.
+            std::array<size_t, 3> pixels{};
+            std::array<float, 3> worst{};
+            for (size_t pixel = 0; pixel < looks.size(); ++pixel) {
+                const float over = over_horizon(looks[pixel]);
+                const float from_sun = std::acos(std::min(glm::dot(looks[pixel], sun), 1.0F));
+                // A pixel on an edge sees both of its sides, and the disk's own edge is soft.
+                if (std::abs(over) < 1.5F * pixel_angle
+                    || std::abs(from_sun - rim) < 1.5F * pixel_angle + 0.12F * rim) {
+                    continue;
+                }
+                const bool in_the_sun = over > 0.0F && from_sun < rim;
+                const glm::vec3 expected =
+                  sky.radiance(looks[pixel], sun) + (in_the_sun ? kSunDiskGain * sky.sunlight() : glm::vec3(0.0F));
+                const size_t part = in_the_sun ? 2U : (over > 0.0F ? 1U : 0U);
+                ++pixels[part];
+                worst[part] = std::max(worst[part], channels_off(texel_rgb(radiance, pixel), expected));
+            }
+            GTEST_LOG_(INFO) << mode.name << ", the sun at " << height_azimuth.x << ": off by " << worst[0] << " on "
+                             << pixels[0] << " px of ground, " << worst[1] << " on " << pixels[1] << " of sky, "
+                             << worst[2] << " on " << pixels[2] << " of the sun";
+            // A path-traced pixel averages the sky over itself.
+            const float most = mode.pathTracing ? 0.05F : 0.01F;
+            constexpr std::array<size_t, 3> kLeast{ 10000U, 20000U, 500U };
+            for (size_t part = 0; part < 3U; ++part) {
+                EXPECT_GT(pixels[part], kLeast[part]) << "part " << part << ": too little to compare";
+                EXPECT_LT(worst[part], most) << "part " << part << " is not the sky OxidANT computed";
+            }
+        }
+    }
+}
+
+// Two sides of a box in the sun's shade: a mirror shows the sky that is there, and a white one takes its light.
+TEST(GoldenRender, TheComputedSkyLightsAMirrorAndAWhiteSideInEveryMode)
+{
+    SKIP_WITHOUT_GPU();
+
+    // The photo's maps would turn both sides red.
+    const TempSkybox red_sky = red_skybox();
+    ASSERT_TRUE(red_sky.written()) << "could not write the red skybox";
+    const ScopedEnvVar use_red_sky("KATAGLYPHIS_SKYBOX_DIR", red_sky.string().c_str());
+    const auto box = write_box("kataglyphis_mirrored_side_box.gltf", true);
+    ASSERT_TRUE(box.has_value()) << "could not write the box";
+    const std::string box_path = box->string();
+    const ScopedModelOverride use_box(box_path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    auto &renderer_vars = harness.useForwardRaster();
+    auto &scene_vars = harness.settings.scene;
+    scene_vars.atmosphere_enabled = true;
+    scene_vars.directional_light_ambient = 1.0F;
+    scene_vars.shadows_enabled = false;
+    renderer_vars.pathTracingSamplesPerPixel = 16;
+    renderer_vars.pathTracingMaxBounces = 2;
+    renderer_vars.render_scale = 0.25F;
+    const glm::vec3 eye = 5.0F * at_azimuth(45.0F, 0.0F);
+    harness.camera->set_camera_position(eye);
+    harness.camera->set_orientation(225.0F, 0.0F);
+
+    // Neither sun lights a side in view; where the sky would have stayed behind a quarter turn, the mirror sees the sun.
+    for (const auto &[azimuth, behind] : { std::pair{ 205.0F, 295.0F }, std::pair{ 250.0F, 340.0F } }) {
+        SCOPED_TRACE(azimuth);
+        const glm::vec3 sun = towards(15.0F, azimuth);
+        set_sun(scene_vars, sun);
+        const Kataglyphis::SkyBaker sky = computed_sky_of(scene_vars);
+        const glm::vec3 white = 0.9F * cosine_mean(sky, sun, at_azimuth(90.0F, 0.0F));
+        for (const SkyLitMode &mode : every_mode(harness)) {
+            SCOPED_TRACE(mode.name);
+            harness.render_frames(choose_mode(harness, mode));
+            uint32_t width = 0;
+            uint32_t height = 0;
+            const std::vector<float> radiance = harness.capture_hdr_frame(width, height);
+            ASSERT_FALSE(harness.renderer->hasDeviceLost());
+            ASSERT_EQ(radiance.size(), static_cast<size_t>(width) * height * 4U);
+            const std::vector<glm::vec3> looks = pixel_directions(harness, width, height);
+            size_t mirrored = 0;
+            double off = 0.0;
+            double turned_off = 0.0;
+            for (size_t pixel = 0; pixel < looks.size(); ++pixel) {
+                const glm::vec3 &look = looks[pixel];
+                const glm::vec3 reflected(-look.x, look.y, look.z);
+                // A mirror's lobe still spreads a few degrees, which only the horizon shows.
+                if (!meets_mirrored_side(eye, look) || std::abs(over_horizon(reflected)) < glm::radians(5.0F)) {
+                    continue;
+                }
+                const glm::vec3 there = sky.radiance(reflected, sun);
+                ++mirrored;
+                off += static_cast<double>(channels_off(texel_rgb(radiance, pixel), there));
+                turned_off += static_cast<double>(channels_off(sky.radiance(reflected, towards(15.0F, behind)), there));
+            }
+            ASSERT_GT(mirrored, 2000U) << "too little of the mirror in view";
+            off /= static_cast<double>(mirrored);
+            turned_off /= static_cast<double>(mirrored);
+            const auto lit = mean_radiance_at(harness, radiance, width, height, at_azimuth(90.0F, 0.0F));
+            ASSERT_TRUE(lit.has_value()) << "the white side is off the frame";
+            const float white_off = channels_off(glm::vec3(*lit), white);
+            GTEST_LOG_(INFO) << mode.name << ", the sun at " << azimuth << ": the mirror is " << off << " off over "
+                             << mirrored << " px, a sky left behind " << turned_off << "; the white side (" << lit->r
+                             << ", " << lit->g << ", " << lit->b << ") is " << white_off << " off";
+            // Measured at most 0.033, 0.0084 for the white side, and at least 0.22 for a sky left behind.
+            EXPECT_LT(off, 0.05) << "the mirror shows another sky";
+            EXPECT_GT(turned_off, 0.15) << "a turned sky looks much the same, so the test sees nothing";
+            EXPECT_LT(white_off, 0.02F) << "the white side takes another light than the sky's";
+        }
+    }
+}
+
+// The photo is black, so the light on a side turned from the sun and on the underside comes off the ground, albedo 0.3.
+TEST(GoldenRender, APhotoSkyStandsOverASunlitGroundInEveryMode)
+{
+    SKIP_WITHOUT_GPU();
+
+    const TempSkybox black_sky(64, [](const glm::vec3 &) { return SkyColour{ 0, 0, 0 }; });
+    ASSERT_TRUE(black_sky.written()) << "could not write the black skybox";
+    const ScopedEnvVar use_sky("KATAGLYPHIS_SKYBOX_DIR", black_sky.string().c_str());
+    const auto box = write_box("kataglyphis_ground_lit_box.gltf");
+    ASSERT_TRUE(box.has_value()) << "could not write the box";
+    const std::string box_path = box->string();
+    const ScopedModelOverride use_box(box_path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    ASSERT_FALSE(harness.renderer->skyIsAnalytic()) << "the faces did not load, so the test measures nothing";
+    auto &renderer_vars = harness.useForwardRaster();
+    auto &scene_vars = harness.settings.scene;
+    const glm::vec3 color(1.0F, 0.5F, 0.25F);
+    for (int channel = 0; channel < 3; ++channel) { scene_vars.directional_light_color[channel] = color[channel]; }
+    scene_vars.directional_light_radiance = 10.0F;
+    scene_vars.directional_light_ambient = 0.5F;
+    scene_vars.shadows_enabled = false;
+    renderer_vars.pathTracingSamplesPerPixel = 16;
+    renderer_vars.pathTracingMaxBounces = 2;
+    renderer_vars.render_scale = 0.25F;
+    // The box is 0.9 white, the Ambient 0.5, and a sun 30 degrees high puts half of its 10 on the ground.
+    const glm::dvec3 ground(0.9F * 0.5F * (0.3F * 5.0F * std::numbers::inv_pi_v<float>)*color);
+
+    // The mean light in the middle of the box's face towards `out`, which the camera looks at along this yaw and pitch.
+    const auto light = [&](const glm::vec3 &sun, const glm::vec3 &out, float yaw, float pitch, int frames) {
+        set_sun(scene_vars, sun);
+        const float along = std::cos(glm::radians(pitch));
+        const glm::vec3 look(
+          along * std::cos(glm::radians(yaw)), std::sin(glm::radians(pitch)), along * std::sin(glm::radians(yaw)));
+        harness.camera->set_camera_position(-5.0F * look);
+        harness.camera->set_orientation(yaw, pitch);
+        harness.render_frames(frames);
+        uint32_t width = 0;
+        uint32_t height = 0;
+        const std::vector<float> radiance = harness.capture_hdr_frame(width, height);
+        return radiance.size() == static_cast<size_t>(width) * height * 4U
+                 ? mean_radiance_at(harness, radiance, width, height, out)
+                 : std::nullopt;
+    };
+    const glm::vec3 side(1.0F, 0.0F, 0.0F);
+    const glm::vec3 underside(0.0F, -1.0F, 0.0F);
+    const glm::vec3 day = towards(30.0F, 180.0F);
+    const glm::vec3 night = -towards(30.0F, 0.0F);
+    for (const SkyLitMode &mode : every_mode(harness)) {
+        SCOPED_TRACE(mode.name);
+        const int frames = choose_mode(harness, mode);
+        const auto on_side = light(day, side, 180.0F, 0.0F, frames);
+        const auto below = light(day, underside, 180.0F, 80.0F, frames);
+        const auto after_sunset = light(night, side, 180.0F, 0.0F, frames);
+        ASSERT_FALSE(harness.renderer->hasDeviceLost());
+        ASSERT_TRUE(on_side && below && after_sunset) << "a face of the box is off the frame";
+        GTEST_LOG_(INFO) << mode.name << ": the side (" << on_side->r << ", " << on_side->g << ", " << on_side->b
+                         << "), the underside (" << below->r << ", " << below->g << ", " << below->b
+                         << "), of a ground that sends (" << ground.r << ", " << ground.g << ", " << ground.b
+                         << "); after sunset " << after_sunset->r;
+        for (int channel = 0; channel < 3; ++channel) {
+            EXPECT_NEAR((*below)[channel], ground[channel], 0.03 * ground[channel]) << "channel " << channel;
+            EXPECT_NEAR((*on_side)[channel], 0.5 * ground[channel], 0.015 * ground[channel]) << "channel " << channel;
+        }
+        EXPECT_LT(after_sunset->r, 1e-4) << "a set sun lights the ground";
+    }
+}
+
+// The box's sunlit sides under no sky light: their radiance is the sun's light times what they reflect of it.
+TEST(GoldenRender, TheAirDimsAndReddensTheSunsLightInEveryMode)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto box = write_box("kataglyphis_air_dimmed_box.gltf");
+    ASSERT_TRUE(box.has_value()) << "could not write the box";
+    const std::string box_path = box->string();
+    const ScopedModelOverride use_box(box_path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    auto &renderer_vars = harness.useForwardRaster();
+    auto &scene_vars = harness.settings.scene;
+    scene_vars.directional_light_ambient = 0.0F;
+    renderer_vars.pathTracingSamplesPerPixel = 4;
+    renderer_vars.pathTracingMaxBounces = 1;
+    renderer_vars.render_scale = 0.25F;
+    harness.camera->set_camera_position(5.0F * at_azimuth(45.0F, 0.0F));
+    harness.camera->set_orientation(225.0F, 0.0F);
+
+    const auto sunlit = [&](bool atmosphere) -> std::optional<glm::dvec3> {
+        scene_vars.atmosphere_enabled = atmosphere;
+        harness.render_frames(SETTLE_FRAMES);
+        uint32_t width = 0;
+        uint32_t height = 0;
+        const std::vector<float> radiance = harness.capture_hdr_frame(width, height);
+        if (radiance.size() != static_cast<size_t>(width) * height * 4U) { return std::nullopt; }
+        const auto left = mean_radiance_at(harness, radiance, width, height, at_azimuth(90.0F, 0.0F));
+        const auto right = mean_radiance_at(harness, radiance, width, height, at_azimuth(0.0F, 0.0F));
+        if (!left || !right) { return std::nullopt; }
+        return *left + *right;
+    };
+    for (const float sun_height : { 25.0F, 3.0F, -3.0F }) {
+        SCOPED_TRACE(sun_height);
+        set_sun(scene_vars, towards(sun_height, 40.0F));
+        const glm::dvec3 share = computed_sky_of(scene_vars).sunlight() / suns_light(scene_vars);
+        for (const SkyLitMode &mode : every_mode(harness)) {
+            SCOPED_TRACE(mode.name);
+            (void)choose_mode(harness, mode);
+            const auto over_the_air = sunlit(false);
+            const auto through_it = sunlit(true);
+            ASSERT_FALSE(harness.renderer->hasDeviceLost());
+            ASSERT_TRUE(over_the_air && through_it) << "a side of the box is off the frame";
+            const glm::dvec3 kept = *through_it / *over_the_air;
+            GTEST_LOG_(INFO) << mode.name << ", the sun at " << sun_height << ": (" << kept.r << ", " << kept.g << ", "
+                             << kept.b << ") of its light is left, of (" << share.r << ", " << share.g << ", "
+                             << share.b << ")";
+            for (int c = 0; c < 3; ++c) {
+                EXPECT_GT((*over_the_air)[c], 0.1) << "channel " << c << ": the sun does not light the box";
+                EXPECT_NEAR(kept[c], share[c], 0.005) << "channel " << c;
+            }
+        }
+    }
+}
+
+// Each sky keeps its own light maps: the first frame after a switch, or after a shader reload, already has its own.
+TEST(GoldenRender, ThePhotosLightReturnsWhenTheComputedSkyGoes)
+{
+    SKIP_WITHOUT_GPU();
+
+    const TempSkybox red_sky = red_skybox();
+    ASSERT_TRUE(red_sky.written()) << "could not write the red skybox";
+    const ScopedEnvVar use_red_sky("KATAGLYPHIS_SKYBOX_DIR", red_sky.string().c_str());
+    const auto box = write_box("kataglyphis_two_skies_box.gltf");
+    ASSERT_TRUE(box.has_value()) << "could not write the box";
+    const std::string box_path = box->string();
+    const ScopedModelOverride use_box(box_path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    auto &renderer_vars = harness.useForwardRaster();
+    auto &scene_vars = harness.settings.scene;
+    harness.camera->set_camera_position(5.0F * at_azimuth(45.0F, 0.2F));
+    harness.camera->set_orientation(225.0F, -10.0F);
+    harness.render_frames(WARMUP_FRAMES);
+
+    ScopedValidationErrorCounter errors;
+    const std::uint64_t drains = harness.renderer->deviceIdleWaitCount();
+    const auto first_frame = [&](bool atmosphere) {
+        scene_vars.atmosphere_enabled = atmosphere;
+        uint32_t width = 0;
+        uint32_t height = 0;
+        return harness.capture_hdr_frame(width, height);
+    };
+    const std::vector<float> photo = first_frame(false);
+    const std::vector<float> computed = first_frame(true);
+    ASSERT_FALSE(photo.empty());
+    ASSERT_EQ(computed.size(), photo.size());
+    EXPECT_NE(computed, photo) << "both skies look alike, so the test sees nothing";
+    harness.render_frames(SETTLE_FRAMES);
+    EXPECT_EQ(first_frame(true), computed) << "the first frame did not have the computed sky's light yet";
+    EXPECT_EQ(first_frame(false), photo) << "the photo's light is gone";
+    EXPECT_EQ(first_frame(true), computed) << "the computed sky's light is gone";
+    EXPECT_EQ(harness.renderer->deviceIdleWaitCount(), drains) << "a switch of the sky drained the device";
+
+    renderer_vars.shader_hot_reload_triggered = true;
+    EXPECT_EQ(first_frame(true), computed) << "the reload left the computed sky's maps empty";
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+    EXPECT_EQ(errors.errorCount(), 0);
+}
+
 // A bake that bails, as after a failed skybox upload, leaves the maps sampleable and the scene on the analytic sky.
 TEST(GoldenRender, AFailedAmbientBakeLeavesSampleableMapsAndTheAnalyticSky)
 {
     SKIP_WITHOUT_GPU();
 
-    const RedSkybox red_sky;
+    const TempSkybox red_sky = red_skybox();
     ASSERT_TRUE(red_sky.written()) << "could not write the red skybox";
     const ScopedEnvVar use_red_sky("KATAGLYPHIS_SKYBOX_DIR", red_sky.string().c_str());
     const auto card = write_white_card("kataglyphis_unbaked_card.gltf");
@@ -1123,7 +1691,7 @@ TEST(GoldenRender, TheSkyboxTitleSaysWhetherACubeMapLoaded)
         EXPECT_EQ(std::string_view(harness.gui->skyNote()), "No cube map loaded, so the procedural sky stands in.");
     }
 
-    RedSkybox red_sky;
+    const TempSkybox red_sky = red_skybox();
     ASSERT_TRUE(red_sky.written()) << "could not write the red faces";
     const ScopedEnvVar use_red_sky("KATAGLYPHIS_SKYBOX_DIR", red_sky.string().c_str());
     EngineHarness harness;
@@ -1132,4 +1700,385 @@ TEST(GoldenRender, TheSkyboxTitleSaysWhetherACubeMapLoaded)
     EXPECT_FALSE(harness.feedback.skyIsAnalytic);
     EXPECT_EQ(harness.gui->skyboxSubtitle(), std::string_view("Cube map"));
     EXPECT_EQ(harness.gui->skyNote(), nullptr) << "the Sky tab names the procedural sky while a cube map draws";
+}
+
+namespace {
+
+// An unlit card about `centre` with the sides `across` and `up`: the fog's light is all there is to compute around it.
+struct FogCard
+{
+    glm::dvec4 color;
+    glm::vec3 centre;
+    glm::vec3 across;
+    glm::vec3 up;
+};
+
+std::optional<GltfVariant> write_fog_cards(const char *file_name, std::span<const FogCard> cards)
+{
+    return write_gltf_variant(EMISSIVE_CARD_MODEL, file_name, [cards](auto &gltf) {
+        std::vector<nlohmann::json> materials;
+        std::vector<std::pair<std::size_t, nlohmann::json>> nodes;
+        for (const FogCard &card : cards) {
+            nodes.emplace_back(materials.size(), card_node(card.centre, card.across, card.up));
+            materials.push_back(unlit_material(card.color));
+        }
+        make_card_scene(gltf, materials, nodes);
+        gltf["extensionsUsed"] = nlohmann::json::array({ "KHR_materials_unlit" });
+    });
+}
+
+// One colour all around, and the radiance the sky is drawn with: what ACES shows as that colour (aces.slang).
+TempSkybox flat_skybox()
+{
+    return TempSkybox(1, [](const glm::vec3 &) { return SkyColour{ 64, 128, 188 }; });
+}
+constexpr glm::dvec3 FLAT_SKY(0.054907, 0.150303, 0.359233);
+
+constexpr float FOG_RENDER_SCALE = 0.25F;
+
+// A little over the cards' middle and looking along -z, the horizon in view, at a quarter of the window's resolution.
+GUISceneSharedVars &look_into_the_fog(EngineHarness &harness, float density, float height, float glow)
+{
+    auto &renderer_vars = harness.useForwardRaster();
+    renderer_vars.render_scale = FOG_RENDER_SCALE;
+    renderer_vars.pathTracingSamplesPerPixel = 1;
+    renderer_vars.pathTracingMaxBounces = 1;
+    harness.camera->set_camera_position(glm::vec3(0.0F, 3.4F, 13.8F));
+    harness.camera->set_orientation(-90.0F, -10.0F);
+    auto &vars = harness.settings.scene;
+    vars.directional_light_direction[0] = 0.5F;
+    vars.directional_light_direction[1] = 0.8F;
+    vars.directional_light_direction[2] = 0.6F;
+    vars.directional_light_color[0] = 1.0F;
+    vars.directional_light_color[1] = 0.9F;
+    vars.directional_light_color[2] = 0.8F;
+    vars.directional_light_radiance = 3.0F;
+    vars.cascaded_shadow_intensity = 1.0F;
+    vars.fog_enabled = true;
+    vars.fog_density = density;
+    vars.fog_height = height;
+    vars.fog_glow = glow;
+    return vars;
+}
+
+struct HdrPicture
+{
+    uint32_t width = 0;
+    uint32_t height = 0;
+    std::vector<float> rgba;
+
+    [[nodiscard]] glm::dvec3 at(uint32_t x, uint32_t y) const
+    {
+        const float *texel = &rgba[(static_cast<std::size_t>(y) * width + x) * 4U];
+        return { texel[0], texel[1], texel[2] };
+    }
+};
+
+// What `mode` shows once it has settled; the path tracer's mean of `frames` frames.
+HdrPicture draw_fog(EngineHarness &harness, const SkyLitMode &mode, int frames = 1)
+{
+    std::ignore = choose_mode(harness, mode);
+    harness.render_frames(SETTLE_FRAMES);
+    harness.settings.renderer.pathTracingRestartRequested = true;
+    if (mode.pathTracing) { harness.render_frames(frames - 1); }
+    HdrPicture picture;
+    picture.rgba = harness.capture_hdr_frame(picture.width, picture.height);
+    if (picture.rgba.size() != static_cast<std::size_t>(picture.width) * picture.height * 4U) { picture = {}; }
+    return picture;
+}
+
+// Fog in a scene's box, all in sunlight under the flat sky, its air summed in steps, not by the shaders' closed form.
+struct UnshadowedFog
+{
+    glm::dvec3 low;
+    glm::dvec3 high;
+    GUISceneSharedVars vars;
+
+    // How many times over the air along `dir` hides what stands `distance` away, or infinitely far without one.
+    [[nodiscard]] double
+      optical_depth(const glm::dvec3 &eye, const glm::dvec3 &dir, const std::optional<double> &distance) const
+    {
+        const double size = glm::length(high - low);
+        const double density = -std::log(1.0 - static_cast<double>(vars.fog_density)) / size;
+        const double height = static_cast<double>(vars.fog_height) * size;
+        const auto air = [&](double y) { return std::exp(-std::max(y - low.y, 0.0) / height); };
+        // The eye stands over the base, so a ray that climbs leaves the fog and any other never does.
+        if (!distance.has_value()) {
+            return dir.y > 0.0 ? density * height * air(eye.y) / dir.y : std::numeric_limits<double>::infinity();
+        }
+        constexpr int STEPS = 200;
+        const double step = *distance / STEPS;
+        double sum = 0.0;
+        for (int i = 0; i < STEPS; ++i) { sum += air(eye.y + dir.y * (i + 0.5) * step); }
+        return density * step * sum;
+    }
+
+    [[nodiscard]] glm::dvec3 before(const glm::dvec3 &color,
+      const glm::dvec3 &eye,
+      const glm::dvec3 &dir,
+      const std::optional<double> &distance) const
+    {
+        const double left = std::exp(-optical_depth(eye, dir, distance));
+        const auto g = static_cast<double>(vars.fog_glow);
+        const double towards =
+          glm::dot(dir, glm::normalize(glm::dvec3(glm::make_vec3(vars.directional_light_direction))));
+        const double phase = (1.0 - g * g) / (4.0 * std::numbers::pi * std::pow(1.0 + g * g - 2.0 * g * towards, 1.5));
+        const glm::dvec3 sun = glm::dvec3(glm::make_vec3(vars.directional_light_color))
+                               * static_cast<double>(vars.directional_light_radiance);
+        return color * left + (FLAT_SKY + sun * phase) * (1.0 - left);
+    }
+};
+
+// A ray through the plane at a z: how far away that is, and whether it meets the card there.
+struct PlaneHit
+{
+    double distance = 0.0;
+    bool on_card = false;
+};
+
+// None within two pixels of the edge of the card from `low` to `high`.
+std::optional<PlaneHit>
+  meet_card(const glm::dvec3 &eye, const glm::dvec3 &dir, const glm::dvec3 &low, const glm::dvec3 &high)
+{
+    const double distance = (low.z - eye.z) / dir.z;
+    const glm::dvec3 at = eye + dir * distance;
+    const glm::dvec3 inside = glm::min(at - low, high - at);
+    const double margin = std::min(inside.x, inside.y);
+    const double pixel = distance * glm::radians(45.0) / (WINDOW_HEIGHT * static_cast<double>(FOG_RENDER_SCALE));
+    if (std::abs(margin) < 2.0 * pixel) { return std::nullopt; }
+    return PlaneHit{ .distance = distance, .on_card = margin > 0.0 };
+}
+
+// Over every fourth pixel: how many rays meet the card from `low` to `high` or pass it, and how far off `expected`.
+struct FogMiss
+{
+    std::size_t pixels = 0;
+    double worst = 0.0;
+};
+
+std::array<FogMiss, 2> fog_misses(EngineHarness &harness,
+  const HdrPicture &picture,
+  const glm::dvec3 &low,
+  const glm::dvec3 &high,
+  const std::function<glm::dvec3(const glm::dvec3 &eye, const glm::dvec3 &dir, const PlaneHit &hit)> &expected)
+{
+    const glm::dmat4 to_world(harness_inverse_view_projection(harness, picture.width, picture.height));
+    const glm::dvec3 eye(harness.camera->get_camera_position());
+    std::array<FogMiss, 2> misses{};
+    for (uint32_t y = 2; y < picture.height; y += 4U) {
+        for (uint32_t x = 2; x < picture.width; x += 4U) {
+            const glm::dvec4 along =
+              to_world
+              * glm::dvec4((x + 0.5) / picture.width * 2.0 - 1.0, (y + 0.5) / picture.height * 2.0 - 1.0, 0.5, 1.0);
+            const glm::dvec3 dir = glm::normalize(glm::dvec3(along) / along.w - eye);
+            const std::optional<PlaneHit> hit = meet_card(eye, dir, low, high);
+            if (!hit.has_value()) { continue; }
+            const glm::dvec3 off = glm::abs(picture.at(x, y) - expected(eye, dir, *hit));
+            FogMiss &part = misses[hit->on_card ? 0U : 1U];
+            ++part.pixels;
+            part.worst = std::max({ part.worst, off.r, off.g, off.b });
+        }
+    }
+    return misses;
+}
+
+void expect_few_misses(const std::array<FogMiss, 2> &misses, const char *mode, double limit)
+{
+    for (const FogMiss &part : misses) {
+        GTEST_LOG_(INFO) << mode << ": " << part.pixels << " pixels, off by at most " << part.worst;
+        EXPECT_GT(part.pixels, 500U) << "too few pixels to measure";
+        EXPECT_LT(part.worst, limit);
+    }
+}
+
+}// namespace
+
+// Half the picture a wall, half the sky: without a shadow, and with the wall's own, which falls behind it, out of view.
+TEST(GoldenRender, UnshadowedFogHasItsClosedFormInEveryMode)
+{
+    SKIP_WITHOUT_GPU();
+    const TempSkybox flat_sky = flat_skybox();
+    ASSERT_TRUE(flat_sky.written()) << "could not write the flat skybox";
+    const ScopedEnvVar use_flat_sky("KATAGLYPHIS_SKYBOX_DIR", flat_sky.string().c_str());
+    const std::array<FogCard, 1> cards = { FogCard{ .color = glm::dvec4(0.5, 0.25, 0.75, 1.0),
+      .centre = glm::vec3(-6.0F, 1.0F, 0.0F),
+      .across = glm::vec3(12.0F, 0.0F, 0.0F),
+      .up = glm::vec3(0.0F, 14.0F, 0.0F) } };
+    const auto wall = write_fog_cards("kataglyphis_fog_wall.gltf", cards);
+    ASSERT_TRUE(wall.has_value()) << "could not write the wall";
+    const ScopedModelOverride use_wall(wall->string().c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    ASSERT_FALSE(harness.renderer->skyIsAnalytic()) << "the flat faces did not load, so the test measures nothing";
+    auto &scene_vars = look_into_the_fog(harness, 0.6F, 0.3F, 0.5F);
+    const std::vector<SkyLitMode> modes = every_mode(harness);
+    glm::dvec3 low(-12.0, -6.0, 0.0);
+    glm::dvec3 high(0.0, 8.0, 0.0);
+    const auto expect_the_closed_form = [&](const SkyLitMode &mode, double limit) {
+        const HdrPicture picture = draw_fog(harness, mode);
+        ASSERT_FALSE(harness.renderer->hasDeviceLost());
+        ASSERT_FALSE(picture.rgba.empty()) << "no frame was captured";
+        const UnshadowedFog fog{ .low = low, .high = high, .vars = scene_vars };
+        const auto seen = [&](const glm::dvec3 &eye, const glm::dvec3 &dir, const PlaneHit &hit) {
+            return hit.on_card ? fog.before(glm::dvec3(cards[0].color), eye, dir, hit.distance)
+                               : fog.before(FLAT_SKY, eye, dir, std::nullopt);
+        };
+        expect_few_misses(fog_misses(harness, picture, low, high, seen), mode.name, limit);
+    };
+    for (const bool shadows : { false, true }) {
+        scene_vars.shadows_enabled = shadows;
+        for (const SkyLitMode &mode : modes) {
+            SCOPED_TRACE(std::string(mode.name) + (shadows ? ", with shadows" : ", without shadows"));
+            // The volume's slice at the wall ends behind it, in the wall's shadow.
+            expect_the_closed_form(mode, shadows ? 0.02 : 0.01);
+        }
+    }
+
+    // The box is the file's under the Model tab's transform, so the fog's base goes with the wall.
+    scene_vars.shadows_enabled = false;
+    scene_vars.model_position[1] = 3.0F;
+    scene_vars.model_transform_changed = true;
+    harness.render_frame();
+    scene_vars.model_transform_changed = false;
+    low.y += 3.0;
+    high.y += 3.0;
+    expect_the_closed_form(modes[0], 0.01);
+
+    for (const SkyLitMode &mode : modes) {
+        SCOPED_TRACE(mode.name);
+        scene_vars.fog_enabled = false;
+        const HdrPicture off = draw_fog(harness, mode);
+        scene_vars.fog_enabled = true;
+        const float density = std::exchange(scene_vars.fog_density, 0.0F);
+        const HdrPicture thin = draw_fog(harness, mode);
+        scene_vars.fog_density = density;
+        ASSERT_FALSE(off.rgba.empty()) << "no frame was captured";
+        EXPECT_TRUE(off.rgba == thin.rgba) << "air of no density shows";
+    }
+}
+
+// Alpha blending puts fogged glass over a fogged wall, and that is what light through both comes to.
+TEST(GoldenRender, GlassInFogShowsTheFogBeforeAndBehindIt)
+{
+    SKIP_WITHOUT_GPU();
+    const TempSkybox flat_sky = flat_skybox();
+    ASSERT_TRUE(flat_sky.written()) << "could not write the flat skybox";
+    const ScopedEnvVar use_flat_sky("KATAGLYPHIS_SKYBOX_DIR", flat_sky.string().c_str());
+    const FogCard wall{ .color = glm::dvec4(0.25, 0.75, 0.5, 1.0),
+        .centre = glm::vec3(0.0F, 0.0F, -5.0F),
+        .across = glm::vec3(40.0F, 0.0F, 0.0F),
+        .up = glm::vec3(0.0F, 30.0F, 0.0F) };
+    const FogCard glass{ .color = glm::dvec4(0.8, 0.1, 0.2, 0.4),
+        .centre = glm::vec3(-4.5F, 1.0F, 3.0F),
+        .across = glm::vec3(9.0F, 0.0F, 0.0F),
+        .up = glm::vec3(0.0F, 12.0F, 0.0F) };
+    const auto file = write_fog_cards("kataglyphis_fog_glass.gltf", std::array{ wall, glass });
+    ASSERT_TRUE(file.has_value()) << "could not write the glass";
+    const ScopedModelOverride use_glass(file->string().c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    auto &scene_vars = look_into_the_fog(harness, 0.7F, 0.5F, 0.3F);
+    scene_vars.shadows_enabled = false;
+    const UnshadowedFog fog{
+        .low = glm::dvec3(-20.0, -15.0, -5.0), .high = glm::dvec3(20.0, 15.0, 3.0), .vars = scene_vars
+    };
+    const auto seen = [&](const glm::dvec3 &eye, const glm::dvec3 &dir, const PlaneHit &hit) {
+        const glm::dvec3 behind = fog.before(glm::dvec3(wall.color), eye, dir, (-5.0 - eye.z) / dir.z);
+        if (!hit.on_card) { return behind; }
+        return glm::mix(behind, fog.before(glm::dvec3(glass.color), eye, dir, hit.distance), glass.color.a);
+    };
+    for (const SkyLitMode &mode : every_mode(harness)) {
+        // The tracers take glass for solid.
+        if (mode.raytracing || mode.pathTracing) { continue; }
+        SCOPED_TRACE(mode.name);
+        const HdrPicture picture = draw_fog(harness, mode);
+        ASSERT_FALSE(harness.renderer->hasDeviceLost());
+        ASSERT_FALSE(picture.rgba.empty()) << "no frame was captured";
+        expect_few_misses(
+          fog_misses(harness, picture, glm::dvec3(-9.0, -5.0, 3.0), glm::dvec3(0.0, 7.0, 3.0), seen), mode.name, 0.01);
+    }
+}
+
+namespace {
+
+// The rms difference of two pictures' means over 12 x 12 pixels, but for blocks with a card's edge, which samples blur.
+double block_strays(const HdrPicture &a, const HdrPicture &b, const HdrPicture &fogless)
+{
+    constexpr uint32_t BLOCK = 12;
+    double squares = 0.0;
+    std::size_t blocks = 0;
+    for (uint32_t top = 0; top + BLOCK <= a.height; top += BLOCK) {
+        for (uint32_t left = 0; left + BLOCK <= a.width; left += BLOCK) {
+            glm::dvec3 sum(0.0);
+            bool has_edge = false;
+            for (uint32_t y = top; y < top + BLOCK; ++y) {
+                for (uint32_t x = left; x < left + BLOCK; ++x) {
+                    sum += a.at(x, y) - b.at(x, y);
+                    has_edge = has_edge || glm::distance(fogless.at(x, y), fogless.at(left, top)) > 1e-3;
+                }
+            }
+            if (has_edge) { continue; }
+            const glm::dvec3 mean = sum / static_cast<double>(BLOCK * BLOCK);
+            squares += glm::dot(mean, mean);
+            ++blocks;
+        }
+    }
+    EXPECT_GT(blocks, 200U) << "too few blocks without an edge";
+    return std::sqrt(squares / static_cast<double>(std::max<std::size_t>(blocks, 1U)));
+}
+
+}// namespace
+
+// Slats under a slanted sun: from its first frame on the volume finds the shafts that the path tracer's rays find.
+TEST(GoldenRender, TheSunsShaftsStandWhereThePathTracersRaysFindThem)
+{
+    SKIP_WITHOUT_GPU();
+    const TempSkybox flat_sky = flat_skybox();
+    ASSERT_TRUE(flat_sky.written()) << "could not write the flat skybox";
+    const ScopedEnvVar use_flat_sky("KATAGLYPHIS_SKYBOX_DIR", flat_sky.string().c_str());
+    const glm::dvec4 dark(0.02, 0.02, 0.02, 1.0);
+    std::vector<FogCard> cards = { FogCard{ .color = dark,
+      .centre = glm::vec3(0.0F),
+      .across = glm::vec3(18.0F, 0.0F, 0.0F),
+      .up = glm::vec3(0.0F, 0.0F, 14.0F) } };
+    for (int slat = -3; slat <= 3; ++slat) {
+        cards.push_back(FogCard{ .color = dark,
+          .centre = glm::vec3(2.4F * static_cast<float>(slat), 7.0F, 0.0F),
+          .across = glm::vec3(1.2F, 0.0F, 0.0F),
+          .up = glm::vec3(0.0F, 0.0F, 14.0F) });
+    }
+    const auto slats = write_fog_cards("kataglyphis_fog_slats.gltf", cards);
+    ASSERT_TRUE(slats.has_value()) << "could not write the slats";
+    const ScopedModelOverride use_slats(slats->string().c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    if (!harness.renderer->supportsHardwareRaytracing()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
+    auto &scene_vars = look_into_the_fog(harness, 0.8F, 1.0F, 0.3F);
+    scene_vars.directional_light_direction[0] = 0.4F;
+    scene_vars.directional_light_direction[1] = 1.0F;
+    scene_vars.directional_light_direction[2] = 0.1F;
+    harness.camera->set_camera_position(glm::vec3(2.8F, 4.6F, 15.7F));
+    harness.camera->set_orientation(-100.0F, -4.0F);
+
+    std::vector<SkyLitMode> modes = every_mode(harness);
+    harness.settings.renderer.pathTracingSamplesPerPixel = 8;
+    const HdrPicture traced = draw_fog(harness, modes.back(), path_traced_history(8, 8));
+    scene_vars.fog_enabled = false;
+    const HdrPicture fogless = draw_fog(harness, modes.back());
+    scene_vars.fog_enabled = true;
+    modes.pop_back();
+    scene_vars.shadows_enabled = false;
+    const HdrPicture unshadowed = draw_fog(harness, modes[0]);
+    scene_vars.shadows_enabled = true;
+    ASSERT_FALSE(traced.rgba.empty() || fogless.rgba.empty() || unshadowed.rgba.empty()) << "no frame was captured";
+    const double shafts = block_strays(unshadowed, traced, fogless);
+    EXPECT_GT(shafts, 0.02) << "the slats shadow next to nothing, so the test measures nothing";
+    for (const SkyLitMode &mode : modes) {
+        const HdrPicture drawn = draw_fog(harness, mode);
+        ASSERT_FALSE(harness.renderer->hasDeviceLost());
+        ASSERT_FALSE(drawn.rgba.empty()) << "no frame was captured";
+        const double off = block_strays(drawn, traced, fogless);
+        GTEST_LOG_(INFO) << mode.name << ": " << off << " off the traced shafts, which are " << shafts << " deep";
+        EXPECT_LT(off, 0.1 * shafts) << mode.name << " has the fog's shafts elsewhere";
+    }
 }

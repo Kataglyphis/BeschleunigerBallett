@@ -27,6 +27,7 @@ import kataglyphis.vulkan.render_settings;
 import kataglyphis.vulkan.renderer;
 import kataglyphis.vulkan.scene;
 import kataglyphis.vulkan.scene_config;
+import kataglyphis.vulkan.temporal_stage;
 import kataglyphis.vulkan.window;
 
 namespace {
@@ -40,6 +41,7 @@ using Kataglyphis::VulkanRendererInternals::FrontendShared::fxaaFilters;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::GUIRendererSharedVars;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::RasterizationMode;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::renderModeLogName;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::temporalResolves;
 
 // A missing model never loads, so the scene keeps no TLAS for as long as a test needs one to be missing.
 constexpr const char *MISSING_MODEL = "Models/ShadowTest/no_such_model.obj";
@@ -191,6 +193,20 @@ TEST(RenderModeUnit, FxaaFiltersRasterFramesOrEveryFrame)
     EXPECT_STREQ(FXAA_MODE_LABELS[static_cast<std::size_t>(FxaaMode::Off)], "Off");
     EXPECT_STREQ(FXAA_MODE_LABELS[static_cast<std::size_t>(FxaaMode::Raster)], "Raster");
     EXPECT_STREQ(FXAA_MODE_LABELS[static_cast<std::size_t>(FxaaMode::Always)], "Always");
+}
+
+// A path-traced frame keeps the path tracer's own mean, so it takes no jitter and no resolve; the switch starts off.
+TEST(RenderModeUnit, TemporalAaResolvesRasterAndRayTracedFrames)
+{
+    GUIRendererSharedVars vars{};
+    EXPECT_FALSE(vars.temporal_aa);
+    for (int mode = 0; mode <= 2; ++mode) { EXPECT_FALSE(temporalResolves(vars, mode)) << "off, mode " << mode; }
+    vars.temporal_aa = true;
+    EXPECT_TRUE(temporalResolves(vars, 0)) << "raster";
+    EXPECT_TRUE(temporalResolves(vars, 1)) << "ray traced";
+    EXPECT_FALSE(temporalResolves(vars, 2)) << "path traced";
+    EXPECT_FALSE(Kataglyphis::VulkanRendererInternals::TemporalStage{}.ready())
+      << "a stage without its sets, pipelines and pictures reported ready";
 }
 
 // The renderer's submit-failure log once named the GUI's pick, ray tracing first, even while raster was drawn.
@@ -414,6 +430,7 @@ TEST(Integration, FeatureTargetsExistOnlyWhileTheirFeatureDraws)
     EXPECT_EQ(footprint.forward.images, 2U) << "the forward depth and SSAO's prepass depth";
     EXPECT_EQ(footprint.clouds.images, 0U) << "the clouds' targets exist with the clouds off";
     EXPECT_EQ(footprint.traced.images, 0U) << "the traced targets exist in a raster mode";
+    EXPECT_EQ(footprint.temporal.images, 0U) << "the temporal mean exists with temporal AA off";
     const std::uint64_t drains = engine.renderer->deviceIdleWaitCount();
 
     // SSAO off: its prepass depth goes, 4 B/px of D32, behind the frames in flight.
@@ -444,8 +461,24 @@ TEST(Integration, FeatureTargetsExistOnlyWhileTheirFeatureDraws)
     scene_vars.clouds_enabled = true;
     run_frames(engine, kSettle, "forward with clouds again");
     EXPECT_EQ(engine.renderer->sceneTargetFootprint().clouds.images, 2U);
-    EXPECT_EQ(engine.renderer->deviceIdleWaitCount(), drains) << "an SSAO or clouds switch drained the device";
     scene_vars.clouds_enabled = false;
+    run_frames(engine, kSettle, "forward without clouds again");
+
+    // The last mean and the next one, 16 B/px of RGBA16F, exist while temporal AA runs.
+    renderer_vars.temporal_aa = true;
+    run_frames(engine, kSettle, "forward with temporal AA");
+    footprint = engine.renderer->sceneTargetFootprint();
+    EXPECT_EQ(footprint.temporal.images, 2U) << "temporal AA drew without its pictures";
+    EXPECT_GE(footprint.temporal.bytes, pixels * 16U);
+    allocated_before = allocated();
+    renderer_vars.temporal_aa = false;
+    run_frames(engine, kSettle, "forward without temporal AA");
+    const Kataglyphis::SceneTargetFootprint without_temporal = engine.renderer->sceneTargetFootprint();
+    EXPECT_EQ(without_temporal.temporal.images, 0U) << "the temporal mean outlived temporal AA";
+    expect_released(
+      "the temporal mean", footprint.temporal.bytes, without_temporal.temporal.bytes, allocated_before, 16U);
+    EXPECT_EQ(engine.renderer->deviceIdleWaitCount(), drains) << "an SSAO, clouds or temporal AA switch drained the "
+                                                                 "device";
 
     // The history and the traced depth, 20 B/px, exist while a traced mode draws.
     if (engine.renderer->supportsHardwareRaytracing()) {

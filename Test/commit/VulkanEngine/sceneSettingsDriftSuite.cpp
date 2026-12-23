@@ -13,6 +13,7 @@
 #include "common/LightDirection.hpp"
 #include "common/SceneUboMarshal.hpp"
 #include "common/host_device_shared_vars.hpp"
+#include "oxidant_bridge/animation.h"
 #include "oxidant_bridge/settings.h"
 #include "scene/atmospheric_effects/clouds/CloudDispatch.hpp"
 
@@ -69,6 +70,7 @@ TEST(SceneSettingsDrift, DefaultsMatchOxidantsFieldByField)
     EXPECT_EQ(Kataglyphis::shadowResolutionForIndex(defaults.shadow_map_res_index), rust.shadows.resolution);
     EXPECT_EQ(static_cast<std::uint32_t>(defaults.num_shadow_cascades), rust.shadows.cascade_count);
     EXPECT_EQ(static_cast<std::uint32_t>(defaults.pcf_radius), rust.shadows.pcf_radius);
+    EXPECT_EQ(defaults.soft_shadow_edges, rust.shadows.soft_edges);
     EXPECT_EQ(defaults.cascaded_shadow_intensity, rust.shadows.strength);
     EXPECT_EQ(defaults.shadow_distance, rust.shadows.distance);
     EXPECT_EQ(defaults.cascade_split_lambda, rust.shadows.split_lambda);
@@ -79,6 +81,32 @@ TEST(SceneSettingsDrift, DefaultsMatchOxidantsFieldByField)
     EXPECT_EQ(defaults.directional_light_ambient, rust.sun.ambient);
     EXPECT_EQ(vec3Of(defaults.directional_light_color), vec3Of(rust.sun.color));
     EXPECT_EQ(vec3Of(defaults.directional_light_direction), vec3Of(rust.sun.direction));
+    EXPECT_EQ(defaults.directional_light_angular_size, rust.sun.angular_size);
+
+    EXPECT_EQ(defaults.atmosphere_enabled, rust.atmosphere.enabled);
+    EXPECT_EQ(defaults.atmosphere_haze, rust.atmosphere.haze);
+
+    EXPECT_EQ(defaults.fog_enabled, rust.fog.enabled);
+    EXPECT_EQ(defaults.fog_density, rust.fog.density);
+    EXPECT_EQ(defaults.fog_height, rust.fog.height);
+    EXPECT_EQ(defaults.fog_glow, rust.fog.glow);
+}
+
+// The clock is not one of OxidANT's settings: its start and its speed range come over the animation bridge.
+TEST(SceneSettingsDrift, AScenesClockStartsAndRangesAsOxidants)
+{
+    const GUISceneSharedVars defaults{};
+    const kataglyphis::oxidant::animation::Playback rust = kataglyphis::oxidant::animation::default_playback();
+    EXPECT_EQ(defaults.animation.clip, rust.clip);
+    EXPECT_EQ(defaults.animation.playing, rust.playing);
+    EXPECT_EQ(defaults.animation.speed, rust.speed);
+    EXPECT_EQ(defaults.animation.timeS, rust.time_s);
+
+    const kataglyphis::oxidant::animation::SpeedRange speeds = kataglyphis::oxidant::animation::speed_range();
+    const Kataglyphis::AnimationSpeedRange slider = Kataglyphis::animationSpeedRange();
+    EXPECT_EQ(slider.min, speeds.min);
+    EXPECT_EQ(slider.max, speeds.max);
+    EXPECT_LT(slider.min, slider.max) << "a slider without a range steers nothing";
 }
 
 TEST(SceneSettingsDrift, RangesMatchTheEditorsBounds)
@@ -118,7 +146,12 @@ TEST(SceneSettingsDrift, RangesMatchTheEditorsBounds)
     expectRange(rust.sun.direction, -kMaxSunDirectionAxis, kMaxSunDirectionAxis, "sun direction");
     expectRange(rust.sun.color, kMinUnitSetting, kMaxUnitSetting, "sun colour");
     expectRange(rust.sun.radiance, 0.0F, kMaxSunRadiance, "sun radiance");
+    expectRange(rust.sun.angular_size, 0.0F, kMaxSunAngularSize, "sun size");
     expectRange(rust.sun.ambient, kMinUnitSetting, kMaxAmbient, "ambient");
+    expectRange(rust.atmosphere.haze, 0.0F, kMaxAtmosphereHaze, "haze");
+    expectRange(rust.fog.density, kMinUnitSetting, kMaxFogDensity, "fog density");
+    expectRange(rust.fog.height, kMinFogHeight, kMaxFogHeight, "fog height");
+    expectRange(rust.fog.glow, kMinUnitSetting, kMaxFogGlow, "fog glow");
 }
 
 // Finite values inside the editor's upper bounds: the engine's floors keep a NaN and anything above them.
@@ -215,11 +248,13 @@ TEST(SceneSettingsDrift, SanitizeHoldsTheSunToTheEditorsBoundsAndANonFiniteField
            -std::numeric_limits<float>::infinity() }) {
         ox::SceneSettings settings = ox::default_scene_settings();
         settings.sun.radiance = bad;
+        settings.sun.angular_size = bad;
         settings.sun.ambient = bad;
         settings.sun.color = { bad, bad, bad };
         settings.sun.direction = { bad, bad, bad };
         const ox::SunSettings sun = ox::sanitize(settings).sun;
         EXPECT_EQ(sun.radiance, defaults.directional_light_radiance) << bad;
+        EXPECT_EQ(sun.angular_size, defaults.directional_light_angular_size) << bad;
         EXPECT_EQ(sun.ambient, defaults.directional_light_ambient) << bad;
         EXPECT_EQ(vec3Of(sun.color), vec3Of(defaults.directional_light_color)) << bad;
         EXPECT_EQ(vec3Of(sun.direction), vec3Of(defaults.directional_light_direction)) << bad;
@@ -227,25 +262,65 @@ TEST(SceneSettingsDrift, SanitizeHoldsTheSunToTheEditorsBoundsAndANonFiniteField
 
     ox::SceneSettings high = ox::default_scene_settings();
     high.sun.radiance = 1e6F;
+    high.sun.angular_size = 1e6F;
     high.sun.ambient = 1e6F;
     high.sun.color = { 2.0F, 2.0F, 2.0F };
     high.sun.direction = { 5.0F, 5.0F, 5.0F };
     const ox::SunSettings upper = ox::sanitize(high).sun;
     EXPECT_EQ(upper.radiance, kMaxSunRadiance);
+    EXPECT_EQ(upper.angular_size, kMaxSunAngularSize);
     EXPECT_EQ(upper.ambient, kMaxAmbient);
     EXPECT_EQ(vec3Of(upper.color), glm::vec3(kMaxUnitSetting));
     EXPECT_EQ(vec3Of(upper.direction), glm::vec3(kMaxSunDirectionAxis));
 
     ox::SceneSettings low = ox::default_scene_settings();
     low.sun.radiance = -1.0F;
+    low.sun.angular_size = -1.0F;
     low.sun.ambient = -1.0F;
     low.sun.color = { -1.0F, -1.0F, -1.0F };
     low.sun.direction = { -5.0F, -5.0F, -5.0F };
     const ox::SunSettings lower = ox::sanitize(low).sun;
     EXPECT_EQ(lower.radiance, 0.0F);
+    EXPECT_EQ(lower.angular_size, 0.0F);
     EXPECT_EQ(lower.ambient, kMinUnitSetting);
     EXPECT_EQ(vec3Of(lower.color), glm::vec3(kMinUnitSetting));
     EXPECT_EQ(vec3Of(lower.direction), glm::vec3(-kMaxSunDirectionAxis));
+}
+
+TEST(SceneSettingsDrift, SanitizeHoldsTheHazeToTheEditorsBoundsAndANonFiniteOneToItsDefault)
+{
+    const auto sanitizedHaze = [](float haze) {
+        ox::SceneSettings settings = ox::default_scene_settings();
+        settings.atmosphere.haze = haze;
+        return ox::sanitize(settings).atmosphere.haze;
+    };
+    EXPECT_EQ(sanitizedHaze(1e6F), kMaxAtmosphereHaze);
+    EXPECT_EQ(sanitizedHaze(-1.0F), 0.0F);
+    EXPECT_EQ(sanitizedHaze(std::numeric_limits<float>::quiet_NaN()), GUISceneSharedVars{}.atmosphere_haze);
+}
+
+TEST(SceneSettingsDrift, SanitizeHoldsTheFogToTheEditorsBoundsAndANonFiniteFieldToItsDefault)
+{
+    const auto sanitizedFog = [](float value) {
+        ox::SceneSettings settings = ox::default_scene_settings();
+        settings.fog.density = value;
+        settings.fog.height = value;
+        settings.fog.glow = value;
+        return ox::sanitize(settings).fog;
+    };
+    const ox::FogSettings high = sanitizedFog(1e6F);
+    EXPECT_EQ(high.density, kMaxFogDensity);
+    EXPECT_EQ(high.height, kMaxFogHeight);
+    EXPECT_EQ(high.glow, kMaxFogGlow);
+    const ox::FogSettings low = sanitizedFog(-1.0F);
+    EXPECT_EQ(low.density, kMinUnitSetting);
+    EXPECT_EQ(low.height, kMinFogHeight);
+    EXPECT_EQ(low.glow, kMinUnitSetting);
+    const GUISceneSharedVars defaults{};
+    const ox::FogSettings bad = sanitizedFog(std::numeric_limits<float>::quiet_NaN());
+    EXPECT_EQ(bad.density, defaults.fog_density);
+    EXPECT_EQ(bad.height, defaults.fog_height);
+    EXPECT_EQ(bad.glow, defaults.fog_glow);
 }
 
 // Both renderers send a Sun with no direction straight down; the bridged sanitize points it straight up to match.

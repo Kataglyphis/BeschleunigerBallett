@@ -157,7 +157,9 @@ using Kataglyphis::VulkanRendererInternals::FrontendShared::Tonemapper;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxAutoExposureSpeed;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxBloomStrength;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxExposureEv;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxSsaoRadius;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxSsaoStrength;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::kMinSsaoRadius;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMinAutoExposureSpeed;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMinExposureEv;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::GPU_TIMED_PASS_NAMES;
@@ -578,7 +580,10 @@ auto GUI::loadedModelName() const -> std::string_view
 }
 
 auto GUI::skyboxSubtitle() const -> std::string_view
-{ return rendererFeedback.skyIsAnalytic ? std::string_view("Procedural") : std::string_view("Cube map"); }
+{
+    if (guiSceneSharedVars.atmosphere_enabled) { return "Atmosphere"; }
+    return rendererFeedback.skyIsAnalytic ? "Procedural" : "Cube map";
+}
 
 auto GUI::adaptedExposureLabel() const -> std::string
 {
@@ -589,7 +594,10 @@ auto GUI::adaptedExposureLabel() const -> std::string
 }
 
 auto GUI::skyNote() const -> const char *
-{ return rendererFeedback.skyIsAnalytic ? "No cube map loaded, so the procedural sky stands in." : nullptr; }
+{
+    if (guiSceneSharedVars.atmosphere_enabled || !rendererFeedback.skyIsAnalytic) { return nullptr; }
+    return "No cube map loaded, so the procedural sky stands in.";
+}
 
 void GUI::render()
 {
@@ -1222,6 +1230,10 @@ void GUI::renderLightInspector()
               ImGuiSliderFlags_AlwaysClamp)) {
             for (std::size_t axis = 0; axis < travel.size(); ++axis) { towards_sun[axis] = -travel[axis]; }
         }
+        studioPropertyLabel("Size",
+          "How wide the sun looks, in degrees; a shadow softens with the distance to what casts it, 0 keeps it hard");
+        studioSlider(
+          "##sun_size", &guiSceneSharedVars.directional_light_angular_size, 0.0F, kMaxSunAngularSize, "%.2f");
         endStudioProperties();
     }
 
@@ -1246,12 +1258,16 @@ void GUI::renderLightInspector()
             guiSceneSharedVars.num_shadow_cascades = cascades + 1;
             guiSceneSharedVars.shadow_resolution_changed = true;
         }
-        studioPropertyLabel("PCF radius", "Filter taps on each side; 0 gives hard edges");
+        studioPropertyLabel(
+          "PCF radius", "Filter taps on each side: the least an edge is softened; the sun's size softens it further");
         studioSegmented("##pcf_radius",
           &guiSceneSharedVars.pcf_radius,
           std::span<const char *const>(kDigitLabels).first(static_cast<std::size_t>(MAX_PCF_RADIUS) + 1),
           {},
           -1.0F);
+        studioPropertyLabel("Soft edges",
+          "Widens an edge with the distance to what casts it, by the sun's size; off, the PCF radius alone softens it");
+        studioToggle("##soft_shadow_edges", &guiSceneSharedVars.soft_shadow_edges);
         studioPropertyLabel("Strength", "How dark shadowed areas get: 0 leaves them lit, 1 makes them black");
         studioSlider(
           "##strength", &guiSceneSharedVars.cascaded_shadow_intensity, kMinUnitSetting, kMaxUnitSetting, "%.2f");
@@ -1317,6 +1333,8 @@ void GUI::renderModelInspector()
     }
     studioEndDisabled();
 
+    renderAnimationRows();
+
     sectionHeader("SOURCE");
     if (has_model) {
         ImGui::PushFont(studio->fonts.mono, 0.0F);
@@ -1329,9 +1347,62 @@ void GUI::renderModelInspector()
     }
 }
 
+// Rust's ANIMATION section: the loaded model's clips and the clock they play on; a model without one has no section.
+void GUI::renderAnimationRows()
+{
+    const std::vector<Kataglyphis::AnimationClip> &clips = rendererFeedback.animationClips;
+    if (clips.empty()) { return; }
+    Kataglyphis::AnimationClock &clock = guiSceneSharedVars.animation;
+
+    sectionHeader("ANIMATION", "##animation_playing", &clock.playing);
+    ImGui::SetItemTooltip("Off holds the pose, so the path tracer's image can settle");
+    float duration = 0.0F;
+    for (std::size_t index = 0; index < clips.size(); ++index) {
+        const Kataglyphis::AnimationClip &clip = clips[index];
+        const bool playing = index == clock.clip;
+        if (playing) { duration = clip.durationS; }
+        std::array<char, 32> length{};
+        std::snprintf(length.data(), length.size(), "%.2f s", static_cast<double>(clip.durationS));
+        RowSpec spec;
+        spec.name = clip.name;
+        spec.detail = length.data();
+        spec.highlighted = playing;
+        spec.marked = playing;
+        // By index: a file may give two clips one name.
+        ImGui::PushID(static_cast<int>(index));
+        if (listRow("clip", spec).clicked && !playing) {
+            clock.clip = index;
+            clock.timeS = 0.0F;
+        }
+        ImGui::PopID();
+    }
+    if (beginStudioProperties("##animation", propertyLabelWidth())) {
+        studioPropertyLabel("Time", "Seconds into the clip");
+        studioSlider("##animation_time", &clock.timeS, 0.0F, duration, "%.2f s");
+        studioPropertyLabel("Speed", "Clip seconds per second");
+        const Kataglyphis::AnimationSpeedRange speeds = Kataglyphis::animationSpeedRange();
+        studioSlider("##animation_speed", &clock.speed, speeds.min, speeds.max, "%.2f\xC3\x97");
+        endStudioProperties();
+    }
+}
+
 void GUI::renderSkyInspector()
 {
     sectionHeader("SKYBOX", "##skybox_enabled", &guiSceneSharedVars.skybox_enabled);
+    studioBeginDisabled(!guiSceneSharedVars.skybox_enabled);
+    if (beginStudioProperties("##skybox", propertyLabelWidth())) {
+        static constexpr std::array<const char *, 2> kSkies = { "Photo", "Atmosphere" };
+        studioPropertyLabel(
+          "Sky", "Atmosphere computes the sky from the sun's height and the air; it dims and reddens a low sun");
+        int sky = guiSceneSharedVars.atmosphere_enabled ? 1 : 0;
+        if (studioSegmented("##sky", &sky, kSkies, {}, -1.0F)) { guiSceneSharedVars.atmosphere_enabled = sky == 1; }
+        studioBeginDisabled(!guiSceneSharedVars.atmosphere_enabled);
+        studioPropertyLabel("Haze", "Dust and water in the air, as a multiple of a clear day's");
+        studioSlider("##haze", &guiSceneSharedVars.atmosphere_haze, 0.0F, kMaxAtmosphereHaze, "%.2f");
+        studioEndDisabled();
+        endStudioProperties();
+    }
+    studioEndDisabled();
     if (const char *note = skyNote(); note != nullptr) { mutedWrappedText(note); }
 
     // Rust's Sky tab holds it too: the value is the Sun's, the light the sky's.
@@ -1341,6 +1412,20 @@ void GUI::renderSkyInspector()
         studioSlider("##ambient", &guiSceneSharedVars.directional_light_ambient, kMinUnitSetting, kMaxAmbient, "%.2f");
         endStudioProperties();
     }
+
+    sectionHeader("FOG", "##fog_enabled", &guiSceneSharedVars.fog_enabled);
+    studioBeginDisabled(!guiSceneSharedVars.fog_enabled);
+    if (beginStudioProperties("##fog", propertyLabelWidth())) {
+        studioPropertyLabel(
+          "Density", "The share of what stands as far away as the scene is large that the fog hides at the ground");
+        studioSlider("##fog_density", &guiSceneSharedVars.fog_density, kMinUnitSetting, kMaxFogDensity, "%.2f");
+        studioPropertyLabel("Height", "How high the fog reaches before it thins out, in sizes of the scene");
+        studioSlider("##fog_height", &guiSceneSharedVars.fog_height, kMinFogHeight, kMaxFogHeight, "%.2f");
+        studioPropertyLabel("Glow", "How much brighter the fog is towards the sun than away from it");
+        studioSlider("##fog_glow", &guiSceneSharedVars.fog_glow, kMinUnitSetting, kMaxFogGlow, "%.2f");
+        endStudioProperties();
+    }
+    studioEndDisabled();
 
     sectionHeader("CLOUDS", "##clouds_enabled", &guiSceneSharedVars.clouds_enabled);
     studioBeginDisabled(!guiSceneSharedVars.clouds_enabled);
@@ -1491,11 +1576,19 @@ void GUI::renderRenderInspector()
 
     sectionHeader("ANTI-ALIASING");
     if (beginStudioProperties("##anti_aliasing", propertyLabelWidth())) {
+        // The path tracer averages its own samples.
+        studioBeginDisabled(mode == 2);
+        studioPropertyLabel(
+          "Temporal AA", "Averages the last frames, each sampled at another place in its pixels, in place of FXAA");
+        studioToggle("##temporal_aa", &guiRendererSharedVars.temporal_aa);
+        studioEndDisabled();
+        studioBeginDisabled(temporalResolves(guiRendererSharedVars, mode));
         studioPropertyLabel("FXAA", "After the tonemap: never, on raster frames only, or on every frame");
         int fxaa_mode = static_cast<int>(guiRendererSharedVars.fxaaMode);
         if (studioSegmented("##fxaa_mode", &fxaa_mode, FXAA_MODE_LABELS, {}, -1.0F)) {
             guiRendererSharedVars.fxaaMode = static_cast<FxaaMode>(fxaa_mode);
         }
+        studioEndDisabled();
         endStudioProperties();
     }
 
@@ -1506,6 +1599,10 @@ void GUI::renderRenderInspector()
         studioSlider("##bloom_strength", &guiRendererSharedVars.bloom_strength, 0.0F, kMaxBloomStrength, "%.2f");
         studioPropertyLabel("SSAO", "Ambient occlusion strength; 0 turns it off");
         studioSlider("##ssao_strength", &guiRendererSharedVars.ssao_strength, 0.0F, kMaxSsaoStrength, "%.2f");
+        studioBeginDisabled(guiRendererSharedVars.ssao_strength <= 0.0F);
+        studioPropertyLabel("SSAO radius", "How far away an occluder still darkens a surface, in scene units");
+        studioSlider("##ssao_radius", &guiRendererSharedVars.ssao_radius, kMinSsaoRadius, kMaxSsaoRadius, "%.2f");
+        studioEndDisabled();
         studioBeginDisabled(guiRendererSharedVars.auto_exposure);
         studioPropertyLabel("Exposure", "In stops; auto exposure overrides it");
         studioSlider("##exposure_ev", &guiRendererSharedVars.exposure_ev, kMinExposureEv, kMaxExposureEv, "%.1f EV");

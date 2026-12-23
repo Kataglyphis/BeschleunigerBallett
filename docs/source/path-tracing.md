@@ -50,7 +50,7 @@ punctual-cube passes: the kernel shades its own visibility, and NEE traces its
 own shadow rays. The
 RT mode skips both too. For the clouds, which march to the scene depth, the
 kernel also traces one ray through each pixel centre and writes that primary
-hit's NDC depth to `tracedDepth` (`TRACED_DEPTH_IMAGE_BINDING`, `1.0` on a
+hit's NDC depth to `tracedDepth` (`TRACED_DEPTH_IMAGE_BINDING`, `FAR_DEPTH` on a
 miss); see [`clouds.md`](clouds.md). That ray runs only while clouds are on
 (the push constants' `trace_cloud_depth`, set from the frame's
 `clouds_enabled`); until 2026-11 every frame paid for it. It is the first
@@ -64,6 +64,7 @@ geometry/material data arrive via buffer-device-address (`ObjectDescription`
 → vertex/index/material-id/material arrays). The record path dispatches only
 when a TLAS exists: during the async model load there is nothing to trace
 against, and dispatching anyway used to consume never-written descriptor sets.
+A playing clip restarts the mean on every frame ([Animation](animation.md)).
 
 Neither the bounce ray nor the NEE shadow ray traces `RAY_FLAG_FORCE_OPAQUE`.
 A ray query has no any-hit stage, so glTF MASK cut-outs are alpha-tested in
@@ -141,8 +142,8 @@ first sample's index and let the chunk continue that stream.
   0.901 now. Until 2026-11 the kernel had no specular lobe, so a metal only
   lost its diffuse share and a glTF material at the default `metallicFactor`
   1 rendered black.
-- **Next-event estimation**: two shadow rays per bounce, one toward the GUI
-  directional light and one toward a punctual light picked by what each would
+- **Next-event estimation**: two shadow rays per bounce, one toward a random point of the GUI directional
+  light's disk (`drawn_sun_direction`; its middle, without a random number, at Size 0) and one toward a punctual light picked by what each would
   add unshadowed (resampled importance sampling over at most 16 candidates; past
   16 lights each stands for a stretch of them), weighted so the estimate stays
   unbiased; an unoccluded light adds `throughput * brdf_direct(n, v, l, ..., radiance)`,
@@ -178,22 +179,25 @@ first sample's index and let the chunk continue that stream.
   (unbiased).
 - **Miss**: ends the path (`path_miss`). A camera ray sees the sky the sky
   pass draws (owner decision 2026-11-19): OxidANT's `drawn_sky`
-  (`third_party/OxidANT/shaders/common/drawn_sky.slang`, which `third_party/OxidANT/shaders/sky/sky.slang` draws with), the skybox's
-  cube map untonemapped while it is on, the disabled sky's navy otherwise. A
+  (`third_party/OxidANT/shaders/common/drawn_sky.slang`, which `third_party/OxidANT/shaders/sky/sky.slang` draws with): the
+  skybox's cube map untonemapped, the computed sky with the sun in it
+  (`third_party/OxidANT/shaders/common/sky_view.slang`), or the disabled sky's navy. A
   bounce gets the light the raster's ambient term gets: the baked IBL's
   prefiltered map at its sharpest level, which leaves the photo's sun to NEE
   (OxidANT's `sun_mask.slang`), while the skybox lights the scene
   (`iblParams.x`), the analytic `sky_gradient` otherwise, times the Sun's
   Ambient slider (`dirLight.direction.w`), as Rust's bounce takes its ambient
-  strength. The fixed 0.35 is gone. The cube map is `SKYBOX_CUBEMAP_BINDING`
+  strength. Under a photo it finds the sunlit ground too (`skyGround`).
+  The fixed 0.35 is gone. The cube map is `SKYBOX_CUBEMAP_BINDING`
   in the ray-tracing set, compute only, and the IBL maps are the scene set's
   `AmbientMaps` bindings, now visible to compute; both stay
-  `eShaderReadOnlyOptimal` after their upload or bake. The push constants'
-  `skybox_enabled` carries the switch; toggling it or moving the Ambient
-  restarts the running mean (`PathTracingHistoryKey::skyboxEnabled`, the
-  light's direction with the ambient in `.w`).
+  `eShaderReadOnlyOptimal` after their upload or bake. `SKY_VIEW_BINDING` beside
+  the cube map is the computed sky's table. The push constants' `sky_mode` names
+  the sky (`SkyUniforms.hpp`'s `pickedSkyMode`). Another mode, a new table of the
+  computed sky or a moved Ambient restarts the running mean
+  (`PathTracingHistoryKey::sky`, the light's direction with the ambient in `.w`).
   The sun's NEE takes the clouds' transmittance ([`clouds.md`](clouds.md#cloud-shadows)). A shape, density,
-  sun or switch change restarts the mean; the wind does not.
+  sun or switch change restarts the mean, the sun's Size included; the wind does not.
 
 Self-intersection is guarded by a 1e-4 offset along the face normal **and**
 ray-query `t_min = 0.001` (matches the RT path).
@@ -280,6 +284,11 @@ The history resets whenever its premises die:
 | Swapchain resize or a new render scale (extent-sized image is recreated) | `recreateSwapChain`, `applyRenderScale` |
 | AS rebuilt - model load or reload | `updateRaytracingDescriptorSets` |
 | GUI transform moved the traced world (the TLAS updates in place, so no descriptor changes) | `handleModelTransformChange` |
+
+F12's shot has a size of its own, so it cannot take the screen's history: `renderScreenshot` sets that aside,
+accumulates as many samples a pixel as it holds in one of the shot's size, and hands it back. `render_core::shot` counts
+the frames for both renderers, 64 at most, as the editor waits for them. `GoldenRender.APathTracedShotHasTheScreensSamples`
+and `F12KeepsThePathTracedMeanOnScreen` cover both halves.
 
 The AS-rebuild trigger was found the hard way: without it, the mean kept
 blending frames of the *half-loaded* scene until the camera happened to move,

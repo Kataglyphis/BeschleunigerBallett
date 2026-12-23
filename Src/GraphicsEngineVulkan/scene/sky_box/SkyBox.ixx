@@ -29,7 +29,11 @@ class SkyBox
     SkyBox(const SkyBox &) = delete;
     SkyBox &operator=(const SkyBox &) = delete;
 
-    void init(const std::shared_ptr<VulkanDevice> &device, vk::CommandPool commandPool, uint32_t imageCount);
+    // skyTable is ComputedSky's, sampled in eShaderReadOnlyOptimal while the uniforms ask for the computed sky.
+    void init(const std::shared_ptr<VulkanDevice> &device,
+      vk::CommandPool commandPool,
+      uint32_t imageCount,
+      vk::ImageView skyTable);
 
     // colorFormat: the HDR target; depthFormat: the raster passes' depth attachment. Kept for shaderHotReload().
     void createGraphicsPipelines(vk::Format colorFormat, vk::Format depthFormat);
@@ -37,10 +41,12 @@ class SkyBox
     // One uniform buffer and descriptor set per swapchain image; again whenever the image count changes.
     void createFrameResources(uint32_t imageCount);
     void uploadUniforms(uint32_t imageIndex, const SkyUniforms &uniforms);
+    // FogStage's volume, before the image's first draw and whenever it is another; the image's last frame must be done.
+    void bindFogVolume(uint32_t imageIndex, vk::ImageView volume);
 
-    // Inside a raster pass with its depth attached: depth 1 under LessOrEqual fills what no surface covered.
+    // Inside a raster pass with its depth attached: level with a cleared one only, so it fills what no surface covered.
     void recordRasterDraw(vk::CommandBuffer commandBuffer, uint32_t imageIndex) const;
-    // A ray-traced frame's target in eGeneral, alpha 1 where the primary ray hit and tracedDepth is below 1:
+    // A ray-traced frame's target in eGeneral, alpha 1 where the primary ray hit and tracedDepth is nearer than the far plane:
     // fills the misses and leaves the target for post to sample.
     void recordTracedDraw(vk::CommandBuffer commandBuffer,
       uint32_t imageIndex,
@@ -69,12 +75,16 @@ class SkyBox
     // takes it; zero without a sun, so an analytic or sunless sky draws as before.
     [[nodiscard]] float skyYaw(glm::vec3 lightTravelDirection) const;
 
+    // The sunlit ground under a loaded photo, whose own is dark; none under the analytic sky, which holds one.
+    [[nodiscard]] glm::vec3 groundLight(glm::vec3 lightTravelDirection, glm::vec3 sunlight) const;
+
     ~SkyBox();
 
   private:
     std::shared_ptr<VulkanDevice> device{ nullptr };
 
     std::unique_ptr<Kataglyphis::Texture> cubeMapTexture;
+    vk::ImageView skyTable{};
     CloudAmbient cloudAmbient{};
     bool analyticSky{ false };
     uint32_t cubeFaceSize{ 0 };

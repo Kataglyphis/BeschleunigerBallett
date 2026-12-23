@@ -1,15 +1,19 @@
 import scene_types;
+import ambient;
 import ambient_maps;
 import camera_ray;
 import cloud_shadow_map;
 import drawn_sky;
+import fog;
 import hdr_safe;
 import path_estimator;
 import path_integrator;
 import photo_sky;
 import punctual_light;
 import punctual_lights;
+import scene_depth;
 import sky_model;
+import sky_view;
 import trace_constants;
 import traced_hit;
 
@@ -38,8 +42,8 @@ struct PushConstantPathTracing
     float furnace_roughness;
     // Nonzero when the clouds read this frame's traced depth.
     uint trace_cloud_depth;
-    // Nonzero while the skybox is on: a camera ray that misses sees its cube map, else the disabled sky's navy.
-    uint skybox_enabled;
+    // drawn_sky's mode: a camera ray that misses sees the cube map, the disabled sky's navy or the computed sky.
+    float sky_mode;
     // The photo sky's yaw about up: a camera miss turns its cube map lookup by it.
     float skybox_yaw;
 };
@@ -52,8 +56,17 @@ struct PushConstantPathTracing
 [vk::binding(ACCUMULATION_IMAGE_BINDING, 1)] RWTexture2D<float4> accumulationImage;
 [vk::binding(TRACED_DEPTH_IMAGE_BINDING, 1)] RWTexture2D<float> tracedDepth;
 [vk::binding(SKYBOX_CUBEMAP_BINDING, 1)] SamplerCube skyboxCubemap;
+[vk::binding(SKY_VIEW_BINDING, 1)] Texture2D<float4> skyView;
 
 [[vk::push_constant]] PushConstantPathTracing pc_ray;
+
+struct SkyViewTexture : ISkyViewTexels
+{
+    float3 texel(int2 at)
+    {
+        return skyView.Load(int3(at, 0)).rgb;
+    }
+};
 
 // The engine's scene for path_integrator.slang: ray queries against the TLAS, the drawn sky, the IBL, the raster's lights.
 struct EnginePathScene : ITracedScene
@@ -91,20 +104,34 @@ struct EnginePathScene : ITracedScene
     }
     float3 camera_sky(float3 dir)
     {
-        // The engine's sky is always its cube map, the photo faces or AnalyticSky.hpp's bake, or the navy when off.
-        float3 cube = skyboxCubemap.SampleLevel(turn_about_up(normalize(dir), pc_ray.skybox_yaw), 0.0).rgb;
-        return drawn_sky(pc_ray.skybox_enabled != 0u ? 1.0 : 2.0, cube, dir, float3(0.0, 1.0, 0.0), 0.0);
+        // Never the procedural sky, so drawn_sky gets no light for it: without faces the cube map holds AnalyticSky.hpp's bake.
+        float3 towards = normalize(dir);
+        float3 image;
+        if (sky_is_computed(pc_ray.sky_mode))
+        {
+            SkyViewTexture texels;
+            image = computed_sky(texels, towards, sun_direction(), sun_radiance(), sun_tan_radius());
+        }
+        else
+            image = skyboxCubemap.SampleLevel(turn_about_up(towards, pc_ray.skybox_yaw), 0.0).rgb;
+        return drawn_sky(pc_ray.sky_mode, image, dir, float3(0.0, 1.0, 0.0), 0.0);
     }
     float3 bounce_sky(float3 origin, float3 dir)
     {
         // The Sun's Ambient slider scales it, as the raster's ambient term; the baked IBL while the skybox shows.
-        float3 sky = sceneUBO.iblParams.x > 0.5 ? iblPrefiltered.SampleLevel(dir, 0.0).rgb : sky_gradient(dir);
+        float3 baked = iblPrefiltered.SampleLevel(turn_about_up(dir, sceneUBO.iblParams.z), 0.0).rgb
+                       + sceneUBO.skyGround.rgb * share_below_horizon(dir.y, 0.0);
+        float3 sky = sceneUBO.iblParams.x > 0.5 ? baked : sky_gradient(dir);
         sky *= scene_cloud_sky(sceneUBO, origin, dir);
         return sky * sceneUBO.dirLight.direction.w;
     }
     float3 sun_direction()
     {
         return normalize(-sceneUBO.dirLight.direction.xyz);
+    }
+    float sun_tan_radius()
+    {
+        return sceneUBO.sunDisk.x;
     }
     float3 sun_radiance()
     {
@@ -113,6 +140,10 @@ struct EnginePathScene : ITracedScene
     float sun_transmittance(float3 position)
     {
         return scene_cloud_transmittance(sceneUBO, position);
+    }
+    Fog fog()
+    {
+        return fog_unpack(sceneUBO.fog);
     }
     uint punctual_count()
     {
@@ -183,8 +214,8 @@ void path_tracing_main(uint3 tid : SV_DispatchThreadID)
     if (depthWanted)
     {
         float4 clip = mul(globalUBO.projection, mul(globalUBO.view, float4(probe.position, 1.0)));
-        // 1 on a miss, like a cleared depth buffer.
-        tracedDepth[pixel] = probe.hit ? clip.z / clip.w : 1.0;
+        // The far plane's on a miss, like a cleared depth buffer.
+        tracedDepth[pixel] = probe.hit ? clip.z / clip.w : FAR_DEPTH;
     }
 
     // The running mean weighs every sample alike, however the frames and their dispatches split them.

@@ -715,6 +715,66 @@ TEST(GoldenRender, F12KeepsThePathTracedMeanOnScreen)
     EXPECT_NEAR(luma_after, luma_before, 0.05 * luma_before + 1.0) << "the mean on screen lost its history to the shot";
 }
 
+// F12's shot blends a card's edges once the screen's mean does; a mean that has just begun gives it a single sample.
+TEST(GoldenRender, APathTracedShotHasTheScreensSamples)
+{
+    SKIP_WITHOUT_GPU();
+
+    ScopedModelOverride card(EMISSIVE_CARD_MODEL);
+    const Kataglyphis::TestSupport::ScopedTempDir dir("f12-samples");
+    ASSERT_FALSE(dir.path().empty());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    if (!harness.renderer->supportsHardwareRaytracing()) {
+        GTEST_SKIP() << "Hardware raytracing unsupported; path tracing unavailable.";
+    }
+    harness.renderer->setScreenshotDirectory(dir.path());
+    // From here each of the card's edges runs through pixels, none between two; a sky's gradient would look blended.
+    harness.camera->set_camera_position(glm::vec3(0.3F, 0.2F, 2.0F));
+    harness.settings.scene.skybox_enabled = false;
+    auto &renderer_vars = harness.settings.renderer;
+    renderer_vars.pathTracing = true;
+    renderer_vars.pathTracingSamplesPerPixel = 1;
+    renderer_vars.pathTracingMaxBounces = 1;
+    harness.render_frames(8);
+    ASSERT_TRUE(harness.feedback.tracingReady) << "no TLAS after the warm-up, so nothing was path traced";
+
+    // The shot's pixels that show neither the card nor the sky but some of both.
+    const auto blended_pixels = [&](const char *name) {
+        renderer_vars.screenshot_requested = true;
+        harness.render_frame();
+        harness.renderer->waitForScreenshots();
+        const SavedPicture shot = read_png(dir.path() / name);
+        EXPECT_FALSE(shot.rgba.empty()) << name << " is missing or no PNG";
+        if (shot.rgba.empty()) { return std::size_t{ 0 }; }
+        const auto differs = [&shot](std::size_t pixel, std::size_t from) {
+            constexpr int kStep = 8;
+            for (std::size_t c = 0; c < 3U; ++c) {
+                if (std::abs(int{ shot.rgba[pixel * 4U + c] } - int{ shot.rgba[from * 4U + c] }) > kStep) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        const std::size_t centre = static_cast<std::size_t>(shot.height / 2U) * shot.width + shot.width / 2U;
+        EXPECT_TRUE(differs(centre, 0U)) << name << ": the card is off the shot's centre";
+        std::size_t blended = 0;
+        for (std::size_t pixel = 0; pixel < shot.rgba.size() / 4U; ++pixel) {
+            if (differs(pixel, 0U) && differs(pixel, centre)) { ++blended; }
+        }
+        return blended;
+    };
+    const std::size_t converged = blended_pixels("screenshot-000.png");
+    EXPECT_GE(harness.feedback.pathTracingAccumulatedSamples, 8U);
+    renderer_vars.pathTracingRestartRequested = true;
+    const std::size_t begun = blended_pixels("screenshot-001.png");
+    EXPECT_EQ(harness.feedback.pathTracingAccumulatedSamples, 1U) << "the screen's mean did not start over";
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+    GTEST_LOG_(INFO) << converged << " blended pixels in the shot of a converged mean, " << begun << " in one sample";
+    EXPECT_GT(converged, 1000U) << "the shot is noisier than the screen";
+    EXPECT_LT(begun, 100U) << "one sample a pixel blended the card with the sky";
+}
+
 // Tiles and sample chunks change only the float summation order: each sample's index in the mean seeds it.
 TEST(GoldenRender, PathTracingSplitsAFrameWithoutChangingItsMean)
 {
@@ -957,6 +1017,12 @@ TEST(GoldenRender, TracedFramesSkipTheShadowPass)
         if (harness.feedback.gpuTimings.supported) {
             EXPECT_LT(shadow_pass_ms(), 0.0F) << mode << " frames still time a \"Shadow cascades\" pass";
         }
+
+        // Only the ray-traced fog takes its shafts from the cascades: the path tracer's rays look for the sun.
+        harness.settings.scene.fog_enabled = true;
+        harness.render_frame();
+        EXPECT_EQ(harness.feedback.visibility.shadow_casters_total > 0U, raytracing) << mode << " frames in fog";
+        harness.settings.scene.fog_enabled = false;
     }
 }
 

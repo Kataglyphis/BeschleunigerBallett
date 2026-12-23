@@ -1,6 +1,7 @@
 module;
 #include <optional>
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -181,6 +182,25 @@ std::optional<uint32_t> Scene::add_model(const std::shared_ptr<Model> &model)
         object_descriptions.push_back(model->getMesh(k)->getObjectDescription());
     }
     return getModelCount() - 1U;
+}
+
+ScenePoseChange Scene::pose(const AnimationClock &clock)
+{
+    ScenePoseChange scene_change;
+    std::size_t first_description = 0;
+    for (const std::shared_ptr<Model> &model : model_list) {
+        const PoseChange change = model->pose(clock);
+        scene_change.meshes |= change.meshes;
+        scene_change.lights |= change.lights;
+        const uint32_t mesh_count = model->getMeshCount();
+        for (uint32_t k = change.meshes ? mesh_count - model->getPosedMeshCount() : mesh_count; k < mesh_count; ++k) {
+            const uint32_t reversed = model->getMesh(k)->getObjectDescription().winding_reversed;
+            uint32_t &described = object_descriptions[first_description + k].winding_reversed;
+            scene_change.windings |= std::exchange(described, reversed) != reversed;
+        }
+        first_description += mesh_count;
+    }
+    return scene_change;
 }
 
 void Scene::update_model_matrix(glm::mat4 model_matrix, uint32_t model_id)

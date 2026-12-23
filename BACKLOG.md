@@ -129,8 +129,9 @@ New in both:
 ### P3: low
 
 - [b] `Rust` **WebXR** (XL) — parked.
-- [ ] `Shared` **Make the forward SSAO prepass pay for itself** (M, both renderers). The forward pass already tests
-  LessEqual over the prepass depth and writes none; SSAO defaults to 0.7 as in Rust, so the prepass runs by default.
+- [ ] `Shared` **Make the forward SSAO prepass pay for itself** (M, both renderers). Over the prepass's
+  depth the forward pass already writes none and passes only its ties; SSAO defaults to 0.7 as in Rust, so the prepass
+  runs by default.
   Measured on llvmpipe (Dinosaurs, forward, shadows on, 1200x768, timing dump over 26 frames, the Debug ASan build):
   with SSAO at 0, `Main` 498-500 ms and `Forward` 491-494; at 0.7, `Main` 972-994 ms, `Ssao` 474-483 ms and `Forward`
   493-506. The prepass draw is a second geometry pass, and `Forward` gets no cheaper over it, so on llvmpipe it does
@@ -161,12 +162,9 @@ New in both:
 - [b] `C++` **LOD chains at load time from Rust's QEM** (L, plan B11; per-level material ids first).
   Harden `qem.rs` (`remap[i]` panics on bad indices), return each level's error, pick the level by
   screen-space error at draw time; shadows and BLAS keep full detail.
-- [ ] `C++` **glTF animation through one Rust animator** (XL, plan B12; the skin's rest pose is in since Phase
-  5). Owner 2026-11-19: C++ animates, so FlatModel carries the animation data instead of a baked snapshot.
-  Extract the animator from `ForwardRenderer` into a wgpu-free crate first; skinning in shared Slang, a
-  compute pre-skin with a BLAS update for the traced modes. Since Phase 6 `load_flat` reverses a triangle
-  whose joints mirror space at the rest pose; a pose that changes a joint's mirror sign needs the winding per
-  frame, or both faces drawn.
+- [ ] `Shared` **A joint that mirrors in the middle of a clip shows a single-sided skin's inside** (S; both
+  renderers animate since 2026-12-22). A skin keeps the winding its file's pose gives each triangle, since a
+  triangle's corners can hang from joints of either sign. Drawing both faces while a joint is mirrored closes it.
 - [ ] `C++` **GPU occlusion culling, then multi-draw indirect** (L + L, plan C12). A Hi-Z pyramid
   (R32Float over single-mip storage views), not occlusion queries (owner 2026-11-19; the Rust roadmap's
   queries row changes with it). GPU frustum culling alone gains nothing over the exact CPU cull.
@@ -190,27 +188,26 @@ New in both:
   a dynamic index; and at most 16 sampled images per stage on such a device. Then a run of the forward path on
   a Pi 5 under the validation layer.
 - [ ] `Shared` **HDR output and a grading LUT** (L, plan N2; the tonemapper choice is in).
-- [ ] `Shared` **PCSS with an angular sun, contact shadows** (plan N3; the shared cascade selection, its
-  fade between cascades and the forward depth prepass are in).
+- [ ] `Shared` **Contact shadows** (plan N3; the sun's size and its soft shadows are in, and so is the forward
+  depth prepass).
 - [ ] `C++` **glTF instancing** (L, plan N4). A BLAS per instanced range, TLAS instances, instanced draws.
 - [b] `Shared` **Preferences, camera bookmarks and flythroughs** (M + L, plan N6; after the view file).
-- [ ] `Shared` **Temporal anti-aliasing, upscaling, specular anti-aliasing** (XL, plan N9; FXAA and the render
-  scale are in).
+- [ ] `Shared` **Temporal upscaling, a velocity buffer, specular anti-aliasing** (L, plan N9; temporal anti-aliasing,
+  FXAA and the render scale are in). Without velocities a mesh that moves relies on the clip of its history alone.
 - [ ] `Shared` **KHR_materials extensions** (XL, plan N10; N1 is in). ior and specular first; their texture
   slots wait for the texture ingest.
 - [b] `Shared` **Editor scene tools: outline, GPU picking, light and material inspectors, gizmo, undo**
   (XL, plan N11; after the settings schema and the framing).
-- [ ] `Shared` **Hillaire atmosphere with aerial perspective and height fog** (L, plan N12). A third sky
-  mode beside the photo sky and the gradient; the photo sky stays the default (owner 2026-11-19).
+- [ ] `Shared` **Aerial perspective** (M, plan N12). The Hillaire sky is in, a third sky mode beside the photo sky and
+  the navy; the photo sky stays the default (owner 2026-11-19). Height fog with the sun's shafts is in too; point and spot
+  lights do not light it, and the clouds are drawn over it ([limits](docs/source/fog.md#limits)).
 - [b] `Shared` **A shared SVGF denoiser** (L, plan N13; after the shared integrator and the reference mode).
 - [b] `Shared` **Ray-traced shadows and AO in the deferred raster path** (L, plan N14; after the TLAS
   update and SVGF).
-- [b] `Shared` **GTAO with bent normals; SSR with Hi-Z pyramids** (L + L, plan N15; after the C++ ambient
-  and IBL; the pyramid is C12's Hi-Z).
+- [ ] `Shared` **Bent normals from the GTAO; SSR with Hi-Z pyramids** (M + L, plan N15; the GTAO is in; the
+  pyramid is C12's Hi-Z).
 - [b] `Shared` **GPU particles** (XL, plan N16; parked behind the P2 work). The Rust half first, as the
   roadmap's compute-playground row.
-- [ ] `Shared` **Reversed-Z for the camera in both renderers** (L, plan N17). Owner 2026-11-19: reversed-Z
-  yes, photometric light units no. Moves depth-reading goldens and passes on each side.
 - [b] `Shared` **Coverage-preserving MASK mips** (M, plan X11; after the texture ingest).
 - [b] `Assets` **The full Rust settings schema as cxx shared structs** (L, plan B10; when the view file
   needs it). The view file waits for this entry, so the owner orders the two.
@@ -292,6 +289,10 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
   evicts and GPU-copies material mips since 04f7a0e; bindless is blocked on slangc's WGSL output
   (no `binding_array`, no `NonUniformResourceIndex`; OxidANT's `BACKLOG.md`, "Texture streaming
   past the mip tail").
+- **[P2] Sky visibility for the raster modes.** The baked sky and the sunlit ground light a surface as if nothing stood
+  around it. With the same shadows in both, the Colosseum's arena strays 42 levels of 255 (rms) from the path tracer;
+  four open views stray 12 to 25. Rust's BVH could bake a coarse grid per scene, off the render thread, of how much sky
+  and ground each point sees. Both renderers would scale the two by it.
 - **[P3] Golden-image CI** with reference images per GPU vendor, to catch shader regressions the
   driver-independent structural assertions miss.
 - **[P3] The Rust editor's POST panel shows no adapted EV** (S). The C++ editor's Adapted row reads
@@ -360,9 +361,9 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
 - **[P3] SSAO's two half-resolution targets with SSAO off**: they still exist while its prepass depth does not.
 - **[P3] Per-cascade culling** would need one pass per cascade instead of multiview; every Dinosaurs mesh lies in
   every cascade, so measure it only on a scene whose meshes miss the near cascades (Sponza).
-- **[P3] The whole GPU suite under GPU-AV, monthly.** The weekly `gpu-av` job (X6) runs eight goldens: 571 s of
-  ctest in CI, 607 s against 319 s without GPU-AV on 6 aarch64 cores. The other GPU tests read the same buffers
-  through other paths (clouds, sky, picking, hot reload); a monthly dispatch over every GPU test with
+- **[P3] The whole GPU suite under GPU-AV, monthly.** The weekly `gpu-av` job (X6) runs nine goldens. The first
+  eight took 571 s of ctest in CI, 607 s against 319 s without GPU-AV on 6 aarch64 cores. The other GPU tests read the
+  same buffers through other paths (clouds, sky, picking, hot reload); a monthly dispatch over every GPU test with
   `VK_KHRONOS_VALIDATION_GPUAV_ENABLE=1` would cost about twice clang-tests' GPU run.
 - **[P3] Bound-checked material reads.** GPU-AV reports only a read outside every buffer: a planted read one past
   each mesh's last material went unreported, and only the goldens' pixels caught it. A debug-only check of the

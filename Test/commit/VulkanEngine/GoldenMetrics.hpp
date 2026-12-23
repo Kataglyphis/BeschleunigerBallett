@@ -12,6 +12,9 @@
 
 #include <glm/glm.hpp>
 
+// The leaf alone: tools without Vulkan's headers include this file.
+#include "../../../third_party/OxidANT/shaders/common/scene_depth.slang"
+
 namespace Kataglyphis::Test::GoldenMetrics {
 
 // A rectangular pixel region, half-open in both axes: [x0,x1) x [y0,y1).
@@ -282,7 +285,7 @@ struct GroundShadowPrediction
     std::vector<glm::vec3> world;
 };
 
-// `inv_view_proj` maps Vulkan NDC (y down, depth 0..1) to world space, as the renderer's camera matrices do.
+// `inv_view_proj` maps Vulkan NDC (y down, reversed depth) to world space, as the renderer's camera matrices do.
 inline GroundShadowPrediction predict_ground_shadow(const glm::mat4 &inv_view_proj,
   uint32_t w,
   uint32_t h,
@@ -297,8 +300,8 @@ inline GroundShadowPrediction predict_ground_shadow(const glm::mat4 &inv_view_pr
         for (uint32_t x = 0; x < w; ++x) {
             const float ndc_x = (static_cast<float>(x) + 0.5F) / static_cast<float>(w) * 2.0F - 1.0F;
             const float ndc_y = (static_cast<float>(y) + 0.5F) / static_cast<float>(h) * 2.0F - 1.0F;
-            const glm::vec4 near_h = inv_view_proj * glm::vec4(ndc_x, ndc_y, 0.0F, 1.0F);
-            const glm::vec4 far_h = inv_view_proj * glm::vec4(ndc_x, ndc_y, 1.0F, 1.0F);
+            const glm::vec4 near_h = inv_view_proj * glm::vec4(ndc_x, ndc_y, NEAR_DEPTH, 1.0F);
+            const glm::vec4 far_h = inv_view_proj * glm::vec4(ndc_x, ndc_y, FAR_DEPTH, 1.0F);
             const glm::vec3 origin = glm::vec3(near_h) / near_h.w;
             const glm::vec3 dir = glm::vec3(far_h) / far_h.w - origin;
             if (std::abs(dir.y) < 1e-8F) { continue; }

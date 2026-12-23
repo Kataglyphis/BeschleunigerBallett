@@ -25,7 +25,9 @@ The Slang modules under `common/` that entry points import and never emit direct
   the faces as `sky.slang` draws them, without the sun `fs_find_sun` finds in them.
   OxidANT's `third_party/OxidANT/shaders/common/sun_mask.slang` caps 10 degrees around
   the sun at the 12-degree ring and fades the cap out by the ring, so the
-  directional Sun alone lights with it. A switched-off skybox lights with the analytic sky. In
+  directional Sun alone lights with it. A photo's own ground is dark, so OxidANT's `ground_light` puts one of albedo 0.3
+  under it, lit by the scene's Sun (`SceneUBO::skyGround`), as the computed sky has one.
+  A switched-off skybox lights with the analytic sky. In
   OxidANT `forward_lighting.slang` and the tracer's `trace_shading.slang` call
   it over their own maps. The path tracers get the sky through their bounces'
   misses. Both.
@@ -39,6 +41,11 @@ The Slang modules under `common/` that entry points import and never emit direct
   eye), over `scene_types.slang`'s `clip_to_world(GlobalUBO)`, the product of the
   two inverses the UBO carries. In OxidANT the tracer, the sky and the cloud
   march. Both.
+- `third_party/OxidANT/shaders/common/scene_depth.slang` — the camera's depth, reversed: `NEAR_DEPTH` 1 on the near plane
+  and `FAR_DEPTH` 0 on the far one, which a cleared buffer and a traced miss hold. A float is finest near 0, where the
+  projection crowds the distance. `Src/GraphicsEngineVulkan/common/SceneDepth.hpp` includes the same file and names the
+  passes' depth tests, `kNearer` and `kNearerOrLevel`; the projection is `render_core::lens`, through the bridge. Shadow
+  maps keep 0 at the light. Both.
 - `third_party/OxidANT/shaders/common/trace_constants.slang` — every secondary ray's bounds:
   `TRACE_TMIN` 0.001, `TRACE_TMAX` 10000, `TRACE_SURFACE_OFFSET` 0.0001 along
   the face normal, and `TRACE_LIGHT_SPAN` (1 - 1e-4), where a punctual light's
@@ -68,8 +75,14 @@ The Slang modules under `common/` that entry points import and never emit direct
   taken from the shading normal and the affine light matrix, so no derivatives
   are needed. Taps go through the `IShadowTaps` interface, whose
   implementations bounds-check in the sampling statement:
-  `cascaded_shadow.slang`'s `CombinedTaps` (the C++ forward and deferred
-  paths) and OxidANT's `third_party/OxidANT/shaders/forward/forward_lighting.slang`. Both.
+  `cascaded_shadow.slang`'s `UboCascadeMap` (the C++ forward and deferred
+  paths) and OxidANT's `third_party/OxidANT/shaders/forward/forward_lighting.slang`. It filters for a sun without a size. Both.
+- `third_party/OxidANT/shaders/common/soft_shadow.slang` — the filter for a sun with a size. `soft_visibility` reads the
+  map 24 times for what blocks the receiver, over the cone the sun's disk opens, then compares 32 taps over a disk as
+  wide as the penumbra, or as the PCF radius where that is wider (`pcf_disk_radius`). Both.
+- `third_party/OxidANT/shaders/common/sun_disk.slang` — the same sun for shadow rays: a direction towards a point of its
+  disk (`sun_disk_direction`), and a ray-traced pixel's 4 rays near the rim and one inside, with 11 more where those
+  disagree (`sun_ray_point`, `sun_rays_agree`). `raytrace.rchit.slang` and both path tracers import it. Both.
 - `third_party/OxidANT/shaders/common/punctual_light.slang` — `KHR_lights_punctual` as both renderers
   shade it. The C++ engine reads it through `Resources/ShadersSlang/common/punctual_lights.slang`,
   which owns set 0's `PUNCTUAL_LIGHTS_BINDING` (a count row, then the four
@@ -92,8 +105,8 @@ The Slang modules under `common/` that entry points import and never emit direct
 - `third_party/OxidANT/shaders/common/cascade_visibility.slang` — the sun's cascades for both. It holds the split selection, a cascade's hit (map uv through `fullscreen_ndc_to_uv`, depth and
   whether its box holds the point), `find_cascade`'s search (the selected
   cascade, else the first coarser box that holds the point, through each
-  renderer's `ICascadeSpaces`), the slope bias and `cascade_visibility`'s
-  PCF over `shadow_pcf.slang`. `cascaded_visibility` over a renderer's `ICascadeMap` fades each cascade into the
+  renderer's `ICascadeSpaces`), the slope bias and `cascade_visibility`, which filters through `shadow_pcf.slang` under a
+  hard sun and `soft_shadow.slang` under one with a size. `cascaded_visibility` over a renderer's `ICascadeMap` fades each cascade into the
   next across the last `CASCADE_FADE_PERCENT` of its slice. A point no box holds counts as lit. Both fit
   the cascades to the scene rect's frustum, not the whole image's. The docks are opaque, and the image's would cost every shown pixel 1.6-1.7x the texel
   size (the default docks at 1200x768), so only ground under them is retried.
@@ -104,9 +117,25 @@ The Slang modules under `common/` that entry points import and never emit direct
 - `third_party/OxidANT/shaders/common/cloud_upsample.slang` — the half-resolution cloud march's nearest
   half-texel depth and its depth-weighted four-texel upsample, behind
   `ICloudUpsampleTexels`, which each renderer's pass implements. Both.
-- `third_party/OxidANT/shaders/common/noise.slang` — 3D simplex noise + fractal Brownian motion, checked
-  on both targets by OxidANT's `third_party/OxidANT/shaders/tests/noise_test.slang`. No production shader
-  imports it yet.
+- `third_party/OxidANT/shaders/common/gtao.slang` — ground-truth ambient occlusion: the horizon on each side of a slice from its
+  samples' heights over the surface (`gtao_rise`, `gtao_horizon`), the light over it (`gtao_visible`), the light a
+  walk outwards loses (`gtao_side` over an `IGtaoSide`, which searches where a sample leaps over an edge and lets a body
+  go on behind its front), and what keeps the half-size result to a pixel's own surface (`gtao_same_surface`,
+  `gtao_upsample` over an `IGtaoTexels`).
+  `ssao.slang` runs it; this engine's forward and deferred lighting upsample through
+  `Resources/ShadersSlang/common/screen_occlusion.slang`. Both.
+- `third_party/OxidANT/shaders/common/temporal.slang` — temporal anti-aliasing's resolve: the space the frames are
+  averaged in (`temporal_shown`, `temporal_radiance`), a pixel's place in the last frame (`temporal_place`), what this
+  frame lets the history hold (`temporal_clip`) and its weight (`temporal_frames`). `temporal_resolve` runs them over
+  `taa.slang`'s `ITemporalTexels`. Both.
+- `third_party/OxidANT/shaders/common/fog.slang` — height fog: the air along a ray (`fog_optical_depth` and its inverse
+  `fog_distance`), what the eye sees through it (`fogged` over an `IFogVolume`), and the volume that holds how much of it
+  the sun reaches (`fog_column` over an `IFogSun`). `Resources/ShadersSlang/compute/fog_volume_pass.slang` fills that
+  volume here and `Resources/ShadersSlang/common/scene_fog.slang` binds it for the passes that read it; the path
+  integrator draws `fog_drawn_distance` instead ([Height fog](fog.md)). Both.
+- `third_party/OxidANT/shaders/common/noise.slang` — 3D simplex noise, fractal Brownian motion and the 8x8 Bayer tile
+  (`bayer_rank`), checked on both targets by OxidANT's `third_party/OxidANT/shaders/tests/noise_test.slang`. The dither
+  and SSAO read the tile; no production shader imports the noise yet.
 - `third_party/OxidANT/shaders/common/fullscreen.slang` — the fullscreen-triangle vertex trick
   (`vid/2*4-1`), used by every fullscreen pass on both sides. Its `uv` is the
   one per-target difference in shared code. uv (0,0) is always the target's
@@ -114,13 +143,17 @@ The Slang modules under `common/` that entry points import and never emit direct
   (`spirv`: `v = (y + 1) / 2`; every other target: `v = 1 - (y + 1) / 2`). The
   WGSL emit is byte-identical to the single formula it replaced.
   `fullscreen_uv_to_ndc` is its exact inverse, switched the same way, for the
-  passes that reconstruct a position from the uv (`deferred.slang` on SPIR-V, `ssao.slang` on WGSL). `fullscreen_ndc_to_uv` is the reverse, for a
+  passes that reconstruct a position from the uv (`deferred.slang` on SPIR-V, `ssao.slang` on both). `fullscreen_ndc_to_uv` is the reverse, for a
   projected point's texel (`ssao.slang`, `gpu_cull.slang`).
   `BuildIntegrity.NoShaderRedeclaresTheFullscreenUvMapping` fails on a
   hand-written copy in a `fullscreen` importer. A wrong V mirrors the frame
   about its horizontal centre line, which a vertically symmetric test scene
   cannot show; `GoldenRender.WorldUpIsScreenUp` (C++) and
   `world_up_is_screen_up` (OxidANT `third_party/OxidANT/crates/webgpu_renderer/tests/headless.rs`) pin it.
+- `third_party/OxidANT/shaders/common/vertex_pose.slang` — how a pose moves a vertex. `blend_joints` blends its four
+  joints' matrices, and `posed_normal` and `posed_tangent` bring its frame along. This engine's
+  `Resources/ShadersSlang/compute/pose_vertices.slang` writes the posed vertices once a frame ([Animation](animation.md)); OxidANT's
+  `third_party/OxidANT/shaders/forward/forward.slang` skins in its vertex stages. Both.
 - `Resources/ShadersSlang/common/material_fetch.slang` — the `objectDescription` binding and the
   `fetch_object_description`/`fetch_material` lookups on it. Spirv only: the
   raster (`rasterizer.slang`, `deferred.slang`, `shadow_map.slang`),
@@ -156,9 +189,15 @@ The Slang modules under `common/` that entry points import and never emit direct
 - `third_party/OxidANT/shaders/common/drawn_sky.slang` — the sky both renderers draw per direction. `third_party/OxidANT/shaders/sky/sky.slang`'s fragment and both path tracers' camera misses read it,
   with the disabled sky's navy (`SKYBOX_DISABLED`). `BuildIntegrity.CloudAmbientNavyIsTheDisabledSkyDisplay` holds it to
   `render_core`'s `SKY_OFF_DISPLAY`, the value the C++ navy is built from. Both.
+- `third_party/OxidANT/shaders/common/sky_view.slang` — the computed sky, a clear day's after Hillaire (2020), read
+  from one 64 by 96 table. `kataglyphis_render_core::atmosphere` bakes it on the CPU and `ComputedSky` uploads it. `sky_view_place` finds a direction's
+  texel by its azimuth from the sun and its height over the horizon, `sky_view_radiance` blends the four about it and
+  `sky_view_sun` adds the disk to what a camera sees. The sky pass, the path tracer's camera misses and
+  `ibl.slang`'s `fs_sky_view_to_cube`, `AmbientMaps`'s bake of it, implement its `ISkyViewTexels`. Both.
 - `third_party/OxidANT/shaders/common/photo_sky.slang` — `turn_about_up`, the photo sky's turn about up. It
   puts the photo's sun under the light's azimuth. `sky.slang` turns by `mode.y`, the path tracer's camera
-  miss by the `skybox_yaw` push constant, and `ibl.slang`'s `fs_skybox_to_cube` by the bake's yaw.
+  miss by the `skybox_yaw` push constant, and `ambient.slang` and the path tracer's bounce misses turn what they
+  read from the baked maps by `iblParams.z`.
   `SkyBox::skyYaw` takes the yaw from OxidANT's `render_core::photo_sun`, which finds the photo's sun once
   per load. Both.
 - `Resources/ShadersSlang/common/traced_hit.slang` — this engine's ray-traced hit. `traced_surface` fetches a committed triangle's vertices and material at

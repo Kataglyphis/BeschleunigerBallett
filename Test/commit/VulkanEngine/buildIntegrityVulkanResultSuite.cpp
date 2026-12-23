@@ -391,15 +391,13 @@ TEST(BuildIntegrity, CommandBufferFailurePathsDoNotLeaveHalfBuiltResources)
           << "createTLAS's blas.size() guard must appear before the first blas[...] index";
     }
 
-    const fs::path clouds_path =
-      repo_root / "Src" / "GraphicsEngineVulkan" / "scene" / "atmospheric_effects" / "clouds" / "Clouds.cpp";
-    const auto clouds_source_opt = readFileText(clouds_path);
-    ASSERT_TRUE(clouds_source_opt.has_value()) << "missing " << clouds_path.string();
-    const std::string &clouds_source = *clouds_source_opt;
-
-    EXPECT_EQ(clouds_source.find("return nullptr;"), std::string::npos)
-      << "Clouds.cpp must not return a null texture from createStorageTexture - a half-initialized clouds "
-         "subsystem has no defined rendering behaviour, so a failed command buffer must vkFail instead";
+    const fs::path storage_path = repo_root / "Src" / "GraphicsEngineVulkan" / "renderer" / "StorageTexture.ixx";
+    const auto storage_source = readFileText(storage_path);
+    ASSERT_TRUE(storage_source.has_value()) << "missing " << storage_path.string();
+    EXPECT_EQ(storage_source->find("return nullptr;"), std::string::npos)
+      << "createStorageTexture must not return a null texture - a half-initialized clouds or fog stage has no "
+         "defined rendering behaviour, so a failed command buffer must vkFail instead";
+    EXPECT_NE(storage_source->find("vkFail("), std::string::npos) << "createStorageTexture no longer fails loudly";
 }
 
 // uploadRgba must consume the submit result, or a failed upload reports success with an unwritten image bound.

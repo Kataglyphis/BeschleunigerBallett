@@ -8,11 +8,13 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <string>
 
 #include <nlohmann/json.hpp>
 
 #include "RepoFiles.hpp"
+#include "common/SceneUboMarshal.hpp"
 
 import kataglyphis.vulkan.frustum;
 
@@ -285,8 +287,10 @@ namespace {
 glm::vec3 json_vec3(const nlohmann::json &value)
 { return { value[0].get<float>(), value[1].get<float>(), value[2].get<float>() }; }
 
-// The view-projection a shared frustum entry names: right-handed look-at, clip depth 0..1 as the engine builds it.
-glm::mat4 shared_view_projection(const nlohmann::json &frustum)
+enum class Lens : std::uint8_t { Camera, Light };
+
+// The view-projection a shared frustum entry names: right-handed look-at, clip depth 0..1, which the camera has reversed.
+glm::mat4 shared_view_projection(const nlohmann::json &frustum, Lens lens)
 {
     if (frustum["kind"] == "matrix") {
         // Rows as written; glm's constructor takes columns.
@@ -309,10 +313,12 @@ glm::mat4 shared_view_projection(const nlohmann::json &frustum)
                  frustum["far"].get<float>())
                * view;
     }
-    return glm::perspective(glm::radians(frustum["fov_y_deg"].get<float>()),
-             frustum["aspect"].get<float>(),
-             frustum["near"].get<float>(),
-             frustum["far"].get<float>())
+    const auto fov = frustum["fov_y_deg"].get<float>();
+    const auto aspect = frustum["aspect"].get<float>();
+    const auto near_plane = frustum["near"].get<float>();
+    const auto far_plane = frustum["far"].get<float>();
+    return (lens == Lens::Camera ? Kataglyphis::makeVulkanProjection(fov, aspect, near_plane, far_plane)
+                                 : glm::perspective(glm::radians(fov), aspect, near_plane, far_plane))
            * view;
 }
 
@@ -334,10 +340,14 @@ TEST(FrustumUnit, ReachesEverySharedVerdictOxidantsFrustumReaches)
         const std::string name = entry["name"].get<std::string>();
         const std::string frustum = entry["frustum"].get<std::string>();
         ASSERT_TRUE(vectors["frusta"].contains(frustum)) << name << " names an unknown frustum " << frustum;
-        const FrustumPlanes planes = extractFrustumPlanes(shared_view_projection(vectors["frusta"][frustum]));
+        const auto planes_of = [&](Lens lens) {
+            return extractFrustumPlanes(shared_view_projection(vectors["frusta"][frustum], lens));
+        };
+        const FrustumPlanes light = planes_of(Lens::Light);
         const AABB box{ json_vec3(entry["min"]), json_vec3(entry["max"]) };
-        EXPECT_EQ(isVisible(planes, box), entry["visible"].get<bool>()) << name << ": isVisible";
-        EXPECT_EQ(Kataglyphis::isVisibleAsShadowCaster(planes, box), entry["caster"].get<bool>())
+        EXPECT_EQ(isVisible(planes_of(Lens::Camera), box), entry["visible"].get<bool>()) << name << ": the camera's";
+        EXPECT_EQ(isVisible(light, box), entry["visible"].get<bool>()) << name << ": a light's";
+        EXPECT_EQ(Kataglyphis::isVisibleAsShadowCaster(light, box), entry["caster"].get<bool>())
           << name << ": isVisibleAsShadowCaster";
     }
 }

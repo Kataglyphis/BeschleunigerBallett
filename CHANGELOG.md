@@ -12,6 +12,29 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Changed (2026-12-23, the weekly riscv64 GPU run has room for the new tests)
+
+- Eight raster shards instead of four. The slowest had come to 5 h 02 of the job's 6 h (run 50427400883), and by its
+  times the new goldens would have taken it past them. The occlusion corner has a shard of its own.
+
+### Added (2026-12-23, posed vertices under GPU-assisted validation)
+
+- The Sunday job that checks raw buffer addresses on the device also draws the animated scene. The pose pass reads four
+  buffers and writes the vertices through such addresses, and none of the job's eight tests ran it.
+
+### Fixed (2026-12-23, an editor test could lose its click)
+
+- `ImGuiInputDriver` keeps the display's own events from the window it drives. The GPU tests share one display, so a window that
+  another test opened could take the pointer between a hover and its press. `AQualityPresetPressSetsItsKnobsAndAnEditIsCustom`
+  failed that way once.
+
+### Added (2026-12-23, light off the ground under a photo sky)
+
+- **A photo sky stands over a sunlit ground**, as the computed one does, in every mode: albedo 0.3 under the scene's
+  Sun, scaled by Ambient like the sky. Undersides were nearly black, since a photo's own ground is dark. The rule is
+  OxidANT's, so both renderers light a scene alike.
+- `SceneUBO` holds the ground's light (`skyGround`), 640 bytes in all.
+
 ### Changed (2026-12-23, pull requests build with GCC)
 
 - A pull request and a push to `develop` also run the `gcc` job: the GCC build, its CPU tests and coverage. #136 broke
@@ -110,6 +133,111 @@ the GitHub releases themselves.
 
 - The sweep passed `-Configurations` and its value on as plain words, so the container build took them for its own first
   parameters and stopped at `-Isolation`. It now passes them by name.
+
+### Added (2026-12-22, glTF animation)
+
+- **The Vulkan engine plays a glTF's clips**: node transforms, skins, morph targets and lights, in forward, deferred, ray
+  traced and path traced. It showed the file's first pose only. OxidANT's Rust keeps the clock and samples the pose, the
+  code the WebGPU renderer plays; one compute pass moves the vertices, and a traced frame updates the moved meshes' BLAS
+  in place ([Animation](docs/source/animation.md)).
+- The Model tab's ANIMATION section lists the clips, starts the one pressed, holds the pose and sets the time and the speed.
+  A loaded scene starts its first clip.
+- The timing panel and `KATAGLYPHIS_GPU_TIMING_JSON` have the `Pose` pass.
+
+### Changed (2026-12-22, ground-truth ambient occlusion)
+
+- **SSAO is ground-truth ambient occlusion**, OxidANT's `gtao.slang`, in both renderers. A corner darkens as rays cast
+  from it find, a flat surface keeps all its light at any angle, and the occlusion stops at the silhouette in front of
+  it. The floor is dark deep under a car, too ([Post-processing](docs/source/post-processing.md)).
+- The Renderer tab has an SSAO radius, 0.1 to 5 scene units, 0.6 as before.
+- `SsaoStage`'s two half-size targets are RG16F: the occlusion and the nearness of its surface, 1.5 B/px more.
+- `GoldenRender.SsaoLeavesACornerTheLightThatRaysFind` compares each corner pixel with 576 cast rays.
+
+### Added (2026-12-22, a sun with a size)
+
+- **Shadows soften with the distance to what casts them**, in forward, deferred, ray traced and path traced, through the
+  same OxidANT shaders as the WebGPU renderer's. The Sun tab's Size is the sun's diameter in degrees: 0.53 by default,
+  the real one, up to 10; 0 gives the hard sun as before.
+- The cascades search for blockers and fill a disk as wide as their penumbra (`soft_shadow.slang`). The PCF radius is now
+  the least an edge is softened. The ray-traced mode sends 5 shadow rays at the sun instead of 1, and 11 more where they
+  disagree; the path tracer aims each at a random point of the disk (`sun_disk.slang`).
+- The Sun tab's Soft edges switch leaves the size out of the shadow maps' filter, which then reads them (2r+1)² times a
+  pixel instead of 24 to 56 times. The Low and Medium presets switch it off; traced rays always go by the size.
+- `GoldenRender.AShadowsEdgeSpreadsOverTheSunsDiskInEveryMode` compares each mode's penumbra with its closed form.
+
+### Added (2026-12-22, a sky computed from the air)
+
+- **A third sky beside the photo and the navy: a clear day's, after Hillaire (2020).** The Sky tab's Sky row picks it and
+  Haze sets the dust and water in the air (0 to 10 times a clear day's). It follows the Sun: blue at noon, red at the
+  horizon, dark once it has set. The air dims and reddens the Sun's own light too. Forward, deferred, ray traced and path
+  traced draw it, mirrors show it, and it lights the scene and the clouds. The photo sky stays the default.
+- OxidANT's Rust computes it for both renderers (`kataglyphis_render_core::atmosphere`): one table of 64 by 96 texels, baked
+  again only when the haze, the Sun's height or its light change. The `sky_bake` stage uploads it and bakes the maps that
+  light the scene into the same frame, so a moved sun waits for nothing.
+- `GoldenRender.EveryModeDrawsTheComputedSkyAndTheSunInIt` and three more hold the drawn sky, a mirror's, a white wall's
+  light and the Sun's own to what the Rust side computes.
+
+### Added (2026-12-22, temporal anti-aliasing)
+
+- **An edge shows each side's exact share of its pixels.** The Renderer tab's Temporal AA averages the last frames, each
+  sampled at another place in its pixels: 64 while the picture stands still, 10 while the camera moves. Forward, deferred
+  and ray traced; the path tracer keeps its own mean. It runs in FXAA's place, off by default and on in the Ultra preset
+  ([Post-processing](docs/source/post-processing.md)).
+- OxidANT's Rust decides each frame's sample, the reprojection and the weight for both renderers
+  (`kataglyphis_render_core::temporal`), and one shader resolves in both (`taa.slang`).
+- F12 averages 16 frames of its own under it, so a shot is as smooth as the screen, whose mean goes on after it.
+- The new `temporal` stage has its own row in the timing panel and in `KATAGLYPHIS_GPU_TIMING_JSON` (`Temporal`).
+- `GoldenRender.TemporalAaReachesAnEdgesExactCoverageInEveryMode` and five more hold still, panned and moved edges to
+  their exact coverage.
+
+### Added (2026-12-22, height fog)
+
+- **Fog lies over the scene's bottom, and the sun's shafts stand in it**, in forward, deferred, ray traced and path traced.
+  The Sky tab's FOG section sets its density, its height and how much brighter it is towards the sun, all measured in
+  the scene's own size. It is off by default ([Height fog](docs/source/fog.md)).
+- OxidANT computes it for both renderers (`fog.slang`, `kataglyphis_render_core::fog`): the air along a ray has a closed
+  form, and a volume of 160 by 96 by 64 texels holds how much of it the sun reaches past the cascades and the clouds. The
+  path tracer finds the shafts with its own rays.
+- The new `fog_volume` stage has its own row in the timing panel and in `KATAGLYPHIS_GPU_TIMING_JSON` (`FogVolume`).
+- `GoldenRender.UnshadowedFogHasItsClosedFormInEveryMode` and four more hold it to the summed air, to the path tracer's
+  shafts and to its place while a clip plays.
+- The clouds' and the fog's storage textures come from one helper (`StorageTexture.ixx`).
+
+### Fixed (2026-12-22, compute reads of the scene's uniforms)
+
+- **Without hardware ray tracing the shared set's uniforms were not visible to compute**, though the clouds' passes read
+  them on every device. Their bindings name the compute stage always now.
+
+### Fixed (2026-12-22, files that animate through an extension)
+
+- A glTF with an animation channel that targets no node loads, as `KHR_animation_pointer` writes them. OxidANT's reader
+  drops that channel with a warning; it refused the whole file.
+
+### Fixed (2026-12-22, path-traced shots)
+
+- **F12 saved one noisy frame while the screen showed a path-traced mean of hundreds.** A shot now takes as many samples a
+  pixel as the screen's mean holds, in at most 64 frames, and the screen's mean goes on after it. Size and frame count
+  come from OxidANT (`kataglyphis_render_core::shot`), so both renderers save the same picture; the engine's copy of the
+  size and the source scan that compared it are gone. `GoldenRender.APathTracedShotHasTheScreensSamples` counts the
+  pixels an edge blends in the PNG.
+
+### Changed (2026-12-22, reversed depth)
+
+- **The camera's depth runs from 1 on the near plane to 0 on the far one**, in both renderers at once, since a float is
+  finest near 0, where the projection crowds the distance. It ran from 0 to 1. The projection is OxidANT's
+  (`render_core::lens`), and the shaders and `common/SceneDepth.hpp` take both ends from one file, `scene_depth.slang`.
+- **The deferred path no longer draws stripes over lit faces.** It rebuilds each position from the depth, and between the
+  planes a loaded scene is framed with the old depth missed by more than the shadows' bias
+  (`GoldenRender.DeferredLightsAFramedSceneAsForwardDoes`).
+- Two surfaces 4 m apart at the far end of an 8 km scene keep their order. They had the same depth, so the last one drawn
+  covered the other (`GoldenRender.ANearerSurfaceFarAwayIsNoTie`).
+- Shadow maps keep 0 at the light.
+
+### Fixed (2026-12-22, the photo sky's light follows the sun)
+
+- Moving the sun turns the photo sky, but the light and reflections baked from it kept the direction the sun had at load.
+  The bake now keeps the photo's own frame and the lookups turn with the sun, in every mode and without a new bake
+  (`GoldenRender.TheSkysLightTurnsWithTheSunInEveryMode`). Cached bakes of the old layout are ignored.
 
 ### Changed (2026-12-22, one click from the docs into the Colosseum)
 

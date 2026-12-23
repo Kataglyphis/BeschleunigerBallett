@@ -247,21 +247,27 @@ TEST(BuildIntegrity, CloudAmbientNavyIsTheDisabledSkyDisplay)
 }
 
 // SkyUniforms.hpp's modes must land in the branches drawn_sky.slang takes for them, which sky.slang hands its mode.
-TEST(BuildIntegrity, SkyModesSelectTheCubeMapAndTheNavyInSkySlang)
+TEST(BuildIntegrity, SkyModesSelectTheirSkiesInSkySlang)
 {
     const fs::path sky_slang_path = sharedSlangRoot() / "sky" / "sky.slang";
     const auto sky_slang = readFileText(sky_slang_path);
     ASSERT_TRUE(sky_slang.has_value()) << "missing " << sky_slang_path.string()
                                        << " - is the OxidANT submodule checked out?";
-    EXPECT_NE(sky_slang->find("drawn_sky(sky.mode.x, cube,"), std::string::npos)
-      << sky_slang_path.string() << " no longer draws drawn_sky() with its mode and its cube map's sample";
-    EXPECT_NE(sky_slang->find("float3 cube = skyboxTex.SampleLevel("), std::string::npos)
-      << sky_slang_path.string() << " no longer samples skyboxTex for drawn_sky()";
-    EXPECT_NE(sky_slang->find("turn_about_up(dir, sky.mode.y)"), std::string::npos)
+    EXPECT_NE(sky_slang->find("drawn_sky(sky.mode.x, image,"), std::string::npos)
+      << sky_slang_path.string() << " no longer draws drawn_sky() with its mode and that mode's image";
+    EXPECT_NE(sky_slang->find("skyboxTex.SampleLevel(skyboxSampler, turn_about_up(dir, sky.mode.y)"), std::string::npos)
       << sky_slang_path.string() << " no longer turns the cube map's lookup by the photo's yaw in mode.y";
     const fs::path sky_path = sharedSlangRoot() / "common" / "drawn_sky.slang";
     const auto contents = readFileText(sky_path);
     ASSERT_TRUE(contents.has_value()) << "missing " << sky_path.string() << " - is the OxidANT submodule checked out?";
+    std::smatch computed;
+    ASSERT_TRUE(std::regex_search(*contents,
+      computed,
+      std::regex(R"(bool\s+sky_is_computed\(float mode\)\s*\{\s*return\s+mode\s*>\s*([0-9.]+)\s*;)")))
+      << sky_path.string() << " no longer tells the computed sky by a threshold on mode";
+    const float computed_above = std::stof(computed[1].str());
+    EXPECT_GT(Kataglyphis::kSkyModeComputed, computed_above);
+    EXPECT_LE(Kataglyphis::kSkyModeSwitchedOff, computed_above);
     std::vector<float> thresholds;
     static const std::regex kBranch(
       R"(if\s*\(\s*mode\s*>\s*([0-9.]+)\s*\)\s*\n(?:\s*//[^\n]*\n)*\s*return\s+([^;]*);)");
@@ -273,7 +279,7 @@ TEST(BuildIntegrity, SkyModesSelectTheCubeMapAndTheNavyInSkySlang)
     ASSERT_EQ(thresholds.size(), 2U) << sky_path.string() << " no longer branches twice on mode";
     // The higher threshold comes first and draws the navy; the lower one decodes the cube map's sample.
     EXPECT_NE(returns[0].find("SKYBOX_DISABLED"), std::string::npos) << returns[0];
-    EXPECT_NE(returns[1].find("aces_tonemap_inverse(cube)"), std::string::npos) << returns[1];
+    EXPECT_NE(returns[1].find("aces_tonemap_inverse(image)"), std::string::npos) << returns[1];
     EXPECT_GT(Kataglyphis::kSkyModeSwitchedOff, thresholds[0]);
     EXPECT_GT(Kataglyphis::kSkyModeCubeMap, thresholds[1]);
     EXPECT_LE(Kataglyphis::kSkyModeCubeMap, thresholds[0]);
