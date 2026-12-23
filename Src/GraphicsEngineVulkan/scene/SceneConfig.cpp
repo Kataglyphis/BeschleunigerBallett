@@ -14,7 +14,7 @@ module;
 #include <utility>
 #include <vector>
 
-#include "common/EnvironmentVariable.hpp"
+#include "shared/util/environment.hpp"
 #include "spdlog/spdlog.h"
 
 module kataglyphis.vulkan.scene_config;
@@ -130,7 +130,7 @@ auto defaultModelRelativePath() -> std::string_view
 auto startupModelRelativePath() -> std::string
 {
     // Tests pick a scene for what it measures: the default skeleton's thin bones cast too little shadow to gate on.
-    if (auto override_path = Kataglyphis::environmentVariable("KATAGLYPHIS_MODEL_OVERRIDE");
+    if (auto override_path = antfrastructure::environment::variable("KATAGLYPHIS_MODEL_OVERRIDE");
       override_path.has_value() && !override_path->empty()) {
         return std::move(*override_path);
     }

@@ -1,7 +1,6 @@
 // The 1.7.0 MSI started the program in bin\ and it found no shader: the resolver must go from the executable, not the cwd.
 
 #include <filesystem>
-#include <fstream>
 #include <optional>
 #include <string>
 #include <system_error>
@@ -9,6 +8,7 @@
 
 #include <gtest/gtest.h>
 
+#include "ScopedTempDir.hpp"
 #include "shared/util/InstallPaths.hpp"
 
 import kataglyphis.shared.util.resource_paths;
@@ -23,40 +23,23 @@ using Kataglyphis::Shared::UserDirectoryKind;
 
 namespace {
 
-// A scratch tree, removed again; the name keeps parallel suites apart.
+// The folders and files an install has, in a tree of its own.
 class ScratchTree
 {
   public:
-    explicit ScratchTree(const std::string &name) : root_(fs::temp_directory_path() / name)
-    {
-        std::error_code error;
-        fs::remove_all(root_, error);
-        fs::create_directories(root_, error);
-    }
-    ~ScratchTree()
-    {
-        std::error_code error;
-        fs::remove_all(root_, error);
-    }
-    ScratchTree(const ScratchTree &) = delete;
-    ScratchTree &operator=(const ScratchTree &) = delete;
+    explicit ScratchTree(const char *name) : root_(name) {}
 
     [[nodiscard]] auto path(const fs::path &relative = {}) const -> fs::path
-    { return relative.empty() ? root_ : root_ / relative; }
-    void file(const fs::path &relative) const
-    {
-        std::error_code error;
-        fs::create_directories((root_ / relative).parent_path(), error);
-        std::ofstream(root_ / relative) << "x";
-    }
+    { return relative.empty() ? root_.path() : root_.path() / relative; }
+    void file(const fs::path &relative) const { antfrastructure::temp_files::write_file(path(relative), "x"); }
     void dir(const fs::path &relative) const
     {
         std::error_code error;
-        fs::create_directories(root_ / relative, error);
+        fs::create_directories(path(relative), error);
     }
 
   private:
-    fs::path root_;
+    Kataglyphis::TestSupport::ScopedTempDir root_;
 };
 
 // The working directory is process-global; the fallback tests move it and must put it back.

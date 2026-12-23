@@ -22,7 +22,7 @@ docs/source/clouds.md | bold-per-k | 4.4
 docs/source/code-quality.md | avg-sentence | 22.3
 docs/source/code-quality.md | long-share | 21.5
 docs/source/code-quality.md | ids-per-k | 10.2
-docs/source/code-quality.md | bold-per-k | 8.0
+docs/source/code-quality.md | bold-per-k | 7.9
 docs/source/container-build-caching.md | avg-sentence | 19.5
 docs/source/container-build-caching.md | long-share | 18.2
 docs/source/container-build-caching.md | ids-per-k | 1.0

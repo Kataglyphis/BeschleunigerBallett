@@ -5,11 +5,11 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
-#include <fstream>
 #include <glm/geometric.hpp>
 #include <glm/glm.hpp>
 #include <string>
-#include <system_error>
+
+#include "ScopedTempDir.hpp"
 
 import kataglyphis.vulkan.camera;
 import kataglyphis.vulkan.gltf_loader;
@@ -22,6 +22,7 @@ using Kataglyphis::FramingSource;
 using Kataglyphis::SceneBounds;
 using Kataglyphis::SceneCamera;
 using Kataglyphis::SceneMetadata;
+using Kataglyphis::TestSupport::ScopedTempDir;
 
 // Colosseum-gltf's bounds, an 8 km ground under a 190 m building, and its Kamera_Arena in the stands.
 constexpr SceneBounds kColosseumBounds{ .valid = true,
@@ -52,31 +53,13 @@ void expectSamePose(const CameraPose &actual, const CameraPose &expected)
     EXPECT_EQ(actual.shadowDistance, expected.shadowDistance);
 }
 
-// A scratch folder, removed with what the test wrote into it.
-struct ScratchDir
+// The name the loader takes for a file it finds in `dir`.
+std::string written(const ScopedTempDir &dir, const char *file, const std::string &text)
 {
-    std::filesystem::path path;
-    explicit ScratchDir(const char *name) : path(std::filesystem::temp_directory_path() / name)
-    {
-        std::error_code ignored;
-        std::filesystem::remove_all(path, ignored);
-        std::filesystem::create_directories(path);
-    }
-    ~ScratchDir()
-    {
-        std::error_code ignored;
-        std::filesystem::remove_all(path, ignored);
-    }
-    ScratchDir(const ScratchDir &) = delete;
-    ScratchDir &operator=(const ScratchDir &) = delete;
-
-    [[nodiscard]] std::string write(const char *file, const std::string &text) const
-    {
-        std::ofstream out(path / file, std::ios::binary);
-        out << text;
-        return (path / file).string();
-    }
-};
+    const std::filesystem::path path = dir.path() / file;
+    antfrastructure::temp_files::write_file(path, text);
+    return path.string();
+}
 
 }// namespace
 
@@ -195,8 +178,8 @@ TEST(SceneFramingUnit, FrameTheSceneReturnsToTheStartViewAndItsFlySpeed)
 // The glTF's cameras, its active one, its copyright and its box reach the loader's metadata.
 TEST(SceneFramingUnit, AGltfsCamerasCreditAndBoundsReachTheLoader)
 {
-    const ScratchDir dir("kat_scene_framing_gltf");
-    const std::string path = dir.write("camera.gltf", R"GLTF({
+    const ScopedTempDir dir("scene-framing-gltf");
+    const std::string path = written(dir, "camera.gltf", R"GLTF({
       "asset": { "version": "2.0", "copyright": "Triangle by Somebody, CC BY 4.0" },
       "scene": 0,
       "scenes": [ { "nodes": [ 0, 1 ], "extras": { "active_camera": "Arena" } } ],
@@ -234,15 +217,15 @@ TEST(SceneFramingUnit, AGltfsCamerasCreditAndBoundsReachTheLoader)
 // An OBJ has no copyright field: AssetANT's ATTRIBUTION.txt beside it credits it, as it does crytek-sponza.
 TEST(SceneFramingUnit, AnObjIsCreditedByTheAttributionBesideIt)
 {
-    const ScratchDir dir("kat_scene_framing_obj");
-    const std::string path = dir.write("triangle.obj", "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
+    const ScopedTempDir dir("scene-framing-obj");
+    const std::string path = written(dir, "triangle.obj", "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
     {
         Kataglyphis::GltfLoader loader;
         ASSERT_TRUE(loader.parseCpu(path));
         EXPECT_TRUE(loader.getMetadata().credit.empty()) << "no attribution, no credit";
     }
-    (void)dir.write(
-      "ATTRIBUTION.txt", "triangle: one triangle\n\nLicense:     CC BY 3.0\nAttribution: (c) 2010 Somebody\n");
+    written(
+      dir, "ATTRIBUTION.txt", "triangle: one triangle\n\nLicense:     CC BY 3.0\nAttribution: (c) 2010 Somebody\n");
     Kataglyphis::GltfLoader loader;
     ASSERT_TRUE(loader.parseCpu(path));
     EXPECT_EQ(loader.getMetadata().credit, "(c) 2010 Somebody, CC BY 3.0");

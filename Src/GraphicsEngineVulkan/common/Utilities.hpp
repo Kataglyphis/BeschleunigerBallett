@@ -6,8 +6,8 @@
 #include <utility>
 #include <vector>
 
-#include "common/EnvironmentVariable.hpp"
 #include "host_device_shared_vars.hpp"
+#include "shared/util/environment.hpp"
 #include <spdlog/spdlog.h>
 #include <vulkan/vulkan.hpp>
 
@@ -56,7 +56,7 @@ template<typename T, typename Count = uint32_t, typename Enumerate>
 inline bool validationLayersEnabled()
 {
 #ifdef NDEBUG
-    static const bool enabled = environmentFlag("KATAGLYPHIS_VULKAN_VALIDATION");
+    static const bool enabled = antfrastructure::environment::flag("KATAGLYPHIS_VULKAN_VALIDATION");
     return enabled;
 #else
     return true;

@@ -1,16 +1,17 @@
 // Shader bytes reach VkShaderModule unvalidated, so the round trip must be byte-exact, not merely crash-free.
 
 #include <cstdint>
-#include <filesystem>
-#include <fstream>
 #include <string>
 #include <vector>
 
 #include <gtest/gtest.h>
 
 #include "fuzztest/fuzztest.h"
+#include "temp_files.hpp"
 
 import kataglyphis.shared.util.file_reader;
+
+using namespace antfrastructure::temp_files;
 
 namespace {
 
@@ -46,21 +47,10 @@ void ReadingAFileReturnsItsBytesExactly(const std::vector<uint8_t> &contents)
 {
     if (contents.size() > 1u << 16) { return; }
 
-    std::error_code ec;
-    const std::filesystem::path dir = std::filesystem::temp_directory_path(ec);
-    if (ec) { return; }
-    const std::filesystem::path path = dir / "kataglyphis_shader_reader_fuzz.bin";
+    const TempPath file(fresh_path("kataglyphis_shader_reader_fuzz", ".bin"));
+    if (!write_file(file.path(), { reinterpret_cast<const char *>(contents.data()), contents.size() })) { return; }
 
-    {
-        std::ofstream out(path, std::ios::binary | std::ios::trunc);
-        if (!out) { return; }
-        if (!contents.empty()) {
-            out.write(reinterpret_cast<const char *>(contents.data()), static_cast<std::streamsize>(contents.size()));
-        }
-        if (!out) { return; }
-    }
-
-    const std::vector<char> read_back = Kataglyphis::Shared::readBinaryFile(path.string());
+    const std::vector<char> read_back = Kataglyphis::Shared::readBinaryFile(file.path().string());
 
     // Size first: a NUL truncation reads far clearer here than deep in the comparison.
     ASSERT_EQ(read_back.size(), contents.size())
@@ -71,8 +61,6 @@ void ReadingAFileReturnsItsBytesExactly(const std::vector<uint8_t> &contents)
         ASSERT_EQ(static_cast<uint8_t>(read_back[i]), contents[i])
           << "byte " << i << " changed on read - binary content is being transformed";
     }
-
-    std::filesystem::remove(path, ec);
 }
 
 FUZZ_TEST(ShaderFileReaderFuzz, ReadingAFileReturnsItsBytesExactly)

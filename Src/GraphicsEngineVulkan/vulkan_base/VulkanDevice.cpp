@@ -3,10 +3,10 @@ module;
 #include "renderer/SwapChainDetails.hpp"
 #include <cstdint>
 
-#include "common/EnvironmentVariable.hpp"
 #include "common/ExtensionSupport.hpp"
 #include "common/Utilities.hpp"
 #include "scene/TextureFit.hpp"
+#include "shared/util/environment.hpp"
 #include "spdlog/spdlog.h"
 #include "vulkan_base/PhysicalDeviceChoices.hpp"
 #include <algorithm>
@@ -30,7 +30,7 @@ import kataglyphis.vulkan.upload_route;
 namespace {
 
 auto readGpuSelectionFromEnvironment() -> std::string
-{ return Kataglyphis::environmentVariable("KATAGLYPHIS_VK_GPU").value_or(""); }
+{ return antfrastructure::environment::variable("KATAGLYPHIS_VK_GPU").value_or(""); }
 
 // Per user: Program Files is read-only, and the cwd of a shortcut is no place for state; empty when there is none.
 auto pipelineCacheFilePath() -> std::filesystem::path
@@ -186,7 +186,7 @@ void Kataglyphis::VulkanDevice::get_physical_device()
 {
     const GpuSelectionMode selection_mode = parseGpuSelectionMode(readGpuSelectionFromEnvironment());
     const std::optional<std::string> requested =
-      adapterRequestName(std::nullopt, environmentVariable(std::string(kAdapterEnv).c_str()));
+      adapterRequestName(std::nullopt, antfrastructure::environment::variable(std::string(kAdapterEnv)));
 
     std::vector<vk::PhysicalDevice> device_list =
       vkCheck(instance->getVulkanInstance().enumeratePhysicalDevices(), "Failed to enumerate Vulkan physical devices!");
@@ -393,7 +393,7 @@ void Kataglyphis::VulkanDevice::create_logical_device()
     deviceSupportsImageCubeArray = available_features2.features.imageCubeArray == VK_TRUE;
     deviceSupportsSamplerAnisotropy = available_features2.features.samplerAnisotropy == VK_TRUE;
     // A test knob: llvmpipe has both indexing features, and only this makes it create and draw the twins.
-    const bool forceUniformTextureIndex = environmentFlag("KATAGLYPHIS_FORCE_UNIFORM_TEXTURE_INDEX");
+    const bool forceUniformTextureIndex = antfrastructure::environment::flag("KATAGLYPHIS_FORCE_UNIFORM_TEXTURE_INDEX");
     deviceMaterialTextureIndexing =
       materialTextureIndexingFor(available_features2.features, available_features12, forceUniformTextureIndex);
     spdlog::log(
