@@ -12,6 +12,11 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Changed (2026-12-23, the weekly riscv64 GPU run has room for the new tests)
+
+- Eight raster shards instead of four. The slowest had come to 5 h 02 of the job's 6 h (run 50427400883), and by its
+  times the new goldens would have taken it past them. The occlusion corner has a shard of its own.
+
 ### Added (2026-12-23, posed vertices under GPU-assisted validation)
 
 - The Sunday job that checks raw buffer addresses on the device also draws the animated scene. The pose pass reads four
