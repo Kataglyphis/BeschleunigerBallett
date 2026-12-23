@@ -12,6 +12,11 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Fixed (2026-12-23, the GCC build with the shared test headers)
+
+- The GCC header units ignore the include folder `Test/shared`. Only the test targets have it, so the tests built a second
+  set of units, and GCC refused to mix it with the engine's ("CRC mismatch").
+
 ### Fixed (2026-12-23, the riscv64 build finds the C++ standard module)
 
 - With the new CI image, CMake stopped at its first compiler check: `Cannot find source file: .../bits/std.cc`. The
