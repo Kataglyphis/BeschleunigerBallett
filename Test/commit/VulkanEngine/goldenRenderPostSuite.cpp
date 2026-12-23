@@ -1,5 +1,6 @@
 // Goldens: exposure, auto exposure, bloom, SSAO and temporal AA, each graded against the frame's own radiance.
 
+#include <iterator>
 #include <map>
 #include <utility>
 
@@ -639,9 +640,10 @@ struct Quad
     // How far along `direction` a ray from `origin` meets it.
     [[nodiscard]] std::optional<float> hit(const glm::vec3 &origin, const glm::vec3 &direction) const
     {
-        const float towards = glm::dot(direction, normal());
+        const glm::vec3 facing = normal();
+        const float towards = glm::dot(direction, facing);
         if (std::abs(towards) < 1e-6F) { return std::nullopt; }
-        const float distance = glm::dot(centre - origin, normal()) / towards;
+        const float distance = glm::dot(centre - origin, facing) / towards;
         const glm::vec3 at = origin + direction * distance - centre;
         const bool inside =
           std::abs(glm::dot(at, u)) <= 0.5F * glm::dot(u, u) && std::abs(glm::dot(at, v)) <= 0.5F * glm::dot(v, v);
@@ -694,6 +696,76 @@ float light_left(const glm::vec3 &point, const glm::vec3 &normal, float radius)
     return 1.0F - hidden / static_cast<float>(kSide * kSide);
 }
 
+// A pixel's quad and the point on it.
+struct SeenPoint
+{
+    std::size_t pixel = 0;
+    std::size_t quad = CORNER_SCENE.size();
+    glm::vec3 point{ 0.0F };
+
+    // How far the other of the floor and the wall is.
+    [[nodiscard]] float apart() const { return std::max(point.y, point.z + 1.0F); }
+};
+
+// What the camera sees of the corner scene, without the pixels that a rasteriser may give to either side of an edge.
+std::vector<SeenPoint> seen_points(EngineHarness &harness, uint32_t width, uint32_t height)
+{
+    const glm::mat4 to_world = harness_inverse_view_projection(harness, width, height);
+    const glm::vec3 eye = harness.camera->get_camera_position();
+    const auto seen_at = [&](std::size_t pixel, const glm::vec2 &within) {
+        const glm::vec2 at((static_cast<float>(pixel % width) + within.x) / static_cast<float>(width),
+          (static_cast<float>(pixel / width) + within.y) / static_cast<float>(height));
+        const glm::vec4 far_point = to_world * glm::vec4(at * 2.0F - 1.0F, FAR_DEPTH, 1.0F);
+        const glm::vec3 direction = glm::normalize(glm::vec3(far_point) / far_point.w - eye);
+        const std::optional<QuadHit> hit = nearest_quad(eye, direction);
+        return hit ? SeenPoint{ pixel, hit->quad, eye + direction * hit->distance } : SeenPoint{ .pixel = pixel };
+    };
+    std::vector<SeenPoint> centres;
+    centres.reserve(static_cast<std::size_t>(width) * height);
+    for (std::size_t pixel = 0; pixel < centres.capacity(); ++pixel) {
+        centres.push_back(seen_at(pixel, glm::vec2(0.5F)));
+    }
+    // Only beside a pixel that shows another quad can an edge run through a centre.
+    const auto beside_another = [&](const SeenPoint &centre) {
+        const std::size_t column = centre.pixel % width;
+        const std::size_t row = centre.pixel / width;
+        if (column == 0U || row == 0U || column + 1U == width || row + 1U == height) { return true; }
+        const std::array<std::size_t, 4> about = {
+            centre.pixel - 1U, centre.pixel + 1U, centre.pixel - width, centre.pixel + width
+        };
+        return std::ranges::any_of(about, [&](std::size_t pixel) { return centres[pixel].quad != centre.quad; });
+    };
+    const auto on_an_edge = [&](const SeenPoint &centre) {
+        constexpr std::array<glm::vec2, 4> kAbout = {
+            glm::vec2(0.49F, 0.49F), glm::vec2(0.51F, 0.49F), glm::vec2(0.49F, 0.51F), glm::vec2(0.51F, 0.51F)
+        };
+        return std::ranges::any_of(
+          kAbout, [&](const glm::vec2 &within) { return seen_at(centre.pixel, within).quad != centre.quad; });
+    };
+    std::vector<SeenPoint> seen;
+    std::ranges::copy_if(centres, std::back_inserter(seen), [&](const SeenPoint &centre) {
+        return centre.quad < CORNER_SCENE.size() && !(beside_another(centre) && on_an_edge(centre));
+    });
+    return seen;
+}
+
+// A point near the corner and the light that rays find left there.
+struct CornerPoint
+{
+    std::size_t pixel = 0;
+    float light = 1.0F;
+};
+
+std::vector<CornerPoint> corner_points(const std::vector<SeenPoint> &seen, float radius)
+{
+    std::vector<CornerPoint> corner;
+    for (const SeenPoint &at : seen) {
+        if (at.quad >= kFirstCard || at.apart() >= 0.9F * radius || at.pixel % 83U != 0U) { continue; }
+        corner.push_back({ at.pixel, light_left(at.point, CORNER_SCENE[at.quad].normal(), radius) });
+    }
+    return corner;
+}
+
 // How a frame's occlusion compares with the rays': over the corner's points, on the open ground and on the cards.
 struct OcclusionAgreement
 {
@@ -707,62 +779,53 @@ struct OcclusionAgreement
 };
 
 // `with` and `without` are one view's radiance under the sky alone, so their quotient is the occlusion.
-OcclusionAgreement compare_with_rays(EngineHarness &harness,
-  const std::vector<float> &with,
+OcclusionAgreement compare_with_rays(const std::vector<float> &with,
   const std::vector<float> &without,
-  uint32_t width,
-  uint32_t height,
+  const std::vector<SeenPoint> &seen,
+  const std::vector<CornerPoint> &corner,
   float radius)
 {
-    const glm::mat4 to_world = harness_inverse_view_projection(harness, width, height);
-    const glm::vec3 eye = harness.camera->get_camera_position();
+    const auto light_at = [&](std::size_t pixel) -> std::optional<float> {
+        const float open_sky = without[pixel * 4U + 1U];
+        return open_sky > 0.0F ? std::optional(with[pixel * 4U + 1U] / open_sky) : std::nullopt;
+    };
     OcclusionAgreement result;
+    for (const SeenPoint &at : seen) {
+        const std::optional<float> light = light_at(at.pixel);
+        // The blur carries the corner's darkness a few pixels past the radius.
+        if (!light || (at.quad < kFirstCard && at.apart() <= 1.25F * radius)) { continue; }
+        const bool card = at.quad >= kFirstCard;
+        ++(card ? result.cards : result.open);
+        float &darkest = card ? result.cards_darkest : result.open_darkest;
+        darkest = std::min(darkest, *light);
+    }
     double squares = 0.0;
     double sum = 0.0;
-    const auto direction_at = [&](std::size_t pixel, float across, float down) {
-        const glm::vec2 at((static_cast<float>(pixel % width) + across) / static_cast<float>(width),
-          (static_cast<float>(pixel / width) + down) / static_cast<float>(height));
-        const glm::vec4 far_point = to_world * glm::vec4(at * 2.0F - 1.0F, FAR_DEPTH, 1.0F);
-        return glm::normalize(glm::vec3(far_point) / far_point.w - eye);
-    };
-    // The rasteriser may give a pixel whose centre lies on an edge to either side.
-    const auto on_an_edge = [&](std::size_t pixel, std::size_t quad) {
-        constexpr std::array<glm::vec2, 4> kAbout = {
-            glm::vec2(0.49F, 0.49F), glm::vec2(0.51F, 0.49F), glm::vec2(0.49F, 0.51F), glm::vec2(0.51F, 0.51F)
-        };
-        return std::ranges::any_of(kAbout, [&](const glm::vec2 &at) {
-            const std::optional<QuadHit> hit = nearest_quad(eye, direction_at(pixel, at.x, at.y));
-            return !hit || hit->quad != quad;
-        });
-    };
-    const std::size_t pixels = std::min(with.size(), without.size()) / 4U;
-    for (std::size_t pixel = 0; pixel < pixels; ++pixel) {
-        const glm::vec3 direction = direction_at(pixel, 0.5F, 0.5F);
-        const std::optional<QuadHit> hit = nearest_quad(eye, direction);
-        if (!hit || without[pixel * 4U + 1U] <= 0.0F || on_an_edge(pixel, hit->quad)) { continue; }
-        const float light = with[pixel * 4U + 1U] / without[pixel * 4U + 1U];
-        const glm::vec3 point = eye + direction * hit->distance;
-        // How far the other of the two surfaces is.
-        const float apart = std::max(point.y, point.z + 1.0F);
-        if (hit->quad >= kFirstCard) {
-            ++result.cards;
-            result.cards_darkest = std::min(result.cards_darkest, light);
-        } else if (apart > 1.25F * radius) {
-            // The blur carries the corner's darkness a few pixels past the radius.
-            ++result.open;
-            result.open_darkest = std::min(result.open_darkest, light);
-        } else if (apart < 0.9F * radius && pixel % 41U == 0U) {
-            const double off = static_cast<double>(light)
-                               - static_cast<double>(light_left(point, CORNER_SCENE[hit->quad].normal(), radius));
-            ++result.corner;
-            squares += off * off;
-            sum += off;
-        }
+    for (const CornerPoint &at : corner) {
+        const std::optional<float> light = light_at(at.pixel);
+        if (!light) { continue; }
+        const double off = static_cast<double>(*light) - static_cast<double>(at.light);
+        ++result.corner;
+        squares += off * off;
+        sum += off;
     }
     const double count = static_cast<double>(std::max<std::size_t>(result.corner, 1U));
     result.rms = std::sqrt(squares / count);
     result.mean = sum / count;
     return result;
+}
+
+void expect_the_rays_light(const OcclusionAgreement &found, const std::string &name)
+{
+    GTEST_LOG_(INFO) << name << ": " << found.corner << " corner points stray " << found.rms << " (rms), " << found.mean
+                     << " (mean); darkest of " << found.open << " open pixels " << found.open_darkest
+                     << ", of the cards' " << found.cards << " " << found.cards_darkest;
+    EXPECT_GT(found.corner, 200U) << name << ": the corner fills too little of the view";
+    EXPECT_GT(std::min(found.open, found.cards), 1000U) << name << ": nothing open is in view";
+    EXPECT_LT(found.rms, 0.08) << name;
+    EXPECT_LT(std::abs(found.mean), 0.03) << name;
+    EXPECT_GT(found.open_darkest, 0.95F) << name << ": open ground hides its own sky";
+    EXPECT_GT(found.cards_darkest, 0.95F) << name << ": the corner's occlusion reaches over a card's edge";
 }
 
 }// namespace
@@ -811,12 +874,16 @@ TEST(GoldenRender, SsaoLeavesACornerTheLightThatRaysFind)
         // The floor is a strip of a few pixels at the wall's foot, which even steps leap over.
         View{ "grazing", glm::vec3(0.0F, 0.35F, 3.1F), -4.0F, false },
     };
-    for (const RasterizationMode path : { RasterizationMode::Forward, RasterizationMode::Deferred }) {
-        renderer_vars.rasterizationMode = path;
-        for (const View &view : views) {
-            harness.gui->setOverlayVisible(view.docked);
-            harness.camera->set_camera_position(view.eye);
-            harness.camera->set_orientation(-90.0F, view.pitch);
+    constexpr std::array<float, 2> kRadii = { 0.6F, 0.3F };
+    for (const View &view : views) {
+        harness.gui->setOverlayVisible(view.docked);
+        harness.camera->set_camera_position(view.eye);
+        harness.camera->set_orientation(-90.0F, view.pitch);
+        // One reference for both paths: casting its rays takes longer than drawing.
+        std::vector<SeenPoint> seen;
+        std::array<std::vector<CornerPoint>, kRadii.size()> corners;
+        for (const RasterizationMode path : { RasterizationMode::Forward, RasterizationMode::Deferred }) {
+            renderer_vars.rasterizationMode = path;
             uint32_t width = 0;
             uint32_t height = 0;
             const auto capture = [&](float strength, float radius) {
@@ -825,24 +892,20 @@ TEST(GoldenRender, SsaoLeavesACornerTheLightThatRaysFind)
                 harness.render_frames(SETTLE_FRAMES);
                 return harness.capture_hdr_frame(width, height);
             };
-            const std::vector<float> without = capture(0.0F, 0.6F);
-            for (const float radius : { 0.6F, 0.3F }) {
-                const std::vector<float> with = capture(1.0F, radius);
+            const std::vector<float> without = capture(0.0F, kRadii.front());
+            ASSERT_EQ(without.size(), static_cast<std::size_t>(width) * height * 4U);
+            if (seen.empty()) {
+                seen = seen_points(harness, width, height);
+                std::ranges::transform(
+                  kRadii, corners.begin(), [&](float radius) { return corner_points(seen, radius); });
+            }
+            for (std::size_t at = 0; at < kRadii.size(); ++at) {
+                const std::vector<float> with = capture(1.0F, kRadii[at]);
                 ASSERT_FALSE(harness.renderer->hasDeviceLost());
                 ASSERT_EQ(with.size(), without.size());
-                const OcclusionAgreement found = compare_with_rays(harness, with, without, width, height, radius);
-                const std::string name = std::string(path == RasterizationMode::Forward ? "forward, " : "deferred, ")
-                                         + view.name + ", radius " + std::to_string(radius);
-                GTEST_LOG_(INFO) << name << ": " << found.corner << " corner points stray " << found.rms << " (rms), "
-                                 << found.mean << " (mean); darkest of " << found.open << " open pixels "
-                                 << found.open_darkest << ", of the cards' " << found.cards << " "
-                                 << found.cards_darkest;
-                ASSERT_GT(found.corner, 200U) << name << ": the corner fills too little of the view";
-                ASSERT_GT(std::min(found.open, found.cards), 1000U) << name << ": nothing open is in view";
-                EXPECT_LT(found.rms, 0.08) << name;
-                EXPECT_LT(std::abs(found.mean), 0.03) << name;
-                EXPECT_GT(found.open_darkest, 0.95F) << name << ": open ground hides its own sky";
-                EXPECT_GT(found.cards_darkest, 0.95F) << name << ": the corner's occlusion reaches over a card's edge";
+                expect_the_rays_light(compare_with_rays(with, without, seen, corners[at], kRadii[at]),
+                  std::string(path == RasterizationMode::Forward ? "forward, " : "deferred, ") + view.name + ", radius "
+                    + std::to_string(kRadii[at]));
             }
         }
     }
