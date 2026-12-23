@@ -944,6 +944,12 @@ TEST(GoldenRender, GuiInputSweepNeverCrashesOrLosesTheDevice)
     r.frustum_culling_enabled = false;
     r.fxaaMode = FxaaMode::Always;
     s.skybox_enabled = true;
+    s.atmosphere_enabled = true;
+    s.atmosphere_haze = 10.0F;
+    s.fog_enabled = true;
+    s.fog_density = 0.95F;
+    s.fog_height = 2.0F;
+    s.fog_glow = 0.9F;
     s.directional_light_radiance = 50.0F;
     s.directional_light_angular_size = 10.0F;
     s.shadows_enabled = true;
@@ -989,6 +995,12 @@ TEST(GoldenRender, GuiInputSweepNeverCrashesOrLosesTheDevice)
         r.temporal_aa = rng.ub();
 
         s.skybox_enabled = rng.ub();
+        s.atmosphere_enabled = rng.ub();
+        s.atmosphere_haze = rng.uf(0.0F, 10.0F);
+        s.fog_enabled = rng.ub();
+        s.fog_density = rng.uf(0.0F, 0.95F);
+        s.fog_height = rng.uf(0.02F, 2.0F);
+        s.fog_glow = rng.uf(0.0F, 0.9F);
         s.directional_light_radiance = rng.uf(0.0F, 50.0F);
         for (float &c : s.directional_light_color) { c = rng.uf(0.0F, 1.0F); }
         for (float &d : s.directional_light_direction) { d = rng.uf(-1.0F, 1.0F); }
@@ -1020,6 +1032,8 @@ TEST(GoldenRender, GuiInputSweepNeverCrashesOrLosesTheDevice)
                                  + " cascades=" + std::to_string(s.num_shadow_cascades)
                                  + " res=" + std::to_string(s.shadow_map_res_index)
                                  + " clouds=" + std::to_string(static_cast<int>(s.clouds_enabled))
+                                 + " atmosphere=" + std::to_string(static_cast<int>(s.atmosphere_enabled))
+                                 + " fog=" + std::to_string(static_cast<int>(s.fog_enabled))
                                  + " radiance=" + std::to_string(s.directional_light_radiance);
 
         // A few frames let a shadow-map re-init settle.
