@@ -455,8 +455,9 @@ TEST(Integration, F5RequestsAShaderReload)
         engine.renderer->updateUniforms(engine.scene.get(), engine.camera.get(), engine.settings);
         engine.renderer->drawFrame(engine.settings, engine.feedback);
     };
-    ImGuiInputDriver input{ engine.window->get_window(), frame };
+    auto &input = session.input;
     ASSERT_TRUE(input.wired()) << "the window installed no GLFW input callbacks";
+    input.drawWith(frame);
 
     input.frames(2);
     ASSERT_EQ(requests, 0) << "a shader reload was requested before any key";
@@ -1280,4 +1281,27 @@ TEST(Integration, TheLooksPressOverTheSceneLeavesTheFocusedPanel)
     EXPECT_FALSE(Kataglyphis::Frontend::imgui_holds_escape()) << "the panel kept its focus through the look";
     input.release(look);
     ASSERT_FALSE(engine.renderer->hasDeviceLost());
+}
+
+// The GPU tests share one display: a window that another one opens lies over this one and takes the pointer from it.
+TEST(Integration, AWindowOpenedOverTheEditorLeavesTheDriversPointerAlone)
+{
+    SKIP_WITHOUT_GPU();
+
+    EditorSession session;
+    auto &input = session.input;
+    ASSERT_TRUE(input.wired()) << "the window installed no GLFW input callbacks";
+    // Raised, or a window of a test running beside this one holds the pointer, and it cannot leave.
+    glfwFocusWindow(session.engine.window->get_window());
+    const ImVec2 point(40.0F, 40.0F);
+    input.moveTo(point);
+    glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+    GLFWwindow *over = glfwCreateWindow(1200, 768, "over", nullptr, nullptr);
+    ASSERT_NE(over, nullptr);
+    input.frames(3);
+    const ImVec2 pointer = ImGui::GetIO().MousePos;
+    glfwDestroyWindow(over);
+    EXPECT_EQ(pointer.x, point.x) << "the display's own event reached the editor";
+    EXPECT_EQ(pointer.y, point.y) << "the display's own event reached the editor";
+    ASSERT_FALSE(session.engine.renderer->hasDeviceLost());
 }

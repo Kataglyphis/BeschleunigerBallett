@@ -30,6 +30,7 @@
   {"test": "Integration.TheStatusBarShowsAFailedLoadUntilTheNextLoadStarts", "reason": "gap: status bar shows a failed load until the next load starts"},
   {"test": "Integration.ALeftDragOrbitsTheTargetAndTheWheelZoomsTowardIt", "reason": "gap: left drag orbits the target, the wheel zooms toward it (src unit test: src/scene/controller.rs::an_orbit_drag_turns_as_far_per_logical_pixel_at_every_scale)"},
   {"test": "Integration.TheLooksPressOverTheSceneLeavesTheFocusedPanel", "reason": "C++ only: ImGui panel focus rule (a press over the scene leaves the focused panel)"},
+  {"test": "Integration.AWindowOpenedOverTheEditorLeavesTheDriversPointerAlone", "reason": "C++ only: the GLFW input driver of these suites on a shared display"},
   {"test": "GoldenRender.CloudsAcrossManyFramesDoesNotLoseTheDevice", "twin": "clouds.rs::clouds_keep_rendering_across_many_frames_and_resizes"},
   {"test": "GoldenRender.EnablingCloudsChangesTheFrameAndAddsDetail", "twin": "clouds.rs::enabling_clouds_changes_the_frame_and_adds_detail"},
   {"test": "GoldenRender.CloudOffsetMovesTheCloudVolume", "twin": "clouds.rs::offset_moves_the_cloud_volume_and_away_from_the_view_removes_it"},

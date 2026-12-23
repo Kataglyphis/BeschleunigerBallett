@@ -19,28 +19,37 @@
 
 namespace Kataglyphis::TestSupport {
 
-/// Sends input through the window's own GLFW callbacks, one press or release per frame as ImGui takes them.
+/// Sends input through the window's own GLFW callbacks, one press or release per frame; the display's events stay out.
 class ImGuiInputDriver
 {
   public:
     ImGuiInputDriver(GLFWwindow *window, std::function<void()> renderOneFrame)
       : window_(window), renderOneFrame_(std::move(renderOneFrame))
     {
-        // GLFW has no getter: setting a callback returns the one it replaces, which goes straight back.
+        // Another test's window on the same display would take the pointer away between a hover and its press.
         cursorEnter_ = glfwSetCursorEnterCallback(window_, nullptr);
-        glfwSetCursorEnterCallback(window_, cursorEnter_);
         cursorPos_ = glfwSetCursorPosCallback(window_, nullptr);
-        glfwSetCursorPosCallback(window_, cursorPos_);
         mouseButton_ = glfwSetMouseButtonCallback(window_, nullptr);
-        glfwSetMouseButtonCallback(window_, mouseButton_);
         key_ = glfwSetKeyCallback(window_, nullptr);
-        glfwSetKeyCallback(window_, key_);
+        character_ = glfwSetCharCallback(window_, nullptr);
         scroll_ = glfwSetScrollCallback(window_, nullptr);
-        glfwSetScrollCallback(window_, scroll_);
         drop_ = glfwSetDropCallback(window_, nullptr);
-        glfwSetDropCallback(window_, drop_);
+        focus_ = glfwSetWindowFocusCallback(window_, nullptr);
         // A pointer outside the window makes ImGui's backend poll the OS cursor, which would undo every move here.
         if (cursorEnter_ != nullptr) { cursorEnter_(window_, GLFW_TRUE); }
+    }
+    ImGuiInputDriver(const ImGuiInputDriver &) = delete;
+    ImGuiInputDriver &operator=(const ImGuiInputDriver &) = delete;
+    ~ImGuiInputDriver()
+    {
+        glfwSetCursorEnterCallback(window_, cursorEnter_);
+        glfwSetCursorPosCallback(window_, cursorPos_);
+        glfwSetMouseButtonCallback(window_, mouseButton_);
+        glfwSetKeyCallback(window_, key_);
+        glfwSetCharCallback(window_, character_);
+        glfwSetScrollCallback(window_, scroll_);
+        glfwSetDropCallback(window_, drop_);
+        glfwSetWindowFocusCallback(window_, focus_);
     }
 
     /// False if the window installed no input callbacks, so nothing sent here could reach ImGui.
@@ -49,6 +58,9 @@ class ImGuiInputDriver
         return cursorEnter_ != nullptr && cursorPos_ != nullptr && mouseButton_ != nullptr && key_ != nullptr
                && scroll_ != nullptr && drop_ != nullptr;
     }
+
+    /// Its frames come from `renderOneFrame` from here on; a second driver would find the callbacks gone.
+    void drawWith(std::function<void()> renderOneFrame) { renderOneFrame_ = std::move(renderOneFrame); }
 
     void frames(int count)
     {
@@ -163,8 +175,10 @@ class ImGuiInputDriver
     GLFWcursorposfun cursorPos_ = nullptr;
     GLFWmousebuttonfun mouseButton_ = nullptr;
     GLFWkeyfun key_ = nullptr;
+    GLFWcharfun character_ = nullptr;
     GLFWscrollfun scroll_ = nullptr;
     GLFWdropfun drop_ = nullptr;
+    GLFWwindowfocusfun focus_ = nullptr;
 };
 
 /// The child `childStrId` of `parentName` drawn last frame; a tab's child exists per tab, only the shown one active.

@@ -12,6 +12,12 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Fixed (2026-12-23, an editor test could lose its click)
+
+- `ImGuiInputDriver` keeps the display's own events from the window it drives. The GPU tests share one display, so a window that
+  another test opened could take the pointer between a hover and its press. `AQualityPresetPressSetsItsKnobsAndAnEditIsCustom`
+  failed that way once.
+
 ### Added (2026-12-23, light off the ground under a photo sky)
 
 - **A photo sky stands over a sunlit ground**, as the computed one does, in every mode: albedo 0.3 under the scene's
