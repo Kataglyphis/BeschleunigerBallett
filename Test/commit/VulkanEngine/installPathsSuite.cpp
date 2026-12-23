@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 
 #include "ScopedTempDir.hpp"
+#include "ScopedWorkingDirectory.hpp"
 #include "shared/util/InstallPaths.hpp"
 
 import kataglyphis.shared.util.resource_paths;
@@ -20,6 +21,7 @@ using Kataglyphis::Shared::perUserDirectory;
 using Kataglyphis::Shared::resolveResourceRelativePathFrom;
 using Kataglyphis::Shared::UserDirectoryEnvironment;
 using Kataglyphis::Shared::UserDirectoryKind;
+using Kataglyphis::TestSupport::ScopedWorkingDirectory;
 
 namespace {
 
@@ -40,28 +42,6 @@ class ScratchTree
 
   private:
     Kataglyphis::TestSupport::ScopedTempDir root_;
-};
-
-// The working directory is process-global; the fallback tests move it and must put it back.
-class ScopedCwd
-{
-  public:
-    explicit ScopedCwd(const fs::path &to)
-    {
-        std::error_code error;
-        previous_ = fs::current_path(error);
-        fs::current_path(to, error);
-    }
-    ~ScopedCwd()
-    {
-        std::error_code error;
-        fs::current_path(previous_, error);
-    }
-    ScopedCwd(const ScopedCwd &) = delete;
-    ScopedCwd &operator=(const ScopedCwd &) = delete;
-
-  private:
-    fs::path previous_;
 };
 
 auto firstRoot(const fs::path &executableDir) -> std::optional<fs::path>
@@ -130,7 +110,7 @@ TEST(InstallPathsUnit, TheExecutablesTreeWinsOverTheWorkingDirectory)
     const ScratchTree elsewhere("kat_install_exe_first_cwd");
     elsewhere.file("Resources/Models/scene.obj");
 
-    const ScopedCwd cwd(elsewhere.path());
+    const ScopedWorkingDirectory cwd(elsewhere.path());
     const auto resolved = resolveResourceRelativePathFrom(installed.path("bin"), "Models/scene.obj");
     ASSERT_TRUE(resolved.has_value());
     EXPECT_TRUE(fs::equivalent(*resolved, installed.path("Resources/Models/scene.obj")));
@@ -143,7 +123,7 @@ TEST(InstallPathsUnit, AnInstalledProgramStartedElsewhereFindsItsResources)
     installed.dir("bin");
     const ScratchTree elsewhere("kat_install_foreign_cwd_empty");
 
-    const ScopedCwd cwd(elsewhere.path());
+    const ScopedWorkingDirectory cwd(elsewhere.path());
     const auto resolved =
       resolveResourceRelativePathFrom(installed.path("bin"), "ShadersSlang/build/spirv/post/post.vs_main.spv");
     ASSERT_TRUE(resolved.has_value());
@@ -157,7 +137,7 @@ TEST(InstallPathsUnit, ASourceTreeRunFallsBackToTheWorkingDirectory)
     const ScratchTree source("kat_install_dev_source");
     source.file("Resources/Models/scene.obj");
 
-    const ScopedCwd cwd(source.path());
+    const ScopedWorkingDirectory cwd(source.path());
     const auto resolved = resolveResourceRelativePathFrom(build.path("out"), "Models/scene.obj");
     ASSERT_TRUE(resolved.has_value());
     EXPECT_TRUE(fs::equivalent(*resolved, source.path("Resources/Models/scene.obj")));
@@ -170,7 +150,7 @@ TEST(InstallPathsUnit, ASpirvPathResolvesToTheFileTheLoaderReads)
     const std::string relative = "Resources/ShadersSlang/build/spirv/ibl/ibl.kat_resolve_probe.spv";
     source.file(relative);
 
-    const ScopedCwd cwd(source.path());
+    const ScopedWorkingDirectory cwd(source.path());
     const std::string resolved = Kataglyphis::resolveSpirvPath(relative);
     EXPECT_TRUE(fs::path(resolved).is_absolute()) << resolved;
     std::error_code error;

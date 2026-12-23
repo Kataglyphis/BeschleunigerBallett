@@ -40,16 +40,8 @@ export APP_PACKAGING_OUT_DIR="${build_dir}"
 app_packaging_ensure_flatpak_runtime
 app_packaging_package_linux_bundle_flatpak "${matrix_arch}" BeschleunigerBallett
 flatpak_file="${build_dir}/beschleunigerballett-${APP_PACKAGING_VERSION}.flatpak"
-python3 "$(antfrastructure_path linux/scripts/verify_package_license.py)" "${flatpak_file}" \
-  --require "files/lib/beschleunigerballett/share/licenses/BeschleunigerBallett/LICENSE=${repo_root}/LICENSE"
+bash "$(antfrastructure_path linux/scripts/06-packaging/verify-package-licenses.sh)" "${flatpak_file}" \
+  "files/lib/beschleunigerballett/share/licenses=${bundle}/share/licenses"
 
 [[ "${2:-}" == --smoke ]] || exit 0
-# A user install asks malcontent on the system bus, which a container lacks; on an empty bus it skips the check.
-{ read -r bus && read -r bus_pid; } < <(dbus-daemon --session --address="unix:path=$(mktemp -u)" --fork --print-address=1 --print-pid=1)
-[[ -n "${bus_pid:-}" ]] || { echo "Error: no private D-Bus for the flatpak install" >&2; exit 1; }
-trap 'kill "${bus_pid}" 2> /dev/null || true' EXIT
-export DBUS_SYSTEM_BUS_ADDRESS="${bus}"
-flatpak install --user -y --noninteractive "${flatpak_file}"
-cd "$(mktemp -d)"
-flatpak run --user "${app_id}" --version
-flatpak run --user "${app_id}" --check_resources
+bash "$(antfrastructure_path linux/scripts/06-packaging/verify-flatpak-install.sh)" "${flatpak_file}" "${app_id}" --version --check_resources

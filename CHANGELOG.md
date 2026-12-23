@@ -12,6 +12,34 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Added (2026-12-23, a test for the analysis script)
+
+- `test-static-analysis-format.sh` runs `run-static-analysis-format.sh` over the hub's stand-in tools. It fails when
+  clang-format, clang-tidy or IWYU reads the wrong folders, or scan-build another target or the build's own tree. The
+  script had no test, and its scan-build step graded nothing for months.
+
+### Changed (2026-12-23, the Doxygen settings come from the hub)
+
+- `Doxyfile.in` names only this project's own settings, 8 lines instead of 2,891. The rest comes from the hub's
+  `Doxyfile.base`, which AccelerANTgine uses too. The API pages and all 1,034 graphs stay the same.
+- A formatter had once broken the old file's first 150 lines, and it named a source folder that is gone. Doxygen printed 28
+  warnings for that; now it prints none.
+- A debug build no longer runs Doxygen. The docs job does, or `cmake --build <tree> --target doc_doxygen`.
+
+### Changed (2026-12-23, the finished Linux packages are checked by the hub)
+
+- The hub's hardening gate now also reads the program in the tarball and the AppImage. Before, the lane unpacked only the
+  .deb for it.
+- The hub installs and starts the finished Flatpak, which replaces our own code for that. The Flatpak must carry every
+  license text of the .deb it wraps; only the project's own license was checked before.
+
+### Changed (2026-12-23, one run for all script suites)
+
+- The lint workflow and the push hook run every suite in `scripts/linux/tests` through the hub's shared runner, and a
+  new suite needs no entry anywhere. Before, a job of its own named eight of the nine. `test-gpu-timing-export.sh` ran
+  only in the nightly mutation lane, and the push hook ran none.
+- The two test suites that switch the working directory share one guard, `ScopedWorkingDirectory.hpp`.
+
 ### Changed (2026-12-23, environment variables and test files come from the hub)
 
 - The engine and the suites read and set environment variables through the hub's `shared/native/environment.hpp`, which
