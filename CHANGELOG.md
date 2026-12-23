@@ -12,6 +12,14 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Changed (2026-12-23, the Doxygen settings come from the hub)
+
+- `Doxyfile.in` names only this project's own settings, 8 lines instead of 2,891. The rest comes from the hub's
+  `Doxyfile.base`, which AccelerANTgine uses too. The API pages and all 1,034 graphs stay the same.
+- A formatter had once broken the old file's first 150 lines, and it named a source folder that is gone. Doxygen printed 28
+  warnings for that; now it prints none.
+- A debug build no longer runs Doxygen. The docs job does, or `cmake --build <tree> --target doc_doxygen`.
+
 ### Changed (2026-12-23, the finished Linux packages are checked by the hub)
 
 - The hub's hardening gate now also reads the program in the tarball and the AppImage. Before, the lane unpacked only the
