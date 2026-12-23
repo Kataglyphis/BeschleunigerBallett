@@ -361,9 +361,9 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
 - **[P3] SSAO's two half-resolution targets with SSAO off**: they still exist while its prepass depth does not.
 - **[P3] Per-cascade culling** would need one pass per cascade instead of multiview; every Dinosaurs mesh lies in
   every cascade, so measure it only on a scene whose meshes miss the near cascades (Sponza).
-- **[P3] The whole GPU suite under GPU-AV, monthly.** The weekly `gpu-av` job (X6) runs eight goldens: 571 s of
-  ctest in CI, 607 s against 319 s without GPU-AV on 6 aarch64 cores. The other GPU tests read the same buffers
-  through other paths (clouds, sky, picking, hot reload); a monthly dispatch over every GPU test with
+- **[P3] The whole GPU suite under GPU-AV, monthly.** The weekly `gpu-av` job (X6) runs nine goldens. The first
+  eight took 571 s of ctest in CI, 607 s against 319 s without GPU-AV on 6 aarch64 cores. The other GPU tests read the
+  same buffers through other paths (clouds, sky, picking, hot reload); a monthly dispatch over every GPU test with
   `VK_KHRONOS_VALIDATION_GPUAV_ENABLE=1` would cost about twice clang-tests' GPU run.
 - **[P3] Bound-checked material reads.** GPU-AV reports only a read outside every buffer: a planted read one past
   each mesh's last material went unreported, and only the goldens' pixels caught it. A debug-only check of the

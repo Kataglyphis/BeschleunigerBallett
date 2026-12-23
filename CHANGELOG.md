@@ -12,6 +12,11 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Added (2026-12-23, posed vertices under GPU-assisted validation)
+
+- The Sunday job that checks raw buffer addresses on the device also draws the animated scene. The pose pass reads four
+  buffers and writes the vertices through such addresses, and none of the job's eight tests ran it.
+
 ### Fixed (2026-12-23, an editor test could lose its click)
 
 - `ImGuiInputDriver` keeps the display's own events from the window it drives. The GPU tests share one display, so a window that
