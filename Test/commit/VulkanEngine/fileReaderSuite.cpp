@@ -11,6 +11,7 @@
 #include <vulkan/vulkan.hpp>
 
 #include "ScopedTempDir.hpp"
+#include "ScopedWorkingDirectory.hpp"
 #include "scene/TextureFit.hpp"
 
 import kataglyphis.shared.util.file_reader;
@@ -26,34 +27,13 @@ using Kataglyphis::Shared::readBinaryFile;
 using Kataglyphis::Shared::readTextFile;
 using Kataglyphis::Shared::resolveResourceRelativePathFrom;
 using Kataglyphis::TestSupport::ScopedTempDir;
+using Kataglyphis::TestSupport::ScopedWorkingDirectory;
 
 namespace {
 
 // No executable directory: these pin the working-directory walk alone, whatever tree the suite binary sits in.
 auto resolveFromWorkingDirectory(std::string_view relative)
 { return resolveResourceRelativePathFrom(std::nullopt, relative); }
-
-// The working directory is process-global and the resolver reads it, so always restore it.
-class ScopedWorkingDirectory
-{
-  public:
-    explicit ScopedWorkingDirectory(const std::filesystem::path &newCwd)
-    {
-        std::error_code ec;
-        original_ = std::filesystem::current_path(ec);
-        std::filesystem::current_path(newCwd, ec);
-    }
-    ~ScopedWorkingDirectory()
-    {
-        std::error_code ec;
-        std::filesystem::current_path(original_, ec);
-    }
-    ScopedWorkingDirectory(const ScopedWorkingDirectory &) = delete;
-    ScopedWorkingDirectory &operator=(const ScopedWorkingDirectory &) = delete;
-
-  private:
-    std::filesystem::path original_;
-};
 
 }// namespace
 

@@ -34,6 +34,48 @@ the GitHub releases themselves.
   Sun, scaled by Ambient like the sky. Undersides were nearly black, since a photo's own ground is dark. The rule is
   OxidANT's, so both renderers light a scene alike.
 - `SceneUBO` holds the ground's light (`skyGround`), 640 bytes in all.
+### Fixed (2026-12-23, the riscv64 build finds the C++ standard module)
+
+- With the new CI image, CMake stopped at its first compiler check: `Cannot find source file: .../bits/std.cc`. The
+  map of the standard library's modules pointed nowhere. The ANTfrastructure pin moves to the commit that repairs it.
+
+### Fixed (2026-12-23, the shaders compile with slangc 2026.23.1)
+
+- OxidANT moves to `6de150f3`. The CI image of 23 December brings slangc 2026.23.1, which refused `forward.slang`, so
+  every Linux build failed. The new pin declares the depth textures the way that compiler asks for.
+
+### Fixed (2026-12-23, a wall beside a tall cloud loses its sky)
+
+- The same pin brings the corrected cloud light. The raster and ray-traced ambient sums the cloud box's faces a point
+  sees. A wall beside a tall box kept up to 0.42 too much of the sky's light.
+
+### Added (2026-12-23, a test for the analysis script)
+
+- `test-static-analysis-format.sh` runs `run-static-analysis-format.sh` over the hub's stand-in tools. It fails when
+  clang-format, clang-tidy or IWYU reads the wrong folders, or scan-build another target or the build's own tree. The
+  script had no test, and its scan-build step graded nothing for months.
+
+### Changed (2026-12-23, the Doxygen settings come from the hub)
+
+- `Doxyfile.in` names only this project's own settings, 8 lines instead of 2,891. The rest comes from the hub's
+  `Doxyfile.base`, which AccelerANTgine uses too. The API pages and all 1,034 graphs stay the same.
+- A formatter had once broken the old file's first 150 lines, and it named a source folder that is gone. Doxygen printed 28
+  warnings for that; now it prints none.
+- A debug build no longer runs Doxygen. The docs job does, or `cmake --build <tree> --target doc_doxygen`.
+
+### Changed (2026-12-23, the finished Linux packages are checked by the hub)
+
+- The hub's hardening gate now also reads the program in the tarball and the AppImage. Before, the lane unpacked only the
+  .deb for it.
+- The hub installs and starts the finished Flatpak, which replaces our own code for that. The Flatpak must carry every
+  license text of the .deb it wraps; only the project's own license was checked before.
+
+### Changed (2026-12-23, one run for all script suites)
+
+- The lint workflow and the push hook run every suite in `scripts/linux/tests` through the hub's shared runner, and a
+  new suite needs no entry anywhere. Before, a job of its own named eight of the nine. `test-gpu-timing-export.sh` ran
+  only in the nightly mutation lane, and the push hook ran none.
+- The two test suites that switch the working directory share one guard, `ScopedWorkingDirectory.hpp`.
 
 ### Changed (2026-12-23, environment variables and test files come from the hub)
 
