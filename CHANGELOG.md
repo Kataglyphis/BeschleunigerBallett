@@ -12,6 +12,16 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Fixed (2026-12-23, the shaders compile with slangc 2026.23.1)
+
+- OxidANT moves to `6de150f3`. The CI image of 23 December brings slangc 2026.23.1, which refused `forward.slang`, so
+  every Linux build failed. The new pin declares the depth textures the way that compiler asks for.
+
+### Fixed (2026-12-23, a wall beside a tall cloud loses its sky)
+
+- The same pin brings the corrected cloud light. The raster and ray-traced ambient sums the cloud box's faces a point
+  sees. A wall beside a tall box kept up to 0.42 too much of the sky's light.
+
 ### Added (2026-12-23, a test for the analysis script)
 
 - `test-static-analysis-format.sh` runs `run-static-analysis-format.sh` over the hub's stand-in tools. It fails when
