@@ -42,7 +42,6 @@ release = (REPO_ROOT / "VERSION.txt").read_text(encoding="utf-8").strip()
 doxygen_xml_dir = _find_doxygen_xml_dir()
 api_extensions = ["breathe", "exhale"] if doxygen_xml_dir is not None else []
 
-# The family theme; css/beschleunigerballett.css holds this site's one departure, the dark hero.
 setup_theme(
     globals(),
     repository_url="https://github.com/Kataglyphis/BeschleunigerBallett",
@@ -50,7 +49,6 @@ setup_theme(
     copyright_="2024, Jonas Heinle",
     author="Jonas Heinle",
     extensions_extra=["sphinx.ext.graphviz", "sphinx.ext.inheritance_diagram", *api_extensions],
-    html_css_files_extra=["css/beschleunigerballett.css"],
 )
 
 # The repository's own logo, in place of setup_theme()'s shared default.

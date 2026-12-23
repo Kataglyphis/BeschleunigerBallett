@@ -9,7 +9,6 @@
 #include "GpuTestGuard.hpp"
 #include "RepoFiles.hpp"
 #include "ScopedEnvVar.hpp"
-#include "common/EnvironmentVariable.hpp"
 #include "common/GuiModelTransform.hpp"
 #include "common/ImageBarrierHelper.hpp"
 #include "common/RenderingHelper.hpp"
@@ -19,6 +18,7 @@
 #include "scene/sky_box/AnalyticSky.hpp"
 #include "scene/sky_box/CloudAmbient.hpp"
 #include "scene/sky_box/CubemapFaces.hpp"
+#include "shared/util/environment.hpp"
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/packing.hpp>
@@ -148,7 +148,9 @@ struct EngineHarness
         gui(std::make_unique<Kataglyphis::Frontend::GUI>(window.get(), settings, feedback)),
         camera(std::make_unique<Camera>())
     {
-        if (!Kataglyphis::environmentFlag("KATAGLYPHIS_MODEL_OVERRIDE")) { golden_scene.emplace(GOLDEN_SCENE_MODEL); }
+        if (!antfrastructure::environment::flag("KATAGLYPHIS_MODEL_OVERRIDE")) {
+            golden_scene.emplace(GOLDEN_SCENE_MODEL);
+        }
         frame_golden_view(*camera);
         // Every load starts at its start view, so an unframed scene returns to the golden view, not the build's own.
         camera->set_fixed_pose(camera->pose(camera->fixed_pose().shadowDistance));
@@ -295,7 +297,7 @@ class ScopedValidationErrorCounter
 // "light" is run-riscv64-tests.sh's QEMU frame budget; docs/source/gpu-golden-testing.md § The riscv64 light variant.
 inline bool path_traced_light()
 {
-    std::string variant = Kataglyphis::environmentVariable("KATAGLYPHIS_PT_GOLDEN_VARIANT").value_or("");
+    std::string variant = antfrastructure::environment::variable("KATAGLYPHIS_PT_GOLDEN_VARIANT").value_or("");
     if (variant.empty()) { variant = "full"; }
     EXPECT_TRUE(variant == "full" || variant == "light")
       << "KATAGLYPHIS_PT_GOLDEN_VARIANT='" << variant << "' is neither 'full' nor 'light'";
@@ -402,7 +404,7 @@ inline std::vector<bool> eroded(const std::vector<bool> &mask, uint32_t w, uint3
 // KATAGLYPHIS_CLOUDS_DUMP=<prefix> writes <prefix>-<name>.png, for looking at what a cloud golden measured.
 inline void dump_cloud_frame(const std::string &name, const std::vector<uint8_t> &rgba, uint32_t w, uint32_t h)
 {
-    const std::string prefix = Kataglyphis::environmentVariable("KATAGLYPHIS_CLOUDS_DUMP").value_or("");
+    const std::string prefix = antfrastructure::environment::variable("KATAGLYPHIS_CLOUDS_DUMP").value_or("");
     if (prefix.empty() || rgba.empty()) { return; }
     stbi_write_png((prefix + "-" + name + ".png").c_str(),
       static_cast<int>(w),
@@ -500,17 +502,20 @@ inline glm::mat4 harness_view_projection(EngineHarness &harness, uint32_t width,
 inline glm::mat4 harness_inverse_view_projection(EngineHarness &harness, uint32_t width, uint32_t height)
 { return glm::inverse(harness_view_projection(harness, width, height)); }
 
-// x = 5 frames the card at 78-92% of the width, inside card_crop; the mask cards' 2.5 straddles the panel edge.
-inline glm::mat4 panel_free_card_placement()
+// A card in front of the golden view; the variable x_name, MASK_Y, MASK_Z and MASK_SCALE tune it without a rebuild.
+inline glm::mat4 card_placement(const char *x_name, float x, float turn_degrees = 0.0F)
 {
-    const auto env_f = [](const char *name, float fallback) {
-        const auto value = Kataglyphis::environmentVariable(name);
+    const auto knob = [](const char *name, float fallback) {
+        const auto value = antfrastructure::environment::variable(name);
         return value ? std::strtof(value->c_str(), nullptr) : fallback;
     };
-    return glm::translate(
-             glm::mat4(1.0F), glm::vec3(env_f("CARD_X", 5.0F), env_f("MASK_Y", 4.0F), env_f("MASK_Z", 15.0F)))
-           * glm::scale(glm::mat4(1.0F), glm::vec3(env_f("MASK_SCALE", 2.0F)));
+    return glm::translate(glm::mat4(1.0F), glm::vec3(knob(x_name, x), knob("MASK_Y", 4.0F), knob("MASK_Z", 15.0F)))
+           * glm::rotate(glm::mat4(1.0F), glm::radians(turn_degrees), glm::vec3(0.0F, 1.0F, 0.0F))
+           * glm::scale(glm::mat4(1.0F), glm::vec3(knob("MASK_SCALE", 2.0F)));
 }
+
+// x = 5 frames the card at 78-92% of the width, inside card_crop; the mask cards' 2.5 straddles the panel edge.
+inline glm::mat4 panel_free_card_placement() { return card_placement("CARD_X", 5.0F); }
 
 // The inside of the card panel_free_card_placement frames, so a mean measures the card and not the sky around it.
 inline Crop panel_free_card_box(uint32_t w, uint32_t h)

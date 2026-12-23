@@ -17,8 +17,8 @@ module;
 
 #include <glm/glm.hpp>
 
-#include "common/EnvironmentVariable.hpp"
 #include "scene/TextureFit.hpp"
+#include "shared/util/environment.hpp"
 #include "spdlog/spdlog.h"
 #include <stb_image.h>
 
@@ -56,7 +56,10 @@ GltfLoader &GltfLoader::operator=(GltfLoader &&other) noexcept
 }
 
 GltfLoadOptions gltfLoadOptionsFromEnvironment()
-{ return GltfLoadOptions{ .mikktspaceTangents = environmentFlag("KATAGLYPHIS_MIKKTSPACE_TANGENTS") }; }
+{
+    return GltfLoadOptions{ .mikktspaceTangents =
+                              antfrastructure::environment::flag("KATAGLYPHIS_MIKKTSPACE_TANGENTS") };
+}
 
 std::shared_ptr<Model> GltfLoader::loadModel(const std::string &modelFile, const GltfLoadOptions &options)
 {

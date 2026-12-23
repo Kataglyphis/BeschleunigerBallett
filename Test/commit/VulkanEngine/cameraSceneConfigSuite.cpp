@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <glm/glm.hpp>
@@ -15,12 +14,11 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <tuple>
 #include <vector>
 
 #include "RepoFiles.hpp"
+#include "ScopedEnvVar.hpp"
 #include "ScopedTempDir.hpp"
-#include "common/EnvironmentVariable.hpp"
 
 import kataglyphis.vulkan.camera;
 import kataglyphis.vulkan.scene_config;
@@ -266,27 +264,13 @@ TEST(ModelPickerUnit, ModelIndexOfMarksOnlyTheLoadedModel)
 // The startup load opens the override, so the editor's loaded mark must name it too.
 TEST(SceneConfigUnit, StartupModelIsTheOverrideWhenOneIsSet)
 {
-    const auto set_override = [](const char *value) {
-#ifdef _WIN32
-        std::ignore = _putenv_s("KATAGLYPHIS_MODEL_OVERRIDE", value);
-#else
-        if (*value == '\0') {
-            std::ignore = unsetenv("KATAGLYPHIS_MODEL_OVERRIDE");
-        } else {
-            std::ignore = setenv("KATAGLYPHIS_MODEL_OVERRIDE", value, 1);
-        }
-#endif
-    };
-    const std::string restore = Kataglyphis::environmentVariable("KATAGLYPHIS_MODEL_OVERRIDE").value_or("");
-
-    set_override("Models/ShadowTest/shadow_rig.obj");
-    EXPECT_EQ(sceneConfig::startupModelRelativePath(), "Models/ShadowTest/shadow_rig.obj");
-    EXPECT_EQ(sceneConfig::getModelFile(), sceneConfig::resolveModelPath("Models/ShadowTest/shadow_rig.obj"));
-
-    set_override("");
+    using Kataglyphis::TestSupport::ScopedEnvVar;
+    const ScopedEnvVar none("KATAGLYPHIS_MODEL_OVERRIDE", "");
     EXPECT_EQ(sceneConfig::startupModelRelativePath(), std::string(sceneConfig::defaultModelRelativePath()));
 
-    set_override(restore.c_str());
+    const ScopedEnvVar rig("KATAGLYPHIS_MODEL_OVERRIDE", "Models/ShadowTest/shadow_rig.obj");
+    EXPECT_EQ(sceneConfig::startupModelRelativePath(), "Models/ShadowTest/shadow_rig.obj");
+    EXPECT_EQ(sceneConfig::getModelFile(), sceneConfig::resolveModelPath("Models/ShadowTest/shadow_rig.obj"));
 }
 
 TEST(SceneConfigUnit, ScanningARegularFileReportsAnIncompleteWalk)

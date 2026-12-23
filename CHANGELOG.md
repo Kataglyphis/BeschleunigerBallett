@@ -35,6 +35,23 @@ the GitHub releases themselves.
   OxidANT's, so both renderers light a scene alike.
 - `SceneUBO` holds the ground's light (`skyGround`), 640 bytes in all.
 
+### Changed (2026-12-23, environment variables and test files come from the hub)
+
+- The engine and the suites read and set environment variables through the hub's `shared/native/environment.hpp`, which
+  replaces `common/EnvironmentVariable.hpp`, three setters and one class here. The sync-validation tests now give the
+  caller's own layer settings back instead of clearing them.
+- Every test file and folder has a name of its own and goes with its test, through the hub's
+  `shared/native/temp_files.hpp`. About 30 tests used fixed names, so two runs on one host shared them, and a failed
+  assertion left the files behind.
+- The test that every lane script refuses a host run starts each script now, through the hub's
+  `t_assert_container_only`. Before, it searched them for the call.
+
+### Changed (2026-12-22, every Windows package is checked for every license text)
+
+- The build reads the finished ZIP, MSI and setup too and wants each of the bundle's roughly 260 license texts in them. Until
+  now only the MSIX was checked, for 21 texts. The comparison is ANTfrastructure's; this repository only compares the
+  bundle with the texts' sources, now including each crate's license.
+
 ### Changed (2026-12-22, CI installs every Windows installer through the hub)
 
 - The Windows lanes install the MSI, the MSIX and the setup `.exe` on a runner without the build image and start the
@@ -168,6 +185,13 @@ the GitHub releases themselves.
 - Moving the sun turns the photo sky, but the light and reflections baked from it kept the direction the sun had at load.
   The bake now keeps the photo's own frame and the lookups turn with the sun, in every mode and without a new bake
   (`GoldenRender.TheSkysLightTurnsWithTheSunInEveryMode`). Cached bakes of the old layout are ignored.
+
+### Changed (2026-12-22, one click from the docs into the Colosseum)
+
+- The README, the start page and `webgpu_demo.md` show the demo's picture, and a click opens the demo with the Colosseum
+  on screen. The page no longer embeds a second, 800 px wide demo.
+- `docs/source/_static/css/beschleunigerballett.css` is gone: the family theme has a dark start page of its own.
+- `images/webgpu-editor.webp` is a new shot in full resolution: the whole Colosseum, path traced in Chrome.
 
 ### Changed (2026-12-22, the Windows Pester job is the hub's lane)
 

@@ -23,8 +23,8 @@
 #include "absl/flags/usage_config.h"
 #include "absl/strings/string_view.h"
 #include "app/LogPolicy.hpp"
-#include "common/EnvironmentVariable.hpp"
 #include "shared/util/InstallPaths.hpp"
+#include "shared/util/environment.hpp"
 #include "spdlog/common.h"
 #include "spdlog/logger.h"
 #include "spdlog/sinks/base_sink.h"
@@ -73,15 +73,6 @@ ABSL_FLAG(bool,
 #endif
 
 namespace {
-void setEnvironmentVariable(const char *name, const std::string &value)
-{
-#if defined(_WIN32)
-    _putenv_s(name, value.c_str());
-#else
-    setenv(name, value.c_str(), 1);
-#endif
-}
-
 auto normalize_gpu_mode(std::string value) -> std::string
 {
     for (auto &character : value) {
@@ -154,7 +145,7 @@ void initialize_logging()
     constexpr bool kRelease = false;
     auto console_sink = std::make_shared<spdlog::sinks::stdout_color_sink_mt>();
 #endif
-    const std::optional<std::string> levelOverride = Kataglyphis::environmentVariable("KATAGLYPHIS_LOG_LEVEL");
+    const std::optional<std::string> levelOverride = antfrastructure::environment::variable("KATAGLYPHIS_LOG_LEVEL");
     const auto kKeptLevel = Kataglyphis::loggerLevel(levelOverride, kRelease);
     console_sink->set_level(Kataglyphis::consoleLevel(levelOverride, kRelease));
     last_error_sink = std::make_shared<LastErrorSink>();
@@ -341,7 +332,7 @@ auto main(int argc, char **argv) -> int
         if (normalized_mode.empty()) {
             spdlog::warn("Invalid value for --gpu. Valid values are: auto, dedicated, integrated.");
         } else {
-            setEnvironmentVariable("KATAGLYPHIS_VK_GPU", normalized_mode);
+            antfrastructure::environment::set_variable("KATAGLYPHIS_VK_GPU", normalized_mode);
             spdlog::default_logger_raw()->log(
               spdlog::level::info, std::string("GPU selection mode set via CLI: ") + normalized_mode);
         }
@@ -351,7 +342,7 @@ auto main(int argc, char **argv) -> int
     if (const std::optional<std::string> adapter =
           Kataglyphis::adapterRequestName(absl::GetFlag(FLAGS_adapter), std::nullopt);
       adapter.has_value()) {
-        setEnvironmentVariable(std::string(Kataglyphis::kAdapterEnv).c_str(), *adapter);
+        antfrastructure::environment::set_variable(std::string(Kataglyphis::kAdapterEnv), *adapter);
     }
 
     spdlog::info("OxidANT {}", Kataglyphis::oxidantVersion());

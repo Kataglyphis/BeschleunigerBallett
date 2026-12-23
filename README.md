@@ -22,6 +22,8 @@
 
 [**Docs site**](https://beschleunigerballette.jonasheinle.de/)
 
+[![The WebGPU demo's editor in a browser, path tracing the Colosseum](images/webgpu-editor.webp)](https://beschleunigerballette.jonasheinle.de/webgpu-demo/?scene=Colosseum)
+
 BeschleunigerBallett is a renderer and graphics-engine playground used to explore modern graphics APIs and the
 surrounding engineering workflow. The repository combines a C++23-modules Vulkan engine, a companion Rust WebGPU
 renderer (native + browser), build automation, packaging, testing, documentation, and Rust integration.

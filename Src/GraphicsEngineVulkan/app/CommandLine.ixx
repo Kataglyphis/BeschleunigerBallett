@@ -10,7 +10,7 @@ module;
 #include <utility>
 #include <vector>
 
-#include "common/EnvironmentVariable.hpp"
+#include "shared/util/environment.hpp"
 
 export module kataglyphis.vulkan.command_line;
 
@@ -108,7 +108,7 @@ inline std::string startupNotice(const StartupModelArgument &cli)
         std::error_code error;
         return std::filesystem::is_regular_file(sceneConfig::resolveModelPath(std::string(model)), error) && !error;
     };
-    return startupNotice(cli, environmentVariable(std::string(kModelOverrideEnv).c_str()), exists);
+    return startupNotice(cli, antfrastructure::environment::variable(std::string(kModelOverrideEnv)), exists);
 }
 
 }// namespace Kataglyphis

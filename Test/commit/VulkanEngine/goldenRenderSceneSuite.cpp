@@ -250,7 +250,7 @@ TEST(GoldenRender, AddedModelAppearsInPathTracing)
     ASSERT_FALSE(frame.empty());
     ASSERT_EQ(frame.size(), before.size());
 
-    if (const auto dump = Kataglyphis::environmentVariable("KATAGLYPHIS_MASK_DUMP")) {
+    if (const auto dump = antfrastructure::environment::variable("KATAGLYPHIS_MASK_DUMP")) {
         const std::string base = *dump;
         stbi_write_png(
           (base + "-ptadd.png").c_str(), int(width), int(height), 4, frame.data(), static_cast<int>(width) * 4);

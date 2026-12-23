@@ -31,6 +31,8 @@ Describe 'Build-Windows.ps1 WebDAV parameters' {
   }
   AfterEach {
     foreach ($name in $script:variables) { [Environment]::SetEnvironmentVariable($name, $script:before[$name]) }
+    # Each checkout's stub hooks stay loaded otherwise, and no later suite could mock the real module.
+    Get-Module Ballett.BuildHooks -All | Remove-Module -Force
   }
 
   It 'hands each given value to the driver as its variable, beats a set variable, and forwards the other parameters' {

@@ -32,44 +32,44 @@
     "why": "The DEB gate must reject a missing scene provenance notice."
   },
   {
-    "id": "msix.project-license",
+    "id": "bundle.project-license",
     "target": "scripts/windows/modules/Ballett.BuildHooks.psm1",
-    "find": "    \"$licenses/LICENSE\" = Join-Path $WorkspacePath 'LICENSE'",
-    "replace": "    # removed for mutation proof",
-    "test": "pwsh -NoProfile -File scripts/linux/tests/test-msix-license.ps1",
-    "why": "A built MSIX must retain the full project license."
+    "find": "    \"$licenses/LICENSE\" = Join-Path $workspace 'LICENSE'\n",
+    "replace": "",
+    "test": "pwsh -NoProfile -File scripts/linux/tests/test-bundle-licenses.ps1",
+    "why": "The packages must carry the project's own license."
   },
   {
-    "id": "msix.sponza-license",
+    "id": "bundle.sponza-license",
     "target": "scripts/windows/modules/Ballett.BuildHooks.psm1",
-    "find": "    'Resources/Models/crytek-sponza/CC-BY-3.0.txt' = Join-Path $WorkspacePath 'licenses/CC-BY-3.0.txt'",
-    "replace": "    # removed for mutation proof",
-    "test": "pwsh -NoProfile -File scripts/linux/tests/test-msix-license.ps1",
-    "why": "A built MSIX must retain the full Sponza license."
+    "find": "    'Resources/Models/crytek-sponza/CC-BY-3.0.txt' = Join-Path $workspace 'licenses/CC-BY-3.0.txt'\n",
+    "replace": "",
+    "test": "pwsh -NoProfile -File scripts/linux/tests/test-bundle-licenses.ps1",
+    "why": "The packages must carry the full Sponza license."
   },
   {
-    "id": "msix.sponza-notice",
+    "id": "bundle.sponza-notice",
     "target": "scripts/windows/modules/Ballett.BuildHooks.psm1",
-    "find": "    'Resources/Models/crytek-sponza/crytek-sponza.NOTICE' = Join-Path $WorkspacePath 'licenses/crytek-sponza.NOTICE'",
-    "replace": "    # removed for mutation proof",
-    "test": "pwsh -NoProfile -File scripts/linux/tests/test-msix-license.ps1",
-    "why": "A built MSIX must retain the Sponza source notice."
+    "find": "    'Resources/Models/crytek-sponza/crytek-sponza.NOTICE' = Join-Path $workspace 'licenses/crytek-sponza.NOTICE'\n",
+    "replace": "",
+    "test": "pwsh -NoProfile -File scripts/linux/tests/test-bundle-licenses.ps1",
+    "why": "The packages must carry the Sponza source notice."
   },
   {
-    "id": "msix.verify-artifact",
+    "id": "bundle.compare",
     "target": "scripts/windows/modules/Ballett.BuildHooks.psm1",
-    "find": "  Assert-MsixLicenseContents -Path $Msix -WorkspacePath $Product.Workspace -BuildPath $Product.Rows[$Product.ProductRow].BuildPath",
-    "replace": "  Write-Output 'removed'",
-    "test": "pwsh -NoProfile -File scripts/linux/tests/test-msix-license.ps1",
-    "why": "The completed MSIX must be checked before the build can pass."
+    "find": "  Assert-PackageLicenses -Path $Bundle.Bundle -Text $texts\n",
+    "replace": "",
+    "test": "pwsh -NoProfile -File scripts/linux/tests/test-bundle-licenses.ps1",
+    "why": "The driver compares the packages with the bundle, so the bundle itself must match the sources."
   },
   {
-    "id": "msix.verify-hook",
+    "id": "bundle.verify-hook",
     "target": "scripts/windows/Build-Windows.config.psd1",
-    "find": "    MsixVerify = 'Assert-BallettMsixLicenses'",
-    "replace": "    MsixVerify = 'Write-Output'",
-    "test": "pwsh -NoProfile -File scripts/linux/tests/test-msix-license.ps1",
-    "why": "Without the MsixVerify hook the driver signs and keeps an MSIX nobody checked."
+    "find": "    PostBundle = 'Assert-BallettBundleLicenses'\n",
+    "replace": "",
+    "test": "pwsh -NoProfile -File scripts/linux/tests/test-bundle-licenses.ps1",
+    "why": "Without the PostBundle hook a wrong text would reach every package unseen."
   },
   {
     "id": "third-party.project-wires-install",
@@ -136,20 +136,28 @@
     "why": "The DEB gate refuses headers, CMake packages and static libraries through the hub's install-tree rule."
   },
   {
-    "id": "msix.third-party-map",
+    "id": "bundle.third-party-map",
     "target": "scripts/windows/modules/Ballett.BuildHooks.psm1",
-    "find": "    $texts[\"$licenses/third_party/$installed\"] = Join-Path $WorkspacePath $source",
+    "find": "    $texts[\"$licenses/third_party/$installed\"] = Join-Path $workspace $source",
     "replace": "    $null = $source",
-    "test": "pwsh -NoProfile -File scripts/linux/tests/test-msix-license.ps1",
-    "why": "The MSIX check reads back every mapped third-party text."
+    "test": "pwsh -NoProfile -File scripts/linux/tests/test-bundle-licenses.ps1",
+    "why": "The check reads back every mapped third-party text."
   },
   {
-    "id": "msix.gsl",
+    "id": "bundle.gsl",
     "target": "scripts/windows/modules/Ballett.BuildHooks.psm1",
-    "find": "    \"$licenses/third_party/gsl/LICENSE\" = Join-Path $BuildPath '_deps/gsl-src/LICENSE'",
-    "replace": "    # removed for mutation proof",
-    "test": "pwsh -NoProfile -File scripts/linux/tests/test-msix-license.ps1",
-    "why": "The MSIX check reads back GSL's fetched license."
+    "find": "    \"$licenses/third_party/gsl/LICENSE\" = Join-Path $build '_deps/gsl-src/LICENSE'\n",
+    "replace": "",
+    "test": "pwsh -NoProfile -File scripts/linux/tests/test-bundle-licenses.ps1",
+    "why": "The check reads back GSL's fetched license."
+  },
+  {
+    "id": "bundle.crate-texts",
+    "target": "scripts/windows/modules/Ballett.BuildHooks.psm1",
+    "find": "    \"$licenses/cargo\" = Join-Path $build 'cargo-licenses'\n",
+    "replace": "",
+    "test": "pwsh -NoProfile -File scripts/linux/tests/test-bundle-licenses.ps1",
+    "why": "The check reads back every crate's license, not only the list of crates."
   },
   {
     "id": "packaging.cpackcommon-top-level",

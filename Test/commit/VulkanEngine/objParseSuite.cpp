@@ -7,7 +7,6 @@
 #include <cmath>
 #include <cstddef>
 #include <filesystem>
-#include <fstream>
 #include <glm/geometric.hpp>
 #include <glm/vec3.hpp>
 #include <initializer_list>
@@ -18,6 +17,8 @@
 #include <utility>
 #include <vector>
 
+#include "ScopedTempDir.hpp"
+
 import kataglyphis.vulkan.gltf_loader;
 import kataglyphis.vulkan.obj_material;
 import kataglyphis.vulkan.scene_config;
@@ -26,6 +27,8 @@ import kataglyphis.vulkan.scene;
 namespace {
 
 namespace fs = std::filesystem;
+using antfrastructure::temp_files::write_file;
+using Kataglyphis::TestSupport::ScopedTempDir;
 
 std::string test_model()
 {
@@ -34,13 +37,6 @@ std::string test_model()
 }
 
 std::string dinosaurs() { return sceneConfig::resolveModelPath("Models/Dinosaurs/dinosaurs.obj"); }
-
-void writeFile(const fs::path &path, const std::string &text)
-{
-    fs::create_directories(path.parent_path());
-    std::ofstream out(path, std::ios::binary);
-    out << text;
-}
 
 // A 1x1 PSD header, the one format OxidANT hands to stb as the file's bytes, so a tag after it names the file.
 constexpr std::size_t kPsdHeaderSize = 22;
@@ -51,15 +47,14 @@ std::string psdTagged(const std::string &tag)
     return bytes + tag;
 }
 
-/// A fresh directory with `model.mtl` and a textured triangle per material in `materials`, plus `files`.
-fs::path writeModel(const std::string &name,
+/// A folder with `model.mtl` and a textured triangle per material in `materials`, plus `files`.
+ScopedTempDir writeModel(const char *name,
   const std::string &mtl,
   std::initializer_list<const char *> materials,
   std::initializer_list<std::pair<const char *, const char *>> files = {})
 {
-    const fs::path dir = fs::temp_directory_path() / name;
-    fs::remove_all(dir);
-    writeFile(dir / "model.mtl", mtl);
+    ScopedTempDir dir(name);
+    write_file(dir.path() / "model.mtl", mtl);
     std::string obj = "mtllib model.mtl\nvt 0 0\nvt 1 0\nvt 0 1\n";
     float x = 0.0F;
     for (const char *material : materials) {
@@ -67,9 +62,9 @@ fs::path writeModel(const std::string &name,
                + " 1 0\nusemtl " + material + "\nf -3/1 -2/2 -1/3\n";
         x += 2.0F;
     }
-    writeFile(dir / "model.obj", obj);
+    write_file(dir.path() / "model.obj", obj);
     // Non-empty: OxidANT gives an empty file no slot.
-    for (const auto &[file, bytes] : files) { writeFile(dir / file, psdTagged(bytes)); }
+    for (const auto &[file, bytes] : files) { write_file(dir.path() / file, psdTagged(bytes)); }
     return dir;
 }
 
@@ -114,18 +109,17 @@ TEST(ObjParseUnit, FacesWithoutAMaterialIndexInsideTheMaterialsArray)
 TEST(ObjParseUnit, AnObjWithoutAnMtlGetsAWhiteNonEmittingMaterial)
 {
     // No authored Ke means no emitted radiance; no Kd is glTF's white (owner, 2026-11-19).
-    const fs::path tmp = fs::temp_directory_path() / "kat_no_mtllib" / "model.obj";
-    writeFile(tmp, "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
+    const ScopedTempDir dir("no_mtllib");
+    const fs::path model = dir.path() / "model.obj";
+    write_file(model, "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
 
     Kataglyphis::GltfLoader loader;
-    ASSERT_TRUE(loader.parseCpu(tmp.string()));
+    ASSERT_TRUE(loader.parseCpu(model.string()));
 
     const ObjMaterial &material = loader.getMaterials()[loader.getMaterialIndices()[0]];
     EXPECT_EQ(material.emission, glm::vec3(0.0F));
     EXPECT_EQ(material.diffuse, glm::vec3(1.0F));
     EXPECT_FLOAT_EQ(material.roughness, 1.0F) << "neither Pr nor Ns is roughness 1";
-
-    fs::remove_all(tmp.parent_path());
 }
 
 TEST(ObjParseUnit, UntexturedMtlMaterialsRouteToTheDiffuseFallback)
@@ -152,41 +146,37 @@ TEST(ObjParseUnit, UntexturedMtlMaterialsRouteToTheDiffuseFallback)
 
 TEST(ObjParseUnit, MtlPbrChannelsReachTheMaterial)
 {
-    const fs::path dir =
-      writeModel("kat_mtl_pbr_channels", "newmtl painted\nKd 1 1 1\nPm 1.0\nPr 0.25\n", { "painted" });
+    const ScopedTempDir dir =
+      writeModel("mtl_pbr_channels", "newmtl painted\nKd 1 1 1\nPm 1.0\nPr 0.25\n", { "painted" });
 
     Kataglyphis::GltfLoader loader;
-    ASSERT_TRUE(loader.parseCpu((dir / "model.obj").string()));
+    ASSERT_TRUE(loader.parseCpu((dir.path() / "model.obj").string()));
 
     const ObjMaterial &material = loader.getMaterials()[loader.getMaterialIndices()[0]];
     EXPECT_FLOAT_EQ(material.metallic, 1.0F);
     EXPECT_FLOAT_EQ(material.roughness, 0.25F);
-
-    fs::remove_all(dir);
 }
 
 TEST(ObjParseUnit, AnMtlWithoutPrTakesItsRoughnessFromNs)
 {
     // The shaders' shininess curve, applied once in OxidANT: sqrt(2 / (Ns + 2)).
-    const fs::path dir = writeModel("kat_mtl_no_pr", "newmtl painted\nKd 1 1 1\nNs 96.0\n", { "painted" });
+    const ScopedTempDir dir = writeModel("mtl_no_pr", "newmtl painted\nKd 1 1 1\nNs 96.0\n", { "painted" });
 
     Kataglyphis::GltfLoader loader;
-    ASSERT_TRUE(loader.parseCpu((dir / "model.obj").string()));
+    ASSERT_TRUE(loader.parseCpu((dir.path() / "model.obj").string()));
 
     const ObjMaterial &material = loader.getMaterials()[loader.getMaterialIndices()[0]];
     EXPECT_NEAR(material.roughness, std::sqrt(2.0F / 98.0F), 1e-6F);
-
-    fs::remove_all(dir);
 }
 
 TEST(ObjParseUnit, ADissolveBelowOneBlendsItsMesh)
 {
     // d below 1 is BLEND, as in the WebGPU renderer (owner, 2026-11-19); tinyobjloader's ObjLoader stayed opaque.
-    const fs::path dir =
-      writeModel("kat_mtl_blend", "newmtl glass\nKd 1 1 1\nd 0.4\nnewmtl solid\nKd 1 1 1\n", { "glass", "solid" });
+    const ScopedTempDir dir =
+      writeModel("mtl_blend", "newmtl glass\nKd 1 1 1\nd 0.4\nnewmtl solid\nKd 1 1 1\n", { "glass", "solid" });
 
     Kataglyphis::GltfLoader loader;
-    ASSERT_TRUE(loader.parseCpu((dir / "model.obj").string()));
+    ASSERT_TRUE(loader.parseCpu((dir.path() / "model.obj").string()));
 
     ASSERT_EQ(loader.getMeshRanges().size(), 2U);
     for (const Kataglyphis::MeshRange &range : loader.getMeshRanges()) {
@@ -194,8 +184,6 @@ TEST(ObjParseUnit, ADissolveBelowOneBlendsItsMesh)
         EXPECT_EQ(range.alphaBlended, material.dissolve < 1.0F);
         EXPECT_EQ(material.alphaMode == ALPHA_BLEND, material.dissolve < 1.0F);
     }
-
-    fs::remove_all(dir);
 }
 
 TEST(ObjParseUnit, EachUsemtlRunIsOneMeshRange)
@@ -324,54 +312,52 @@ TEST(ObjParseUnit, ParsesOnAWorkerThreadWithTheSameResult)
 TEST(ObjParseUnit, AFaceWithAnOutOfRangeIndexIsDroppedWhole)
 {
     // Dropping only the bad corner desyncs materialIndex from indices/3, so the whole face goes.
-    const fs::path tmp = fs::temp_directory_path() / "kat_bad_face" / "model.obj";
-    writeFile(tmp, "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\nf 1 2 999999\n");
+    const ScopedTempDir dir("bad_face");
+    const fs::path model = dir.path() / "model.obj";
+    write_file(model, "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\nf 1 2 999999\n");
 
     Kataglyphis::GltfLoader loader;
-    ASSERT_TRUE(loader.parseCpu(tmp.string()));
+    ASSERT_TRUE(loader.parseCpu(model.string()));
 
     EXPECT_EQ(loader.getIndices().size(), 3U) << "the good face survives, the bad one is gone entirely";
     EXPECT_EQ(loader.getMaterialIndices().size(), loader.getIndices().size() / 3U);
-
-    fs::remove_all(tmp.parent_path());
 }
 
 TEST(ObjParseUnit, AFileWithOnlyMalformedFacesFailsTheParse)
 {
     // Nothing would draw, and an empty load must differ from a failed one.
-    const fs::path tmp = fs::temp_directory_path() / "kat_only_bad_face" / "model.obj";
-    writeFile(tmp, "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 999999\n");
+    const ScopedTempDir dir("only_bad_face");
+    const fs::path model = dir.path() / "model.obj";
+    write_file(model, "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 999999\n");
 
     Kataglyphis::GltfLoader loader;
-    EXPECT_FALSE(loader.parseCpu(tmp.string()));
+    EXPECT_FALSE(loader.parseCpu(model.string()));
     EXPECT_TRUE(loader.getVertices().empty());
-
-    fs::remove_all(tmp.parent_path());
 }
 
 TEST(ObjParseUnit, DegenerateTrianglesDoNotProduceNaNNormals)
 {
     // A zero-area triangle's cross product would normalize to a NaN normal.
-    const fs::path tmp = fs::temp_directory_path() / "kat_degenerate_face" / "model.obj";
-    writeFile(tmp, "v 0 0 0\nv 0 0 0\nv 1 0 0\nf 1 2 3\n");
+    const ScopedTempDir dir("degenerate_face");
+    const fs::path model = dir.path() / "model.obj";
+    write_file(model, "v 0 0 0\nv 0 0 0\nv 1 0 0\nf 1 2 3\n");
 
     Kataglyphis::GltfLoader loader;
-    ASSERT_TRUE(loader.parseCpu(tmp.string()));
+    ASSERT_TRUE(loader.parseCpu(model.string()));
 
     ASSERT_FALSE(loader.getVertices().empty());
     for (const auto &vertex : loader.getVertices()) {
         EXPECT_TRUE(std::isfinite(vertex.normal.x) && std::isfinite(vertex.normal.y) && std::isfinite(vertex.normal.z));
         EXPECT_TRUE(std::isfinite(vertex.tangent.x) && std::isfinite(vertex.tangent.w));
     }
-
-    fs::remove_all(tmp.parent_path());
 }
 
 TEST(ObjParseUnit, FacesWithoutANormalIndexGetAFlatNormal)
 {
     // Only the second face omits `vn`, so a whole-file check would leave it with zero normals.
-    const fs::path tmp = fs::temp_directory_path() / "kat_mixed_normals" / "model.obj";
-    writeFile(tmp,
+    const ScopedTempDir dir("mixed_normals");
+    const fs::path model = dir.path() / "model.obj";
+    write_file(model,
       "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
       "v 0 0 1\nv 1 0 1\nv 0 1 1\n"
       "vn 0 0 1\n"
@@ -379,69 +365,63 @@ TEST(ObjParseUnit, FacesWithoutANormalIndexGetAFlatNormal)
       "f 4 5 6\n");
 
     Kataglyphis::GltfLoader loader;
-    ASSERT_TRUE(loader.parseCpu(tmp.string()));
+    ASSERT_TRUE(loader.parseCpu(model.string()));
 
     ASSERT_EQ(loader.getVertices().size(), 6U);
     for (const auto &vertex : loader.getVertices()) {
         EXPECT_NEAR(glm::dot(vertex.normal, vertex.normal), 1.0F, 1e-4F);
         EXPECT_NEAR(vertex.normal.z, 1.0F, 1e-4F) << "both triangles face +Z";
     }
-
-    fs::remove_all(tmp.parent_path());
 }
 
 TEST(ObjParseUnit, MtlTexturesResolveBesideTheMtlUnderTexturesAndThroughABackslash)
 {
     // Beside the .mtl is the format's rule; textures/ is every shipped OBJ's layout; `\` is a Windows export's.
-    const fs::path dir = writeModel("kat_mtl_texture_paths",
+    const ScopedTempDir dir = writeModel("mtl_texture_paths",
       "newmtl beside\nmap_Kd paint.png\nnewmtl sub\nmap_Kd wood.png\nnewmtl windows\nmap_Kd textures\\stone.png\n",
       { "beside", "sub", "windows" },
       { { "paint.png", "paint" }, { "textures/wood.png", "wood" }, { "textures/stone.png", "stone" } });
 
     Kataglyphis::GltfLoader loader;
-    ASSERT_TRUE(loader.parseCpu((dir / "model.obj").string()));
+    ASSERT_TRUE(loader.parseCpu((dir.path() / "model.obj").string()));
 
     ASSERT_EQ(loader.getMaterials().size(), 4U) << "three, then the neutral fallback";
     EXPECT_EQ(bytesOf(loader, loader.getMaterials()[0].textureID), "paint");
     EXPECT_EQ(bytesOf(loader, loader.getMaterials()[1].textureID), "wood");
     EXPECT_EQ(bytesOf(loader, loader.getMaterials()[2].textureID), "stone");
-
-    fs::remove_all(dir);
 }
 
 TEST(ObjParseUnit, TexturesResolveBesideAnMtlInASubfolderAndNeverOutsideTheModelsFolder)
 {
     // The .mtl's folder is the base (tinyobjloader's rule); a path out of the OBJ's folder is refused like a glTF's.
-    const fs::path dir = fs::temp_directory_path() / "kat_mtl_subfolder";
-    fs::remove_all(dir);
-    writeFile(dir / "secret.png", psdTagged("secret"));
-    writeFile(dir / "model" / "sub" / "x.mtl", "newmtl near\nmap_Kd near.png\nnewmtl out\nmap_Kd ../../secret.png\n");
-    writeFile(dir / "model" / "sub" / "near.png", psdTagged("near"));
-    writeFile(dir / "model" / "near.png", psdTagged("wrong"));
-    writeFile(dir / "model" / "model.obj",
-      "mtllib sub/x.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl near\nf 1 2 3\nusemtl out\nf 1 2 3\n");
+    const ScopedTempDir dir("mtl_subfolder");
+    const fs::path folder = dir.path() / "model";
+    write_file(dir.path() / "secret.png", psdTagged("secret"));
+    write_file(folder / "sub" / "x.mtl", "newmtl near\nmap_Kd near.png\nnewmtl out\nmap_Kd ../../secret.png\n");
+    write_file(folder / "sub" / "near.png", psdTagged("near"));
+    write_file(folder / "near.png", psdTagged("wrong"));
+    write_file(
+      folder / "model.obj", "mtllib sub/x.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl near\nf 1 2 3\nusemtl out\nf 1 2 3\n");
 
     Kataglyphis::GltfLoader loader;
-    ASSERT_TRUE(loader.parseCpu((dir / "model" / "model.obj").string()));
+    ASSERT_TRUE(loader.parseCpu((folder / "model.obj").string()));
 
     ASSERT_EQ(bytesOf(loader, loader.getMaterials()[0].textureID), "near");
     EXPECT_EQ(loader.getMaterials()[1].textureID, -1) << "a texture outside the model's folder is never read";
     EXPECT_EQ(loader.getTextures().size(), 1U);
-
-    fs::remove_all(dir);
 }
 
 TEST(ObjParseUnit, OneFileSharesASlotPerColourSpace)
 {
     // A slot carries one image format: sRGB uses of one file share it, a linear use needs its own.
-    const fs::path dir = writeModel("kat_mtl_shared_texture",
+    const ScopedTempDir dir = writeModel("mtl_shared_texture",
       "newmtl first\nmap_Kd wood.png\nmap_Ke wood.png\nKe 1 1 1\nmap_Bump wood.png\n"
       "newmtl second\nmap_Kd ./wood.png\n",
       { "first", "second" },
       { { "wood.png", "wood" } });
 
     Kataglyphis::GltfLoader loader;
-    ASSERT_TRUE(loader.parseCpu((dir / "model.obj").string()));
+    ASSERT_TRUE(loader.parseCpu((dir.path() / "model.obj").string()));
 
     const ObjMaterial &first = loader.getMaterials()[0];
     const ObjMaterial &second = loader.getMaterials()[1];
@@ -451,14 +431,12 @@ TEST(ObjParseUnit, OneFileSharesASlotPerColourSpace)
     ASSERT_EQ(loader.getTextures().size(), 2U);
     EXPECT_EQ(loader.getTextureSrgbFlags()[static_cast<std::size_t>(first.textureID)], 1);
     EXPECT_EQ(loader.getTextureSrgbFlags()[static_cast<std::size_t>(first.normalTextureID)], 0);
-
-    fs::remove_all(dir);
 }
 
 TEST(ObjParseUnit, NormWinsOverMapBumpWithItsOwnBumpMultiplier)
 {
     // norm is a tangent-space normal map, map_Bump conventionally a height map; the winner's -bm counts.
-    const fs::path dir = writeModel("kat_mtl_norm_preferred",
+    const ScopedTempDir dir = writeModel("mtl_norm_preferred",
       "newmtl leak\nmap_Bump -bm 3.0 height.png\nnorm rock_n.png\n"
       "newmtl scaled\nnorm -bm 0.5 rock_n.png\n"
       "newmtl bump\nmap_Bump height.png\n"
@@ -467,7 +445,7 @@ TEST(ObjParseUnit, NormWinsOverMapBumpWithItsOwnBumpMultiplier)
       { { "height.png", "height" }, { "rock_n.png", "normal" } });
 
     Kataglyphis::GltfLoader loader;
-    ASSERT_TRUE(loader.parseCpu((dir / "model.obj").string()));
+    ASSERT_TRUE(loader.parseCpu((dir.path() / "model.obj").string()));
 
     const auto &m = loader.getMaterials();
     EXPECT_EQ(bytesOf(loader, m[0].normalTextureID), "normal");
@@ -475,20 +453,18 @@ TEST(ObjParseUnit, NormWinsOverMapBumpWithItsOwnBumpMultiplier)
     EXPECT_FLOAT_EQ(m[1].normalScale, 0.5F);
     EXPECT_EQ(bytesOf(loader, m[2].normalTextureID), "height") << "map_Bump alone is the normal map";
     EXPECT_EQ(m[3].normalTextureID, -1);
-
-    fs::remove_all(dir);
 }
 
 TEST(ObjParseUnit, MapDBecomesAnAlphaTextureAndAMaskCutoff)
 {
     // map_d is a linear cut-out mask at 0.5; the shaders sample it beside the base colour.
-    const fs::path dir = writeModel("kat_mtl_map_d",
+    const ScopedTempDir dir = writeModel("mtl_map_d",
       "newmtl leafy\nKd 1 1 1\nmap_Kd base.png\nmap_d mask.png\nnewmtl solid\nKd 1 1 1\nmap_Kd base.png\n",
       { "leafy", "solid" },
       { { "base.png", "base" }, { "mask.png", "mask" } });
 
     Kataglyphis::GltfLoader loader;
-    ASSERT_TRUE(loader.parseCpu((dir / "model.obj").string()));
+    ASSERT_TRUE(loader.parseCpu((dir.path() / "model.obj").string()));
 
     const ObjMaterial &leafy = loader.getMaterials()[0];
     ASSERT_EQ(bytesOf(loader, leafy.alphaTextureID), "mask");
@@ -499,22 +475,18 @@ TEST(ObjParseUnit, MapDBecomesAnAlphaTextureAndAMaskCutoff)
     const ObjMaterial &solid = loader.getMaterials()[1];
     EXPECT_EQ(solid.alphaTextureID, -1) << "a material without map_d must keep the sentinel";
     EXPECT_EQ(solid.alphaMode, ALPHA_OPAQUE) << "a material without map_d must not become a MASK material";
-
-    fs::remove_all(dir);
 }
 
 TEST(ObjParseUnit, AMissingTextureDrawsTheMaterialUntextured)
 {
-    const fs::path dir =
-      writeModel("kat_mtl_missing_texture", "newmtl gone\nKd 1 0 0\nmap_Kd nowhere.png\n", { "gone" });
+    const ScopedTempDir dir =
+      writeModel("mtl_missing_texture", "newmtl gone\nKd 1 0 0\nmap_Kd nowhere.png\n", { "gone" });
 
     Kataglyphis::GltfLoader loader;
-    ASSERT_TRUE(loader.parseCpu((dir / "model.obj").string()));
+    ASSERT_TRUE(loader.parseCpu((dir.path() / "model.obj").string()));
 
     EXPECT_EQ(loader.getMaterials()[0].textureID, -1);
     EXPECT_TRUE(loader.getTextures().empty());
-
-    fs::remove_all(dir);
 }
 
 TEST(ObjParseUnit, UploadParsedOnADeviceFreeLoaderReturnsNull)

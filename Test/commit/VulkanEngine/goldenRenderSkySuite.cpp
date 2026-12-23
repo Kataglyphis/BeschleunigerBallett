@@ -5,6 +5,7 @@
 
 #include <glm/gtc/type_ptr.hpp>
 
+// Last: it imports the engine.
 #include "GoldenRenderHarness.hpp"
 
 import kataglyphis.vulkan.renderer;

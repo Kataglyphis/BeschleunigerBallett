@@ -155,7 +155,7 @@ TEST(GoldenRender, EmissiveStrengthSurvivesTheDeferredGBuffer)
     const double mean_abs_diff = abs_diff_sum / static_cast<double>(forward.size());
     GTEST_LOG_(INFO) << "emissive-strength deferred-vs-forward mean abs channel diff: " << mean_abs_diff;
 
-    if (const auto dump = Kataglyphis::environmentVariable("KATAGLYPHIS_EMISSIVE_DUMP")) {
+    if (const auto dump = antfrastructure::environment::variable("KATAGLYPHIS_EMISSIVE_DUMP")) {
         const std::string base = *dump;
         const auto stride = static_cast<int>(width) * 4;
         stbi_write_png((base + "-forward.png").c_str(), int(width), int(height), 4, forward.data(), stride);
@@ -230,14 +230,8 @@ TEST(GoldenRender, MaskCardDiscardsCutoutTexelsVisually)
     const std::vector<uint8_t> before = harness.capture_frame(width, height);
     ASSERT_FALSE(before.empty());
 
-    // Upper right, clear of the ImGui panel and the card's floor shadow; MASK_X/Y/Z/SCALE tune it without a rebuild.
-    const auto env_f = [](const char *name, float fallback) {
-        const auto value = Kataglyphis::environmentVariable(name);
-        return value ? std::strtof(value->c_str(), nullptr) : fallback;
-    };
-    const glm::mat4 placement =
-      glm::translate(glm::mat4(1.0F), glm::vec3(env_f("MASK_X", 2.5F), env_f("MASK_Y", 4.0F), env_f("MASK_Z", 15.0F)))
-      * glm::scale(glm::mat4(1.0F), glm::vec3(env_f("MASK_SCALE", 2.0F)));
+    // Upper right, clear of the ImGui panel and the card's floor shadow.
+    const glm::mat4 placement = card_placement("MASK_X", 2.5F);
     const auto added = harness.renderer->addModel(MASK_CARD_MODEL, placement);
     ASSERT_TRUE(added.has_value()) << "adding the mask card failed";
     harness.render_frames(SETTLE_FRAMES);
@@ -279,7 +273,7 @@ TEST(GoldenRender, MaskCardDiscardsCutoutTexelsVisually)
         }
     }
 
-    if (const auto dump = Kataglyphis::environmentVariable("KATAGLYPHIS_MASK_DUMP")) {
+    if (const auto dump = antfrastructure::environment::variable("KATAGLYPHIS_MASK_DUMP")) {
         const std::string base = *dump;
         std::vector<uint8_t> diff(before.size(), 0U);
         for (uint32_t y = 0; y < height; ++y) {
@@ -336,14 +330,7 @@ TEST(GoldenRender, MaskCardDiscardsCutoutTexelsInRaytracing)
     const std::vector<uint8_t> before = harness.capture_frame(width, height);
     ASSERT_FALSE(before.empty());
 
-    // Same env-tunable placement as the forward discard golden.
-    const auto env_f = [](const char *name, float fallback) {
-        const auto value = Kataglyphis::environmentVariable(name);
-        return value ? std::strtof(value->c_str(), nullptr) : fallback;
-    };
-    const glm::mat4 placement =
-      glm::translate(glm::mat4(1.0F), glm::vec3(env_f("MASK_X", 2.5F), env_f("MASK_Y", 4.0F), env_f("MASK_Z", 15.0F)))
-      * glm::scale(glm::mat4(1.0F), glm::vec3(env_f("MASK_SCALE", 2.0F)));
+    const glm::mat4 placement = card_placement("MASK_X", 2.5F);
     const auto added = harness.renderer->addModel(MASK_CARD_MODEL, placement);
     ASSERT_TRUE(added.has_value()) << "adding the mask card failed";
     harness.render_frames(SETTLE_FRAMES);
@@ -385,7 +372,7 @@ TEST(GoldenRender, MaskCardDiscardsCutoutTexelsInRaytracing)
         }
     }
 
-    if (const auto dump = Kataglyphis::environmentVariable("KATAGLYPHIS_MASK_DUMP")) {
+    if (const auto dump = antfrastructure::environment::variable("KATAGLYPHIS_MASK_DUMP")) {
         const std::string base = *dump;
         std::vector<uint8_t> diff(before.size(), 0U);
         for (uint32_t y = 0; y < height; ++y) {
@@ -453,14 +440,7 @@ TEST(GoldenRender, PathTracedMaskCardShowsItsCutout)
     const std::vector<uint8_t> before = harness.capture_frame(width, height);
     ASSERT_FALSE(before.empty());
 
-    // Same env-tunable placement as the forward/RT discard goldens.
-    const auto env_f = [](const char *name, float fallback) {
-        const auto value = Kataglyphis::environmentVariable(name);
-        return value ? std::strtof(value->c_str(), nullptr) : fallback;
-    };
-    const glm::mat4 placement =
-      glm::translate(glm::mat4(1.0F), glm::vec3(env_f("MASK_X", 2.5F), env_f("MASK_Y", 4.0F), env_f("MASK_Z", 15.0F)))
-      * glm::scale(glm::mat4(1.0F), glm::vec3(env_f("MASK_SCALE", 2.0F)));
+    const glm::mat4 placement = card_placement("MASK_X", 2.5F);
     const auto added = harness.renderer->addModel(card->string(), placement);
     ASSERT_TRUE(added.has_value()) << "adding the mask card failed";
     harness.render_frames(frames.settle + history);
@@ -514,7 +494,7 @@ TEST(GoldenRender, PathTracedMaskCardShowsItsCutout)
         }
     }
 
-    if (const auto dump = Kataglyphis::environmentVariable("KATAGLYPHIS_MASK_DUMP")) {
+    if (const auto dump = antfrastructure::environment::variable("KATAGLYPHIS_MASK_DUMP")) {
         const std::string base = *dump;
         std::vector<uint8_t> diff(before.size(), 0U);
         for (uint32_t y = 0; y < height; ++y) {
@@ -566,15 +546,8 @@ TEST(GoldenRender, MaskCardDoubleSidedRendersFromBehind)
     const std::vector<uint8_t> before = harness.capture_frame(width, height);
     ASSERT_FALSE(before.empty());
 
-    const auto env_f = [](const char *name, float fallback) {
-        const auto value = Kataglyphis::environmentVariable(name);
-        return value ? std::strtof(value->c_str(), nullptr) : fallback;
-    };
-    // Rotated 180 degrees about Y so the back face faces the camera.
-    const glm::mat4 placement =
-      glm::translate(glm::mat4(1.0F), glm::vec3(env_f("MASK_X", 2.5F), env_f("MASK_Y", 4.0F), env_f("MASK_Z", 15.0F)))
-      * glm::rotate(glm::mat4(1.0F), glm::radians(180.0F), glm::vec3(0.0F, 1.0F, 0.0F))
-      * glm::scale(glm::mat4(1.0F), glm::vec3(env_f("MASK_SCALE", 2.0F)));
+    // The back face faces the camera.
+    const glm::mat4 placement = card_placement("MASK_X", 2.5F, 180.0F);
     const auto added = harness.renderer->addModel(MASK_CARD_MODEL, placement);
     ASSERT_TRUE(added.has_value()) << "adding the mask card failed";
     harness.render_frames(SETTLE_FRAMES);
@@ -647,14 +620,7 @@ TEST(GoldenRender, MaskCardDoubleSidedRendersFromBehindDeferred)
     const std::vector<uint8_t> before = harness.capture_frame(width, height);
     ASSERT_FALSE(before.empty());
 
-    const auto env_f = [](const char *name, float fallback) {
-        const auto value = Kataglyphis::environmentVariable(name);
-        return value ? std::strtof(value->c_str(), nullptr) : fallback;
-    };
-    const glm::mat4 placement =
-      glm::translate(glm::mat4(1.0F), glm::vec3(env_f("MASK_X", 2.5F), env_f("MASK_Y", 4.0F), env_f("MASK_Z", 15.0F)))
-      * glm::rotate(glm::mat4(1.0F), glm::radians(180.0F), glm::vec3(0.0F, 1.0F, 0.0F))
-      * glm::scale(glm::mat4(1.0F), glm::vec3(env_f("MASK_SCALE", 2.0F)));
+    const glm::mat4 placement = card_placement("MASK_X", 2.5F, 180.0F);
     const auto added = harness.renderer->addModel(MASK_CARD_MODEL, placement);
     ASSERT_TRUE(added.has_value()) << "adding the mask card failed";
     harness.render_frames(SETTLE_FRAMES);
@@ -705,13 +671,7 @@ TEST(GoldenRender, KhrTextureTransformTilesTheTexture)
     const std::vector<uint8_t> before = harness.capture_frame(width, height);
     ASSERT_FALSE(before.empty());
 
-    const auto env_f = [](const char *name, float fallback) {
-        const auto value = Kataglyphis::environmentVariable(name);
-        return value ? std::strtof(value->c_str(), nullptr) : fallback;
-    };
-    const glm::mat4 placement =
-      glm::translate(glm::mat4(1.0F), glm::vec3(env_f("MASK_X", 2.5F), env_f("MASK_Y", 4.0F), env_f("MASK_Z", 15.0F)))
-      * glm::scale(glm::mat4(1.0F), glm::vec3(env_f("MASK_SCALE", 2.0F)));
+    const glm::mat4 placement = card_placement("MASK_X", 2.5F);
     const auto added = harness.renderer->addModel(UV_TRANSFORM_MODEL, placement);
     ASSERT_TRUE(added.has_value()) << "adding the uv-transform card failed";
     harness.render_frames(SETTLE_FRAMES);

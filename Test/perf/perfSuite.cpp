@@ -6,7 +6,6 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <limits>
@@ -27,12 +26,12 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 
-#include "common/EnvironmentVariable.hpp"
 #include "common/SceneUboMarshal.hpp"
 #include "oxidant_bridge/frame_math.h"
 #include "oxidant_bridge/gltf.h"
 #include "oxidant_bridge/settings.h"
 #include "scene/light/punctual_light/TileLightGrid.hpp"
+#include "shared/util/environment.hpp"
 
 import kataglyphis.vulkan.camera;
 import kataglyphis.vulkan.scene_config;
@@ -526,36 +525,12 @@ bool vulkanWindowAvailable()
     return supported;
 }
 
-// Pins the scene the goldens use, whatever the build type's default, and restores the caller's choice.
-class ScopedModelOverride
-{
-  public:
-    explicit ScopedModelOverride(const char *model) : previous(Kataglyphis::environmentVariable(kName)) { set(model); }
-    ScopedModelOverride(const ScopedModelOverride &) = delete;
-    ScopedModelOverride &operator=(const ScopedModelOverride &) = delete;
-    ~ScopedModelOverride() { set(previous.has_value() ? previous->c_str() : nullptr); }
-
-  private:
-    static constexpr const char *kName = "KATAGLYPHIS_MODEL_OVERRIDE";
-    static void set(const char *value)
-    {
-#ifdef _WIN32
-        _putenv_s(kName, value != nullptr ? value : "");
-#else
-        if (value != nullptr) {
-            setenv(kName, value, 1);
-        } else {
-            unsetenv(kName);
-        }
-#endif
-    }
-    std::optional<std::string> previous;
-};
-
 // App::run's objects in its declaration order, so they tear down as it does.
 struct RecordingRig
 {
-    ScopedModelOverride model{ "Models/Dinosaurs/dinosaurs.obj" };
+    // The scene the goldens use, whatever the build type's default.
+    antfrastructure::environment::ScopedVariable model{ "KATAGLYPHIS_MODEL_OVERRIDE",
+        "Models/Dinosaurs/dinosaurs.obj" };
     Kataglyphis::RenderSettings settings;
     Kataglyphis::RendererFeedback feedback;
     std::unique_ptr<Kataglyphis::Frontend::Window> window;

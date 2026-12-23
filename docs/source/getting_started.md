@@ -292,10 +292,11 @@ The MSIX uses `images/logo.png` for its application tiles and logo assets; the s
 
 The Windows release workflow can produce an MSIX package. It is signed when a PFX certificate sits at the repository root (the first `*.pfx` there, gitignored; without one the build warns and the MSIX stays unsigned), with the password from `MSIX_PFX_PASSWORD`, else `MSIX_CERT_PASSWORD`. The signing is ANTfrastructure's `Invoke-MsixPackage -Sign -SigningRoot <repo root>`.
 
-When MSIX creation is selected, packaging failures are fatal and the shared
-package verifier reads the completed MSIX to check the project license, the
-Crytek Sponza CC BY 3.0 text and its provenance notice, every mapped
-third-party text, GSL's and abseil's, and the crate manifest.
+When MSIX creation is selected, packaging failures are fatal.
+
+The build compares the bundle with the source of each license text: the project's, the Crytek Sponza CC BY 3.0 text and
+its provenance notice, every mapped third-party text, GSL's, abseil's and each crate's. ANTfrastructure's driver then
+reads the finished ZIP, MSI, setup and MSIX and wants every text of the bundle in each.
 
 CI fetches the certificate over WebDAV instead of committing it. The "Build, test, package (x64)" job of `.github/workflows/windows-x64.yml` sets `WEBDAV_HOSTNAME`, `WEBDAV_USERNAME`, `WEBDAV_PASSWORD` and `REMOTE_BASE_PATH` from secrets. With them `Build-Windows.ps1` drives ANTfrastructure's `third_party/ANTfrastructure/windows/scripts/certificates/download_webdav_files.py` through the `WindowsWebDav.Common` module (`--extension .pfx`). Generating and importing certificates: ANTfrastructure `third_party/ANTfrastructure/windows/scripts/certificates/README.md`.
 
