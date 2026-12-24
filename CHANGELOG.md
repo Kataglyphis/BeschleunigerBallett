@@ -14,6 +14,8 @@ the GitHub releases themselves.
 
 ### Added (2026-12-24, small engine work)
 
+- The docs said a stored ETC2 or ASTC KTX2 is refused. It loads since OxidANT decodes both, and a test now shows it for
+  five formats.
 - **GPU-assisted validation now sees a read one past a mesh's last material.** A Debug build leaves a gap behind every
   allocation. Before, such a read fell in the next buffer and only a golden's pixels could show it.
 - **The chip in the scene's corner shows a load in flight**, as OxidANT's does: the scene's name, the stage and a moving

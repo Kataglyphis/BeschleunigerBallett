@@ -85,13 +85,12 @@ takes UTF-8 paths and runs inside `guarded()`.
 
 Loader:
 
-- [ ] `Assets` **Texture ingest in Rust, the rest** (the ETC2 decoder is L, the rest S; step 3 is in since Phase 23). A stored ETC2 or ASTC KTX2
-  is still refused: passing it through needs an ETC2 CPU decoder (T, H and planar modes; basisu has none) for the
-  devices without ETC2, which are most desktop GPUs; ASTC could decode through basisu, and `KHR_texture_basisu`
-  allows Basis payloads only anyway. Streaming chains per slot is not needed: no scene's chains reach the 1 GiB
-  decode budget. Native ETC2 and ASTC upload is untested on a device that samples them (llvmpipe and lavapipe sample
-  neither). The bridge sits at its budget again (63 runtime packages on all five targets since OxidANT moved the ETC2
-  decoder into its own dependency-free crate), so any new runtime crate needs a reviewed raise.
+- [ ] `Assets` **Native ETC2 and ASTC upload on a device that samples them** (S; **needs such a device**: llvmpipe and
+  lavapipe sample neither, nor do most desktop GPUs). Every stored ETC2 and ASTC KTX2 loads and decodes on the CPU.
+  ETC2 RGBA8 and ASTC 4x4 also go up as blocks where the device samples them, which no run has shown. ETC2 RGB8, RGB8A1
+  and the other ASTC footprints always decode until one has: `BlockSupport::samples` in OxidANT's `levels.rs` admits
+  them, and the bridge's `GltfTextureFormat` and `ChainFormat` then need their tags. The bridge sits at its budget (63
+  runtime packages on all five targets), so any new runtime crate needs a reviewed raise.
 - [b] `C++` **Restart on another adapter from the editor on a two-adapter host** (S; **waits for a host run**). CI
   has llvmpipe alone, so no Use button was ever pressed. On a host with an integrated and a discrete GPU, or lavapipe
   beside a GPU, the Renderer tab must list both, Use must close the window and the new process start on the other

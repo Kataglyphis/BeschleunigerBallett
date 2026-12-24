@@ -7,10 +7,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <glm/geometric.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <string>
@@ -429,6 +431,93 @@ TEST(GltfParseUnit, AOneLevelBcKtx2IsCompletedWhereDecodedAndKeptWhereSampled)
     const Kataglyphis::ParsedTexture &blocks = sampled.getTextures()[0];
     EXPECT_EQ(blocks.format, Kataglyphis::ChainFormat::Bc1);
     EXPECT_EQ(blocks.levelCount, 1U) << "blocks keep the file's one level";
+}
+
+// Stored ETC2 and ASTC KTX2s were refused once. Each decodes now, or crosses as its blocks where the options sample them.
+TEST(GltfParseUnit, AStoredEtc2OrAstcKtx2ArrivesDecodedOrAsTheBlocksTheOptionsSample)
+{
+    using Kataglyphis::ChainFormat;
+    struct Case
+    {
+        const char *name;
+        uint32_t vkFormat;
+        // The data format descriptor's colour model.
+        char colourModel;
+        std::vector<unsigned char> block;
+        std::size_t blocks;
+        // What a device sampling ETC2 and ASTC 4x4 gets.
+        ChainFormat sampled;
+        std::vector<unsigned char> texel;
+    };
+    constexpr char kEtc2 = static_cast<char>(161);
+    constexpr char kAstc = static_cast<char>(162);
+    // Red's 31 of 31 with ETC2's smallest step, +2, on every channel; the punch-through block picks index 2 throughout.
+    const std::vector<unsigned char> red = { 0xF8, 0, 0, 0x02, 0, 0, 0, 0 };
+    const std::vector<unsigned char> cut_out = { 0xF8, 0, 0, 0, 0xFF, 0xFF, 0, 0 };
+    // EAC alpha: base 131, one step of -3.
+    const std::vector<unsigned char> half_red = { 131, 0x10, 0, 0, 0, 0, 0, 0, 0xF8, 0, 0, 0x02, 0, 0, 0, 0 };
+    // ASTC's void extent: one colour, as four 16-bit components.
+    const std::vector<unsigned char> solid = {
+        0xFC, 0xFD, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 200, 200, 100, 100, 50, 50, 128, 128
+    };
+    const std::vector<Case> cases = {
+        { "ETC2 RGB8", 148, kEtc2, red, 4, ChainFormat::Rgba8, { 255, 2, 2, 255 } },
+        { "ETC2 RGB8A1", 150, kEtc2, cut_out, 4, ChainFormat::Rgba8, { 0, 0, 0, 0 } },
+        { "ETC2 RGBA8", 152, kEtc2, half_red, 4, ChainFormat::Etc2Rgba8, { 255, 2, 2, 128 } },
+        { "ASTC 4x4", 158, kAstc, solid, 4, ChainFormat::Astc4x4, { 200, 100, 50, 128 } },
+        { "ASTC 8x8", 172, kAstc, solid, 1, ChainFormat::Rgba8, { 200, 100, 50, 128 } },
+    };
+
+    // OxidANT's 8x8 BC1 file with another format and other blocks: a header, one level's index, a descriptor, the level.
+    const std::filesystem::path fixture = oxidantGltfFixture("cube_ktx2_bc1_one_level.gltf");
+    std::ifstream in(fixture.parent_path() / "red_bc1.ktx2", std::ios::binary);
+    const std::string bc1{ std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>() };
+    constexpr std::size_t kLevelOffset = 0x98;
+    ASSERT_EQ(bc1.size(), kLevelOffset + 32U) << "the fixture changed its layout";
+    const Kataglyphis::TestSupport::ScopedTempDir dir("stored-ktx2");
+    ASSERT_FALSE(dir.path().empty());
+    const std::filesystem::path gltf = dir.path() / "cube.gltf";
+    std::error_code error;
+    ASSERT_TRUE(std::filesystem::copy_file(fixture, gltf, error)) << error.message();
+
+    for (const Case &test : cases) {
+        const std::size_t level_bytes = test.block.size() * test.blocks;
+        std::string ktx2 = bc1.substr(0, kLevelOffset);
+        ktx2[0x0C] = static_cast<char>(test.vkFormat);
+        ktx2[0x74] = test.colourModel;
+        // The level's length, stored and uncompressed.
+        ktx2[0x58] = static_cast<char>(level_bytes);
+        ktx2[0x60] = static_cast<char>(level_bytes);
+        std::vector<unsigned char> level;
+        for (std::size_t block = 0; block < test.blocks; ++block) {
+            level.insert(level.end(), test.block.begin(), test.block.end());
+        }
+        ktx2.append(level.begin(), level.end());
+        ASSERT_TRUE(antfrastructure::temp_files::write_file(dir.path() / "red_bc1.ktx2", ktx2)) << test.name;
+
+        Kataglyphis::GltfLoader decoded;
+        ASSERT_TRUE(decoded.parseCpu(gltf.string())) << test.name;
+        ASSERT_EQ(decoded.getTextures().size(), 1U) << test.name << " was refused";
+        const Kataglyphis::ParsedTexture &rgba8 = decoded.getTextures()[0];
+        EXPECT_EQ(rgba8.format, ChainFormat::Rgba8) << test.name;
+        ASSERT_EQ(rgba8.levelCount, 4U) << test.name << ": 8x8 decoded, the rest halved";
+        EXPECT_EQ(firstTexelOfLevel(rgba8, 0), test.texel) << test.name;
+        EXPECT_EQ(firstTexelOfLevel(rgba8, 3), test.texel) << test.name << ": a solid image";
+
+        Kataglyphis::GltfLoader sampled;
+        ASSERT_TRUE(sampled.parseCpu(gltf.string(),
+          Kataglyphis::GltfLoadOptions{ .blocks = { .bc = false, .etc2 = true, .astc = true, .maxSide = 16384 } }))
+          << test.name;
+        ASSERT_EQ(sampled.getTextures().size(), 1U) << test.name;
+        const Kataglyphis::ParsedTexture &texture = sampled.getTextures()[0];
+        EXPECT_EQ(texture.format, test.sampled) << test.name;
+        if (test.sampled == ChainFormat::Rgba8) {
+            EXPECT_EQ(firstTexelOfLevel(texture, 0), test.texel) << test.name;
+        } else {
+            EXPECT_EQ(texture.levelCount, 1U) << test.name << ": blocks keep the file's one level";
+            EXPECT_EQ(std::vector<unsigned char>(texture.data.begin(), texture.data.end()), level) << test.name;
+        }
+    }
 }
 
 // BC5 has no sRGB variant, so a colour slot's BC5 reads linear on every device: decoded and halved so, or sampled.
