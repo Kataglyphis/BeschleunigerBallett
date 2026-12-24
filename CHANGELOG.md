@@ -14,6 +14,8 @@ the GitHub releases themselves.
 
 ### Added (2026-12-24, small engine work)
 
+- **The chip in the scene's corner shows a load in flight**, as OxidANT's does: the scene's name, the stage and a moving
+  bar. Both it and the status bar now say `uploading` before the upload, which a load waits two frames for.
 - **A RenderDoc or Nsight capture names the editor's own objects too** (`imgui vertices`, `imgui texture`), and a mesh's
   buffers by their mesh (`mesh vertices 3`). Before, every mesh shared four names.
 - **A new render scale no longer stalls the GPU**, nor does a switch between raster, ray tracing and path tracing. Auto

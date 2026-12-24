@@ -10,6 +10,7 @@
 #include "common/Globals.hpp"
 #include "common/SceneUboMarshal.hpp"
 #include "gui/DoubleClickWindow.hpp"
+#include "gui/LoadSweep.hpp"
 #include <glm/glm.hpp>
 #include <gtest/gtest.h>
 #include <imgui.h>
@@ -231,6 +232,22 @@ TEST(DoubleClickWindowUnit, OutlastsTheTwoFramesBetweenThePressesAtAnyFrameRate)
     for (const float frame : { 0.05F, 0.4F, 1.0F, 2.5F, 8.0F }) {
         EXPECT_GT(doubleClickWindow(frame, frame), 2.0F * frame) << "two frames of " << frame << " s";
     }
+}
+
+// Rust's bar: a quarter of the foot, in at the left and out at the right, once every 1.5 s.
+TEST(LoadSweepUnit, AQuarterRunsInAtTheLeftAndOutAtTheRight)
+{
+    using Kataglyphis::Frontend::loadSweep;
+    const auto expect_sweep = [](double seconds, float from, float to) {
+        const Kataglyphis::Frontend::LoadSweep sweep = loadSweep(seconds);
+        EXPECT_NEAR(sweep.from, from, 1e-4F) << "at " << seconds << " s";
+        EXPECT_NEAR(sweep.to, to, 1e-4F) << "at " << seconds << " s";
+    };
+    expect_sweep(0.0, 0.0F, 0.0F);
+    expect_sweep(0.15, 0.0F, 0.125F);
+    expect_sweep(0.75, 0.375F, 0.625F);
+    expect_sweep(1.35, 0.875F, 1.0F);
+    expect_sweep(1.5 * 4000.0 + 0.75, 0.375F, 0.625F);
 }
 
 // Clicking an outliner row opens its inspector tab; the Renderer tab's culling switch then reaches the renderer.
@@ -1128,6 +1145,48 @@ TEST(Integration, TheStatusBarShowsTheStartupNoticeUntilTheNextLoad)
     EXPECT_EQ(engine.gui->drawnNotice(), notice);
     EXPECT_EQ(engine.gui->drawnNoticeTone(), NoticeTone::Warning);
     ASSERT_FALSE(engine.renderer->hasDeviceLost());
+}
+
+// The chip named the render mode through a load, and the line never left "parsing" though the upload held a frame up.
+TEST(Integration, ALoadInFlightNamesItsStagesOnTheStatusBarAndTheViewportChip)
+{
+    SKIP_WITHOUT_GPU();
+
+    EditorSession session(RIG_MODEL);
+    auto &engine = session.engine;
+    auto &input = session.input;
+    ASSERT_EQ(engine.scene->getLoadedModelPath(), RIG_MODEL) << "the rig did not load";
+    const std::string idle(engine.gui->drawnChip());
+    ASSERT_FALSE(idle.empty()) << "the scene view shows no chip";
+    EXPECT_FALSE(idle.starts_with("Loading")) << idle;
+    const int card_row = sceneConfig::modelIndexOf(sceneConfig::getAvailableModelPaths(), CARD_MODEL);
+    ASSERT_GE(card_row, 0) << CARD_MODEL << " is not in the model library";
+
+    engine.settings.scene.selected_model_index = card_row;
+    engine.settings.scene.model_reload_requested = true;
+    engine.frame();
+    std::vector<std::string> stages;
+    bool shown_before_the_upload = false;
+    constexpr int kMaxLoadFrames = 20000;
+    for (int frame = 0; frame < kMaxLoadFrames && engine.renderer->isModelLoadPending(); ++frame) {
+        input.frames(1);
+        const std::string line(engine.gui->drawnNotice());
+        EXPECT_EQ(engine.gui->drawnChip(), line) << "the chip and the status bar differ in frame " << frame;
+        if (stages.empty() || stages.back() != line) { stages.push_back(line); }
+        shown_before_the_upload |=
+          line == Kataglyphis::loadUploadingText(CARD_MODEL) && engine.renderer->isModelLoadPending();
+    }
+    ASSERT_FALSE(engine.renderer->hasDeviceLost());
+    EXPECT_EQ(stages,
+      (std::vector<std::string>{
+        Kataglyphis::loadParsingText(CARD_MODEL), Kataglyphis::loadUploadingText(CARD_MODEL) }));
+    EXPECT_TRUE(shown_before_the_upload) << "the stage reached the screen only with the frame that had uploaded";
+    input.frames(1);
+    EXPECT_EQ(engine.gui->drawnChip(), idle) << "the chip outlived the load";
+
+    engine.gui->setOverlayVisible(false);
+    input.frames(1);
+    EXPECT_TRUE(engine.gui->drawnChip().empty()) << "the hidden editor drew its chip";
 }
 
 // Rust's Notice::Error: a pick or a drop that does not load says why, in red, until the next load starts.

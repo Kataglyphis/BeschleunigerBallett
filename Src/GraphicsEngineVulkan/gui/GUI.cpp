@@ -19,6 +19,7 @@
 #include "common/Utilities.hpp"
 #include "common/host_device_shared_vars.hpp"
 #include "gui/DoubleClickWindow.hpp"
+#include "gui/LoadSweep.hpp"
 #include "scene/atmospheric_effects/clouds/CloudDispatch.hpp"
 
 #include <GLFW/glfw3.h>
@@ -86,6 +87,8 @@ struct GUI::StudioState
     // The status bar's notice as the last frame drew it, for the tests.
     std::string drawnNotice;
     std::optional<VulkanRendererInternals::FrontendShared::NoticeTone> drawnNoticeTone;
+    // The viewport chip's text alike.
+    std::string drawnChip;
 
     bool showScene = true;
     bool showInspector = true;
@@ -659,6 +662,7 @@ void GUI::render()
         studio->profilerDrag.active = false;
         studio->drawnNotice.clear();
         studio->drawnNoticeTone.reset();
+        studio->drawnChip.clear();
         return;
     }
 
@@ -1780,6 +1784,8 @@ auto GUI::drawnNotice() const -> std::string_view { return studio->drawnNotice; 
 
 auto GUI::drawnNoticeTone() const -> std::optional<NoticeTone> { return studio->drawnNoticeTone; }
 
+auto GUI::drawnChip() const -> std::string_view { return studio->drawnChip; }
+
 void GUI::renderProfilerDock(float height)
 {
     if (beginStudioDock("##studio_profiler", ImGuiDir_Down, height)) {
@@ -1890,28 +1896,32 @@ void GUI::renderViewportOverlay(float sceneX0, float sceneY0, float sceneX1, flo
     const ImGuiStyle &style = ImGui::GetStyle();
     const ImGuiIO &io = ImGui::GetIO();
     const int mode = displayedRenderMode();
+    studio->drawnChip.clear();
 
-    std::array<char, 96> label{};
+    std::array<char, 96> mode_text{};
     if (mode == 2) {
-        std::snprintf(label.data(),
-          label.size(),
+        std::snprintf(mode_text.data(),
+          mode_text.size(),
           "Path traced  \xC2\xB7  %d spp  \xC2\xB7  %d bounces",
           guiRendererSharedVars.pathTracingSamplesPerPixel,
           guiRendererSharedVars.pathTracingMaxBounces);
     } else if (mode == 1) {
-        std::snprintf(label.data(), label.size(), "Ray traced");
+        std::snprintf(mode_text.data(), mode_text.size(), "Ray traced");
     } else {
-        std::snprintf(label.data(),
-          label.size(),
+        std::snprintf(mode_text.data(),
+          mode_text.size(),
           "Raster  \xC2\xB7  %s",
           (guiRendererSharedVars.rasterizationMode == RasterizationMode::Deferred) ? "Deferred" : "Forward");
     }
+    // A load in flight takes the chip, amber, as in Rust's.
+    const bool loading = !rendererFeedback.loadProgress.empty();
+    const std::string label = loading ? rendererFeedback.loadProgress : std::string(mode_text.data());
     // Rust's chip: the scene's own size and its percentage under a render scale.
     const auto viewport_width = static_cast<uint32_t>((sceneX1 - sceneX0) * io.DisplayFramebufferScale.x);
     const auto viewport_height = static_cast<uint32_t>((sceneY1 - sceneY0) * io.DisplayFramebufferScale.y);
     const std::string extent = Kataglyphis::renderScaleChipText(guiRendererSharedVars, viewport_width, viewport_height);
 
-    const ImVec2 label_size = ImGui::CalcTextSize(label.data());
+    const ImVec2 label_size = ImGui::CalcTextSize(label.c_str());
     const float extent_width = ImGui::CalcTextSize(extent.c_str()).x;
     const float dot = ImGui::GetFontSize() * 0.5F;
     const float chip_height = ImGui::GetFrameHeight();
@@ -1932,11 +1942,25 @@ void GUI::renderViewportOverlay(float sceneX0, float sceneY0, float sceneX1, flo
     const float text_y = chip_min.y + (chip_height - label_size.y) * 0.5F;
     drawList->AddCircleFilled(ImVec2(x + dot * 0.5F, chip_min.y + chip_height * 0.5F),
       dot * 0.36F,
-      ImGui::GetColorU32(studio_palette::kAccent));
+      ImGui::GetColorU32(loading ? studio_palette::kWarning : studio_palette::kAccent));
     x += dot + style.ItemInnerSpacing.x;
-    drawList->AddText(ImVec2(x, text_y), ImGui::GetColorU32(studio_palette::kText), label.data());
+    drawList->AddText(ImVec2(x, text_y), ImGui::GetColorU32(studio_palette::kText), label.c_str());
+    studio->drawnChip = label;
     x += label_size.x + style.ItemSpacing.x * 1.5F;
     drawList->AddText(ImVec2(x, text_y), ImGui::GetColorU32(studio_palette::kTextMuted), extent.c_str());
+    if (!loading) { return; }
+
+    // No C++ stage counts what it has done, so Rust's bar along the chip's foot only ever sweeps.
+    const LoadSweep sweep = loadSweep(ImGui::GetTime());
+    const float bar_x = chip_min.x + rounding;
+    const float bar_width = chip_max.x - rounding - bar_x;
+    const float bar_y = chip_max.y - 2.0F * studio->appliedScale;
+    drawList->AddRectFilled(ImVec2(bar_x, bar_y),
+      ImVec2(bar_x + bar_width, chip_max.y),
+      ImGui::GetColorU32(studioWithAlpha(studio_palette::kAccent, 0.2F)));
+    drawList->AddRectFilled(ImVec2(bar_x + bar_width * sweep.from, bar_y),
+      ImVec2(bar_x + bar_width * sweep.to, chip_max.y),
+      ImGui::GetColorU32(studio_palette::kAccent));
 }
 
 void GUI::renderFloatingWindows()

@@ -803,7 +803,7 @@ void Kataglyphis::VulkanRenderer::updateStateDueToUserInput(const RenderSettings
     // Polled first, so the rest of the frame sees a model on the frame it arrives.
     bool published_load = false;
     const bool load_was_pending = scene->isModelLoadPending();
-    if (scene->pollModelLoad(device, graphics_command_pool.get())) {
+    if (!holdUploadForItsNotice(settings.renderer) && scene->pollModelLoad(device, graphics_command_pool.get())) {
         finishModelLoad();
         // A pick this frame starts its own parse below; this model draws until that one lands.
         publishLoadedModel();
@@ -1185,12 +1185,32 @@ void Kataglyphis::VulkanRenderer::reportModelLoadFailure(const ModelLoadFailure 
     setNotice(loadFailedText(failure.modelPath, failure.error), NoticeKind::Error);
 }
 
+bool Kataglyphis::VulkanRenderer::holdUploadForItsNotice(const GUIRendererSharedVars &rendererSettings)
+{
+    // One update publishes the stage; the next one's frame draws and presents it.
+    constexpr int kNoticeFrames = 2;
+    // The editor's menu bar takes the top of the window, so a hidden editor has the scene there and shows no stage.
+    const bool editor_shown = rendererSettings.scene_viewport.y0 > 0.0F;
+    if (!editor_shown || !scene->isModelParsed() || uploadNoticeFrames == kNoticeFrames) {
+        uploadNoticeFrames = 0;
+        return false;
+    }
+    ++uploadNoticeFrames;
+    return true;
+}
+
 void Kataglyphis::VulkanRenderer::publishLoadProgress()
 {
     const std::string_view loading = scene->pendingModelLoadPath();
-    if (loading == loadProgressPath) { return; }
+    const bool uploads = uploadNoticeFrames > 0 && scene->isModelParsed();
+    if (loading == loadProgressPath && uploads == loadProgressUploads) { return; }
     loadProgressPath = std::string(loading);
-    output.loadProgress = loading.empty() ? std::string() : loadParsingText(loadProgressPath);
+    loadProgressUploads = uploads;
+    if (loading.empty()) {
+        output.loadProgress.clear();
+    } else {
+        output.loadProgress = uploads ? loadUploadingText(loadProgressPath) : loadParsingText(loadProgressPath);
+    }
 }
 
 void Kataglyphis::VulkanRenderer::handleFrameSceneRequest(const GUISceneSharedVars &sceneSettings)

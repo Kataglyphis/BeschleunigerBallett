@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "BuildIntegrityScan.hpp"
+#include "gui/LoadSweep.hpp"
 #include "renderer/PathTracingDispatch.hpp"
 #include "renderer/PathTracingHistory.hpp"
 
@@ -222,7 +223,6 @@ TEST(BuildIntegrity, EveryRendererFeedbackFieldReachesTheEditor)
         { "publishedFlySpeed", "applyRendererFeedback writes it into the Camera tab's Fly speed slider" },
         { "notice", "noticeLine puts it on the status bar, which GUI::renderStatusBar draws" },
         { "noticeKind", "noticeLine colours the status bar's notice by it" },
-        { "loadProgress", "noticeLine puts it on the status bar ahead of the notice" },
     };
     expect_every_member_has_a_gui_control("RendererFeedback",
       "Src/GraphicsEngineVulkan/renderer/GUIRendererSharedVars.ixx",
@@ -751,6 +751,27 @@ TEST(BuildIntegrity, TheRenderScaleRowsAndTextsAreTheRustEditors)
     ASSERT_EQ(chip_formats.size(), 2U) << "chip.rs's extent_text() changed its formats - the scan broke";
     EXPECT_EQ(filled(chip_formats[0], values), Kataglyphis::renderScaleChipText(full, 1600, 900));
     EXPECT_EQ(filled(chip_formats[1], values), Kataglyphis::renderScaleChipText(scaled, 1600, 900));
+}
+
+// Rust's chip under a load: the load's line on an amber dot, and a sweeping quarter along the foot.
+TEST(BuildIntegrity, TheChipsLoadLooksAsTheRustEditors)
+{
+    const fs::path editor =
+      repoRoot() / "third_party" / "OxidANT" / "crates" / "webgpu_renderer" / "src" / "ui" / "editor";
+    if (!sourceExists(editor)) { GTEST_SKIP() << "the OxidANT submodule is not checked out here"; }
+    const auto chip = readFileText(editor / "chip.rs");
+    ASSERT_TRUE(chip) << "could not read chip.rs";
+    std::smatch sweep;
+    ASSERT_TRUE(std::regex_search(*chip, sweep, std::regex(R"re(const SWEEP_S: f64 = ([0-9.]+);)re")))
+      << "chip.rs has no SWEEP_S - the scan broke";
+    EXPECT_DOUBLE_EQ(std::stod(sweep[1].str()), Kataglyphis::Frontend::kLoadSweepSeconds);
+    for (const char *rule : { "Some(progress) => (progress.text(), pal::WARNING)",
+           "((phase * 1.25 - 0.25).max(0.0), (phase * 1.25).min(1.0))",
+           "let thickness = 2.0;",
+           "pal::with_alpha(pal::ACCENT, 0.2)" }) {
+        EXPECT_NE(chip->find(rule), std::string::npos)
+          << "chip.rs no longer reads '" << rule << "': bring GUI::renderViewportOverlay and LoadSweep.hpp along";
+    }
 }
 
 // Rust's QUALITY row before the render scale: Preset with its hover text, the four presets and Custom, never pickable.

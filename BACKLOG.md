@@ -296,11 +296,6 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
 
 ## Testing and performance
 
-- **[P3] The load's other stages on the C++ status bar**: C++ shows only `parsing`. Rust also shows `uploading` for
-  one frame, and `downloading` or `NN %` while it fetches a scene. C++ has no fetch, and its upload runs inside one
-  poll; holding the parsed scene for one frame would show the upload stage, at a frame's delay.
-- **[P3] A viewport chip for the load in flight in C++**: Rust's `LoadProgress` feeds both the status bar and a
-  viewport chip with a progress bar; C++ has only the status bar's line.
 - **[P3] F12's resizes on a GPU host** (XS): on llvmpipe the 1920x1080 shot's two resizes take 13-25 ms against a
   2 s Dinosaurs shot, so the renderer keeps them; time them once on a discrete GPU before anyone adds a second set of
   scene targets.

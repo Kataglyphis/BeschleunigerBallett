@@ -394,9 +394,14 @@ class VulkanRenderer
     }
     // Rust's Notice::Error for a load that did not install its model, kept until the next load starts.
     void reportModelLoadFailure(const ModelLoadFailure &failure);
-    // OxidANT's progress line for the load in flight, recomputed when the model it names changes.
+    // A parsed model waits until the editor showed its upload stage, since the upload holds up the frame it runs in.
+    [[nodiscard]] bool holdUploadForItsNotice(
+      const Kataglyphis::VulkanRendererInternals::FrontendShared::GUIRendererSharedVars &rendererSettings);
+    int uploadNoticeFrames{ 0 };
+    // OxidANT's progress line for the load in flight, recomputed when the model it names or its stage changes.
     void publishLoadProgress();
     std::string loadProgressPath;
+    bool loadProgressUploads{ false };
     // Frame the scene: the camera back at the loaded scene's start view, its field of view and fly speed published.
     void handleFrameSceneRequest(const GUISceneSharedVars &sceneSettings);
     // Reports what the scene now holds; applyRendererFeedback moves the editor's selection and inspector to it.

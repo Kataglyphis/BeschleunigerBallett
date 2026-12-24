@@ -221,14 +221,20 @@ namespace {
     { return Shared::utf8PathBytes(modelPath.stem()); }
 
     rust::Slice<const std::uint8_t> bytes(std::span<const std::uint8_t> text) { return { text.data(), text.size() }; }
+
+    std::string progressText(const std::filesystem::path &modelPath, ox::LoadStage stage)
+    {
+        const std::vector<std::uint8_t> name = loadName(modelPath);
+        // Neither stage counts anything, so the fraction is the bridge's unknown.
+        return std::string(ox::load_progress_text(bytes(name), stage, -1.0F));
+    }
 }// namespace
 
 std::string loadParsingText(const std::filesystem::path &modelPath)
-{
-    const std::vector<std::uint8_t> name = loadName(modelPath);
-    // The worker counts nothing, so the fraction is the bridge's unknown.
-    return std::string(ox::load_progress_text(bytes(name), ox::LoadStage::Parsing, -1.0F));
-}
+{ return progressText(modelPath, ox::LoadStage::Parsing); }
+
+std::string loadUploadingText(const std::filesystem::path &modelPath)
+{ return progressText(modelPath, ox::LoadStage::Uploading); }
 
 std::string loadFailedText(const std::filesystem::path &modelPath, std::string_view error)
 {
