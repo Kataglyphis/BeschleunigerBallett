@@ -5,10 +5,10 @@
 #include <utility>
 
 #include "ScopedTempDir.hpp"
-
-#include "GoldenRenderHarness.hpp"
 #include "common/SrgbConversion.hpp"
 #include "renderer/ColorTableFile.hpp"
+
+#include "GoldenRenderHarness.hpp"
 
 import kataglyphis.vulkan.renderer;
 
@@ -1584,10 +1584,11 @@ TEST(GoldenRender, AnHdrSurfaceShowsTheSameFrameWithRoomAboveWhite)
     for (const FxaaMode fxaa : { FxaaMode::Off, FxaaMode::Always }) {
         renderer_vars.fxaaMode = fxaa;
         harness.render_frames(SETTLE_FRAMES);
-        const std::vector<uint8_t> sdr = harness.capture_frame(width, height);
+        // Both through F12's path, whose size is not the window's.
+        const std::vector<uint8_t> sdr = harness.renderer->renderShotForTesting(false, width, height);
         uint32_t hdr_width = 0;
         uint32_t hdr_height = 0;
-        const std::vector<uint8_t> raw = harness.renderer->renderHdrSurfaceForTesting(hdr_width, hdr_height);
+        const std::vector<uint8_t> raw = harness.renderer->renderShotForTesting(true, hdr_width, hdr_height);
         ASSERT_FALSE(harness.renderer->hasDeviceLost());
         const std::vector<std::string> &stages = harness.renderer->renderStageRegistry().lastRecorded();
         ASSERT_FALSE(stages.empty());

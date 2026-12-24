@@ -36,7 +36,9 @@ void Kataglyphis::VulkanSwapChain::initVulkanContext(const std::shared_ptr<Vulka
     Kataglyphis::VulkanRendererInternals::SwapChainDetails const swap_chain_details = device->getSwapchainDetails();
 
     vk::SurfaceFormatKHR const sdr_surface = chooseBestSurfaceFormat(swap_chain_details.formats);
-    std::optional<vk::SurfaceFormatKHR> const hdr_surface = hdrSurfaceFormat(swap_chain_details.formats);
+    display_shows_hdr = display.shows(window->get_window());
+    std::optional<vk::SurfaceFormatKHR> const hdr_surface =
+      display_shows_hdr ? hdrSurfaceFormat(swap_chain_details.formats) : std::nullopt;
     vk::SurfaceFormatKHR const surface_format = hdr ? hdr_surface.value_or(sdr_surface) : sdr_surface;
     vk::PresentModeKHR const chosen_present_mode =
       chooseBestPresentationMode(swap_chain_details.presentation_mode, vsync);
@@ -143,6 +145,11 @@ void Kataglyphis::VulkanSwapChain::initVulkanContext(const std::shared_ptr<Vulka
         swap_chain_image.createImageView(device, swap_chain_image_format, vk::ImageAspectFlagBits::eColor, 1);// COLOR_ATTACHMENT_CHAIN_OK: view-over-an-image-the-swapchain-owns
         // clang-format on
     }
+}
+
+bool Kataglyphis::VulkanSwapChain::displayChanged()
+{
+    return window != nullptr && display.shows(window->get_window()) != display_shows_hdr;
 }
 
 void Kataglyphis::VulkanSwapChain::destroyImageViews()
