@@ -143,14 +143,42 @@ same knobs. A preset sets only these; every other setting, Auto's target include
 - **Custom** is shown once a covered knob differs from every preset and cannot be picked; under Auto the moving scale
   is not compared, a fixed one is.
 - C++'s FXAA Raster maps to Rust's Deferred only, which both read as "the raster frames without other
-  anti-aliasing": the C++ forward path has no MSAA. The Preset row's hover text leaves out Rust's "instead of 4x
-  MSAA" for that reason (`BuildIntegrity.TheQualityRowIsTheRustEditors`).
+  anti-aliasing". No preset sets the C++ MSAA row, and High leaves it off, so the Preset row's hover text leaves out
+  Rust's "instead of 4x MSAA" (`BuildIntegrity.TheQualityRowIsTheRustEditors`).
 - A preset that changes the shadow map or the cascade count raises `shadow_resolution_changed`, so the renderer
   rebuilds the cascades as after the Sun tab's controls.
 - Soft edges read the shadow maps 24 to 56 times a pixel, the square filter of radius 1 nine times.
 - **The startup preset** is Rust's: `App::run` applies the bridge's `native_startup_preset` for the adapter in use,
   `quality::for_adapter` outside a browser, which is High on every class (llvmpipe included). Only the browser demo
   starts lower, Medium on an integrated, virtual or unknown GPU and Low on a CPU. The golden harness pins its own settings.
+
+## MSAA on the forward path
+
+`msaaMode` (the ANTI-ALIASING section's MSAA row) gives the forward pass four samples a pixel. It is off by default. The
+Rust renderer has no such row: its forward pass always takes four. Deferred and traced frames take one sample, and the
+row is greyed there.
+
+- The targets: `Rasterizer::createFrameTargets` adds the samples' colour and depth and the depth's spread. They exist only
+  while forward draws with MSAA. A switch goes through `ensureRasterPathTargets`, which waits for the device, as a
+  switch of the raster path does.
+- The colour: The pass resolves into the one HDR target at its end: the plain mean of the samples' linear light, as in
+  Rust. A very bright sample can therefore outweigh its pixel. The samples themselves are not stored. Their image
+  is transient: a tile-based GPU need not back it with memory. The sky and the
+  BLEND meshes draw into the same samples. MASK materials discard as at one sample, without alpha to coverage, as in Rust.
+- The depth: `Src/GraphicsEngineVulkan/renderer/DepthResolvePass.cpp` draws OxidANT's
+  `third_party/OxidANT/shaders/depth_resolve/depth_resolve.slang` after the pass. It writes each pixel's nearest sample
+  into the depth that the clouds and temporal AA read, and the spread for [the clouds](clouds.md): the farthest sample
+  and the share of samples behind the surface. Only the clouds and temporal AA read them. A frame without both draws no
+  resolve.
+- SSAO keeps its prepass of one sample a pixel. At one sample the forward pass tests against that depth
+  (`forwardDepthIsPrepass`); at four it draws a depth of its own, as in Rust.
+- The limits: `forwardSampleCount` (`Src/GraphicsEngineVulkan/vulkan_base/PhysicalDeviceChoices.hpp`) asks the device for four samples in colour, in
+  depth and in a sampled depth. Without them the pass stays at one and the log says so once.
+- The tests: `GoldenRender.MsaaSoftensTheForwardStaircaseInQuarterStepsAndLeavesFlatRegionsAlone` finds only quarters of
+  a card's light at its edges. `GoldenRender.MsaaKeepsTheOcclusionAndTheShadingInsideASurface` compares four samples
+  with one away from edges, with SSAO. `GoldenRender.MsaaSilhouettesInFrontOfACloudAreClouded` checks the spread, and
+  `GoldenRender.MsaaSwitchesAtRunTimeWithoutAnError` every switch under synchronization validation. It also checks that
+  only a reader brings the resolve.
 
 ## Temporal anti-aliasing
 

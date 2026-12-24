@@ -219,8 +219,7 @@ constexpr auto materialTextureIndexingLogLine(MaterialTextureIndexing indexing) 
 // How a scene's draws can come from the GPU: a call that reads its own count, one that reads every record, or neither.
 enum class IndirectDraws : std::uint8_t { None, Whole, Counted };
 
-// A record names its mesh by its first instance, and a call's draws share their descriptor sets, so none may need its own
-// textures. The switches make a device that has it all draw as lesser ones do.
+// A record names its mesh by its first instance, and a call's draws share their textures. The switches imitate lesser devices.
 constexpr auto indirectDrawsFor(const vk::PhysicalDeviceFeatures &core,
   const vk::PhysicalDeviceVulkan12Features &features12,
   MaterialTextureIndexing textures,
@@ -265,6 +264,16 @@ inline auto materialShaderPath(std::string_view spvPath, MaterialTextureIndexing
 // Clamped per VUID-VkSamplerCreateInfo-anisotropyEnable-01071; a fixed 16x keeps texture quality equal across GPUs.
 constexpr float resolveMaxAnisotropy(bool anisotropyEnabled, float deviceLimit)
 { return anisotropyEnabled ? std::clamp(16.0F, 1.0F, deviceLimit) : 1.0F; }
+
+// What the forward pass's targets take of the samples asked for, or 1: its depth is sampled too, by the resolve.
+constexpr auto forwardSampleCount(uint32_t wanted, const vk::PhysicalDeviceLimits &limits) -> vk::SampleCountFlagBits
+{
+    constexpr vk::SampleCountFlagBits kMultisampled = vk::SampleCountFlagBits::e4;
+    if (wanted != static_cast<uint32_t>(kMultisampled)) { return vk::SampleCountFlagBits::e1; }
+    const vk::SampleCountFlags offered =
+      limits.framebufferColorSampleCounts & limits.framebufferDepthSampleCounts & limits.sampledImageDepthSampleCounts;
+    return (offered & kMultisampled) ? kMultisampled : vk::SampleCountFlagBits::e1;
+}
 
 inline auto scorePhysicalDevice(const vk::PhysicalDeviceProperties &properties) -> PhysicalDeviceScore
 {

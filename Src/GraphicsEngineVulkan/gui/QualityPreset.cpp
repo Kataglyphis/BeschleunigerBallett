@@ -20,7 +20,7 @@ namespace {
 namespace ox = kataglyphis::oxidant::quality;
 namespace FrontendShared = Kataglyphis::VulkanRendererInternals::FrontendShared;
 
-// Raster is Rust's Deferred: both smooth the raster frames without other anti-aliasing, and C++ forward has no MSAA.
+// Raster is Rust's Deferred: the frames without other anti-aliasing, as C++ forward multisamples only when asked to.
 ox::FxaaMode bridged(FrontendShared::FxaaMode mode)
 {
     switch (mode) {

@@ -820,7 +820,7 @@ TEST(BuildIntegrity, TheQualityRowIsTheRustEditors)
     EXPECT_NE(row.find("[true, true, true, true, false]"), std::string::npos) << "Rust's Custom became pickable";
     std::smatch hover;
     ASSERT_TRUE(std::regex_search(row, hover, std::regex(R"re("Preset",\s*Some\(\s*"([^"]+)",?\s*\))re")));
-    // The C++ forward path has no MSAA to leave, so its text says the rest.
+    // C++'s High takes one sample too, so there is no 4x MSAA to leave and its text says the rest.
     const std::string msaa = " instead of 4x MSAA";
     std::string cpp_hover = hover[1].str();
     const std::size_t at = cpp_hover.find(msaa);
@@ -838,6 +838,33 @@ TEST(BuildIntegrity, TheQualityRowIsTheRustEditors)
     const std::size_t quality = gui->find("renderQualityRows();", inspector_body);
     EXPECT_LT(quality, gui->find("renderRenderScaleRows();", inspector_body)) << "Rust shows QUALITY first";
     EXPECT_LT(rust->find("quality(ui, cx);"), rust->find("render_scale(ui, cx);"));
+}
+
+// Rust's forward pass always takes four samples and has no row; C++'s row offers one, its default, and those four.
+TEST(BuildIntegrity, TheMsaaRowOffersRustsSampleCountOnTheForwardPathAlone)
+{
+    using namespace Kataglyphis::VulkanRendererInternals::FrontendShared;
+    const fs::path renderer = repoRoot() / "third_party" / "OxidANT" / "crates" / "webgpu_renderer" / "src";
+    if (!sourceExists(renderer)) { GTEST_SKIP() << "the OxidANT submodule is not checked out here"; }
+    const auto forward = readFileText(renderer / "render" / "forward.rs");
+    const auto inspector = readFileText(renderer / "ui" / "editor" / "inspector" / "renderer.rs");
+    const auto gui = readFileText(repoRoot() / "Src" / "GraphicsEngineVulkan" / "gui" / "GUI.cpp");
+    ASSERT_TRUE(forward && inspector && gui) << "could not read the renderers' sources";
+    std::smatch match;
+    ASSERT_TRUE(std::regex_search(*forward, match, std::regex(R"(const MSAA_SAMPLE_COUNT: u32 = (\d+);)")));
+    EXPECT_EQ(std::stoul(match[1].str()), msaaSamples(MsaaMode::Four));
+    EXPECT_EQ(inspector->find(R"("MSAA")"), std::string::npos) << "Rust has an MSAA row now: take its text and place";
+
+    const std::size_t section = gui->find(R"(sectionHeader("ANTI-ALIASING");)");
+    ASSERT_NE(section, std::string::npos);
+    const std::size_t row = gui->find(R"(studioPropertyLabel("MSAA", )", section);
+    ASSERT_NE(row, std::string::npos) << "the ANTI-ALIASING section has no MSAA row";
+    EXPECT_LT(row, gui->find(R"("Temporal AA")", section)) << "Rust's rows follow, in Rust's order";
+    EXPECT_NE(gui->substr(section, row - section)
+                .find("studioBeginDisabled(mode != 0 || guiRendererSharedVars.rasterizationMode == "
+                      "RasterizationMode::Deferred);"),
+      std::string::npos)
+      << "the row is live where no sample is taken";
 }
 
 // The fly speed is OxidANT's (render_core's fly_speed.rs, which both renderers' framing fits to a scene).

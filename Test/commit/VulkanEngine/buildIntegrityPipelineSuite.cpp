@@ -280,7 +280,8 @@ TEST(BuildIntegrity, NoPassUsesARenderPassFramebufferOrLegacyBarrier)
       << joinViolations(violations);
 
     // Control: the scan must see the passes it guards, or deleting every pass would pass it.
-    static const std::array<const char *, 8> kPassFiles = { "Src/GraphicsEngineVulkan/renderer/Rasterizer.cpp",
+    static const std::array<const char *, 9> kPassFiles = { "Src/GraphicsEngineVulkan/renderer/Rasterizer.cpp",
+        "Src/GraphicsEngineVulkan/renderer/DepthResolvePass.cpp",
         "Src/GraphicsEngineVulkan/renderer/DeferredRasterizer.cpp",
         "Src/GraphicsEngineVulkan/renderer/MotionPass.cpp",
         "Src/GraphicsEngineVulkan/renderer/TemporalStage.cpp",

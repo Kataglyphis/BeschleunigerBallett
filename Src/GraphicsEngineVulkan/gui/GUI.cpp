@@ -153,6 +153,8 @@ namespace {
 using namespace Kataglyphis::Frontend::gui_detail;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::FXAA_MODE_LABELS;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::FxaaMode;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::MSAA_MODE_LABELS;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::MsaaMode;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::TONEMAPPER_LABELS;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::Tonemapper;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxAutoExposureSpeed;
@@ -1593,6 +1595,14 @@ void GUI::renderRenderInspector()
 
     sectionHeader("ANTI-ALIASING");
     if (beginStudioProperties("##anti_aliasing", propertyLabelWidth())) {
+        // Rust has no such row, as its forward pass always takes four samples.
+        studioBeginDisabled(mode != 0 || guiRendererSharedVars.rasterizationMode == RasterizationMode::Deferred);
+        studioPropertyLabel("MSAA", "Four samples a pixel smooth the edges the forward path draws");
+        int msaa_mode = static_cast<int>(guiRendererSharedVars.msaaMode);
+        if (studioSegmented("##msaa_mode", &msaa_mode, MSAA_MODE_LABELS, {}, -1.0F)) {
+            guiRendererSharedVars.msaaMode = static_cast<MsaaMode>(msaa_mode);
+        }
+        studioEndDisabled();
         // The path tracer averages its own samples.
         studioBeginDisabled(mode == 2);
         studioPropertyLabel(

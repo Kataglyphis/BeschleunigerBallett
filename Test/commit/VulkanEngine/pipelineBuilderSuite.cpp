@@ -55,6 +55,18 @@ TEST(PipelineBuilderUnit, DefaultStateMatchesTheDocumentedDefaults)
     EXPECT_EQ(state.rendering_create_info.viewMask, 0U);
 }
 
+TEST(PipelineBuilderUnit, SampleCountReachesTheMultisampleState)
+{
+    const GraphicsPipelineState state = PipelineBuilder()
+                                          .setSampleCount(vk::SampleCountFlagBits::e4)
+                                          .setRenderingFormats({ kColor }, kDepth)
+                                          .buildState();
+    EXPECT_EQ(state.multisample_create_info.rasterizationSamples, vk::SampleCountFlagBits::e4);
+    // One shade a pixel and no coverage from alpha, as the Rust renderer's pipelines.
+    EXPECT_EQ(state.multisample_create_info.sampleShadingEnable, VK_FALSE);
+    EXPECT_EQ(state.multisample_create_info.alphaToCoverageEnable, VK_FALSE);
+}
+
 TEST(PipelineBuilderUnit, DynamicCullingAppendsCullModeAndFrontFace)
 {
     const GraphicsPipelineState enabled = PipelineBuilder().setDynamicCulling(true).buildState();

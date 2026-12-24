@@ -45,7 +45,8 @@ class SkyBox
     void bindFogVolume(uint32_t imageIndex, vk::ImageView volume);
 
     // Inside a raster pass with its depth attached: level with a cleared one only, so it fills what no surface covered.
-    void recordRasterDraw(vk::CommandBuffer commandBuffer, uint32_t imageIndex) const;
+    // Samples are the pass's: above one, each no surface covered takes the sky, by a pipeline made at the first use.
+    void recordRasterDraw(vk::CommandBuffer commandBuffer, uint32_t imageIndex, vk::SampleCountFlagBits samples);
     // A ray-traced frame's target in eGeneral, alpha 1 where the primary ray hit and tracedDepth is nearer than the far plane:
     // fills the misses and leaves the target for post to sample.
     void recordTracedDraw(vk::CommandBuffer commandBuffer,
@@ -95,6 +96,7 @@ class SkyBox
     std::vector<VulkanBuffer> uniformBuffers{};
     DescriptorSetGroup descriptors;
     vk::Pipeline rasterPipeline{};
+    vk::Pipeline multisampledPipeline{};
     vk::Pipeline tracedPipeline{};
     vk::PipelineLayout pipelineLayout{};
     vk::Format colorFormat{ vk::Format::eUndefined };
@@ -107,7 +109,9 @@ class SkyBox
       uint32_t height,
       std::span<const unsigned char *const, 6> faceData);
     void writeCubeMapDescriptors();
-    void destroyTracedPipeline();
+    [[nodiscard]] vk::Pipeline createRasterPipeline(vk::SampleCountFlagBits samples) const;
+    // Every pipeline over pipelineLayout but rasterPipeline.
+    void destroyDerivedPipelines();
     void recordDraw(vk::CommandBuffer commandBuffer, vk::Pipeline pipeline, uint32_t imageIndex) const;
 };
 }// namespace Kataglyphis

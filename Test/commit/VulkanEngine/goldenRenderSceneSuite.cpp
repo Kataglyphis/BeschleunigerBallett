@@ -1431,6 +1431,7 @@ TEST(GoldenRender, GuiInputSweepNeverCrashesOrLosesTheDevice)
         r.fxaaMode = static_cast<FxaaMode>(rng.ui(0, 2));
         r.temporal_aa = rng.ub();
         r.occlusion_culling_enabled = rng.ub();
+        r.msaaMode = rng.ub() ? MsaaMode::Four : MsaaMode::Off;
 
         s.skybox_enabled = rng.ub();
         s.atmosphere_enabled = rng.ub();

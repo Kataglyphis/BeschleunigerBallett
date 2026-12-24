@@ -24,6 +24,15 @@
       ]
     },
     {
+      "_comment": "OxidANT's depth resolve behind post's vertex, for the multisampled forward pass.",
+      "file": "depth_resolve/depth_resolve.slang",
+      "entry": "fs_main",
+      "stage": "fragment",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
       "_comment": "Vulkan ray tracing shaders (SPIR-V only \u2014 WebGPU has no RT pipeline).",
       "file": "raytracing/raytrace.rmiss.slang",
       "entry": "rmiss_main",

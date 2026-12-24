@@ -92,7 +92,8 @@ void Clouds::createDescriptorSets()
     cloudDescriptors.addBinding(0, vk::DescriptorType::eStorageImage, 1, vk::ShaderStageFlagBits::eCompute)
       .addBinding(1, vk::DescriptorType::eCombinedImageSampler, 1, vk::ShaderStageFlagBits::eCompute)
       .addBinding(2, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eCompute)
-      .addBinding(3, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eCompute);
+      .addBinding(3, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eCompute)
+      .addBinding(4, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eCompute);
     if (!cloudDescriptors.create(device, "clouds", kCloudDescriptorSetCount)) {
         spdlog::error("Failed to create cloud descriptor resources!");
     }
@@ -266,10 +267,16 @@ void Clouds::recordShadowBakeCommands(vk::CommandBuffer &commandBuffer,
     shadowBakes.record(key);
 }
 
-void Clouds::setSceneDepth(vk::ImageView sceneDepthView, vk::ImageLayout layout, DepthVariant variant)
+void Clouds::setSceneDepth(vk::ImageView sceneDepthView,
+  vk::ImageLayout layout,
+  DepthVariant variant,
+  vk::ImageView depthSpreadView)
 {
+    // The depth as its own spread says no sample lies farther, so the march stays single.
+    const vk::ImageView spread_view = depthSpreadView ? depthSpreadView : sceneDepthView;
     for (uint32_t stage = 0; stage < kCloudStageCount; ++stage) {
         cloudDescriptors.writeImage(cloudSet(stage, variant), 2, sceneDepthView, layout);
+        cloudDescriptors.writeImage(cloudSet(stage, variant), 4, spread_view, layout);
     }
 }
 

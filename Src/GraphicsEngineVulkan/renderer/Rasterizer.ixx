@@ -20,6 +20,7 @@ import kataglyphis.vulkan.scene;
 import kataglyphis.vulkan.frustum;
 import kataglyphis.vulkan.mesh_draw_recorder;
 import kataglyphis.vulkan.occlusion_culler;
+import kataglyphis.vulkan.depth_resolve_pass;
 
 export namespace Kataglyphis::VulkanRendererInternals {
 
@@ -28,7 +29,8 @@ export namespace Kataglyphis::VulkanRendererInternals {
 [[nodiscard]] vk::Pipeline buildTransparentScenePipeline(const std::shared_ptr<VulkanDevice> &device,
   vk::PipelineLayout layout,
   vk::Format color_format,
-  vk::Format depth_format);
+  vk::Format depth_format,
+  vk::SampleCountFlagBits samples);
 
 class Rasterizer
 {
@@ -45,9 +47,16 @@ class Rasterizer
     void shaderHotReload(std::span<const vk::DescriptorSetLayout> descriptor_set_layouts);
 
     // The depth at the scene extent, which recordCommands then draws at, and SSAO's prepass depth when asked for.
-    void createFrameTargets(vk::Extent2D extent, vk::CommandPool commandPool, bool withPrepassDepth);
+    // Above one sample (forwardSampleCount's) also the samples' colour and depth, and the depth's spread.
+    void createFrameTargets(vk::Extent2D extent,
+      vk::CommandPool commandPool,
+      bool withPrepassDepth,
+      vk::SampleCountFlagBits samples);
     void releaseFrameTargets() { releaseFrameTextures(); }
     [[nodiscard]] bool hasFrameTargets() const { return depthBufferImage != nullptr; }
+    // The samples of the targets that exist, 1 while released.
+    [[nodiscard]] vk::SampleCountFlagBits getSamples() const
+    { return hasFrameTargets() ? targetSamples : vk::SampleCountFlagBits::e1; }
     // The textures createFrameTargets made, none while released.
     [[nodiscard]] std::vector<Kataglyphis::Texture *> frameTargetTextures() const;
 
@@ -57,7 +66,12 @@ class Rasterizer
     // Handed out, so the frames in flight that still sample it can finish first.
     [[nodiscard]] std::unique_ptr<Kataglyphis::Texture> takePrepassDepth() { return std::move(prepassDepthImage); }
 
+    // One depth a pixel whatever the samples, the nearest one's.
     vk::ImageView getDepthImageView() const { return depthBufferImage->getImageView(); }
+    // DepthResolvePass's spread, null at one sample, where a pixel has no other depth than its own.
+    vk::ImageView getDepthSpreadImageView() const
+    { return depthSpreadImage ? depthSpreadImage->getImageView() : vk::ImageView{}; }
+    [[nodiscard]] DepthResolvePass &depthResolve() { return depthResolvePass; }
     // SSAO's depth: the prepass's, which the forward pass does not share, left in eShaderReadOnlyOptimal.
     vk::ImageView getPrepassDepthImageView() const { return prepassDepthImage->getImageView(); }
     vk::Format getDepthFormat() const { return depth_format; }
@@ -79,6 +93,8 @@ class Rasterizer
     /// recordDepthPrepass wrote the same opaque and MASK depth, so the pass tests against it and never writes.
     /// `culler`, whose beginFrame said yes, draws the opaque meshes in two halves, without what nearer ones hide; over
     /// the prepass depth, which it has drawn like that, the pass draws what the prepass did.
+    /// Multisampled targets refuse both: the prepass and the culler's pyramid hold one depth a pixel.
+    /// `depthIsRead` says whether a later pass reads getDepthImageView(); without a reader no samples are resolved.
     void recordCommands(vk::CommandBuffer &commandBuffer,
       Kataglyphis::Texture &sceneColor,
       Kataglyphis::Scene *scene,
@@ -87,7 +103,11 @@ class Rasterizer
       const std::optional<FrustumPlanes> &cameraFrustum = std::nullopt,
       const std::function<void(vk::CommandBuffer)> &drawSky = {},
       bool depthFromPrepass = false,
-      OcclusionCuller *culler = nullptr);
+      OcclusionCuller *culler = nullptr,
+      bool depthIsRead = true);
+
+    /// Whether the last recordCommands resolved the depth samples.
+    [[nodiscard]] bool resolvedDepth() const { return depthWasResolved; }
 
     /// The opaque and MASK meshes' depth alone, for SSAO before the forward pass shades; culled as recordCommands culls.
     void recordDepthPrepass(vk::CommandBuffer &commandBuffer,
@@ -131,8 +151,15 @@ class Rasterizer
 
     std::unique_ptr<Kataglyphis::Texture> depthBufferImage;
     std::unique_ptr<Kataglyphis::Texture> prepassDepthImage;
+    // Above one sample: what the pass draws into, and how far apart a pixel's depths lie.
+    std::unique_ptr<Kataglyphis::Texture> colorSamplesImage;
+    std::unique_ptr<Kataglyphis::Texture> depthSamplesImage;
+    std::unique_ptr<Kataglyphis::Texture> depthSpreadImage;
+    DepthResolvePass depthResolvePass;
+    bool depthWasResolved{ false };
     // The extent the targets were made at, which both passes render at.
     vk::Extent2D targetExtent{};
+    vk::SampleCountFlagBits targetSamples{ vk::SampleCountFlagBits::e1 };
     // Resolved once by init(), before createGraphicsPipeline() and any target, so the
     // pipeline's depth format and the image it renders to cannot diverge.
     vk::Format depth_format{ vk::Format::eUndefined };
@@ -151,12 +178,22 @@ class Rasterizer
     vk::Pipeline graphics_pipeline_indirect{};
     vk::Pipeline graphics_pipeline_prepass_depth_indirect{};
     vk::Pipeline prepass_pipeline_indirect{};
+    // The forward and BLEND pipelines into multisampled targets, made with the first of those; share pipeline_layout.
+    vk::Pipeline multisampled_pipeline{};
+    vk::Pipeline multisampled_transparent_pipeline{};
     vk::PipelineLayout pipeline_layout{};
 
+    [[nodiscard]] bool multisampled() const { return getSamples() != vk::SampleCountFlagBits::e1; }
+
     void createTextures(vk::CommandPool commandPool);
+    void createSampleTextures();
+    void createMultisampledPipelines();
     void releaseFrameTextures();
     void createGraphicsPipeline(std::span<const vk::DescriptorSetLayout> descriptorSetLayouts);
-    [[nodiscard]] vk::Pipeline buildOpaquePipeline(OpaquePass pass, bool indirect, const char *name) const;
+    [[nodiscard]] vk::Pipeline buildOpaquePipeline(OpaquePass pass,
+      bool indirect,
+      const char *name,
+      vk::SampleCountFlagBits samples = vk::SampleCountFlagBits::e1) const;
     // Every pipeline made over pipeline_layout but graphics_pipeline.
     void destroyDerivedPipelines();
     // The pass's opaque meshes, all of them without a culler; binds the pipeline and the sets.

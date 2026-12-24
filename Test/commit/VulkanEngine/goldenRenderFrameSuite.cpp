@@ -959,6 +959,124 @@ TEST(GoldenRender, TemporalResolvesAreFreeOfSyncHazards)
                                                     "depth it reads (recordTemporalStage) is gone";
 }
 
+// The samples' targets and their resolve, against every reader of the depth it leaves and across every switch.
+TEST(GoldenRender, MsaaSwitchesAtRunTimeWithoutAnError)
+{
+    SKIP_WITHOUT_GPU();
+
+    ScopedModelOverride rig(SHADOW_RIG_MODEL);
+    ScopedSyncValidation sync_validation;
+    EngineHarness harness;
+    auto &renderer_vars = harness.useForwardRaster();
+    auto &scene_vars = harness.settings.scene;
+    renderer_vars.pathTracingSamplesPerPixel = 1;
+    renderer_vars.pathTracingMaxBounces = 1;
+    renderer_vars.auto_exposure = true;
+    renderer_vars.bloom_strength = 0.6F;
+    scene_vars.fog_enabled = true;
+    const ScopedTempDir shots("msaa-switches");
+    ASSERT_FALSE(shots.path().empty());
+    harness.renderer->setScreenshotDirectory(shots.path());
+    // From the first frame: the layer reports one message id ten times, then goes quiet, so warmup would spend them.
+    ScopedValidationErrorCounter validation_errors;
+    harness.render_frames(WARMUP_FRAMES);
+
+    const vk::DeviceSize depth_texel = [&harness] {
+        const Kataglyphis::SceneTargetFootprint start = harness.renderer->sceneTargetFootprint();
+        return start.forward.pixelBytes / (vk::DeviceSize{ start.extent.width } * start.extent.height);
+    }();
+    ASSERT_GE(depth_texel, 4U) << "the harness starts without SSAO, with one depth";
+    // The resolved depth and SSAO's prepass; above one sample the samples' colour and depth and the spread as well.
+    const auto expect_forward_targets = [&](bool multisampled, const std::string &when) {
+        const Kataglyphis::SceneTargetFootprint footprint = harness.renderer->sceneTargetFootprint();
+        const vk::Extent2D extent = harness.renderer->sceneExtent();
+        const vk::DeviceSize pixels = static_cast<vk::DeviceSize>(extent.width) * extent.height;
+        const bool prepass = renderer_vars.ssao_strength > 0.0F;
+        EXPECT_EQ(footprint.forward.images, (prepass ? 2U : 1U) + (multisampled ? 3U : 0U)) << when;
+        // The depth and RGBA16F at four samples, and the RG32F spread, over the one-sample depths.
+        const vk::DeviceSize samples = multisampled ? 4U * (8U + depth_texel) + 8U : 0U;
+        EXPECT_EQ(footprint.forward.pixelBytes, pixels * (depth_texel * (prepass ? 2U : 1U) + samples)) << when;
+        // Temporal AA's mean of a smaller scene is a picture of its own, at one sample and at four.
+        const bool upscales = renderer_vars.temporal_aa && renderer_vars.render_scale < 1.0F;
+        EXPECT_EQ(footprint.color.images, upscales ? 2U : 1U)
+          << when << ": the samples resolve into the one HDR target";
+    };
+    for (const bool ssao : { true, false }) {
+        renderer_vars.ssao_strength = ssao ? 0.7F : 0.0F;
+        for (const bool clouds : { false, true }) {
+            scene_vars.clouds_enabled = clouds;
+            scene_vars.cloud_half_resolution = ssao;
+            const std::string with =
+              std::string(ssao ? "with" : "without") + " SSAO, clouds " + (clouds ? "on" : "off");
+            renderer_vars.msaaMode = MsaaMode::Four;
+            harness.render_frames(SETTLE_FRAMES);
+            expect_forward_targets(true, "four samples " + with);
+            EXPECT_EQ(harness.renderer->forwardDepthWasResolved(), clouds)
+              << "the clouds alone read the depth here " << with;
+            renderer_vars.msaaMode = MsaaMode::Off;
+            harness.render_frames(SETTLE_FRAMES);
+            expect_forward_targets(false, "one sample " + with);
+            EXPECT_FALSE(harness.renderer->forwardDepthWasResolved()) << "one sample needs no resolve " << with;
+        }
+    }
+
+    // At four samples from here on; a still frame drains nothing, and only the switch did.
+    renderer_vars.msaaMode = MsaaMode::Four;
+    harness.render_frames(SETTLE_FRAMES);
+    const std::uint64_t drains = harness.renderer->deviceIdleWaitCount();
+    harness.render_frames(SETTLE_FRAMES);
+    EXPECT_EQ(harness.renderer->deviceIdleWaitCount(), drains) << "a frame that switched nothing drained the device";
+    scene_vars.clouds_enabled = false;
+    renderer_vars.temporal_aa = true;
+    harness.render_frames(SETTLE_FRAMES);
+    EXPECT_TRUE(harness.renderer->forwardDepthWasResolved()) << "temporal AA reads the depth without the clouds";
+    scene_vars.clouds_enabled = true;
+    harness.render_frames(SETTLE_FRAMES);
+    renderer_vars.render_scale = 0.5F;
+    harness.render_frames(SETTLE_FRAMES);
+    expect_forward_targets(true, "at half scale");
+    EXPECT_EQ(harness.renderer->sceneExtent().width, harness.renderer->outputExtent().width / 2U);
+    renderer_vars.temporal_aa = false;
+    renderer_vars.render_scale = 1.0F;
+    harness.resize_window(1000, 640);
+    harness.render_frames(SETTLE_FRAMES);
+    expect_forward_targets(true, "in a smaller window");
+    harness.renderer->recreateSwapChain();
+    harness.render_frames(SETTLE_FRAMES);
+    renderer_vars.shader_hot_reload_triggered = true;
+    harness.render_frame();
+    renderer_vars.shader_hot_reload_triggered = false;
+    harness.render_frames(SETTLE_FRAMES);
+    renderer_vars.screenshot_requested = true;
+    harness.render_frames(SETTLE_FRAMES);
+    harness.renderer->waitForScreenshots();
+    expect_forward_targets(true, "after F12's shot");
+    // Another path and a traced frame hold no samples.
+    renderer_vars.rasterizationMode = RasterizationMode::Deferred;
+    harness.render_frames(SETTLE_FRAMES);
+    EXPECT_EQ(harness.renderer->sceneTargetFootprint().forward.images, 0U) << "deferred kept the forward targets";
+    renderer_vars.rasterizationMode = RasterizationMode::Forward;
+    harness.render_frames(SETTLE_FRAMES);
+    expect_forward_targets(true, "back from deferred");
+    if (harness.renderer->supportsHardwareRaytracing()) {
+        renderer_vars.raytracing = true;
+        harness.render_frames(SETTLE_FRAMES);
+        expect_forward_targets(false, "ray traced");
+        renderer_vars.raytracing = false;
+        renderer_vars.pathTracing = true;
+        harness.render_frames(SETTLE_FRAMES);
+        expect_forward_targets(false, "path traced");
+        renderer_vars.pathTracing = false;
+        harness.render_frames(SETTLE_FRAMES);
+        expect_forward_targets(true, "back from path tracing");
+    }
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+
+    EXPECT_EQ(validation_errors.errorCount(), 0) << "a frame logged an error - a barrier of the samples or of their "
+                                                    "resolve (Rasterizer.cpp, DepthResolvePass.cpp), "
+                                                    "or a set or pipeline that a switch of the samples left behind";
+}
+
 // The fog's one volume, filled every frame from the cascades and the clouds' shadow while earlier frames still read it.
 TEST(GoldenRender, FogVolumesAreFreeOfSyncHazards)
 {

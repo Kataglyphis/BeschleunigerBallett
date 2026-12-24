@@ -639,8 +639,9 @@ TEST(BuildIntegrity, ScenePassesTakeTheSceneExtentNeverTheSwapchains)
     const fs::path repo_root = repoRoot();
     ASSERT_FALSE(repo_root.empty()) << "could not locate the repository root";
 
-    static const std::array<const char *, 11> kScenePasses = {
+    static const std::array<const char *, 12> kScenePasses = {
         "Src/GraphicsEngineVulkan/renderer/Rasterizer.cpp",
+        "Src/GraphicsEngineVulkan/renderer/DepthResolvePass.cpp",
         "Src/GraphicsEngineVulkan/renderer/DeferredRasterizer.cpp",
         "Src/GraphicsEngineVulkan/renderer/Raytracing.cpp",
         "Src/GraphicsEngineVulkan/renderer/PathTracing.cpp",
@@ -700,4 +701,18 @@ TEST(BuildIntegrity, SceneChangeObjectUploadsNeverWaitOnTheCpu)
     EXPECT_NE(
       renderer->substr(rebuild->first, rebuild->second - rebuild->first).find("fill.wait();"), std::string::npos)
       << "the release of the old buffers does not wait for their last fill";
+}
+
+// The forward pass's colour samples end with it: stored or sampled, they could not live in a tile's memory alone.
+TEST(BuildIntegrity, TheForwardColourSamplesAreTransient)
+{
+    const auto rasterizer = readFileText(repoRoot() / "Src" / "GraphicsEngineVulkan" / "renderer" / "Rasterizer.cpp");
+    ASSERT_TRUE(rasterizer.has_value()) << "could not open Rasterizer.cpp";
+    const std::size_t name = rasterizer->find("\"forward colour samples\"");
+    ASSERT_NE(name, std::string::npos) << "Rasterizer.cpp makes no colour samples - the scan broke";
+    const std::size_t made = rasterizer->rfind("createColorAttachment(", name);
+    ASSERT_NE(made, std::string::npos);
+    EXPECT_NE(
+      rasterizer->substr(made, name - made).find("vk::ImageUsageFlagBits::eTransientAttachment"), std::string::npos)
+      << "a tile-based GPU backs the four samples a pixel with memory that nothing reads";
 }

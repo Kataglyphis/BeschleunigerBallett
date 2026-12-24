@@ -152,7 +152,8 @@ class Texture
       uint32_t array_layers = 1,
       vk::ImageCreateFlags create_flags = {},
       vk::ImageType image_type = vk::ImageType::e2D,
-      uint32_t depth = 1);
+      uint32_t depth = 1,
+      vk::SampleCountFlagBits samples = vk::SampleCountFlagBits::e1);
 
     void createImageView(const std::shared_ptr<VulkanDevice> &device,
       vk::Format format,

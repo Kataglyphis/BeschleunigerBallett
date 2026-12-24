@@ -45,6 +45,15 @@ the GitHub releases themselves.
   frames equal the default ones byte for byte.
 - No shader needs `shaderInt64` any more: buffer addresses are typed pointers. The engine no longer enables it.
 
+### Added (2026-12-24, MSAA on the forward path)
+
+- **The forward path can take four samples a pixel.** ANTI-ALIASING's new "MSAA" row turns it on; it is off by default, so
+  every picture stays as it was. Edges of opaque, masked and glass surfaces against each other and the sky come out
+  smooth, and a pixel that a surface half covers still shows the cloud behind it. The Rust renderer always takes four.
+- The samples' light and depth, and OxidANT's `depth_resolve.slang` over them, exist only while forward draws with MSAA. A
+  frame without clouds and temporal anti-aliasing skips that shader. A device without four samples stays at one and says
+  so in the log.
+
 ### Added (2026-12-24, HDR output)
 
 - **The engine shows highlights brighter than white on an HDR display.** POST has a new "HDR" switch, off by default, with

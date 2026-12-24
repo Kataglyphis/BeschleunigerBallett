@@ -107,8 +107,6 @@ Loader:
   `Integration.SimulatedDeviceLossLogsTheBreadcrumbsOfEachImagesLastFrameOnce` must log `from VK_AMD_buffer_marker`
   with `completed` frames, and `Invoke-SyncValidation.ps1` must stay free of SYNC-HAZARD and VUID with the markers
   recorded. An env-gated endless loop in a compute pass would show a real `first unfinished` and the fault info.
-- [ ] `C++` **4x MSAA on the forward path** (L, plan C3 step 2). PipelineBuilder hard-codes one
-  sample; a depth resolve for the clouds.
 
 New in both:
 
@@ -165,6 +163,9 @@ New in both:
   a wall hides of them costs its vertices. Give `plan_draws` a record per place over one copy of the geometry, up to a
   count that measuring finds, as a record costs more than a place in an instanced draw. Done when
   `OcclusionCullingDrawsEveryPlaceOfASharedMesh` sees the hidden places skipped.
+- [ ] `C++` **Occlusion culling under MSAA** (S). The forward pass takes four depths a pixel then, and the pyramid is built
+  from one, so the switch is grey. Build its first level from the farthest sample. Done when the forward path culls at
+  four samples and draws what it does without culling.
 - [ ] `Assets` **A many-light showcase scene** (S, follows C13; owner 2026-12-13). An AssetANT release with
   more punctual lights than a tile lists, so the tiled lighting has a scene to show and to time on the host.
 - [ ] `C++` **A compute-BVH fallback for the ray-traced mode** (L, plan C14 step 2; a device without ray

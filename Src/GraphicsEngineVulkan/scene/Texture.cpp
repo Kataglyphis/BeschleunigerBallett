@@ -505,7 +505,8 @@ void Kataglyphis::Texture::createImage(const std::shared_ptr<VulkanDevice> &in_d
   uint32_t array_layers,
   vk::ImageCreateFlags create_flags,
   vk::ImageType image_type,
-  uint32_t depth)
+  uint32_t depth,
+  vk::SampleCountFlagBits samples)
 {
     this->device = in_device;
     this->mip_levels = in_mip_levels;
@@ -522,7 +523,8 @@ void Kataglyphis::Texture::createImage(const std::shared_ptr<VulkanDevice> &in_d
       array_layers,
       create_flags,
       image_type,
-      depth);
+      depth,
+      samples);
 }
 
 void Kataglyphis::Texture::createImageView(const std::shared_ptr<VulkanDevice> &in_device,

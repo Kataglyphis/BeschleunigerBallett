@@ -19,6 +19,7 @@ eye is always drawn. After a load, nothing counts as shown, and the second half 
 | --- | --- | --- |
 | Forward | Two rendering scopes of the forward pass | The sky and the transparent meshes |
 | Forward with SSAO or contact shadows | Two scopes of the depth prepass | The forward pass draws both halves' meshes, in the scene's order |
+| Forward with MSAA | None: the pyramid needs one depth a pixel, so the switch is grey | |
 | Deferred | Two scopes of the G-buffer pass | SSAO and the lighting |
 
 The box test is OxidANT's `box_cull.slang`, which its own culling shares, and has

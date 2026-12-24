@@ -48,7 +48,8 @@ noise texture stays zero-initialized haze.
 `clouds_main` binds two descriptor sets: its own (set 0: binding 0 the
 `RWTexture2D` output, binding 1 a combined-image-sampler over the noise
 volume, binding 2 the scene depth as a sampled image, binding 3 the half-size
-march as a sampled image, which only the upsample reads) and the engine's shared
+march as a sampled image, which only the upsample reads, binding 4 the depth's
+spread as a sampled image) and the engine's shared
 render descriptor set (set 1: `GlobalUBO` at binding 0, `SceneUBO` at
 binding 1), the one every other shading stage binds. That is how
 `clouds_main` reads `globalUBO.inv_projection`/`inv_view` and
@@ -75,6 +76,12 @@ frame the drawn path's source changes: a render-mode switch, or the TLAS arrivin
 raster-path switch rewrites it in `ensureRasterPathTargets`, after the drain that frees the other path's depth.
 The prepass variant is written when SSAO's prepass depth is made, after the frames that last ran SSAO, so an SSAO
 switch never drains the device. Resizes and `recreateSwapChain` rewrite both, each after its own drain.
+
+Binding 4 matters while the forward path takes four samples ([MSAA](post-processing.md)). Binding 2 is then each pixel's
+nearest sample, and binding 4 the farthest one with the share of samples behind the nearest surface. A pixel that a
+silhouette cuts marches twice, to either depth, and mixes the two by that share, as OxidANT's `cloud_march.slang` does.
+Without samples binding 4 names the scene depth again, and one march is left. The half-resolution march reads no spread,
+in Rust neither. `GoldenRender.MsaaSilhouettesInFrontOfACloudAreClouded` checks it.
 
 ## The estimator
 

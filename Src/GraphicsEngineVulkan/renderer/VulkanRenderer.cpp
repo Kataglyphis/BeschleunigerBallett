@@ -187,7 +187,6 @@ Kataglyphis::VulkanRenderer::VulkanRenderer(Kataglyphis::Frontend::Window *in_wi
     rasterizer.init(device, materialPassLayouts());
     deferredRasterizer.init(device, deferredGeometryLayouts(), deferredLightingLayouts());
     occlusionCuller.init(device, vulkanSwapChain.getNumberSwapChainImages());
-    output.offersOcclusionCulling = occlusionCuller.supported();
     createSceneColor();
     createPictureTarget();
     // The drawn raster path's targets only; a switch to the other path frees them.
@@ -537,7 +536,21 @@ bool Kataglyphis::VulkanRenderer::rasterPathTargetsMatch() const
 {
     const bool forward = frameSettings.renderer.rasterizationMode
                          == Kataglyphis::VulkanRendererInternals::FrontendShared::RasterizationMode::Forward;
-    return rasterizer.hasFrameTargets() == forward && deferredRasterizer.hasFrameTargets() == !forward;
+    return rasterizer.hasFrameTargets() == forward && deferredRasterizer.hasFrameTargets() == !forward
+           && (!forward || rasterizer.getSamples() == forwardSamples());
+}
+
+vk::SampleCountFlagBits Kataglyphis::VulkanRenderer::forwardSamples() const
+{
+    // A traced frame skips the raster pass, so its targets hold no more than the resize and the next raster frame need.
+    if (frameSettings.renderer.rasterizationMode
+          != Kataglyphis::VulkanRendererInternals::FrontendShared::RasterizationMode::Forward
+        || drawnRenderMode() != 0) {
+        return vk::SampleCountFlagBits::e1;
+    }
+    return forwardSampleCount(
+      Kataglyphis::VulkanRendererInternals::FrontendShared::msaaSamples(frameSettings.renderer.msaaMode),
+      device->getLimits());
 }
 
 bool Kataglyphis::VulkanRenderer::allocateRasterPathTargets()
@@ -547,7 +560,8 @@ bool Kataglyphis::VulkanRenderer::allocateRasterPathTargets()
     if (frameSettings.renderer.rasterizationMode
         == Kataglyphis::VulkanRendererInternals::FrontendShared::RasterizationMode::Forward) {
         deferredRasterizer.releaseFrameTargets();
-        rasterizer.createFrameTargets(sceneExtent(), graphics_command_pool.get(), prepassDepthNeeded());
+        rasterizer.createFrameTargets(
+          sceneExtent(), graphics_command_pool.get(), prepassDepthNeeded(), forwardSamples());
     } else {
         rasterizer.releaseFrameTargets();
         deferredRasterizer.createFrameTargets(sceneExtent());
@@ -557,6 +571,13 @@ bool Kataglyphis::VulkanRenderer::allocateRasterPathTargets()
 
 bool Kataglyphis::VulkanRenderer::ensureRasterPathTargets()
 {
+    const bool refused =
+      frameSettings.renderer.msaaMode != Kataglyphis::VulkanRendererInternals::FrontendShared::MsaaMode::Off
+      && forwardSampleCount(4, device->getLimits()) == vk::SampleCountFlagBits::e1;
+    if (refused && !msaaRefused) {
+        spdlog::warn("This device cannot multisample the forward pass; it takes 1 sample.");
+    }
+    msaaRefused = refused;
     if (rasterPathTargetsMatch()) { return true; }
     // A frame in flight may still read the targets this frees; a mode switch is rare enough for a stall.
     if (!waitForDeviceIdleOrEndRun("Failed to wait for the device before switching the raster path's targets!")) {
@@ -582,12 +603,14 @@ bool Kataglyphis::VulkanRenderer::ensureFeatureTargets()
 
 bool Kataglyphis::VulkanRenderer::occlusionCullingRuns() const
 {
+    // The depth pyramid is built from one depth a pixel.
     return frameSettings.renderer.occlusion_culling_enabled && occlusionCuller.supported() && drawnRenderMode() == 0
-           && scene != nullptr;
+           && forwardSamples() == vk::SampleCountFlagBits::e1 && scene != nullptr;
 }
 
 void Kataglyphis::VulkanRenderer::ensureOcclusionCulling()
 {
+    output.offersOcclusionCulling = occlusionCuller.supported() && forwardSamples() == vk::SampleCountFlagBits::e1;
     std::shared_ptr<void> replaced;
     if (occlusionCullingRuns()) {
         using Kataglyphis::VulkanRendererInternals::FrontendShared::RasterizationMode;
@@ -761,10 +784,10 @@ float Kataglyphis::VulkanRenderer::contactReach() const
 
 bool Kataglyphis::VulkanRenderer::forwardDepthIsPrepass() const
 {
-    // The prepass holds the forward pass's opaque and MASK depth, so the forward pass can test against it.
+    // The prepass holds the forward pass's opaque and MASK depth at one sample; above that the pass draws its own.
     return frameSettings.renderer.rasterizationMode
              == Kataglyphis::VulkanRendererInternals::FrontendShared::RasterizationMode::Forward
-           && prepassDepthNeeded();
+           && prepassDepthNeeded() && forwardSamples() == vk::SampleCountFlagBits::e1;
 }
 
 bool Kataglyphis::VulkanRenderer::ensurePrepassDepth()
@@ -962,7 +985,7 @@ void Kataglyphis::VulkanRenderer::bindCloudDrawnPathDepth()
         if (!tracedDepth.getImage()) { return; }
         clouds.setSceneDepth(tracedDepth.getImageView(), vk::ImageLayout::eGeneral, drawn);
     } else if (source == CloudDepthSource::ForwardRaster && rasterizer.hasFrameTargets()) {
-        clouds.setSceneDepth(rasterizer.getDepthImageView(), sampled, drawn);
+        clouds.setSceneDepth(rasterizer.getDepthImageView(), sampled, drawn, rasterizer.getDepthSpreadImageView());
     } else if (source == CloudDepthSource::DeferredRaster && deferredRasterizer.hasFrameTargets()) {
         clouds.setSceneDepth(deferredRasterizer.getDepthBufferImageView(), sampled, drawn);
     } else {
@@ -1422,6 +1445,7 @@ void Kataglyphis::VulkanRenderer::registerBuiltInStages()
         deferredRasterizer.shaderHotReload(deferredGeometryLayouts(), deferredLightingLayouts());
         // It culls inside both raster paths.
         occlusionCuller.shaderHotReload();
+        rasterizer.depthResolve().shaderHotReload();
         // SSAO records inside the raster paths, before their lighting.
         ssaoStage.shaderHotReload();
         // The sky draws inside the main stage's passes.
@@ -2470,6 +2494,7 @@ auto Kataglyphis::VulkanRenderer::temporalScene() const -> Kataglyphis::VulkanRe
         .uniforms = Kataglyphis::VulkanRendererInternals::sceneUniformBytes(sceneUBO),
         .renderMode = drawnRenderMode(),
         .rasterPath = static_cast<int>(frameSettings.renderer.rasterizationMode),
+        .samples = static_cast<std::uint32_t>(forwardSamples()),
         .ssaoRadius = frameSsaoRadius(frameSettings.renderer),
         .clouds = frameSettings.scene.clouds_enabled,
         .cloudsAtHalfResolution = frameSettings.scene.cloud_half_resolution,
@@ -2776,8 +2801,9 @@ void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuf
         return;
     }
     // Inside either path's pass with its depth attached, so Forward and DeferredLighting time it as Rust's do.
-    const auto draw_sky = [this, image_index](
-                            vk::CommandBuffer passes) { skyBox.recordRasterDraw(passes, image_index); };
+    const auto draw_sky = [this, image_index](vk::CommandBuffer passes) {
+        skyBox.recordRasterDraw(passes, image_index, rasterizer.getSamples());
+    };
 
     Kataglyphis::VulkanRendererInternals::OcclusionCuller *const culler =
       occlusionCullingRuns()
@@ -2814,7 +2840,8 @@ void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuf
           camera_frustum,
           draw_sky,
           ssao && forwardDepthIsPrepass(),
-          culler);
+          culler,
+          frameSettings.scene.clouds_enabled || temporalResolvesFrame());
         gpuTiming.writeTimestamp(commandBuffer, GpuTimedPass::Forward, false);
     } else {
         Kataglyphis::debug::ScopedCmdLabel const label(commandBuffer, "deferred", { 0.20F, 0.40F, 0.80F, 1.0F });
@@ -3020,7 +3047,8 @@ auto Kataglyphis::VulkanRenderer::sceneTargetFootprint() -> SceneTargetFootprint
             // The image's own create() extent and format, never the allocator's rounded size.
             const vk::Extent2D pixels = target->getVulkanImage().getImageExtent();
             const vk::Format texel = target->getVulkanImage().getImageFormat();
-            result.pixelBytes += static_cast<vk::DeviceSize>(pixels.width) * pixels.height * texelBytes(texel);
+            const auto samples = static_cast<vk::DeviceSize>(target->getVulkanImage().getImageSamples());
+            result.pixelBytes += samples * pixels.width * pixels.height * texelBytes(texel);
         }
         return result;
     };
