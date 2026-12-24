@@ -1,6 +1,7 @@
 module;
 
 #include <algorithm>
+#include <array>
 #include <iterator>
 
 export module kataglyphis.vulkan.render_settings;
