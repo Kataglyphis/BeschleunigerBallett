@@ -640,7 +640,7 @@ void Kataglyphis::VulkanRenderer::updateSkyVisibility()
 {
     sceneUBO.skyVisibility = {};
     if (!frameSettings.scene.sky_visibility_enabled || scene == nullptr) { return; }
-    std::shared_ptr<SkyVisibilityBake> const bake = scene->getSkyVisibilityBake();
+    std::shared_ptr<SkyVisibilityBake> const bake = scene->startSkyVisibilityBake();
     if (bake != skyVisibilityBake) {
         // Another scene: the grid of the last one is read no more.
         skyVisibilityBake = bake;

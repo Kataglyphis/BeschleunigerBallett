@@ -92,6 +92,8 @@ TEST(SceneSettingsDrift, DefaultsMatchOxidantsFieldByField)
     EXPECT_EQ(defaults.fog_density, rust.fog.density);
     EXPECT_EQ(defaults.fog_height, rust.fog.height);
     EXPECT_EQ(defaults.fog_glow, rust.fog.glow);
+
+    EXPECT_EQ(defaults.sky_visibility_enabled, rust.sky_visibility);
 }
 
 // The clock is not one of OxidANT's settings: its start and its speed range come over the animation bridge.
