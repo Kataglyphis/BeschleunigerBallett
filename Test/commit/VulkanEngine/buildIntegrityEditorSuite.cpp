@@ -978,7 +978,8 @@ TEST(BuildIntegrity, TheKeyTableIsTheRustEditors)
     }
     // Undo and redo are Rust's alone until the settings are one struct both share (BACKLOG.md, plan N11).
     const auto rust_only = std::ranges::remove_if(rust_rows, [](const auto &row) {
-        return row.first == std::vector<std::string>{ "Ctrl", "Z" } || row.first == std::vector<std::string>{ "Ctrl", "Y" };
+        return row.first == std::vector<std::string>{ "Ctrl", "Z" }
+               || row.first == std::vector<std::string>{ "Ctrl", "Y" };
     });
     EXPECT_EQ(rust_only.size(), 2U) << "keys.rs lost its undo rows, or C++ has them too: drop this exception";
     rust_rows.erase(rust_only.begin(), rust_only.end());

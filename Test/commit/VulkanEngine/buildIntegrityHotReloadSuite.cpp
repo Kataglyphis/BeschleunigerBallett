@@ -28,7 +28,9 @@ std::size_t reloads_of_owned_stages(const fs::path &src_root)
         const auto body = function_body_span(text, "::shaderHotReload");
         if (!body) { continue; }
         static const std::string kCall = ".shaderHotReload(";
-        for (std::size_t at = text.find(kCall, body->first); at < body->second; at = text.find(kCall, at + 1)) { ++calls; }
+        for (std::size_t at = text.find(kCall, body->first); at < body->second; at = text.find(kCall, at + 1)) {
+            ++calls;
+        }
     }
     return calls;
 }

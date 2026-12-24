@@ -34,8 +34,8 @@ namespace {
         const ImGuiIO &io = ImGui::GetIO();
         const bool known = ImGui::IsMousePosValid();
         // Free of windows, popups and a look, whose cursor is hidden.
-        const bool free = !io.WantCaptureMouse && ImGui::GetCurrentContext()->HoveredWindow == nullptr
-                          && !ImGui::IsMouseDown(kLook);
+        const bool free =
+          !io.WantCaptureMouse && ImGui::GetCurrentContext()->HoveredWindow == nullptr && !ImGui::IsMouseDown(kLook);
         const float threshold = io.MouseDragThreshold;
         // The dock splitters lie on the scene's edges.
         const float edge = kSplitterThickness * scale;
@@ -45,8 +45,7 @@ namespace {
             .over_scene = known && free && inside.Contains(io.MousePos),
             .pressed = ImGui::IsMouseClicked(kPick),
             .down = ImGui::IsMouseDown(kPick),
-            .clicked = ImGui::IsMouseReleased(kPick)
-                       && io.MouseDragMaxDistanceSqr[kPick] < threshold * threshold };
+            .clicked = ImGui::IsMouseReleased(kPick) && io.MouseDragMaxDistanceSqr[kPick] < threshold * threshold };
     }
 
     /// A line's colour and width at UI scale 1.
