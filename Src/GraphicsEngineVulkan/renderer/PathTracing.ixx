@@ -39,6 +39,8 @@ struct PathTracingFrame
     // Depth of field: 0 is a pinhole, which has everything in focus.
     float lens_radius = 0.0F;
     float focus_distance = 5.0F;
+    // The denoiser follows and reads what the frame leaves in its buffer.
+    bool denoise = false;
 };
 
 // The editor's White furnace, unless KATAGLYPHIS_PT_FURNACE names a radiance; _METALLIC and _ROUGHNESS pick its surface.

@@ -35,6 +35,8 @@ struct PushConstantPathTracing
     // Depth of field, thin_lens.slang's: a radius of 0 is a pinhole.
     float lens_radius;
     float focus_distance;
+    // Nonzero when the denoiser follows and reads what each pixel's samples saw first.
+    uint denoise;
 };
 
 }// namespace Kataglyphis::VulkanRendererInternals

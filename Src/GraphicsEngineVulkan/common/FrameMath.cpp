@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstdint>
 #include <span>
 
@@ -114,6 +115,9 @@ auto fogParams(const FogView &view) -> FogParams
         .far_haze = toGlm(fog.far_haze),
         .far_glow = toGlm(fog.far_glow) };
 }
+
+auto sameAir(const FogParams &last, const FogParams &now) -> bool
+{ return frame_math::same_air(std::bit_cast<frame_math::FogParams>(last), std::bit_cast<frame_math::FogParams>(now)); }
 
 auto makeGuiModelTransform(std::span<const float, 3> position, std::span<const float, 3> rotationDegrees) -> glm::mat4
 { return toGlm(frame_math::model_transform(frame_math::ModelPose{ toArray(position), toArray(rotationDegrees) })); }

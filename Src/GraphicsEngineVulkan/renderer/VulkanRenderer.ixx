@@ -38,6 +38,7 @@ import kataglyphis.vulkan.global_ubo;
 import kataglyphis.vulkan.gui_overlay;
 import kataglyphis.vulkan.frustum;
 import kataglyphis.vulkan.instance;
+import kataglyphis.vulkan.denoise_stage;
 import kataglyphis.vulkan.path_tracing;
 import kataglyphis.vulkan.pose_pass;
 import kataglyphis.vulkan.post_stage;
@@ -98,11 +99,13 @@ struct SceneTargetFootprint
     SceneTargetGroup clouds;
     // Temporal anti-aliasing's last mean and the one before it.
     SceneTargetGroup temporal;
+    // The path tracer's denoiser keeps buffers, not images.
+    vk::DeviceSize denoiserBytes = 0;
 
     [[nodiscard]] vk::DeviceSize totalBytes() const
     {
         return color.bytes + forward.bytes + deferred.bytes + fxaa.bytes + traced.bytes + post.bytes + clouds.bytes
-               + temporal.bytes;
+               + temporal.bytes + denoiserBytes;
     }
 };
 
@@ -286,6 +289,8 @@ class VulkanRenderer
     [[nodiscard]] bool ensureFeatureTargets();
     [[nodiscard]] bool tracedTargetsNeeded() const;
     void ensureTracedTargets();
+    // While the path tracer draws and is denoised; without room for them the raw mean shows.
+    void ensureDenoiseTargets();
     void ensureTemporalTargets();
     // Unlike them, once made the fog's volume stays: its size follows no window.
     void ensureFogVolume();
@@ -530,6 +535,9 @@ class VulkanRenderer
     Kataglyphis::VulkanRendererInternals::Rasterizer rasterizer;
     Kataglyphis::VulkanRendererInternals::DeferredRasterizer deferredRasterizer;
     Kataglyphis::VulkanRendererInternals::PathTracing pathTracing;
+    Kataglyphis::VulkanRendererInternals::DenoiseStage denoiseStage;
+    // Said once, until the size or the setting changes.
+    bool denoiserTooLarge{ false };
     // Path-tracing temporal accumulation: ONE persistent full-float history
     // image (deliberately not per swapchain image - it must survive across
     // frames), the samples per pixel accumulated since the last reset, and the

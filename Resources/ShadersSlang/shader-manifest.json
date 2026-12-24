@@ -74,6 +74,15 @@
       ]
     },
     {
+      "_comment": "The denoised picture, behind OxidANT's tracer/denoise_passes.slang (SPIR-V only).",
+      "file": "path_tracing/denoise_show.slang",
+      "entry": "denoise_show_main",
+      "stage": "compute",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
       "_comment": "Compute noise volume (SPIR-V only).",
       "file": "compute/noise_volume.slang",
       "entry": "noise_main",

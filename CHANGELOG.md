@@ -12,6 +12,12 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Added (2026-12-24, a denoiser for the path tracer)
+
+- **PATH TRACING's new "Denoise" cleans up a young path-traced picture** (off by default). It filters along the surfaces
+  and, while the camera moves, keeps what the last view found. A grown mean passes nearly unchanged. OxidANT's
+  `denoise.slang` does it for both renderers.
+
 ### Added (2026-12-24, temporal upscaling)
 
 - **A render scale below 1 with temporal anti-aliasing now fills the output's own pixels over the frames.** Before, the
