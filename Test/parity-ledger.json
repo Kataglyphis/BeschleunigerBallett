@@ -103,6 +103,7 @@
   {"test": "GoldenRender.ASunWithoutASizeCastsAHardEdgeInEveryMode", "twin": "sun_size.rs::a_sun_without_a_size_casts_a_hard_edge_in_every_mode"},
   {"test": "GoldenRender.EmissiveMaterialBrightensTheFrame", "reason": "gap: emissive material brightens a forward frame (Rust tests emission in deferred)"},
   {"test": "GoldenRender.EmissiveStrengthSurvivesTheDeferredGBuffer", "twin": "deferred.rs::deferred_matches_forward_on_an_emissive_strength_above_one"},
+  {"test": "GoldenRender.ATintedDielectricReflectsItsTintInEveryMode", "twin": "deferred.rs::deferred_matches_forward_on_a_tinted_dielectric"},
   {"test": "GoldenRender.SponzaBindsEveryTextureSlot", "reason": "C++ only: Sponza texture-slot count (the C++ release default scene)"},
   {"test": "GoldenRender.CorruptEmbeddedImageKeepsTextureSlotsAligned", "reason": "gap: corrupt embedded image keeps the texture slots aligned"},
   {"test": "GoldenRender.MaskCardDiscardsCutoutTexelsVisually", "twin": "headless.rs::alpha_modes_blend_and_mask"},

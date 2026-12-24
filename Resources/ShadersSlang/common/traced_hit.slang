@@ -99,6 +99,7 @@ TracedSurface traced_surface(uint objIndex, uint primitiveID, float2 bary, float
     s.emissive = resolved_emission_lod0(obj, material, texCoords);
     s.metallic = metallicRoughness.x;
     s.roughness = metallicRoughness.y;
+    s.dielectric = material.dielectric;
     s.occlusion = resolved_occlusion_lod0(obj, material, texCoords);
     // KHR_materials_unlit ends shading at its albedo, before metallic can darken it.
     s.unlit = material.unlit != 0;

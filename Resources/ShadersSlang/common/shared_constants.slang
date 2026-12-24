@@ -46,3 +46,4 @@ static const int GBUFFER_NORMAL_BINDING = 0;
 static const int GBUFFER_ALBEDO_BINDING = 1;
 static const int GBUFFER_MATERIAL_BINDING = 2;
 static const int GBUFFER_DEPTH_BINDING = 3;
+static const int GBUFFER_DIELECTRIC_BINDING = 4;

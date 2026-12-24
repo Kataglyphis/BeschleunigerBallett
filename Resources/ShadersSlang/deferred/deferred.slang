@@ -36,6 +36,7 @@ struct GBufferOut
     float4 outNormal : SV_Target0;
     float4 outAlbedo : SV_Target1;
     float4 outMaterial : SV_Target2;
+    float4 outDielectric : SV_Target3;
 };
 
 [shader("vertex")]
@@ -87,6 +88,7 @@ GBufferOut geometry_fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, b
     surface.albedo = texColor.rgb;
     surface.metallic = metallicRoughness.x;
     surface.roughness = metallicRoughness.y;
+    surface.dielectric = material.dielectric;
     surface.occlusion = resolved_occlusion(obj, material, In.texCoords);
     // The float16 format keeps emissive strength above 1.0, short of +Inf.
     surface.emissive = hdr_safe(resolved_emission(obj, material, In.texCoords));
@@ -95,6 +97,7 @@ GBufferOut geometry_fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, b
     g.outNormal = t.normalMetallic;
     g.outAlbedo = t.albedoOcclusion;
     g.outMaterial = t.roughnessEmissive;
+    g.outDielectric = t.dielectric;
     return g;
 }
 
@@ -108,6 +111,7 @@ GBufferOut geometry_fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, b
 [[vk::binding(GBUFFER_ALBEDO_BINDING, 1)]] Texture2D<float4> inAlbedo;
 [[vk::binding(GBUFFER_MATERIAL_BINDING, 1)]] Texture2D<float4> inMaterial;
 [[vk::binding(GBUFFER_DEPTH_BINDING, 1)]] Texture2D<float4> inDepth;
+[[vk::binding(GBUFFER_DIELECTRIC_BINDING, 1)]] Texture2D<float4> inDielectric;
 
 // SV_VulkanVertexID: SV_VertexID subtracts BaseVertex, which needs draw parameters a Raspberry Pi 5's v3dv lacks.
 [shader("vertex")]
@@ -135,6 +139,7 @@ float4 lighting_fs_main(FullscreenVsOut In) : SV_Target
     if (gbuffer_unlit(t.normalMetallic))
         return float4(through_fog(sceneUBO_lighting, hdr_safe(t.albedoOcclusion.rgb), worldPos.xyz), 1.0);
     t.roughnessEmissive = inMaterial.Load(texel);
+    t.dielectric = inDielectric.Load(texel);
     SurfacePoint s = gbuffer_unpack(t, worldPos.xyz);
 
     float3 L = normalize(-sceneUBO_lighting.dirLight.direction.xyz);
@@ -142,24 +147,24 @@ float4 lighting_fs_main(FullscreenVsOut In) : SV_Target
     float3 lightColor = sceneUBO_lighting.dirLight.color.rgb;
     float lightIntensity = sceneUBO_lighting.dirLight.color.w;
 
-    float3 f0 = surface_f0(s.albedo, s.metallic);
+    float4 reflectance = surface_reflectance(s.albedo, s.metallic, s.dielectric);
     // The fit once per pixel, not once per light: the sun, every punctual light and the ambient share it.
     float2 energy = ggx_energy(dot(s.n, V), s.roughness);
     float3 sunDirect =
-        brdf_direct(s.n, V, L, s.albedo, s.metallic, s.roughness, f0, lightColor * lightIntensity, energy);
+        brdf_direct(s.n, V, L, s.albedo, s.metallic, s.roughness, reflectance, lightColor * lightIntensity, energy);
     // The clouds join the cascades inside surface_lighting's strength mix, as an opaque cloud is a cascade shadow.
     float sunVisibility = (1.0 - calc_cascaded_shadow(s.position, s.n, L, sceneUBO_lighting))
                           * scene_cloud_transmittance(sceneUBO_lighting, s.position);
 
     // The cascades shadow the sun only; the first point and spot lights have their own cubes.
-    float3 punctual = punctual_lighting(s.position, s.n, V, s.albedo, s.metallic, s.roughness, f0, energy,
+    float3 punctual = punctual_lighting(s.position, s.n, V, s.albedo, s.metallic, s.roughness, reflectance, energy,
                                         sceneUBO_lighting.punctualShadowCount, In.svPosition.xy,
                                         sceneUBO_lighting.lightTiles.xy);
     // The sky lights what the sun cannot reach, as far as the surface's occlusion and SSAO let it.
     float3 ambient = sceneUBO_lighting.dirLight.direction.w * s.occlusion
                      * scene_screen_occlusion(sceneUBO_lighting, texel.xy, depth, false)
                      * scene_cloud_ambient(sceneUBO_lighting, s.position, s.n)
-                     * scene_sky_ambient(sceneUBO_lighting, s.n, V, s.albedo, s.metallic, s.roughness, f0, energy);
+                     * scene_sky_ambient(sceneUBO_lighting, s.n, V, s.albedo, s.metallic, s.roughness, reflectance, energy);
 
     // Emitted light is not shadowed.
     return float4(through_fog(sceneUBO_lighting, surface_lighting(sunDirect, sunVisibility,

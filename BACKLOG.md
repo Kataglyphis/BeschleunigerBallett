@@ -194,8 +194,8 @@ New in both:
 - [b] `Shared` **Preferences, camera bookmarks and flythroughs** (M + L, plan N6; after the view file).
 - [ ] `Shared` **Temporal upscaling, a velocity buffer, specular anti-aliasing** (L, plan N9; temporal anti-aliasing,
   FXAA and the render scale are in). Without velocities a mesh that moves relies on the clip of its history alone.
-- [ ] `Shared` **KHR_materials extensions** (XL, plan N10; N1 is in). ior and specular first; their texture
-  slots wait for the texture ingest.
+- [ ] `Shared` **KHR_materials extensions** (XL, plan N10; N1, ior and specular are in). The specular
+  textures wait for the texture ingest.
 - [b] `Shared` **Editor scene tools: outline, GPU picking, light and material inspectors, gizmo, undo**
   (XL, plan N11; after the settings schema and the framing).
 - [ ] `Shared` **Aerial perspective** (M, plan N12). The Hillaire sky is in, a third sky mode beside the photo sky and

@@ -307,6 +307,7 @@ being rediscovered one field at a time:
 | `occlusionStrength` | `resolved_occlusion()` | `resolved_occlusion()` | `resolved_occlusion_lod0()` | not read — see `occlusionTextureID` | not read — no lighting |
 | `occlusion_uv_transform_row0` | `resolved_occlusion()` | `resolved_occlusion()` | `resolved_occlusion_lod0()` | not read — see `occlusionTextureID` | not read — no lighting |
 | `occlusion_uv_transform_row1` | `resolved_occlusion()` | `resolved_occlusion()` | `resolved_occlusion_lod0()` | not read — see `occlusionTextureID` | not read — no lighting |
+| `dielectric` | `material.dielectric` | `material.dielectric`, over the G-buffer's fourth target | `material.dielectric` | `material.dielectric` | not read — no lighting |
 
 ## Beyond shaders
 

@@ -51,6 +51,7 @@ struct ObjMaterial
     float occlusionStrength;
     float3 occlusion_uv_transform_row0;
     float3 occlusion_uv_transform_row1;
+    float4 dielectric;
 };
 
 // Matches ObjectDescription.hpp; the uint64_t fields are buffer device addresses.

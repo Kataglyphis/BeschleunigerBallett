@@ -12,6 +12,13 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Added (2026-12-24, glTF's index of refraction and specular)
+
+- **`KHR_materials_ior` and `KHR_materials_specular`** in all four shading paths: glass, plastic and varnish reflect as
+  strongly, and in the tint, their file says. Every dielectric reflected a plain 4 % before, which stays the default.
+  OxidANT reads both extensions. Their textures are not read yet.
+- The G-buffer has a fourth target, RGBA8 (28 bytes a pixel with its depth). `ObjMaterial` is 224 bytes.
+
 ### Changed (2026-12-23, the weekly riscv64 GPU run has room for the new tests)
 
 - Eight raster shards instead of four. The slowest had come to 5 h 02 of the job's 6 h (run 50427400883), and by its

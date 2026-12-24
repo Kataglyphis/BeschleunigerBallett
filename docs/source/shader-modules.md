@@ -111,9 +111,9 @@ The Slang modules under `common/` that entry points import and never emit direct
   the cascades to the scene rect's frustum, not the whole image's. The docks are opaque, and the image's would cost every shown pixel 1.6-1.7x the texel
   size (the default docks at 1200x768), so only ground under them is retried.
 - `third_party/OxidANT/shaders/common/surface_lighting.slang` and `third_party/OxidANT/shaders/common/gbuffer.slang` — the
-  `SurfacePoint`, its f0, how a lit point combines the shadowed sun with the
+  `SurfacePoint`, its reflectance head on and at grazing angles, how a lit point combines the shadowed sun with the
   punctual, ambient and emissive terms. It also holds the G-buffer both deferred paths write and read: rgba16f normal and metallic, whose sign -1 marks unlit.
-  Rgba8 sRGB albedo and occlusion. Rgba16f roughness and emissive. Both.
+  Rgba8 sRGB albedo and occlusion. Rgba16f roughness and emissive. Rgba8 with what the dielectric part reflects. Both.
 - `third_party/OxidANT/shaders/common/cloud_upsample.slang` — the half-resolution cloud march's nearest
   half-texel depth and its depth-weighted four-texel upsample, behind
   `ICloudUpsampleTexels`, which each renderer's pass implements. Both.

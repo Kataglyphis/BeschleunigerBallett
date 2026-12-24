@@ -27,11 +27,11 @@ struct EngineAmbientMaps : IAmbientMaps
 };
 
 // The sky's light on a surface: the baked maps while the skybox is shown, else the analytic sky.
-float3 scene_sky_ambient(SceneUBO ubo, float3 n, float3 v, float3 albedo, float metallic, float roughness, float3 f0,
-    float2 energy)
+float3 scene_sky_ambient(SceneUBO ubo, float3 n, float3 v, float3 albedo, float metallic, float roughness,
+    float4 reflectance, float2 energy)
 {
     EngineAmbientMaps maps;
     maps.prefilteredTopMip = ubo.iblParams.y;
-    return sky_ambient(maps, ubo.iblParams.x > 0.5, ubo.iblParams.z, ubo.skyGround.rgb, n, v, albedo, metallic, roughness, f0,
-        energy);
+    return sky_ambient(maps, ubo.iblParams.x > 0.5, ubo.iblParams.z, ubo.skyGround.rgb, n, v, albedo, metallic, roughness,
+        reflectance, energy);
 }

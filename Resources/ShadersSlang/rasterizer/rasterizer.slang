@@ -86,23 +86,23 @@ float4 fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, bool isFrontFa
     float3 lightColor = sceneUBO.dirLight.color.rgb;
     float lightIntensity = sceneUBO.dirLight.color.w;
 
-    float3 f0 = surface_f0(albedo, metallic);
+    float4 reflectance = surface_reflectance(albedo, metallic, material.dielectric);
     // The fit once per fragment, not once per light: the sun, every punctual light and the ambient share it.
     float2 energy = ggx_energy(dot(N, V), roughness);
-    float3 sunDirect = brdf_direct(N, V, L, albedo, metallic, roughness, f0, lightColor * lightIntensity, energy);
+    float3 sunDirect = brdf_direct(N, V, L, albedo, metallic, roughness, reflectance, lightColor * lightIntensity, energy);
     // The clouds join the cascades inside surface_lighting's strength mix, as an opaque cloud is a cascade shadow.
     float sunVisibility = (1.0 - calc_cascaded_shadow(In.worldPosition, N, L, sceneUBO))
                           * scene_cloud_transmittance(sceneUBO, In.worldPosition);
 
     // The cascades shadow the sun only; the first point and spot lights have their own cubes.
-    float3 punctual = punctual_lighting(In.worldPosition, N, V, albedo, metallic, roughness, f0, energy,
+    float3 punctual = punctual_lighting(In.worldPosition, N, V, albedo, metallic, roughness, reflectance, energy,
         sceneUBO.punctualShadowCount, In.svPosition.xy, sceneUBO.lightTiles.xy);
     // The sky lights what the sun cannot reach, as far as the surface's occlusion and SSAO let it.
     float3 ambient = sceneUBO.dirLight.direction.w * resolved_occlusion(obj, material, In.texCoords)
                      * scene_screen_occlusion(sceneUBO, int2(In.svPosition.xy), In.svPosition.z,
                                               material.alphaMode == ALPHA_BLEND)
                      * scene_cloud_ambient(sceneUBO, In.worldPosition, N)
-                     * scene_sky_ambient(sceneUBO, N, V, albedo, metallic, roughness, f0, energy);
+                     * scene_sky_ambient(sceneUBO, N, V, albedo, metallic, roughness, reflectance, energy);
 
     // Emitted light is not shadowed.
     return float4(through_fog(sceneUBO, surface_lighting(sunDirect, sunVisibility, sceneUBO.cascadedShadowIntensity,

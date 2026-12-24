@@ -34,7 +34,7 @@ all at `VulkanRenderer::sceneExtent()`, the one scene extent: the swapchain's at
 | --- | --- | --- | --- |
 | scene HDR (`sceneColor`) | RGBA16F | 8 | always: every mode draws into it, post, bloom and the histogram read it |
 | forward depth, SSAO prepass depth | D32 | 4 + 4 | while the forward path is picked; the prepass only while SSAO runs |
-| G-buffer normal, albedo, material, its depth | RGBA16F, RGBA8 sRGB, RGBA16F, D32 | 24 | while the deferred path is picked |
+| G-buffer normal, albedo, material, dielectric, its depth | RGBA16F, RGBA8 sRGB, RGBA16F, RGBA8, D32 | 28 | while the deferred path is picked |
 | FXAA intermediate | the swapchain's, at the output's extent | 4 | always |
 | path-traced history, traced depth | RGBA32F, R32F | 20 | while a traced mode draws |
 | bloom's two, SSAO's two | RGBA16F, RG16F, at half the extent | 6 | always |

@@ -125,7 +125,8 @@ TEST(ObjMaterialLayoutUnit, MatchesTheSlangTwinScalarLayout)
     EXPECT_EQ(offsetof(ObjMaterial, occlusionStrength), 180U);
     EXPECT_EQ(offsetof(ObjMaterial, occlusion_uv_transform_row0), 184U);
     EXPECT_EQ(offsetof(ObjMaterial, occlusion_uv_transform_row1), 196U);
-    EXPECT_EQ(sizeof(ObjMaterial), 208U);
+    EXPECT_EQ(offsetof(ObjMaterial, dielectric), 208U);
+    EXPECT_EQ(sizeof(ObjMaterial), 224U);
 }
 
 // ObjMaterial is an aggregate, so only the member initializers carry its documented sentinels.
@@ -160,4 +161,5 @@ TEST(ObjMaterialLayoutUnit, ValueInitializedMaterialCarriesTheDocumentedSentinel
     EXPECT_FLOAT_EQ(m.occlusionStrength, 1.0F);
     EXPECT_EQ(m.occlusion_uv_transform_row0, glm::vec3(1.0F, 0.0F, 0.0F));
     EXPECT_EQ(m.occlusion_uv_transform_row1, glm::vec3(0.0F, 1.0F, 0.0F));
+    EXPECT_EQ(m.dielectric, glm::vec4(0.04F, 0.04F, 0.04F, 1.0F));
 }

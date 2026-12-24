@@ -78,6 +78,9 @@ void DeferredRasterizer::createTextures()
     gBufferMaterial = createAttachment(GBUFFER_MATERIAL_FORMAT,
       vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled,
       "g-buffer material");
+    gBufferDielectric = createAttachment(GBUFFER_DIELECTRIC_FORMAT,
+      vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled,
+      "g-buffer dielectric");
 
     // No transition here: recordCommands() performs the first one from eUndefined every frame.
     depthBufferImage = std::make_unique<Texture>();
@@ -100,7 +103,11 @@ void DeferredRasterizer::createFrameTargets(vk::Extent2D extent)
 auto DeferredRasterizer::frameTargetTextures() const -> std::vector<Kataglyphis::Texture *>
 {
     if (!hasFrameTargets()) { return {}; }
-    return { gBufferNormal.get(), gBufferAlbedo.get(), gBufferMaterial.get(), depthBufferImage.get() };
+    return { gBufferNormal.get(),
+        gBufferAlbedo.get(),
+        gBufferMaterial.get(),
+        gBufferDielectric.get(),
+        depthBufferImage.get() };
 }
 
 void DeferredRasterizer::createPushConstantRange()
@@ -138,7 +145,7 @@ void DeferredRasterizer::destroyTransparentPipeline()
 
 void Kataglyphis::VulkanRendererInternals::DeferredRasterizer::releaseFrameTextures()
 {
-    for (auto *tex : { &gBufferNormal, &gBufferAlbedo, &gBufferMaterial }) {
+    for (auto *tex : { &gBufferNormal, &gBufferAlbedo, &gBufferMaterial, &gBufferDielectric }) {
         if (*tex) { (*tex)->cleanUp(); }
         tex->reset();
     }
@@ -186,7 +193,9 @@ void DeferredRasterizer::createPipelines(std::span<const vk::DescriptorSetLayout
         .setVertexInput({ bindingDescription }, { attributeDescriptions.begin(), attributeDescriptions.end() })
         // Dynamic, so doubleSided meshes skip culling and mirrored models flip their winding here too.
         .setDynamicCulling(true)
-        .setRenderingFormats({ GBUFFER_NORMAL_FORMAT, GBUFFER_ALBEDO_FORMAT, GBUFFER_MATERIAL_FORMAT }, depth_format)
+        .setRenderingFormats(
+          { GBUFFER_NORMAL_FORMAT, GBUFFER_ALBEDO_FORMAT, GBUFFER_MATERIAL_FORMAT, GBUFFER_DIELECTRIC_FORMAT },
+          depth_format)
         .setDebugName("g-buffer")
         .build(device->getLogicalDevice(), geometryPipelineLayout, device->getPipelineCache());
 
@@ -308,8 +317,11 @@ void DeferredRasterizer::recordCommands(vk::CommandBuffer &commandBuffer,
     }
 
     const vk::Image offscreen_image = sceneColor.getImage();
-    const std::array<vk::Image, 3> gbuffer_images = {
-        gBufferNormal->getImage(), gBufferAlbedo->getImage(), gBufferMaterial->getImage()
+    const std::array<vk::Image, 4> gbuffer_images = {
+        gBufferNormal->getImage(),
+        gBufferAlbedo->getImage(),
+        gBufferMaterial->getImage(),
+        gBufferDielectric->getImage(),
     };
     const vk::Image depth_image = depthBufferImage->getImage();
     const vk::ImageAspectFlags depth_aspect = depthStencilTransitionAspect(depth_format);
@@ -325,9 +337,10 @@ void DeferredRasterizer::recordCommands(vk::CommandBuffer &commandBuffer,
           vk::PipelineStageFlagBits2::eColorAttachmentOutput,
           vk::AccessFlagBits2::eColorAttachmentRead | vk::AccessFlagBits2::eColorAttachmentWrite);
     };
-    const std::array<vk::ImageMemoryBarrier2, 5> to_attachment = { colour_to_attachment(gbuffer_images[0]),
+    const std::array<vk::ImageMemoryBarrier2, 6> to_attachment = { colour_to_attachment(gbuffer_images[0]),
         colour_to_attachment(gbuffer_images[1]),
         colour_to_attachment(gbuffer_images[2]),
+        colour_to_attachment(gbuffer_images[3]),
         colour_to_attachment(offscreen_image),
         buildImageMemoryBarrier(depth_image,
           vk::ImageLayout::eUndefined,
@@ -340,9 +353,9 @@ void DeferredRasterizer::recordCommands(vk::CommandBuffer &commandBuffer,
           depth_aspect) };
     recordImageBarriers(commandBuffer, to_attachment);
 
-    // Geometry pass: the three G-buffer targets and depth.
+    // Geometry pass: the four G-buffer targets and depth.
     const vk::ClearValue clear_zero{ vk::ClearColorValue{ std::array<float, 4>{ 0.0F, 0.0F, 0.0F, 0.0F } } };
-    const std::array<vk::RenderingAttachmentInfo, 3> gbuffer_attachments = {
+    const std::array<vk::RenderingAttachmentInfo, 4> gbuffer_attachments = {
         buildRenderingAttachmentInfo(gBufferNormal->getImageView(),
           vk::ImageLayout::eColorAttachmentOptimal,
           vk::AttachmentLoadOp::eClear,
@@ -358,6 +371,11 @@ void DeferredRasterizer::recordCommands(vk::CommandBuffer &commandBuffer,
           vk::AttachmentLoadOp::eClear,
           vk::AttachmentStoreOp::eStore,
           vk::ClearValue{ vk::ClearColorValue{ std::array<float, 4>{ 0.0F, 0.0F, 0.0F, 1.0F } } }),
+        buildRenderingAttachmentInfo(gBufferDielectric->getImageView(),
+          vk::ImageLayout::eColorAttachmentOptimal,
+          vk::AttachmentLoadOp::eClear,
+          vk::AttachmentStoreOp::eStore,
+          clear_zero),
     };
     // Stored: the lighting pass reconstructs position from it and the clouds stop their march at it.
     const vk::RenderingAttachmentInfo depth_attachment = buildRenderingAttachmentInfo(depthBufferImage->getImageView(),
@@ -394,10 +412,11 @@ void DeferredRasterizer::recordCommands(vk::CommandBuffer &commandBuffer,
           consumers,
           vk::AccessFlagBits2::eShaderSampledRead);
     };
-    const std::array<vk::ImageMemoryBarrier2, 4> gbuffer_to_sampled = { colour_to_sampled(gbuffer_images[0],
+    const std::array<vk::ImageMemoryBarrier2, 5> gbuffer_to_sampled = { colour_to_sampled(gbuffer_images[0],
                                                                           vk::PipelineStageFlagBits2::eFragmentShader),
         colour_to_sampled(gbuffer_images[1], vk::PipelineStageFlagBits2::eFragmentShader),
         colour_to_sampled(gbuffer_images[2], vk::PipelineStageFlagBits2::eFragmentShader),
+        colour_to_sampled(gbuffer_images[3], vk::PipelineStageFlagBits2::eFragmentShader),
         buildImageMemoryBarrier(depth_image,
           vk::ImageLayout::eDepthStencilAttachmentOptimal,
           vk::ImageLayout::eShaderReadOnlyOptimal,

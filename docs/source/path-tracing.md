@@ -133,7 +133,7 @@ first sample's index and let the chunk continue that stream.
   0.04 (the controls were not re-measured).
 - **The BRDF is raster's**: OxidANT's `brdf.slang`, Lambert times
   `(1 - F)(1 - metallic)` plus the GGX lobe `D G F / (4 n.v n.l)`, with
-  `f0 = lerp(0.04, albedo, metallic)`. NEE evaluates `brdf_direct`, raster's
+  `f0 = lerp(ObjMaterial::dielectric, albedo, metallic)`. NEE evaluates `brdf_direct`, raster's
   function, with Epic's Smith remap for analytic lights, `k = (r + 1)^2 / 8`;
   a bounce weights by `brdf_sampled`, the same BRDF with the remap Epic uses
   for sampled light, `k = alpha / 2`. Until 2026-11-16 the bounce took

@@ -3290,8 +3290,12 @@ void Kataglyphis::VulkanRenderer::writeTexturesForImage(uint32_t image_index)
 void Kataglyphis::VulkanRenderer::create_gbuffer_descriptor_resources()
 {
     // Must match deferred.slang's GBUFFER_*_BINDING textures, which the lighting pass texel-fetches (no sampler).
-    static constexpr std::array<uint32_t, 4> kGBufferBindings = {
-        GBUFFER_NORMAL_BINDING, GBUFFER_ALBEDO_BINDING, GBUFFER_MATERIAL_BINDING, GBUFFER_DEPTH_BINDING
+    static constexpr std::array<uint32_t, 5> kGBufferBindings = {
+        GBUFFER_NORMAL_BINDING,
+        GBUFFER_ALBEDO_BINDING,
+        GBUFFER_MATERIAL_BINDING,
+        GBUFFER_DEPTH_BINDING,
+        GBUFFER_DIELECTRIC_BINDING,
     };
     for (const uint32_t binding : kGBufferBindings) {
         gbufferDescriptors.addBinding(
@@ -3319,6 +3323,10 @@ void Kataglyphis::VulkanRenderer::updateGBufferDescriptorSets()
         gbufferDescriptors.writeImage(i,
           GBUFFER_DEPTH_BINDING,
           deferredRasterizer.getDepthBufferImageView(),
+          vk::ImageLayout::eShaderReadOnlyOptimal);
+        gbufferDescriptors.writeImage(i,
+          GBUFFER_DIELECTRIC_BINDING,
+          deferredRasterizer.getGBufferDielectric(),
           vk::ImageLayout::eShaderReadOnlyOptimal);
     }
 }

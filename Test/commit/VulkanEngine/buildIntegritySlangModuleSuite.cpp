@@ -356,7 +356,7 @@ TEST(BuildIntegrity, NoShaderCopiesASharedLeafModule)
           "a punctual shadow lookup" },
         { "common/punctual_shadow.slang", std::regex(R"(\bstruct\s+PunctualShadow\b)"), "the punctual shadow record" },
         { "common/surface_lighting.slang",
-          std::regex(kDefines + R"((surface_f0|surface_lighting)\s*\()"),
+          std::regex(kDefines + R"((surface_reflectance|surface_lighting)\s*\()"),
           "a surface lighting rule" },
         { "common/surface_lighting.slang", std::regex(R"(\bstruct\s+SurfacePoint\b)"), "the surface point" },
         { "common/surface_lighting.slang", std::regex(R"(\blerp\(\s*float3\(\s*0\.04\s*\))"), "a dielectric f0" },
