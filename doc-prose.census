@@ -53,7 +53,7 @@ docs/source/model-loading.md | ids-per-k | 0.6
 docs/source/model-loading.md | bold-per-k | 5.4
 docs/source/path-tracing.md | avg-sentence | 29.6
 docs/source/path-tracing.md | long-share | 39.3
-docs/source/path-tracing.md | ids-per-k | 4.1
+docs/source/path-tracing.md | ids-per-k | 4.0
 docs/source/path-tracing.md | bold-per-k | 2.9
 docs/source/post-processing.md | avg-sentence | 22.3
 docs/source/post-processing.md | long-share | 18.3
