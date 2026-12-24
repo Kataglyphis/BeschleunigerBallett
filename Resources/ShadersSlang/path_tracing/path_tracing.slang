@@ -6,6 +6,7 @@ import cloud_shadow_map;
 import denoise;
 import drawn_sky;
 import fog;
+import fullscreen;
 import hdr_safe;
 import path_estimator;
 import path_integrator;
@@ -53,7 +54,7 @@ struct PushConstantPathTracing
     // Depth of field, thin_lens.slang's: a radius of 0 is a pinhole.
     float lens_radius;
     float focus_distance;
-    // Nonzero when the denoiser follows and reads what each pixel's samples saw first.
+    // 0 without the denoiser, else 1 + the samples of the views before: a kept view's numbers go on from theirs.
     uint denoise;
 };
 
@@ -203,15 +204,24 @@ void path_tracing_main(uint3 tid : SV_DispatchThreadID)
     probe.ray.tmin = 0.0;
     probe.ray.direction = centre.direction;
     probe.ray.tmax = centre.length;
+    if (denoises && !depthWanted)
+    {
+        // A frame's later dispatches take the pixel's middle from what its first one found.
+        float2 ndc = fullscreen_uv_to_ndc((float2(pixel) + 0.5) / float2(resolution));
+        DenoiseSurface middle = denoise_surface(clipToWorld, ndc, denoiseTraced[pixelIndex].a, float3(0.0));
+        probe.hit = middle.hit;
+        probe.position = middle.position;
+    }
 
     float3 summedColor = float3(0.0);
     DenoiseGuide seen = denoise_no_guide();
+    uint stream = max(pc_ray.denoise, 1u) - 1u + pc_ray.accumulated;
     // A done picture adds no sample, but the clouds still read its depth: one probe path, whose light is dropped.
     uint paths = max(pc_ray.samples, depthWanted ? 1u : 0u);
     for (uint sampleIdx = 0u; sampleIdx < paths; sampleIdx++)
     {
         // The sample's index in the mean picks its numbers, so tiles and chunks never change what a pixel draws.
-        PathRng rngState = path_rng_seed(pixelIndex, pc_ray.accumulated + sampleIdx);
+        PathRng rngState = path_rng_seed(pixelIndex, stream + sampleIdx);
         // Jitter within the pixel so accumulation anti-aliases edges instead of only denoising.
         float2 pixelCenter = float2(pixel) + rng_next_pair(rngState);
         // The camera segment runs from the near plane to the far plane, as raster sees; later ones leave a surface.
