@@ -86,9 +86,9 @@ keeps such a mesh once, with a list of *places*, one matrix each. `GltfLoadOptio
 | BLAS | One for the meshes of a run (`BlasParts.hpp`). The TLAS names it once per place, with `model * place` |
 | Raster and shadow draws | One instanced draw per run of visible places. The push constant holds the address of the run's first place, and `mesh_instances.slang` reads the rows by `SV_VulkanInstanceID` |
 
-- Mirrored places come last in their run (`sortByWinding`, `scene/MeshInstances.hpp`), since a draw has one front
-  face. A mesh with places of both kinds takes two draws. The traced modes need no split: Vulkan decides a triangle's
-  facing in the mesh's own space.
+- Mirrored places come last in their run (`sortByWinding`, `Src/GraphicsEngineVulkan/scene/MeshInstances.hpp`), since a
+  draw has one front face. A mesh with places of both kinds takes two draws. The traced modes need no split: Vulkan
+  decides a triangle's facing in the mesh's own space.
 - Culling tests the box around all places first, then each place's own. A hidden place ends the draw, and the next
   visible one starts another. The editor counts each place as a mesh, as it counted the copies.
 - One draw per place is left where places need their own order or their own last matrix: glTF BLEND, sorted back to
