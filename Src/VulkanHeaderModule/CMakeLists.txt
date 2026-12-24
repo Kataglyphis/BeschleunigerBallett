@@ -44,12 +44,14 @@ target_compile_options(VulkanHeaderModule PRIVATE "$<FILTER:${_flags},EXCLUDE,-f
 target_compile_definitions(VulkanHeaderModule PRIVATE "$<TARGET_PROPERTY:VulkanEngineCore,COMPILE_DEFINITIONS>")
 target_include_directories(VulkanHeaderModule SYSTEM PRIVATE ${Vulkan_INCLUDE_DIRS})
 
+# The dependency file names the module file: it would not name vulkan.hpp, and an SDK changed in place would go unnoticed.
 target_compile_options(
   VulkanEngineCore
   PUBLIC "$<$<COMPILE_LANGUAGE:CXX>:${_pass}-fno-implicit-modules>"
          "$<$<COMPILE_LANGUAGE:CXX>:${_pass}-fno-implicit-module-maps>"
          "$<$<COMPILE_LANGUAGE:CXX>:${_pass}-fmodule-map-file=${_map}>"
-         "$<$<COMPILE_LANGUAGE:CXX>:${_pass}-fmodule-file=vulkan_hpp=$<TARGET_OBJECTS:VulkanHeaderModule>>")
+         "$<$<COMPILE_LANGUAGE:CXX>:${_pass}-fmodule-file=vulkan_hpp=$<TARGET_OBJECTS:VulkanHeaderModule>>"
+         "$<$<COMPILE_LANGUAGE:CXX>:${_pass}-fmodule-file-deps>")
 # A custom target, because an object library alone would not finish before the engine's first compile.
 add_custom_target(vulkan_header_module_built DEPENDS "$<TARGET_OBJECTS:VulkanHeaderModule>")
 add_dependencies(VulkanEngineCore vulkan_header_module_built)
