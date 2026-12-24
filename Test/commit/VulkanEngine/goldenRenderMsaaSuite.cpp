@@ -254,7 +254,10 @@ TEST(GoldenRender, MsaaSilhouettesInFrontOfACloudAreClouded)
     scene_vars.shadows_enabled = false;
     scene_vars.clouds_enabled = true;
     scene_vars.cloud_shadows = false;
-    scene_vars.cloud_coverage_threshold = 0.3F;
+    // Fog that fills the box under a strong sun: its radiance is far above a level's rounding.
+    scene_vars.cloud_coverage_threshold = 0.0F;
+    scene_vars.cloud_powder_effect = false;
+    scene_vars.directional_light_radiance = 10.0F;
     // As in Rust, only the full-resolution march reads the spread.
     scene_vars.cloud_half_resolution = false;
     place_cloud_box(scene_vars, glm::vec3(0.0F, 0.0F, -10.0F), glm::vec3(8.0F, 5.0F, 3.0F), 1.0F);
