@@ -613,7 +613,7 @@ TEST(BuildIntegrity, PathTracingTakesTheRustTracersPlanDefaultsAndRows)
     const std::size_t section = inspector->find("fn path_tracing(");
     ASSERT_NE(section, std::string::npos) << "renderer.rs has no path_tracing() section - the scan broke";
     const std::string rows = inspector->substr(section, inspector->find("\nfn save_hdr(", section) - section);
-    const std::regex row(R"re(property_row\(\s*ui,\s*"([^"]+)",\s*Some\("([^"]+)"\))re");
+    const std::regex row(R"re(property_row\(\s*ui,\s*"([^"]+)",\s*Some\(\s*"([^"]+)",?\s*\))re");
     const auto literal = [](const std::string &text) {
         return std::regex_replace(text, std::regex(R"([.^$|()\[\]{}*+?\\])"), R"(\$&)");
     };
@@ -686,7 +686,7 @@ TEST(BuildIntegrity, TheRenderScaleRowsAndTextsAreTheRustEditors)
     const std::string rows = section_of(*inspector, "fn render_scale(");
     ASSERT_FALSE(rows.empty()) << "renderer.rs has no render_scale() section - the scan broke";
 
-    const std::regex row(R"re(property_row\(\s*ui,\s*"([^"]+)",\s*Some\("([^"]+)"\))re");
+    const std::regex row(R"re(property_row\(\s*ui,\s*"([^"]+)",\s*Some\(\s*"([^"]+)",?\s*\))re");
     const auto literal = [](const std::string &text) {
         return std::regex_replace(text, std::regex(R"([.^$|()\[\]{}*+?\\])"), R"(\$&)");
     };
@@ -768,7 +768,7 @@ TEST(BuildIntegrity, TheQualityRowIsTheRustEditors)
     EXPECT_NE(row.find(R"(&["Custom"])"), std::string::npos);
     EXPECT_NE(row.find("[true, true, true, true, false]"), std::string::npos) << "Rust's Custom became pickable";
     std::smatch hover;
-    ASSERT_TRUE(std::regex_search(row, hover, std::regex(R"re("Preset",\s*Some\("([^"]+)"\))re")));
+    ASSERT_TRUE(std::regex_search(row, hover, std::regex(R"re("Preset",\s*Some\(\s*"([^"]+)",?\s*\))re")));
     // The C++ forward path has no MSAA to leave, so its text says the rest.
     const std::string msaa = " instead of 4x MSAA";
     std::string cpp_hover = hover[1].str();
