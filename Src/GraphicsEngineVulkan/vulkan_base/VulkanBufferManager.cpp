@@ -1,7 +1,7 @@
 module;
 
-#include <memory>
 #include "spdlog/spdlog.h"
+#include <memory>
 #include <vulkan/vulkan.hpp>
 
 module kataglyphis.vulkan.buffer_manager;
