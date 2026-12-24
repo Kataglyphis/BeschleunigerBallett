@@ -1720,7 +1720,7 @@ TEST(GoldenRender, TheWireframeDrawsTheEdgesAndLeavesTheFaces)
         std::tuple{ "the front card", glm::vec3(0.3F, -0.1F, 0.0F), kWireFace },
         std::tuple{ "the far card", glm::vec3(1.35F, -0.6F, -4.0F), kWireFace },
         std::tuple{ "the card behind the pane", pane + glm::vec3(0.1F, -0.1F, -0.5F), kWireFace },
-        std::tuple{ "the pane beside that card", pane + glm::vec3(0.4F, -0.1F, 0.0F), Code{ 0, 0, 0 } },
+        std::tuple{ "the pane beside that card", pane + glm::vec3(-0.35F, -0.1F, 0.0F), Code{ 0, 0, 0 } },
     };
     for (const RasterizationMode path : kRasterPaths) {
         look_from_the_front(harness);

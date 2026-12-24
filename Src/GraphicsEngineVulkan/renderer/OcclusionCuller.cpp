@@ -195,10 +195,11 @@ auto Kataglyphis::VulkanRendererInternals::OcclusionCuller::meshesOf(Scene &scen
             entry.model = m;
             entry.mesh = k;
             Mesh *const mesh = scene.findMesh(m, k);
-            // Drawn by nobody here: BLEND waits for the sorted pass.
-            if (mesh == nullptr || mesh->isAlphaBlended() || !mesh->getVertexBuffer()) { continue; }
+            if (mesh == nullptr) { continue; }
             const std::size_t places = mesh->getInstances().places.size();
             entry.places = static_cast<uint32_t>(std::max<std::size_t>(places, 1));
+            // Drawn by nobody here, yet counted: BLEND waits for the sorted pass.
+            if (mesh->isAlphaBlended() || !mesh->getVertexBuffer()) { continue; }
             // A record draws one place, so the CPU draws a mesh of several, each run of visible ones at once.
             entry.gpuDriven = k + posed < mesh_count && places == 0;
             entry.culling = meshCulling(mesh, model_face);

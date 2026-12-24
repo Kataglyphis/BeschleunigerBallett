@@ -70,7 +70,8 @@ the GitHub releases themselves.
 - The docs said a stored ETC2 or ASTC KTX2 is refused. It loads since OxidANT decodes both, and a test now shows it for
   five formats.
 - **GPU-assisted validation now sees a read one past a mesh's last material.** A Debug build leaves a gap behind every
-  allocation. Before, such a read fell in the next buffer and only a golden's pixels could show it.
+  allocation. Before, such a read fell in the next buffer and only a golden's pixels could show it. The gap is 257 bytes:
+  at 256, VMA kept some free ranges apart for good and aborted at the end as if memory had leaked.
 - **The chip in the scene's corner shows a load in flight**, as OxidANT's does: the scene's name, the stage and a moving
   bar. Both it and the status bar now say `uploading` before the upload, which a load waits two frames for.
 - **A RenderDoc or Nsight capture names the editor's own objects too** (`imgui vertices`, `imgui texture`), and a mesh's
