@@ -11,7 +11,7 @@ renderer from OxidANT. It builds with CMake presets and links Rust through Corro
 
 | Path | What lives there |
 | --- | --- |
-| `Src/` | `Src/GraphicsEngineVulkan/` (the Vulkan engine), `Src/shared/` (frontend, scene, ImGui, util), `Src/KomputePlayground/` |
+| `Src/` | `Src/GraphicsEngineVulkan/` (the Vulkan engine), `Src/shared/` (frontend, scene, ImGui, util), `Src/KomputePlayground/`, `Src/VulkanHeaderModule/` (`vulkan.hpp` compiled once, Clang only) |
 | `Test/` | `commit/VulkanEngine/` (`commitTestSuite.exe`: CPU suites, `GoldenRender.*`, `Integration.*`), `compile/`, `fuzz/`, `perf/` (`perfTestSuite`) |
 | `Resources/ShadersSlang/` | Vulkan and test Slang, and `shader-manifest.json`, which imports OxidANT's |
 | `cmake/` | This project's build policy only |
