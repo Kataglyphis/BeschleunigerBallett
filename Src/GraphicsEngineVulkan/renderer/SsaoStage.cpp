@@ -228,14 +228,15 @@ void Kataglyphis::VulkanRendererInternals::SsaoStage::recordCommands(vk::Command
   uint32_t imageIndex,
   SsaoDepthSource source,
   const glm::mat4 &projection,
-  float radius)
+  float radius,
+  const glm::vec4 &sun)
 {
     if (!ready(imageIndex)) {
         spdlog::error("SsaoStage::recordCommands: no set or pipeline for image {}", imageIndex);
         return;
     }
     // The image's last frame is done, so nothing reads its uniforms.
-    const SsaoUniforms values{ projection, glm::inverse(projection), glm::vec4(radius, 0.0F, 0.0F, 0.0F) };
+    const SsaoUniforms values{ projection, glm::inverse(projection), glm::vec4(radius, 0.0F, 0.0F, 0.0F), sun };
     std::memcpy(uniforms[imageIndex].getMappedData(), &values, sizeof(values));
 
     const auto draw = [&](vk::Pipeline pipeline, uint32_t set, Texture &target) {

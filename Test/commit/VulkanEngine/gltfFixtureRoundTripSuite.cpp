@@ -113,6 +113,10 @@ void expectMaterialsAsBridged(const std::vector<ObjMaterial> &materials, const o
         EXPECT_EQ(material.occlusionStrength, source.occlusion_strength) << "material " << i;
         EXPECT_EQ(material.occlusion_uv_transform_row0, vec3(source.occlusion_uv_row0)) << "material " << i;
         EXPECT_EQ(material.occlusion_uv_transform_row1, vec3(source.occlusion_uv_row1)) << "material " << i;
+        for (int channel = 0; channel < 4; ++channel) {
+            EXPECT_EQ(material.dielectric[channel], source.dielectric[static_cast<std::size_t>(channel)])
+              << "material " << i;
+        }
         const int textures = static_cast<int>(bridged.textures.size());
         for (const int id : { material.textureID,
                material.metallicRoughnessTextureID,
@@ -312,6 +316,8 @@ const std::map<std::string, std::function<void(const GltfLoader &)>> &fixtureFac
                   EXPECT_LE(vertex.position.y, 2.001F) << "the joints' inverse binds did not dequantize";
               }
           } },
+        { "skinned_mirroring.gltf",
+          [](const GltfLoader &loader) { EXPECT_NE(loader.getRig(), nullptr) << "its clip moves a joint"; } },
         { "skinned_mirrored.gltf",
           [](const GltfLoader &loader) {
               // The left card's joint mirrors X, so its winding as authored would face away from its normals.

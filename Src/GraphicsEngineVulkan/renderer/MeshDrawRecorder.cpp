@@ -6,6 +6,7 @@ module;
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
+#include "ObjectDescription.hpp"
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
 
 module kataglyphis.vulkan.mesh_draw_recorder;
@@ -52,13 +53,13 @@ void Kataglyphis::VulkanRendererInternals::setMeshCulling(vk::CommandBuffer comm
   const Mesh *mesh,
   vk::FrontFace modelFace)
 {
-    // Culling is dynamic, so every draw sets it: none for glTF doubleSided, else back, on the model's winding.
+    // Culling is dynamic, so every draw sets it: none for a mesh of two sides, else back, on the model's winding.
     commandBuffer.setCullMode(
-      mesh != nullptr && mesh->isDoubleSided() ? vk::CullModeFlagBits::eNone : vk::CullModeFlagBits::eBack);
+      mesh != nullptr && mesh->drawsBothSides() ? vk::CullModeFlagBits::eNone : vk::CullModeFlagBits::eBack);
     // A pose that mirrors the mesh reverses its winding once more.
     const vk::FrontFace other_face =
       modelFace == vk::FrontFace::eClockwise ? vk::FrontFace::eCounterClockwise : vk::FrontFace::eClockwise;
-    commandBuffer.setFrontFace(mesh != nullptr && mesh->isWindingReversed() ? other_face : modelFace);
+    commandBuffer.setFrontFace(mesh != nullptr && mesh->getWinding() == MeshWinding::Reversed ? other_face : modelFace);
 }
 
 Kataglyphis::VulkanRendererInternals::MeshDrawStats Kataglyphis::VulkanRendererInternals::recordSceneMeshDraws(

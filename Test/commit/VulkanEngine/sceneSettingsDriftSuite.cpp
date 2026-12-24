@@ -74,6 +74,7 @@ TEST(SceneSettingsDrift, DefaultsMatchOxidantsFieldByField)
     EXPECT_EQ(defaults.cascaded_shadow_intensity, rust.shadows.strength);
     EXPECT_EQ(defaults.shadow_distance, rust.shadows.distance);
     EXPECT_EQ(defaults.cascade_split_lambda, rust.shadows.split_lambda);
+    EXPECT_EQ(defaults.contact_shadow_length, rust.shadows.contact);
     EXPECT_EQ(defaults.punctual_shadows_enabled, rust.shadows.punctual);
 
     // One Sun for both (owner 2026-11-19), its direction towards the Sun in both (2026-11-20): compared as stored.
@@ -141,6 +142,7 @@ TEST(SceneSettingsDrift, RangesMatchTheEditorsBounds)
     expectRange(rust.shadows.strength, kMinUnitSetting, kMaxUnitSetting, "strength");
     expectRange(rust.shadows.distance, kMinShadowDistance, kMaxShadowDistance, "distance");
     expectRange(rust.shadows.split_lambda, kMinUnitSetting, kMaxUnitSetting, "split lambda");
+    expectRange(rust.shadows.contact, kMinUnitSetting, kMaxUnitSetting, "contact");
 
     // GUI.cpp's Sun tab and the Sky tab's Ambient; studioColorEdit3 keeps each channel in [0, 1].
     expectRange(rust.sun.direction, -kMaxSunDirectionAxis, kMaxSunDirectionAxis, "sun direction");
@@ -214,10 +216,12 @@ TEST(SceneSettingsDrift, SanitizeHoldsEveryFloatToTheEditorsBoundsAndANonFiniteO
         shadows.shadows.strength = bad;
         shadows.shadows.distance = bad;
         shadows.shadows.split_lambda = bad;
+        shadows.shadows.contact = bad;
         const ox::ShadowSettings sane = ox::sanitize(shadows).shadows;
         EXPECT_EQ(sane.strength, defaults.cascaded_shadow_intensity) << bad;
         EXPECT_EQ(sane.distance, defaults.shadow_distance) << bad;
         EXPECT_EQ(sane.split_lambda, defaults.cascade_split_lambda) << bad;
+        EXPECT_EQ(sane.contact, defaults.contact_shadow_length) << bad;
     }
 
     const ox::CloudSettings low = ox::sanitize(cloudFloatsAt(-1e6F)).clouds;

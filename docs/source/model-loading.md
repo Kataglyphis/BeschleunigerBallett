@@ -110,6 +110,7 @@ field"](shader-sharing.md#which-c-shading-path-reads-which-objmaterial-field).
 | `occlusionTextureID` | dedup'd slot into `getTextures()` (same `Slots` key, linear, so an ORM image shares the metallic-roughness slot); `-1` if the material has no `occlusionTexture` | — (`-1`: `.mtl` has no occlusion map) | `material_textures.slang`'s `resolved_occlusion()` in `rasterizer.slang`, `deferred.slang` (into the G-buffer's albedo alpha) and `raytrace.rchit.slang`; it scales the ambient term only |
 | `occlusionStrength` | `occlusionTexture.strength`; `1.0` if the material has none | `1.0` | `resolved_occlusion()`, through OxidANT's `material_occlusion()`: `lerp(1, texel.r, strength)` |
 | `occlusion_uv_transform_row0` / `_row1` | `KHR_texture_transform`'s T\*R\*S rows on `occlusionTexture`; identity rows if the extension is absent on this slot | identity | `base_color.slang`'s `occlusion_uv()` |
+| `dielectric` | `KHR_materials_ior` and `KHR_materials_specular` in one, resolved in OxidANT: rgb the reflectance head on, a the one at grazing angles; `(0.04, 0.04, 0.04, 1)` without them | the default | all four shading paths, through OxidANT's `surface_reflectance()` |
 
 ## Textures, samplers and the 128-slot budget
 

@@ -563,7 +563,7 @@ std::vector<std::string> parse_obj_material_member_names(const fs::path &scene_t
       cpp_struct_body(readFileText(scene_types_path).value_or(std::string{}), "struct ObjMaterial");
     if (!struct_body) { return {}; }
     const std::string &body = *struct_body;
-    static const std::regex kMemberDecl(R"(\b(?:float3|float|int)\s+([A-Za-z_]\w*)\s*;)");
+    static const std::regex kMemberDecl(R"(\b(?:float[34]?|int)\s+([A-Za-z_]\w*)\s*;)");
 
     std::vector<std::string> names;
     for (auto it = std::sregex_iterator(body.begin(), body.end(), kMemberDecl); it != std::sregex_iterator(); ++it) {

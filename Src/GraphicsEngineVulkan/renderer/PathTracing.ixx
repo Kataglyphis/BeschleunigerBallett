@@ -36,6 +36,9 @@ struct PathTracingFrame
     float skybox_yaw = 0.0F;
     // The brightest a sample may be; 0 turns the firefly clamp off.
     float clamp_sample = 0.0F;
+    // Depth of field: 0 is a pinhole, which has everything in focus.
+    float lens_radius = 0.0F;
+    float focus_distance = 5.0F;
 };
 
 // The editor's White furnace, unless KATAGLYPHIS_PT_FURNACE names a radiance; _METALLIC and _ROUGHNESS pick its surface.

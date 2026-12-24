@@ -60,8 +60,8 @@ struct SceneTileGrid : ITileLightGrid
 };
 
 // The lights the fragment's tile lists (all while `tiles` is 0); one with a cube among `shadowCubes` is shadowed.
-float3 punctual_lighting(float3 worldPos, float3 n, float3 v, float3 albedo, float metallic, float roughness, float3 f0,
-    float2 energy, uint shadowCubes, float2 fragCoord, uint2 tiles)
+float3 punctual_lighting(float3 worldPos, float3 n, float3 v, float3 albedo, float metallic, float roughness,
+    float4 reflectance, float2 energy, uint shadowCubes, float2 fragCoord, uint2 tiles)
 {
     float3 total = float3(0.0);
     SceneTileGrid grid;
@@ -83,7 +83,7 @@ float3 punctual_lighting(float3 worldPos, float3 n, float3 v, float3 albedo, flo
             visibility =
                 punctual_shadow_visibility(taps, shadow, light.position, worldPos, n, incidence.l, float(width));
         }
-        total += brdf_direct(n, v, incidence.l, albedo, metallic, roughness, f0,
+        total += brdf_direct(n, v, incidence.l, albedo, metallic, roughness, reflectance,
             light.radiance * incidence.attenuation * visibility, energy);
     }
     return total;

@@ -319,14 +319,14 @@ TEST(Integration, SceneTargetsAreOneSetOfTheDrawnRasterPath)
         EXPECT_LT(footprint.color.bytes, pixels * 16U) << when;
         EXPECT_EQ(footprint.fxaa.images, 1U) << when << ": FXAA's intermediate is not one for every frame in flight";
         const bool forward = drawn == RasterizationMode::Forward;
-        // The depth and the SSAO prepass; the three G-buffer targets and their depth.
+        // The depth and the SSAO prepass; the four G-buffer targets and their depth.
         const std::uint32_t forward_images = traced ? 1U : 2U;
         EXPECT_EQ(footprint.forward.images, forward ? forward_images : 0U) << when << ": the forward targets";
-        EXPECT_EQ(footprint.deferred.images, forward ? 0U : 4U) << when << ": the deferred targets";
+        EXPECT_EQ(footprint.deferred.images, forward ? 0U : 5U) << when << ": the deferred targets";
         if (forward) {
             EXPECT_GE(footprint.forward.bytes, pixels * 4U * vk::DeviceSize{ forward_images }) << when;
         } else {
-            EXPECT_GE(footprint.deferred.bytes, pixels * 24U) << when;
+            EXPECT_GE(footprint.deferred.bytes, pixels * 28U) << when;
         }
     };
     expect_targets_of(RasterizationMode::Forward, "forward start");

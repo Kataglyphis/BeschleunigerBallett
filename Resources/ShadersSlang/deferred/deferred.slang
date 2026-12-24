@@ -16,6 +16,8 @@ import punctual_lights;
 import scene_depth;
 import scene_fog;
 import screen_occlusion;
+import specular_aa;
+import vertex_pose;
 
 // Defined by deferred_uniform_index.slang, the build for a device without non-uniform indexing.
 #if defined(KATAGLYPHIS_UNIFORM_TEXTURE_INDEX)
@@ -28,7 +30,9 @@ export static const bool kUniformTextureIndex = false;
 
 [[vk::push_constant]] PushConstantRasterizer pc_raster;
 
+// Both passes read these two: a second name on a binding drew Slang's overlap warning.
 [vk::binding(globalUBO_BINDING, 0)] ConstantBuffer<GlobalUBO> globalUBO;
+[vk::binding(sceneUBO_BINDING, 0)] ConstantBuffer<SceneUBO> sceneUBO;
 
 // OxidANT's gbuffer.slang texels at their attachments.
 struct GBufferOut
@@ -36,6 +40,7 @@ struct GBufferOut
     float4 outNormal : SV_Target0;
     float4 outAlbedo : SV_Target1;
     float4 outMaterial : SV_Target2;
+    float4 outDielectric : SV_Target3;
 };
 
 [shader("vertex")]
@@ -55,6 +60,14 @@ GBufferOut geometry_fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, b
 {
     ObjectDescription obj = fetch_object_description(pc_raster.objectIndex);
     ObjMaterial material = fetch_material(obj, primitiveID);
+
+    // Only doubleSided materials and an unsure winding disable culling; the lighting pass has no SV_IsFrontFace.
+    float3 toCamera = sceneUBO.cam_pos.xyz - In.worldPosition;
+    isFrontFace = shows_front(isFrontFace, obj.winding == WINDING_UNSURE, In.shadingNormal, toCamera);
+    float3 n = resolved_normal(normalize(In.shadingNormal), In.worldTangent, isFrontFace, obj, material, In.texCoords);
+    // Before any discard, after which a neighbour may hold no normal to differ from.
+    float3 normalAcross = ddx(n);
+    float3 normalDown = ddy(n);
 
     // map_d alpha feeds both branches' material_masked_out(), so it is sampled once up front.
     float alphaTexSample = 1.0;
@@ -79,14 +92,14 @@ GBufferOut geometry_fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, b
 
     texColor.rgb *= In.fragmentColor.rgb;
 
-    // Only doubleSided materials disable culling; resolved here, since the lighting pass has no SV_IsFrontFace.
     SurfacePoint surface;
     surface.position = In.worldPosition;
-    surface.n = resolved_normal(normalize(In.shadingNormal), In.worldTangent, isFrontFace, obj, material, In.texCoords);
+    surface.n = n;
     float2 metallicRoughness = resolved_metallic_roughness(obj, material, In.texCoords);
     surface.albedo = texColor.rgb;
     surface.metallic = metallicRoughness.x;
-    surface.roughness = metallicRoughness.y;
+    surface.roughness = roughness_over_pixel(metallicRoughness.y, normalAcross, normalDown);
+    surface.dielectric = material.dielectric;
     surface.occlusion = resolved_occlusion(obj, material, In.texCoords);
     // The float16 format keeps emissive strength above 1.0, short of +Inf.
     surface.emissive = hdr_safe(resolved_emission(obj, material, In.texCoords));
@@ -95,19 +108,19 @@ GBufferOut geometry_fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, b
     g.outNormal = t.normalMetallic;
     g.outAlbedo = t.albedoOcclusion;
     g.outMaterial = t.roughnessEmissive;
+    g.outDielectric = t.dielectric;
     return g;
 }
 
 // --- Deferred lighting pass ---
 
-// The lighting pass reads the geometry pass's globalUBO: a second name on its binding drew Slang's overlap warning.
-[vk::binding(sceneUBO_BINDING, 0)] ConstantBuffer<SceneUBO> sceneUBO_lighting;
 
 // Sampled images, texel-fetched at this pixel: the geometry pass is its own vkCmdBeginRendering, not a subpass.
 [[vk::binding(GBUFFER_NORMAL_BINDING, 1)]] Texture2D<float4> inNormal;
 [[vk::binding(GBUFFER_ALBEDO_BINDING, 1)]] Texture2D<float4> inAlbedo;
 [[vk::binding(GBUFFER_MATERIAL_BINDING, 1)]] Texture2D<float4> inMaterial;
 [[vk::binding(GBUFFER_DEPTH_BINDING, 1)]] Texture2D<float4> inDepth;
+[[vk::binding(GBUFFER_DIELECTRIC_BINDING, 1)]] Texture2D<float4> inDielectric;
 
 // SV_VulkanVertexID: SV_VertexID subtracts BaseVertex, which needs draw parameters a Raspberry Pi 5's v3dv lacks.
 [shader("vertex")]
@@ -133,37 +146,40 @@ float4 lighting_fs_main(FullscreenVsOut In) : SV_Target
     t.albedoOcclusion = inAlbedo.Load(texel);
     // KHR_materials_unlit: skip lighting, shadowing and emissive alike.
     if (gbuffer_unlit(t.normalMetallic))
-        return float4(through_fog(sceneUBO_lighting, hdr_safe(t.albedoOcclusion.rgb), worldPos.xyz), 1.0);
+        return float4(through_fog(sceneUBO, hdr_safe(t.albedoOcclusion.rgb), worldPos.xyz), 1.0);
     t.roughnessEmissive = inMaterial.Load(texel);
+    t.dielectric = inDielectric.Load(texel);
     SurfacePoint s = gbuffer_unpack(t, worldPos.xyz);
 
-    float3 L = normalize(-sceneUBO_lighting.dirLight.direction.xyz);
-    float3 V = normalize(sceneUBO_lighting.cam_pos.xyz - s.position);
-    float3 lightColor = sceneUBO_lighting.dirLight.color.rgb;
-    float lightIntensity = sceneUBO_lighting.dirLight.color.w;
+    float3 L = normalize(-sceneUBO.dirLight.direction.xyz);
+    float3 V = normalize(sceneUBO.cam_pos.xyz - s.position);
+    float3 lightColor = sceneUBO.dirLight.color.rgb;
+    float lightIntensity = sceneUBO.dirLight.color.w;
 
-    float3 f0 = surface_f0(s.albedo, s.metallic);
+    float4 reflectance = surface_reflectance(s.albedo, s.metallic, s.dielectric);
     // The fit once per pixel, not once per light: the sun, every punctual light and the ambient share it.
     float2 energy = ggx_energy(dot(s.n, V), s.roughness);
     float3 sunDirect =
-        brdf_direct(s.n, V, L, s.albedo, s.metallic, s.roughness, f0, lightColor * lightIntensity, energy);
+        brdf_direct(s.n, V, L, s.albedo, s.metallic, s.roughness, reflectance, lightColor * lightIntensity, energy);
+    // The maps and the depth find the same casters, so the darker one counts.
+    float shadowed = min(1.0 - calc_cascaded_shadow(s.position, s.n, L, sceneUBO),
+                         scene_contact(sceneUBO, texel.xy, depth, false));
     // The clouds join the cascades inside surface_lighting's strength mix, as an opaque cloud is a cascade shadow.
-    float sunVisibility = (1.0 - calc_cascaded_shadow(s.position, s.n, L, sceneUBO_lighting))
-                          * scene_cloud_transmittance(sceneUBO_lighting, s.position);
+    float sunVisibility = shadowed * scene_cloud_transmittance(sceneUBO, s.position);
 
     // The cascades shadow the sun only; the first point and spot lights have their own cubes.
-    float3 punctual = punctual_lighting(s.position, s.n, V, s.albedo, s.metallic, s.roughness, f0, energy,
-                                        sceneUBO_lighting.punctualShadowCount, In.svPosition.xy,
-                                        sceneUBO_lighting.lightTiles.xy);
+    float3 punctual = punctual_lighting(s.position, s.n, V, s.albedo, s.metallic, s.roughness, reflectance, energy,
+                                        sceneUBO.punctualShadowCount, In.svPosition.xy,
+                                        sceneUBO.lightTiles.xy);
     // The sky lights what the sun cannot reach, as far as the surface's occlusion and SSAO let it.
-    float3 ambient = sceneUBO_lighting.dirLight.direction.w * s.occlusion
-                     * scene_screen_occlusion(sceneUBO_lighting, texel.xy, depth, false)
-                     * scene_cloud_ambient(sceneUBO_lighting, s.position, s.n)
-                     * scene_sky_ambient(sceneUBO_lighting, s.n, V, s.albedo, s.metallic, s.roughness, f0, energy);
+    float3 ambient = sceneUBO.dirLight.direction.w * s.occlusion
+                     * scene_screen_occlusion(sceneUBO, texel.xy, depth, false)
+                     * scene_cloud_ambient(sceneUBO, s.position, s.n)
+                     * scene_sky_ambient(sceneUBO, s.n, V, s.albedo, s.metallic, s.roughness, reflectance, energy);
 
     // Emitted light is not shadowed.
-    return float4(through_fog(sceneUBO_lighting, surface_lighting(sunDirect, sunVisibility,
-                                                                  sceneUBO_lighting.cascadedShadowIntensity, punctual,
+    return float4(through_fog(sceneUBO, surface_lighting(sunDirect, sunVisibility,
+                                                                  sceneUBO.cascadedShadowIntensity, punctual,
                                                                   ambient, s.emissive),
                               s.position),
                   1.0);

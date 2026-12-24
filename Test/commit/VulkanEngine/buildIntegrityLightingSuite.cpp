@@ -128,7 +128,7 @@ TEST(BuildIntegrity, EveryShaderDerivesTheLightVectorByNegation)
                     continue;
                 }
 
-                // Walk back over the "scene." or "sceneUBO_lighting." prefix to where the read starts.
+                // Walk back over the "scene." or "sceneUBO." prefix to where the read starts.
                 std::size_t expr_start = marker_pos;
                 while (expr_start > 0 && (is_identifier_char(line[expr_start - 1]) || line[expr_start - 1] == '.')) {
                     --expr_start;

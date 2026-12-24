@@ -120,7 +120,7 @@ New in both:
   golden dump; it lets the per-pixel renderer comparison leave the golden's one view.
 - [ ] `Shared` **Better path-tracer sampling** (XL, plan N8; the shared integrator, the Sobol sampler and light picks by
   contribution are in). Emitter NEE with MIS (L), environment importance sampling (M-L), ray cones (M),
-  a thin lens (S), stochastic BLEND (S-M). One GPU-free alias-table
+  stochastic BLEND (S-M). One GPU-free alias-table
   builder in kataglyphis_assets that survives NaN and zero-sum weights.
 
 ### P3: low
@@ -159,9 +159,6 @@ New in both:
 - [b] `C++` **LOD chains at load time from Rust's QEM** (L, plan B11; per-level material ids first).
   Harden `qem.rs` (`remap[i]` panics on bad indices), return each level's error, pick the level by
   screen-space error at draw time; shadows and BLAS keep full detail.
-- [ ] `Shared` **A joint that mirrors in the middle of a clip shows a single-sided skin's inside** (S; both
-  renderers animate since 2026-12-22). A skin keeps the winding its file's pose gives each triangle, since a
-  triangle's corners can hang from joints of either sign. Drawing both faces while a joint is mirrored closes it.
 - [ ] `C++` **GPU occlusion culling, then multi-draw indirect** (L + L, plan C12). A Hi-Z pyramid
   (R32Float over single-mip storage views), not occlusion queries (owner 2026-11-19; the Rust roadmap's
   queries row changes with it). GPU frustum culling alone gains nothing over the exact CPU cull.
@@ -185,14 +182,12 @@ New in both:
   a dynamic index; and at most 16 sampled images per stage on such a device. Then a run of the forward path on
   a Pi 5 under the validation layer.
 - [ ] `Shared` **HDR output and a grading LUT** (L, plan N2; the tonemapper choice is in).
-- [ ] `Shared` **Contact shadows** (plan N3; the sun's size and its soft shadows are in, and so is the forward
-  depth prepass).
 - [ ] `C++` **glTF instancing** (L, plan N4). A BLAS per instanced range, TLAS instances, instanced draws.
 - [b] `Shared` **Preferences, camera bookmarks and flythroughs** (M + L, plan N6; after the view file).
-- [ ] `Shared` **Temporal upscaling, specular anti-aliasing** (L, plan N9; temporal anti-aliasing with its motion
-  picture, FXAA and the render scale are in).
-- [ ] `Shared` **KHR_materials extensions** (XL, plan N10; N1 is in). ior and specular first; their texture
-  slots wait for the texture ingest.
+- [ ] `Shared` **Temporal upscaling** (L, plan N9; temporal anti-aliasing with its motion
+  picture, specular anti-aliasing, FXAA and the render scale are in).
+- [ ] `Shared` **KHR_materials extensions** (XL, plan N10; N1, ior and specular are in). The specular
+  textures wait for the texture ingest.
 - [b] `Shared` **Editor scene tools: outline, GPU picking, light and material inspectors, gizmo, undo**
   (XL, plan N11; after the settings schema and the framing).
 - [ ] `Shared` **Aerial perspective** (M, plan N12). The Hillaire sky is in, a third sky mode beside the photo sky and
@@ -292,9 +287,6 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
   and ground each point sees. Both renderers would scale the two by it.
 - **[P3] Golden-image CI** with reference images per GPU vendor, to catch shader regressions the
   driver-independent structural assertions miss.
-- **[P3] The Rust editor's POST panel shows no adapted EV** (S). The C++ editor's Adapted row reads
-  `RendererFeedback::exposureEv` from a per-image readback; OxidANT's `HistogramPass` has `read_exposure`, for tests
-  only. A per-frame non-blocking map of the exposure buffer would give the Rust editor the same row.
 
 - **[P3] Kulla-Conty's reciprocal multi-scatter.** Owner 2026-11-21: Turquin's view-only diffuse share stays
   (the BRDF is not reciprocal); Kulla-Conty needs an average energy E_avg besides E_ss, worth it once a

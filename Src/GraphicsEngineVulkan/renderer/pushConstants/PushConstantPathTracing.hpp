@@ -32,6 +32,9 @@ struct PushConstantPathTracing
     float skybox_yaw;
     // The brightest a sample may be, hdr_safe.slang's clamp_sample; 0 turns the firefly clamp off.
     float clamp_sample;
+    // Depth of field, thin_lens.slang's: a radius of 0 is a pinhole.
+    float lens_radius;
+    float focus_distance;
 };
 
 }// namespace Kataglyphis::VulkanRendererInternals

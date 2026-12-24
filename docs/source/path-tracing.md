@@ -133,7 +133,7 @@ first sample's index and let the chunk continue that stream.
   0.04 (the controls were not re-measured).
 - **The BRDF is raster's**: OxidANT's `brdf.slang`, Lambert times
   `(1 - F)(1 - metallic)` plus the GGX lobe `D G F / (4 n.v n.l)`, with
-  `f0 = lerp(0.04, albedo, metallic)`. NEE evaluates `brdf_direct`, raster's
+  `f0 = lerp(ObjMaterial::dielectric, albedo, metallic)`. NEE evaluates `brdf_direct`, raster's
   function, with Epic's Smith remap for analytic lights, `k = (r + 1)^2 / 8`;
   a bounce weights by `brdf_sampled`, the same BRDF with the remap Epic uses
   for sampled light, `k = alpha / 2`. Until 2026-11-16 the bounce took
@@ -300,7 +300,10 @@ it. The target is no part of the history key, so raising it goes on with the sam
 "Firefly clamp" (`pathTracingClampSample`, 0 = off) scales a brighter sample down to the limit before it enters the
 mean. That removes light, so a reference picture leaves it off. A change starts the mean over.
 
-"Save as .hdr" writes the scene target, before exposure and tonemap, beside the F12 screenshots, in any mode.
+"Lens radius" and "Focus distance" give depth of field (`thin_lens.slang`). The lens lies in the near plane, and the focus
+is measured from there. A radius of 0 is the pinhole of before, sample for sample. The clouds' depth stays the pinhole's.
+
+"Save as .hdr" works in any mode. It writes the scene target before exposure and tonemap, beside the F12 screenshots.
 OxidANT's `assets::hdr_export` encodes it. EXR is left out: it needs a new crate, and the bridge's budget is full.
 
 The AS-rebuild trigger was found the hard way: without it, the mean kept
@@ -310,9 +313,9 @@ golden pass with per-frame sampling disabled.
 
 ## Verification
 
-<!-- pt-goldens: PathTracingAccumulatesAndConverges, PathTracingAntiAliasesGeometricEdges, PathTracingRespondsToTheDirectionalLight, PathTracingHonorsTheQualityControls, PathTracingHonorsTheUntexturedMetallicFactor, RaytracedWorldFollowsTheModelTransform, PathTracingPassesTheWhiteFurnaceTest, PathTracingPassesTheWhiteMetalFurnaceTest, PathTracingFloorsAZeroRoughnessTexel, RaytracedLargeMeshDoesNotLoseTheDevice, RaytracedShadowsAreDarkerThanLitGround, PathTracingSplitsAFrameWithoutChangingItsMean, PathTracingRestartAndTheFurnaceFollowTheEditor, PathTracingStopsAtItsTargetAndSavesTheMeanAsHdr, PathTracingRestartsWhenATransformUpdatesTheTlasInTheFrame, PathTracingRebuildsAMissingTlasOnAMove -->
+<!-- pt-goldens: PathTracingAccumulatesAndConverges, PathTracingAntiAliasesGeometricEdges, PathTracingRespondsToTheDirectionalLight, PathTracingHonorsTheQualityControls, PathTracingHonorsTheUntexturedMetallicFactor, RaytracedWorldFollowsTheModelTransform, PathTracingPassesTheWhiteFurnaceTest, PathTracingPassesTheWhiteMetalFurnaceTest, PathTracingFloorsAZeroRoughnessTexel, RaytracedLargeMeshDoesNotLoseTheDevice, RaytracedShadowsAreDarkerThanLitGround, PathTracingSplitsAFrameWithoutChangingItsMean, PathTracingRestartAndTheFurnaceFollowTheEditor, PathTracingStopsAtItsTargetAndSavesTheMeanAsHdr, PathTracingBlursACardOffTheLensesFocus, PathTracingRestartsWhenATransformUpdatesTheTlasInTheFrame, PathTracingRebuildsAMissingTlasOnAMove -->
 
-Sixteen PT- and RT-facing goldens in `Test/commit/VulkanEngine/goldenRenderTracingSuite.cpp`,
+Seventeen PT- and RT-facing goldens in `Test/commit/VulkanEngine/goldenRenderTracingSuite.cpp`,
 each red/green-proven against the pre-fix shader. Numbers are post-HDR: before
 the HDR unit, lit surfaces clamped at the UNORM ceiling (186 after tonemap)
 and hid most of every light response; lifting it widened several margins

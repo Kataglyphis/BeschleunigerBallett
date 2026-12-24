@@ -75,7 +75,7 @@ PoseChange Model::pose(const AnimationClock &clock)
         const std::vector<MeshPose> &poses = rig->getMeshPoses();
         for (std::size_t i = 0; i < parts.size() && i < poses.size(); ++i) {
             if (Mesh *mesh = getMesh(parts[i].mesh); mesh != nullptr) {
-                mesh->setPose(poses[i].bounds, poses[i].windingReversed);
+                mesh->setPose(poses[i].bounds, poses[i].winding);
             }
         }
     }

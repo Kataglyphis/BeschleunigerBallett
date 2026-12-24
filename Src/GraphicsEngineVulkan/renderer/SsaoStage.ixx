@@ -25,8 +25,8 @@ enum class SsaoDepthSource : std::uint8_t { ForwardPrepass = 0, Deferred = 1 };
 class SsaoStage
 {
   public:
-    // The occlusion, and the nearness that tells its surface from the one behind it.
-    static constexpr vk::Format kFormat = vk::Format::eR16G16Sfloat;
+    // The occlusion, the nearness that tells its surface from the one behind it, and the sun past contact shadows.
+    static constexpr vk::Format kFormat = vk::Format::eR16G16B16A16Sfloat;
 
     SsaoStage();
 
@@ -44,12 +44,13 @@ class SsaoStage
     void shaderHotReload();
 
     // Reads `source`'s depth in eShaderReadOnlyOptimal; leaves the blurred occlusion there for the lit fragments.
-    // `radius` is how far away an occluder still hides the sky, in scene units.
+    // `radius` is how far away an occluder still hides the sky, in scene units; `sun` as SsaoUniforms::sun.
     void recordCommands(vk::CommandBuffer commandBuffer,
       uint32_t imageIndex,
       SsaoDepthSource source,
       const glm::mat4 &projection,
-      float radius);
+      float radius,
+      const glm::vec4 &sun);
 
     [[nodiscard]] Kataglyphis::Texture &getOcclusion() { return *blurred; }
     [[nodiscard]] vk::Extent2D getExtent() const { return extent; }

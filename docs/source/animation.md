@@ -44,9 +44,10 @@ frame leaves the second one behind, and the next traced frame catches up with on
 them. Nothing is built anew, and nothing waits for the GPU.
 
 **A pose can mirror a mesh.** A node scaled by a negative number turns its triangles' winding over. Raster flips the
-draw's front face, and `traced_hit.slang` reads `ObjectDescription::winding_reversed`. The frame in which a winding
-changes takes the full scene refresh, because the object descriptions change. A skin keeps the winding of the file's
-pose, as in the WebGPU renderer: a joint that mirrors in the middle of a clip shows a single-sided mesh's inside.
+draw's front face, and `traced_hit.slang` reads `ObjectDescription::winding`. The frame in which a winding changes
+takes the full scene refresh, because the object descriptions change. Where a clip mirrors only some of a skin's joints,
+no winding holds for the mesh (`MeshWinding::Unsure`). Raster then draws both sides, and the shared `shows_front` takes
+the side from the normal in every mode, as in the WebGPU renderer.
 
 ## Tests
 
@@ -57,7 +58,8 @@ pose, as in the WebGPU renderer: a joint that mirrors in the middle of a clip sh
   `PoseDispatchUnit` cover the clock, the BLAS split and the dispatch plan.
 - `GoldenRender.AnAnimatedSceneDrawsAsTheFileStoredAtThatPoseInEveryMode` draws a posed scene beside a still file that
   stores the same pose, in all four modes. OxidANT's `animation.rs` holds the WebGPU renderer to the same check.
-- `GoldenRender.AMeshAClipMirrorsKeepsItsFrontFacesInEveryMode`, `GoldenRender.TwoAnimatedModelsEachTakeTheirOwnPose`,
+- `GoldenRender.AMeshAClipMirrorsKeepsItsFrontFacesInEveryMode`,
+  `GoldenRender.AJointAClipMirrorsKeepsItsFrontFacesInEveryMode`, `GoldenRender.TwoAnimatedModelsEachTakeTheirOwnPose`,
   `GoldenRender.OnlyATracedFrameUpdatesThePosedMeshsBlas` and
   `GoldenRender.APoseRestartsThePathTracedMeanAndAHeldOneConverges` pin the rules above.
 - `Integration.TheModelTabListsTheClipsAndSteersTheirClock` clicks through the ANIMATION section.

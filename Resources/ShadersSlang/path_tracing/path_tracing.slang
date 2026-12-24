@@ -14,6 +14,7 @@ import punctual_lights;
 import scene_depth;
 import sky_model;
 import sky_view;
+import thin_lens;
 import trace_constants;
 import traced_hit;
 
@@ -48,6 +49,9 @@ struct PushConstantPathTracing
     float skybox_yaw;
     // The brightest a sample may be, hdr_safe.slang's clamp_sample; 0 turns the firefly clamp off.
     float clamp_sample;
+    // Depth of field, thin_lens.slang's: a radius of 0 is a pinhole.
+    float lens_radius;
+    float focus_distance;
 };
 
 [vk::binding(globalUBO_BINDING, 0)] ConstantBuffer<GlobalUBO> globalUBO;
@@ -205,6 +209,9 @@ void path_tracing_main(uint3 tid : SV_DispatchThreadID)
         float2 pixelCenter = float2(pixel) + rng_next_pair(rngState);
         // The camera segment runs from the near plane to the far plane, as raster sees; later ones leave a surface.
         CameraRay camera = camera_ray_through_pixel(clipToWorld, pixelCenter, float2(resolution));
+        // A pinhole draws no numbers for its lens, so its picture is the one without this branch.
+        if (pc_ray.lens_radius > 0.0)
+            camera = thin_lens_ray(clipToWorld, camera, pc_ray.lens_radius, pc_ray.focus_distance, rng_next_pair(rngState));
         TracedSegment segment;
         segment.origin = camera.origin;
         segment.tmin = 0.0;

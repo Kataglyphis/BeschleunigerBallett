@@ -128,6 +128,8 @@ namespace {
             .occlusionStrength = material.occlusion_strength,
             .occlusion_uv_transform_row0 = toVec3(material.occlusion_uv_row0),
             .occlusion_uv_transform_row1 = toVec3(material.occlusion_uv_row1),
+            .dielectric =
+              glm::vec4(material.dielectric[0], material.dielectric[1], material.dielectric[2], material.dielectric[3]),
         };
     }
 
