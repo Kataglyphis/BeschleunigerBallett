@@ -17,6 +17,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <vulkan/vulkan.hpp>
 
 #include "BuildIntegrityScan.hpp"
 #include "common/host_device_shared_vars.hpp"

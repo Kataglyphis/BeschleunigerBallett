@@ -85,7 +85,8 @@ class GltfLoader
     /// Device-owning: `loadModel` can upload. `parseCpu` alone needs no device,
     /// so the default constructor stays available for the CPU-only path.
     GltfLoader(std::shared_ptr<VulkanDevice> device, vk::CommandPool command_pool);// DEVICE_SINK_OK: moved into member
-    GltfLoader() = default;
+    /// Defined in the unit: a defaulted one here would ask every caller for the definition of vk::CommandPool.
+    GltfLoader();
     /// Uploads through `queue` from here on: no fill waits, and each Model waits for its fills only at release.
     /// Null, the default, waits for every fill on the graphics queue. The queue must outlive the uploads.
     void setUploadQueue(UploadQueue *queue) { upload_queue = queue; }

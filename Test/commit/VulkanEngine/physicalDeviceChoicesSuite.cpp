@@ -6,6 +6,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <vulkan/vulkan.hpp>
 
 import kataglyphis.vulkan.queue_family_indices;
 

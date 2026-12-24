@@ -47,6 +47,13 @@ the GitHub releases themselves.
   kilometres of air the scene's size stands for. 0, the default, leaves every picture as it was. The far ground pales,
   turns blue, glows towards the sun and reddens as the sun sinks. The air is OxidANT's (`Atmosphere::far_air`).
 
+### Fixed (2026-12-24, the Windows build compiles its shaders again)
+
+- The Windows lane compiles Slang with the release the Linux image pins (ANTfrastructure pin). It took the Vulkan SDK's older
+  `slangc`, which refused this project's shaders (run 51454032512).
+- Clang compiles `vulkan.hpp` once, as a header module (`Src/VulkanHeaderModule`). As text it counted anew in each of 49
+  modules, and the units that import the renderer ran out of clang-cl's 2 GB of source locations (run 51508797544).
+
 ### Added (2026-12-24, specular anti-aliasing)
 
 - **Highlights no longer sparkle on small or distant round and bumpy surfaces** in the forward and the deferred path. The

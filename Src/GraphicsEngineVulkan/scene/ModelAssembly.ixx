@@ -3,6 +3,7 @@ module;
 #include <cstddef>
 #include <memory>
 #include <span>
+#include <utility>
 #include <vector>
 #include <vulkan/vulkan.hpp>
 

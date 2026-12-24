@@ -16,6 +16,7 @@
 #include <thread>
 #include <utility>
 #include <vector>
+#include <vulkan/vulkan.hpp>
 
 #include "GoldenRenderHarness.hpp"
 
