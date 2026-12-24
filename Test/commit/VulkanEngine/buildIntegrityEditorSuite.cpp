@@ -634,7 +634,7 @@ TEST(BuildIntegrity, PathTracingTakesTheRustTracersPlanDefaultsAndRows)
       gui->find("&guiRendererSharedVars.pathTracingClampSample, " + match[1].str() + "F, " + match[2].str() + "F"),
       std::string::npos)
       << "the editor's Firefly clamp does not span the Rust range";
-    ASSERT_TRUE(std::regex_search(rows, match, std::regex(R"(target_samples, (\d+)\.\.=(\d+)\))")))
+    ASSERT_TRUE(std::regex_search(rows, match, std::regex(R"(target_samples,\s*(\d+)\.\.=(\d+),?\s*\))")))
       << "the Rust Stop at row moved";
     EXPECT_NE(gui->find("&guiRendererSharedVars.pathTracingTargetSamples, " + match[1].str() + ", " + match[2].str()),
       std::string::npos)
