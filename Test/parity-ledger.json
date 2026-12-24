@@ -187,6 +187,7 @@
   {"test": "GoldenRender.EveryModeDrawsTheComputedSkyAndTheSunInIt", "twin": "computed_sky.rs::every_mode_draws_the_sky_and_the_sun_in_it"},
   {"test": "GoldenRender.TheComputedSkyLightsAMirrorAndAWhiteSideInEveryMode", "twin": "computed_sky.rs::a_mirror_shows_the_sky_that_is_there_in_every_mode"},
   {"test": "GoldenRender.TheAirDimsAndReddensTheSunsLightInEveryMode", "twin": "computed_sky.rs::the_air_dims_and_reddens_the_suns_light_in_every_mode"},
+  {"test": "GoldenRender.TheAirBeforeAWallDimsItAndSendsItsOwnLightInEveryMode", "twin": "computed_sky.rs::the_air_before_the_box_dims_it_and_sends_its_own_light_in_every_mode"},
   {"test": "GoldenRender.ThePhotosLightReturnsWhenTheComputedSkyGoes", "twin": "computed_sky.rs::the_photos_light_returns_when_the_computed_sky_goes"},
   {"test": "GoldenRender.UnshadowedFogHasItsClosedFormInEveryMode", "twin": "fog.rs::what_stands_in_unshadowed_fog_has_its_closed_form_in_every_mode"},
   {"test": "GoldenRender.GlassInFogShowsTheFogBeforeAndBehindIt", "twin": "fog.rs::glass_in_fog_shows_the_fog_before_and_behind_it"},
