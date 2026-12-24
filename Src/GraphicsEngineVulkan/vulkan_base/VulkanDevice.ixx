@@ -92,6 +92,8 @@ class VulkanDevice
     BreadcrumbBackend breadcrumbBackend() const { return diagnostics.backend; };
     bool supportsDeviceCoherentMemory() const { return diagnostics.deviceCoherentMemory; };
     bool supportsDeviceFault() const { return diagnostics.deviceFault; };
+    // VK_EXT_memory_budget: the driver says how much of the card this program uses and may use.
+    bool supportsMemoryBudget() const { return deviceSupportsMemoryBudget; };
     // Every physical device the instance lists, in its order, each with why the renderer cannot use it if it cannot.
     [[nodiscard]] const std::vector<AdapterEntry> &adapters() const { return adapter_list; }
     [[nodiscard]] std::size_t adapterInUse() const { return adapter_in_use; }
@@ -120,6 +122,7 @@ class VulkanDevice
     bool deviceSupportsDepthClamp = false;
     bool deviceSupportsImageCubeArray = false;
     bool deviceSupportsSamplerAnisotropy = false;
+    bool deviceSupportsMemoryBudget = false;
     MaterialTextureIndexing deviceMaterialTextureIndexing = MaterialTextureIndexing::NonUniform;
     IndirectDraws deviceIndirectDraws = IndirectDraws::None;
     float deviceMaxSamplerAnisotropy = 1.0F;

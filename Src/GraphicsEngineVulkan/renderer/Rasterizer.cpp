@@ -214,7 +214,8 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
   const std::function<void(vk::CommandBuffer)> &drawSky,
   bool depthFromPrepass,
   OcclusionCuller *culler,
-  bool depthIsRead)
+  bool depthIsRead,
+  bool underWireframe)
 {
     depthWasResolved = false;
     // Every draw reads set 0, as Clouds::recordComputeCommands' dispatch does.
@@ -318,6 +319,8 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
 
     setFullExtentViewportAndScissor(commandBuffer, targetExtent);
 
+    // Kept over both halves and their pipelines, which all take it dynamically.
+    setFaceDepthBias(commandBuffer, underWireframe);
     const OpaquePass pass = depthFromPrepass ? OpaquePass::ForwardOverPrepass : OpaquePass::Forward;
     const bool in_halves = culler != nullptr && !depthFromPrepass;
     MeshDrawStats draw_stats = recordOpaque(
@@ -350,7 +353,8 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
     if (drawSky) { drawSky(commandBuffer); }
 
     // glTF BLEND last, farthest first, over the opaque colour and sky and against their depth.
-    const std::vector<BlendDraw> blend_draws = collectBlendDraws(scene, cameraFrustum, eye);
+    const std::vector<BlendDraw> blend_draws =
+      underWireframe ? std::vector<BlendDraw>{} : collectBlendDraws(scene, cameraFrustum, eye);
     if (!blend_draws.empty()) {
         commandBuffer.bindPipeline(
           vk::PipelineBindPoint::eGraphics, resolves ? multisampled_transparent_pipeline : transparent_pipeline);
@@ -604,7 +608,7 @@ auto Kataglyphis::VulkanRendererInternals::Rasterizer::buildOpaquePipeline(Opaqu
     pipeline_builder.setDepthCompareOp(shades ? kNearerOrLevel : kNearer);
     // Over SSAO's prepass it is never written, since that depth already holds this pass's draws.
     if (pass == OpaquePass::ForwardOverPrepass) { pipeline_builder.setDepthWrite(false); }
-    if (shades) { pipeline_builder.setAlphaBlending(true); }
+    if (shades) { pipeline_builder.setAlphaBlending(true).setDynamicDepthBias(true); }
     const std::vector<vk::Format> color_formats =
       shades ? std::vector<vk::Format>{ OFFSCREEN_FORMAT } : std::vector<vk::Format>{};
     return pipeline_builder.setShaderStages({ stages.stages().begin(), stages.stages().end() })

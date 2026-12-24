@@ -208,6 +208,7 @@ so a module that only its vector kernel imports still shows both targets.
 | `third_party/OxidANT/shaders/common/sky_visibility.slang` | both |
 | `third_party/OxidANT/shaders/common/constants.slang` | both |
 | `third_party/OxidANT/shaders/common/contact_shadow.slang` | both |
+| `third_party/OxidANT/shaders/common/debug_view.slang` | both |
 | `third_party/OxidANT/shaders/common/denoise.slang` | both |
 | `third_party/OxidANT/shaders/common/drawn_sky.slang` | both |
 | `Resources/ShadersSlang/common/emission.slang` | spirv |
@@ -236,6 +237,7 @@ so a module that only its vector kernel imports still shows both targets.
 | `Resources/ShadersSlang/common/push_constants.slang` | spirv |
 | `Resources/ShadersSlang/common/raster_geometry.slang` | spirv |
 | `third_party/OxidANT/shaders/common/scene_depth.slang` | both |
+| `Resources/ShadersSlang/common/scene_debug.slang` | spirv |
 | `Resources/ShadersSlang/common/scene_fog.slang` | spirv |
 | `Resources/ShadersSlang/common/scene_types.slang` | spirv |
 | `Resources/ShadersSlang/common/screen_occlusion.slang` | spirv |

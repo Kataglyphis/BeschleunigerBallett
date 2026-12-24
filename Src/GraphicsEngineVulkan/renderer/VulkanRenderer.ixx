@@ -2,6 +2,7 @@ module;
 #include "renderer/BreadcrumbTrail.hpp"
 #include "renderer/ColorTableFile.hpp"
 #include "renderer/CullUniforms.hpp"
+#include "renderer/DebugView.hpp"
 #include "renderer/FrameRetireQueue.hpp"
 #include "renderer/PathTracingHistory.hpp"
 #include "renderer/TemporalScene.hpp"
@@ -10,6 +11,7 @@ module;
 #include "scene/sky_box/SkyVisibility.hpp"
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -52,6 +54,7 @@ import kataglyphis.vulkan.fxaa_stage;
 import kataglyphis.vulkan.hdr_present_stage;
 import kataglyphis.vulkan.temporal_stage;
 import kataglyphis.vulkan.rasterizer;
+import kataglyphis.vulkan.wireframe_pass;
 import kataglyphis.vulkan.render_settings;
 import kataglyphis.vulkan.render_stage_registry;
 import kataglyphis.vulkan.deferred_rasterizer;
@@ -128,7 +131,7 @@ class VulkanRenderer
 
     void drawFrame(const RenderSettings &settings, RendererFeedback &feedback);
 
-    void updateUniforms(Scene *scene_data, Camera *camera_data, const RenderSettings &settings);
+    void updateUniforms(Scene *scene_data, Camera *camera_data, const RenderSettings &asked);
 
     /// Adds a model to the current scene without replacing what is already
     /// there, and refreshes the descriptor sets that reference scene
@@ -266,6 +269,8 @@ class VulkanRenderer
     [[nodiscard]] bool forwardDepthWasResolved() const { return rasterizer.resolvedDepth(); }
     // Test and measurement instrumentation: one set of scene targets, and only the drawn raster path's.
     [[nodiscard]] SceneTargetFootprint sceneTargetFootprint();
+    // Asks the driver, so the feedback for the profiler's Memory tab holds one of these at most a second old.
+    [[nodiscard]] Kataglyphis::VulkanRendererInternals::FrontendShared::GpuMemoryUse readMemoryUse();
     // Test instrumentation: the cascades the last updateUniforms fit, which the shadow pass and the scene UBO read.
     [[nodiscard]] const std::vector<CascadeData> &cascadeFit() const { return dirShadowMap.getCascadeData(); }
     // Test instrumentation: the draws occlusion culling lists on the GPU, and its depth pyramid.
@@ -318,6 +323,8 @@ class VulkanRenderer
     // While the path tracer draws and is denoised; without room for them the raw mean shows.
     void ensureDenoiseTargets();
     [[nodiscard]] bool ensureTemporalTargets();
+    // The scene's edges, the first time the wireframe view shows it.
+    void ensureWireframe();
     // Unlike them, once made the fog's volume stays: its size follows no window.
     void ensureFogVolume();
     // The scene's sky visibility: starts its bake, binds it once it is in and places it in this frame's SceneUBO.
@@ -440,8 +447,10 @@ class VulkanRenderer
     Camera *camera;
     // Whether the last load moved the camera, so a scene that keeps the fixed pose after it gets that pose back.
 
-    // A copy of the settings the last per-frame call passed, for the paths that run outside one (addModel, resizes).
+    // drawnSettings of the last per-frame call's, also for the paths that run outside one (addModel, resizes).
     RenderSettings frameSettings;
+    std::uint32_t memoryReads{ 0 };
+    std::optional<std::chrono::steady_clock::time_point> lastMemoryRead;
     // Written as the frame goes and copied out to the caller's feedback at the end of each per-frame call.
     RendererFeedback output;
     void drawFrameImpl();
@@ -513,6 +522,8 @@ class VulkanRenderer
     [[nodiscard]] bool raytracingOwnsFrame(uint32_t image_index);
     // raytracingOwnsFrame's mode, per drawnRenderMode(): 0 raster, 1 RT, 2 PT.
     [[nodiscard]] int drawnRenderMode() const { return drawnRenderMode(frameSettings.renderer); }
+    [[nodiscard]] bool showsDebugView() const
+    { return frameSettings.renderer.debug_view != Kataglyphis::VulkanRendererInternals::DebugView::Off; }
     [[nodiscard]] int drawnRenderMode(
       const Kataglyphis::VulkanRendererInternals::FrontendShared::GUIRendererSharedVars &rendererSettings) const;
 
@@ -570,6 +581,7 @@ class VulkanRenderer
     Kataglyphis::VulkanRendererInternals::OcclusionCuller occlusionCuller;
     // Of the newest frame the GPU is done with; none until one was culled.
     std::optional<Kataglyphis::VulkanRendererInternals::CullCounts> occlusionCounts;
+    Kataglyphis::VulkanRendererInternals::WireframePass wireframePass;
     Kataglyphis::VulkanRendererInternals::PathTracing pathTracing;
     Kataglyphis::VulkanRendererInternals::DenoiseStage denoiseStage;
     // Said once, until the size or the setting changes.

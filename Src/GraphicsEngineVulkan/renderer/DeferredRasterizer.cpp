@@ -242,6 +242,7 @@ auto DeferredRasterizer::buildGeometryPipeline(bool indirect, const char *name) 
       .setVertexInput({ bindingDescription }, { attributeDescriptions.begin(), attributeDescriptions.end() })
       // Dynamic, so doubleSided meshes skip culling and mirrored models flip their winding here too.
       .setDynamicCulling(true)
+      .setDynamicDepthBias(true)
       .setRenderingFormats(
         { GBUFFER_NORMAL_FORMAT, GBUFFER_ALBEDO_FORMAT, GBUFFER_MATERIAL_FORMAT, GBUFFER_DIELECTRIC_FORMAT },
         depth_format)
@@ -331,7 +332,8 @@ void DeferredRasterizer::recordCommands(vk::CommandBuffer &commandBuffer,
   const std::function<void(vk::CommandBuffer)> &afterGeometryPass,
   const std::function<void(vk::CommandBuffer)> &drawSky,
   const std::function<void(vk::CommandBuffer)> &beforeLighting,
-  OcclusionCuller *culler)
+  OcclusionCuller *culler,
+  bool underWireframe)
 {
     // Both passes bind descriptorSets[0], as Clouds::recordComputeCommands' dispatch does.
     if (descriptorSets.empty()) {
@@ -411,6 +413,7 @@ void DeferredRasterizer::recordCommands(vk::CommandBuffer &commandBuffer,
     setFullExtentViewportAndScissor(commandBuffer, targetExtent);
 
     commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, geometryPipeline);
+    setFaceDepthBias(commandBuffer, underWireframe);
 
     // Set 0 is identical for every mesh: bind once, not per draw.
     commandBuffer.bindDescriptorSets(
@@ -508,7 +511,8 @@ void DeferredRasterizer::recordCommands(vk::CommandBuffer &commandBuffer,
 
     commandBuffer.endRendering();
 
-    const std::vector<BlendDraw> blend_draws = collectBlendDraws(scene, cameraFrustum, eye);
+    const std::vector<BlendDraw> blend_draws =
+      underWireframe ? std::vector<BlendDraw>{} : collectBlendDraws(scene, cameraFrustum, eye);
     const unsigned int blended = recordSkyAndTransparentPass(
       commandBuffer, sceneColor, scene, descriptorSets, blend_draws, targetExtent, depth_aspect, drawSky);
     meshesDrawn += blended;

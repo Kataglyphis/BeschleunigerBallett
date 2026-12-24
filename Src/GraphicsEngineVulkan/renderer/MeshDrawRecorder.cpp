@@ -33,10 +33,7 @@ namespace {
       const MeshDraw &draw,
       vk::FrontFace model_face)
     {
-        pushConstant.model = draw.model;
-        pushConstant.objectIndex = draw.objectIndex;
-        pushConstant.instanced = draw.instances != 0 ? 1U : 0U;
-        pushConstant.instances = draw.instances;
+        setDrawConstants(pushConstant, draw);
         commandBuffer.pushConstants(
           pipelineLayout, pushConstantStages, 0, sizeof(PushConstantRasterizer), &pushConstant);
         setMeshCulling(commandBuffer, draw.mesh, draw.mirrored ? turnedOver(model_face) : model_face);
@@ -45,6 +42,14 @@ namespace {
 
 }// namespace
 }// namespace Kataglyphis::VulkanRendererInternals
+
+void Kataglyphis::VulkanRendererInternals::setDrawConstants(PushConstantRasterizer &pushConstant, const MeshDraw &draw)
+{
+    pushConstant.model = draw.model;
+    pushConstant.objectIndex = draw.objectIndex;
+    pushConstant.instanced = draw.instances != 0 ? 1U : 0U;
+    pushConstant.instances = draw.instances;
+}
 
 vk::FrontFace Kataglyphis::VulkanRendererInternals::modelFrontFace(const glm::mat4 &modelMatrix)
 {
@@ -115,6 +120,13 @@ void Kataglyphis::VulkanRendererInternals::bindDrawTextures(vk::CommandBuffer co
       &textures,
       0,
       nullptr);
+}
+
+void Kataglyphis::VulkanRendererInternals::setFaceDepthBias(vk::CommandBuffer commandBuffer, bool underWireframe)
+{
+    commandBuffer.setDepthBiasEnable(underWireframe ? VK_TRUE : VK_FALSE);
+    // An edge lies up to half a pixel beside its face: one pixel's depth at any slant, and 16 steps for rounding.
+    commandBuffer.setDepthBias(underWireframe ? -16.0F : 0.0F, 0.0F, underWireframe ? -1.0F : 0.0F);
 }
 
 Kataglyphis::VulkanRendererInternals::MeshDrawStats Kataglyphis::VulkanRendererInternals::recordSceneMeshDraws(

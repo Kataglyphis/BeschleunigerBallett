@@ -67,6 +67,7 @@ class DeferredRasterizer
     /// `drawSky` records the sky into the lit target before BLEND, inside a pass with the G-buffer depth attached.
     /// `sceneColor` is the HDR target every frame in flight shares, the lighting pass's and BLEND's.
     /// `culler`, whose beginFrame said yes, fills the G-buffer in two halves, without what nearer meshes hide.
+    /// `underWireframe` is Rasterizer::recordCommands'.
     void recordCommands(vk::CommandBuffer &commandBuffer,
       Kataglyphis::Texture &sceneColor,
       Kataglyphis::Scene *scene,
@@ -76,7 +77,8 @@ class DeferredRasterizer
       const std::function<void(vk::CommandBuffer)> &afterGeometryPass = {},
       const std::function<void(vk::CommandBuffer)> &drawSky = {},
       const std::function<void(vk::CommandBuffer)> &beforeLighting = {},
-      OcclusionCuller *culler = nullptr);
+      OcclusionCuller *culler = nullptr,
+      bool underWireframe = false);
 
     /// Meshes drawn / considered by the most recent recordCommands call; the culler counts what the GPU drew.
     /// Reset at the start of each call, so a frame that records nothing

@@ -33,7 +33,7 @@ class GUI
 
     void render();
 
-    // What the renderer draws, per drawnRenderMode(): a ray- or path-tracing pick shows raster until a TLAS exists.
+    // What the renderer draws, per drawnRenderMode(): raster until a TLAS exists, and under a debug view.
     [[nodiscard]] int displayedRenderMode() const;
     // The scene's model as the editor names it, listed or not; empty while the scene holds none.
     [[nodiscard]] std::string_view loadedModelName() const;
@@ -85,9 +85,11 @@ class GUI
     void renderRenderInspector();
     void renderQualityRows();
     void renderRenderScaleRows();
+    void renderDebugRows();
     void renderAdapterRows();
     void renderProfilerTab();
     void renderVisibilityTab();
+    void renderMemoryTab();
     void renderViewportOverlay(float sceneX0, float sceneY0, float sceneX1, float sceneY1);
     void renderFloatingWindows();
 

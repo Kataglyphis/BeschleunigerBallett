@@ -62,5 +62,7 @@ struct SceneUBO
     FogParams fog;
     // sky_visibility.slang's SkyVisibilityGrid: three rows into the grid, then its edges and a cell's, 0 for no grid.
     std::array<vec4, 4> skyVisibility;
+    // x: OxidANT's DebugView, 0 for the lit picture, y: how far the depth view reaches; zw unused.
+    vec4 debugView;
 };
 }// namespace Kataglyphis::VulkanRendererInternals

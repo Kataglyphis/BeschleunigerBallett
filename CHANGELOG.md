@@ -72,6 +72,19 @@ the GitHub releases themselves.
 - **Clouds at full resolution hold 2 bytes a pixel less**: the half-resolution target exists only while they march at half.
 - **Without SSAO and contact shadows, and in the traced modes, 4 bytes a pixel less**: SSAO's two pictures go with it.
 
+### Added (2026-12-24, debug views, the wireframe and GPU memory)
+
+- **The Renderer tab's new DEBUG section shows one value of the surfaces in place of the lit picture**: base colour,
+  normal, roughness, metallic, emission, occlusion, dielectric reflectance, depth or shadow cascades. The values are as
+  stored, so a pixel can be read off: 128 is a roughness of 0.5. Both raster paths show the same codes.
+- **"Wireframe" draws every edge over grey faces.** Blended surfaces such as glass keep their edges and lose their faces, so
+  what lies behind them shows. The edges are made when the view is first picked.
+- A traced mode rasters while a view is on, and the editor says so. Off brings back the picture and its adapted exposure.
+- **The profiler's new Memory tab shows what the renderer holds on the GPU**, and the card's budget where the driver has
+  `VK_EXT_memory_budget`.
+- OxidANT's `debug_view.slang` and `debug_view.rs` hold the views, their texts and the edges for both renderers. The
+  frame uniform grew by one `float4` (`debugView`).
+
 ### Added (2026-12-24, HDR output)
 
 - **The engine shows highlights brighter than white on an HDR display.** POST has a new "HDR" switch, off by default, with

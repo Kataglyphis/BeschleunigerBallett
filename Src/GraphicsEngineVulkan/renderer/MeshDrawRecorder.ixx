@@ -42,7 +42,38 @@ struct MeshDraw
     bool mirrored = false;
 };
 
-/// Records one mesh whose whole box is in sight: one draw, or one per run of visible places for a shared mesh.
+/// The draws of one mesh whose whole box is in sight: `onDraw` runs once, or once per run of visible places.
+template<typename CullPredicate, typename OnDraw>
+void forEachMeshDraw(Mesh *mesh,
+  const glm::mat4 &modelMatrix,
+  uint32_t objectIndex,
+  CullPredicate &&shouldCull,
+  OnDraw &&onDraw)
+{
+    const std::size_t places = mesh != nullptr ? mesh->getInstances().places.size() : 0;
+    if (places == 0) {
+        onDraw(MeshDraw{ .model = modelMatrix, .objectIndex = objectIndex, .mesh = mesh });
+        return;
+    }
+    const MeshInstances &instances = mesh->getInstances();
+    forEachVisibleRun(
+      places,
+      instances.kept,
+      [&](std::size_t place) {
+          return !shouldCull(transformAABB(modelMatrix * instances.places[place], mesh->getOwnBounds()),
+            static_cast<const Mesh *>(mesh));
+      },
+      [&](std::size_t first, std::size_t count) {
+          onDraw(MeshDraw{ .model = modelMatrix,
+            .objectIndex = objectIndex,
+            .mesh = mesh,
+            .instances = instances.rowsFrom(first),
+            .count = static_cast<uint32_t>(count),
+            .mirrored = first >= instances.kept });
+      });
+}
+
+/// Records those draws from the mesh's own buffers.
 template<typename CullPredicate, typename PerMeshSetup>
 void recordMeshPlaces(vk::CommandBuffer commandBuffer,
   Mesh *mesh,
@@ -53,7 +84,7 @@ void recordMeshPlaces(vk::CommandBuffer commandBuffer,
   MeshDrawStats &stats)
 {
     bool bound = false;
-    const auto record = [&](const MeshDraw &draw) {
+    forEachMeshDraw(mesh, modelMatrix, objectIndex, shouldCull, [&](const MeshDraw &draw) {
         onMesh(draw);
         if (!bound) {
             const vk::Buffer vertex_buffer = mesh != nullptr ? mesh->getVertexBuffer() : vk::Buffer{};
@@ -66,28 +97,7 @@ void recordMeshPlaces(vk::CommandBuffer commandBuffer,
         commandBuffer.drawIndexed(mesh != nullptr ? mesh->getIndexCount() : 0, draw.count, 0, 0, 0);
         stats.drawn += draw.count;
         ++stats.calls;
-    };
-    const std::size_t places = mesh != nullptr ? mesh->getInstances().places.size() : 0;
-    if (places == 0) {
-        record(MeshDraw{ .model = modelMatrix, .objectIndex = objectIndex, .mesh = mesh });
-        return;
-    }
-    const MeshInstances &instances = mesh->getInstances();
-    forEachVisibleRun(
-      places,
-      instances.kept,
-      [&](std::size_t place) {
-          return !shouldCull(transformAABB(modelMatrix * instances.places[place], mesh->getOwnBounds()),
-            static_cast<const Mesh *>(mesh));
-      },
-      [&](std::size_t first, std::size_t count) {
-          record(MeshDraw{ .model = modelMatrix,
-            .objectIndex = objectIndex,
-            .mesh = mesh,
-            .instances = instances.rowsFrom(first),
-            .count = static_cast<uint32_t>(count),
-            .mirrored = first >= instances.kept });
-      });
+    });
 }
 
 /// The per-frame model x mesh draw walk, shared by every pass that iterates
@@ -172,6 +182,9 @@ void setMeshCulling(vk::CommandBuffer commandBuffer, const MeshCulling &culling)
 /// The dynamic cull mode and front face of one mesh's draw.
 void setMeshCulling(vk::CommandBuffer commandBuffer, const Mesh *mesh, vk::FrontFace modelFace);
 
+/// What a draw says of itself in `pushConstant`, whose other fields stay.
+void setDrawConstants(PushConstantRasterizer &pushConstant, const MeshDraw &draw);
+
 /// Binds the mesh's own textures at DRAW_TEXTURE_SET; nothing where the shaders index an array.
 void bindDrawTextures(vk::CommandBuffer commandBuffer, vk::PipelineLayout pipelineLayout, const Mesh *mesh);
 
@@ -186,6 +199,10 @@ void recordMeshDraws(vk::CommandBuffer commandBuffer,
   const std::optional<FrustumPlanes> &cameraFrustum,
   PushConstantRasterizer &pushConstant,
   MeshDrawStats &stats);
+
+/// The dynamic depth bias of a raster path's opaque faces, after their pipeline is bound: none, or under a wireframe
+/// OxidANT's FACES_BACK, which keeps the edges drawn over them in front.
+void setFaceDepthBias(vk::CommandBuffer commandBuffer, bool underWireframe);
 
 /// Forward/deferred rasterization's use of walkSceneMeshes: culls against one
 /// camera frustum, then pushes `PushConstantRasterizer` and sets the dynamic

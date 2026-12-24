@@ -640,6 +640,43 @@ TEST(GoldenRender, RaytracingFrameSkipsTheRasterPass)
     }
 }
 
+// The traced modes have no debug view of their own: the rasteriser draws it, and the trace comes back with Off.
+TEST(GoldenRender, ATracedModeRastersADebugView)
+{
+    SKIP_WITHOUT_GPU();
+
+    using Kataglyphis::VulkanRendererInternals::DebugView;
+    const ScopedModelOverride rig(SHADOW_RIG_MODEL);
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    if (!harness.renderer->supportsHardwareRaytracing()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
+    auto &renderer_vars = harness.useForwardRaster();
+    renderer_vars.pathTracingSamplesPerPixel = 1;
+    renderer_vars.pathTracingMaxBounces = 1;
+    renderer_vars.debug_view = DebugView::Normal;
+    harness.render_frames(WARMUP_FRAMES);
+    uint32_t width = 0;
+    uint32_t height = 0;
+    const std::vector<uint8_t> raster = harness.capture_frame(width, height);
+    ASSERT_FALSE(raster.empty());
+    const ScopedValidationErrorCounter validation;
+    for (const int mode : { 1, 2 }) {
+        renderer_vars.raytracing = mode == 1;
+        renderer_vars.pathTracing = mode == 2;
+        renderer_vars.debug_view = DebugView::Normal;
+        EXPECT_TRUE(harness.capture_frame(width, height) == raster) << "mode " << mode << ": another picture";
+        EXPECT_GT(harness.feedback.visibility.meshes_drawn, 0U) << "mode " << mode << ": nothing rastered";
+        EXPECT_EQ(harness.gui->displayedRenderMode(), 0) << "mode " << mode << ": the editor claims a traced frame";
+        renderer_vars.debug_view = DebugView::Off;
+        EXPECT_FALSE(harness.capture_frame(width, height) == raster);
+        EXPECT_EQ(harness.feedback.visibility.meshes_drawn, 0U)
+          << "mode " << mode << ": Off did not bring the trace back";
+        EXPECT_EQ(harness.gui->displayedRenderMode(), mode);
+    }
+    EXPECT_EQ(validation.errorCount(), 0) << "the switch between a trace and a debug view raised a validation error";
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
+}
+
 // F5 swaps the path-tracing kernel for another estimator, so its samples must not average into the old mean.
 TEST(GoldenRender, ShaderHotReloadRestartsThePathTracedMean)
 {

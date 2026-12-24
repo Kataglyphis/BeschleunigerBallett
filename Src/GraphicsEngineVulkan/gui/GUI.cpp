@@ -21,6 +21,7 @@
 #include "gui/DoubleClickWindow.hpp"
 #include "gui/LoadSweep.hpp"
 #include "renderer/OcclusionSummary.hpp"
+#include "renderer/DebugView.hpp"
 #include "scene/atmospheric_effects/clouds/CloudDispatch.hpp"
 
 #include <GLFW/glfw3.h>
@@ -529,6 +530,16 @@ void countRow(const char *name, unsigned int drawn, unsigned int total)
     studioMetricRow(name, fraction, value.data(), total > 0U);
 }
 
+auto mebibytes(std::uint64_t bytes) -> double { return static_cast<double>(bytes) / (1024.0 * 1024.0); }
+
+void memoryRow(const char *name, std::uint64_t bytes, std::uint64_t whole)
+{
+    std::array<char, 48> value{};
+    std::snprintf(value.data(), value.size(), "%.1f MiB", mebibytes(bytes));
+    const float fraction = (whole > 0U) ? static_cast<float>(bytes) / static_cast<float>(whole) : 0.0F;
+    studioMetricRow(name, fraction, value.data(), bytes > 0U);
+}
+
 auto culledPercent(unsigned int drawn, unsigned int total) -> double
 { return (total > 0U) ? 100.0 * static_cast<double>(total - drawn) / static_cast<double>(total) : 0.0; }
 }// namespace
@@ -564,6 +575,7 @@ bool GUI::tracingAvailable() const { return renderUserSelectionForRRT && rendere
 
 int GUI::displayedRenderMode() const
 {
+    if (guiRendererSharedVars.debug_view != VulkanRendererInternals::DebugView::Off) { return 0; }
     return Kataglyphis::VulkanRendererInternals::FrontendShared::drawnRenderMode(
       guiRendererSharedVars.raytracing, guiRendererSharedVars.pathTracing, tracingAvailable());
 }
@@ -1578,6 +1590,10 @@ void GUI::renderRenderInspector()
     renderModeSwitch("##render_mode", -1.0F);
     if (!renderUserSelectionForRRT) {
         mutedWrappedText("Ray and path tracing need hardware ray tracing.");
+    } else if (renderMode() != 0 && guiRendererSharedVars.debug_view != VulkanRendererInternals::DebugView::Off) {
+        mutedWrappedText((std::string(kRenderModeLabels[static_cast<std::size_t>(renderMode())])
+                          + " rasters: a debug view is drawn by the rasteriser.")
+            .c_str());
     } else if (!rendererFeedback.tracingReady) {
         mutedWrappedText(renderMode() != 0 ? "Your pick starts once a model has loaded; Raster cancels it."
                                            : "Ray and path tracing start once a model has loaded.");
@@ -1751,6 +1767,7 @@ void GUI::renderRenderInspector()
       visibility.occlusion_considered)
         .c_str());
 
+    renderDebugRows();
     renderAdapterRows();
 
     sectionHeader("SHADERS");
@@ -1758,6 +1775,32 @@ void GUI::renderRenderInspector()
         guiRendererSharedVars.shader_hot_reload_triggered = true;
     }
     ImGui::SetItemTooltip("F5");
+}
+
+// Rust's DEBUG section; too many views to stand beside each other, so they drop down.
+void GUI::renderDebugRows()
+{
+    using namespace VulkanRendererInternals;
+    sectionHeader("DEBUG");
+    const DebugViewRow &shown = debugViewRow(guiRendererSharedVars.debug_view);
+    if (beginStudioProperties("##debug", propertyLabelWidth())) {
+        studioPropertyLabel("Debug view",
+          "One value of the surfaces, as stored, in place of the lit picture; the traced modes raster meanwhile");
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        if (ImGui::BeginCombo("##debug_view", shown.label.c_str(), ImGuiComboFlags_HeightLargest)) {
+            for (const DebugViewRow &row : debugViewRows()) {
+                const bool picked = row.view == guiRendererSharedVars.debug_view;
+                if (ImGui::Selectable(row.label.c_str(), picked)) { guiRendererSharedVars.debug_view = row.view; }
+                ImGui::SetItemTooltip("%s", row.hint.c_str());
+                if (picked) { ImGui::SetItemDefaultFocus(); }
+            }
+            ImGui::EndCombo();
+        }
+        endStudioProperties();
+    }
+    if (shown.view == DebugView::Off) { return; }
+    mutedWrappedText((shown.hint + ".").c_str());
+    mutedWrappedText("Without light, sky, clouds, fog, bloom, exposure, tonemapper and temporal AA or FXAA.");
 }
 
 // Rust's ADAPTER section, every physical device listed: Use restarts the program on one, as Rust's viewer does.
@@ -1822,6 +1865,10 @@ void GUI::renderProfilerDock(float height)
             }
             if (studioTabItem("Visibility")) {
                 renderVisibilityTab();
+                ImGui::EndTabItem();
+            }
+            if (studioTabItem("Memory")) {
+                renderMemoryTab();
                 ImGui::EndTabItem();
             }
             ImGui::EndTabBar();
@@ -1918,6 +1965,44 @@ void GUI::renderVisibilityTab()
     ImGui::PopStyleColor();
 }
 
+void GUI::renderMemoryTab()
+{
+    const auto &memory = rendererFeedback.memory;
+    // The dock's default height is short of the rows and the text under them.
+    if (ImGui::BeginChild("##memory_rows", ImVec2(0.0F, 0.0F), ImGuiChildFlags_NavFlattened)) {
+        ImGui::PushStyleVarY(ImGuiStyleVar_CellPadding, std::round(ImGui::GetStyle().CellPadding.y * 0.5F));
+        if (ImGui::BeginTable("##memory", 3, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoSavedSettings)) {
+            ImGui::TableSetupColumn("what", ImGuiTableColumnFlags_WidthFixed);
+            ImGui::TableSetupColumn("bar", ImGuiTableColumnFlags_WidthStretch);
+            ImGui::TableSetupColumn("size", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("00000.0 MiB").x);
+            memoryRow("In use", memory.inUse, memory.reserved);
+            memoryRow("Reserved from the driver", memory.reserved, memory.reserved);
+            memoryRow("Pass targets", memory.passTargets, memory.reserved);
+            if (memory.cardBudget > 0U) { memoryRow("Of the card's budget", memory.cardUse, memory.cardBudget); }
+            ImGui::EndTable();
+        }
+        ImGui::PopStyleVar();
+        std::array<char, 192> text{};
+        std::snprintf(text.data(),
+          text.size(),
+          "%u allocations in %u blocks, this renderer's alone.",
+          memory.allocations,
+          memory.blocks);
+        mutedWrappedText(text.data());
+        if (memory.cardBudget > 0U) {
+            std::snprintf(text.data(),
+              text.size(),
+              "The driver counts %.1f MiB for this program on the card and leaves it %.1f MiB in all.",
+              mebibytes(memory.cardUse),
+              mebibytes(memory.cardBudget));
+            mutedWrappedText(text.data());
+        } else {
+            mutedWrappedText("The driver tells no budget of the card (VK_EXT_memory_budget).");
+        }
+    }
+    ImGui::EndChild();
+}
+
 void GUI::renderViewportOverlay(float sceneX0, float sceneY0, float sceneX1, float sceneY1)
 {
     const ImGuiStyle &style = ImGui::GetStyle();
@@ -1935,10 +2020,14 @@ void GUI::renderViewportOverlay(float sceneX0, float sceneY0, float sceneX1, flo
     } else if (mode == 1) {
         std::snprintf(mode_text.data(), mode_text.size(), "Ray traced");
     } else {
+        const VulkanRendererInternals::DebugView view = guiRendererSharedVars.debug_view;
+        const bool shows_view = view != VulkanRendererInternals::DebugView::Off;
         std::snprintf(mode_text.data(),
           mode_text.size(),
-          "Raster  \xC2\xB7  %s",
-          (guiRendererSharedVars.rasterizationMode == RasterizationMode::Deferred) ? "Deferred" : "Forward");
+          "Raster  \xC2\xB7  %s%s%s",
+          (guiRendererSharedVars.rasterizationMode == RasterizationMode::Deferred) ? "Deferred" : "Forward",
+          shows_view ? "  \xC2\xB7  " : "",
+          shows_view ? VulkanRendererInternals::debugViewRow(view).label.c_str() : "");
     }
     // A load in flight takes the chip, amber, as in Rust's.
     const bool loading = !rendererFeedback.loadProgress.empty();

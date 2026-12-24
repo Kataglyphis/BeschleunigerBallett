@@ -95,6 +95,8 @@ class Rasterizer
     /// the prepass depth, which it has drawn like that, the pass draws what the prepass did.
     /// Multisampled targets refuse both: the prepass and the culler's pyramid hold one depth a pixel.
     /// `depthIsRead` says whether a later pass reads getDepthImageView(); without a reader no samples are resolved.
+    /// `underWireframe` draws the opaque faces behind the edges `drawSky` then records, and no BLEND mesh, whose faces
+    /// would hide the edges behind them.
     void recordCommands(vk::CommandBuffer &commandBuffer,
       uint32_t imageIndex,
       Kataglyphis::Texture &sceneColor,
@@ -105,7 +107,8 @@ class Rasterizer
       const std::function<void(vk::CommandBuffer)> &drawSky = {},
       bool depthFromPrepass = false,
       OcclusionCuller *culler = nullptr,
-      bool depthIsRead = true);
+      bool depthIsRead = true,
+      bool underWireframe = false);
 
     /// Whether the last recordCommands resolved the depth samples.
     [[nodiscard]] bool resolvedDepth() const { return depthWasResolved; }
