@@ -303,7 +303,7 @@ mean. That removes light, so a reference picture leaves it off. A change starts 
 "Lens radius" and "Focus distance" give depth of field (`thin_lens.slang`). The lens lies in the near plane, and the focus
 is measured from there. A radius of 0 is the pinhole of before, sample for sample. The clouds' depth stays the pinhole's.
 
-"Save as .hdr" writes the scene target, before exposure and tonemap, to `screenshots/screenshot-NNN.hdr` in any mode.
+"Save as .hdr" writes the scene target, before exposure and tonemap, beside the F12 screenshots, in any mode.
 OxidANT's `assets::hdr_export` encodes it. EXR is left out: it needs a new crate, and the bridge's budget is full.
 
 The AS-rebuild trigger was found the hard way: without it, the mean kept

@@ -603,9 +603,10 @@ TEST(BuildIntegrity, SceneTargetsAreNotMadePerSwapchainImage)
     ASSERT_FALSE(repo_root.empty()) << "could not locate the repository root";
 
     // The raster paths' targets, the temporal mean's two, FXAA's intermediate and set; per-image sets live elsewhere.
-    static const std::array<std::pair<const char *, const char *>, 4> kTargetFiles = { {
+    static const std::array<std::pair<const char *, const char *>, 5> kTargetFiles = { {
       { "Src/GraphicsEngineVulkan/renderer/Rasterizer.cpp", "createDepthAttachment(" },
       { "Src/GraphicsEngineVulkan/renderer/DeferredRasterizer.cpp", "createColorAttachment(" },
+      { "Src/GraphicsEngineVulkan/renderer/MotionPass.cpp", "createColorAttachment(" },
       { "Src/GraphicsEngineVulkan/renderer/TemporalStage.cpp", "createColorAttachment(" },
       { "Src/GraphicsEngineVulkan/renderer/FxaaStage.cpp", "createColorAttachment(" },
     } };
@@ -638,13 +639,14 @@ TEST(BuildIntegrity, ScenePassesTakeTheSceneExtentNeverTheSwapchains)
     const fs::path repo_root = repoRoot();
     ASSERT_FALSE(repo_root.empty()) << "could not locate the repository root";
 
-    static const std::array<const char *, 10> kScenePasses = {
+    static const std::array<const char *, 11> kScenePasses = {
         "Src/GraphicsEngineVulkan/renderer/Rasterizer.cpp",
         "Src/GraphicsEngineVulkan/renderer/DeferredRasterizer.cpp",
         "Src/GraphicsEngineVulkan/renderer/Raytracing.cpp",
         "Src/GraphicsEngineVulkan/renderer/PathTracing.cpp",
         "Src/GraphicsEngineVulkan/renderer/BloomStage.cpp",
         "Src/GraphicsEngineVulkan/renderer/SsaoStage.cpp",
+        "Src/GraphicsEngineVulkan/renderer/MotionPass.cpp",
         "Src/GraphicsEngineVulkan/renderer/TemporalStage.cpp",
         "Src/GraphicsEngineVulkan/renderer/ExposureStage.cpp",
         "Src/GraphicsEngineVulkan/scene/sky_box/SkyBox.cpp",

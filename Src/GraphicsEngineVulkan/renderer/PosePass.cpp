@@ -152,6 +152,7 @@ void Kataglyphis::VulkanRendererInternals::PosePass::recordPose(vk::CommandBuffe
                 .matrices = matrices.address + ((first_matrix + part.firstMatrix) * sizeof(PoseMatrix)),
                 .weights = weights.address + ((first_weight + poses[i].firstWeight) * sizeof(PoseWeight)),
                 .vertices = mesh->getObjectDescription().vertex_address,
+                .last_positions = rig->lastPositionAddress(part),
                 .vertex_count = mesh->getVertexCount(),
                 .weight_count = poses[i].weightCount,
                 .first_vertex = 0 };

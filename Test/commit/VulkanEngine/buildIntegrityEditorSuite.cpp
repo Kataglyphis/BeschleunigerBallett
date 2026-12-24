@@ -609,10 +609,10 @@ TEST(BuildIntegrity, PathTracingTakesTheRustTracersPlanDefaultsAndRows)
     }
     EXPECT_FALSE(defaults.pathTracingFurnace) << "TraceSettings::default() starts without the furnace";
 
-    // Every row of Rust's path_tracing(), its label and its hover text, and the restart button.
+    // Every row of Rust's path_tracing() and its lens(), its label and its hover text, and the restart button.
     const std::size_t section = inspector->find("fn path_tracing(");
     ASSERT_NE(section, std::string::npos) << "renderer.rs has no path_tracing() section - the scan broke";
-    const std::string rows = inspector->substr(section, inspector->find("\nfn ", section + 1) - section);
+    const std::string rows = inspector->substr(section, inspector->find("\nfn save_hdr(", section) - section);
     const std::regex row(R"re(property_row\(\s*ui,\s*"([^"]+)",\s*Some\("([^"]+)"\))re");
     const auto literal = [](const std::string &text) {
         return std::regex_replace(text, std::regex(R"([.^$|()\[\]{}*+?\\])"), R"(\$&)");
@@ -646,7 +646,7 @@ TEST(BuildIntegrity, PathTracingTakesTheRustTracersPlanDefaultsAndRows)
     EXPECT_FLOAT_EQ(defaults.pathTracingLensRadius, 0.0F);
     ASSERT_TRUE(std::regex_search(*settings, match, std::regex(R"(focus_distance: ([\d.]+),)")));
     EXPECT_FLOAT_EQ(defaults.pathTracingFocusDistance, std::stof(match[1].str()));
-    ASSERT_TRUE(std::regex_search(rows, match, std::regex(R"(target_samples, (\d+)\.\.=(\d+)\))")))
+    ASSERT_TRUE(std::regex_search(rows, match, std::regex(R"(target_samples,\s*(\d+)\.\.=(\d+),?\s*\))")))
       << "the Rust Stop at row moved";
     EXPECT_NE(gui->find("&guiRendererSharedVars.pathTracingTargetSamples, " + match[1].str() + ", " + match[2].str()),
       std::string::npos)

@@ -129,7 +129,10 @@ The Slang modules under `common/` that entry points import and never emit direct
 - `third_party/OxidANT/shaders/common/temporal.slang` — temporal anti-aliasing's resolve: the space the frames are
   averaged in (`temporal_shown`, `temporal_radiance`), a pixel's place in the last frame (`temporal_place`), what this
   frame lets the history hold (`temporal_clip`) and its weight (`temporal_frames`). `temporal_resolve` runs them over
-  `taa.slang`'s `ITemporalTexels`. Both.
+  `taa.slang`'s `ITemporalTexels`. For the motion picture it holds how far a surface moved (`temporal_motion`) and
+  whether the frame shows it (`temporal_drawn`). Both.
+- `third_party/OxidANT/shaders/common/motion_picture.slang` — what each renderer's vertex stage hands to
+  `motion.slang`'s fragment, and the frame's uniforms. Both.
 - `third_party/OxidANT/shaders/common/fog.slang` — height fog: the air along a ray (`fog_optical_depth` and its inverse
   `fog_distance`), what the eye sees through it (`fogged` over an `IFogVolume`), and the volume that holds how much of it
   the sun reaches (`fog_column` over an `IFogSun`). `Resources/ShadersSlang/compute/fog_volume_pass.slang` fills that

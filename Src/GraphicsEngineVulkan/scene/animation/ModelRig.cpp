@@ -53,6 +53,7 @@ void ModelRig::cleanUp()
 {
     vertices.cleanUp();
     deltas.cleanUp();
+    lastPositions.cleanUp();
 }
 
 std::size_t ModelRig::uploadBytes(const ParsedRig &parsed)
@@ -69,6 +70,16 @@ std::unique_ptr<ModelRig>
         return nullptr;
     }
     rig->verticesStart = stageStorage(device, rig->vertices, "rig vertices", std::as_bytes(parsed.vertices), batch);
+    // Unwritten until the first pose, before which nothing moves.
+    rig->lastPositions.create(device,
+      "rig last positions",
+      parsed.vertices.size() * kLastPositionStride,
+      vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eVertexBuffer
+        | vk::BufferUsageFlagBits::eShaderDeviceAddress,
+      vk::MemoryPropertyFlagBits::eDeviceLocal,
+      vk::MemoryAllocateFlagBits::eDeviceAddress);
+    rig->lastPositionsStart =
+      device->getBufferDeviceAddress(vk::BufferDeviceAddressInfo{ rig->lastPositions.getBuffer() });
     if (!parsed.deltas.empty()) {
         rig->deltasStart = stageStorage(device, rig->deltas, "rig morph deltas", std::as_bytes(parsed.deltas), batch);
     }
@@ -87,5 +98,8 @@ vk::DeviceAddress ModelRig::vertexAddress(const RigPart &part) const
 
 vk::DeviceAddress ModelRig::deltaAddress(const RigPart &part) const
 { return deltasStart + part.firstDelta * sizeof(RigDelta); }
+
+vk::DeviceAddress ModelRig::lastPositionAddress(const RigPart &part) const
+{ return lastPositionsStart + lastPositionOffset(part); }
 
 }// namespace Kataglyphis
