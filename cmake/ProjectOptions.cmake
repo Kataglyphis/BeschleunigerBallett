@@ -49,7 +49,7 @@ macro(myproject_global_options)
 
   set(myproject_CXX_SCAN_FOR_MODULES ON)
   set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
-  # Nothing here imports std; CMake would build it beside every target, before the header unit its flags name.
+  # Nothing here imports std; CMake would build it beside every target, before the header module its flags name.
   set(CMAKE_CXX_STDLIB_MODULES_JSON "")
 
   if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")

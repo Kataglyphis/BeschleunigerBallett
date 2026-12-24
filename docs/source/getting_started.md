@@ -182,7 +182,7 @@ The image has the toolchain and the Vulkan SDK. Its clang and clang-tidy select 
 is the sccache disk level of every checkout. The hub's runner adds the S3 level from the host's key file
 ([the hub's sccache standard](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/sccache-standard.md#local-container-runs)).
 sccache caches every compiler, GCC included, through the hub's guarded launcher. GNU builds import the big headers
-as header units (`cmake/header-units.json.in`). Clang builds import `vulkan.hpp` as one (`Src/VulkanHeaderUnit`), and
+as header units (`cmake/header-units.json.in`). Clang builds import `vulkan.hpp` as a header module (`Src/VulkanHeaderModule`), and
 a file that uses its types includes it. The commit suite's heavy files compile one at a time (Ninja pool
 `kataglyphis_heavy_tests`). A GCC unit that imports the renderer holds 2.5 GB; Clang's stay near 1.3 GB.
 
