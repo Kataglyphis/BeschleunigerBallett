@@ -52,20 +52,21 @@ all at `VulkanRenderer::sceneExtent()`, the one scene extent: the swapchain's at
 | traced depth | R32F | 4 | while a traced mode draws |
 | path-traced history | RGBA32F | 16 | while path tracing draws; the ray tracer's set binds the HDR target there |
 | bloom's two, SSAO's two | RGBA16F, at half the extent, bloom's at half the picture's | 8 | always |
-| clouds, full and half resolution | RGBA16F | 10 | while the clouds draw |
+| clouds | RGBA16F | 8 | while the clouds draw |
+| clouds' half-resolution march | RGBA16F, at half the extent | 2 | while they march at half resolution |
 | temporal mean, the last and the next | RGBA16F, at the output's extent | 8 + 8 | while temporal AA runs |
 
 - **A raster path's targets exist from its first frame until the switch away**, as Rust's transient pool drops
   what a frame's graph does not declare. `ensureRasterPathTargets` drains the GPU, frees the other path's targets,
-  makes the picked path's and rebinds SSAO's depth, the G-buffer sets and the clouds' depth. It runs in
+  makes the picked path's and rebinds SSAO's depth and the G-buffer sets. It runs in
   `updateStateDueToUserInput` and again before `drawFrame` records, so no frame records against the other path's
   targets. A traced frame keeps the picked path's, but for SSAO's prepass: without a TLAS the same pick draws raster.
 - **A feature's targets exist from its first frame until the switch off**, as in Rust's pool. `ensureFeatureTargets`
   runs where `ensureRasterPathTargets` does. It makes the targets the frame needs. It retires the rest through the
   `FrameRetireQueue`. SSAO's and the clouds' switches drain nothing. Each image's cloud bindings and traced set are
-  rewritten before that image records. The clouds' and SSAO's single sets wait for a frame from before the switch off,
-  if one is still in flight. With the clouds off, post and the bloom bind the HDR target instead. A new path-tracing
-  history starts the mean over. A switch between raster and a traced mode still drains: the clouds' depth is rebound.
+  rewritten before that image records. The clouds' own sets are per image and written as it records. SSAO's blur set is
+  single. It waits for a frame from before the switch off. With the clouds off, post and the bloom bind the HDR
+  target instead. A new path-tracing history starts the mean over.
   Temporal AA's two pictures come and go the same way, and its set is rewritten before each image records.
 - **Frames overlap on the queue, so each target's first barrier in a frame waits out the stages the last frame used
   it in**: a pipeline barrier orders against everything submitted before it, where the per-image fence the targets
@@ -81,7 +82,7 @@ all at `VulkanRenderer::sceneExtent()`, the one scene extent: the swapchain's at
   `Integration.SceneTargetsAreOneSetOfTheDrawnRasterPath` pins one HDR target and one FXAA intermediate, and the
   absent path, across switches, a swapchain recreation and the traced modes.
   `Integration.FeatureTargetsExistOnlyWhileTheirFeatureDraws` switches SSAO, the clouds, temporal AA and path tracing
-  off and on. The allocator must shrink by each group's bytes. Only path tracing's switch may drain.
+  off and on. The allocator must shrink by each group's bytes.
 
 ## The render scale
 

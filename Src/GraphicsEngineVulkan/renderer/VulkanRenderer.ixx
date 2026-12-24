@@ -307,13 +307,12 @@ class VulkanRenderer
     // The scene's sky visibility: starts its bake, binds it once it is in and places it in this frame's SceneUBO.
     void updateSkyVisibility();
     bool bindSkyVisibility(const BakedSkyVisibility &baked);
-    [[nodiscard]] bool ensureCloudTargets();
+    void ensureCloudTargets();
     [[nodiscard]] bool prepassDepthNeeded() const;
     // The forward pass draws over SSAO's prepass depth this frame, instead of its own depth buffer.
     [[nodiscard]] bool forwardDepthIsPrepass() const;
     [[nodiscard]] bool ensurePrepassDepth();
-    // The last frame submitted while a released target's single sets were bound; they are rewritten after it alone.
-    std::uint64_t cloudSetsLastUse{ 0 };
+    // The last frame submitted while SSAO's released depth was bound; its single blur set is rewritten after it alone.
     std::uint64_t ssaoForwardSetsLastUse{ 0 };
     // Waits for the frames through `serial` only when the fences show one still in flight; false when it failed.
     [[nodiscard]] bool waitForFramesThrough(std::uint64_t serial, const char *message);
@@ -602,16 +601,6 @@ class VulkanRenderer
     Kataglyphis::Clouds clouds;
     // The share of the sun's light that reaches the fog, which the shared sets and the sky's bind.
     Kataglyphis::VulkanRendererInternals::FogStage fogStage;
-    // The depth the drawn path writes; the clouds' drawn-path set is rewritten only when it changes. Over SSAO's
-    // prepass the forward pass draws over that depth instead, and the clouds read it from their other set.
-    enum class CloudDepthSource : std::uint8_t { None, ForwardRaster, DeferredRaster, Traced };
-    CloudDepthSource boundCloudDepthSource{ CloudDepthSource::None };
-    [[nodiscard]] CloudDepthSource cloudDepthSourceForThisFrame() const;
-    [[nodiscard]] Kataglyphis::Clouds::DepthVariant cloudDepthVariantForThisFrame() const;
-    void bindCloudSceneDepth();
-    void bindCloudDrawnPathDepth();
-    void bindCloudPrepassDepth();
-    [[nodiscard]] bool handleCloudDepthSourceChange();
     // The depth this frame's scene was drawn with, in its layout after the main stage.
     [[nodiscard]] std::pair<vk::ImageView, vk::ImageLayout> drawnSceneDepth();
     Kataglyphis::CascadedShadowMap dirShadowMap;

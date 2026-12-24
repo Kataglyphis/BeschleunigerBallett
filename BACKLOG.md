@@ -334,7 +334,6 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
   transient targets without one; the scene targets could retire through a frame-delayed free list instead.
 - **[P3] The raster-traced switch still drains**, for the clouds' one depth descriptor (`handleCloudDepthSourceChange`).
   Per-frame cloud sets, or one set per depth source, would let it retire through `FrameRetireQueue` instead.
-- **[P3] The clouds' half-resolution target only at half resolution** (2 B/px): every cloud set binds it now.
 - **[P3] SSAO's two half-resolution targets with SSAO off**: they still exist while its prepass depth does not.
 - **[P3] Per-cascade culling** would need one pass per cascade instead of multiview; every Dinosaurs mesh lies in
   every cascade, so measure it only on a scene whose meshes miss the near cascades (Sponza).

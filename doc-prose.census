@@ -15,10 +15,10 @@ docs/source/ci.md | avg-sentence | 17.8
 docs/source/ci.md | long-share | 8.4
 docs/source/ci.md | ids-per-k | 0.3
 docs/source/ci.md | bold-per-k | 5.8
-docs/source/clouds.md | avg-sentence | 27.5
-docs/source/clouds.md | long-share | 34.3
+docs/source/clouds.md | avg-sentence | 27.0
+docs/source/clouds.md | long-share | 33.6
 docs/source/clouds.md | ids-per-k | 1.8
-docs/source/clouds.md | bold-per-k | 4.3
+docs/source/clouds.md | bold-per-k | 4.1
 docs/source/code-quality.md | avg-sentence | 22.3
 docs/source/code-quality.md | long-share | 21.5
 docs/source/code-quality.md | ids-per-k | 10.2
@@ -55,7 +55,7 @@ docs/source/path-tracing.md | avg-sentence | 28.2
 docs/source/path-tracing.md | long-share | 35.8
 docs/source/path-tracing.md | ids-per-k | 3.9
 docs/source/path-tracing.md | bold-per-k | 2.8
-docs/source/post-processing.md | avg-sentence | 21.4
+docs/source/post-processing.md | avg-sentence | 21.3
 docs/source/post-processing.md | long-share | 15.7
 docs/source/post-processing.md | ids-per-k | 0.0
 docs/source/post-processing.md | bold-per-k | 4.9

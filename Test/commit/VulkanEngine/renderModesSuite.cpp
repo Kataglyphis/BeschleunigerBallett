@@ -448,6 +448,7 @@ TEST(Integration, FeatureTargetsExistOnlyWhileTheirFeatureDraws)
     EXPECT_EQ(engine.renderer->sceneTargetFootprint().forward.images, 2U) << "SSAO came back without its depth";
 
     // The clouds' full and half-resolution targets, 10 B/px of RGBA16F, exist from their first frame to the last.
+    scene_vars.cloud_half_resolution = true;
     scene_vars.clouds_enabled = true;
     run_frames(engine, kSettle, "forward with clouds");
     footprint = engine.renderer->sceneTargetFootprint();
@@ -455,6 +456,22 @@ TEST(Integration, FeatureTargetsExistOnlyWhileTheirFeatureDraws)
     EXPECT_GE(footprint.clouds.bytes, pixels * 8U);
     const std::vector<std::string> recorded = engine.renderer->renderStageRegistry().lastRecorded();
     EXPECT_NE(std::find(recorded.begin(), recorded.end(), "clouds"), recorded.end()) << "the clouds did not draw";
+
+    // A march at full resolution keeps no half-resolution target, 2 B/px, though its set has a binding for one.
+    {
+        const ScopedValidationErrorCounter validation_errors;
+        allocated_before = allocated();
+        scene_vars.cloud_half_resolution = false;
+        run_frames(engine, kSettle, "forward with clouds at full resolution");
+        const Kataglyphis::SceneTargetFootprint full_march = engine.renderer->sceneTargetFootprint();
+        EXPECT_EQ(full_march.clouds.images, 1U) << "the half-resolution target outlived the half-resolution march";
+        expect_released(
+          "the clouds' half target", footprint.clouds.bytes, full_march.clouds.bytes, allocated_before, 2U);
+        scene_vars.cloud_half_resolution = true;
+        run_frames(engine, kSettle, "forward with clouds at half resolution again");
+        EXPECT_EQ(engine.renderer->sceneTargetFootprint().clouds.images, 2U);
+        EXPECT_EQ(validation_errors.errorCount(), 0) << "a march bound a target that does not exist";
+    }
     allocated_before = allocated();
     scene_vars.clouds_enabled = false;
     run_frames(engine, kSettle, "forward without clouds");
@@ -529,7 +546,7 @@ TEST(Integration, FeatureTargetsExistOnlyWhileTheirFeatureDraws)
         run_frames(engine, 2, "path traced after ray tracing");
         EXPECT_EQ(engine.renderer->sceneTargetFootprint().traced.images, 2U);
         EXPECT_EQ(engine.feedback.pathTracingAccumulatedSamples, 2U) << "the mean kept samples of a released history";
-        EXPECT_EQ(validation_errors.errorCount(), 0U) << "a traced frame bound a history that does not exist";
+        EXPECT_EQ(validation_errors.errorCount(), 0) << "a traced frame bound a history that does not exist";
         renderer_vars.pathTracing = false;
     }
     ASSERT_FALSE(engine.renderer->hasDeviceLost());
