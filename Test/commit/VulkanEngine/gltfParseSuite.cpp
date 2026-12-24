@@ -16,6 +16,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 #include <vulkan/vulkan.hpp>
@@ -433,7 +434,7 @@ TEST(GltfParseUnit, AOneLevelBcKtx2IsCompletedWhereDecodedAndKeptWhereSampled)
     EXPECT_EQ(blocks.levelCount, 1U) << "blocks keep the file's one level";
 }
 
-// Stored ETC2 and ASTC KTX2s were refused once. Each decodes now, or crosses as its blocks where the options sample them.
+// Once refused: a stored ETC2 or ASTC KTX2 decodes, or crosses as its blocks where the options sample them.
 TEST(GltfParseUnit, AStoredEtc2OrAstcKtx2ArrivesDecodedOrAsTheBlocksTheOptionsSample)
 {
     using Kataglyphis::ChainFormat;
@@ -468,7 +469,7 @@ TEST(GltfParseUnit, AStoredEtc2OrAstcKtx2ArrivesDecodedOrAsTheBlocksTheOptionsSa
         { "ASTC 8x8", 172, kAstc, solid, 1, ChainFormat::Rgba8, { 200, 100, 50, 128 } },
     };
 
-    // OxidANT's 8x8 BC1 file with another format and other blocks: a header, one level's index, a descriptor, the level.
+    // OxidANT's 8x8 BC1 file with another format and other blocks: header, level index, descriptor, level.
     const std::filesystem::path fixture = oxidantGltfFixture("cube_ktx2_bc1_one_level.gltf");
     std::ifstream in(fixture.parent_path() / "red_bc1.ktx2", std::ios::binary);
     const std::string bc1{ std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>() };
