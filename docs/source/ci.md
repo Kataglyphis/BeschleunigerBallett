@@ -12,9 +12,9 @@ Reading and fixing CI status from a shell with `gh`:
 CI runs in the family's three tiers
 ([nightly](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/branch-and-release-strategy.md#nightly)).
 
-- Tier 1, a PR into `main`/`develop` and a push to `develop`: the gates, the script suites and
-  `clang-tests` with the format check at its end. It is the only build that runs the GPU suites and
-  Kompute, and it has a warm cache.
+- Tier 1, a PR into `main`/`develop` and a push to `develop`: the gates, the script suites,
+  `clang-tests` and `gcc`. `clang-tests` ends with the format check. It is the only build that runs
+  the GPU suites and Kompute, and it has a warm cache.
 - Tier 2, `nightly.yml` at 01:47 UTC, only when `develop` moved: the full Linux x64 round, the
   mutation gates, the code quality report and Windows x64. It publishes the docs site, and its
   `Nightly verdict` grades the commit.
@@ -44,7 +44,7 @@ hand. Linux x64 skips a docs-only commit through `paths-ignore` (`'**.md'`, `doc
 | Mutation gates | `mutation-gates.yml`: one `uses:` of the hub's lane | nightly, by hand |
 | Coverage-guided fuzzing from a kept corpus | `fuzz.yml`: the hub's lane | Tuesdays and Fridays 04:17 UTC, by hand, before a release |
 | Python static analysis, PowerShell quality, Renovate entrypoint | `python-static.yml`, `powershell-quality.yml`, `renovate-entrypoint.yml`: one `uses:` each of the hub's lane | push and PR |
-| Linux x86_64 tier 1 (`clang-tests`, format check) | `linux-x64.yml` → `reusable-linux.yml` | push to `develop` minus docs-only commits, PR |
+| Linux x86_64 tier 1 (`clang-tests`, format check, `gcc`) | `linux-x64.yml` → `reusable-linux.yml` | push to `develop` minus docs-only commits, PR |
 | Linux x86_64 full round (every job, packages on a clean host, docs) | `linux-x64.yml` → `reusable-linux.yml` | nightly, release, by hand |
 | Linux x86_64 GUI input sweep (`gui-sweep`: the debug build, then only `GuiInputSweepNeverCrashesOrLosesTheDevice` on llvmpipe) | `linux-x64.yml` | Sundays 03:17 UTC, or by hand with `gui-sweep`; skips the lane's push jobs |
 | Linux x86_64 GPU-assisted validation (`gpu-av`: the debug build, then the goldens of `scripts/linux/gpu-av-goldens.txt` on llvmpipe, GPU-AV on) | `linux-x64.yml` | Sundays 03:17 UTC, or by hand with `gpu-av`; skips the lane's push jobs |
@@ -102,14 +102,15 @@ The workflows here are mostly wiring. The steps come from ANTfrastructure's comp
 
 `linux-x64.yml` and `linux-arm64.yml` both call `reusable-linux.yml`, so a fix to one lane reaches
 the other. Every job pays 6-9 minutes of host prologue (disk cleanup and the image pull) before it
-builds, so each architecture runs six jobs. Tier 1 runs only `clang-tests`
+builds, so each architecture runs six jobs. Tier 1 runs `clang-tests` and `gcc`
 ([§ Tiers](#tiers)):
 
 - `clang-tests`: the clang debug build and ctest. The GPU suites run on llvmpipe under Xvfb
   (`run-ctest.sh --virtual-display`), where a skipped GPU test fails the run and so does a test that
   logs `SYNC-HAZARD` or `VUID-` (the hub's `--fail-on-log-pattern`). The GUI input sweep is left out. It is also the only build
   of `Src/KomputePlayground` ([below](#rust-and-kompute-in-the-linux-jobs)).
-- `gcc`: the GCC build, its tests and coverage (Codecov's `gcc` flag).
+- `gcc`: the GCC build, its CPU tests and coverage (Codecov's `gcc` flag). In tier 1:
+  GCC refuses module setups that clang accepts.
 - `sanitizers`: ASan, then TSan. The fuzz seeds run in the ASan ctest. It empties the compiler-cache directory
   between the halves, so `X64-clang-asan` and `X64-clang-tsan` stay apart.
 - `static-analysis`: the clang-format check (`run-static-analysis-format.sh --only-format-check`),

@@ -35,6 +35,11 @@ the GitHub releases themselves.
   OxidANT's, so both renderers light a scene alike.
 - `SceneUBO` holds the ground's light (`skyGround`), 640 bytes in all.
 
+### Changed (2026-12-23, pull requests build with GCC)
+
+- A pull request and a push to `develop` also run the `gcc` job: the GCC build, its CPU tests and coverage. #136 broke
+  only that build, and its pull request was green. The job runs beside `clang-tests` and is the shorter of the two.
+
 ### Fixed (2026-12-23, the GCC build with the shared test headers)
 
 - The GCC header units ignore the include folder `Test/shared`. Only the test targets have it, so the tests built a second
