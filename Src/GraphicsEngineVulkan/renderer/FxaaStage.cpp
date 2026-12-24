@@ -145,10 +145,8 @@ vk::Pipeline Kataglyphis::VulkanRendererInternals::FxaaStage::createPipeline(vk:
       .setDepthWrite(false)
       .setRenderingFormats({ format })
       .setDebugName("fxaa")
-      .build(device->getLogicalDevice(),
-        pipelineLayout,
-        device->getPipelineCache(),
-        "Failed to create the FXAA pipeline!");
+      .build(
+        device->getLogicalDevice(), pipelineLayout, device->getPipelineCache(), "Failed to create the FXAA pipeline!");
 }
 
 vk::Pipeline Kataglyphis::VulkanRendererInternals::FxaaStage::pipelineFor(vk::Format format)

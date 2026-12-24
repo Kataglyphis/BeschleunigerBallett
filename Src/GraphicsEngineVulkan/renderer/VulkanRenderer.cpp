@@ -212,8 +212,7 @@ Kataglyphis::VulkanRenderer::VulkanRenderer(Kataglyphis::Frontend::Window *in_wi
     postStage.init(device, editorFormat(), descriptor_set_layouts_post);
     fxaaStage.init(device, editorFormat(), outputExtent(), outputFormat());
     hdrPresentStage.init(device, editorFormat(), vulkanSwapChain.getNumberSwapChainImages());
-    hdrPresentStage.recreateFrameResources(
-      outputExtent(), outputFormat(), vulkanSwapChain.getNumberSwapChainImages());
+    hdrPresentStage.recreateFrameResources(outputExtent(), outputFormat(), vulkanSwapChain.getNumberSwapChainImages());
     temporalStage.init(device, vulkanSwapChain.getNumberSwapChainImages());
     bloomStage.init(device, &vulkanSwapChain, graphics_command_pool.get(), pictureExtent());
 
@@ -2540,12 +2539,9 @@ void Kataglyphis::VulkanRenderer::renderScreenshot()
 
 std::vector<uint8_t>
   Kataglyphis::VulkanRenderer::renderShotForTesting(bool hdr, uint32_t &outWidth, uint32_t &outHeight)
-{
-    return renderShot(hdr ? kHdrSurfaceFormat : editorFormat(), outWidth, outHeight);
-}
+{ return renderShot(hdr ? kHdrSurfaceFormat : editorFormat(), outWidth, outHeight); }
 
-std::vector<uint8_t>
-  Kataglyphis::VulkanRenderer::renderShot(vk::Format format, uint32_t &outWidth, uint32_t &outHeight)
+std::vector<uint8_t> Kataglyphis::VulkanRenderer::renderShot(vk::Format format, uint32_t &outWidth, uint32_t &outHeight)
 {
     if (device_lost_detected || fatal_frame_error || command_buffers.empty()) {
         spdlog::warn("No screenshot: the frame it was asked in failed.");
@@ -2630,13 +2626,8 @@ bool Kataglyphis::VulkanRenderer::submitScreenshot(Texture &target, bool keep)
         .drawsEditor = false };
     const bool recorded = update_uniform_buffers(image_index) && record_commands(image_index, &shot);
     if (recorded && keep) {
-        screenshotCapture.recordOutput(device,
-          commandBuffer,
-          shot.image,
-          shot.extent,
-          shot.format,
-          shot.finalLayout,
-          device_lost_detected);
+        screenshotCapture.recordOutput(
+          device, commandBuffer, shot.image, shot.extent, shot.format, shot.finalLayout, device_lost_detected);
     }
     // The shot's queries never reach the profiler, which reads this slot again after the next frame on it.
     gpuTiming.clearPassRecordedMask(image_index);
@@ -2882,9 +2873,9 @@ void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffe
             sceneUBO.fog,
             cloud_shadow_shape);
         // A mean that something else reset, as another scene does, leaves the denoiser nothing to keep.
-        const bool goes_on = pathTracingAccumulatedSamples > 0
-                             && Kataglyphis::VulkanRendererInternals::onlyTheCameraMoved(
-                               pathTracingLastHistory, current_history);
+        const bool goes_on =
+          pathTracingAccumulatedSamples > 0
+          && Kataglyphis::VulkanRendererInternals::onlyTheCameraMoved(pathTracingLastHistory, current_history);
         if (current_history != pathTracingLastHistory) {
             pathTracingAccumulatedSamples = 0;
             pathTracingLastHistory = current_history;

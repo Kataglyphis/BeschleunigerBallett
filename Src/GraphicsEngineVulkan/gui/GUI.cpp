@@ -1686,8 +1686,8 @@ void GUI::renderRenderInspector()
         studioPropertyLabel(
           "Firefly clamp", "The brightest a sample may be: less noise, but a darker picture; 0 turns it off");
         studioSlider("##clamp_sample", &guiRendererSharedVars.pathTracingClampSample, 0.0F, 100.0F, "%.1f");
-        studioPropertyLabel("Denoise",
-          "Filters the picture along its surfaces while it holds few samples; a grown mean stays as it is");
+        studioPropertyLabel(
+          "Denoise", "Filters the picture along its surfaces while it holds few samples; a grown mean stays as it is");
         studioToggle("##denoise", &guiRendererSharedVars.pathTracingDenoise);
         studioPropertyLabel(
           "Lens radius", "Depth of field, in scene units: a wider lens blurs more off the focus; 0 is a pinhole");

@@ -121,8 +121,8 @@ TEST(BuildIntegrity, FrameSubmitWaitsWhereTheSwapchainImageIsFirstUsed)
       << "an output is the acquired swapchain image unless its maker says otherwise";
     const std::size_t takeover = output->find("void recordOutputTakeover(");
     ASSERT_NE(takeover, std::string::npos) << "recordOutputTakeover not found";
-    EXPECT_NE(output->substr(takeover, output->find("\n}", takeover) - takeover).find("output.firstWait"),
-      std::string::npos)
+    EXPECT_NE(
+      output->substr(takeover, output->find("\n}", takeover) - takeover).find("output.firstWait"), std::string::npos)
       << "the UNDEFINED transition of the swapchain image must take its source stage from the acquire wait, "
          "or the transition can run before the presentation engine releases the image";
 

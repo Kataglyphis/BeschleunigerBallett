@@ -54,8 +54,8 @@ TEST(SceneSettingsDrift, TheHdrRowsStartAndEndWhereOxidantsDo)
     EXPECT_FALSE(defaults.hdr);
     EXPECT_EQ(defaults.hdr_paper_white, rust.paper_white);
     EXPECT_EQ(defaults.hdr_peak, rust.peak);
-    EXPECT_EQ(rust.paper_white_range,
-      (std::array<float, 2>{ FrontendShared::kMinPaperWhite, FrontendShared::kMaxPaperWhite }));
+    EXPECT_EQ(
+      rust.paper_white_range, (std::array<float, 2>{ FrontendShared::kMinPaperWhite, FrontendShared::kMaxPaperWhite }));
     EXPECT_EQ(rust.peak_range, (std::array<float, 2>{ FrontendShared::kMinPeak, FrontendShared::kMaxPeak }));
     const Kataglyphis::VulkanRendererInternals::HdrShown shown =
       Kataglyphis::VulkanRendererInternals::hdrShown(200.0F, 1000.0F);
