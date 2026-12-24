@@ -24,9 +24,12 @@ file(
 if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
   set(_pass "-clang:")
   set(_as_cxx "-TP")
+  set(_file_deps "-clang:-fmodule-file-deps")
 else()
   set(_pass "")
   set(_as_cxx "-xc++")
+  # Unused, so an error, where sccache preprocesses without a dependency file.
+  set(_file_deps "SHELL:--start-no-unused-arguments -fmodule-file-deps --end-no-unused-arguments")
 endif()
 
 # This directory's compile rule: a module map in, a module file out.
@@ -38,9 +41,9 @@ add_library(VulkanHeaderModule OBJECT "${_map}")
 # No launcher: sccache does not know this compile.
 set_target_properties(VulkanHeaderModule PROPERTIES CXX_SCAN_FOR_MODULES OFF CXX_COMPILER_LAUNCHER "")
 
-# The module and what imports it need the same flags, so it takes the engine's, but for the option that names its file.
+# The module and what imports it need the same flags, so it takes the engine's, but for the options about its file.
 set(_flags "$<TARGET_PROPERTY:VulkanEngineCore,COMPILE_OPTIONS>")
-target_compile_options(VulkanHeaderModule PRIVATE "$<FILTER:${_flags},EXCLUDE,-fmodule-file=>")
+target_compile_options(VulkanHeaderModule PRIVATE "$<FILTER:${_flags},EXCLUDE,-fmodule-file>")
 target_compile_definitions(VulkanHeaderModule PRIVATE "$<TARGET_PROPERTY:VulkanEngineCore,COMPILE_DEFINITIONS>")
 target_include_directories(VulkanHeaderModule SYSTEM PRIVATE ${Vulkan_INCLUDE_DIRS})
 
@@ -51,7 +54,7 @@ target_compile_options(
          "$<$<COMPILE_LANGUAGE:CXX>:${_pass}-fno-implicit-module-maps>"
          "$<$<COMPILE_LANGUAGE:CXX>:${_pass}-fmodule-map-file=${_map}>"
          "$<$<COMPILE_LANGUAGE:CXX>:${_pass}-fmodule-file=vulkan_hpp=$<TARGET_OBJECTS:VulkanHeaderModule>>"
-         "$<$<COMPILE_LANGUAGE:CXX>:${_pass}-fmodule-file-deps>")
+         "$<$<COMPILE_LANGUAGE:CXX>:${_file_deps}>")
 # A custom target, because an object library alone would not finish before the engine's first compile.
 add_custom_target(vulkan_header_module_built DEPENDS "$<TARGET_OBJECTS:VulkanHeaderModule>")
 add_dependencies(VulkanEngineCore vulkan_header_module_built)
