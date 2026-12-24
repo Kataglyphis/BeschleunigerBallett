@@ -412,6 +412,8 @@ class VulkanRenderer
     void recordCloudsStage(const RenderStageFrame &frame);
     void recordCloudUpsampleStage(const RenderStageFrame &frame);
     void recordTemporalStage(const RenderStageFrame &frame);
+    /// What the camera sees this frame; none while culling is off.
+    [[nodiscard]] std::optional<FrustumPlanes> cameraFrustum() const;
     void recordPostStage(const RenderStageFrame &frame);
     // The one rule post and the fxaa stage decide this frame's target by.
     [[nodiscard]] bool fxaaFiltersFrame(const RenderStageFrame &frame) const;

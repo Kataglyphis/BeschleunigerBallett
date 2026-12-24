@@ -86,7 +86,9 @@ tonemap: the C++ engine compiles only its `fs_main`, behind `post.slang`'s
 bytes). `third_party/OxidANT/shaders/histogram/histogram.slang` is auto exposure: the C++ engine dispatches its three kernels as they are,
 over the same two-float exposure buffer `post.slang` reads, and `third_party/OxidANT/shaders/bloom/bloom.slang` is bloom, whose three fragment
 entries the C++ engine compiles behind `post.slang`'s vertex, as `third_party/OxidANT/shaders/ssao/ssao.slang`'s occlusion and blur
-and `third_party/OxidANT/shaders/taa/taa.slang`'s two resolves, of the scene alone and under its clouds
+and `third_party/OxidANT/shaders/taa/taa.slang`'s two resolves, of the scene alone and under its clouds.
+`third_party/OxidANT/shaders/motion/motion.slang`'s fragment shades the motion picture behind
+`Resources/ShadersSlang/motion/moved_mesh.slang`'s vertices, which the C++ engine has posed already
 ([`post-processing.md`](post-processing.md)). Every other source compiles to one target. `third_party/OxidANT/shaders/tonemap/tonemap.slang` (WGSL) and `Resources/ShadersSlang/post/post.slang` (SPIR-V) look
 like one pass but are separate sources: the C++ side's `Resources/ShadersSlang/post/post.slang`
 also composites clouds via push constants, so it never merged with the Rust
@@ -113,6 +115,8 @@ tonemap shader.
 | `third_party/OxidANT/shaders/gpu_cull/gpu_cull.slang` | wgsl |
 | `third_party/OxidANT/shaders/histogram/histogram.slang` | both |
 | `third_party/OxidANT/shaders/ibl/ibl.slang` | both |
+| `third_party/OxidANT/shaders/motion/motion.slang` | both |
+| `Resources/ShadersSlang/motion/moved_mesh.slang` | spirv |
 | `third_party/OxidANT/shaders/occlusion_bbox/occlusion_bbox.slang` | wgsl |
 | `Resources/ShadersSlang/path_tracing/path_tracing.slang` | spirv |
 | `Resources/ShadersSlang/post/post.slang` | spirv |
@@ -203,6 +207,7 @@ so a module that only its vector kernel imports still shows both targets.
 | `Resources/ShadersSlang/common/material_fetch.slang` | spirv |
 | `Resources/ShadersSlang/common/material_rules.slang` | spirv |
 | `Resources/ShadersSlang/common/material_textures.slang` | spirv |
+| `third_party/OxidANT/shaders/common/motion_picture.slang` | both |
 | `third_party/OxidANT/shaders/common/noise.slang` | both |
 | `third_party/OxidANT/shaders/common/path_estimator.slang` | both |
 | `third_party/OxidANT/shaders/common/path_integrator.slang` | both |
