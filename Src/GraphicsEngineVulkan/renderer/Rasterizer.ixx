@@ -2,6 +2,7 @@ module;
 #include <functional>
 #include <optional>
 
+#include "renderer/CullUniforms.hpp"
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
 #include <glm/glm.hpp>
 #include <memory>
@@ -17,6 +18,8 @@ import kataglyphis.vulkan.command_buffer_manager;
 import kataglyphis.vulkan.texture;
 import kataglyphis.vulkan.scene;
 import kataglyphis.vulkan.frustum;
+import kataglyphis.vulkan.mesh_draw_recorder;
+import kataglyphis.vulkan.occlusion_culler;
 
 export namespace Kataglyphis::VulkanRendererInternals {
 
@@ -61,6 +64,9 @@ class Rasterizer
 
     void setPushConstant(PushConstantRasterizer push_constant);
 
+    /// What a frame with an OcclusionCuller draws the opaque meshes with; made once, kept through a hot reload.
+    void createIndirectPipelines();
+
     /// `cameraFrustum` culls meshes whose world-space bounds fall entirely
     /// outside the view. Pass std::nullopt to draw everything - and note that
     /// the SHADOW pass must do exactly that: geometry behind or beside the
@@ -71,6 +77,8 @@ class Rasterizer
     /// `sceneColor` is the HDR target every frame in flight shares, so its barrier waits out the last frame's reads.
     /// `depthFromPrepass` draws over SSAO's prepass depth, read-only, instead of this pass's own depth buffer:
     /// recordDepthPrepass wrote the same opaque and MASK depth, so the pass tests against it and never writes.
+    /// `culler`, whose beginFrame said yes, draws the opaque meshes in two halves, without what nearer ones hide; over
+    /// the prepass depth, which it has drawn like that, the pass draws what the prepass did.
     void recordCommands(vk::CommandBuffer &commandBuffer,
       Kataglyphis::Texture &sceneColor,
       Kataglyphis::Scene *scene,
@@ -78,15 +86,17 @@ class Rasterizer
       const glm::vec3 &eye,
       const std::optional<FrustumPlanes> &cameraFrustum = std::nullopt,
       const std::function<void(vk::CommandBuffer)> &drawSky = {},
-      bool depthFromPrepass = false);
+      bool depthFromPrepass = false,
+      OcclusionCuller *culler = nullptr);
 
     /// The opaque and MASK meshes' depth alone, for SSAO before the forward pass shades; culled as recordCommands culls.
     void recordDepthPrepass(vk::CommandBuffer &commandBuffer,
       Kataglyphis::Scene *scene,
       std::span<const vk::DescriptorSet> descriptorSets,
-      const std::optional<FrustumPlanes> &cameraFrustum = std::nullopt);
+      const std::optional<FrustumPlanes> &cameraFrustum = std::nullopt,
+      OcclusionCuller *culler = nullptr);
 
-    /// Meshes drawn / considered by the most recent recordCommands call.
+    /// Meshes drawn / considered by the most recent recordCommands call; the culler counts what the GPU drew.
     /// Reset at the start of each call, so a frame that records nothing
     /// reports zeros rather than stale counts from the previous frame.
     unsigned int getMeshesDrawn() const { return meshesDrawn; }
@@ -109,6 +119,9 @@ class Rasterizer
     static constexpr vk::Format OFFSCREEN_FORMAT = vk::Format::eR16G16B16A16Sfloat;
 
   private:
+    // The passes over the opaque and MASK meshes.
+    enum class OpaquePass { Forward, ForwardOverPrepass, DepthPrepass };
+
     unsigned int meshesDrawn{ 0 };
     unsigned int meshesConsidered{ 0 };
     std::shared_ptr<VulkanDevice> device{ nullptr };
@@ -131,13 +144,26 @@ class Rasterizer
     vk::Pipeline transparent_pipeline{};
     // SSAO's depth prepass; shares pipeline_layout.
     vk::Pipeline prepass_pipeline{};
+    // The three opaque ones for indirect calls, null until createIndirectPipelines; they share pipeline_layout.
+    vk::Pipeline graphics_pipeline_indirect{};
+    vk::Pipeline graphics_pipeline_prepass_depth_indirect{};
+    vk::Pipeline prepass_pipeline_indirect{};
     vk::PipelineLayout pipeline_layout{};
 
     void createTextures(vk::CommandPool commandPool);
     void releaseFrameTextures();
     void createGraphicsPipeline(std::span<const vk::DescriptorSetLayout> descriptorSetLayouts);
-    // Every pipeline made over pipeline_layout but graphics_pipeline: BLEND, the prepass and the forward variant.
+    [[nodiscard]] vk::Pipeline buildOpaquePipeline(OpaquePass pass, bool indirect, const char *name) const;
+    // Every pipeline made over pipeline_layout but graphics_pipeline.
     void destroyDerivedPipelines();
+    // The pass's opaque meshes, all of them without a culler; binds the pipeline and the sets.
+    MeshDrawStats recordOpaque(vk::CommandBuffer commandBuffer,
+      OpaquePass pass,
+      DrawList list,
+      Kataglyphis::Scene *scene,
+      std::span<const vk::DescriptorSet> descriptorSets,
+      const std::optional<FrustumPlanes> &cameraFrustum,
+      const OcclusionCuller *culler);
     void createPushConstantRange();
 };
 }// namespace Kataglyphis::VulkanRendererInternals

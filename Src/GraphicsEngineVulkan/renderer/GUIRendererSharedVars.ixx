@@ -218,6 +218,9 @@ struct VisibilityStats
     unsigned int shadow_casters_drawn = 0;
     /// Shadow casters the cascade pass considered, culled or not.
     unsigned int shadow_casters_total = 0;
+    /// What occlusion culling drew of the meshes it found in the frustum, counted by the GPU a swapchain cycle ago.
+    unsigned int occlusion_drawn = 0;
+    unsigned int occlusion_considered = 0;
 };
 
 /// The part of the swapchain image the docked GUI leaves to the scene, in fractions (0..1) of its width and
@@ -256,6 +259,8 @@ struct GUIRendererSharedVars
     /// (CascadedShadowMap::recordCommands), so the checkbox answers "is
     /// culling why this is missing" for shadows too.
     bool frustum_culling_enabled = true;
+    // The raster paths skip what nearer surfaces hide, drawing from the GPU's own lists; off, as in OxidANT.
+    bool occlusion_culling_enabled = false;
 
     // Always by default: forward has no MSAA yet, so FXAA is the only anti-aliasing a raster frame gets.
     FxaaMode fxaaMode = FxaaMode::Always;
@@ -395,6 +400,8 @@ struct RendererFeedback
     bool gradesColors = false;
     /// The surface takes colours above white, so the HDR rows work.
     bool offersHdr = false;
+    /// The device can draw what a shader listed, so the Occlusion row works.
+    bool offersOcclusionCulling = false;
 
     /// Samples per pixel in the path tracer's running mean after the last frame it traced.
     uint64_t pathTracingAccumulatedSamples = 0;

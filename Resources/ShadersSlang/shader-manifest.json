@@ -146,6 +146,32 @@
       ]
     },
     {
+      "_comment": "One level of the depth pyramid that OxidANT's box_cull.slang reads (SPIR-V only).",
+      "file": "culling/hi_z_build.slang",
+      "entry": "hi_z_main",
+      "stage": "compute",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "_comment": "Which draws of the raster passes run, before and after the pyramid (SPIR-V only).",
+      "file": "culling/occlusion_cull.slang",
+      "entry": "early_main",
+      "stage": "compute",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "file": "culling/occlusion_cull.slang",
+      "entry": "late_main",
+      "stage": "compute",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
       "_comment": "Forward rasterizer (SPIR-V only).",
       "file": "rasterizer/rasterizer.slang",
       "entry": "vs_main",
@@ -172,6 +198,31 @@
       ]
     },
     {
+      "_comment": "The forward passes for the draws of an indirect call (SPIR-V only).",
+      "file": "rasterizer/rasterizer.slang",
+      "entry": "vs_indirect",
+      "stage": "vertex",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "file": "rasterizer/rasterizer.slang",
+      "entry": "fs_indirect",
+      "stage": "fragment",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "file": "rasterizer/rasterizer.slang",
+      "entry": "fs_depth_prepass_indirect",
+      "stage": "fragment",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
       "_comment": "fs_main and fs_depth_prepass without NonUniformResourceIndex, which a device lacking shaderSampledImageArrayNonUniformIndexing loads.",
       "file": "rasterizer/rasterizer_uniform_index.slang",
       "entry": "fs_main",
@@ -183,6 +234,22 @@
     {
       "file": "rasterizer/rasterizer_uniform_index.slang",
       "entry": "fs_depth_prepass",
+      "stage": "fragment",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "file": "rasterizer/rasterizer_uniform_index.slang",
+      "entry": "fs_indirect",
+      "stage": "fragment",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "file": "rasterizer/rasterizer_uniform_index.slang",
+      "entry": "fs_depth_prepass_indirect",
       "stage": "fragment",
       "targets": [
         "spirv"
@@ -222,9 +289,34 @@
       ]
     },
     {
+      "_comment": "The G-buffer pass for the draws of an indirect call (SPIR-V only).",
+      "file": "deferred/deferred.slang",
+      "entry": "geometry_vs_indirect",
+      "stage": "vertex",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "file": "deferred/deferred.slang",
+      "entry": "geometry_fs_indirect",
+      "stage": "fragment",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
       "_comment": "geometry_fs_main without NonUniformResourceIndex, which a device lacking shaderSampledImageArrayNonUniformIndexing loads.",
       "file": "deferred/deferred_uniform_index.slang",
       "entry": "geometry_fs_main",
+      "stage": "fragment",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "file": "deferred/deferred_uniform_index.slang",
+      "entry": "geometry_fs_indirect",
       "stage": "fragment",
       "targets": [
         "spirv"

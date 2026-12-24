@@ -19,6 +19,7 @@
 #include "common/Utilities.hpp"
 #include "common/host_device_shared_vars.hpp"
 #include "gui/DoubleClickWindow.hpp"
+#include "renderer/OcclusionSummary.hpp"
 #include "scene/atmospheric_effects/clouds/CloudDispatch.hpp"
 
 #include <GLFW/glfw3.h>
@@ -1719,6 +1720,21 @@ void GUI::renderRenderInspector()
     // Wrong culling has no visual signature beyond missing geometry; the switch tells whether it is the cause.
     sectionHeader("FRUSTUM CULLING", "##frustum_culling", &guiRendererSharedVars.frustum_culling_enabled);
     mutedWrappedText("Off draws every mesh and shadow caster. The profiler's Visibility tab counts both.");
+
+    sectionHeader("OCCLUSION CULLING");
+    if (beginStudioProperties("##occlusion_culling", propertyLabelWidth())) {
+        studioBeginDisabled(!rendererFeedback.offersOcclusionCulling);
+        studioPropertyLabel("Occlusion", "Skips what nearer surfaces hide");
+        studioToggle("##occlusion", &guiRendererSharedVars.occlusion_culling_enabled);
+        studioEndDisabled();
+        endStudioProperties();
+    }
+    const auto &visibility = rendererFeedback.visibility;
+    mutedWrappedText(Kataglyphis::occlusionSummary(
+      rendererFeedback.offersOcclusionCulling && guiRendererSharedVars.occlusion_culling_enabled,
+      visibility.occlusion_drawn,
+      visibility.occlusion_considered)
+        .c_str());
 
     renderAdapterRows();
 

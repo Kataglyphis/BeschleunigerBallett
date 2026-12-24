@@ -41,10 +41,27 @@ RasterVsOut vs_main(
     return raster_geometry_vs(globalUBO, pc_raster, positions, normal, color, tex_coords, tangent, tex_coords1);
 }
 
-[shader("fragment")]
-float4 fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, bool isFrontFace : SV_IsFrontFace) : SV_Target
+// An indirect call's draw has its record's number as first instance; SV_InstanceID would need draw parameters for it.
+[shader("vertex")]
+IndirectVsOut vs_indirect(
+    float3 positions : POSITION,
+    float3 normal : NORMAL,
+    float4 color : COLOR,
+    float2 tex_coords : TEXCOORD0,
+    float4 tangent : TANGENT,
+    float2 tex_coords1 : TEXCOORD1,
+    uint record : SV_VulkanInstanceID)
 {
-    ObjectDescription obj = fetch_object_description(pc_raster.objectIndex);
+    PushConstantRasterizer own = culled_draw_constants(pc_raster, record);
+    IndirectVsOut o;
+    o.surface = raster_geometry_vs(globalUBO, own, positions, normal, color, tex_coords, tangent, tex_coords1);
+    o.objectIndex = own.objectIndex;
+    return o;
+}
+
+float4 shaded(RasterVsOut In, uint objectIndex, uint primitiveID, bool isFrontFace)
+{
+    ObjectDescription obj = fetch_object_description(objectIndex);
     ObjMaterial material = fetch_material(obj, primitiveID);
 
     float3 L = normalize(-sceneUBO.dirLight.direction.xyz);
@@ -122,11 +139,22 @@ float4 fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, bool isFrontFa
                               In.worldPosition),
                   coverage);
 }
-// SSAO's depth on the forward path, drawn before fs_main shades: the opaque and MASK fragments it keeps.
+
 [shader("fragment")]
-void fs_depth_prepass(RasterVsOut In, uint primitiveID : SV_PrimitiveID)
+float4 fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, bool isFrontFace : SV_IsFrontFace) : SV_Target
 {
-    ObjectDescription obj = fetch_object_description(pc_raster.objectIndex);
+    return shaded(In, pc_raster.objectIndex, primitiveID, isFrontFace);
+}
+
+[shader("fragment")]
+float4 fs_indirect(IndirectVsOut In, uint primitiveID : SV_PrimitiveID, bool isFrontFace : SV_IsFrontFace) : SV_Target
+{
+    return shaded(In.surface, In.objectIndex, primitiveID, isFrontFace);
+}
+
+void discard_masked_out(RasterVsOut In, uint objectIndex, uint primitiveID)
+{
+    ObjectDescription obj = fetch_object_description(objectIndex);
     ObjMaterial material = fetch_material(obj, primitiveID);
     float mipBias = sceneUBO.screenOcclusion.w;
     float sampledAlpha = In.fragmentColor.a;
@@ -138,4 +166,17 @@ void fs_depth_prepass(RasterVsOut In, uint primitiveID : SV_PrimitiveID)
         sampledAlpha *= textures[material_texture_index(textureId)].SampleBias(textureSamplers[material_texture_index(textureId)], base_color_uv(In.texCoords, material), mipBias).a;
     }
     if (material_masked_out(material, sampledAlpha)) discard;
+}
+
+// SSAO's depth on the forward path, drawn before fs_main shades: the opaque and MASK fragments it keeps.
+[shader("fragment")]
+void fs_depth_prepass(RasterVsOut In, uint primitiveID : SV_PrimitiveID)
+{
+    discard_masked_out(In, pc_raster.objectIndex, primitiveID);
+}
+
+[shader("fragment")]
+void fs_depth_prepass_indirect(IndirectVsOut In, uint primitiveID : SV_PrimitiveID)
+{
+    discard_masked_out(In.surface, In.objectIndex, primitiveID);
 }

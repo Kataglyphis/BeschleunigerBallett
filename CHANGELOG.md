@@ -12,6 +12,15 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Added (2026-12-24, occlusion culling)
+
+- **The raster modes can skip meshes that nearer surfaces hide.** The Renderer tab's new "Occlusion" is off by default.
+  The GPU draws what the last frame showed, makes a depth pyramid of it, and then draws what the pyramid does not hide.
+  Nothing is missing for a frame when the camera turns ([Occlusion culling](docs/source/occlusion-culling.md)).
+- The meshes are drawn by indirect calls, one for neighbours of the same cull mode. A device without indirect draws keeps
+  the CPU's path. Transparent meshes and those a clip poses stay there too. The scene's geometry is in memory twice while
+  the switch is on. What the device has no memory for the CPU draws.
+
 ### Added (2026-12-24, HDR output)
 
 - **The engine shows highlights brighter than white on an HDR display.** POST has a new "HDR" switch, off by default, with

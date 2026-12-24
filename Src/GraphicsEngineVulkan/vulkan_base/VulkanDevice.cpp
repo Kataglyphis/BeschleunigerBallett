@@ -10,6 +10,7 @@ module;
 #include "spdlog/spdlog.h"
 #include "vulkan_base/PhysicalDeviceChoices.hpp"
 #include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -19,6 +20,7 @@ module;
 #include <string>
 #include <utility>
 #include <vector>
+#include <vk_mem_alloc.h>
 #include <vulkan/vulkan.hpp>
 
 module kataglyphis.vulkan.device;
@@ -245,13 +247,31 @@ void Kataglyphis::VulkanDevice::get_physical_device()
       adapterClassName(adapter_list[adapter_in_use].type));
     spdlog::info("Vulkan GPU selection mode: {}", gpuSelectionModeToString(selection_mode));
 
+    vk::PhysicalDeviceVulkan13Properties vulkan13_properties{};
     vk::PhysicalDeviceVulkan11Properties vulkan11_properties{};
+    vulkan11_properties.pNext = &vulkan13_properties;
     vk::PhysicalDeviceProperties2 properties2{};
     properties2.pNext = &vulkan11_properties;
     physical_device.getProperties2(&properties2);
     maxMultiviewViewCount = vulkan11_properties.maxMultiviewViewCount;
+    maxBufferBytes = std::min(vulkan11_properties.maxMemoryAllocationSize, vulkan13_properties.maxBufferSize);
     spdlog::default_logger_raw()->log(
       spdlog::level::info, std::string("Device maxMultiviewViewCount: ") + std::to_string(maxMultiviewViewCount));
+}
+
+vk::DeviceSize Kataglyphis::VulkanDevice::freeDeviceMemory() const
+{
+    const VkPhysicalDeviceMemoryProperties *memory = nullptr;
+    vmaGetMemoryProperties(getVmaAllocator(), &memory);
+    std::array<VmaBudget, VK_MAX_MEMORY_HEAPS> budgets{};
+    vmaGetHeapBudgets(getVmaAllocator(), budgets.data());
+    vk::DeviceSize free = 0;
+    for (uint32_t heap = 0; heap < memory->memoryHeapCount; ++heap) {
+        if ((memory->memoryHeaps[heap].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) == 0) { continue; }
+        const VmaBudget &budget = budgets.at(heap);
+        free = std::max(free, budget.budget - std::min(budget.budget, budget.usage));
+    }
+    return free;
 }
 
 void Kataglyphis::VulkanDevice::create_logical_device()
@@ -345,6 +365,7 @@ void Kataglyphis::VulkanDevice::create_logical_device()
       available_features12.shaderSampledImageArrayNonUniformIndexing;
     // Always VK_TRUE here: unusable_reason() rejected every device without it; the upload queue counts its fills on it.
     features12.timelineSemaphore = available_features12.timelineSemaphore;
+    features12.drawIndirectCount = available_features12.drawIndirectCount;
 
     vk::PhysicalDeviceVulkan11Features features11{};
     features11.pNext = &features12;
@@ -367,6 +388,9 @@ void Kataglyphis::VulkanDevice::create_logical_device()
     features2.features.depthClamp = available_features2.features.depthClamp;
     // Selection rejects a device without it: the punctual lights' cube shadow maps are one cube-array view.
     features2.features.imageCubeArray = available_features2.features.imageCubeArray;
+    // indirectDrawsFor picks what the occlusion culling draws with from these two and drawIndirectCount.
+    features2.features.multiDrawIndirect = available_features2.features.multiDrawIndirect;
+    features2.features.drawIndirectFirstInstance = available_features2.features.drawIndirectFirstInstance;
     // OxidANT's loader hands a KTX2 over as blocks only in a family blockSupport counts, which needs its feature on.
     features2.features.textureCompressionBC = available_features2.features.textureCompressionBC;
     features2.features.textureCompressionETC2 = available_features2.features.textureCompressionETC2;
@@ -401,6 +425,11 @@ void Kataglyphis::VulkanDevice::create_logical_device()
       deviceMaterialTextureIndexing == MaterialTextureIndexing::None ? spdlog::level::warn : spdlog::level::info,
       "{}",
       materialTextureIndexingLogLine(deviceMaterialTextureIndexing));
+    deviceIndirectDraws = indirectDrawsFor(available_features2.features,
+      available_features12,
+      antfrastructure::environment::flag("KATAGLYPHIS_NO_DRAW_COUNT"),
+      antfrastructure::environment::flag("KATAGLYPHIS_NO_INDIRECT_DRAWS"));
+    spdlog::info("{}", indirectDrawsLogLine(deviceIndirectDraws));
     deviceMaxSamplerAnisotropy = device_properties.limits.maxSamplerAnisotropy;
     blockSupport = blockSupportFrom(available_features2.features,
       device_properties.limits.maxImageDimension2D,

@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -11,9 +12,11 @@
 #include <regex>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "BuildIntegrityScan.hpp"
+#include "renderer/CullUniforms.hpp"
 #include "renderer/PathTracingDispatch.hpp"
 #include "renderer/PoseDispatch.hpp"
 
@@ -326,6 +329,23 @@ TEST(BuildIntegrity, PoseDispatchMatchesTheShaderWorkgroupSize)
       << pose_path.string() << "'s X does not match PoseDispatch.hpp's kPoseWorkgroupSize";
     EXPECT_EQ((*threads)[1], 1) << pose_path.string() << " poses a line of vertices, so Y must be 1";
     EXPECT_EQ((*threads)[2], 1) << pose_path.string() << " poses a line of vertices, so Z must be 1";
+}
+
+// The culling passes' own: a larger one would leave draws untested and texels of the pyramid unwritten.
+TEST(BuildIntegrity, CullingDispatchesMatchTheShadersWorkgroupSizes)
+{
+    ASSERT_FALSE(repoRoot().empty()) << "could not locate the repository root";
+    using Kataglyphis::VulkanRendererInternals::kCullWorkgroupSize;
+    using Kataglyphis::VulkanRendererInternals::kHiZWorkgroupEdge;
+    const std::array<std::pair<const char *, std::array<int, 3>>, 2> passes = { {
+      { "hi_z_build.slang", { static_cast<int>(kHiZWorkgroupEdge), static_cast<int>(kHiZWorkgroupEdge), 1 } },
+      { "occlusion_cull.slang", { static_cast<int>(kCullWorkgroupSize), 1, 1 } },
+    } };
+    for (const auto &[file, expected] : passes) {
+        const auto threads = parse_numthreads(slangRoot() / "culling" / file);
+        ASSERT_TRUE(threads.has_value()) << "no [numthreads(...)] attribute found in " << file;
+        EXPECT_EQ(*threads, expected) << file << " and CullUniforms.hpp name different workgroup sizes";
+    }
 }
 
 // TMin and TMax assume a unit bounce direction (see docs/source/path-tracing.md's Bounce bullet).

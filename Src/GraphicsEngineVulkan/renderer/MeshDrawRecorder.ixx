@@ -102,8 +102,26 @@ MeshDrawStats walkSceneMeshes(vk::CommandBuffer commandBuffer,
 /// The winding a model's front faces have on the screen, before a mesh's pose reverses it.
 vk::FrontFace modelFrontFace(const glm::mat4 &modelMatrix);
 
+/// The dynamic state one mesh's draw needs, which an indirect call's draws have to share.
+struct MeshCulling
+{
+    vk::CullModeFlagBits mode = vk::CullModeFlagBits::eBack;
+    vk::FrontFace frontFace = vk::FrontFace::eCounterClockwise;
+};
+
+MeshCulling meshCulling(const Mesh *mesh, vk::FrontFace modelFace);
+void setMeshCulling(vk::CommandBuffer commandBuffer, const MeshCulling &culling);
 /// The dynamic cull mode and front face of one mesh's draw.
 void setMeshCulling(vk::CommandBuffer commandBuffer, const Mesh *mesh, vk::FrontFace modelFace);
+
+/// One mesh's own draw, as recordSceneMeshDraws records it; `objectIndex` is the scene's flat mesh index.
+void recordMeshDraw(vk::CommandBuffer commandBuffer,
+  vk::PipelineLayout pipelineLayout,
+  vk::ShaderStageFlags pushConstantStages,
+  Mesh &mesh,
+  const glm::mat4 &modelMatrix,
+  uint32_t objectIndex,
+  PushConstantRasterizer &pushConstant);
 
 /// Forward/deferred rasterization's use of walkSceneMeshes: seeds
 /// `pushConstant`'s model per model, culls against one camera

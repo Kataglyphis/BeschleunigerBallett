@@ -55,10 +55,27 @@ RasterVsOut geometry_vs_main(
     return raster_geometry_vs(globalUBO, pc_raster, positions, normal, color, tex_coords, tangent, tex_coords1);
 }
 
-[shader("fragment")]
-GBufferOut geometry_fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, bool isFrontFace : SV_IsFrontFace)
+// For an indirect call's draws, as rasterizer.slang's vs_indirect.
+[shader("vertex")]
+IndirectVsOut geometry_vs_indirect(
+    float3 positions : POSITION,
+    float3 normal : NORMAL,
+    float4 color : COLOR,
+    float2 tex_coords : TEXCOORD0,
+    float4 tangent : TANGENT,
+    float2 tex_coords1 : TEXCOORD1,
+    uint record : SV_VulkanInstanceID)
 {
-    ObjectDescription obj = fetch_object_description(pc_raster.objectIndex);
+    PushConstantRasterizer own = culled_draw_constants(pc_raster, record);
+    IndirectVsOut o;
+    o.surface = raster_geometry_vs(globalUBO, own, positions, normal, color, tex_coords, tangent, tex_coords1);
+    o.objectIndex = own.objectIndex;
+    return o;
+}
+
+GBufferOut packed_surface(RasterVsOut In, uint objectIndex, uint primitiveID, bool isFrontFace)
+{
+    ObjectDescription obj = fetch_object_description(objectIndex);
     ObjMaterial material = fetch_material(obj, primitiveID);
 
     // Only doubleSided materials and an unsure winding disable culling; the lighting pass has no SV_IsFrontFace.
@@ -111,6 +128,18 @@ GBufferOut geometry_fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, b
     g.outMaterial = t.roughnessEmissive;
     g.outDielectric = t.dielectric;
     return g;
+}
+
+[shader("fragment")]
+GBufferOut geometry_fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, bool isFrontFace : SV_IsFrontFace)
+{
+    return packed_surface(In, pc_raster.objectIndex, primitiveID, isFrontFace);
+}
+
+[shader("fragment")]
+GBufferOut geometry_fs_indirect(IndirectVsOut In, uint primitiveID : SV_PrimitiveID, bool isFrontFace : SV_IsFrontFace)
+{
+    return packed_surface(In.surface, In.objectIndex, primitiveID, isFrontFace);
 }
 
 // --- Deferred lighting pass ---

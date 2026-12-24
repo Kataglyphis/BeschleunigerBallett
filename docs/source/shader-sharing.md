@@ -105,6 +105,8 @@ tonemap shader.
 | `Resources/ShadersSlang/compute/fog_volume_pass.slang` | spirv |
 | `Resources/ShadersSlang/compute/noise_volume.slang` | spirv |
 | `Resources/ShadersSlang/compute/pose_vertices.slang` | spirv |
+| `Resources/ShadersSlang/culling/hi_z_build.slang` | spirv |
+| `Resources/ShadersSlang/culling/occlusion_cull.slang` | spirv |
 | `Resources/ShadersSlang/deferred/deferred.slang` | spirv |
 | `Resources/ShadersSlang/deferred/deferred_uniform_index.slang` | spirv |
 | `third_party/OxidANT/shaders/depth_resolve/depth_resolve.slang` | wgsl |
@@ -187,6 +189,7 @@ so a module that only its vector kernel imports still shows both targets.
 | `Resources/ShadersSlang/common/ambient_maps.slang` | spirv |
 | `Resources/ShadersSlang/common/base_color.slang` | spirv |
 | `third_party/OxidANT/shaders/common/bloom_filter.slang` | both |
+| `third_party/OxidANT/shaders/common/box_cull.slang` | both |
 | `third_party/OxidANT/shaders/common/brdf.slang` | both |
 | `third_party/OxidANT/shaders/common/brdf_energy_fit.slang` | both |
 | `third_party/OxidANT/shaders/common/camera_ray.slang` | both |
@@ -196,6 +199,7 @@ so a module that only its vector kernel imports still shows both targets.
 | `Resources/ShadersSlang/common/cloud_shadow_map.slang` | spirv |
 | `third_party/OxidANT/shaders/common/cloud_upsample.slang` | both |
 | `third_party/OxidANT/shaders/common/color_lut.slang` | both |
+| `Resources/ShadersSlang/common/culled_draw.slang` | spirv |
 | `third_party/OxidANT/shaders/common/sky_visibility.slang` | both |
 | `third_party/OxidANT/shaders/common/constants.slang` | both |
 | `third_party/OxidANT/shaders/common/contact_shadow.slang` | both |

@@ -12,6 +12,7 @@
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
+#include "renderer/CullUniforms.hpp"
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
 
 #include "common/FormatHelper.hpp"
@@ -34,6 +35,7 @@ import kataglyphis.vulkan.frustum;
 import kataglyphis.vulkan.shader_helper;
 import kataglyphis.vulkan.pipeline_builder;
 import kataglyphis.vulkan.mesh_draw_recorder;
+import kataglyphis.vulkan.occlusion_culler;
 import kataglyphis.vulkan.depth_attachment;
 
 Kataglyphis::VulkanRendererInternals::Rasterizer::Rasterizer() = default;
@@ -83,15 +85,56 @@ auto Kataglyphis::VulkanRendererInternals::buildTransparentScenePipeline(const s
 void Kataglyphis::VulkanRendererInternals::Rasterizer::shaderHotReload(
   std::span<const vk::DescriptorSetLayout> descriptor_set_layouts)
 {
+    const bool draws_indirect = static_cast<bool>(graphics_pipeline_indirect);
     destroyDerivedPipelines();
     Kataglyphis::destroyPipelineAndLayout(device->getLogicalDevice(), graphics_pipeline, pipeline_layout);
     createGraphicsPipeline(descriptor_set_layouts);
+    if (draws_indirect) { createIndirectPipelines(); }
+}
+
+void Kataglyphis::VulkanRendererInternals::Rasterizer::createIndirectPipelines()
+{
+    if (graphics_pipeline_indirect) { return; }
+    graphics_pipeline_indirect = buildOpaquePipeline(OpaquePass::Forward, true, "forward, indirect");
+    graphics_pipeline_prepass_depth_indirect =
+      buildOpaquePipeline(OpaquePass::ForwardOverPrepass, true, "forward over the prepass depth, indirect");
+    prepass_pipeline_indirect = buildOpaquePipeline(OpaquePass::DepthPrepass, true, "depth prepass, indirect");
+}
+
+auto Kataglyphis::VulkanRendererInternals::Rasterizer::recordOpaque(vk::CommandBuffer commandBuffer,
+  OpaquePass pass,
+  DrawList list,
+  Scene *scene,
+  std::span<const vk::DescriptorSet> descriptorSets,
+  const std::optional<FrustumPlanes> &cameraFrustum,
+  const OcclusionCuller *culler) -> MeshDrawStats
+{
+    CulledPass drawn_with{ .layout = pipeline_layout,
+        .pushConstantStages = push_constant_range.stageFlags,
+        .direct = graphics_pipeline,
+        .indirect = graphics_pipeline_indirect };
+    if (pass == OpaquePass::ForwardOverPrepass) {
+        drawn_with.direct = graphics_pipeline_prepass_depth;
+        drawn_with.indirect = graphics_pipeline_prepass_depth_indirect;
+    } else if (pass == OpaquePass::DepthPrepass) {
+        drawn_with.direct = prepass_pipeline;
+        drawn_with.indirect = prepass_pipeline_indirect;
+    }
+    commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, drawn_with.direct);
+    // The set is identical for every mesh: bind once, not per draw.
+    commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pipeline_layout, 0, descriptorSets, nullptr);
+    if (culler != nullptr) {
+        return culler->recordDraws(commandBuffer, list, drawn_with, *scene, cameraFrustum, pushConstant);
+    }
+    return recordSceneMeshDraws(
+      commandBuffer, pipeline_layout, drawn_with.pushConstantStages, scene, cameraFrustum, pushConstant);
 }
 
 void Kataglyphis::VulkanRendererInternals::Rasterizer::recordDepthPrepass(vk::CommandBuffer &commandBuffer,
   Scene *scene,
   std::span<const vk::DescriptorSet> descriptorSets,
-  const std::optional<FrustumPlanes> &cameraFrustum)
+  const std::optional<FrustumPlanes> &cameraFrustum,
+  OcclusionCuller *culler)
 {
     if (descriptorSets.empty()) {
         spdlog::error("Rasterizer::recordDepthPrepass called with an empty shared descriptor set span");
@@ -117,22 +160,24 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordDepthPrepass(vk::Co
         vk::AccessFlagBits2::eDepthStencilAttachmentRead | vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
         depth_aspect));
 
-    const vk::RenderingAttachmentInfo depth_attachment = buildRenderingAttachmentInfo(prepassDepthImage->getImageView(),
-      vk::ImageLayout::eDepthStencilAttachmentOptimal,
-      vk::AttachmentLoadOp::eClear,
-      vk::AttachmentStoreOp::eStore,
-      vk::ClearValue{ vk::ClearDepthStencilValue{ FAR_DEPTH, 0 } });
-    commandBuffer.beginRendering(buildRenderingInfo(extent, {}, &depth_attachment));
-    setFullExtentViewportAndScissor(commandBuffer, extent);
-    commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, prepass_pipeline);
-    commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pipeline_layout, 0, descriptorSets, nullptr);
-    std::ignore = recordSceneMeshDraws(commandBuffer,
-      pipeline_layout,
-      vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment,
-      scene,
-      cameraFrustum,
-      pushConstant);
-    commandBuffer.endRendering();
+    const auto draw = [&](vk::AttachmentLoadOp load, DrawList list) {
+        const vk::RenderingAttachmentInfo depth_attachment =
+          buildRenderingAttachmentInfo(prepassDepthImage->getImageView(),
+            vk::ImageLayout::eDepthStencilAttachmentOptimal,
+            load,
+            vk::AttachmentStoreOp::eStore,
+            vk::ClearValue{ vk::ClearDepthStencilValue{ FAR_DEPTH, 0 } });
+        commandBuffer.beginRendering(buildRenderingInfo(extent, {}, &depth_attachment));
+        setFullExtentViewportAndScissor(commandBuffer, extent);
+        std::ignore =
+          recordOpaque(commandBuffer, OpaquePass::DepthPrepass, list, scene, descriptorSets, cameraFrustum, culler);
+        commandBuffer.endRendering();
+    };
+    draw(vk::AttachmentLoadOp::eClear, DrawList::Early);
+    if (culler != nullptr) {
+        culler->cullAgainst(commandBuffer, depth_image, prepassDepthImage->getImageView(), depth_aspect);
+        draw(vk::AttachmentLoadOp::eLoad, DrawList::Late);
+    }
 
     // SSAO's occlusion pass reads it in its fragment shader.
     recordImageBarrier(commandBuffer,
@@ -156,7 +201,8 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
   const glm::vec3 &eye,
   const std::optional<FrustumPlanes> &cameraFrustum,
   const std::function<void(vk::CommandBuffer)> &drawSky,
-  bool depthFromPrepass)
+  bool depthFromPrepass,
+  OcclusionCuller *culler)
 {
     // Every draw reads set 0, as Clouds::recordComputeCommands' dispatch does.
     if (descriptorSets.empty()) {
@@ -234,17 +280,29 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
 
     setFullExtentViewportAndScissor(commandBuffer, targetExtent);
 
-    commandBuffer.bindPipeline(
-      vk::PipelineBindPoint::eGraphics, depthFromPrepass ? graphics_pipeline_prepass_depth : graphics_pipeline);
-    // The set is identical for every mesh: bind once, not per draw.
-    commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pipeline_layout, 0, descriptorSets, nullptr);
-
-    const MeshDrawStats draw_stats = recordSceneMeshDraws(commandBuffer,
-      pipeline_layout,
-      vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment,
-      scene,
-      cameraFrustum,
-      pushConstant);
+    const OpaquePass pass = depthFromPrepass ? OpaquePass::ForwardOverPrepass : OpaquePass::Forward;
+    const bool in_halves = culler != nullptr && !depthFromPrepass;
+    const MeshDrawStats draw_stats = recordOpaque(
+      commandBuffer, pass, in_halves ? DrawList::Early : DrawList::All, scene, descriptorSets, cameraFrustum, culler);
+    if (in_halves) {
+        commandBuffer.endRendering();
+        culler->cullAgainst(commandBuffer, depth_image, depthBufferImage->getImageView(), depth_aspect);
+        recordImageBarrier(commandBuffer,
+          buildImageMemoryBarrier(offscreen_image,
+            vk::ImageLayout::eColorAttachmentOptimal,
+            vk::ImageLayout::eColorAttachmentOptimal,
+            vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+            vk::AccessFlagBits2::eColorAttachmentWrite,
+            vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+            vk::AccessFlagBits2::eColorAttachmentRead | vk::AccessFlagBits2::eColorAttachmentWrite));
+        vk::RenderingAttachmentInfo color_kept = color_attachment;
+        color_kept.loadOp = vk::AttachmentLoadOp::eLoad;
+        vk::RenderingAttachmentInfo depth_kept = depth_attachment;
+        depth_kept.loadOp = vk::AttachmentLoadOp::eLoad;
+        commandBuffer.beginRendering(
+          buildRenderingInfo(targetExtent, std::span<const vk::RenderingAttachmentInfo>(&color_kept, 1), &depth_kept));
+        std::ignore = recordOpaque(commandBuffer, pass, DrawList::Late, scene, descriptorSets, cameraFrustum, culler);
+    }
     meshesDrawn = draw_stats.drawn;
     meshesConsidered = draw_stats.considered;
 
@@ -304,17 +362,14 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::cleanUp()
 
 void Kataglyphis::VulkanRendererInternals::Rasterizer::destroyDerivedPipelines()
 {
-    if (transparent_pipeline) {
-        device->getLogicalDevice().destroyPipeline(transparent_pipeline);
-        transparent_pipeline = nullptr;
-    }
-    if (prepass_pipeline) {
-        device->getLogicalDevice().destroyPipeline(prepass_pipeline);
-        prepass_pipeline = nullptr;
-    }
-    if (graphics_pipeline_prepass_depth) {
-        device->getLogicalDevice().destroyPipeline(graphics_pipeline_prepass_depth);
-        graphics_pipeline_prepass_depth = nullptr;
+    for (vk::Pipeline *pipeline : { &transparent_pipeline,
+           &prepass_pipeline,
+           &graphics_pipeline_prepass_depth,
+           &graphics_pipeline_indirect,
+           &graphics_pipeline_prepass_depth_indirect,
+           &prepass_pipeline_indirect }) {
+        if (*pipeline) { device->getLogicalDevice().destroyPipeline(*pipeline); }
+        *pipeline = nullptr;
     }
 }
 
@@ -414,20 +469,6 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::createPrepassDepth(vk::Co
 void Kataglyphis::VulkanRendererInternals::Rasterizer::createGraphicsPipeline(
   std::span<const vk::DescriptorSetLayout> descriptorSetLayouts)
 {
-    // Relative path: the engine runs from the repo root.
-    std::string const slang_spv_dir = "Resources/ShadersSlang/build/spirv/rasterizer/";
-
-    ShaderStagePair stages{ device,
-        slang_spv_dir + "rasterizer.vs_main.spv",
-        materialShaderPath(slang_spv_dir + "rasterizer.fs_main.spv", device->materialTextureIndexing()) };
-
-    vk::VertexInputBindingDescription binding_description;
-    binding_description.binding = 0;
-    binding_description.stride = sizeof(Vertex);
-    binding_description.inputRate = vk::VertexInputRate::eVertex;
-
-    const auto attribute_describtions = vertex::getVertexInputAttributeDesc();
-
     const std::array<vk::PushConstantRange, 1> push_constant_ranges = { push_constant_range };
     vk::PipelineLayoutCreateInfo pipeline_layout_create_info =
       buildPipelineLayoutCreateInfo(descriptorSetLayouts, push_constant_ranges);
@@ -436,36 +477,53 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::createGraphicsPipeline(
       "Failed to create pipeline layout!");
     debug::nameObject(device->getLogicalDevice(), pipeline_layout, "forward layout");
 
-    // A tie passes on both, so it goes to the last draw as over the prepass, where every tied draw passes.
-    const auto build_forward = [&](const char *name, bool over_prepass_depth) {
-        PipelineBuilder pipeline_builder;
-        pipeline_builder.setDepthCompareOp(kNearerOrLevel);
-        // Over SSAO's prepass it is never written, since that depth already holds this pass's draws.
-        if (over_prepass_depth) { pipeline_builder.setDepthWrite(false); }
-        return pipeline_builder.setShaderStages({ stages.stages().begin(), stages.stages().end() })
-          .setVertexInput({ binding_description }, { attribute_describtions.begin(), attribute_describtions.end() })
-          .setAlphaBlending(true)
-          // Dynamic, so doubleSided glTF meshes skip back-face culling and mirrored models flip their winding per draw.
-          .setDynamicCulling(true)
-          .setRenderingFormats({ OFFSCREEN_FORMAT }, depth_format)
-          .setDebugName(name)
-          .build(device->getLogicalDevice(), pipeline_layout, device->getPipelineCache());
-    };
-    graphics_pipeline = build_forward("forward", false);
-    graphics_pipeline_prepass_depth = build_forward("forward over the prepass depth", true);
-
+    graphics_pipeline = buildOpaquePipeline(OpaquePass::Forward, false, "forward");
+    graphics_pipeline_prepass_depth =
+      buildOpaquePipeline(OpaquePass::ForwardOverPrepass, false, "forward over the prepass depth");
+    prepass_pipeline = buildOpaquePipeline(OpaquePass::DepthPrepass, false, "depth prepass");
     transparent_pipeline = buildTransparentScenePipeline(device, pipeline_layout, OFFSCREEN_FORMAT, depth_format);
+}
 
-    ShaderStagePair prepass_stages{ device,
-        slang_spv_dir + "rasterizer.vs_main.spv",
-        materialShaderPath(slang_spv_dir + "rasterizer.fs_depth_prepass.spv", device->materialTextureIndexing()) };
-    prepass_pipeline =
-      PipelineBuilder()
-        .setShaderStages({ prepass_stages.stages().begin(), prepass_stages.stages().end() })
-        .setVertexInput({ binding_description }, { attribute_describtions.begin(), attribute_describtions.end() })
-        .setDepthCompareOp(kNearer)
-        .setDynamicCulling(true)
-        .setRenderingFormats({}, depth_format)
-        .setDebugName("depth prepass")
-        .build(device->getLogicalDevice(), pipeline_layout, device->getPipelineCache());
+auto Kataglyphis::VulkanRendererInternals::Rasterizer::buildOpaquePipeline(OpaquePass pass,
+  bool indirect,
+  const char *name) const -> vk::Pipeline
+{
+    // Relative path: the engine runs from the repo root.
+    std::string const slang_spv_dir = "Resources/ShadersSlang/build/spirv/rasterizer/";
+    const MaterialTextureIndexing indexing = device->materialTextureIndexing();
+    const bool shades = pass != OpaquePass::DepthPrepass;
+    std::string fragment_path;
+    if (shades) {
+        fragment_path = indirect ? materialShaderPath(slang_spv_dir + "rasterizer.fs_indirect.spv", indexing)
+                                 : materialShaderPath(slang_spv_dir + "rasterizer.fs_main.spv", indexing);
+    } else {
+        fragment_path = indirect
+                          ? materialShaderPath(slang_spv_dir + "rasterizer.fs_depth_prepass_indirect.spv", indexing)
+                          : materialShaderPath(slang_spv_dir + "rasterizer.fs_depth_prepass.spv", indexing);
+    }
+    ShaderStagePair stages{ device,
+        indirect ? slang_spv_dir + "rasterizer.vs_indirect.spv" : slang_spv_dir + "rasterizer.vs_main.spv",
+        fragment_path };
+
+    vk::VertexInputBindingDescription binding_description;
+    binding_description.binding = 0;
+    binding_description.stride = sizeof(Vertex);
+    binding_description.inputRate = vk::VertexInputRate::eVertex;
+    const auto attribute_descriptions = vertex::getVertexInputAttributeDesc();
+
+    PipelineBuilder pipeline_builder;
+    // A shaded tie passes on both, so it goes to the last draw as over the prepass, where every tied draw passes.
+    pipeline_builder.setDepthCompareOp(shades ? kNearerOrLevel : kNearer);
+    // Over SSAO's prepass it is never written, since that depth already holds this pass's draws.
+    if (pass == OpaquePass::ForwardOverPrepass) { pipeline_builder.setDepthWrite(false); }
+    if (shades) { pipeline_builder.setAlphaBlending(true); }
+    const std::vector<vk::Format> color_formats =
+      shades ? std::vector<vk::Format>{ OFFSCREEN_FORMAT } : std::vector<vk::Format>{};
+    return pipeline_builder.setShaderStages({ stages.stages().begin(), stages.stages().end() })
+      .setVertexInput({ binding_description }, { attribute_descriptions.begin(), attribute_descriptions.end() })
+      // Dynamic, so doubleSided glTF meshes skip back-face culling and mirrored models flip their winding per draw.
+      .setDynamicCulling(true)
+      .setRenderingFormats(color_formats, depth_format)
+      .setDebugName(name)
+      .build(device->getLogicalDevice(), pipeline_layout, device->getPipelineCache());
 }

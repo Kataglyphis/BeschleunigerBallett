@@ -51,6 +51,9 @@ class VulkanDevice
     bool supportsSamplerAnisotropy() const { return deviceSupportsSamplerAnisotropy; };
     // Picked once from the two sampled-image indexing features; material pipelines load materialShaderPath's choice.
     MaterialTextureIndexing materialTextureIndexing() const { return deviceMaterialTextureIndexing; };
+    IndirectDraws indirectDraws() const { return deviceIndirectDraws; };
+    // VkPhysicalDeviceLimits::maxDrawIndirectCount: the records one indirect call may read.
+    uint32_t getMaxDrawIndirectCount() const { return device_properties.limits.maxDrawIndirectCount; };
     // VkPhysicalDeviceLimits::maxSamplerAnisotropy - the ceiling a sampler's
     // maxAnisotropy may request without violating
     // VUID-VkSamplerCreateInfo-anisotropyEnable-01071.
@@ -71,6 +74,10 @@ class VulkanDevice
     uint32_t getMaxImageDimension2D() const { return device_properties.limits.maxImageDimension2D; };
     uint32_t getMaxImageDimension3D() const { return device_properties.limits.maxImageDimension3D; };
     uint32_t getMaxStorageBufferRange() const { return device_properties.limits.maxStorageBufferRange; };
+    // What one buffer may hold: the smaller of maxBufferSize and maxMemoryAllocationSize.
+    vk::DeviceSize getMaxBufferBytes() const { return maxBufferBytes; };
+    // The most that a device-local heap has left by VMA's estimate, which counts this device's allocations alone.
+    [[nodiscard]] vk::DeviceSize freeDeviceMemory() const;
     uint32_t getMaxImageDimensionCube() const { return device_properties.limits.maxImageDimensionCube; };
     // The block families this device samples, enabled at creation, and its maxImageDimension2D: the loader's choice.
     const BlockSupport &getBlockSupport() const { return blockSupport; };
@@ -120,9 +127,11 @@ class VulkanDevice
     bool deviceSupportsImageCubeArray = false;
     bool deviceSupportsSamplerAnisotropy = false;
     MaterialTextureIndexing deviceMaterialTextureIndexing = MaterialTextureIndexing::NonUniform;
+    IndirectDraws deviceIndirectDraws = IndirectDraws::None;
     float deviceMaxSamplerAnisotropy = 1.0F;
     BlockSupport blockSupport{};
     uint32_t maxMultiviewViewCount = 0;
+    vk::DeviceSize maxBufferBytes = 0;
     vk::DeviceSize deviceAddressAlignment{ 1 };
     uint32_t graphics_queue_timestamp_valid_bits{ 0 };
     DeviceDiagnostics diagnostics{};
