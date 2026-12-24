@@ -15,9 +15,9 @@ docs/source/ci.md | avg-sentence | 17.8
 docs/source/ci.md | long-share | 8.4
 docs/source/ci.md | ids-per-k | 0.3
 docs/source/ci.md | bold-per-k | 5.8
-docs/source/clouds.md | avg-sentence | 26.6
+docs/source/clouds.md | avg-sentence | 26.5
 docs/source/clouds.md | long-share | 32.2
-docs/source/clouds.md | ids-per-k | 1.7
+docs/source/clouds.md | ids-per-k | 1.5
 docs/source/clouds.md | bold-per-k | 4.0
 docs/source/code-quality.md | avg-sentence | 22.3
 docs/source/code-quality.md | long-share | 21.5

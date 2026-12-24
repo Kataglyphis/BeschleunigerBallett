@@ -68,13 +68,12 @@ hit distance before its `KHR_materials_unlit` early return: after it, an unlit
 hit kept distance 0, which projected the eye itself, so the march stopped at
 once and a cloud in front of an unlit surface vanished in RT alone. The
 march and the upsample (`kCloudMarchSet`, `kCloudUpsampleSet` in `CloudDispatch.hpp`) share that layout. Each has
-one set per swapchain image. The frame that records writes its own (`Clouds::writeFrameSet`), and no frame in flight
-binds it. So the clouds read whatever depth this frame drew (`VulkanRenderer::drawnSceneDepth`), and no switch of
-the render mode, the raster path or SSAO waits for them.
+one set per swapchain image. The frame that records writes its own set, and no frame in flight binds it. So the clouds
+read whatever depth this frame drew, and no switch of the render mode, the raster path or SSAO waits for them.
 
 Binding 4 matters while the forward path takes four samples ([MSAA](post-processing.md)). Binding 2 is then each pixel's
 nearest sample, and binding 4 the farthest one with the share of samples behind the nearest surface. A pixel that a
-silhouette cuts marches twice, to either depth, and mixes the two by that share, as OxidANT's `cloud_march.slang` does.
+silhouette cuts marches twice, to either depth, and mixes the two by that share, as the Rust renderer does.
 Without samples binding 4 names the scene depth again, and one march is left. The half-resolution march reads no spread,
 in Rust neither. `GoldenRender.MsaaSilhouettesInFrontOfACloudAreClouded` checks it.
 
@@ -334,7 +333,7 @@ Measured 2026-08-01 with the first barrier in place (RX 9070 XT,
 input sweep completed before the path-tracing device loss of that time. The
 state before the fix was not measured under sync validation, so the barrier
 closes a spec gap, not a hazard seen and then fixed. The Linux lane has
-validated the same test on llvmpipe on every push since 2026-10-06
+validated the same test on llvmpipe on every push
 ([`gpu-validation.md`](gpu-validation.md) § Synchronization
 validation).
 
