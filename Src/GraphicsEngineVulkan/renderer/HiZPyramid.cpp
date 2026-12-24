@@ -44,7 +44,8 @@ vk::UniqueImageView levelView(vk::Device device, vk::Image image, uint32_t first
         kFormat,
         vk::ComponentMapping{},
         vk::ImageSubresourceRange{ vk::ImageAspectFlagBits::eColor, first, count, 0, 1 } };
-    vk::UniqueImageView view = vkCheck(device.createImageViewUnique(info), "Failed to create a depth pyramid's view!");
+    vk::UniqueImageView view =
+      Kataglyphis::vkCheck(device.createImageViewUnique(info), "Failed to create a depth pyramid's view!");
     Kataglyphis::debug::nameObject(device, *view, name);
     return view;
 }
@@ -63,8 +64,7 @@ void Kataglyphis::VulkanRendererInternals::HiZPyramid::init(const std::shared_pt
 
 void Kataglyphis::VulkanRendererInternals::HiZPyramid::createSets()
 {
-    descriptors
-      .addBinding(kSourceBinding, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eCompute)
+    descriptors.addBinding(kSourceBinding, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eCompute)
       .addBinding(kLevelBinding, vk::DescriptorType::eStorageImage, 1, vk::ShaderStageFlagBits::eCompute);
     if (!descriptors.create(device, "depth pyramid", imageCount * kMaxLevels)) {
         spdlog::error("Failed to create the depth pyramid's descriptor resources!");

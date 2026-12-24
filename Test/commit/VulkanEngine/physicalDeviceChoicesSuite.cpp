@@ -238,8 +238,8 @@ TEST(PhysicalDeviceChoicesUnit, IndirectDrawsNeedEveryFeatureTheirRecordsRelyOn)
 
     EXPECT_STRNE(Kataglyphis::indirectDrawsLogLine(IndirectDraws::Counted),
       Kataglyphis::indirectDrawsLogLine(IndirectDraws::Whole));
-    EXPECT_NE(std::string_view(Kataglyphis::indirectDrawsLogLine(IndirectDraws::None)).find("lacks"),
-      std::string_view::npos);
+    EXPECT_NE(
+      std::string_view(Kataglyphis::indirectDrawsLogLine(IndirectDraws::None)).find("lacks"), std::string_view::npos);
 }
 
 TEST(PhysicalDeviceChoicesUnit, EachMaterialChoiceLogsTheFeatureItLacks)

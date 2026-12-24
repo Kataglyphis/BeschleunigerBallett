@@ -11,6 +11,7 @@ module;
 #include "common/Utilities.hpp"
 #include "common/host_device_shared_vars.hpp"
 #include "renderer/ColorTableFile.hpp"
+#include "renderer/CullUniforms.hpp"
 #include "renderer/FrameRetireQueue.hpp"
 #include "renderer/HdrDisplay.hpp"
 #include "renderer/PathTracingHistory.hpp"
@@ -2834,8 +2835,7 @@ void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuf
     // Publish only the path that recorded: the inactive one still holds pre-switch numbers.
     const bool forward_active =
       raster_mode == Kataglyphis::VulkanRendererInternals::FrontendShared::RasterizationMode::Forward;
-    const unsigned int cpu_drawn =
-      forward_active ? rasterizer.getMeshesDrawn() : deferredRasterizer.getMeshesDrawn();
+    const unsigned int cpu_drawn = forward_active ? rasterizer.getMeshesDrawn() : deferredRasterizer.getMeshesDrawn();
     // The GPU's own count comes a swapchain cycle late; until the first, the last numbers stand.
     if (culler == nullptr || occlusionCounts.has_value()) {
         const auto gpu = culler != nullptr ? *occlusionCounts : Kataglyphis::VulkanRendererInternals::CullCounts{};

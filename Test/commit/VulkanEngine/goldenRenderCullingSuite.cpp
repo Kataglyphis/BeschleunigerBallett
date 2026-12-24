@@ -130,8 +130,8 @@ void run_once(const std::shared_ptr<Kataglyphis::VulkanDevice> &device,
     pool_info.queueFamilyIndex = device->getGraphicsQueueFamily();
     auto [pool_result, pool] = logical.createCommandPoolUnique(pool_info);
     ASSERT_EQ(pool_result, vk::Result::eSuccess);
-    const auto [allocated, buffers] = logical.allocateCommandBuffers(
-      vk::CommandBufferAllocateInfo{ pool.get(), vk::CommandBufferLevel::ePrimary, 1 });
+    const auto [allocated, buffers] =
+      logical.allocateCommandBuffers(vk::CommandBufferAllocateInfo{ pool.get(), vk::CommandBufferLevel::ePrimary, 1 });
     ASSERT_EQ(allocated, vk::Result::eSuccess);
     const vk::CommandBuffer commands = buffers.front();
     const vk::CommandBufferBeginInfo begin{ vk::CommandBufferUsageFlagBits::eOneTimeSubmit };
@@ -606,8 +606,8 @@ TEST(Integration, TheDepthPyramidHoldsTheFarthestDepthUnderEveryTexelAtOddSizes)
                     texel = std::min(texel, depth[std::size_t{ y } * extent.width + x]);
                 }
             }
-            EXPECT_TRUE(std::equal(
-              farthest.begin(), farthest.end(), built.begin() + static_cast<std::ptrdiff_t>(first)))
+            EXPECT_TRUE(
+              std::equal(farthest.begin(), farthest.end(), built.begin() + static_cast<std::ptrdiff_t>(first)))
               << "level " << mip << " of " << level.width << "x" << level.height;
             first += farthest.size();
         }

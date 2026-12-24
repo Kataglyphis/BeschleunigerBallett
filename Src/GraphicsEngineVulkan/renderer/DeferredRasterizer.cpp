@@ -217,7 +217,8 @@ auto DeferredRasterizer::buildGeometryPipeline(bool indirect, const char *name) 
     std::string const slang_spv_dir = "Resources/ShadersSlang/build/spirv/deferred/";
     const MaterialTextureIndexing indexing = device->materialTextureIndexing();
     ShaderStagePair stages{ device,
-        indirect ? slang_spv_dir + "deferred.geometry_vs_indirect.spv" : slang_spv_dir + "deferred.geometry_vs_main.spv",
+        indirect ? slang_spv_dir + "deferred.geometry_vs_indirect.spv"
+                 : slang_spv_dir + "deferred.geometry_vs_main.spv",
         indirect ? materialShaderPath(slang_spv_dir + "deferred.geometry_fs_indirect.spv", indexing)
                  : materialShaderPath(slang_spv_dir + "deferred.geometry_fs_main.spv", indexing) };
 

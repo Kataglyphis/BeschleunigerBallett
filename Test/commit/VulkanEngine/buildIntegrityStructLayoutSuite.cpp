@@ -17,9 +17,11 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <vulkan/vulkan.hpp>
 
 #include "BuildIntegrityScan.hpp"
 #include "ObjectDescription.hpp"
+#include "renderer/CullUniforms.hpp"
 #include "renderer/DenoiseUniforms.hpp"
 #include "renderer/FxaaUniforms.hpp"
 #include "renderer/GlobalUBO.hpp"
@@ -32,7 +34,6 @@
 #include "renderer/pushConstants/PushConstantPathTracing.hpp"
 #include "renderer/pushConstants/PushConstantPose.hpp"
 #include "renderer/pushConstants/PushConstantPost.hpp"
-#include "renderer/CullUniforms.hpp"
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
 #include "renderer/pushConstants/PushConstantRayTracing.hpp"
 #include "scene/animation/RigTypes.hpp"

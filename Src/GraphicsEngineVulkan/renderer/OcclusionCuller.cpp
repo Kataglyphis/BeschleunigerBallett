@@ -101,11 +101,8 @@ void Kataglyphis::VulkanRendererInternals::OcclusionCuller::createFrameResources
           sizeof(CullFrame),
           vk::BufferUsageFlagBits::eUniformBuffer,
           host);
-        readbacks[i].create(device,
-          debug::ObjectName("culling readback", i),
-          kTallyBytes,
-          vk::BufferUsageFlagBits::eTransferDst,
-          host);
+        readbacks[i].create(
+          device, debug::ObjectName("culling readback", i), kTallyBytes, vk::BufferUsageFlagBits::eTransferDst, host);
     }
     const vk::ShaderStageFlags compute = vk::ShaderStageFlagBits::eCompute;
     descriptors.addBinding(kFrameBinding, vk::DescriptorType::eUniformBuffer, 1, compute)
@@ -136,7 +133,8 @@ void Kataglyphis::VulkanRendererInternals::OcclusionCuller::createPipelines()
     const std::array<vk::DescriptorSetLayout, 1> layouts = { descriptors.getLayout() };
     const ComputePipelineHandles early =
       createComputePipeline(device, slang_spv_dir + "occlusion_cull.early_main.spv", layouts);
-    const ComputePipelineHandles late = createComputePipeline(device, slang_spv_dir + "occlusion_cull.late_main.spv", layouts);
+    const ComputePipelineHandles late =
+      createComputePipeline(device, slang_spv_dir + "occlusion_cull.late_main.spv", layouts);
     earlyLayout = early.layout;
     earlyPipeline = early.pipeline;
     lateLayout = late.layout;
@@ -198,10 +196,9 @@ auto Kataglyphis::VulkanRendererInternals::OcclusionCuller::planDraws(std::vecto
           .vertices = mesh.vertexCount,
           .indices = mesh.indexCount });
     }
-    const bridge::DrawPlan plan =
-      bridge::plan_draws(rust::Slice<const bridge::MeshDraw>(asked.data(), asked.size()),
-        kMaxMergedIndices,
-        device->getMaxDrawIndirectCount());
+    const bridge::DrawPlan plan = bridge::plan_draws(rust::Slice<const bridge::MeshDraw>(asked.data(), asked.size()),
+      kMaxMergedIndices,
+      device->getMaxDrawIndirectCount());
 
     for (const bridge::DrawStep &step : plan.steps) {
         const std::size_t mesh = step.gpu_driven ? plan.draws[step.first].mesh : step.first;
@@ -333,8 +330,7 @@ void Kataglyphis::VulkanRendererInternals::OcclusionCuller::updateRecords(Scene 
 void Kataglyphis::VulkanRendererInternals::OcclusionCuller::writeSet(uint32_t imageIndex)
 {
     descriptors.writeBuffer(imageIndex, kFrameBinding, frames[imageIndex].getBuffer(), sizeof(CullFrame));
-    descriptors.writeBuffer(
-      imageIndex, kRecordsBinding, draws->recordBuffers[imageIndex].getBuffer(), vk::WholeSize);
+    descriptors.writeBuffer(imageIndex, kRecordsBinding, draws->recordBuffers[imageIndex].getBuffer(), vk::WholeSize);
     descriptors.writeBuffer(imageIndex, kShownBinding, draws->shown.getBuffer(), vk::WholeSize);
     descriptors.writeBuffer(imageIndex, kArgumentsBinding, draws->arguments.getBuffer(), vk::WholeSize);
     descriptors.writeBuffer(imageIndex, kCountsBinding, draws->counts.getBuffer(), vk::WholeSize);
@@ -420,8 +416,7 @@ bool Kataglyphis::VulkanRendererInternals::OcclusionCuller::beginFrame(vk::Comma
     commandBuffer.fillBuffer(draws->tally.getBuffer(), 0, vk::WholeSize, 0);
     recordMemoryBarrier(commandBuffer, kTransfer, vk::AccessFlagBits2::eTransferWrite, kCompute, kStorageReadWrite);
     recordDispatch(commandBuffer, earlyPipeline, earlyLayout);
-    recordMemoryBarrier(
-      commandBuffer, kCompute, kStorageWrite, kIndirect, vk::AccessFlagBits2::eIndirectCommandRead);
+    recordMemoryBarrier(commandBuffer, kCompute, kStorageWrite, kIndirect, vk::AccessFlagBits2::eIndirectCommandRead);
     return true;
 }
 

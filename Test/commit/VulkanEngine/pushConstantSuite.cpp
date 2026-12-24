@@ -33,7 +33,6 @@ TEST(PushConstantRasterizerUnit, ObjectIndexFollowsTheMatrixAndIsCovered)
     // An indirect call's records, whose 64-bit address leaves four bytes after the index.
     EXPECT_EQ(offsetof(PushConstantRasterizer, draws), 72U);
     EXPECT_EQ(sizeof(PushConstantRasterizer), 80U);
-
 }
 
 TEST(PushConstantRasterizerUnit, FitsTheGuaranteedPushConstantBudget)

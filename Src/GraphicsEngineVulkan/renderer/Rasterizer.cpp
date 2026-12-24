@@ -282,13 +282,8 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
 
     const OpaquePass pass = depthFromPrepass ? OpaquePass::ForwardOverPrepass : OpaquePass::Forward;
     const bool in_halves = culler != nullptr && !depthFromPrepass;
-    const MeshDrawStats draw_stats = recordOpaque(commandBuffer,
-      pass,
-      in_halves ? DrawList::Early : DrawList::All,
-      scene,
-      descriptorSets,
-      cameraFrustum,
-      culler);
+    const MeshDrawStats draw_stats = recordOpaque(
+      commandBuffer, pass, in_halves ? DrawList::Early : DrawList::All, scene, descriptorSets, cameraFrustum, culler);
     if (in_halves) {
         commandBuffer.endRendering();
         culler->cullAgainst(commandBuffer, depth_image, depthBufferImage->getImageView(), depth_aspect);
@@ -304,10 +299,9 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
         color_kept.loadOp = vk::AttachmentLoadOp::eLoad;
         vk::RenderingAttachmentInfo depth_kept = depth_attachment;
         depth_kept.loadOp = vk::AttachmentLoadOp::eLoad;
-        commandBuffer.beginRendering(buildRenderingInfo(
-          targetExtent, std::span<const vk::RenderingAttachmentInfo>(&color_kept, 1), &depth_kept));
-        std::ignore =
-          recordOpaque(commandBuffer, pass, DrawList::Late, scene, descriptorSets, cameraFrustum, culler);
+        commandBuffer.beginRendering(
+          buildRenderingInfo(targetExtent, std::span<const vk::RenderingAttachmentInfo>(&color_kept, 1), &depth_kept));
+        std::ignore = recordOpaque(commandBuffer, pass, DrawList::Late, scene, descriptorSets, cameraFrustum, culler);
     }
     meshesDrawn = draw_stats.drawn;
     meshesConsidered = draw_stats.considered;
