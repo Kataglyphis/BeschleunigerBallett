@@ -5,6 +5,8 @@
 #include <memory>
 #include <thread>
 
+#include <vulkan/vulkan.hpp>
+
 #include "ScopedTempDir.hpp"
 
 import kataglyphis.vulkan.scene;

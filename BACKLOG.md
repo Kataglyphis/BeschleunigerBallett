@@ -181,17 +181,12 @@ New in both:
   first); sampling with a constant index or one texture per draw, such as a descriptor set per draw, instead of
   a dynamic index; and at most 16 sampled images per stage on such a device. Then a run of the forward path on
   a Pi 5 under the validation layer.
-- [ ] `Shared` **HDR output and a grading LUT** (L, plan N2; the tonemapper choice is in).
+- [ ] `Shared` **HDR output** (L, plan N2; the tonemapper choice and the colour table are in).
 - [b] `Shared` **Preferences, camera bookmarks and flythroughs** (M + L, plan N6; after the view file).
-- [ ] `Shared` **Temporal upscaling** (L, plan N9; temporal anti-aliasing with its motion
-  picture, specular anti-aliasing, FXAA and the render scale are in).
 - [ ] `Shared` **KHR_materials extensions** (XL, plan N10; N1, ior and specular are in). The specular
   textures wait for the texture ingest.
 - [b] `Shared` **Editor scene tools: outline, GPU picking, light and material inspectors, gizmo, undo**
   (XL, plan N11; after the settings schema and the framing).
-- [ ] `Shared` **Aerial perspective** (M, plan N12). The Hillaire sky is in, a third sky mode beside the photo sky and
-  the navy; the photo sky stays the default (owner 2026-11-19). Height fog with the sun's shafts is in too; point and spot
-  lights do not light it, and the clouds are drawn over it ([limits](docs/source/fog.md#limits)).
 - [ ] `Shared` **A shared SVGF denoiser** (L, plan N13; the shared integrator and the reference mode are in).
 - [b] `Shared` **Ray-traced shadows and AO in the deferred raster path** (L, plan N14; after the TLAS
   update and SVGF).
@@ -280,10 +275,6 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
   evicts and GPU-copies material mips since 04f7a0e; bindless is blocked on slangc's WGSL output
   (no `binding_array`, no `NonUniformResourceIndex`; OxidANT's `BACKLOG.md`, "Texture streaming
   past the mip tail").
-- **[P2] Sky visibility for the raster modes.** The baked sky and the sunlit ground light a surface as if nothing stood
-  around it. With the same shadows in both, the Colosseum's arena strays 42 levels of 255 (rms) from the path tracer;
-  four open views stray 12 to 25. Rust's BVH could bake a coarse grid per scene, off the render thread, of how much sky
-  and ground each point sees. Both renderers would scale the two by it.
 - **[P3] Golden-image CI** with reference images per GPU vendor, to catch shader regressions the
   driver-independent structural assertions miss.
 

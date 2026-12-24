@@ -156,6 +156,7 @@ using Kataglyphis::VulkanRendererInternals::FrontendShared::TONEMAPPER_LABELS;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::Tonemapper;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxAutoExposureSpeed;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxBloomStrength;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxColorTableStrength;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxExposureEv;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxSsaoRadius;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxSsaoStrength;
@@ -1402,6 +1403,10 @@ void GUI::renderSkyInspector()
         studioBeginDisabled(!guiSceneSharedVars.atmosphere_enabled);
         studioPropertyLabel("Haze", "Dust and water in the air, as a multiple of a clear day's");
         studioSlider("##haze", &guiSceneSharedVars.atmosphere_haze, 0.0F, kMaxAtmosphereHaze, "%.2f");
+        studioPropertyLabel(
+          "Distance", "How many kilometres of air the scene's size stands for: it dims and blues what is far away");
+        studioSlider(
+          "##air_distance", &guiSceneSharedVars.atmosphere_distance, 0.0F, kMaxAtmosphereDistance, "%.1f km");
         studioEndDisabled();
         endStudioProperties();
     }
@@ -1413,6 +1418,9 @@ void GUI::renderSkyInspector()
     if (beginStudioProperties("##environment", propertyLabelWidth())) {
         studioPropertyLabel("Ambient", "How strongly the sky lights the scene");
         studioSlider("##ambient", &guiSceneSharedVars.directional_light_ambient, kMinUnitSetting, kMaxAmbient, "%.2f");
+        studioPropertyLabel(
+          "Occluded", "The sky lights a place only as far as the scene lets it see the sky; baked once per scene");
+        studioToggle("##sky_visibility", &guiSceneSharedVars.sky_visibility_enabled);
         endStudioProperties();
     }
 
@@ -1529,7 +1537,8 @@ void GUI::renderRenderScaleRows()
     const Kataglyphis::RenderScaleRanges ranges = Kataglyphis::renderScaleRanges();
     if (beginStudioProperties("##render_scale", propertyLabelWidth())) {
         studioBeginDisabled(guiRendererSharedVars.render_scale_auto);
-        studioPropertyLabel("Render scale", "The scene's resolution against the viewport; the tonemap upsamples it");
+        studioPropertyLabel("Render scale",
+          "The scene's resolution against the viewport; temporal AA fills it up, else the tonemap does");
         studioSlider("##render_scale", &guiRendererSharedVars.render_scale, ranges.minScale, ranges.maxScale, "%.2f");
         studioEndDisabled();
         studioPropertyLabel(
@@ -1632,6 +1641,12 @@ void GUI::renderRenderInspector()
         }
         studioPropertyLabel("Dither", "Breaks the bands of an 8-bit gradient with under half a code of noise");
         studioToggle("##dither", &guiRendererSharedVars.dither);
+        studioBeginDisabled(!rendererFeedback.gradesColors);
+        studioPropertyLabel(
+          "Grade", "How much of the colour table's grade shows; KATAGLYPHIS_COLOR_LUT names its .cube file");
+        studioSlider(
+          "##color_table_strength", &guiRendererSharedVars.color_table_strength, 0.0F, kMaxColorTableStrength, "%.2f");
+        studioEndDisabled();
         endStudioProperties();
     }
 

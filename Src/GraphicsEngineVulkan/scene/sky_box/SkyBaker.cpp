@@ -36,6 +36,15 @@ CloudAmbient SkyBaker::ambient() const
     return { .top = toVec3(light.above), .bottom = toVec3(light.below) };
 }
 
+FarAir SkyBaker::farAir(float distance) const
+{
+    const ox::FarAir air = baker->state->far_air(distance);
+    return { .takes = toVec3(air.takes),
+        .molecules = toVec3(air.molecules),
+        .haze = toVec3(air.haze),
+        .glow = toVec3(air.glow) };
+}
+
 std::span<const float> SkyBaker::texels() const
 {
     const rust::Slice<const float> texels = baker->state->texels();

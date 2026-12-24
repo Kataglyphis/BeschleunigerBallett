@@ -29,11 +29,16 @@ TemporalView::~TemporalView() = default;
 TemporalView::TemporalView(TemporalView &&) noexcept = default;
 TemporalView &TemporalView::operator=(TemporalView &&) noexcept = default;
 
-glm::mat4
-  TemporalView::begin(const glm::mat4 &view, const glm::mat4 &projection, std::uint32_t width, std::uint32_t height)
+float temporalMipBias(const TemporalSizes &sizes) { return ox::mip_bias(sizes.scene.x, sizes.picture.x); }
+
+glm::mat4 TemporalView::begin(const glm::mat4 &view, const glm::mat4 &projection, const TemporalSizes &sizes)
 {
-    const std::array<float, 16> moved = bridged->view->begin(
-      ox::TemporalCamera{ .view = columns(view), .projection = columns(projection), .width = width, .height = height });
+    const std::array<float, 16> moved = bridged->view->begin(ox::TemporalCamera{ .view = columns(view),
+      .projection = columns(projection),
+      .width = sizes.scene.x,
+      .height = sizes.scene.y,
+      .picture_width = sizes.picture.x,
+      .picture_height = sizes.picture.y });
     return glm::make_mat4(moved.data());
 }
 

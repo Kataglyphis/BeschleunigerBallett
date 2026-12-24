@@ -324,14 +324,15 @@ TEST(BuildIntegrity, EmissiveIsConsumedByEveryShadingPath)
     const auto rasterizer_text_opt = readFileText(rasterizer_path);
     ASSERT_TRUE(rasterizer_text_opt.has_value()) << "could not open " << rasterizer_path.string();
     const std::string &rasterizer_text = *rasterizer_text_opt;
-    EXPECT_NE(rasterizer_text.find("resolved_emission(obj, material, In.texCoords)),"), std::string::npos)
+    EXPECT_NE(rasterizer_text.find("resolved_emission(obj, material, In.texCoords, mipBias)),"), std::string::npos)
       << "rasterizer.slang no longer uses resolved_emission(). " << kFailureMessage;
 
     const fs::path deferred_path = repo_root / "Resources/ShadersSlang/deferred/deferred.slang";
     const auto deferred_text_opt = readFileText(deferred_path);
     ASSERT_TRUE(deferred_text_opt.has_value()) << "could not open " << deferred_path.string();
     const std::string &deferred_text = *deferred_text_opt;
-    EXPECT_NE(deferred_text.find("surface.emissive = hdr_safe(resolved_emission(obj, material, In.texCoords))"),
+    EXPECT_NE(
+      deferred_text.find("surface.emissive = hdr_safe(resolved_emission(obj, material, In.texCoords, mipBias))"),
       std::string::npos)
       << "deferred.slang's geometry pass no longer packs resolved_emission() into the G-buffer. " << kFailureMessage;
     EXPECT_NE(deferred_text.find("ambient, s.emissive),"), std::string::npos)

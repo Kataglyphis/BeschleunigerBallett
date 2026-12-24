@@ -1,10 +1,12 @@
 module;
 #include "renderer/BreadcrumbTrail.hpp"
+#include "renderer/ColorTableFile.hpp"
 #include "renderer/FrameRetireQueue.hpp"
 #include "renderer/PathTracingHistory.hpp"
 #include "renderer/TemporalScene.hpp"
 #include "scene/light/punctual_light/TileLightGrid.hpp"
 #include "scene/sky_box/SkyUniforms.hpp"
+#include "scene/sky_box/SkyVisibility.hpp"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -140,6 +142,10 @@ class VulkanRenderer
     // Acts on the settings' one-shot requests; the caller spends them with applyRendererFeedback afterwards.
     void updateStateDueToUserInput(const RenderSettings &settings, RendererFeedback &feedback);
     bool hasDeviceLost() const { return device_lost_detected; }
+    // Grades the picture with this table from the next frame on; false, and the last one stays, when it cannot.
+    bool setColorTable(const LoadedColorTable &table);
+    // True once the scene's sky visibility is baked and lights the raster and ray-traced frames.
+    bool hasSkyVisibility() const { return skyVisibilityBound; }
     // No skybox faces loaded, so the sky is OxidANT's procedural gradient baked into the cubemap.
     bool skyIsAnalytic() const { return skyBox.usesAnalyticSky(); }
     // True once any frame has hit a fatal (non-recoverable) error - a failed
@@ -236,6 +242,8 @@ class VulkanRenderer
 
     // The extent every scene target is sized at and the scene passes draw at: the render scale's share of the output.
     [[nodiscard]] vk::Extent2D sceneExtent() const { return sceneTargetExtent; }
+    // The extent of the HDR picture that post reads: the scene's, or the output's under temporal upscaling.
+    [[nodiscard]] vk::Extent2D pictureExtent() const { return pictureTargetExtent; }
     // The swapchain's, which post, FXAA, the editor and the captures but the HDR one draw at; F12's while it renders.
     [[nodiscard]] vk::Extent2D outputExtent() const
     { return screenshotOutputExtent.value_or(vulkanSwapChain.getSwapChainExtent()); }
@@ -283,6 +291,9 @@ class VulkanRenderer
     void ensureTemporalTargets();
     // Unlike them, once made the fog's volume stays: its size follows no window.
     void ensureFogVolume();
+    // The scene's sky visibility: starts its bake, binds it once it is in and places it in this frame's SceneUBO.
+    void updateSkyVisibility();
+    bool bindSkyVisibility(const BakedSkyVisibility &baked);
     [[nodiscard]] bool ensureCloudTargets();
     [[nodiscard]] bool prepassDepthNeeded() const;
     // The forward pass draws over SSAO's prepass depth this frame, instead of its own depth buffer.
@@ -435,9 +446,18 @@ class VulkanRenderer
     [[nodiscard]] bool applyRenderScale();
     // Resizes every stage to outputExtent() and its render-scaled scene extent, after the caller drained the device.
     void resizeStagesToOutput();
-    // The HDR target every mode draws into and post, bloom and the histogram read; one for all frames in flight.
+    // The HDR target every mode draws into; one for all frames in flight.
     Texture sceneColor;
     void createSceneColor();
+    // What post, bloom and the histogram read: the scene's target, or `upscaled` while a mean of the output's extent
+    // fills up a smaller scene's pixels over the frames.
+    Texture upscaled;
+    vk::Extent2D pictureTargetExtent{};
+    [[nodiscard]] Texture &picture() { return upscaled.getImage() ? upscaled : sceneColor; }
+    [[nodiscard]] vk::Extent2D wantedPictureExtent() const;
+    void createPictureTarget();
+    // Resizes what is made of the picture when temporal AA turns on or off; false when the device failed its idle wait.
+    [[nodiscard]] bool ensurePictureTarget();
 
     // Records the active raster path (forward Rasterizer or deferred
     // DeferredRasterizer) for this frame and publishes its visibility stats.
@@ -648,6 +668,16 @@ class VulkanRenderer
     void updateTexturesInSharedRenderDescriptorSet();
     void writeTexturesForImage(uint32_t image_index);
     void updateUBODescriptorSets();
+
+    // The colour table post reads, one texel while none is loaded, and its colours a side, 0 then.
+    std::unique_ptr<Texture> colorTable;
+    uint32_t colorTableSize{ 0 };
+    bool makeColorTable(const LoadedColorTable &table);
+
+    // How much sky each place in the scene sees, one texel until a bake is in, and the bake it is of.
+    std::unique_ptr<Texture> skyVisibility;
+    std::shared_ptr<SkyVisibilityBake> skyVisibilityBake;
+    bool skyVisibilityBound{ false };
 
     DescriptorSetGroup postDescriptors;
     void create_post_descriptor_resources();

@@ -21,6 +21,38 @@ the GitHub releases themselves.
 - **Fixed: a mesh stretched along one axis shades right between its vertices.** Its normals are normalized at each
   vertex now, in all four modes.
 
+### Added (2026-12-24, temporal upscaling)
+
+- **A render scale below 1 with temporal anti-aliasing now fills the output's own pixels over the frames.** Before, the
+  mean was as small as the scene and post stretched it. Auto scale profits as well, and changing the scale keeps the
+  mean. OxidANT's `temporal.slang` weighs the samples and its `mip_bias` keeps the textures as fine as the output.
+
+### Added (2026-12-24, sky visibility)
+
+- **Courtyards, arcades and rooms no longer glow in the raster and ray-traced modes.** The sky and the sunlit ground lit
+  every surface as if nothing stood around it. OxidANT now bakes a grid per scene, off the render thread, of how much
+  sky, ground and lit surface each place sees, and the ambient light is scaled by it. The Sky tab's "Occluded" turns it off.
+- The bake crosses the bridge (`SkyVisibility.hpp`). A scene of several models gets no grid and looks as before.
+
+### Added (2026-12-24, colour tables)
+
+- **A `.cube` file grades the picture**: `KATAGLYPHIS_COLOR_LUT` names it, and POST's new "Grade" mixes it in. Post
+  looks each tonemapped, display-encoded colour up in it, before the dither. OxidANT's `color_lut.slang` and its `.cube`
+  reader do the work, so both renderers show one grade.
+
+### Added (2026-12-24, the air before a distant scene)
+
+- **What stands far away fades into the computed sky**, in every render mode. The Sky tab's new "Distance" says how many
+  kilometres of air the scene's size stands for. 0, the default, leaves every picture as it was. The far ground pales,
+  turns blue, glows towards the sun and reddens as the sun sinks. The air is OxidANT's (`Atmosphere::far_air`).
+
+### Fixed (2026-12-24, the Windows build compiles its shaders again)
+
+- The Windows lane compiles Slang with the release the Linux image pins (ANTfrastructure pin). It took the Vulkan SDK's older
+  `slangc`, which refused this project's shaders (run 51454032512).
+- Clang compiles `vulkan.hpp` once, as a header module (`Src/VulkanHeaderModule`). As text it counted anew in each of 49
+  modules, and the units that import the renderer ran out of clang-cl's 2 GB of source locations (run 51508797544).
+
 ### Added (2026-12-24, specular anti-aliasing)
 
 - **Highlights no longer sparkle on small or distant round and bumpy surfaces** in the forward and the deferred path. The

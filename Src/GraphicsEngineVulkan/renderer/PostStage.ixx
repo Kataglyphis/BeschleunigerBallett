@@ -24,6 +24,9 @@ struct PostFrameSettings
     // tonemappers.slang's TONEMAPPER_*.
     std::uint32_t tonemapper = 0;
     bool dither = false;
+    // The bound colour table's colours a side, 0 for none, and how much of its grade shows.
+    std::uint32_t tableSize = 0;
+    float tableStrength = 0.0F;
 };
 
 class PostStage

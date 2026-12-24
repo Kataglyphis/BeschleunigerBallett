@@ -8,6 +8,11 @@ The Slang modules under `common/` that entry points import and never emit direct
   coefficients are `ACES_A` to `ACES_E`; `CloudAmbient.hpp`'s CPU tonemap takes
   `kAcesCoefficients`, which `BuildIntegrity.CloudAmbientAcesCurveIsAcesSlangs`
   holds to them. The inverse and the cube average are OxidANT's `render_core::color` and `render_core::clouds`.
+- `third_party/OxidANT/shaders/common/sky_visibility.slang` — how much of the sky, the ground and lit surfaces a place
+  sees, off the grid OxidANT bakes per scene. `ambient_maps.slang` reads it for
+  the raster and ray-traced ambient term.
+- `third_party/OxidANT/shaders/common/color_lut.slang` — a `.cube` table's grade over the tonemapped picture, for both
+  post passes ([post-processing](post-processing.md#the-colour-table)).
 - `third_party/OxidANT/shaders/common/tonemappers.slang` — the tonemapper both post passes pick,
   `apply_tonemapper` over ACES, Khronos PBR Neutral and AgX (`TONEMAPPER_*`, the editors' order). `encode_display` is the sRGB encode with the 8x8 Bayer
   dither after it. `srgb_to_linear` undoes it for the Rust renderer's sRGB

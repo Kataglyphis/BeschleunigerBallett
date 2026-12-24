@@ -16,6 +16,7 @@ module;
 #include <glm/glm.hpp>
 
 #include "scene/TextureFit.hpp"
+#include "scene/sky_box/SkyVisibility.hpp"
 
 export module kataglyphis.vulkan.gltf_loader;
 
@@ -86,7 +87,8 @@ class GltfLoader
     /// Device-owning: `loadModel` can upload. `parseCpu` alone needs no device,
     /// so the default constructor stays available for the CPU-only path.
     GltfLoader(std::shared_ptr<VulkanDevice> device, vk::CommandPool command_pool);// DEVICE_SINK_OK: moved into member
-    GltfLoader() = default;
+    /// Defined in the unit: a defaulted one here would ask every caller for the definition of vk::CommandPool.
+    GltfLoader();
     /// Uploads through `queue` from here on: no fill waits, and each Model waits for its fills only at release.
     /// Null, the default, waits for every fill on the graphics queue. The queue must outlive the uploads.
     void setUploadQueue(UploadQueue *queue) { upload_queue = queue; }
@@ -168,6 +170,9 @@ class GltfLoader
     /// The file's clips and what they move; null for a file without a clip.
     const ParsedRig *getRig() const { return rig.get(); }
 
+    /// What hides the sky from places in the model; null before a parse.
+    const std::shared_ptr<const SkyOccluders> &getSkyOccluders() const { return skyOccluders; }
+
     /// The thread whose parseCpu decoded the textures, so a test sees the device thread decodes none.
     std::thread::id getTextureDecodeThread() const { return textureDecodeThread; }
 
@@ -215,6 +220,7 @@ class GltfLoader
     std::optional<PunctualLight> sun;
     SceneMetadata metadata;
     std::shared_ptr<const ParsedRig> rig;
+    std::shared_ptr<const SkyOccluders> skyOccluders;
     std::thread::id textureDecodeThread;
     std::size_t uploadSubmits = 0;
     std::string parseError;

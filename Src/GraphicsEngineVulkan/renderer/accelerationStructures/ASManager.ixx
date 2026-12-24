@@ -9,8 +9,6 @@
 
 #include "renderer/FrameRetireQueue.hpp"
 #include "renderer/accelerationStructures/BlasParts.hpp"
-#include "renderer/accelerationStructures/BottomLevelAccelerationStructure.hpp"
-#include "renderer/accelerationStructures/TopLevelAccelerationStructure.hpp"
 
 export module kataglyphis.vulkan.as_manager;
 
@@ -21,6 +19,23 @@ import kataglyphis.vulkan.model;
 import kataglyphis.vulkan.buffer;
 
 export namespace Kataglyphis::VulkanRendererInternals {
+struct BottomLevelAccelerationStructure
+{
+    vk::AccelerationStructureKHR vulkanAS;
+    VulkanBuffer vulkanBuffer;
+    // Only for the meshes a clip moves, whose BLAS each traced pose updates in place.
+    VulkanBuffer updateScratchBuffer;
+};
+
+struct TopLevelAccelerationStructure
+{
+    vk::AccelerationStructureKHR vulkanAS;
+    VulkanBuffer vulkanBuffer;
+    // Kept for an update, which rewrites the instances in place and needs its own scratch.
+    VulkanBuffer instanceBuffer;
+    VulkanBuffer updateScratchBuffer;
+};
+
 struct BuildAccelerationStructure
 {
     vk::AccelerationStructureBuildGeometryInfoKHR build_info;

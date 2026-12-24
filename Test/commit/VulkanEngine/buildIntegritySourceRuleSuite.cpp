@@ -482,7 +482,9 @@ TEST(BuildIntegrity, NoTranslationUnitIncludesAHeaderAfterAnImport)
             }
         }
     }
-    EXPECT_TRUE(importing_headers.contains("GoldenRenderHarness.hpp")) << "the importing-header scan broke";
+    // In a module unit such a header hides an import before the next include, as two for ASManager did.
+    EXPECT_EQ(importing_headers, std::set<std::string>{ "GoldenRenderHarness.hpp" })
+      << "only the goldens' harness may import; a module's own type belongs in a module";
     const auto includes_an_importing_header = [&importing_headers](const std::string &line) {
         std::smatch match;
         return std::regex_search(line, match, kQuotedInclude)

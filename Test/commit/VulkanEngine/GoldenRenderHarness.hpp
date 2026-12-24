@@ -171,6 +171,8 @@ struct EngineHarness
         settings.renderer.ssao_strength = 0.0F;
         // The goldens predate the sun's size; AShadowsEdgeSpreadsOverTheSunsDiskInEveryMode gives it one.
         settings.scene.directional_light_angular_size = 0.0F;
+        // Its bake arrives whenever its thread is done.
+        settings.scene.sky_visibility_enabled = false;
         // The goldens grade exact display bytes; DitherBreaksAGradientsBandsAndKeepsItsMean turns the dither on.
         settings.renderer.dither = false;
         renderer =
@@ -203,6 +205,9 @@ struct EngineHarness
         for (int frame = 0; frame < count; ++frame) { render_frame(); }
         wait_for_model();
     }
+
+    // The next frame draws at the new size, unless the window system refuses it.
+    void resize_window(int width, int height) { glfwSetWindowSize(window->get_window(), width, height); }
 
     // takeCapturedFrame fence-syncs the readback.
     std::vector<uint8_t> capture_frame(uint32_t &width, uint32_t &height)

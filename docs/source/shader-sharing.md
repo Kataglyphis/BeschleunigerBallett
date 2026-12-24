@@ -192,6 +192,8 @@ so a module that only its vector kernel imports still shows both targets.
 | `third_party/OxidANT/shaders/common/cloud_shadow.slang` | both |
 | `Resources/ShadersSlang/common/cloud_shadow_map.slang` | spirv |
 | `third_party/OxidANT/shaders/common/cloud_upsample.slang` | both |
+| `third_party/OxidANT/shaders/common/color_lut.slang` | both |
+| `third_party/OxidANT/shaders/common/sky_visibility.slang` | both |
 | `third_party/OxidANT/shaders/common/constants.slang` | both |
 | `third_party/OxidANT/shaders/common/contact_shadow.slang` | both |
 | `third_party/OxidANT/shaders/common/drawn_sky.slang` | both |

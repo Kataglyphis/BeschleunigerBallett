@@ -115,7 +115,8 @@ void rchit_main(
 
     // As the raster passes add it: the sky lights what the sun cannot reach, as far as occlusion and the clouds let it.
     float skyAmbient = sceneUBO.dirLight.direction.w * s.occlusion * scene_cloud_ambient(sceneUBO, s.position, N);
-    payload.hit_value += skyAmbient * scene_sky_ambient(sceneUBO, N, V, s.albedo, s.metallic, s.roughness, reflectance, energy);
+    payload.hit_value += skyAmbient * scene_sky_ambient(sceneUBO, s.position, N, V, s.albedo, s.metallic,
+        s.roughness, reflectance, energy);
 
     // Emissive is added after shadowing: emitted light is not shadowed.
     payload.hit_value += s.emissive;

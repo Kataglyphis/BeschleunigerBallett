@@ -4,6 +4,8 @@
 #include "common/HostDeviceGlmAliases.hpp"
 #include "common/host_device_shared_vars.hpp"
 
+#include <array>
+
 #include <glm/gtc/matrix_transform.hpp>
 namespace Kataglyphis::VulkanRendererInternals {
 
@@ -47,7 +49,7 @@ struct SceneUBO
     vec4 cloudAmbientBottom;
     // x: 1 when the skybox's baked maps light the scene (AmbientMaps), y: the prefiltered map's top mip, z: their yaw.
     vec4 iblParams;
-    // x: SSAO strength (0 off), y: the depth gtao_nearness measures from, infinity's, z: contact shadows' length (0 off).
+    // x: SSAO strength (0 off), y: gtao_nearness's depth at infinity, z: contact shadows' length (0 off), w: texture level bias.
     vec4 screenOcclusion;
     // xy: the tile grid's tiles across and down, 0 shading every light (light_tiles.slang); zw unused.
     uvec4 lightTiles;
@@ -58,5 +60,7 @@ struct SceneUBO
     // The sunlit ground's radiance under a photo sky, 0 where the bake holds a ground; .w is filler.
     vec4 skyGround;
     FogParams fog;
+    // sky_visibility.slang's SkyVisibilityGrid: three rows into the grid, then its edges and a cell's, 0 for no grid.
+    std::array<vec4, 4> skyVisibility;
 };
 }// namespace Kataglyphis::VulkanRendererInternals

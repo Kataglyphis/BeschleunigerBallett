@@ -631,6 +631,21 @@ TEST(Integration, SceneTargetsFollowTheRenderScale)
         renderer_vars.pathTracing = false;
     }
 
+    // Under temporal AA the mean, and what is made of it, has the output's size; the scene stays small.
+    renderer_vars.rasterizationMode = RasterizationMode::Forward;
+    renderer_vars.render_scale = 0.5F;
+    renderer_vars.temporal_aa = true;
+    run_frames(engine, 2, "forward at half scale with temporal AA");
+    const vk::Extent2D output = engine.renderer->outputExtent();
+    EXPECT_EQ(engine.renderer->sceneExtent(), (vk::Extent2D{ output.width / 2U, output.height / 2U }));
+    EXPECT_EQ(engine.renderer->pictureExtent(), output);
+    const Kataglyphis::SceneTargetFootprint upscaled = engine.renderer->sceneTargetFootprint();
+    EXPECT_EQ(upscaled.color.images, 2U) << "post has no picture of the output's size";
+    EXPECT_EQ(upscaled.temporal.pixelBytes, vk::DeviceSize{ 16 } * output.width * output.height);
+    renderer_vars.temporal_aa = false;
+    run_frames(engine, 2, "forward at half scale without temporal AA");
+    expect_scaled(0.5F, full_forward, "forward at half scale, after temporal AA");
+
     renderer_vars.render_scale = 1.0F;
     run_frames(engine, 1, "back at full scale");
     EXPECT_EQ(engine.renderer->sceneExtent(), engine.renderer->outputExtent());

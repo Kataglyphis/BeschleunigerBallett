@@ -6,7 +6,6 @@ module;
 #include "renderer/accelerationStructures/BlasGeometryLimits.hpp"
 #include "renderer/accelerationStructures/BlasParts.hpp"
 #include "renderer/accelerationStructures/BlasReuse.hpp"
-#include "renderer/accelerationStructures/BottomLevelAccelerationStructure.hpp"
 #include "renderer/accelerationStructures/TlasInstance.hpp"
 #include "scene/MeshInstances.hpp"
 #include <algorithm>
