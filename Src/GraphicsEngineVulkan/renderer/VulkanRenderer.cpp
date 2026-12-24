@@ -1623,8 +1623,9 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
     };
 
     // Recoverable post-acquire returns: recreateSwapChain() retires the signaled, never-waited acquire semaphore.
-    const auto abort_frame_after_acquire = [&](const char *message) -> void {
-        spdlog::error(message);
+    const auto abort_frame_after_acquire = [&](const char *message,
+                                             spdlog::level::level_enum level = spdlog::level::err) -> void {
+        spdlog::log(level, message);
         abandonUnsubmittedCaptures();
         end_imgui_frame_if_needed();
         recreateSwapChain();
@@ -1717,7 +1718,8 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
       &image_index);
 
     if (result == vk::Result::eErrorOutOfDateKHR) {
-        abort_frame_after_acquire("Swapchain out of date at acquire; recreating.");
+        // What every resize brings.
+        abort_frame_after_acquire("Swapchain out of date at acquire; recreating.", spdlog::level::info);
         return;
     }
 
@@ -2931,15 +2933,16 @@ void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffe
             sceneUBO.fog,
             cloud_shadow_shape);
         // A mean that something else reset, as another scene does, leaves the denoiser nothing to keep.
+        const uint64_t last_samples = pathTracingAccumulatedSamples;
         const bool goes_on =
-          pathTracingAccumulatedSamples > 0
+          last_samples > 0
           && Kataglyphis::VulkanRendererInternals::onlyTheCameraMoved(pathTracingLastHistory, current_history);
         if (current_history != pathTracingLastHistory) {
             pathTracingAccumulatedSamples = 0;
             pathTracingLastHistory = current_history;
         }
         if (pathTracingAccumulatedSamples == 0) {
-            denoiseStage.startMean(globalUBO.projection * globalUBO.view, goes_on);
+            denoiseStage.startMean(globalUBO.projection * globalUBO.view, goes_on, last_samples);
         }
 
         const Kataglyphis::VulkanRendererInternals::PathTracingFrame frame{
@@ -2956,7 +2959,7 @@ void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffe
             .clamp_sample = std::max(rendererSettings.pathTracingClampSample, 0.0F),
             .lens_radius = std::max(rendererSettings.pathTracingLensRadius, 0.0F),
             .focus_distance = std::max(rendererSettings.pathTracingFocusDistance, 0.1F),
-            .denoise = denoiseStage.hasTargets(),
+            .denoise = denoiseStage.stream(),
         };
         gpuTiming.writeTimestamp(commandBuffer, GpuTimedPass::PathTrace, true);
         pathTracing.recordCommands(commandBuffer,
@@ -2965,7 +2968,7 @@ void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffe
           sceneExtent(),
           raytracing_descriptor_sets,
           frame);
-        if (frame.denoise) {
+        if (frame.denoise != 0U) {
             denoiseStage.recordCommands(commandBuffer,
               image_index,
               sceneColor.getImage(),
