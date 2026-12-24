@@ -582,18 +582,24 @@ double shown_distance(const std::vector<float> &a, const std::vector<float> &b)
 TEST(GoldenRender, TemporalAaKeepsAPlayingClipsEdgesSmooth)
 {
     SKIP_WITHOUT_GPU();
-    ScopedModelOverride scene(moving_parts().c_str());
+    // Without lights, as a moving part's shadow has no motion of its own and the traced mode draws it at every setting.
+    const std::optional<GltfVariant> unlit = GltfVariant::create(
+      moving_parts(), "moving_parts_without_lights.gltf", [](nlohmann::json &gltf) {
+          for (nlohmann::json &node : gltf["nodes"]) { node.erase("extensions"); }
+      });
+    ASSERT_TRUE(unlit.has_value()) << "could not write the twin of " << moving_parts() << " without lights";
+    ScopedModelOverride scene(unlit->string().c_str());
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
     auto &renderer_vars = harness.settings.renderer;
-    // A moving part's shadow has no motion of its own.
-    harness.settings.scene.shadows_enabled = false;
+    harness.settings.scene.directional_light_radiance = 0.0F;
     ScopedValidationErrorCounter validation_errors;
     constexpr int kSteps = 40;
     const auto at_step = [](int step) {
-        return AnimationClock{
-            .clip = 0, .playing = false, .speed = 1.0F, .timeS = kPosed.timeS - 0.01F * static_cast<float>(kSteps - step)
-        };
+        return AnimationClock{ .clip = 0,
+            .playing = false,
+            .speed = 1.0F,
+            .timeS = kPosed.timeS - 0.01F * static_cast<float>(kSteps - step) };
     };
     const auto capture = [&harness] {
         uint32_t width = 0;

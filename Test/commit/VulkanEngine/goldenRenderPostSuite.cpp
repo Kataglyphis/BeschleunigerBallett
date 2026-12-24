@@ -1797,8 +1797,11 @@ TEST(GoldenRender, TemporalAaKeepsASlidingCardsEdgesSmooth)
                 uint32_t height = 0;
                 const std::vector<float> frame = harness.capture_hdr_frame(width, height);
                 ASSERT_FALSE(frame.empty());
-                const CoverageError error = coverage_error(
-                  frame, near_card_shares(harness, width, height, scene_vars.model_position[0]), width, 2, STARK_SHADES);
+                const CoverageError error = coverage_error(frame,
+                  near_card_shares(harness, width, height, scene_vars.model_position[0]),
+                  width,
+                  2,
+                  STARK_SHADES);
                 (temporal ? sliding : single) += error.rms / kMeasured;
                 if (temporal) { flat = std::max(flat, error.flat); }
             }

@@ -103,7 +103,6 @@ class MotionPass
 
     void createTargets(vk::Extent2D extent);
     void createPipelines();
-    void destroyPipelines();
 };
 
 }// namespace Kataglyphis::VulkanRendererInternals

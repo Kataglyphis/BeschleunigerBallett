@@ -155,9 +155,9 @@ void Kataglyphis::VulkanRendererInternals::MotionPass::createPipelines()
 {
     // The paths resolve from the repo root.
     const std::string slang_spv_dir = "Resources/ShadersSlang/build/spirv/";
-    ShaderStagePair stages{ device,
-        slang_spv_dir + "motion/moved_mesh.vs_main.spv",
-        slang_spv_dir + "motion/motion.fs_main.spv" };
+    ShaderStagePair stages{
+        device, slang_spv_dir + "motion/moved_mesh.vs_main.spv", slang_spv_dir + "motion/motion.fs_main.spv"
+    };
 
     const std::array<vk::DescriptorSetLayout, 1> layouts = { descriptors.getLayout() };
     const std::array<vk::PushConstantRange, 1> push_constants = { vk::PushConstantRange{
@@ -170,9 +170,9 @@ void Kataglyphis::VulkanRendererInternals::MotionPass::createPipelines()
     const auto build = [&](vk::DeviceSize last_stride, const char *name) {
         return PipelineBuilder()
           .setShaderStages({ stages.stages().begin(), stages.stages().end() })
-          .setVertexInput(
-            { vk::VertexInputBindingDescription{ 0, sizeof(Vertex), vk::VertexInputRate::eVertex },
-              vk::VertexInputBindingDescription{ 1, static_cast<uint32_t>(last_stride), vk::VertexInputRate::eVertex } },
+          .setVertexInput({ vk::VertexInputBindingDescription{ 0, sizeof(Vertex), vk::VertexInputRate::eVertex },
+                            vk::VertexInputBindingDescription{
+                              1, static_cast<uint32_t>(last_stride), vk::VertexInputRate::eVertex } },
             { vk::VertexInputAttributeDescription{ 0, 0, vk::Format::eR32G32B32Sfloat, offsetof(Vertex, position) },
               // A posed mesh's buffer holds nothing but positions, and a vertex starts with its own.
               vk::VertexInputAttributeDescription{ 1, 1, vk::Format::eR32G32B32Sfloat, 0 } })
@@ -190,18 +190,12 @@ void Kataglyphis::VulkanRendererInternals::MotionPass::createPipelines()
     posedPipeline = build(ModelRig::kLastPositionStride, "motion of a clip");
 }
 
-void Kataglyphis::VulkanRendererInternals::MotionPass::destroyPipelines()
+void Kataglyphis::VulkanRendererInternals::MotionPass::shaderHotReload()
 {
     // The two share one layout, which goes with the last.
     vk::PipelineLayout shared_elsewhere{};
-    const vk::Device logical = device->getLogicalDevice();
-    Kataglyphis::destroyPipelineAndLayout(logical, placedPipeline, shared_elsewhere);
-    Kataglyphis::destroyPipelineAndLayout(logical, posedPipeline, pipelineLayout);
-}
-
-void Kataglyphis::VulkanRendererInternals::MotionPass::shaderHotReload()
-{
-    destroyPipelines();
+    Kataglyphis::destroyPipelineAndLayout(device->getLogicalDevice(), placedPipeline, shared_elsewhere);
+    Kataglyphis::destroyPipelineAndLayout(device->getLogicalDevice(), posedPipeline, pipelineLayout);
     createPipelines();
 }
 
@@ -288,7 +282,9 @@ void Kataglyphis::VulkanRendererInternals::MotionPass::cleanUp()
 {
     // Idempotent: the destructor calls it again after an explicit cleanUp.
     if (!device) { return; }
-    destroyPipelines();
+    vk::PipelineLayout shared_elsewhere{};
+    Kataglyphis::destroyPipelineAndLayout(device->getLogicalDevice(), placedPipeline, shared_elsewhere);
+    Kataglyphis::destroyPipelineAndLayout(device->getLogicalDevice(), posedPipeline, pipelineLayout);
     descriptors.cleanUp();
     uniforms.clear();
     std::ignore = takeTargets();

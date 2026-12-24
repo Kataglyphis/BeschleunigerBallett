@@ -566,7 +566,8 @@ TEST(BuildIntegrity, ActivePipelineShadersHaveCompiledBinaries)
     ASSERT_GE(referenced.size(), 28U)
       << "collect_spirv_paths_referenced_by_sources found only " << referenced.size()
       << " .spv reference(s) under Src/ - expected at least 28 from Rasterizer.cpp, DeferredRasterizer.cpp, "
-         "MotionPass.cpp, TemporalStage.cpp, PostStage.cpp, FxaaStage.cpp, SkyBox.cpp, CascadedShadowMap.cpp, Clouds.cpp, "
+         "MotionPass.cpp, TemporalStage.cpp, PostStage.cpp, FxaaStage.cpp, SkyBox.cpp, CascadedShadowMap.cpp, "
+         "Clouds.cpp, "
          "FogStage.cpp, Raytracing.cpp and PathTracing.cpp. "
          "Did a source stop using a literal `.spv` string or the `slang_spv_dir` naming convention?";
 

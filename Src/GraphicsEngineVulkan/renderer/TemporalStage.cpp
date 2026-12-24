@@ -191,7 +191,6 @@ void Kataglyphis::VulkanRendererInternals::TemporalStage::shaderHotReload()
     Kataglyphis::destroyPipelineAndLayout(device->getLogicalDevice(), scenePipeline, shared_elsewhere);
     Kataglyphis::destroyPipelineAndLayout(device->getLogicalDevice(), cloudedPipeline, pipelineLayout);
     createPipelines();
-    motionPass.shaderHotReload();
     // Every pass may draw the scene otherwise now.
     restart();
 }

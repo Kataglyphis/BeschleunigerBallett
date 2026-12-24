@@ -22,12 +22,12 @@
 #include "ObjectDescription.hpp"
 #include "renderer/FxaaUniforms.hpp"
 #include "renderer/GlobalUBO.hpp"
+#include "renderer/MotionUniforms.hpp"
 #include "renderer/SceneUBO.hpp"
 #include "renderer/SsaoUniforms.hpp"
-#include "renderer/MotionUniforms.hpp"
 #include "renderer/TemporalUniforms.hpp"
-#include "renderer/pushConstants/PushConstantPathTracing.hpp"
 #include "renderer/pushConstants/PushConstantMotion.hpp"
+#include "renderer/pushConstants/PushConstantPathTracing.hpp"
 #include "renderer/pushConstants/PushConstantPose.hpp"
 #include "renderer/pushConstants/PushConstantPost.hpp"
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
@@ -774,8 +774,7 @@ TEST(BuildIntegrity, TheMotionPictureIsClearedToWhatTheTemporalResolveCallsUnmov
     const auto slang = readFileText(root / "third_party/OxidANT/shaders/common/temporal.slang");
     ASSERT_TRUE(slang.has_value()) << "temporal.slang is gone";
     std::smatch match;
-    ASSERT_TRUE(
-      std::regex_search(*slang, match, std::regex(R"(static const float TEMPORAL_UNMOVED = ([\d.]+);)")))
+    ASSERT_TRUE(std::regex_search(*slang, match, std::regex(R"(static const float TEMPORAL_UNMOVED = ([\d.]+);)")))
       << "temporal.slang has no TEMPORAL_UNMOVED - the scan broke";
     EXPECT_FLOAT_EQ(std::stof(match[1].str()), Kataglyphis::VulkanRendererInternals::kUnmoved);
 }

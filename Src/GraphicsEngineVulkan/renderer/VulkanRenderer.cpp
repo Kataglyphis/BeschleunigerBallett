@@ -1255,7 +1255,10 @@ void Kataglyphis::VulkanRenderer::registerBuiltInStages()
     built_in[13].resize = [this](const RenderStageResize &resize) {
         temporalStage.recreateFrameResources(graphics_command_pool.get(), resize.sceneExtent, resize.imageCount);
     };
-    built_in[13].shaderHotReload = [this] { temporalStage.shaderHotReload(); };
+    built_in[13].shaderHotReload = [this] {
+        temporalStage.motion().shaderHotReload();
+        temporalStage.shaderHotReload();
+    };
 
     // After the clouds, as Rust's histogram row: it meters the HDR target the scene passes left.
     built_in[7].name = "histogram";

@@ -87,6 +87,7 @@ class TemporalStage
     // Handed out, so the frames in flight that still read them can finish first, or a screenshot can draw meanwhile.
     [[nodiscard]] Mean takeMean();
     // The motion picture, which a frame that moves something makes again; the frames in flight may still read it.
+    [[nodiscard]] MotionPass &motion() { return motionPass; }
     [[nodiscard]] MotionPass::Targets takeMotion() { return motionPass.takeTargets(); }
     void giveMean(Mean &&taken);
     // The means and the motion picture with its depth, for the scene-target footprint; null while released.
