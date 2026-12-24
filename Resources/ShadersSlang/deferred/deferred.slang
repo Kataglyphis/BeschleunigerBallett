@@ -6,7 +6,6 @@ import base_color;
 import brdf;
 import cascaded_shadow;
 import cloud_shadow_map;
-import culled_draw;
 import push_constants;
 import raster_geometry;
 import material_textures;

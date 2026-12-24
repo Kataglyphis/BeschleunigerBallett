@@ -1,5 +1,6 @@
 import scene_types;
 import push_constants;
+import culled_draw;
 import gltf_material;
 import base_color;
 
@@ -44,3 +45,14 @@ struct IndirectVsOut
     RasterVsOut surface;
     nointerpolation uint objectIndex : OBJECTINDEX;
 };
+
+// What the draw's own push constants would have been.
+PushConstantRasterizer culled_draw_constants(PushConstantRasterizer pc, uint index)
+{
+    CulledDraw draw = pc.draws[index];
+    PushConstantRasterizer own;
+    own.model = transpose(float4x4(draw.model[0], draw.model[1], draw.model[2], draw.model[3]));
+    own.objectIndex = draw.object_index;
+    own.draws = pc.draws;
+    return own;
+}

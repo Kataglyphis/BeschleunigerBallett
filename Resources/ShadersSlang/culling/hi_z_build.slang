@@ -13,7 +13,7 @@ struct PushConstantHiZ
 
 // The depth buffer for the finest level, else the level above.
 [vk::binding(0, 0)] Texture2D<float> source;
-[vk::binding(1, 0)] RWTexture2D<float> level;
+[vk::binding(1, 0)] [format("r32f")] WTexture2D<float> level;
 
 [shader("compute")]
 [numthreads(8, 8, 1)]
