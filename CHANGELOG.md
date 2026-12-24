@@ -12,6 +12,14 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Added (2026-12-24, reference pictures from the path tracer)
+
+- **A path-traced picture can end.** "Stop at" ends the mean at that many samples a pixel. The picture stays, and only a
+  copy of it is drawn from then on. 0, the default, goes on for ever.
+- **A firefly clamp**, off by default: a sample brighter than the limit keeps its colour and drops to it.
+- **"Save as .hdr"** writes the scene's light before exposure and tonemap, in every mode, beside F12's screenshots. The
+  encoder and the sample count are OxidANT's, over the bridge's new `reference.rs`.
+
 ### Added (2026-12-24, temporal anti-aliasing follows what moves by itself)
 
 - **A mesh that moves keeps smooth edges** under temporal anti-aliasing, whether its model's transform moves it or a clip

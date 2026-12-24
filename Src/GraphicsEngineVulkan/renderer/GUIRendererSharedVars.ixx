@@ -236,6 +236,8 @@ struct GUIRendererSharedVars
     bool shader_hot_reload_triggered = false;
     // F12: a PNG of the scene viewport without the editor, into the renderer's screenshot folder.
     bool screenshot_requested = false;
+    // The scene's light before exposure and tonemap as an .hdr file, into the same folder.
+    bool hdr_save_requested = false;
     /// CPU frustum culling. A switch rather than a constant because culling
     /// is the one optimisation that can silently delete visible geometry -
     /// when something goes missing, being able to turn it off tells you in
@@ -265,6 +267,10 @@ struct GUIRendererSharedVars
     // accumulation history - a mean over two different estimators is biased.
     int pathTracingSamplesPerPixel = 8;
     int pathTracingMaxBounces = 8;
+    // Samples per pixel after which the picture is done and only shown; 0 goes on.
+    int pathTracingTargetSamples = 0;
+    // The firefly clamp: the brightest a sample may be, in scene radiance; 0 is off.
+    float pathTracingClampSample = 0.0F;
     // The Rust editor's White furnace: one white surface under a uniform sky of radiance 1, without the sun.
     bool pathTracingFurnace = false;
     // One-shot, spent by applyRendererFeedback: the next path-traced frame starts the running mean over.
