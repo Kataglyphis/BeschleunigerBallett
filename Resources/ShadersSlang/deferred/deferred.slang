@@ -152,11 +152,11 @@ float4 lighting_fs_main(FullscreenVsOut In) : SV_Target
     float2 energy = ggx_energy(dot(s.n, V), s.roughness);
     float3 sunDirect =
         brdf_direct(s.n, V, L, s.albedo, s.metallic, s.roughness, reflectance, lightColor * lightIntensity, energy);
-    // The clouds join the cascades inside surface_lighting's strength mix, as an opaque cloud is a cascade shadow.
     // The maps and the depth find the same casters, so the darker one counts.
-    float sunVisibility = min(1.0 - calc_cascaded_shadow(s.position, s.n, L, sceneUBO_lighting),
-                              scene_contact(sceneUBO_lighting, texel.xy, depth, false))
-                          * scene_cloud_transmittance(sceneUBO_lighting, s.position);
+    float shadowed = min(1.0 - calc_cascaded_shadow(s.position, s.n, L, sceneUBO_lighting),
+                         scene_contact(sceneUBO_lighting, texel.xy, depth, false));
+    // The clouds join the cascades inside surface_lighting's strength mix, as an opaque cloud is a cascade shadow.
+    float sunVisibility = shadowed * scene_cloud_transmittance(sceneUBO_lighting, s.position);
 
     // The cascades shadow the sun only; the first point and spot lights have their own cubes.
     float3 punctual = punctual_lighting(s.position, s.n, V, s.albedo, s.metallic, s.roughness, reflectance, energy,

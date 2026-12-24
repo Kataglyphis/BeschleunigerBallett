@@ -918,8 +918,7 @@ TEST(GoldenRender, SsaoLeavesACornerTheLightThatRaysFind)
     EXPECT_EQ(validation_errors.errorCount(), 0) << "the occlusion logged a validation error";
 }
 
-// The sun stands behind the wall and the maps end before it: the depth alone darkens the floor at the wall's foot, as far
-// out as the walk towards the sun meets the wall, and nothing beyond.
+// The sun stands behind the wall and the maps end before it: the depth alone darkens the floor as far as the walk reaches.
 TEST(GoldenRender, ContactShadowsDarkenTheFloorAtAWallsFootAndNoFurther)
 {
     SKIP_WITHOUT_GPU();

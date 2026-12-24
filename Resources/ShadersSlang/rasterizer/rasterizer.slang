@@ -90,12 +90,12 @@ float4 fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, bool isFrontFa
     // The fit once per fragment, not once per light: the sun, every punctual light and the ambient share it.
     float2 energy = ggx_energy(dot(N, V), roughness);
     float3 sunDirect = brdf_direct(N, V, L, albedo, metallic, roughness, reflectance, lightColor * lightIntensity, energy);
-    // The clouds join the cascades inside surface_lighting's strength mix, as an opaque cloud is a cascade shadow.
     // The maps and the depth find the same casters, so the darker one counts.
-    float sunVisibility = min(1.0 - calc_cascaded_shadow(In.worldPosition, N, L, sceneUBO),
-                              scene_contact(sceneUBO, int2(In.svPosition.xy), In.svPosition.z,
-                                            material.alphaMode == ALPHA_BLEND))
-                          * scene_cloud_transmittance(sceneUBO, In.worldPosition);
+    float shadowed = min(1.0 - calc_cascaded_shadow(In.worldPosition, N, L, sceneUBO),
+                         scene_contact(sceneUBO, int2(In.svPosition.xy), In.svPosition.z,
+                                       material.alphaMode == ALPHA_BLEND));
+    // The clouds join the cascades inside surface_lighting's strength mix, as an opaque cloud is a cascade shadow.
+    float sunVisibility = shadowed * scene_cloud_transmittance(sceneUBO, In.worldPosition);
 
     // The cascades shadow the sun only; the first point and spot lights have their own cubes.
     float3 punctual = punctual_lighting(In.worldPosition, N, V, albedo, metallic, roughness, reflectance, energy,
