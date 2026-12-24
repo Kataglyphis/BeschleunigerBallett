@@ -20,6 +20,7 @@
 
 #include "BuildIntegrityScan.hpp"
 #include "ObjectDescription.hpp"
+#include "renderer/DenoiseUniforms.hpp"
 #include "renderer/FxaaUniforms.hpp"
 #include "renderer/GlobalUBO.hpp"
 #include "renderer/MotionUniforms.hpp"
@@ -48,6 +49,7 @@ using Kataglyphis::PoseWeight;
 using Kataglyphis::RigDelta;
 using Kataglyphis::RigVertex;
 using Kataglyphis::ShadowPushConstants;
+using Kataglyphis::VulkanRendererInternals::DenoiseUniforms;
 using Kataglyphis::VulkanRendererInternals::DirectionalLightData;
 using Kataglyphis::VulkanRendererInternals::GlobalUBO;
 using Kataglyphis::VulkanRendererInternals::PushConstantPathTracing;
@@ -397,7 +399,8 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
             { "skybox_yaw", offsetof(PushConstantPathTracing, skybox_yaw) },
             { "clamp_sample", offsetof(PushConstantPathTracing, clamp_sample) },
             { "lens_radius", offsetof(PushConstantPathTracing, lens_radius) },
-            { "focus_distance", offsetof(PushConstantPathTracing, focus_distance) } },
+            { "focus_distance", offsetof(PushConstantPathTracing, focus_distance) },
+            { "denoise", offsetof(PushConstantPathTracing, denoise) } },
           sizeof(PushConstantPathTracing),
           alignof(PushConstantPathTracing) },
         { "PushConstantPose_std430",
@@ -461,6 +464,15 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
             { "mean", offsetof(Kataglyphis::VulkanRendererInternals::TemporalUniforms, mean) } },
           sizeof(Kataglyphis::VulkanRendererInternals::TemporalUniforms),
           alignof(Kataglyphis::VulkanRendererInternals::TemporalUniforms) },
+        // OxidANT's denoise_passes.slang, which DenoiseStage fills from DenoiseUniforms.hpp.
+        { "DenoiseFrame_std140",
+          { { "size", offsetof(DenoiseUniforms, size) },
+            { "clip_to_world", offsetof(DenoiseUniforms, clip_to_world) },
+            { "last_world_to_clip", offsetof(DenoiseUniforms, last_world_to_clip) },
+            { "last_clip_to_world", offsetof(DenoiseUniforms, last_clip_to_world) },
+            { "last", offsetof(DenoiseUniforms, last) } },
+          sizeof(DenoiseUniforms),
+          alignof(DenoiseUniforms) },
         // What moved_mesh.slang and OxidANT's motion.slang read, which MotionPass fills.
         { "MotionFrame_std140",
           { { "view_proj", offsetof(MotionUniforms, view_proj) },

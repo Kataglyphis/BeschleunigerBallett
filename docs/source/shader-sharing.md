@@ -118,6 +118,7 @@ tonemap shader.
 | `third_party/OxidANT/shaders/motion/motion.slang` | both |
 | `Resources/ShadersSlang/motion/moved_mesh.slang` | spirv |
 | `third_party/OxidANT/shaders/occlusion_bbox/occlusion_bbox.slang` | wgsl |
+| `Resources/ShadersSlang/path_tracing/denoise_show.slang` | spirv |
 | `Resources/ShadersSlang/path_tracing/path_tracing.slang` | spirv |
 | `Resources/ShadersSlang/post/post.slang` | spirv |
 | `Resources/ShadersSlang/rasterizer/rasterizer.slang` | spirv |
@@ -134,6 +135,7 @@ tonemap shader.
 | `third_party/OxidANT/shaders/taa/taa.slang` | both |
 | `third_party/OxidANT/shaders/tex_quad/tex_quad.slang` | wgsl |
 | `third_party/OxidANT/shaders/tonemap/tonemap.slang` | wgsl |
+| `third_party/OxidANT/shaders/tracer/denoise_passes.slang` | both |
 | `third_party/OxidANT/shaders/tracer/trace_debug.slang` | wgsl |
 | `third_party/OxidANT/shaders/tracer/trace_resolve.slang` | wgsl |
 | `third_party/OxidANT/shaders/tracer/traced.slang` | wgsl |
@@ -196,6 +198,7 @@ so a module that only its vector kernel imports still shows both targets.
 | `third_party/OxidANT/shaders/common/sky_visibility.slang` | both |
 | `third_party/OxidANT/shaders/common/constants.slang` | both |
 | `third_party/OxidANT/shaders/common/contact_shadow.slang` | both |
+| `third_party/OxidANT/shaders/common/denoise.slang` | both |
 | `third_party/OxidANT/shaders/common/drawn_sky.slang` | both |
 | `Resources/ShadersSlang/common/emission.slang` | spirv |
 | `third_party/OxidANT/shaders/common/exposure.slang` | both |

@@ -42,6 +42,8 @@ static const int TRACED_DEPTH_IMAGE_BINDING = 3;
 static const int SKYBOX_CUBEMAP_BINDING = 4;
 // The computed sky's table (OxidANT's sky_view.slang), which a camera ray that misses reads while that sky shows.
 static const int SKY_VIEW_BINDING = 5;
+// What the path tracer keeps for its denoiser (OxidANT's denoise.slang); a few unused bytes while nothing is denoised.
+static const int DENOISE_TRACED_BINDING = 6;
 
 // G-buffer textures (set 1), sampled by the deferred lighting pass.
 static const int GBUFFER_NORMAL_BINDING = 0;

@@ -276,6 +276,8 @@ struct GUIRendererSharedVars
     // Depth of field in scene units: the lens's radius, 0 for a pinhole, and how far what stays sharp is.
     float pathTracingLensRadius = 0.0F;
     float pathTracingFocusDistance = 5.0F;
+    // OxidANT's denoiser over the mean, along the surfaces, while it holds few samples.
+    bool pathTracingDenoise = false;
     // The Rust editor's White furnace: one white surface under a uniform sky of radiance 1, without the sun.
     bool pathTracingFurnace = false;
     // One-shot, spent by applyRendererFeedback: the next path-traced frame starts the running mean over.
