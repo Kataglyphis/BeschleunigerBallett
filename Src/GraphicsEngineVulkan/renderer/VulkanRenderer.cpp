@@ -841,9 +841,7 @@ void Kataglyphis::VulkanRenderer::refreshAfterSceneChange(bool rebuildBottomLeve
     if (rebuildBottomLevel) { temporalStage.restart(); }
     if (rebuildBottomLevel) { occlusionCuller.sceneChanged(); }
     // Its edges are other ones; ensureWireframe makes them while the view shows them.
-    if (rebuildBottomLevel && wireframePass.hasEdges()) {
-        retireInto(targetRetireSink(), wireframePass.takeEdges());
-    }
+    if (rebuildBottomLevel && wireframePass.hasEdges()) { retireInto(targetRetireSink(), wireframePass.takeEdges()); }
     // Skipping any step leaves the model invisible or traced through stale descriptors.
     rebuildObjectDescriptions();
 
@@ -2633,7 +2631,9 @@ auto Kataglyphis::VulkanRenderer::drawnSceneDepth() -> Kataglyphis::Clouds::Scen
     if (forwardDepthIsPrepass() && rasterizer.hasPrepassDepth()) {
         return { .view = rasterizer.getPrepassDepthImageView(), .layout = sampled };
     }
-    return { .view = rasterizer.getDepthImageView(), .layout = sampled, .spread = rasterizer.getDepthSpreadImageView() };
+    return {
+        .view = rasterizer.getDepthImageView(), .layout = sampled, .spread = rasterizer.getDepthSpreadImageView()
+    };
 }
 
 void Kataglyphis::VulkanRenderer::recordTemporalStage(const RenderStageFrame &frame)
@@ -2928,7 +2928,8 @@ void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuf
     const auto draw_sky = [&](vk::CommandBuffer passes) {
         // A debug view has no sky; the wireframe's edges go over the faces in its place.
         if (wireframe) {
-            wireframePass.recordCommands(passes, *scene, rasterizer_descriptor_sets, camera_frustum, rasterizer.getSamples());
+            wireframePass.recordCommands(
+              passes, *scene, rasterizer_descriptor_sets, camera_frustum, rasterizer.getSamples());
         } else if (!showsDebugView()) {
             skyBox.recordRasterDraw(passes, image_index, rasterizer.getSamples());
         }
@@ -2950,7 +2951,9 @@ void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuf
     const auto record_ssao = [&](vk::CommandBuffer passes) {
         Kataglyphis::debug::ScopedCmdLabel const label(passes, "ssao", { 0.50F, 0.50F, 0.55F, 1.0F });
         gpuTiming.writeTimestamp(passes, GpuTimedPass::Ssao, true);
-        if (forward) { rasterizer.recordDepthPrepass(passes, scene, rasterizer_descriptor_sets, camera_frustum, culler); }
+        if (forward) {
+            rasterizer.recordDepthPrepass(passes, scene, rasterizer_descriptor_sets, camera_frustum, culler);
+        }
         ssaoStage.recordCommands(passes,
           image_index,
           forward ? rasterizer.getPrepassDepthImageView() : deferredRasterizer.getDepthBufferImageView(),

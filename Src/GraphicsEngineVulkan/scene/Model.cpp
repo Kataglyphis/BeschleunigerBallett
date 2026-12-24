@@ -69,8 +69,7 @@ void Model::add_new_mesh(const std::shared_ptr<VulkanDevice> &vulkan_device,
   UploadBatch *batch)
 {
     // One mesh per glTF primitive or OBJ group.
-    meshes.emplace_back(
-      vulkan_device,
+    meshes.emplace_back(vulkan_device,
       command_pool,
       vertices,
       indices,

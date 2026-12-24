@@ -61,10 +61,10 @@ Kataglyphis::VulkanRendererInternals::MeshCulling Kataglyphis::VulkanRendererInt
   vk::FrontFace modelFace)
 {
     // A pose that mirrors the mesh reverses its winding once more.
-    return MeshCulling{ .mode = mesh != nullptr && mesh->drawsBothSides() ? vk::CullModeFlagBits::eNone
-                                                                          : vk::CullModeFlagBits::eBack,
-        .frontFace =
-          mesh != nullptr && mesh->getWinding() == MeshWinding::Reversed ? turnedOver(modelFace) : modelFace };
+    return MeshCulling{
+        .mode = mesh != nullptr && mesh->drawsBothSides() ? vk::CullModeFlagBits::eNone : vk::CullModeFlagBits::eBack,
+        .frontFace = mesh != nullptr && mesh->getWinding() == MeshWinding::Reversed ? turnedOver(modelFace) : modelFace
+    };
 }
 
 void Kataglyphis::VulkanRendererInternals::setMeshCulling(vk::CommandBuffer commandBuffer, const MeshCulling &culling)

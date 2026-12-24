@@ -21,7 +21,7 @@ Memory tab shows what the renderer holds on the GPU. Both renderers have both, w
   clouds, fog, SSAO, bloom, auto exposure, temporal AA, FXAA and the dither. The settings themselves keep their values.
 - Post encodes the value and does nothing else to it (`DISPLAY_PLAIN`): no exposure, no tonemapper, no colour table.
 - The adapted exposure waits: its clock goes on without a step, so Off shows the picture as it was.
-- The names, the hover texts and the depth's reach come over the bridge (`renderer/DebugView.hpp`).
+- The names, the hover texts and the depth's reach come over the bridge (`DebugView.hpp`).
 
 ## The wireframe
 

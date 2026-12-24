@@ -254,7 +254,8 @@ TEST(PhysicalDeviceChoicesUnit, IndirectDrawsNeedEveryFeatureTheirRecordsRelyOn)
     features12.drawIndirectCount = VK_TRUE;
     const auto indexed = Kataglyphis::MaterialTextureIndexing::NonUniform;
     EXPECT_EQ(indirectDrawsFor(core, features12, indexed), IndirectDraws::Counted);
-    EXPECT_EQ(indirectDrawsFor(core, features12, Kataglyphis::MaterialTextureIndexing::Uniform), IndirectDraws::Counted);
+    EXPECT_EQ(
+      indirectDrawsFor(core, features12, Kataglyphis::MaterialTextureIndexing::Uniform), IndirectDraws::Counted);
     EXPECT_EQ(indirectDrawsFor(core, features12, Kataglyphis::MaterialTextureIndexing::DrawSet), IndirectDraws::None)
       << "a call's draws share their textures' set";
     EXPECT_EQ(indirectDrawsFor(core, features12, indexed, true), IndirectDraws::Whole);

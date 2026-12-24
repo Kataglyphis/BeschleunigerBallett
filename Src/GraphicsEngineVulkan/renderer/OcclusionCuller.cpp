@@ -253,9 +253,8 @@ auto Kataglyphis::VulkanRendererInternals::OcclusionCuller::planDraws(std::vecto
     const vk::DeviceSize largest = atMost(device->getMaxBufferBytes(), "KATAGLYPHIS_CULLED_BUFFER_BYTES");
     bridge::DrawPlan plan = planWithin(asked, largest, max_run);
     if (!plan.draws.empty()
-        && !createGeometry(*made,
-          vk::DeviceSize{ plan.vertices } * sizeof(Vertex),
-          vk::DeviceSize{ plan.indices } * sizeof(uint32_t))) {
+        && !createGeometry(
+          *made, vk::DeviceSize{ plan.vertices } * sizeof(Vertex), vk::DeviceSize{ plan.indices } * sizeof(uint32_t))) {
         plan = planWithin(asked, 0, max_run);
     }
 
@@ -333,8 +332,8 @@ std::shared_ptr<void> Kataglyphis::VulkanRendererInternals::OcclusionCuller::pre
     Replaced replaced{};
     const auto same = [](const SceneMesh &a, const SceneMesh &b) {
         // A clip may turn a posed mesh's winding, which the CPU reads anew for each draw.
-        return a.model == b.model && a.mesh == b.mesh && a.gpuDriven == b.gpuDriven
-               && a.places == b.places && (!a.gpuDriven || stateOf(a.culling) == stateOf(b.culling)) && a.vertexCount == b.vertexCount
+        return a.model == b.model && a.mesh == b.mesh && a.gpuDriven == b.gpuDriven && a.places == b.places
+               && (!a.gpuDriven || stateOf(a.culling) == stateOf(b.culling)) && a.vertexCount == b.vertexCount
                && a.indexCount == b.indexCount && a.vertices == b.vertices && a.indices == b.indices;
     };
     // A plan that found no room is made again once there is.

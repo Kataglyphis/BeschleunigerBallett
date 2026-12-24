@@ -537,8 +537,7 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::createSampleTextures()
 
 void Kataglyphis::VulkanRendererInternals::Rasterizer::createMultisampledPipelines()
 {
-    multisampled_pipeline =
-      buildOpaquePipeline(OpaquePass::Forward, false, "forward, multisampled", targetSamples);
+    multisampled_pipeline = buildOpaquePipeline(OpaquePass::Forward, false, "forward, multisampled", targetSamples);
     multisampled_transparent_pipeline =
       buildTransparentScenePipeline(device, pipeline_layout, OFFSCREEN_FORMAT, depth_format, targetSamples);
 }
