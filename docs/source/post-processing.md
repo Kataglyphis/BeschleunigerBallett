@@ -156,6 +156,10 @@ forward, deferred and ray-traced frames. The path tracer keeps a mean of its own
   the pixel: 1.25 standard deviations of the 3x3 neighbours, in YCoCg. The mean spans 10 frames while the camera moves
   and 16 while only something in the picture does. After the last change it goes on clipping for 16 frames, since beside
   an edge that has just come to lie there one frame alone lets most of a wrong history through.
+- What moves by itself has a *motion picture*. `Src/GraphicsEngineVulkan/renderer/MotionPass.cpp` draws every opaque mesh whose model
+  matrix changed or which a clip posed since the last resolved frame, and writes how far it went over the picture. The
+  resolve takes such a pixel's history from there. The two targets come with the first frame that needs them, 8 bytes a
+  pixel in all, and go with the mean. A scene that stands still draws nothing here.
 - No trail: a pixel whose history the clip moves by over a tenth of the display's range starts its count anew. The
   count is the picture's alpha.
 - Averaged as the display shows it, `c / (1 + luma(c))` at the last exposure, so a bright sample does not outweigh the
@@ -165,8 +169,7 @@ forward, deferred and ray-traced frames. The path tracer keeps a mean of its own
 - It starts over after another scene, another size, a shader reload and a path-traced frame.
 - F12's shot averages 16 frames of its own. The screen's mean goes on after it.
 
-Two limits: there is no velocity buffer, so a mesh that moves relies on the clip alone, and glass moves with the surface
-behind it.
+Two limits: a moving shadow relies on the clip alone, and glass moves with the surface behind it.
 
 ## The exposure buffer
 

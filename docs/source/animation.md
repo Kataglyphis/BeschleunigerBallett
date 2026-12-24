@@ -34,6 +34,8 @@ clip at speed 1. One clock poses every model of the scene; a model without that 
    cascades read, their windings and the lights.
 2. The `pose` stage runs before every other stage. It writes the matrices and the non-zero morph weights into the
    frame's mapped buffers and dispatches once per rig part.
+   Each vertex's last position goes into the rig's `lastPositions` first, for the
+   [motion picture](post-processing.md#temporal-anti-aliasing).
 3. The path tracer starts its mean over, since the samples so far show another pose. Hold the clip to let it settle.
 
 **A traced frame updates the acceleration structures, a raster frame does not.** `BlasParts.hpp` gives a model one BLAS

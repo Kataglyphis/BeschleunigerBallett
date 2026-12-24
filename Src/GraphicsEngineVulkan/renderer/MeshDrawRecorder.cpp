@@ -22,9 +22,7 @@ namespace {
     vk::FrontFace seedModelPushConstant(PushConstantRasterizer &pushConstant, const glm::mat4 &model_matrix)
     {
         pushConstant.model = model_matrix;
-        // A mirroring model matrix reverses the screen-space winding of its front faces (glTF 3.7.4).
-        return glm::determinant(glm::mat3(model_matrix)) < 0.0F ? vk::FrontFace::eClockwise
-                                                                : vk::FrontFace::eCounterClockwise;
+        return modelFrontFace(model_matrix);
     }
 
     void pushMeshConstantsAndCulling(vk::CommandBuffer commandBuffer,
@@ -38,19 +36,32 @@ namespace {
         pushConstant.objectIndex = object_index;
         commandBuffer.pushConstants(
           pipelineLayout, pushConstantStages, 0, sizeof(PushConstantRasterizer), &pushConstant);
-
-        // Culling is dynamic, so every draw sets it: none for a mesh of two sides, else back, on the model's winding.
-        commandBuffer.setCullMode(
-          mesh != nullptr && mesh->drawsBothSides() ? vk::CullModeFlagBits::eNone : vk::CullModeFlagBits::eBack);
-        // A pose that mirrors the mesh reverses its winding once more.
-        const vk::FrontFace other_face =
-          front_face == vk::FrontFace::eClockwise ? vk::FrontFace::eCounterClockwise : vk::FrontFace::eClockwise;
-        commandBuffer.setFrontFace(
-          mesh != nullptr && mesh->getWinding() == MeshWinding::Reversed ? other_face : front_face);
+        setMeshCulling(commandBuffer, mesh, front_face);
     }
 
 }// namespace
 }// namespace Kataglyphis::VulkanRendererInternals
+
+vk::FrontFace Kataglyphis::VulkanRendererInternals::modelFrontFace(const glm::mat4 &modelMatrix)
+{
+    // A mirroring model matrix reverses the screen-space winding of its front faces (glTF 3.7.4).
+    return glm::determinant(glm::mat3(modelMatrix)) < 0.0F ? vk::FrontFace::eClockwise
+                                                           : vk::FrontFace::eCounterClockwise;
+}
+
+void Kataglyphis::VulkanRendererInternals::setMeshCulling(vk::CommandBuffer commandBuffer,
+  const Mesh *mesh,
+  vk::FrontFace modelFace)
+{
+    // Culling is dynamic, so every draw sets it: none for a mesh of two sides, else back, on the model's winding.
+    commandBuffer.setCullMode(
+      mesh != nullptr && mesh->drawsBothSides() ? vk::CullModeFlagBits::eNone : vk::CullModeFlagBits::eBack);
+    // A pose that mirrors the mesh reverses its winding once more.
+    const vk::FrontFace other_face =
+      modelFace == vk::FrontFace::eClockwise ? vk::FrontFace::eCounterClockwise : vk::FrontFace::eClockwise;
+    commandBuffer.setFrontFace(
+      mesh != nullptr && mesh->getWinding() == MeshWinding::Reversed ? other_face : modelFace);
+}
 
 Kataglyphis::VulkanRendererInternals::MeshDrawStats Kataglyphis::VulkanRendererInternals::recordSceneMeshDraws(
   vk::CommandBuffer commandBuffer,

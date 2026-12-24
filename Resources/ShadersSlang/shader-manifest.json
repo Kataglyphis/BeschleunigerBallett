@@ -128,6 +128,15 @@
       ]
     },
     {
+      "_comment": "The meshes that moved by themselves, in front of OxidANT's motion/motion.slang (SPIR-V only).",
+      "file": "motion/moved_mesh.slang",
+      "entry": "vs_main",
+      "stage": "vertex",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
       "_comment": "Forward rasterizer (SPIR-V only).",
       "file": "rasterizer/rasterizer.slang",
       "entry": "vs_main",
