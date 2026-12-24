@@ -185,8 +185,8 @@ constexpr auto forwardSampleCount(uint32_t wanted, const vk::PhysicalDeviceLimit
 {
     constexpr vk::SampleCountFlagBits kMultisampled = vk::SampleCountFlagBits::e4;
     if (wanted != static_cast<uint32_t>(kMultisampled)) { return vk::SampleCountFlagBits::e1; }
-    const vk::SampleCountFlags offered = limits.framebufferColorSampleCounts & limits.framebufferDepthSampleCounts
-                                         & limits.sampledImageDepthSampleCounts;
+    const vk::SampleCountFlags offered =
+      limits.framebufferColorSampleCounts & limits.framebufferDepthSampleCounts & limits.sampledImageDepthSampleCounts;
     return (offered & kMultisampled) ? kMultisampled : vk::SampleCountFlagBits::e1;
 }
 

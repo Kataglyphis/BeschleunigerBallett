@@ -1003,7 +1003,8 @@ TEST(GoldenRender, MsaaSwitchesAtRunTimeWithoutAnError)
         for (const bool clouds : { false, true }) {
             scene_vars.clouds_enabled = clouds;
             scene_vars.cloud_half_resolution = ssao;
-            const std::string with = std::string(ssao ? "with" : "without") + " SSAO, clouds " + (clouds ? "on" : "off");
+            const std::string with =
+              std::string(ssao ? "with" : "without") + " SSAO, clouds " + (clouds ? "on" : "off");
             renderer_vars.msaaMode = MsaaMode::Four;
             harness.render_frames(SETTLE_FRAMES);
             expect_forward_targets(true, "four samples " + with);
@@ -1061,9 +1062,9 @@ TEST(GoldenRender, MsaaSwitchesAtRunTimeWithoutAnError)
     }
     ASSERT_FALSE(harness.renderer->hasDeviceLost());
 
-    EXPECT_EQ(validation_errors.errorCount(), 0)
-      << "a frame logged an error - a barrier of the samples or of their resolve (Rasterizer.cpp, DepthResolvePass.cpp), "
-         "or a set or pipeline that a switch of the samples left behind";
+    EXPECT_EQ(validation_errors.errorCount(), 0) << "a frame logged an error - a barrier of the samples or of their "
+                                                    "resolve (Rasterizer.cpp, DepthResolvePass.cpp), "
+                                                    "or a set or pipeline that a switch of the samples left behind";
 }
 
 // The fog's one volume, filled every frame from the cascades and the clouds' shadow while earlier frames still read it.

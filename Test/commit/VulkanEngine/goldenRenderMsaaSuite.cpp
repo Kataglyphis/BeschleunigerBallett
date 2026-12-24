@@ -237,8 +237,9 @@ TEST(GoldenRender, MsaaSilhouettesInFrontOfACloudAreClouded)
         make_card_scene(gltf,
           { unlit_material(glm::dvec4(0.0, 0.0, 0.0, 1.0)) },
           { { 0,
-            card_node(
-              glm::vec3(0.0F), glm::vec3(2.0F * half_width, 0.0F, 0.0F), glm::vec3(0.0F, 2.0F * kHalfHeight, 0.0F)) } });
+            card_node(glm::vec3(0.0F),
+              glm::vec3(2.0F * half_width, 0.0F, 0.0F),
+              glm::vec3(0.0F, 2.0F * kHalfHeight, 0.0F)) } });
         gltf["extensionsUsed"] = nlohmann::json::array({ "KHR_materials_unlit" });
     });
     ASSERT_TRUE(scene.has_value()) << "could not write the wall";

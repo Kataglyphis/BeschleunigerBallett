@@ -237,9 +237,10 @@ TEST(PhysicalDeviceChoicesUnit, ForwardSamplesFallBackToOneWhereALimitLacksThem)
     // The editor offers one and four, so any other count is none it asked for.
     for (const uint32_t odd : { 0U, 2U, 3U, 8U, 64U }) { EXPECT_EQ(forwardSampleCount(odd, offered), kOne) << odd; }
 
-    for (vk::SampleCountFlags vk::PhysicalDeviceLimits::*limit : { &vk::PhysicalDeviceLimits::framebufferColorSampleCounts,
-           &vk::PhysicalDeviceLimits::framebufferDepthSampleCounts,
-           &vk::PhysicalDeviceLimits::sampledImageDepthSampleCounts }) {
+    for (vk::SampleCountFlags vk::PhysicalDeviceLimits::*limit :
+      { &vk::PhysicalDeviceLimits::framebufferColorSampleCounts,
+        &vk::PhysicalDeviceLimits::framebufferDepthSampleCounts,
+        &vk::PhysicalDeviceLimits::sampledImageDepthSampleCounts }) {
         vk::PhysicalDeviceLimits lacking = offered;
         lacking.*limit = kOne | vk::SampleCountFlagBits::e2;
         EXPECT_EQ(forwardSampleCount(4, lacking), kOne) << "a limit without four samples was not asked";

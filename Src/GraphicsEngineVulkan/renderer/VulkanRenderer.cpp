@@ -213,8 +213,7 @@ Kataglyphis::VulkanRenderer::VulkanRenderer(Kataglyphis::Frontend::Window *in_wi
     postStage.init(device, editorFormat(), descriptor_set_layouts_post);
     fxaaStage.init(device, editorFormat(), outputExtent(), outputFormat());
     hdrPresentStage.init(device, editorFormat(), vulkanSwapChain.getNumberSwapChainImages());
-    hdrPresentStage.recreateFrameResources(
-      outputExtent(), outputFormat(), vulkanSwapChain.getNumberSwapChainImages());
+    hdrPresentStage.recreateFrameResources(outputExtent(), outputFormat(), vulkanSwapChain.getNumberSwapChainImages());
     temporalStage.init(device, vulkanSwapChain.getNumberSwapChainImages());
     bloomStage.init(device, &vulkanSwapChain, graphics_command_pool.get(), pictureExtent());
 
@@ -577,7 +576,9 @@ bool Kataglyphis::VulkanRenderer::ensureRasterPathTargets()
     const bool refused =
       frameSettings.renderer.msaaMode != Kataglyphis::VulkanRendererInternals::FrontendShared::MsaaMode::Off
       && forwardSampleCount(4, device->getLimits()) == vk::SampleCountFlagBits::e1;
-    if (refused && !msaaRefused) { spdlog::warn("This device cannot multisample the forward pass; it takes 1 sample."); }
+    if (refused && !msaaRefused) {
+        spdlog::warn("This device cannot multisample the forward pass; it takes 1 sample.");
+    }
     msaaRefused = refused;
     if (rasterPathTargetsMatch()) { return true; }
     // A frame in flight may still read the targets this frees; a mode switch is rare enough for a stall.
@@ -952,8 +953,7 @@ void Kataglyphis::VulkanRenderer::bindCloudDrawnPathDepth()
         if (!tracedDepth.getImage()) { return; }
         clouds.setSceneDepth(tracedDepth.getImageView(), vk::ImageLayout::eGeneral, drawn);
     } else if (source == CloudDepthSource::ForwardRaster && rasterizer.hasFrameTargets()) {
-        clouds.setSceneDepth(
-          rasterizer.getDepthImageView(), sampled, drawn, rasterizer.getDepthSpreadImageView());
+        clouds.setSceneDepth(rasterizer.getDepthImageView(), sampled, drawn, rasterizer.getDepthSpreadImageView());
     } else if (source == CloudDepthSource::DeferredRaster && deferredRasterizer.hasFrameTargets()) {
         clouds.setSceneDepth(deferredRasterizer.getDepthBufferImageView(), sampled, drawn);
     } else {
@@ -2564,12 +2564,9 @@ void Kataglyphis::VulkanRenderer::renderScreenshot()
 
 std::vector<uint8_t>
   Kataglyphis::VulkanRenderer::renderShotForTesting(bool hdr, uint32_t &outWidth, uint32_t &outHeight)
-{
-    return renderShot(hdr ? kHdrSurfaceFormat : editorFormat(), outWidth, outHeight);
-}
+{ return renderShot(hdr ? kHdrSurfaceFormat : editorFormat(), outWidth, outHeight); }
 
-std::vector<uint8_t>
-  Kataglyphis::VulkanRenderer::renderShot(vk::Format format, uint32_t &outWidth, uint32_t &outHeight)
+std::vector<uint8_t> Kataglyphis::VulkanRenderer::renderShot(vk::Format format, uint32_t &outWidth, uint32_t &outHeight)
 {
     if (device_lost_detected || fatal_frame_error || command_buffers.empty()) {
         spdlog::warn("No screenshot: the frame it was asked in failed.");
@@ -2654,13 +2651,8 @@ bool Kataglyphis::VulkanRenderer::submitScreenshot(Texture &target, bool keep)
         .drawsEditor = false };
     const bool recorded = update_uniform_buffers(image_index) && record_commands(image_index, &shot);
     if (recorded && keep) {
-        screenshotCapture.recordOutput(device,
-          commandBuffer,
-          shot.image,
-          shot.extent,
-          shot.format,
-          shot.finalLayout,
-          device_lost_detected);
+        screenshotCapture.recordOutput(
+          device, commandBuffer, shot.image, shot.extent, shot.format, shot.finalLayout, device_lost_detected);
     }
     // The shot's queries never reach the profiler, which reads this slot again after the next frame on it.
     gpuTiming.clearPassRecordedMask(image_index);
@@ -2761,8 +2753,7 @@ void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuf
         return;
     }
     // Inside either path's pass with its depth attached, so Forward and DeferredLighting time it as Rust's do.
-    const auto draw_sky = [this, image_index](
-                            vk::CommandBuffer passes) {
+    const auto draw_sky = [this, image_index](vk::CommandBuffer passes) {
         skyBox.recordRasterDraw(passes, image_index, rasterizer.getSamples());
     };
 
@@ -2908,9 +2899,9 @@ void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffe
             sceneUBO.fog,
             cloud_shadow_shape);
         // A mean that something else reset, as another scene does, leaves the denoiser nothing to keep.
-        const bool goes_on = pathTracingAccumulatedSamples > 0
-                             && Kataglyphis::VulkanRendererInternals::onlyTheCameraMoved(
-                               pathTracingLastHistory, current_history);
+        const bool goes_on =
+          pathTracingAccumulatedSamples > 0
+          && Kataglyphis::VulkanRendererInternals::onlyTheCameraMoved(pathTracingLastHistory, current_history);
         if (current_history != pathTracingLastHistory) {
             pathTracingAccumulatedSamples = 0;
             pathTracingLastHistory = current_history;

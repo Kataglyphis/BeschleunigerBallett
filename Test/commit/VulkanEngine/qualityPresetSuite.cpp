@@ -119,7 +119,8 @@ TEST(QualityPresetUnit, EachPresetMatchesItselfAndAnEditIsCustom)
     // Not a preset's knobs: the strength, the target and the tonemapper keep any value.
     EXPECT_EQ(edited([](Settings &s) { s.scene.cascaded_shadow_intensity = 0.2F; }), kHigh);
     EXPECT_EQ(edited([](Settings &s) { s.renderer.render_scale_target_fps = 30.0F; }), kHigh);
-    EXPECT_EQ(edited([](Settings &s) { s.renderer.msaaMode = MsaaMode::Four; }), kHigh) << "Rust's presets hold no MSAA";
+    EXPECT_EQ(edited([](Settings &s) { s.renderer.msaaMode = MsaaMode::Four; }), kHigh)
+      << "Rust's presets hold no MSAA";
 }
 
 TEST(QualityPresetUnit, APresetKeepsWhatItDoesNotOwnAndFlagsTheShadowRebuild)

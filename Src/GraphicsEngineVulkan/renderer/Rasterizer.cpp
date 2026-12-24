@@ -51,8 +51,7 @@ vk::Pipeline buildForwardPipeline(const std::shared_ptr<Kataglyphis::VulkanDevic
     std::string const slang_spv_dir = "Resources/ShadersSlang/build/spirv/rasterizer/";
     Kataglyphis::ShaderStagePair stages{ device,
         slang_spv_dir + "rasterizer.vs_main.spv",
-        Kataglyphis::materialShaderPath(
-          slang_spv_dir + "rasterizer.fs_main.spv", device->materialTextureIndexing()) };
+        Kataglyphis::materialShaderPath(slang_spv_dir + "rasterizer.fs_main.spv", device->materialTextureIndexing()) };
 
     vk::VertexInputBindingDescription binding_description;
     binding_description.binding = 0;
@@ -353,7 +352,9 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
     };
     recordImageBarriers(commandBuffer, to_sampled);
 
-    if (resolves) { depthResolvePass.recordCommands(commandBuffer, targetExtent, *depthBufferImage, *depthSpreadImage); }
+    if (resolves) {
+        depthResolvePass.recordCommands(commandBuffer, targetExtent, *depthBufferImage, *depthSpreadImage);
+    }
 }
 
 void Kataglyphis::VulkanRendererInternals::Rasterizer::cleanUp()
@@ -427,8 +428,7 @@ auto Kataglyphis::VulkanRendererInternals::Rasterizer::frameTargetTextures() con
     std::vector<Kataglyphis::Texture *> textures{ depthBufferImage.get() };
     if (hasPrepassDepth()) { textures.push_back(prepassDepthImage.get()); }
     if (multisampled()) {
-        textures.insert(
-          textures.end(), { colorSamplesImage.get(), depthSamplesImage.get(), depthSpreadImage.get() });
+        textures.insert(textures.end(), { colorSamplesImage.get(), depthSamplesImage.get(), depthSpreadImage.get() });
     }
     return textures;
 }
