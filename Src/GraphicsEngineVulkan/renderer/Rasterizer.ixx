@@ -2,6 +2,7 @@ module;
 #include <functional>
 #include <optional>
 
+#include "renderer/FrameRetireQueue.hpp"
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
 #include <glm/glm.hpp>
 #include <memory>
@@ -42,15 +43,16 @@ class Rasterizer
     void shaderHotReload(std::span<const vk::DescriptorSetLayout> descriptor_set_layouts);
 
     // The depth at the scene extent, which recordCommands then draws at, and SSAO's prepass depth when asked for.
-    void createFrameTargets(vk::Extent2D extent, vk::CommandPool commandPool, bool withPrepassDepth);
-    void releaseFrameTargets() { releaseFrameTextures(); }
+    void createFrameTargets(vk::Extent2D extent, bool withPrepassDepth);
+    // Destroys them, so no frame in flight may read them.
+    void releaseFrameTargets() { takeFrameTextures().clear(); }
     [[nodiscard]] bool hasFrameTargets() const { return depthBufferImage != nullptr; }
     // The textures createFrameTargets made, none while released.
     [[nodiscard]] std::vector<Kataglyphis::Texture *> frameTargetTextures() const;
 
     // SSAO's prepass depth exists only while SSAO runs, as Rust's graph declares it only then.
     [[nodiscard]] bool hasPrepassDepth() const { return prepassDepthImage != nullptr; }
-    void createPrepassDepth(vk::CommandPool commandPool);
+    void createPrepassDepth();
     // Handed out, so the frames in flight that still sample it can finish first.
     [[nodiscard]] std::unique_ptr<Kataglyphis::Texture> takePrepassDepth() { return std::move(prepassDepthImage); }
 
@@ -93,7 +95,7 @@ class Rasterizer
     unsigned int getMeshesConsidered() const { return meshesConsidered; }
 
     // At a new scene extent; a released path stays released, and so does a released prepass depth.
-    void recreateFrameResources(vk::Extent2D extent, vk::CommandPool commandPool);
+    void recreateFrameResources(const RetireSink &retire, vk::Extent2D extent);
 
     void cleanUp();
 
@@ -133,8 +135,8 @@ class Rasterizer
     vk::Pipeline prepass_pipeline{};
     vk::PipelineLayout pipeline_layout{};
 
-    void createTextures(vk::CommandPool commandPool);
-    void releaseFrameTextures();
+    void createTextures();
+    [[nodiscard]] std::vector<std::unique_ptr<Kataglyphis::Texture>> takeFrameTextures();
     void createGraphicsPipeline(std::span<const vk::DescriptorSetLayout> descriptorSetLayouts);
     // Every pipeline made over pipeline_layout but graphics_pipeline: BLEND, the prepass and the forward variant.
     void destroyDerivedPipelines();

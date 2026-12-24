@@ -16,6 +16,7 @@ module;
 #include "common/RenderingHelper.hpp"
 #include "common/Utilities.hpp"
 #include "common/ViewportHelper.hpp"
+#include "renderer/FrameRetireQueue.hpp"
 #include "renderer/SsaoUniforms.hpp"
 #include <glm/glm.hpp>
 #include <spdlog/spdlog.h>
@@ -143,12 +144,13 @@ void Kataglyphis::VulkanRendererInternals::SsaoStage::writeSets(uint32_t imageIn
       first + kBlurSet, kOcclusionBinding, targets.raw->getImageView(), vk::ImageLayout::eShaderReadOnlyOptimal);
 }
 
-void Kataglyphis::VulkanRendererInternals::SsaoStage::recreateFrameResources(vk::Extent2D sceneExtent,
+void Kataglyphis::VulkanRendererInternals::SsaoStage::recreateFrameResources(const RetireSink &retire,
+  vk::Extent2D sceneExtent,
   uint32_t in_imageCount)
 {
     if (in_imageCount != imageCount) { createSets(in_imageCount); }
     if (!hasTargets()) { return; }
-    targets = {};
+    retireInto(retire, takeTargets());
     createTargets(sceneExtent);
 }
 

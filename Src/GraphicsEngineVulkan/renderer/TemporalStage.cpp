@@ -9,7 +9,6 @@ module;
 #include <cstring>
 #include <span>
 #include <string>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -18,6 +17,7 @@ module;
 #include "common/RenderingHelper.hpp"
 #include "common/Utilities.hpp"
 #include "common/ViewportHelper.hpp"
+#include "renderer/FrameRetireQueue.hpp"
 #include "renderer/MotionUniforms.hpp"
 #include "renderer/TemporalScene.hpp"
 #include "renderer/TemporalUniforms.hpp"
@@ -96,7 +96,8 @@ void Kataglyphis::VulkanRendererInternals::TemporalStage::releaseSets()
     uniforms.clear();
 }
 
-void Kataglyphis::VulkanRendererInternals::TemporalStage::recreateFrameResources(vk::CommandPool commandPool,
+void Kataglyphis::VulkanRendererInternals::TemporalStage::recreateFrameResources(const RetireSink &retire,
+  vk::CommandBuffer commandBuffer,
   vk::Extent2D pictureExtent,
   uint32_t swapchainImages)
 {
@@ -105,13 +106,15 @@ void Kataglyphis::VulkanRendererInternals::TemporalStage::recreateFrameResources
         createSets(swapchainImages);
     }
     motionPass.recreateSets(swapchainImages);
-    // Of the old scene's extent, which no frame in flight reads any more.
-    std::ignore = takeMotion();
+    // Of the old scene's extent; the next frame that moves something makes its own.
+    if (motionPass.motionTexture() != nullptr) { retireInto(retire, takeMotion()); }
     // Another render scale leaves the picture its size, and with it the mean.
-    if (hasTargets() && mean.extent != pictureExtent) { createTargets(commandPool, pictureExtent); }
+    if (!hasTargets() || mean.extent == pictureExtent) { return; }
+    retireInto(retire, std::exchange(mean.pictures, {}));
+    createTargets(commandBuffer, pictureExtent);
 }
 
-void Kataglyphis::VulkanRendererInternals::TemporalStage::createTargets(vk::CommandPool commandPool,
+void Kataglyphis::VulkanRendererInternals::TemporalStage::createTargets(vk::CommandBuffer commandBuffer,
   vk::Extent2D pictureExtent)
 {
     mean.extent = pictureExtent;
@@ -128,8 +131,8 @@ void Kataglyphis::VulkanRendererInternals::TemporalStage::createTargets(vk::Comm
     }
     // The first frame binds the last mean though it reads none of it, so both start sampleable.
     const std::array<vk::Image, 2> images = { mean.pictures[0]->getImage(), mean.pictures[1]->getImage() };
-    clearToShaderRead(
-      device, commandPool, images, vk::ClearColorValue{ std::array<float, 4>{ 0.0F, 0.0F, 0.0F, 0.0F } });
+    recordClearToShaderRead(
+      commandBuffer, images, vk::ClearColorValue{ std::array<float, 4>{ 0.0F, 0.0F, 0.0F, 0.0F } });
 }
 
 auto Kataglyphis::VulkanRendererInternals::TemporalStage::takeMean() -> Mean { return std::exchange(mean, Mean{}); }

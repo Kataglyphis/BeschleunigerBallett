@@ -293,21 +293,21 @@ class VulkanRenderer
     [[nodiscard]] bool allocateRasterPathTargets();
     [[nodiscard]] bool rasterPathTargetsMatch() const;
     // Each feature's targets while it draws; a switch off retires them behind the frames in flight.
-    // False when the device failed a wait, which ends the run.
+    // False when the first layouts of new ones were not submitted, which ends the run; so for each step below.
     [[nodiscard]] bool ensureFeatureTargets();
     [[nodiscard]] bool tracedDepthNeeded() const;
     // The ray tracer keeps no mean, so only the path tracer pays for the history's four floats a pixel.
     [[nodiscard]] bool pathTracingHistoryNeeded() const;
-    void ensureTracedTargets();
+    [[nodiscard]] bool ensureTracedTargets();
     // While the path tracer draws and is denoised; without room for them the raw mean shows.
     void ensureDenoiseTargets();
-    void ensureTemporalTargets();
+    [[nodiscard]] bool ensureTemporalTargets();
     // Unlike them, once made the fog's volume stays: its size follows no window.
     void ensureFogVolume();
     // The scene's sky visibility: starts its bake, binds it once it is in and places it in this frame's SceneUBO.
     void updateSkyVisibility();
     bool bindSkyVisibility(const BakedSkyVisibility &baked);
-    void ensureCloudTargets();
+    [[nodiscard]] bool ensureCloudTargets();
     // SSAO's two pictures and the forward path's prepass depth, which only a raster frame with SSAO draws.
     void ensureSsaoTargets();
     [[nodiscard]] bool ssaoDrawsFrame() const;
@@ -370,10 +370,14 @@ class VulkanRenderer
     FrameRetireQueue sceneRetireQueue;
     // Released once every frame submitted so far has completed.
     void retireBehindFramesInFlight(std::function<void()> release);
+    // Where a switch or a resize puts the targets it replaced: behind the frames in flight, or freed where none is.
+    [[nodiscard]] RetireSink targetRetireSink();
+    // Submits what `record` records ahead of the next frame, waiting only where none is in flight; false ended the run.
+    [[nodiscard]] bool recordAheadOfNextFrame(const std::function<void(vk::CommandBuffer)> &record);
     // Polls the in-flight fences, then releases what no frame in flight still reads.
     void releaseRetiredSceneResources();
     void pollInFlightFences();
-    // Per swapchain image: its cloud bindings and traced set still name a target a feature switch made or retired.
+    // Per swapchain image: its sets still name a target a feature switch or a new render scale made or retired.
     std::vector<std::uint8_t> targetDescriptorsStale;
     void markTargetDescriptorsStale();
     // Per swapchain image: its sets still name what the last scene change replaced; rewritten before it records.
@@ -453,10 +457,10 @@ class VulkanRenderer
     // The swapchain's extent at the settings' render scale, set in updateSceneExtent; every scene target takes it.
     vk::Extent2D sceneTargetExtent{};
     void updateSceneExtent();
-    // Resizes every scene stage when the render scale gives another extent; false when the device failed its idle wait.
+    // Resizes every scene stage when the render scale gives another extent; false when that ended the run.
     [[nodiscard]] bool applyRenderScale();
-    // Resizes every stage to outputExtent() and its render-scaled scene extent, after the caller drained the device.
-    void resizeStagesToOutput();
+    // Resizes every stage to outputExtent() and its render-scaled scene extent; each image's sets follow as it records.
+    [[nodiscard]] bool resizeStagesToOutput();
     // The HDR target every mode draws into; one for all frames in flight.
     Texture sceneColor;
     void createSceneColor();
@@ -466,8 +470,8 @@ class VulkanRenderer
     vk::Extent2D pictureTargetExtent{};
     [[nodiscard]] Texture &picture() { return upscaled.getImage() ? upscaled : sceneColor; }
     [[nodiscard]] vk::Extent2D wantedPictureExtent() const;
-    void createPictureTarget();
-    // Resizes what is made of the picture when temporal AA turns on or off; false when the device failed its idle wait.
+    void createPictureTarget(vk::CommandBuffer commands);
+    // Resizes what is made of the picture when temporal AA turns on or off; false when that ended the run.
     [[nodiscard]] bool ensurePictureTarget();
 
     // Records the active raster path (forward Rasterizer or deferred
@@ -554,10 +558,10 @@ class VulkanRenderer
     Texture pathTracingAccumulation;
     uint64_t pathTracingAccumulatedSamples{ 0 };
     Kataglyphis::VulkanRendererInternals::PathTracingHistoryKey pathTracingLastHistory{};
-    void createPathTracingAccumulationResources();
+    void createPathTracingAccumulationResources(vk::CommandBuffer commands);
     // RT/PT's primary-hit NDC depth, which the clouds read in place of a raster depth buffer.
     Texture tracedDepth;
-    void createTracedDepthResources();
+    void createTracedDepthResources(vk::CommandBuffer commands);
     Kataglyphis::VulkanRendererInternals::PostStage postStage;
     Kataglyphis::VulkanRendererInternals::FxaaStage fxaaStage;
     // An HDR surface's last pass, and what the passes before it draw into there.
@@ -691,17 +695,17 @@ class VulkanRenderer
     void writePostDescriptorsForImage(uint32_t image_index);
     // The occlusion the lit passes scale their ambient light by, or white while SSAO does not run.
     void writeOcclusionForImage(uint32_t image_index);
-    // Post's and the bloom's per-image cloud binding: the clouds' target, or the HDR target while they are off.
-    void writeCloudBindingsForImage(uint32_t image_index);
+    // What post, the bloom and the temporal stage bind for the clouds: their target, or the HDR one while they are off.
     [[nodiscard]] std::pair<vk::ImageView, vk::ImageLayout> cloudBinding();
 
     DescriptorSetGroup gbufferDescriptors;
     void create_gbuffer_descriptor_resources();
     void updateGBufferDescriptorSets();
+    void writeGBufferDescriptorsForImage(uint32_t image_index);
 
     DescriptorSetGroup raytracingDescriptors;
     void createRaytracingDescriptorResources();
-    // Every change those sets depend on (TLAS, raster mode, extent, image count) ends in updateAllDescriptorSets.
+    // Each change they depend on (TLAS, targets, image count) marks them stale or, after a drain, rewrites them all.
     void updateRaytracingDescriptorSets();
     void writeRaytracingDescriptorsForImage(uint32_t image_index);
 

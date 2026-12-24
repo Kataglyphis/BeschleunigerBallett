@@ -1160,7 +1160,7 @@ TEST(GoldenRender, PathTracingRestartAndTheFurnaceFollowTheEditor)
     ASSERT_FALSE(harness.renderer->hasDeviceLost());
 }
 
-// Nothing rewrites the traced sets per frame, so each change they depend on must reach updateAllDescriptorSets.
+// Nothing rewrites the traced sets per frame, so each change they depend on must rewrite them or mark them stale.
 TEST(GoldenRender, TracedFramesFollowTheRasterModeAndTheSwapchain)
 {
     SKIP_WITHOUT_GPU();

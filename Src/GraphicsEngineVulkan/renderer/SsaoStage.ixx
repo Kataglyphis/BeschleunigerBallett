@@ -8,6 +8,8 @@ module;
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
+#include "renderer/FrameRetireQueue.hpp"
+
 export module kataglyphis.vulkan.ssao_stage;
 
 import kataglyphis.vulkan.bloom_stage;
@@ -33,7 +35,7 @@ class SsaoStage
     // The pool records the one-off clear of the white texel that stands in for the occlusion.
     void init(const std::shared_ptr<VulkanDevice> &in_device, vk::CommandPool commandPool, uint32_t in_imageCount);
     // At a new scene extent or image count; released targets stay released.
-    void recreateFrameResources(vk::Extent2D sceneExtent, uint32_t in_imageCount);
+    void recreateFrameResources(const RetireSink &retire, vk::Extent2D sceneExtent, uint32_t in_imageCount);
     void shaderHotReload();
 
     // The occlusion as ssao.slang writes it and its blur, which exist only while SSAO runs.

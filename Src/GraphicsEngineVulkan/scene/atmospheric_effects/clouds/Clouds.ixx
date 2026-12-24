@@ -8,6 +8,7 @@ module;
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
+#include "renderer/FrameRetireQueue.hpp"
 #include "scene/atmospheric_effects/clouds/CloudShadowKey.hpp"
 
 export module kataglyphis.vulkan.clouds;
@@ -64,11 +65,15 @@ class Clouds
     void shaderHotReload(vk::DescriptorSetLayout sharedLayout);
 
     // At a new scene extent or image count; released targets stay released.
-    void recreateFrameResources(vk::CommandPool commandPool, vk::Extent2D sceneExtent, uint32_t new_imageCount);
+    void recreateFrameResources(const RetireSink &retire,
+      vk::CommandBuffer commandBuffer,
+      vk::Extent2D sceneExtent,
+      uint32_t new_imageCount);
 
     // The output exists while the clouds draw, the half-resolution target while they march at half, as Rust's graph.
-    void createOutput(vk::CommandPool commandPool);
-    void createHalfTarget(vk::CommandPool commandPool);
+    // `commandBuffer` takes their first layout.
+    void createOutput(vk::CommandBuffer commandBuffer);
+    void createHalfTarget(vk::CommandBuffer commandBuffer);
     // Handed out, so the frames in flight that still read them can finish first.
     [[nodiscard]] std::unique_ptr<Kataglyphis::Texture> takeOutput() { return std::move(cloudOutputTexture); }
     [[nodiscard]] std::unique_ptr<Kataglyphis::Texture> takeHalfTarget() { return std::move(cloudHalfTexture); }

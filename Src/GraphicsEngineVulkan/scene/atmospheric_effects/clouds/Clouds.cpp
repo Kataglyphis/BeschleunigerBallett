@@ -2,6 +2,7 @@ module;
 #include "common/FormatHelper.hpp"
 #include "common/PipelineLayoutHelper.hpp"
 #include "common/Utilities.hpp"
+#include "renderer/FrameRetireQueue.hpp"
 #include "scene/atmospheric_effects/clouds/CloudDispatch.hpp"
 #include "scene/atmospheric_effects/clouds/CloudShadowKey.hpp"
 #include <array>
@@ -53,17 +54,17 @@ void Clouds::createTextures(vk::CommandPool commandPool)
     shadowBakes.forget();
 }
 
-void Clouds::createOutput(vk::CommandPool commandPool)
+void Clouds::createOutput(vk::CommandBuffer commandBuffer)
 {
     // Full resolution: one cloud texel per scene pixel, matching the scene depth it reads.
     cloudOutputTexture =
-      createStorageTexture(device, commandPool, "clouds", { .extent = { extent.width, extent.height, 1 } });
+      createStorageTexture(device, commandBuffer, "clouds", { .extent = { extent.width, extent.height, 1 } });
 }
 
-void Clouds::createHalfTarget(vk::CommandPool commandPool)
+void Clouds::createHalfTarget(vk::CommandBuffer commandBuffer)
 {
     cloudHalfTexture = createStorageTexture(device,
-      commandPool,
+      commandBuffer,
       "clouds half",
       { .extent = { cloudHalfExtent(extent.width), cloudHalfExtent(extent.height), 1 } });
 }
@@ -280,17 +281,20 @@ void Clouds::recordShadowBakeCommands(vk::CommandBuffer &commandBuffer,
     shadowBakes.record(key);
 }
 
-void Clouds::recreateFrameResources(vk::CommandPool commandPool, vk::Extent2D sceneExtent, uint32_t new_imageCount)
+void Clouds::recreateFrameResources(const RetireSink &retire,
+  vk::CommandBuffer commandBuffer,
+  vk::Extent2D sceneExtent,
+  uint32_t new_imageCount)
 {
     extent = sceneExtent;
     if (std::exchange(imageCount, new_imageCount) != new_imageCount) { createFrameSets(); }
     if (cloudOutputTexture) {
-        cloudOutputTexture->cleanUp();
-        createOutput(commandPool);
+        retireInto(retire, takeOutput());
+        createOutput(commandBuffer);
     }
     if (cloudHalfTexture) {
-        cloudHalfTexture->cleanUp();
-        createHalfTarget(commandPool);
+        retireInto(retire, takeHalfTarget());
+        createHalfTarget(commandBuffer);
     }
 }
 

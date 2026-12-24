@@ -9,9 +9,11 @@
 #include <glm/glm.hpp>
 #include <span>
 #include <sstream>
+#include <utility>
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
+#include "renderer/FrameRetireQueue.hpp"
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
 
 #include "common/FormatHelper.hpp"
@@ -294,7 +296,7 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::cleanUp()
     // Idempotent: the destructor calls it again after an explicit cleanUp.
     if (!device) { return; }
 
-    releaseFrameTextures();
+    takeFrameTextures().clear();
 
     destroyDerivedPipelines();
     Kataglyphis::destroyPipelineAndLayout(device->getLogicalDevice(), graphics_pipeline, pipeline_layout);
@@ -320,32 +322,31 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::destroyDerivedPipelines()
 
 Kataglyphis::VulkanRendererInternals::Rasterizer::~Rasterizer() { cleanUp(); }
 
-void Kataglyphis::VulkanRendererInternals::Rasterizer::releaseFrameTextures()
+auto Kataglyphis::VulkanRendererInternals::Rasterizer::takeFrameTextures()
+  -> std::vector<std::unique_ptr<Kataglyphis::Texture>>
 {
-    if (depthBufferImage) { depthBufferImage->cleanUp(); }
-    depthBufferImage.reset();
-    if (prepassDepthImage) { prepassDepthImage->cleanUp(); }
-    prepassDepthImage.reset();
+    std::vector<std::unique_ptr<Texture>> taken;
+    taken.push_back(std::move(depthBufferImage));
+    taken.push_back(std::move(prepassDepthImage));
+    return taken;
 }
 
-void Kataglyphis::VulkanRendererInternals::Rasterizer::recreateFrameResources(vk::Extent2D extent,
-  vk::CommandPool commandPool)
+void Kataglyphis::VulkanRendererInternals::Rasterizer::recreateFrameResources(const RetireSink &retire,
+  vk::Extent2D extent)
 {
     if (!hasFrameTargets()) { return; }
     const bool with_prepass_depth = hasPrepassDepth();
-    releaseFrameTextures();
+    retireInto(retire, takeFrameTextures());
 
-    createFrameTargets(extent, commandPool, with_prepass_depth);
+    createFrameTargets(extent, with_prepass_depth);
 }
 
-void Kataglyphis::VulkanRendererInternals::Rasterizer::createFrameTargets(vk::Extent2D extent,
-  vk::CommandPool commandPool,
-  bool withPrepassDepth)
+void Kataglyphis::VulkanRendererInternals::Rasterizer::createFrameTargets(vk::Extent2D extent, bool withPrepassDepth)
 {
-    releaseFrameTextures();
+    releaseFrameTargets();
     targetExtent = extent;
-    createTextures(commandPool);
-    if (withPrepassDepth) { createPrepassDepth(commandPool); }
+    createTextures();
+    if (withPrepassDepth) { createPrepassDepth(); }
 }
 
 auto Kataglyphis::VulkanRendererInternals::Rasterizer::frameTargetTextures() const
@@ -365,36 +366,22 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::createPushConstantRange()
     push_constant_range.size = sizeof(PushConstantRasterizer);
 }
 
-void Kataglyphis::VulkanRendererInternals::Rasterizer::createTextures(vk::CommandPool commandPool)
+void Kataglyphis::VulkanRendererInternals::Rasterizer::createTextures()
 {
+    // No transition here: recordCommands() performs the first one from eUndefined every frame.
     depthBufferImage = std::make_unique<Texture>();
-
-    vk::ImageAspectFlags depth_aspect_flags = depthStencilTransitionAspect(depth_format);
-
-    // Sampled view: exactly one aspect, not depth_aspect_flags. See depthStencilTransitionAspect's doc comment.
+    // Sampled view: exactly one aspect, not depthStencilTransitionAspect. See its doc comment.
     std::ignore = createDepthAttachment(*depthBufferImage,
       device,
       targetExtent,
       vk::ImageUsageFlagBits::eSampled,
       vk::ImageAspectFlagBits::eDepth,
       "forward depth");
-
-    // This overload submits and waits on its own command buffer.
-    VulkanImage &vulkanImage = depthBufferImage->getVulkanImage();
-    vulkanImage.transitionImageLayout(device->getLogicalDevice(),
-      device->getGraphicsQueue(),
-      commandPool,
-      vk::ImageLayout::eUndefined,
-      vk::ImageLayout::eDepthStencilAttachmentOptimal,
-      depth_aspect_flags,
-      1);
 }
 
-void Kataglyphis::VulkanRendererInternals::Rasterizer::createPrepassDepth(vk::CommandPool commandPool)
+void Kataglyphis::VulkanRendererInternals::Rasterizer::createPrepassDepth()
 {
-    if (prepassDepthImage) { prepassDepthImage->cleanUp(); }
-    const vk::ImageAspectFlags depth_aspect_flags = depthStencilTransitionAspect(depth_format);
-    // Sampleable from the start, the layout SSAO's forward sets name for it.
+    // No transition here either: recordDepthPrepass() draws it from eUndefined before SSAO reads it.
     prepassDepthImage = std::make_unique<Texture>();
     std::ignore = createDepthAttachment(*prepassDepthImage,
       device,
@@ -402,13 +389,6 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::createPrepassDepth(vk::Co
       vk::ImageUsageFlagBits::eSampled,
       vk::ImageAspectFlagBits::eDepth,
       "forward depth prepass");
-    prepassDepthImage->getVulkanImage().transitionImageLayout(device->getLogicalDevice(),
-      device->getGraphicsQueue(),
-      commandPool,
-      vk::ImageLayout::eUndefined,
-      vk::ImageLayout::eShaderReadOnlyOptimal,
-      depth_aspect_flags,
-      1);
 }
 
 void Kataglyphis::VulkanRendererInternals::Rasterizer::createGraphicsPipeline(

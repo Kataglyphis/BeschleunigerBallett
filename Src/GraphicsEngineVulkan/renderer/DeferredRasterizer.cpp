@@ -9,6 +9,7 @@
 #include <glm/glm.hpp>
 #include <span>
 #include <tuple>
+#include <utility>
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
@@ -19,6 +20,7 @@
 #include "common/SceneDepth.hpp"
 #include "common/Utilities.hpp"
 #include "common/ViewportHelper.hpp"
+#include "renderer/FrameRetireQueue.hpp"
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
 #include "vulkan_base/PhysicalDeviceChoices.hpp"
 
@@ -95,7 +97,7 @@ void DeferredRasterizer::createTextures()
 
 void DeferredRasterizer::createFrameTargets(vk::Extent2D extent)
 {
-    releaseFrameTextures();
+    releaseFrameTargets();
     targetExtent = extent;
     createTextures();
 }
@@ -126,7 +128,7 @@ void DeferredRasterizer::cleanUp()
     Kataglyphis::destroyPipelineAndLayout(logicalDevice, geometryPipeline, geometryPipelineLayout);
     Kataglyphis::destroyPipelineAndLayout(logicalDevice, lightingPipeline, lightingPipelineLayout);
 
-    releaseFrameTextures();
+    takeFrameTextures().clear();
 
     device.reset();
 }
@@ -141,20 +143,21 @@ void DeferredRasterizer::destroyTransparentPipeline()
     }
 }
 
-void Kataglyphis::VulkanRendererInternals::DeferredRasterizer::releaseFrameTextures()
+auto Kataglyphis::VulkanRendererInternals::DeferredRasterizer::takeFrameTextures()
+  -> std::vector<std::unique_ptr<Kataglyphis::Texture>>
 {
-    for (auto *tex : { &gBufferNormal, &gBufferAlbedo, &gBufferMaterial, &gBufferDielectric }) {
-        if (*tex) { (*tex)->cleanUp(); }
-        tex->reset();
+    std::vector<std::unique_ptr<Texture>> taken;
+    for (auto *tex : { &gBufferNormal, &gBufferAlbedo, &gBufferMaterial, &gBufferDielectric, &depthBufferImage }) {
+        taken.push_back(std::move(*tex));
     }
-    if (depthBufferImage) { depthBufferImage->cleanUp(); }
-    depthBufferImage.reset();
+    return taken;
 }
 
-void Kataglyphis::VulkanRendererInternals::DeferredRasterizer::recreateFrameResources(vk::Extent2D extent)
+void Kataglyphis::VulkanRendererInternals::DeferredRasterizer::recreateFrameResources(const RetireSink &retire,
+  vk::Extent2D extent)
 {
     if (!hasFrameTargets()) { return; }
-    releaseFrameTextures();
+    retireInto(retire, takeFrameTextures());
 
     createFrameTargets(extent);
 }

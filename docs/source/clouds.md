@@ -218,7 +218,7 @@ resolution against 25-26 ms at half plus 14-17 ms of upsample, 58 % less in all.
 
 ## Resource lifecycle
 
-- **`recreateFrameResources(commandPool, sceneExtent, imageCount)`** (called from
+- **`recreateFrameResources(retire, commandBuffer, sceneExtent, imageCount)`** (called from
   `VulkanRenderer` on a swapchain resize or a new render scale, the `clouds` stage's `resize`
   hook) recreates `cloudOutputTexture` and `cloudHalfTexture` at the new scene extent, and the
   sets for a new image count. The noise volume is content, not a frame resource, and stays

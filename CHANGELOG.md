@@ -14,6 +14,9 @@ the GitHub releases themselves.
 
 ### Added (2026-12-24, small engine work)
 
+- **A new render scale no longer stalls the GPU**, nor does a switch between raster, ray tracing and path tracing. Auto
+  scale took a full stop at each step. The old targets now wait for the frames that read them, so for those few frames
+  both sizes hold memory. The switch between forward and deferred still waits, to never hold both.
 - **Ray tracing holds 16 bytes a pixel less**: the path tracer's history exists only while path tracing draws. A look at
   the ray-traced mode and back starts the mean over, as one at the raster mode did.
 - **Clouds at full resolution hold 2 bytes a pixel less**: the half-resolution target exists only while they march at half.

@@ -22,6 +22,7 @@
 #include <vector>
 
 import kataglyphis.vulkan.camera;
+import kataglyphis.vulkan.command_buffer_manager;
 import kataglyphis.vulkan.fxaa_stage;
 import kataglyphis.vulkan.gui;
 import kataglyphis.vulkan.render_settings;
@@ -561,6 +562,77 @@ TEST(Integration, FeatureTargetsExistOnlyWhileTheirFeatureDraws)
         renderer_vars.pathTracing = false;
     }
     ASSERT_FALSE(engine.renderer->hasDeviceLost());
+}
+
+// Either once drained the GPU: the switch over the clouds' depth, the step over every target the frames in flight read.
+TEST(Integration, TracedSwitchesAndRenderScaleStepsNeverWaitForTheGpu)
+{
+    SKIP_WITHOUT_GPU();
+    using Kataglyphis::VulkanRendererInternals::CommandBufferManager::singleUseSubmitCount;
+
+    const ScopedEnvVar rig("KATAGLYPHIS_MODEL_OVERRIDE", "Models/ShadowTest/shadow_rig.obj");
+    EditorEngine engine;
+    auto &renderer_vars = engine.settings.renderer;
+    renderer_vars.ssao_strength = 0.7F;
+    renderer_vars.auto_exposure = true;
+    renderer_vars.pathTracingSamplesPerPixel = 1;
+    renderer_vars.pathTracingMaxBounces = 1;
+    renderer_vars.pathTracingDenoise = true;
+    // Its bake lands whenever the worker is done, with an upload of its own.
+    engine.settings.scene.sky_visibility_enabled = false;
+    engine.settings.scene.clouds_enabled = true;
+    engine.settings.scene.cloud_half_resolution = true;
+    // Enough frames for every frame in flight to complete, so what a change retired is released.
+    constexpr int kSettle = 6;
+    const bool traces = engine.renderer->supportsHardwareRaytracing();
+    const ScopedValidationErrorCounter validation_errors;
+
+    const auto expect_no_wait = [&engine](const std::string &name, const auto &change) {
+        const std::uint64_t drains = engine.renderer->deviceIdleWaitCount();
+        const std::uint64_t waited_submits = singleUseSubmitCount();
+        change();
+        run_frames(engine, kSettle, name);
+        EXPECT_EQ(engine.renderer->deviceIdleWaitCount(), drains) << name << " drained the device";
+        EXPECT_EQ(singleUseSubmitCount(), waited_submits) << name << " waited for a submit of its own";
+        EXPECT_EQ(engine.renderer->retiredSceneResourceCount(), 0U) << name << ": what it retired was never freed";
+    };
+    const auto expect_scale_steps = [&](const std::string &mode) {
+        for (const float scale : { 0.5F, 0.75F, 1.0F }) {
+            const std::string name = mode + " to scale " + std::to_string(scale);
+            const vk::Extent2D before = engine.renderer->sceneExtent();
+            expect_no_wait(name, [&] { renderer_vars.render_scale = scale; });
+            EXPECT_NE(engine.renderer->sceneExtent(), before) << name << " changed nothing";
+        }
+    };
+
+    // The raster paths' own switch still drains, so each starts settled.
+    for (const RasterizationMode raster : { RasterizationMode::Forward, RasterizationMode::Deferred }) {
+        const std::string path = raster == RasterizationMode::Forward ? "forward" : "deferred";
+        renderer_vars.rasterizationMode = raster;
+        run_frames(engine, kSettle, path);
+        expect_scale_steps(path);
+        // Under temporal AA the picture leaves the scene's extent below scale 1, and a path-traced frame takes it back.
+        renderer_vars.temporal_aa = true;
+        run_frames(engine, kSettle, path + " with temporal AA");
+        expect_scale_steps(path + " with temporal AA");
+        if (traces) {
+            expect_no_wait(path + " to a smaller scale", [&] { renderer_vars.render_scale = 0.5F; });
+            expect_no_wait(path + " to ray tracing", [&] { renderer_vars.raytracing = true; });
+            ASSERT_TRUE(engine.feedback.tracingReady) << "the shadow rig has no TLAS";
+            expect_no_wait("ray to path tracing", [&] {
+                renderer_vars.raytracing = false;
+                renderer_vars.pathTracing = true;
+            });
+            EXPECT_EQ(engine.feedback.pathTracingAccumulatedSamples, static_cast<std::uint64_t>(kSettle));
+            expect_no_wait("path tracing to the full scale", [&] { renderer_vars.render_scale = 1.0F; });
+            EXPECT_EQ(engine.feedback.pathTracingAccumulatedSamples, static_cast<std::uint64_t>(kSettle))
+              << "the mean kept samples of another extent";
+            expect_no_wait("path tracing to " + path, [&] { renderer_vars.pathTracing = false; });
+        }
+        renderer_vars.temporal_aa = false;
+    }
+    ASSERT_FALSE(engine.renderer->hasDeviceLost());
+    EXPECT_EQ(validation_errors.errorCount(), 0) << "a frame bound or lost a target it should not have";
 }
 
 // Every scene target follows the render scale in every mode, the output's stay, and the path tracer starts over.

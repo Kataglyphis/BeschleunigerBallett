@@ -64,11 +64,14 @@ all at `VulkanRenderer::sceneExtent()`, the one scene extent: the swapchain's at
   targets. A traced frame keeps the picked path's, but for SSAO's prepass: without a TLAS the same pick draws raster.
 - **A feature's targets exist from its first frame until the switch off**, as in Rust's pool. `ensureFeatureTargets`
   runs where `ensureRasterPathTargets` does. It makes the targets the frame needs. It retires the rest through the
-  `FrameRetireQueue`. SSAO's and the clouds' switches drain nothing. Each image's cloud bindings and traced set are
+  `FrameRetireQueue`. No such switch drains the GPU, nor does one to a traced mode or back. Each image's sets are
   rewritten before that image records. The clouds' and SSAO's own sets are per image too. They are written as it
   records and take the depth that frame drew. With the clouds off, post and the bloom bind the HDR target instead. A
   new path-tracing history starts the mean over.
   Temporal AA's two pictures come and go the same way, and its set is rewritten before each image records.
+- A new target's first layout or clear runs ahead of the next frame, in a submit nobody waits for
+  (`recordAheadOfNextFrame`). With no frame in flight, as after a drain, it does wait. A drawn target needs none:
+  its pass starts from `eUndefined`.
 - **Frames overlap on the queue, so each target's first barrier in a frame waits out the stages the last frame used
   it in**: a pipeline barrier orders against everything submitted before it, where the per-image fence the targets
   relied on before only ordered against the frame that used the same swapchain image.
@@ -112,9 +115,11 @@ both renderers read through the same code: the C++ engine through the bridge's `
   takes the output's aspect, so a rounded side never stretches the picture, and SSAO's texel lookup the scene's.
 - **Under temporal AA the mean has the output's size** (`pictureExtent()`), and the frames fill it up from the small
   scene: [temporal upscaling](#temporal-upscaling). Post then fetches its texels 1:1 again.
-- **A new scale resizes the scene stages**, as a swapchain recreation does, after an idle wait: `applyRenderScale`
-  runs where the raster-path switch does, in `updateStateDueToUserInput` and before `drawFrame` records. The path
+- **A new scale resizes the scene stages**, as a swapchain recreation does, but waits for nothing. `applyRenderScale`
+  runs where the raster-path switch does, in `updateStateDueToUserInput` and before `drawFrame` records. A stage hands
+  what it replaces to `RenderStageResize::retire`. So for the frames in flight both sizes hold memory. The path
   tracer's history is extent-sized, so its mean starts over.
+  `Integration.TracedSwitchesAndRenderScaleStepsNeverWaitForTheGpu` counts the waits.
 - **Auto is the app's**, as in Rust: `App::run` hands `AutoRenderScale` each frame's clock and writes the scale it
   returns. It steers raster frames only and none while a model loads, measuring the GPU's top-level passes where
   timestamps exist, else the median of the last 15 frame times, raw as Rust's `FrameHistory` records them (the

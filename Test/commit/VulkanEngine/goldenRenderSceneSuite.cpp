@@ -862,8 +862,7 @@ TEST(GoldenRender, OnlyATracedFrameUpdatesThePosedMeshsBlas)
     EXPECT_EQ(harness.renderer->deviceIdleWaitCount(), drains) << "a raster frame's pose drained the device";
     draw_at(DrawnMode::RayTraced, 0.3F);
     EXPECT_EQ(structures.getBlasUpdateCount(), updates + 1U) << "the first traced frame kept the BLAS of an older pose";
-    // The switch of mode itself drains once, for the clouds' depth.
-    const std::uint64_t switched = harness.renderer->deviceIdleWaitCount();
+    EXPECT_EQ(harness.renderer->deviceIdleWaitCount(), drains) << "the switch to ray tracing drained the device";
     draw_at(DrawnMode::RayTraced, 0.3F);
     EXPECT_EQ(structures.getBlasUpdateCount(), updates + 1U) << "a held pose updated the BLAS again";
     draw_at(DrawnMode::RayTraced, 0.4F);
@@ -871,7 +870,7 @@ TEST(GoldenRender, OnlyATracedFrameUpdatesThePosedMeshsBlas)
 
     EXPECT_EQ(harness.renderer->bottomLevelBuildCount(), builds) << "a pose built a BLAS instead of updating it";
     EXPECT_EQ(harness.renderer->topLevelBuildCount(), top_builds) << "a pose built the TLAS anew";
-    EXPECT_EQ(harness.renderer->deviceIdleWaitCount(), switched) << "a traced frame's pose drained the device";
+    EXPECT_EQ(harness.renderer->deviceIdleWaitCount(), drains) << "a traced frame's pose drained the device";
     // F5's kernel may write other vertices, so it poses what stands still too.
     harness.settings.renderer.shader_hot_reload_triggered = true;
     draw_at(DrawnMode::RayTraced, 0.4F);

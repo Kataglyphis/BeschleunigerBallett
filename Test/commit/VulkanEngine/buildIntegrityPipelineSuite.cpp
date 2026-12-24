@@ -466,7 +466,7 @@ TEST(BuildIntegrity, RasterPassesRefuseAnEmptyDescriptorSpan)
     }
 }
 
-// cleanUp() and recreateFrameResources() share releaseFrameTextures(), so their teardowns cannot drift apart.
+// cleanUp() and recreateFrameResources() share takeFrameTextures(), so their teardowns cannot drift apart.
 TEST(BuildIntegrity, RasterStagesReleaseFrameTexturesThroughOneHelper)
 {
     const fs::path repo_root = repoRoot();
@@ -505,15 +505,15 @@ TEST(BuildIntegrity, RasterStagesReleaseFrameTexturesThroughOneHelper)
               << target.path.string() << " is missing a body for " << function_name << "(...)";
             const std::string body = text.substr(span->first, span->second - span->first);
 
-            EXPECT_NE(body.find("releaseFrameTextures()"), std::string::npos)
+            EXPECT_NE(body.find("takeFrameTextures()"), std::string::npos)
               << target.path.string() << "'s " << function_name
-              << " no longer calls releaseFrameTextures() - the frame-texture teardown must go through the "
+              << " no longer calls takeFrameTextures() - the frame-texture teardown must go through the "
                  "shared helper rather than being pasted back in inline.";
 
             for (const char *token : kTextureCleanUpTokens) {
                 EXPECT_EQ(body.find(token), std::string::npos)
                   << target.path.string() << "'s " << function_name << " contains an inline \"" << token
-                  << "\" - frame-texture teardown must go through releaseFrameTextures() instead of a "
+                  << "\" - frame-texture teardown must go through takeFrameTextures() instead of a "
                      "second hand-written copy.";
             }
         }
