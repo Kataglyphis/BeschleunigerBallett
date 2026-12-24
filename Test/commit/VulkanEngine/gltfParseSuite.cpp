@@ -472,6 +472,41 @@ TEST(GltfParseUnit, ACorruptImageGetsNoSlotAndLaterIdsAreRenumbered)
     EXPECT_GT(loader.getTextures()[0].levelCount, 0U);
 }
 
+// The scene of eight shared places, whose floor and clip-moved meshes keep their vertices in the model's space.
+TEST(GltfParseUnit, AMeshOfSeveralPlacesIsStoredOnceUnlessTheLoadAsksForCopies)
+{
+    const std::string path = Kataglyphis::TestSupport::oxidantGltfFixture("instanced_props.gltf");
+    Kataglyphis::GltfLoader shared;
+    Kataglyphis::GltfLoader copied;
+    ASSERT_TRUE(shared.parseCpu(path));
+    ASSERT_TRUE(copied.parseCpu(path, Kataglyphis::GltfLoadOptions{ .shareMeshes = false }));
+    using Run = std::pair<std::size_t, std::size_t>;
+    std::vector<Run> runs;
+    for (const Kataglyphis::MeshRange &range : shared.getMeshRanges()) {
+        runs.emplace_back(range.firstInstance, range.instanceCount);
+    }
+    std::vector<Run> expected{ { 0, 0 }, { 0, 2 }, { 0, 2 }, { 2, 4 }, { 2, 4 }, { 6, 2 } };
+    ASSERT_EQ(runs.size(), 12U) << "six still meshes and six a clip moves";
+    EXPECT_TRUE(std::all_of(runs.begin() + 6, runs.end(), [](const Run &run) { return run.second == 0; }))
+      << "a mesh a clip moves is shared";
+    runs.resize(6);
+    EXPECT_EQ(runs, expected);
+    EXPECT_EQ(shared.getInstances().size(), 8U);
+
+    EXPECT_EQ(copied.getMeshRanges().size(), 21U);
+    EXPECT_TRUE(copied.getInstances().empty());
+    EXPECT_LT(shared.getVertices().size(), copied.getVertices().size());
+    EXPECT_LT(glm::distance(shared.getMetadata().bounds.min, copied.getMetadata().bounds.min), 1e-4F);
+    EXPECT_LT(glm::distance(shared.getMetadata().bounds.max, copied.getMetadata().bounds.max), 1e-4F);
+
+    // A loader given a parse holds its places, and one reused for a file without any keeps none.
+    Kataglyphis::GltfLoader adopted;
+    adopted.adoptParsed(std::move(shared));
+    EXPECT_EQ(adopted.getInstances().size(), 8U);
+    ASSERT_TRUE(adopted.parseCpu(Kataglyphis::TestSupport::oxidantGltfFixture("cube.gltf")));
+    EXPECT_TRUE(adopted.getInstances().empty());
+}
+
 TEST(GltfParseUnit, ReparsingTheSameLoaderDoesNotAccumulateMeshRanges)
 {
     // A second parse must replace meshRanges, not append to them.

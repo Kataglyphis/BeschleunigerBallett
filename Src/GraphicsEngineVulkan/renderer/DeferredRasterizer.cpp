@@ -396,6 +396,7 @@ void DeferredRasterizer::recordCommands(vk::CommandBuffer &commandBuffer,
       commandBuffer, geometryPipelineLayout, vk::ShaderStageFlagBits::eAll, scene, cameraFrustum, pushConstant);
     meshesDrawn = draw_stats.drawn;
     meshesConsidered = draw_stats.considered;
+    drawCalls = draw_stats.calls;
 
     commandBuffer.endRendering();
     if (afterGeometryPass) { afterGeometryPass(commandBuffer); }
@@ -452,8 +453,10 @@ void DeferredRasterizer::recordCommands(vk::CommandBuffer &commandBuffer,
     commandBuffer.endRendering();
 
     const std::vector<BlendDraw> blend_draws = collectBlendDraws(scene, cameraFrustum, eye);
-    meshesDrawn += recordSkyAndTransparentPass(
+    const unsigned int blended = recordSkyAndTransparentPass(
       commandBuffer, sceneColor, scene, descriptorSets, blend_draws, targetExtent, depth_aspect, drawSky);
+    meshesDrawn += blended;
+    drawCalls += blended;
 
     // Post samples the lit result.
     recordImageBarrier(commandBuffer,

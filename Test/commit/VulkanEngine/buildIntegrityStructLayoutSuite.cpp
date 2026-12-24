@@ -370,7 +370,9 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
           alignof(Vertex) },
         { "PushConstantRasterizer_std430",
           { { "model", offsetof(PushConstantRasterizer, model) },
-            { "objectIndex", offsetof(PushConstantRasterizer, objectIndex) } },
+            { "objectIndex", offsetof(PushConstantRasterizer, objectIndex) },
+            { "instanced", offsetof(PushConstantRasterizer, instanced) },
+            { "instances", offsetof(PushConstantRasterizer, instances) } },
           sizeof(PushConstantRasterizer),
           alignof(PushConstantRasterizer) },
         { "PushConstantPathTracing_std430",
@@ -478,7 +480,9 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
         { "ShadowPushConstants_std430",
           // The host's cascadeIndex carries the shader's objectIndex (makeShadowPush); what must agree is the offset.
           { { "model", offsetof(ShadowPushConstants, model) },
-            { "objectIndex", offsetof(ShadowPushConstants, cascadeIndex) } },
+            { "objectIndex", offsetof(ShadowPushConstants, cascadeIndex) },
+            { "instanced", offsetof(ShadowPushConstants, instanced) },
+            { "instances", offsetof(ShadowPushConstants, instances) } },
           sizeof(ShadowPushConstants),
           alignof(ShadowPushConstants) },
     };

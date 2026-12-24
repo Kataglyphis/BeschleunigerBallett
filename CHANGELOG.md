@@ -12,6 +12,15 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Added (2026-12-24, one mesh with many places)
+
+- **A mesh that several nodes use is stored, built and drawn once**, and `EXT_mesh_gpu_instancing` loads. It has one set
+  of buffers and one BLAS. The raster paths and the shadow maps draw its visible places in one instanced draw, two when
+  some are mirrored. The TLAS names the BLAS once per place. Skinned meshes and those a clip moves stay copies.
+- The editor's Visibility tab shows the number of draws. It still counts each place as a mesh.
+- **Fixed: a mesh stretched along one axis shades right between its vertices.** Its normals are normalized at each
+  vertex now, in all four modes.
+
 ### Added (2026-12-24, specular anti-aliasing)
 
 - **Highlights no longer sparkle on small or distant round and bumpy surfaces** in the forward and the deferred path. The

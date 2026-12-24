@@ -95,6 +95,8 @@ class ASManager
     // Test instrumentation: a transform change must update the TLAS, not build it again.
     [[nodiscard]] std::uint64_t getTlasBuildCount() const { return tlasBuildCount; }
     [[nodiscard]] std::uint64_t getTlasUpdateCount() const { return tlasUpdateCount; }
+    // The places the last TLAS build held; a mesh of many is one BLAS that many of them name.
+    [[nodiscard]] std::size_t getTlasInstanceCount() const { return tlasInstanceCount; }
     // Every BLAS a pose updated in place, so a test sees that raster frames update none and that still parts never are.
     [[nodiscard]] std::uint64_t getBlasUpdateCount() const { return blasUpdateCount; }
     // Test seam, called only by the renderer's: drops the TLAS the way a failed createTLAS leaves it.
@@ -171,17 +173,18 @@ class ASManager
     std::uint64_t blasBuildCount = 0;
     std::uint64_t blasUpdateCount = 0;
     TopLevelAccelerationStructure tlas;
-    // The models and BLAS the TLAS's instances name, in instance order.
+    // The models and BLAS the TLAS's instances name; a BLAS stands once, however many instances name it.
     std::vector<std::weak_ptr<Model>> tlasModels;
     std::vector<vk::AccelerationStructureKHR> tlasBlas;
+    std::size_t tlasInstanceCount = 0;
     std::uint64_t tlasBuildCount = 0;
     std::uint64_t tlasUpdateCount = 0;
     // Replaced BLAS and TLAS, kept until takeRetired; cleanUp releases them on an idle device.
     Retired retired;
 
-    // Each of the scene's instances' first mesh, by its flat index.
+    // Each of the scene's parts' first mesh, by its flat index.
     [[nodiscard]] std::vector<uint32_t> partMeshBases(const Kataglyphis::Scene &scene) const;
-    // One instance per BLAS: its model's transform and its first mesh's flat index.
+    // One instance per place of each BLAS's meshes: its transform and its first mesh's flat index.
     [[nodiscard]] std::vector<vk::AccelerationStructureInstanceKHR> tlasInstances(const VulkanDevice &device,
       const Kataglyphis::Scene &scene,
       const std::vector<uint32_t> &partMeshBases) const;

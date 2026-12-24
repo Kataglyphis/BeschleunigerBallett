@@ -39,9 +39,11 @@ meshes feeds the systems that were already mesh-aware:
   counts + local index), pushed per draw in the forward/deferred/shadow record
   loops.
 - **Culling** — the record loops iterate meshes with per-mesh AABBs, so a
-  multi-mesh model culls per mesh instead of all-or-nothing.
+  multi-mesh model culls per mesh instead of all-or-nothing. A mesh with
+  several places culls each place by itself ([below](#a-mesh-with-several-places)).
 - **Acceleration structures** — one BLAS per model with one geometry per
-  mesh, and a second one for the meshes a clip moves ([Animation](animation.md)). RT/PT kernels fetch the per-mesh
+  mesh, one more per run of places
+  ([below](#a-mesh-with-several-places)), and one for the meshes a clip moves ([Animation](animation.md)). RT/PT kernels fetch the per-mesh
   material with `instanceCustomIndex (= the BLAS's first-mesh flat index) + gl_GeometryIndexEXT`
   (`GoldenRender.TracedSecondModelResolvesItsOwnMeshAndTextures`). An `addModel`
   or a finished load builds only the new model's BLAS: a BLAS stays while the
@@ -69,6 +71,38 @@ meshes feeds the systems that were already mesh-aware:
   that submit is done. A reload that drops a BLAS drops its pending compaction too
   (`Integration.ALoadOnARayTracingDeviceBuildsItsAccelerationStructuresWithoutACpuWait`,
   `Integration.ABlasBuildKeepsItsScratchUntilTheGpuIsDone`).
+
+## A mesh with several places
+
+A file can draw one mesh many times: several nodes name it, or a node carries `EXT_mesh_gpu_instancing`. The loader
+keeps such a mesh once, with a list of *places*, one matrix each. `GltfLoadOptions::shareMeshes` asks for it and is on.
+[Model formats](model-formats.md#the-gltf-parser) says which meshes qualify.
+
+| Part | What a shared mesh has |
+| --- | --- |
+| Buffers | One vertex, index and material buffer. Its vertices are in the mesh's own space |
+| Places | `Model::instances`, and on the GPU one buffer of three rows (48 bytes) a place. `MeshRange::firstInstance` and `instanceCount` name a mesh's run. Its primitives share the run |
+| Object description | One, so one flat mesh index |
+| BLAS | One for the meshes of a run (`BlasParts.hpp`). The TLAS names it once per place, with `model * place` |
+| Raster and shadow draws | One instanced draw per run of visible places. The push constant holds the address of the run's first place, and `mesh_instances.slang` reads the rows by `SV_VulkanInstanceID` |
+
+- Mirrored places come last in their run (`sortByWinding`, `scene/MeshInstances.hpp`), since a draw has one front
+  face. A mesh with places of both kinds takes two draws. The traced modes need no split: Vulkan decides a triangle's
+  facing in the mesh's own space.
+- Culling tests the box around all places first, then each place's own. A hidden place ends the draw, and the next
+  visible one starts another. The editor counts each place as a mesh, as it counted the copies.
+- One draw per place is left where places need their own order or their own last matrix: glTF BLEND, sorted back to
+  front, and the [motion picture](post-processing.md#temporal-anti-aliasing).
+- Normals go through the inverse transpose and are normalized at each vertex, before they are interpolated. A
+  stretched place shades as its copy would.
+- A move of the model writes all its TLAS instances in the frame. More than 1024 take several `vkCmdUpdateBuffer`,
+  which holds 64 KiB each.
+- A mesh drawn once has no places. Its draw, its BLAS and its TLAS instance are what they were. Only the push constant
+  is 12 bytes longer, and the vertex shader tests one flag.
+
+`GoldenRender.MeshesSharedByTheirPlacesDrawAsTheirCopiesInEveryMode` compares OxidANT's `instanced_props.gltf` with a
+copy of each mesh, in all four modes. `GoldenRender.AMeshOfManyPlacesIsStoredBuiltAndDrawnOnce` counts the meshes, the
+BLAS, the TLAS instances and the draws of 1089 cubes.
 
 ## Material fields and where they come from
 

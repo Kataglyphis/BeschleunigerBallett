@@ -221,6 +221,8 @@ Kataglyphis::VulkanRenderer::VulkanRenderer(Kataglyphis::Frontend::Window *in_wi
 
     // Anything depending on scene contents waits for finishModelLoad(), on the frame the model arrives.
     scene->setBlockSupport(device->getBlockSupport());
+    // The vertex stage reads the places by address.
+    if (!device->supportsBufferDeviceAddress()) { scene->setMeshSharing(false); }
     scene->beginModelLoadAsync();
 
     // Descriptors need valid contents before the first frame, while the model still loads.
@@ -2082,6 +2084,7 @@ void Kataglyphis::VulkanRenderer::recordMainStage(const RenderStageFrame &frame)
     } else {
         output.visibility.meshes_drawn = 0;
         output.visibility.meshes_total = 0;
+        output.visibility.mesh_draw_calls = 0;
     }
 
     recordRaytracingOrPathTracing(commandBuffer, image_index, sceneSettings.clouds_enabled);
@@ -2573,6 +2576,7 @@ void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuf
     output.visibility.meshes_drawn = forward_active ? rasterizer.getMeshesDrawn() : deferredRasterizer.getMeshesDrawn();
     output.visibility.meshes_total =
       forward_active ? rasterizer.getMeshesConsidered() : deferredRasterizer.getMeshesConsidered();
+    output.visibility.mesh_draw_calls = forward_active ? rasterizer.getDrawCalls() : deferredRasterizer.getDrawCalls();
 }
 
 bool Kataglyphis::VulkanRenderer::raytracingOwnsFrame(uint32_t image_index)

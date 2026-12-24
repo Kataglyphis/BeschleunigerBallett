@@ -73,6 +73,8 @@ class DeferredRasterizer
     /// reports zeros rather than stale counts from the previous frame.
     unsigned int getMeshesDrawn() const { return meshesDrawn; }
     unsigned int getMeshesConsidered() const { return meshesConsidered; }
+    /// The draws that took: a shared mesh's visible instances in a row are one.
+    unsigned int getDrawCalls() const { return drawCalls; }
 
     // At a new scene extent; a released path stays released.
     void recreateFrameResources(vk::Extent2D extent);
@@ -98,6 +100,7 @@ class DeferredRasterizer
   private:
     unsigned int meshesDrawn{ 0 };
     unsigned int meshesConsidered{ 0 };
+    unsigned int drawCalls{ 0 };
     std::shared_ptr<VulkanDevice> device{ nullptr };
 
     // GBuffer attachments: written by the geometry pass, sampled by the lighting pass; one for every frame in flight.

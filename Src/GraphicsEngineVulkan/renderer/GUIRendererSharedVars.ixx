@@ -199,10 +199,12 @@ static_assert(std::tuple_size_v<decltype(GpuTimings::pass_ms)> == GPU_TIMED_PASS
 
 struct VisibilityStats
 {
-    /// Meshes actually drawn by the raster path last frame.
+    /// Meshes actually drawn by the raster path last frame; each place of a shared mesh counts as one.
     unsigned int meshes_drawn = 0;
     /// Meshes the raster path considered, culled or not.
     unsigned int meshes_total = 0;
+    /// The draws the raster path recorded for the drawn ones; instances of one mesh in a row share one.
+    unsigned int mesh_draw_calls = 0;
     /// Shadow casters actually drawn by the cascade pass last frame. Culled
     /// against the UNION of the cascade frusta, not the camera frustum - a
     /// caster visible to any cascade counts as drawn.

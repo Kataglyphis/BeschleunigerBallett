@@ -36,13 +36,15 @@ export import kataglyphis.vulkan.sampler_builder;
 
 export namespace Kataglyphis {
 
-/// What a load asks of OxidANT's loader beyond the file; each field's zero is the loader's default.
+/// What a load asks of OxidANT's loader beyond the file.
 struct GltfLoadOptions
 {
     /// MikkTSpace tangents instead of Lengyel's where the file has none.
     bool mikktspaceTangents = false;
     /// The block families the device samples: a KTX2 arrives as their blocks, transcoded once, else as RGBA8.
     BlockSupport blocks{};
+    /// Stores a still mesh that several nodes, or EXT_mesh_gpu_instancing, use once with its places; false copies it.
+    bool shareMeshes = true;
 };
 
 /// One texture slot as parseCpu leaves it: a mip chain, level 0 first and packed back to back, of RGBA8 texels halving
@@ -151,6 +153,9 @@ class GltfLoader
     // the tests assert on.
     const std::vector<MeshRange> &getMeshRanges() const { return meshRanges; }
 
+    /// The places MeshRange::firstInstance counts in, in the model's space; a mesh's mirrored ones come last.
+    const std::vector<glm::mat4> &getInstances() const { return instances; }
+
     /// The KHR_lights_punctual lights of every visited node, posed by its world transform, without the Sun.
     const std::vector<PunctualLight> &getPunctualLights() const { return punctualLights; }
 
@@ -205,6 +210,7 @@ class GltfLoader
     std::vector<unsigned char> textureSrgb;
     // One slice per glTF primitive; see MeshRange / getMeshRanges.
     std::vector<MeshRange> meshRanges;
+    std::vector<glm::mat4> instances;
     std::vector<PunctualLight> punctualLights;
     std::optional<PunctualLight> sun;
     SceneMetadata metadata;

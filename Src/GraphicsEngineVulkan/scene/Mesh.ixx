@@ -8,6 +8,8 @@
 #include <utility>
 #include <vulkan/vulkan.hpp>
 
+#include "scene/MeshInstances.hpp"
+
 export module kataglyphis.vulkan.mesh;
 
 import kataglyphis.vulkan.obj_material;
@@ -49,11 +51,17 @@ class Mesh
     vk::Buffer &getVertexBuffer() { return vertexBuffer.getBuffer(); };
     vk::Buffer &getIndexBuffer() { return indexBuffer.getBuffer(); };
 
-    /// Object-space bounds, computed from the vertex positions at
-    /// construction. Left invalid (min > max) for an empty mesh, which
+    /// Bounds in the model's space, computed from the vertex positions at
+    /// construction and, for a shared mesh, around all its places. Left invalid (min > max) for an empty mesh, which
     /// Kataglyphis::isVisible deliberately treats as "always visible" rather
     /// than culling something whose size is unknown.
     const AABB &getBounds() const { return bounds; };
+
+    /// The places the mesh is drawn at, which its model holds; its vertices then lie in the mesh's own space.
+    void setInstances(const MeshInstances &places);
+    const MeshInstances &getInstances() const { return instances; }
+    /// The box of the vertices as they are stored, which each place moves; getBounds() for a mesh drawn once.
+    const AABB &getOwnBounds() const { return instances.places.empty() ? bounds : own_bounds; }
 
     /// The box a clip's pose gives the mesh, and how the pose winds its front faces.
     void setPose(const AABB &posedBounds, MeshWinding winding)
@@ -91,6 +99,9 @@ class Mesh
 
   private:
     AABB bounds{ glm::vec3(1.0F), glm::vec3(-1.0F) };
+    // Set with the places; see getOwnBounds.
+    AABB own_bounds{ glm::vec3(1.0F), glm::vec3(-1.0F) };
+    MeshInstances instances;
     VulkanBufferManager vulkanBufferManager;
 
     static constexpr uint64_t INVALID_ADDR = ~uint64_t(0);

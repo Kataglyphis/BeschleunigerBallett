@@ -370,6 +370,27 @@ auto Kataglyphis::UploadBatch::stageBuffer(vk::Buffer target, vk::DeviceSize byt
     return { region, static_cast<std::size_t>(byteCount) };
 }
 
+auto Kataglyphis::UploadBatch::stageStorage(VulkanBuffer &target, const char *name, std::span<const std::byte> data)
+  -> vk::DeviceAddress
+{
+    const bool addressed = device->supportsBufferDeviceAddress();
+    vk::BufferUsageFlags usage = vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eTransferDst;
+    if (addressed) { usage |= vk::BufferUsageFlagBits::eShaderDeviceAddress; }
+    target.create(device,
+      name,
+      data.size(),
+      usage,
+      vk::MemoryPropertyFlagBits::eDeviceLocal,
+      addressed ? vk::MemoryAllocateFlagBits::eDeviceAddress : vk::MemoryAllocateFlags{});
+    const std::span<std::byte> staged = stageBuffer(target.getBuffer(), data.size());
+    if (staged.empty()) {
+        spdlog::error("UploadBatch: upload failed; {} left unwritten.", name);
+    } else {
+        std::memcpy(staged.data(), data.data(), data.size());
+    }
+    return addressed ? device->getBufferDeviceAddress(vk::BufferDeviceAddressInfo{ target.getBuffer() }) : 0;
+}
+
 auto Kataglyphis::UploadBatch::reserve(vk::DeviceSize bytes) -> bool
 {
     if (command_buffer && used + bytes > capacity) {

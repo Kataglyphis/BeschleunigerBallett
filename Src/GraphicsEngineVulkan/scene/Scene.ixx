@@ -60,6 +60,9 @@ class Scene
     /// The block families every later load may hand a KTX2 over in; the renderer sets its device's before the first.
     void setBlockSupport(const BlockSupport &blocks) { gltfLoadOptions.blocks = blocks; }
 
+    /// Whether later loads store a mesh that several nodes use once; a test copies it instead, to compare the two.
+    void setMeshSharing(bool share) { gltfLoadOptions.shareMeshes = share; }
+
     void update_model_matrix(glm::mat4 model_matrix, uint32_t model_id);
 
     // The same `model_index >= model_list.size()` rule was spelled out by
@@ -145,6 +148,14 @@ class Scene
         counts.reserve(model_list.size());
         for (const std::shared_ptr<Model> &model : model_list) { counts.push_back(model->getPosedMeshCount()); }
         return counts;
+    };
+    /// Model::getStillMeshRuns() of each model; index-parallel with getMeshCountPerModel().
+    std::vector<std::vector<uint32_t>> getStillMeshRunsPerModel() const
+    {
+        std::vector<std::vector<uint32_t>> runs;
+        runs.reserve(model_list.size());
+        for (const std::shared_ptr<Model> &model : model_list) { runs.push_back(model->getStillMeshRuns()); }
+        return runs;
     };
     vk::Buffer getVertexBuffer(uint32_t model_index, uint32_t mesh_index) const
     {

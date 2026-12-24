@@ -10,6 +10,7 @@
 #include <vulkan/vulkan.hpp>
 
 #include "renderer/accelerationStructures/BlasGeometryLimits.hpp"
+#include "scene/MeshInstances.hpp"
 
 module kataglyphis.vulkan.mesh;
 
@@ -17,6 +18,7 @@ import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.buffer;
 import kataglyphis.vulkan.obj_material;
 import kataglyphis.vulkan.buffer_manager;
+import kataglyphis.vulkan.frustum;
 import kataglyphis.vulkan.mesh_range;
 import kataglyphis.vulkan.vertex;
 import kataglyphis.vulkan.texture;
@@ -89,6 +91,18 @@ Mesh::Mesh(const std::shared_ptr<VulkanDevice> &in_device,
 }
 
 Mesh::~Mesh() = default;
+
+void Mesh::setInstances(const MeshInstances &places)
+{
+    instances = places;
+    own_bounds = bounds;
+    if (places.places.empty() || !own_bounds.isValid()) { return; }
+    bounds = transformAABB(places.places.front(), own_bounds);
+    for (const glm::mat4 &place : places.places.subspan(1)) {
+        const AABB box = transformAABB(place, own_bounds);
+        bounds = AABB{ glm::min(bounds.min, box.min), glm::max(bounds.max, box.max) };
+    }
+}
 
 void Mesh::createVertexBuffer(vk::CommandPool transfer_command_pool, std::span<const Vertex> vertices)
 {

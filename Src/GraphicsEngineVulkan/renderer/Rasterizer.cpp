@@ -247,6 +247,7 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
       pushConstant);
     meshesDrawn = draw_stats.drawn;
     meshesConsidered = draw_stats.considered;
+    drawCalls = draw_stats.calls;
 
     // After the opaque draws, so it fills only what they left cleared; before BLEND, which shows it through.
     if (drawSky) { drawSky(commandBuffer); }
@@ -257,12 +258,14 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
         commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, transparent_pipeline);
         // The sky's own set 0 replaced the shared one.
         commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pipeline_layout, 0, descriptorSets, nullptr);
-        meshesDrawn += recordBlendDraws(commandBuffer,
+        const unsigned int blended = recordBlendDraws(commandBuffer,
           pipeline_layout,
           vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment,
           scene,
           blend_draws,
           pushConstant);
+        meshesDrawn += blended;
+        drawCalls += blended;
     }
 
     commandBuffer.endRendering();

@@ -3,6 +3,7 @@ import material_fetch;
 import material_rules;
 import base_color;
 import material_textures;
+import mesh_instances;
 
 // Defined by shadow_map_uniform_index.slang, the build for a device without non-uniform indexing.
 #if defined(KATAGLYPHIS_UNIFORM_TEXTURE_INDEX)
@@ -19,6 +20,8 @@ struct ShadowPushConstants
 {
     float4x4 model;
     uint objectIndex;
+    uint instanced;
+    InstanceRows* instances;
 };
 [[vk::push_constant]] ShadowPushConstants pc;
 
@@ -35,13 +38,14 @@ ShadowVsOut shadow_vs_main(
     [[vk::location(2)]] float4 color : COLOR,
     [[vk::location(3)]] float2 tex_coords : TEXCOORD0,
     [[vk::location(5)]] float2 tex_coords1 : TEXCOORD1,
-    uint viewId : SV_ViewID)
+    uint viewId : SV_ViewID,
+    uint instance : SV_VulkanInstanceID)
 {
     ShadowVsOut o;
     uint cascade = min(viewId, uint(CASCADE_COUNT - 1));
     o.fragUV = uv_sets(tex_coords, tex_coords1);
     o.fragAlpha = color.a;
-    o.svPosition = mul(mul(lightSpaceMatrices[cascade], pc.model), float4(pos, 1.0));
+    o.svPosition = mul(mul(lightSpaceMatrices[cascade], placed_model(pc.model, pc.instanced, pc.instances, instance)), float4(pos, 1.0));
     return o;
 }
 
@@ -54,12 +58,13 @@ ShadowVsOut cube_shadow_vs_main(
     [[vk::location(2)]] float4 color : COLOR,
     [[vk::location(3)]] float2 tex_coords : TEXCOORD0,
     [[vk::location(5)]] float2 tex_coords1 : TEXCOORD1,
-    uint viewId : SV_ViewID)
+    uint viewId : SV_ViewID,
+    uint instance : SV_VulkanInstanceID)
 {
     ShadowVsOut o;
     o.fragUV = uv_sets(tex_coords, tex_coords1);
     o.fragAlpha = color.a;
-    o.svPosition = mul(mul(cubeFaceMatrices[min(viewId, 5u)], pc.model), float4(pos, 1.0));
+    o.svPosition = mul(mul(cubeFaceMatrices[min(viewId, 5u)], placed_model(pc.model, pc.instanced, pc.instances, instance)), float4(pos, 1.0));
     return o;
 }
 

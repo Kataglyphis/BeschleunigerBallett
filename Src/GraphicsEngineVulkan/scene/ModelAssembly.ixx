@@ -111,6 +111,7 @@ void addMeshesForRangesInPlace(Model &model,
           range.alphaBlended,
           static_cast<unsigned int>(range.vertexBase),
           &batch);
+        if (range.instanceCount > 0) { model.placeLastMesh(range.firstInstance, range.instanceCount); }
     }
 }
 

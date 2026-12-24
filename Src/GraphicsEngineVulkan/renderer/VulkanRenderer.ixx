@@ -245,6 +245,8 @@ class VulkanRenderer
     [[nodiscard]] const std::vector<CascadeData> &cascadeFit() const { return dirShadowMap.getCascadeData(); }
     // Test instrumentation: the last shadow pass's casters drawn through the alpha-test pipeline.
     [[nodiscard]] unsigned int cascadeCastersAlphaTested() const { return dirShadowMap.getCastersAlphaTested(); }
+    // Test instrumentation: the draws the last shadow pass recorded for its casters.
+    [[nodiscard]] unsigned int cascadeDrawCalls() const { return dirShadowMap.getDrawCalls(); }
 
     // A pass added here records, resizes and hot-reloads with the built-in ones, without editing this class.
     RenderStageRegistry::AddResult addRenderStage(RenderStage stage) { return renderStages.add(std::move(stage)); }

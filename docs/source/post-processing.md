@@ -157,7 +157,8 @@ forward, deferred and ray-traced frames. The path tracer keeps a mean of its own
   and 16 while only something in the picture does. After the last change it goes on clipping for 16 frames, since beside
   an edge that has just come to lie there one frame alone lets most of a wrong history through.
 - What moves by itself has a *motion picture*. `Src/GraphicsEngineVulkan/renderer/MotionPass.cpp` draws every opaque mesh whose model
-  matrix changed or which a clip posed since the last resolved frame, and writes how far it went over the picture. The
+  matrix changed or which a clip posed since the last resolved frame, and writes how far it went over the picture. A
+  mesh with [several places](model-loading.md#a-mesh-with-several-places) is drawn at each. The
   resolve takes such a pixel's history from there. The two targets come with the first frame that needs them, 8 bytes a
   pixel in all, and go with the mean. A scene that stands still draws nothing here.
 - No trail: a pixel whose history the clip moves by over a tenth of the display's range starts its count anew. The
