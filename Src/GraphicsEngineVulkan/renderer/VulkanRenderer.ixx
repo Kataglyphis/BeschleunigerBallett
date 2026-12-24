@@ -168,6 +168,8 @@ class VulkanRenderer
     // Acts on the settings' one-shot requests; the caller spends them with applyRendererFeedback afterwards.
     void updateStateDueToUserInput(const RenderSettings &settings, RendererFeedback &feedback);
     bool hasDeviceLost() const { return device_lost_detected; }
+    // An error of this renderer asked the window to close, and nobody else had.
+    [[nodiscard]] bool closedTheWindow() const { return closed_window; }
     // Grades the picture with this table from the next frame on; false, and the last one stays, when it cannot.
     bool setColorTable(const LoadedColorTable &table);
     // True once the scene's sky visibility is baked and lights the raster and ray-traced frames.
@@ -752,6 +754,7 @@ class VulkanRenderer
 
     bool checkChangedFramebufferSize();
     bool device_lost_detected{ false };
+    bool closed_window{ false };
     bool fatal_frame_error{ false };
     // Frames dropped since the last submit; kMaxConsecutiveDroppedFrames of them end the run.
     uint32_t consecutive_dropped_frames{ 0 };

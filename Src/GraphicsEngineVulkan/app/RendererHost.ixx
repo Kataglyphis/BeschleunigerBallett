@@ -13,6 +13,7 @@ export module kataglyphis.vulkan.renderer_host;
 import kataglyphis.vulkan.camera;
 import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.gui;
+import kataglyphis.vulkan.instance;
 import kataglyphis.vulkan.render_settings;
 import kataglyphis.vulkan.renderer;
 import kataglyphis.vulkan.scene;
@@ -45,6 +46,9 @@ class RendererHost
     /// False once neither the new adapter nor the old one could draw to the window, which is closed then.
     [[nodiscard]] bool hasRenderer() const { return current != nullptr; }
 
+    /// A second loss within so many frames of the first ends the run, as whatever caused it is still there.
+    static constexpr int kFramesBetweenLosses = 600;
+
     /// Between two frames: starts what the editor's Use asked for, and moves once the scene's files are read.
     void update();
     /// Makes a device on the adapter with this entry label; a refusal goes to the status bar and changes nothing.
@@ -60,7 +64,15 @@ class RendererHost
     // Why there is no renderer on the device; empty once there is one.
     [[nodiscard]] std::string buildOn(const std::shared_ptr<VulkanDevice> &device);
     void move();
+    // The run goes on with a new device on the same adapter; else it ends as a failed one.
+    void recoverFromDeviceLoss();
+    // Frees all that lives on the renderer's device but the device, which the caller may still hold.
+    void letGoOfTheDevice();
+    [[nodiscard]] NamedDevice makeDevice(const std::shared_ptr<VulkanInstance> &instance,
+      const std::string &entryLabel) const;
     void refuse(std::string_view entryLabel, std::string_view reason);
+    // A minimized window has no swapchain to give.
+    [[nodiscard]] bool minimized() const;
     void attachEditor();
     // The dispatcher has to hold a device's own functions while it goes.
     void release(std::shared_ptr<VulkanDevice> device);
@@ -76,5 +88,7 @@ class RendererHost
     std::unique_ptr<VulkanRenderer> current;
     std::shared_ptr<VulkanDevice> next;
     std::string restartEntry;
+    int framesSinceLoss = kFramesBetweenLosses;
+    bool deviceLost = false;
 };
 }// namespace Kataglyphis

@@ -279,10 +279,13 @@ constexpr const char *ZERO_ROUGHNESS_PNG =
 class ScopedValidationErrorCounter
 {
   public:
-    ScopedValidationErrorCounter()
-      : sink_(std::make_shared<spdlog::sinks::callback_sink_mt>([this](const spdlog::details::log_msg &msg) {
-            if (msg.level >= spdlog::level::err) { ++error_count_; }
-        }))
+    // Every error, or those alone that start with `prefix`: the layer's do with "ERROR: [".
+    explicit ScopedValidationErrorCounter(std::string prefix = {})
+      : sink_(std::make_shared<spdlog::sinks::callback_sink_mt>(
+          [this, prefix = std::move(prefix)](const spdlog::details::log_msg &msg) {
+              const std::string_view text(msg.payload.data(), msg.payload.size());
+              if (msg.level >= spdlog::level::err && text.starts_with(prefix)) { ++error_count_; }
+          }))
     { spdlog::default_logger()->sinks().push_back(sink_); }
     ScopedValidationErrorCounter(const ScopedValidationErrorCounter &) = delete;
     ScopedValidationErrorCounter &operator=(const ScopedValidationErrorCounter &) = delete;

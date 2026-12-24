@@ -104,7 +104,8 @@ Loader:
   startup line must read `breadcrumbs VK_AMD_buffer_marker`,
   `Integration.SimulatedDeviceLossLogsTheBreadcrumbsOfEachImagesLastFrameOnce` must log `from VK_AMD_buffer_marker`
   with `completed` frames, and `Invoke-SyncValidation.ps1` must stay free of SYNC-HAZARD and VUID with the markers
-  recorded. An env-gated endless loop in a compute pass would show a real `first unfinished` and the fault info.
+  recorded. An env-gated endless loop in a compute pass would show a real `first unfinished` and the fault info. The program
+  must then build the device again and draw on, which so far only a simulated loss showed.
 - [ ] `C++` **4x MSAA on the forward path** (L, plan C3 step 2). PipelineBuilder hard-codes one
   sample; a depth resolve for the clouds.
 

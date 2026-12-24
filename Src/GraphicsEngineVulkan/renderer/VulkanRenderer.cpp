@@ -2250,6 +2250,7 @@ void Kataglyphis::VulkanRenderer::endRunOnVulkanError(const char *message, vk::R
         reportDeviceLossOnce();
     }
     if (window != nullptr && window->get_window() != nullptr) {
+        closed_window = closed_window || glfwWindowShouldClose(window->get_window()) == GLFW_FALSE;
         glfwSetWindowShouldClose(window->get_window(), GLFW_TRUE);
     }
 }

@@ -57,7 +57,26 @@ void RendererHost::attachEditor()
 }
 
 int RendererHost::exitCode() const
-{ return appExitCode(current && current->hasDeviceLost(), current && current->hasFatalFrameError()); }
+{ return appExitCode(deviceLost || (current && current->hasDeviceLost()), current && current->hasFatalFrameError()); }
+
+void RendererHost::letGoOfTheDevice()
+{
+    current.reset();
+    gui->detachRenderer();
+    scene->releaseDevice();
+}
+
+NamedDevice RendererHost::makeDevice(const std::shared_ptr<VulkanInstance> &instance,
+  const std::string &entryLabel) const
+{
+    VkSurfaceKHR surface = VK_NULL_HANDLE;
+    if (const VkResult result =
+          glfwCreateWindowSurface(instance->getVulkanInstance(), window->get_window(), nullptr, &surface);
+      result != VK_SUCCESS) {
+        return { .device = nullptr, .refusal = "the window gave it no surface: " + vk::to_string(vk::Result(result)) };
+    }
+    return VulkanDevice::createOn(instance, vk::SurfaceKHR(surface), entryLabel);
+}
 
 void RendererHost::release(std::shared_ptr<VulkanDevice> device)
 {
@@ -87,16 +106,8 @@ void RendererHost::useAdapter(const std::string &entryLabel)
     release(std::move(next));
 
     const std::shared_ptr<VulkanDevice> in_use = current->sharedDevice();
-    const std::shared_ptr<VulkanInstance> instance = in_use->getInstance();
     const ScopedFatalHandler fatal = restartOnFatal(in_use->adapterEntry());
-    VkSurfaceKHR surface = VK_NULL_HANDLE;
-    if (const VkResult result =
-          glfwCreateWindowSurface(instance->getVulkanInstance(), window->get_window(), nullptr, &surface);
-      result != VK_SUCCESS) {
-        refuse(entryLabel, "the window gave it no surface: " + vk::to_string(vk::Result(result)));
-        return;
-    }
-    NamedDevice made = VulkanDevice::createOn(instance, vk::SurfaceKHR(surface), entryLabel);
+    NamedDevice made = makeDevice(in_use->getInstance(), entryLabel);
     // The renderer in use draws until the scene's files are read for the new device.
     in_use->makeCurrent();
     if (!made.device) {
@@ -111,6 +122,11 @@ void RendererHost::useAdapter(const std::string &entryLabel)
 void RendererHost::update()
 {
     if (!current) { return; }
+    if (current->hasDeviceLost()) {
+        recoverFromDeviceLoss();
+        return;
+    }
+    if (framesSinceLoss < kFramesBetweenLosses) { ++framesSinceLoss; }
     if (const std::string asked = gui->takeAdapterRequest(); !asked.empty()) { useAdapter(asked); }
     // A load lands on the device it was started on before the scene leaves it.
     if (!next || current->hasFatalFrameError() || scene->isModelLoadPending()) { return; }
@@ -129,11 +145,15 @@ void RendererHost::update()
         break;
     }
 
-    // A minimized window has no swapchain to give.
+    if (!minimized()) { move(); }
+}
+
+bool RendererHost::minimized() const
+{
     int width = 0;
     int height = 0;
     glfwGetFramebufferSize(window->get_window(), &width, &height);
-    if (width > 0 && height > 0) { move(); }
+    return width == 0 || height == 0;
 }
 
 std::string RendererHost::buildOn(const std::shared_ptr<VulkanDevice> &device)
@@ -159,9 +179,7 @@ void RendererHost::move()
     const ScopedFatalHandler fatal = restartOnFatal(old_entry);
 
     // A window holds one swapchain at a time, so the old renderer goes first; its device stays as the way back.
-    current.reset();
-    gui->detachRenderer();
-    scene->releaseDevice();
+    letGoOfTheDevice();
 
     const std::string refusal = buildOn(new_device);
     if (refusal.empty()) {
@@ -177,6 +195,31 @@ void RendererHost::move()
         glfwSetWindowShouldClose(window->get_window(), GLFW_TRUE);
     }
     refuse(new_entry, refusal);
+}
+
+void RendererHost::recoverFromDeviceLoss()
+{
+    // Somebody closed the window as well, or the last loss was a moment ago: the run ends as a failed one.
+    if (!current->closedTheWindow() || framesSinceLoss < kFramesBetweenLosses) { return; }
+    glfwSetWindowShouldClose(window->get_window(), GLFW_FALSE);
+    while (minimized() && !window->get_should_close()) { glfwWaitEvents(); }
+    if (window->get_should_close()) { return; }
+    framesSinceLoss = 0;
+    release(std::move(next));
+    const std::string entry = current->sharedDevice()->adapterEntry();
+    const std::shared_ptr<VulkanInstance> instance = current->sharedDevice()->getInstance();
+    letGoOfTheDevice();
+
+    const NamedDevice made = makeDevice(instance, entry);
+    const std::string refusal = made.device ? buildOn(made.device) : made.refusal;
+    if (!refusal.empty()) {
+        spdlog::error("The lost device on {} could not be built again: {}", entry, refusal);
+        deviceLost = true;
+        glfwSetWindowShouldClose(window->get_window(), GLFW_TRUE);
+        return;
+    }
+    spdlog::warn("The device on {} was lost and is built again", entry);
+    current->setNotice("The graphics device was lost and is built again", NoticeKind::Hint);
 }
 
 }// namespace Kataglyphis

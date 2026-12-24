@@ -19,6 +19,8 @@ the GitHub releases themselves.
   Only when neither adapter draws does the program restart, as every Use did before. The Rust viewer still restarts.
 - `RendererHost` owns the renderer and replaces it as a whole. The scene's files are read once more for the new device.
   The move is tested on one adapter only; a host with two is still to be tried (BACKLOG).
+- **A lost device no longer ends the program at once.** The renderer is built again on the same adapter, and the scene comes
+  back. A second loss within 600 frames, or a device that cannot be built, ends the run as a failure, as before.
 
 ### Added (2026-12-24, HDR output)
 

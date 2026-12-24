@@ -379,3 +379,72 @@ TEST(Integration, NoSwapchainOnEitherAdapterEndsTheRunForARestartOnTheOldOne)
     app.reset();
     EXPECT_EQ(errors.errorCount(), 2) << "more than the two refusals' own lines";
 }
+
+// deviceLossSuite.cpp holds what the renderer does at a loss; this is the host's answer to it.
+TEST(Integration, ALostDeviceIsBuiltAgainOnceAndASecondLossEndsTheRun)
+{
+    SKIP_WITHOUT_GPU();
+
+    auto app = std::make_unique<HostedApp>(movingParts());
+    if (!app->renderer().supportsFrameCapture()) { GTEST_SKIP() << "Frame capture is unsupported on this surface."; }
+    editEverything(*app);
+    const std::vector<Picture> before = app->pictures();
+    const glm::mat4 view = app->camera->calculate_viewmatrix();
+    const std::weak_ptr<Kataglyphis::VulkanDevice> lost_device = app->renderer().deviceLifetime();
+
+    const ScopedValidationErrorCounter errors("ERROR: [");
+    app->renderer().simulateDeviceLossForTesting();
+    app->frame();
+    ASSERT_TRUE(app->host->hasRenderer());
+    EXPECT_FALSE(app->renderer().hasDeviceLost());
+    EXPECT_TRUE(lost_device.expired()) << "something still holds the lost device";
+    EXPECT_EQ(glfwWindowShouldClose(app->window->get_window()), GLFW_FALSE) << "App::run's loop would end";
+    app->settle();
+    EXPECT_EQ(app->feedback.notice, "The graphics device was lost and is built again");
+    EXPECT_EQ(app->camera->calculate_viewmatrix(), view);
+    EXPECT_EQ(app->pictures(), before) << "the picture on the new device is another one";
+    EXPECT_EQ(app->host->exitCode(), EXIT_SUCCESS);
+
+    // What lost the first device is still there, so a third would only be lost as well.
+    app->renderer().simulateDeviceLossForTesting();
+    app->frame();
+    EXPECT_TRUE(app->renderer().hasDeviceLost());
+    EXPECT_EQ(glfwWindowShouldClose(app->window->get_window()), GLFW_TRUE);
+    EXPECT_EQ(app->host->exitCode(), EXIT_FAILURE);
+    app.reset();
+    EXPECT_EQ(errors.errorCount(), 0) << "the rebuild or a teardown logged a validation error";
+}
+
+TEST(Integration, ALostDeviceThatCannotBeBuiltAgainEndsTheRunAsAFailure)
+{
+    SKIP_WITHOUT_GPU();
+
+    auto app = std::make_unique<HostedApp>(movingParts());
+    const ScopedValidationErrorCounter errors("ERROR: [");
+    app->renderer().simulateDeviceLossForTesting();
+    {
+        const ScopedDispatchFault fault(DispatchFault::CreateDevice, 1, VK_ERROR_DEVICE_LOST);
+        app->frame();
+        EXPECT_EQ(fault.calls(), 1);
+    }
+    EXPECT_FALSE(app->host->hasRenderer());
+    EXPECT_EQ(glfwWindowShouldClose(app->window->get_window()), GLFW_TRUE) << "App::run's loop would go on";
+    EXPECT_EQ(app->host->exitCode(), EXIT_FAILURE);
+    EXPECT_TRUE(app->host->restartAdapter().empty()) << "a lost device is no reason to start the program again";
+    app.reset();
+    EXPECT_EQ(errors.errorCount(), 0);
+}
+
+// A closing window stays closed: the loss is no reason to bring it back.
+TEST(Integration, ALossWhileTheWindowClosesEndsTheRun)
+{
+    SKIP_WITHOUT_GPU();
+
+    auto app = std::make_unique<HostedApp>(movingParts());
+    glfwSetWindowShouldClose(app->window->get_window(), GLFW_TRUE);
+    app->renderer().simulateDeviceLossForTesting();
+    app->frame();
+    EXPECT_TRUE(app->renderer().hasDeviceLost()) << "the device was built again for a window that closes";
+    EXPECT_EQ(glfwWindowShouldClose(app->window->get_window()), GLFW_TRUE);
+    EXPECT_EQ(app->host->exitCode(), EXIT_FAILURE);
+}
