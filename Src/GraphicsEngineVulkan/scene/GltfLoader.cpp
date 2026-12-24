@@ -36,6 +36,8 @@ import kataglyphis.vulkan.upload_queue;
 
 namespace Kataglyphis {
 
+GltfLoader::GltfLoader() = default;
+
 GltfLoader::GltfLoader(std::shared_ptr<VulkanDevice> in_device,// DEVICE_SINK_OK: moved into member
   vk::CommandPool in_command_pool)
   : device(std::move(in_device)), command_pool(in_command_pool)
