@@ -45,7 +45,8 @@ namespace {
         // A pose that mirrors the mesh reverses its winding once more.
         const vk::FrontFace other_face =
           front_face == vk::FrontFace::eClockwise ? vk::FrontFace::eCounterClockwise : vk::FrontFace::eClockwise;
-        commandBuffer.setFrontFace(mesh != nullptr && mesh->getWinding() == MeshWinding::Reversed ? other_face : front_face);
+        commandBuffer.setFrontFace(
+          mesh != nullptr && mesh->getWinding() == MeshWinding::Reversed ? other_face : front_face);
     }
 
 }// namespace

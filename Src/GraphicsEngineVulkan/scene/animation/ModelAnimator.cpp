@@ -10,6 +10,7 @@ module;
 
 #include <glm/glm.hpp>
 
+#include "ObjectDescription.hpp"
 #include "scene/animation/RigTypes.hpp"
 
 #include "oxidant_bridge/gltf.h"
