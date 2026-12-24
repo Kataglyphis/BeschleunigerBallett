@@ -29,6 +29,7 @@ class Mesh
   public:
     /// `indices` count from vertex `firstVertex` of the array `vertices` was cut from; the upload re-bases them. A
     /// `batch` only records the copies until it is finished. `materialsStart` is where the model holds `materials`.
+    /// The buffers' names carry `index`, the mesh's place in its model.
     Mesh(const std::shared_ptr<VulkanDevice> &device,
       vk::CommandPool transfer_command_pool,
       std::span<const Vertex> vertices,
@@ -37,7 +38,8 @@ class Mesh
       std::span<const ObjMaterial> materials,
       vk::DeviceAddress materialsStart,
       uint32_t firstVertex = 0,
-      UploadBatch *batch = nullptr);
+      UploadBatch *batch = nullptr,
+      std::size_t index = 0);
 
     Mesh();
     Mesh(const Mesh &) = delete;
@@ -144,12 +146,16 @@ class Mesh
     // Only during the constructor: the batch the buffers stage through, or none for a submit each.
     UploadBatch *uploadBatch{ nullptr };
 
-    void createVertexBuffer(vk::CommandPool transfer_command_pool, std::span<const Vertex> vertices);
+    void createVertexBuffer(vk::CommandPool transfer_command_pool, std::span<const Vertex> vertices, std::size_t index);
 
-    void
-      createIndexBuffer(vk::CommandPool transfer_command_pool, std::span<const uint32_t> indices, uint32_t firstVertex);
+    void createIndexBuffer(vk::CommandPool transfer_command_pool,
+      std::span<const uint32_t> indices,
+      uint32_t firstVertex,
+      std::size_t index);
 
-    void createMaterialIDBuffer(vk::CommandPool transfer_command_pool, std::span<const unsigned int> materialIndex);
+    void createMaterialIDBuffer(vk::CommandPool transfer_command_pool,
+      std::span<const unsigned int> materialIndex,
+      std::size_t index);
 
     // Shared body of the three create*Buffer uploads: a device-local buffer,
     // eTransferDst plus the caller's `baseUsage` bit(s), and - when the device
@@ -159,7 +165,7 @@ class Mesh
     template<typename Fill>
     bool uploadDeviceLocalBuffer(vk::CommandPool transfer_command_pool,
       VulkanBuffer &targetBuffer,
-      const char *name,
+      const debug::ObjectName &name,
       vk::BufferUsageFlags baseUsage,
       vk::DeviceSize byteCount,
       Fill &&fill);
@@ -167,7 +173,7 @@ class Mesh
     template<typename T>
     bool uploadDeviceLocalBuffer(vk::CommandPool transfer_command_pool,
       VulkanBuffer &targetBuffer,
-      const char *name,
+      const debug::ObjectName &name,
       vk::BufferUsageFlags baseUsage,
       std::span<const T> data)
     {
@@ -181,7 +187,7 @@ class Mesh
 template<typename Fill>
 inline bool Mesh::uploadDeviceLocalBuffer(vk::CommandPool transfer_command_pool,
   VulkanBuffer &targetBuffer,
-  const char *name,
+  const debug::ObjectName &name,
   vk::BufferUsageFlags baseUsage,
   vk::DeviceSize byteCount,
   Fill &&fill)

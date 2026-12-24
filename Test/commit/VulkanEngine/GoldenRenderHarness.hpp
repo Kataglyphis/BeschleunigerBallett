@@ -9,6 +9,7 @@
 #include "GpuTestGuard.hpp"
 #include "RepoFiles.hpp"
 #include "ScopedEnvVar.hpp"
+#include "ScopedValidationErrorCounter.hpp"
 #include "common/GuiModelTransform.hpp"
 #include "common/ImageBarrierHelper.hpp"
 #include "common/RenderingHelper.hpp"
@@ -31,7 +32,6 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -46,7 +46,6 @@
 #include <numeric>
 #include <optional>
 #include <span>
-#include <spdlog/sinks/callback_sink.h>
 #include <spdlog/spdlog.h>
 #include <sstream>
 #include <string>
@@ -106,6 +105,7 @@ constexpr int SETTLE_FRAMES = 3;
 
 using Kataglyphis::TestSupport::GltfVariant;
 using Kataglyphis::TestSupport::ScopedEnvVar;
+using Kataglyphis::TestSupport::ScopedValidationErrorCounter;
 
 // Pick a scene for what it measures: the debug skeleton's thin bones leave most PCF taps unoccluded.
 class ScopedModelOverride
@@ -275,30 +275,6 @@ constexpr const char *EMISSIVE_STRENGTH_CARD_MODEL = "Models/GltfTest/emissive_s
 constexpr const char *ZERO_ROUGHNESS_PNG =
   "data:image/png;base64,"
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC";
-
-// Validation errors reach spdlog::error, the only way to see one a driver tolerates without changing pixels.
-class ScopedValidationErrorCounter
-{
-  public:
-    ScopedValidationErrorCounter()
-      : sink_(std::make_shared<spdlog::sinks::callback_sink_mt>([this](const spdlog::details::log_msg &msg) {
-            if (msg.level >= spdlog::level::err) { ++error_count_; }
-        }))
-    { spdlog::default_logger()->sinks().push_back(sink_); }
-    ScopedValidationErrorCounter(const ScopedValidationErrorCounter &) = delete;
-    ScopedValidationErrorCounter &operator=(const ScopedValidationErrorCounter &) = delete;
-    ~ScopedValidationErrorCounter()
-    {
-        auto &sinks = spdlog::default_logger()->sinks();
-        sinks.erase(std::remove(sinks.begin(), sinks.end(), sink_), sinks.end());
-    }
-
-    int errorCount() const { return error_count_.load(); }
-
-  private:
-    std::shared_ptr<spdlog::sinks::callback_sink_mt> sink_;
-    std::atomic<int> error_count_{ 0 };
-};
 
 // "light" is run-riscv64-tests.sh's QEMU frame budget; docs/source/gpu-golden-testing.md § The riscv64 light variant.
 inline bool path_traced_light()

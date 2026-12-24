@@ -25,9 +25,9 @@ struct StorageTextureShape
     vk::SamplerAddressMode addressMode = vk::SamplerAddressMode::eRepeat;
 };
 
-// A texture that compute writes and other passes sample, both in eGeneral, where the pool's transition leaves it.
+// A texture that compute writes and other passes sample, both in eGeneral, where `commandBuffer` brings it.
 std::unique_ptr<Kataglyphis::Texture> createStorageTexture(const std::shared_ptr<VulkanDevice> &device,
-  vk::CommandPool commandPool,
+  vk::CommandBuffer commandBuffer,
   const debug::ObjectName &name,
   const StorageTextureShape &shape)
 {
@@ -50,12 +50,21 @@ std::unique_ptr<Kataglyphis::Texture> createStorageTexture(const std::shared_ptr
     texture->createImageView(device, shape.format, vk::ImageAspectFlagBits::eColor, 1, view, 1);// COLOR_ATTACHMENT_CHAIN_OK: storage-texture-2d-or-3d-in-general
     // clang-format on
     texture->createTextureSampler(device, vk::Filter::eLinear, shape.addressMode);
+    texture->getVulkanImage().transitionImageLayout(
+      commandBuffer, vk::ImageLayout::eUndefined, vk::ImageLayout::eGeneral, 1, vk::ImageAspectFlagBits::eColor);
+    return texture;
+}
 
+// The same through a submit of its own, which it waits for.
+std::unique_ptr<Kataglyphis::Texture> createStorageTexture(const std::shared_ptr<VulkanDevice> &device,
+  vk::CommandPool commandPool,
+  const debug::ObjectName &name,
+  const StorageTextureShape &shape)
+{
     vk::CommandBuffer commandBuffer = CommandBufferManager::beginCommandBuffer(device->getLogicalDevice(), commandPool);
     // Fatal rather than a null texture: the sets that bind it have no other image to hold.
     if (!commandBuffer) { vkFail("Failed to begin a command buffer for a storage texture!"); }
-    texture->getVulkanImage().transitionImageLayout(
-      commandBuffer, vk::ImageLayout::eUndefined, vk::ImageLayout::eGeneral, 1, vk::ImageAspectFlagBits::eColor);
+    std::unique_ptr<Kataglyphis::Texture> texture = createStorageTexture(device, commandBuffer, name, shape);
     // clang-format off: BuildIntegrity reads a submit's result off the call's own line.
     bool const transition_submitted = CommandBufferManager::endAndSubmitCommandBuffer(device->getLogicalDevice(), commandPool, device->getGraphicsQueue(), commandBuffer);
     // clang-format on

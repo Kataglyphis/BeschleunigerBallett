@@ -5,6 +5,8 @@ module;
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
+#include "renderer/FrameRetireQueue.hpp"
+
 export module kataglyphis.vulkan.hi_z_pyramid;
 
 import kataglyphis.vulkan.descriptor_set_group;
@@ -23,8 +25,8 @@ class HiZPyramid
     HiZPyramid &operator=(const HiZPyramid &) = delete;
 
     void init(const std::shared_ptr<VulkanDevice> &in_device, uint32_t swapchainImages);
-    // Sets per swapchain image, and a picture of the new extent where there is one; the device must be idle.
-    void recreateFrameResources(vk::Extent2D depthExtent, uint32_t swapchainImages);
+    // A picture of the new extent where there is one, and sets for a new image count, which needs an idle device.
+    void recreateFrameResources(const RetireSink &retire, vk::Extent2D depthExtent, uint32_t swapchainImages);
     void shaderHotReload();
 
     // The depth buffer's extent it was made for, empty without one.

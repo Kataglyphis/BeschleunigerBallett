@@ -2,6 +2,7 @@ module;
 #include <functional>
 #include <optional>
 
+#include "renderer/FrameRetireQueue.hpp"
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
 #include <glm/glm.hpp>
 #include <memory>
@@ -38,7 +39,8 @@ class DeferredRasterizer
 
     // The G-buffer and its depth at the scene extent, which recordCommands then draws at.
     void createFrameTargets(vk::Extent2D extent);
-    void releaseFrameTargets() { releaseFrameTextures(); }
+    // Destroys them, so no frame in flight may read them.
+    void releaseFrameTargets() { takeFrameTextures().clear(); }
     [[nodiscard]] bool hasFrameTargets() const { return depthBufferImage != nullptr; }
     // The textures createFrameTargets made, none while released.
     [[nodiscard]] std::vector<Kataglyphis::Texture *> frameTargetTextures() const;
@@ -85,7 +87,7 @@ class DeferredRasterizer
     unsigned int getDrawCalls() const { return drawCalls; }
 
     // At a new scene extent; a released path stays released.
-    void recreateFrameResources(vk::Extent2D extent);
+    void recreateFrameResources(const RetireSink &retire, vk::Extent2D extent);
 
     void cleanUp();
 
@@ -141,7 +143,7 @@ class DeferredRasterizer
     vk::Pipeline transparentPipeline{};
 
     void createTextures();
-    void releaseFrameTextures();
+    [[nodiscard]] std::vector<std::unique_ptr<Kataglyphis::Texture>> takeFrameTextures();
     void createPipelines(std::span<const vk::DescriptorSetLayout> geometryLayouts,
       std::span<const vk::DescriptorSetLayout> lightingLayouts);
     [[nodiscard]] vk::Pipeline buildGeometryPipeline(bool indirect, const char *name) const;

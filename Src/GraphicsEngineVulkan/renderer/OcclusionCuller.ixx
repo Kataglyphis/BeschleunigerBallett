@@ -8,6 +8,7 @@ module;
 #include <vulkan/vulkan.hpp>
 
 #include "renderer/CullUniforms.hpp"
+#include "renderer/FrameRetireQueue.hpp"
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
 
 export module kataglyphis.vulkan.occlusion_culler;
@@ -42,8 +43,8 @@ class OcclusionCuller
     OcclusionCuller &operator=(const OcclusionCuller &) = delete;
 
     void init(const std::shared_ptr<VulkanDevice> &in_device, uint32_t swapchainImages);
-    // What is there per swapchain image, and the pyramid at the new extent if there is one; the device must be idle.
-    void recreateFrameResources(vk::Extent2D depthExtent, uint32_t swapchainImages);
+    // The pyramid at the new extent if there is one; a new image count, which needs an idle device, remakes the rest.
+    void recreateFrameResources(const RetireSink &retire, vk::Extent2D depthExtent, uint32_t swapchainImages);
     void shaderHotReload();
 
     /// False on a device that cannot draw what a shader wrote, or whose depth is too coarse for the pyramid's margin.

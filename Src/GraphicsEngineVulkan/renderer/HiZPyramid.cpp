@@ -15,6 +15,7 @@ module;
 #include "common/Utilities.hpp"
 #include "oxidant_bridge/occlusion.h"
 #include "renderer/CullUniforms.hpp"
+#include "renderer/FrameRetireQueue.hpp"
 #include <spdlog/spdlog.h>
 
 module kataglyphis.vulkan.hi_z_pyramid;
@@ -88,7 +89,8 @@ void Kataglyphis::VulkanRendererInternals::HiZPyramid::shaderHotReload()
     createPipeline();
 }
 
-void Kataglyphis::VulkanRendererInternals::HiZPyramid::recreateFrameResources(vk::Extent2D depthExtent,
+void Kataglyphis::VulkanRendererInternals::HiZPyramid::recreateFrameResources(const RetireSink &retire,
+  vk::Extent2D depthExtent,
   uint32_t swapchainImages)
 {
     if (swapchainImages != imageCount) {
@@ -96,7 +98,9 @@ void Kataglyphis::VulkanRendererInternals::HiZPyramid::recreateFrameResources(vk
         descriptors.cleanUp();
         createSets();
     }
-    if (picture && picture->depthExtent != depthExtent) { createPicture(depthExtent); }
+    if (!picture || picture->depthExtent == depthExtent) { return; }
+    retireInto(retire, takePicture());
+    createPicture(depthExtent);
 }
 
 void Kataglyphis::VulkanRendererInternals::HiZPyramid::createPicture(vk::Extent2D depthExtent)

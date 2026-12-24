@@ -109,6 +109,12 @@ void Scene::startModelParse(std::string modelPath, bool replacesScene)
 
 bool Scene::isModelLoadPending() const { return modelLoadPending; }
 
+bool Scene::isModelParsed() const
+{
+    return modelLoadPending && !queuedReplacePath.has_value() && pendingModelParse.isFinished()
+           && pendingModelParse.wasSuccessful();
+}
+
 std::string_view Scene::pendingModelLoadPath() const
 {
     if (!modelLoadPending) { return {}; }

@@ -39,25 +39,27 @@ constexpr vk::PipelineStageFlags2 kReaders =
 Kataglyphis::VulkanRendererInternals::DepthResolvePass::DepthResolvePass() = default;
 
 void Kataglyphis::VulkanRendererInternals::DepthResolvePass::init(const std::shared_ptr<VulkanDevice> &in_device,
-  vk::Format in_depth_format)
+  vk::Format in_depth_format,
+  uint32_t imageCount)
 {
     device = in_device;
     depthFormat = in_depth_format;
-    descriptors.addBinding(kSamplesBinding, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eFragment);
-    if (!descriptors.create(device, "depth resolve", 1)) {
-        spdlog::error("Failed to create the depth resolve's descriptor resources!");
-        return;
-    }
+    createSets(imageCount);
     createPipeline();
 }
 
-void Kataglyphis::VulkanRendererInternals::DepthResolvePass::bindSamples(vk::ImageView samplesView)
+void Kataglyphis::VulkanRendererInternals::DepthResolvePass::createSets(uint32_t imageCount)
 {
-    if (descriptors.sets().empty()) {
-        spdlog::error("DepthResolvePass::bindSamples: the set does not exist");
-        return;
+    descriptors.cleanUp();
+    descriptors.addBinding(kSamplesBinding, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eFragment);
+    if (!descriptors.create(device, "depth resolve", imageCount)) {
+        spdlog::error("Failed to create the depth resolve's descriptor resources!");
     }
-    descriptors.writeImage(0, kSamplesBinding, samplesView, vk::ImageLayout::eShaderReadOnlyOptimal);
+}
+
+void Kataglyphis::VulkanRendererInternals::DepthResolvePass::recreateFrameResources(uint32_t imageCount)
+{
+    if (imageCount != descriptors.sets().size()) { createSets(imageCount); }
 }
 
 void Kataglyphis::VulkanRendererInternals::DepthResolvePass::createPipeline()
@@ -95,14 +97,17 @@ void Kataglyphis::VulkanRendererInternals::DepthResolvePass::shaderHotReload()
 }
 
 void Kataglyphis::VulkanRendererInternals::DepthResolvePass::recordCommands(vk::CommandBuffer commandBuffer,
+  uint32_t imageIndex,
+  vk::ImageView samples,
   vk::Extent2D extent,
   Texture &depth,
   Texture &spread)
 {
-    if (descriptors.sets().empty() || !pipeline) {
-        spdlog::error("DepthResolvePass::recordCommands: no set or pipeline");
+    if (imageIndex >= descriptors.sets().size() || !pipeline) {
+        spdlog::error("DepthResolvePass::recordCommands: no set or pipeline for image {}", imageIndex);
         return;
     }
+    descriptors.writeImage(imageIndex, kSamplesBinding, samples, vk::ImageLayout::eShaderReadOnlyOptimal);
     const vk::ImageAspectFlags depth_aspect = depthStencilTransitionAspect(depthFormat);
 
     // The triangle writes every texel of both, once the last frame's readers are done with them.
@@ -134,7 +139,7 @@ void Kataglyphis::VulkanRendererInternals::DepthResolvePass::recordCommands(vk::
     setFullExtentViewportAndScissor(commandBuffer, extent);
     commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline);
     commandBuffer.bindDescriptorSets(
-      vk::PipelineBindPoint::eGraphics, pipelineLayout, 0, 1, &descriptors.sets()[0], 0, nullptr);
+      vk::PipelineBindPoint::eGraphics, pipelineLayout, 0, 1, &descriptors.sets()[imageIndex], 0, nullptr);
     commandBuffer.draw(3, 1, 0, 0);
     commandBuffer.endRendering();
 

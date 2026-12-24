@@ -67,15 +67,10 @@ pass (`path_integrator.slang`'s `PathDepth`), so its traversal is the path's own
 hit distance before its `KHR_materials_unlit` early return: after it, an unlit
 hit kept distance 0, which projected the eye itself, so the march stopped at
 once and a cloud in front of an unlit surface vanished in RT alone. The
-three stages of that layout (`kCloudFullMarchSet`, `kCloudHalfMarchSet`, `kCloudUpsampleSet` in
-`CloudDispatch.hpp`: the two marches differ only in binding 0's image) each have one set per depth variant
-(`Clouds::DepthVariant`): the drawn path's depth, or SSAO's prepass depth, which the forward pass draws over.
-Those sets are single, not per swapchain image, so a set is written only while no frame in flight may bind it.
-`VulkanRenderer::handleCloudDepthSourceChange` rewrites the drawn-path variant, after a `waitIdle`, only on the
-frame the drawn path's source changes: a render-mode switch, or the TLAS arriving with RT or PT selected. A
-raster-path switch rewrites it in `ensureRasterPathTargets`, after the drain that frees the other path's depth.
-The prepass variant is written when SSAO's prepass depth is made, after the frames that last ran SSAO, so an SSAO
-switch never drains the device. Resizes and `recreateSwapChain` rewrite both, each after its own drain.
+march and the upsample (`kCloudMarchSet`, `kCloudUpsampleSet` in `CloudDispatch.hpp`) share that layout. Each has
+one set per swapchain image. The frame that records writes its own (`Clouds::writeFrameSet`), and no frame in flight
+binds it. So the clouds read whatever depth this frame drew (`VulkanRenderer::drawnSceneDepth`), and no switch of
+the render mode, the raster path or SSAO waits for them.
 
 Binding 4 matters while the forward path takes four samples ([MSAA](post-processing.md)). Binding 2 is then each pixel's
 nearest sample, and binding 4 the farthest one with the share of samples behind the nearest surface. A pixel that a
@@ -230,17 +225,17 @@ resolution against 25-26 ms at half plus 14-17 ms of upsample, 58 % less in all.
 
 ## Resource lifecycle
 
-- **`recreateFrameResources(commandPool, width, height)`** (called from
+- **`recreateFrameResources(retire, commandBuffer, sceneExtent, imageCount)`** (called from
   `VulkanRenderer` on a swapchain resize or a new render scale, the `clouds` stage's `resize`
-  hook) recreates `cloudOutputTexture` and `cloudHalfTexture` at the new scene extent and
-  rewrites both in all three sets; the noise volume is content, not a frame resource, and stays
-  untouched. Released targets stay released.
-- **`createFrameTargets` / `takeFrameTargets`**: the two targets exist only while the clouds draw.
-  The renderer's `ensureCloudTargets` makes them and retires them through the `FrameRetireQueue`
-  ([the scene targets](post-processing.md#the-scene-targets)). Meanwhile post and the bloom bind the
-  HDR target in their place.
+  hook) recreates `cloudOutputTexture` and `cloudHalfTexture` at the new scene extent, and the
+  sets for a new image count. The noise volume is content, not a frame resource, and stays
+  untouched. Released targets stay released. The output exists only while the clouds draw, the half target only while
+  they march at half resolution. The renderer's `ensureCloudTargets`
+  makes them and retires them through the `FrameRetireQueue`
+  ([the scene targets](post-processing.md#the-scene-targets)). Without the output post and the bloom bind the HDR
+  target in its place. Without the half target the march's own target fills the binding that only the upsample reads.
 - **`shaderHotReload(sharedLayout)`** destroys and recreates all three compute
-  pipelines but deliberately does **not** call `dispatchNoiseGeneration`
+  pipelines but deliberately does not call `dispatchNoiseGeneration`
   again: descriptor sets and both textures stay untouched, so a shader edit
   never regenerates the (expensive, one-shot) noise volume.
 - **`cleanUp()`** is idempotent (a `device` null-check guards re-entry) and

@@ -54,6 +54,24 @@ the GitHub releases themselves.
   frame without clouds and temporal anti-aliasing skips that shader. A device without four samples stays at one and says
   so in the log.
 
+### Added (2026-12-24, small engine work)
+
+- The docs said a stored ETC2 or ASTC KTX2 is refused. It loads since OxidANT decodes both, and a test now shows it for
+  five formats.
+- **GPU-assisted validation now sees a read one past a mesh's last material.** A Debug build leaves a gap behind every
+  allocation. Before, such a read fell in the next buffer and only a golden's pixels could show it.
+- **The chip in the scene's corner shows a load in flight**, as OxidANT's does: the scene's name, the stage and a moving
+  bar. Both it and the status bar now say `uploading` before the upload, which a load waits two frames for.
+- **A RenderDoc or Nsight capture names the editor's own objects too** (`imgui vertices`, `imgui texture`), and a mesh's
+  buffers by their mesh (`mesh vertices 3`). Before, every mesh shared four names.
+- **A new render scale no longer stalls the GPU**, nor does a switch between raster, ray tracing and path tracing. Auto
+  scale took a full stop at each step. The old targets now wait for the frames that read them, so for those few frames
+  both sizes hold memory. The switch between forward and deferred still waits, to never hold both.
+- **Ray tracing holds 16 bytes a pixel less**: the path tracer's history exists only while path tracing draws. A look at
+  the ray-traced mode and back starts the mean over, as one at the raster mode did.
+- **Clouds at full resolution hold 2 bytes a pixel less**: the half-resolution target exists only while they march at half.
+- **Without SSAO and contact shadows, and in the traced modes, 4 bytes a pixel less**: SSAO's two pictures go with it.
+
 ### Added (2026-12-24, HDR output)
 
 - **The engine shows highlights brighter than white on an HDR display.** POST has a new "HDR" switch, off by default, with

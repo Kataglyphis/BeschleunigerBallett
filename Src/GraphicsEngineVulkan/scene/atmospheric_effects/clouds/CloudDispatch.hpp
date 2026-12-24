@@ -14,13 +14,10 @@ inline constexpr uint32_t cloudHalfExtent(uint32_t full) { return (full + 1U) / 
 static_assert(cloudHalfExtent(1201) * 2U >= 1201U && cloudHalfExtent(1200) == 600U && cloudHalfExtent(1) == 1U,
   "every full-size pixel needs a half-resolution texel");
 
-// One layout, one set per depth variant: a frame binds the variant it reads instead of rewriting a set in flight.
-inline constexpr uint32_t kCloudFullMarchSet = 0;
-inline constexpr uint32_t kCloudHalfMarchSet = 1;
-inline constexpr uint32_t kCloudUpsampleSet = 2;
-inline constexpr uint32_t kCloudStageCount = 3;
-inline constexpr uint32_t kCloudDepthVariantCount = 2;
-inline constexpr uint32_t kCloudDescriptorSetCount = kCloudStageCount * kCloudDepthVariantCount;
+// One layout, both sets once per swapchain image: a frame writes its own, which nothing in flight binds.
+inline constexpr uint32_t kCloudMarchSet = 0;
+inline constexpr uint32_t kCloudUpsampleSet = 1;
+inline constexpr uint32_t kCloudSetsPerImage = 2;
 
 // OxidANT's cloud_shadow.slang CLOUD_SHADOW_EXTENT and CLOUD_SHADOW_WORKGROUP: the sun-space map and its bake's tile.
 inline constexpr uint32_t kCloudShadowExtent = 512;

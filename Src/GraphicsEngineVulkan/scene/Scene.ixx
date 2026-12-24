@@ -254,6 +254,9 @@ class Scene
     /// True between beginModelLoadAsync() and the model being installed.
     [[nodiscard]] bool isModelLoadPending() const;
 
+    /// True while the pending load waits only for pollModelLoad() to upload what the worker parsed.
+    [[nodiscard]] bool isModelParsed() const;
+
     /// The model the pending load installs: the queued replace, else the one parsing; empty while none is pending.
     [[nodiscard]] std::string_view pendingModelLoadPath() const;
 

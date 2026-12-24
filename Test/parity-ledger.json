@@ -263,5 +263,10 @@
   {"test": "Integration.FeatureTargetsExistOnlyWhileTheirFeatureDraws", "reason": "gap: feature targets exist only while their feature draws"},
   {"test": "Integration.SceneTargetsFollowTheRenderScale", "twin": "render_scale.rs::a_half_scale_frame_fills_the_output_with_the_same_picture_from_a_quarter_of_the_pixels"},
   {"test": "Integration.TheDepthPyramidHoldsTheFarthestDepthUnderEveryTexelAtOddSizes", "reason": "gap: the depth pyramid at odd sizes against a CPU model"},
-  {"test": "Integration.SharedSlangKernelsMeetTheirVectors", "reason": "gap: one run over every shared kernel's vector file (Rust has per-kernel vector tests and a coverage check, shader_vectors.rs)"}
+  {"test": "Integration.SharedSlangKernelsMeetTheirVectors", "reason": "gap: one run over every shared kernel's vector file (Rust has per-kernel vector tests and a coverage check, shader_vectors.rs)"},
+  {"test": "Integration.TracedSwitchesAndRenderScaleStepsNeverWaitForTheGpu", "reason": "Vulkan only: traced switches and render-scale steps without a fence or idle wait"},
+  {"test": "Integration.ALoadInFlightNamesItsStagesOnTheStatusBarAndTheViewportChip", "reason": "gap: a load's stages on the status bar and the viewport chip, driven through a whole load"},
+  {"test": "Integration.TheEditorsOwnObjectsCarryNames", "reason": "Vulkan only: debug names on Dear ImGui's own Vulkan objects (VK_EXT_debug_utils)"},
+  {"test": "Integration.AMeshsBuffersAreNamedByItsPlaceInTheModel", "reason": "Vulkan only: debug names on each mesh's buffers (VK_EXT_debug_utils)"},
+  {"test": "Integration.NoBufferStartsWithinAMaterialOfAMaterialsBuffersEnd", "reason": "Vulkan only: Debug's gap between VMA allocations, for GPU-AV's buffer-address checks"}
 ]

@@ -328,6 +328,6 @@ sudo apt install libvulkan1 vulkan-tools vulkan-validationlayers
 ```
 
 On Windows, Debug builds abort at startup with exit code `-1073740791` (`0xC0000409`); the fix is in
-[running on the host](conventions.md#running-on-the-host). Profile and Release builds run without validation layers, but still enable `VK_EXT_debug_utils` where the loader lists it, so a RenderDoc or Nsight capture shows the pass labels and a short name on every object the engine creates; ImGui's own objects stay unnamed. Running the ASan Debug build by hand, keep the `ASAN_OPTIONS` `log_path` relative: an absolute `C:\...` path breaks the option parsing at the drive colon.
+[running on the host](conventions.md#running-on-the-host). Profile and Release builds run without validation layers, but still enable `VK_EXT_debug_utils` where the loader lists it, so a RenderDoc or Nsight capture shows the pass labels and a short name on every object. A mesh's buffers carry its index (`mesh vertices 3`). Running the ASan Debug build by hand, keep the `ASAN_OPTIONS` `log_path` relative: an absolute `C:\...` path breaks the option parsing at the drive colon.
 
 In WSL2, a run that shows only `llvmpipe` (Mesa's software renderer) is missing the NVIDIA Vulkan ICD. Installing it and restarting WSL (`wsl --shutdown`), step by step: [WSL2 — Vulkan (NVIDIA)](wsl2_vulkan.rst).

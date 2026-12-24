@@ -72,6 +72,8 @@ std::string modelCredit(const std::filesystem::path &file);
 
 /// OxidANT's status-bar line while the model at `modelPath` parses: `Loading <file stem>`, then `parsing`.
 std::string loadParsingText(const std::filesystem::path &modelPath);
+/// The same line for the parsed model's last stage: `Loading <file stem>`, then `uploading`.
+std::string loadUploadingText(const std::filesystem::path &modelPath);
 
 /// OxidANT's error notice for a load of `modelPath` that failed with `error`: `Could not load <file stem>: <error>`.
 std::string loadFailedText(const std::filesystem::path &modelPath, std::string_view error);

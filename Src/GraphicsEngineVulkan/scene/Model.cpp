@@ -70,7 +70,16 @@ void Model::add_new_mesh(const std::shared_ptr<VulkanDevice> &vulkan_device,
 {
     // One mesh per glTF primitive or OBJ group.
     meshes.emplace_back(
-      vulkan_device, command_pool, vertices, indices, materialIndex, materials, materialsStart, firstVertex, batch);
+      vulkan_device,
+      command_pool,
+      vertices,
+      indices,
+      materialIndex,
+      materials,
+      materialsStart,
+      firstVertex,
+      batch,
+      meshes.size());
     meshes.back().setDoubleSided(double_sided);
     meshes.back().setAlphaBlended(alpha_blended);
 }

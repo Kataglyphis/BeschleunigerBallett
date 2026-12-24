@@ -8,7 +8,10 @@
 #include "renderer/FrameRetireQueue.hpp"
 
 #include <cstdint>
+#include <functional>
+#include <memory>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 import kataglyphis.vulkan.frame_sync;
@@ -151,6 +154,39 @@ TEST(FrameRetireQueueUnit, AResourceIsReleasedOnlyOnceTheLastFrameBeforeItsRetir
     serials.markSlotComplete(1);
     EXPECT_EQ(queue.releaseCompleted(serials.completed()), 1U);
     EXPECT_EQ(released, (std::vector<int>{ 1, 2, 3, 4 }));
+}
+
+// The first layouts of new targets run between two frames without a fence, and only the next frame's covers them.
+TEST(FrameRetireQueueUnit, AnUnfencedSubmitCompletesWithTheNextFrameNotTheLast)
+{
+    Kataglyphis::FrameSerials serials;
+    serials.reset(2);
+    Kataglyphis::FrameRetireQueue queue;
+    int released = 0;
+
+    std::ignore = serials.markSubmitted(0);
+    queue.retire(serials.markUnfenced(), [&released] { ++released; });
+    EXPECT_EQ(serials.submitted(), 2U);
+    serials.markSlotComplete(0);
+    EXPECT_EQ(queue.releaseCompleted(serials.completed()), 0U) << "the frame before it says nothing of the submit";
+    std::ignore = serials.markSubmitted(1);
+    serials.markSlotComplete(1);
+    EXPECT_EQ(queue.releaseCompleted(serials.completed()), 1U);
+    EXPECT_EQ(released, 1);
+}
+
+TEST(FrameRetireQueueUnit, ARetiredOwnerLivesUntilTheSinkReleasesItAndDiesAtOnceWithoutOne)
+{
+    std::function<void()> release;
+    const auto owned = std::make_shared<int>(7);
+    Kataglyphis::retireInto([&release](std::function<void()> handed) { release = std::move(handed); },
+      std::make_unique<std::shared_ptr<int>>(owned));
+    EXPECT_EQ(owned.use_count(), 2) << "the owner died before the sink released it";
+    ASSERT_TRUE(release);
+    release();
+    EXPECT_EQ(owned.use_count(), 1) << "the release kept the owner, though its entry may still wait";
+    Kataglyphis::retireInto({}, std::make_unique<std::shared_ptr<int>>(owned));
+    EXPECT_EQ(owned.use_count(), 1) << "an owner without a sink leaked";
 }
 
 TEST(FrameRetireQueueUnit, ADrainOrANewSetOfFencesCompletesEveryFrameAndTeardownReleasesTheRest)

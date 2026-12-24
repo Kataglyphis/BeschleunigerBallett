@@ -85,13 +85,12 @@ takes UTF-8 paths and runs inside `guarded()`.
 
 Loader:
 
-- [ ] `Assets` **Texture ingest in Rust, the rest** (the ETC2 decoder is L, the rest S; step 3 is in since Phase 23). A stored ETC2 or ASTC KTX2
-  is still refused: passing it through needs an ETC2 CPU decoder (T, H and planar modes; basisu has none) for the
-  devices without ETC2, which are most desktop GPUs; ASTC could decode through basisu, and `KHR_texture_basisu`
-  allows Basis payloads only anyway. Streaming chains per slot is not needed: no scene's chains reach the 1 GiB
-  decode budget. Native ETC2 and ASTC upload is untested on a device that samples them (llvmpipe and lavapipe sample
-  neither). The bridge sits at its budget again (63 runtime packages on all five targets since OxidANT moved the ETC2
-  decoder into its own dependency-free crate), so any new runtime crate needs a reviewed raise.
+- [ ] `Assets` **Native ETC2 and ASTC upload on a device that samples them** (S; **needs such a device**: llvmpipe and
+  lavapipe sample neither, nor do most desktop GPUs). Every stored ETC2 and ASTC KTX2 loads and decodes on the CPU.
+  ETC2 RGBA8 and ASTC 4x4 also go up as blocks where the device samples them, which no run has shown. ETC2 RGB8, RGB8A1
+  and the other ASTC footprints always decode until one has: `BlockSupport::samples` in OxidANT's `levels.rs` admits
+  them, and the bridge's `GltfTextureFormat` and `ChainFormat` then need their tags. The bridge sits at its budget (63
+  runtime packages on all five targets), so any new runtime crate needs a reviewed raise.
 - [b] `C++` **Restart on another adapter from the editor on a two-adapter host** (S; **waits for a host run**). CI
   has llvmpipe alone, so no Use button was ever pressed. On a host with an integrated and a discrete GPU, or lavapipe
   beside a GPU, the Renderer tab must list both, Use must close the window and the new process start on the other
@@ -294,11 +293,6 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
 
 ## Testing and performance
 
-- **[P3] The load's other stages on the C++ status bar**: C++ shows only `parsing`. Rust also shows `uploading` for
-  one frame, and `downloading` or `NN %` while it fetches a scene. C++ has no fetch, and its upload runs inside one
-  poll; holding the parsed scene for one frame would show the upload stage, at a frame's delay.
-- **[P3] A viewport chip for the load in flight in C++**: Rust's `LoadProgress` feeds both the status bar and a
-  viewport chip with a progress bar; C++ has only the status bar's line.
 - **[P3] F12's resizes on a GPU host** (XS): on llvmpipe the 1920x1080 shot's two resizes take 13-25 ms against a
   2 s Dinosaurs shot, so the renderer keeps them; time them once on a discrete GPU before anyone adds a second set of
   scene targets.
@@ -327,34 +321,17 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
   `clangcl-profile` suite on the host and add an entry by the rule the existing one records, its `build` named.
   It needs one under both workloads: `-Workload frame` and `-Workload post-chain`.
 
-- **[P3] A render-scale step without an idle wait.** `applyRenderScale` drains the GPU as a swapchain recreation
-  does, and Auto changes the scale at most once a second, so each step stalls a frame. Rust reallocates its
-  transient targets without one; the scene targets could retire through a frame-delayed free list instead.
-- **[P3] The raster-traced switch still drains**, for the clouds' one depth descriptor (`handleCloudDepthSourceChange`).
-  Per-frame cloud sets, or one set per depth source, would let it retire through `FrameRetireQueue` instead.
-- **[P3] The RGBA32F history only while path tracing.** `tracedTargetsNeeded()` allocates it in both traced modes
-  on a device with hardware ray tracing, so ray tracing (mode 1) pays 16 B/px for history no RT shader reads;
-  limit it to path tracing, and the RT pipeline's unused binding must then stay safely unbound.
-- **[P3] The clouds' half-resolution target only at half resolution** (2 B/px): every cloud set binds it now.
-- **[P3] SSAO's two half-resolution targets with SSAO off**: they still exist while its prepass depth does not.
 - **[P3] Per-cascade culling** would need one pass per cascade instead of multiview; every Dinosaurs mesh lies in
   every cascade, so measure it only on a scene whose meshes miss the near cascades (Sponza).
 - **[P3] The whole GPU suite under GPU-AV, monthly.** The weekly `gpu-av` job (X6) runs nine goldens. The first
   eight took 571 s of ctest in CI, 607 s against 319 s without GPU-AV on 6 aarch64 cores. The other GPU tests read the
   same buffers through other paths (clouds, sky, picking, hot reload); a monthly dispatch over every GPU test with
   `VK_KHRONOS_VALIDATION_GPUAV_ENABLE=1` would cost about twice clang-tests' GPU run.
-- **[P3] Bound-checked material reads.** GPU-AV reports only a read outside every buffer: a planted read one past
-  each mesh's last material went unreported, and only the goldens' pixels caught it. A debug-only check of the
-  material index against a per-object material count in `fetch_material`, or a guard region after each materials
-  buffer, would catch an off-by-one read in scenes the goldens do not cover.
 
 - **[P3] The renderer pair on more devices.** The comparison's mean ratio band is 0.9-1.1 since both renderers draw
   the golden's view (116.88 against 117.06 on aarch64 llvmpipe). Measure x64 and Windows lavapipe and the host GPU,
   and tighten further if they hold; a shared view file would let the comparison go per pixel.
-- **[P3] Name ImGui's backend objects** (font image, sampler, buffers, pipeline). `ImGui_ImplVulkan` creates them
-  itself, so a capture shows them unnamed: a walk over `ImGui_ImplVulkan_Data` after init, or a hook upstream.
 - **[P3] Name the surface and the debug messenger** once a device exists. The instance is named now. Under llvmpipe a surface's name leaks (LeakSanitizer), and naming the loader's messenger crashes llvmpipe.
-- **[P3] Mesh buffers named by their mesh** (`mesh vertices 3`): `Mesh` has no index, so every mesh shares four names.
 - **[P3] Coplanar pavilion faces in Colosseum.** Faces on the pavilion steps are coplanar, so which one wins flips with
   draw order (1,486 px over 64 in Colosseum-web v2, 255 even unquantized). Fix in the export or offset in AssetANT.
 

@@ -1,5 +1,6 @@
 module;
 
+#include <cstdint>
 #include <memory>
 #include <vulkan/vulkan.hpp>
 
@@ -23,13 +24,15 @@ class DepthResolvePass
     DepthResolvePass(const DepthResolvePass &) = delete;
     DepthResolvePass &operator=(const DepthResolvePass &) = delete;
 
-    void init(const std::shared_ptr<VulkanDevice> &in_device, vk::Format in_depth_format);
-    // One set for every frame in flight, so none may still use it.
-    void bindSamples(vk::ImageView samplesView);
+    void init(const std::shared_ptr<VulkanDevice> &in_device, vk::Format in_depth_format, uint32_t imageCount);
+    // A new image count comes after a drain, so no frame in flight uses the sets this replaces.
+    void recreateFrameResources(uint32_t imageCount);
     void shaderHotReload();
 
-    // The samples in eShaderReadOnlyOptimal; leaves both targets there for fragment and compute shaders.
+    // `samples` in eShaderReadOnlyOptimal; leaves both targets there for fragment and compute shaders.
     void recordCommands(vk::CommandBuffer commandBuffer,
+      uint32_t imageIndex,
+      vk::ImageView samples,
       vk::Extent2D extent,
       Kataglyphis::Texture &depth,
       Kataglyphis::Texture &spread);
@@ -41,10 +44,12 @@ class DepthResolvePass
   private:
     std::shared_ptr<VulkanDevice> device{ nullptr };
     vk::Format depthFormat{ vk::Format::eUndefined };
+    // One set a swapchain image, written as it records: a new render scale replaces the samples between two frames.
     DescriptorSetGroup descriptors;
     vk::PipelineLayout pipelineLayout{};
     vk::Pipeline pipeline{};
 
+    void createSets(uint32_t imageCount);
     void createPipeline();
 };
 

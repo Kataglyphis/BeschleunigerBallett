@@ -204,6 +204,8 @@ TEST(LoadNoticeUnit, TheLoadLinesAreOxidantsForTheFilesStem)
     EXPECT_EQ(
       Kataglyphis::loadParsingText("Models/GltfTest/two_primitives.gltf"), "Loading two_primitives  \xC2\xB7  parsing");
     EXPECT_EQ(Kataglyphis::loadParsingText("/abs/Dinosaurs/dinosaurs.obj"), "Loading dinosaurs  \xC2\xB7  parsing");
+    EXPECT_EQ(Kataglyphis::loadUploadingText("Models/GltfTest/two_primitives.gltf"),
+      "Loading two_primitives  \xC2\xB7  uploading");
     EXPECT_EQ(Kataglyphis::loadFailedText("Models/broken.gltf", "EOF while parsing a value at line 1 column 12"),
       "Could not load broken: EOF while parsing a value at line 1 column 12");
     // A dropped name no code page holds arrives as a path, whose stem the bridge reads as UTF-8.

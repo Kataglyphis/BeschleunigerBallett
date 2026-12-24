@@ -3,6 +3,7 @@ module;
 #include <optional>
 
 #include "renderer/CullUniforms.hpp"
+#include "renderer/FrameRetireQueue.hpp"
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
 #include <glm/glm.hpp>
 #include <memory>
@@ -42,17 +43,16 @@ class Rasterizer
 
     // Builds the pipelines only; the depth targets wait for createFrameTargets, as a deferred frame needs none.
     void init(const std::shared_ptr<VulkanDevice> &in_device,
-      std::span<const vk::DescriptorSetLayout> descriptorSetLayouts);
+      std::span<const vk::DescriptorSetLayout> descriptorSetLayouts,
+      uint32_t imageCount);
 
     void shaderHotReload(std::span<const vk::DescriptorSetLayout> descriptor_set_layouts);
 
     // The depth at the scene extent, which recordCommands then draws at, and SSAO's prepass depth when asked for.
     // Above one sample (forwardSampleCount's) also the samples' colour and depth, and the depth's spread.
-    void createFrameTargets(vk::Extent2D extent,
-      vk::CommandPool commandPool,
-      bool withPrepassDepth,
-      vk::SampleCountFlagBits samples);
-    void releaseFrameTargets() { releaseFrameTextures(); }
+    void createFrameTargets(vk::Extent2D extent, bool withPrepassDepth, vk::SampleCountFlagBits samples);
+    // Destroys them, so no frame in flight may read them.
+    void releaseFrameTargets() { takeFrameTextures().clear(); }
     [[nodiscard]] bool hasFrameTargets() const { return depthBufferImage != nullptr; }
     // The samples of the targets that exist, 1 while released.
     [[nodiscard]] vk::SampleCountFlagBits getSamples() const
@@ -62,7 +62,7 @@ class Rasterizer
 
     // SSAO's prepass depth exists only while SSAO runs, as Rust's graph declares it only then.
     [[nodiscard]] bool hasPrepassDepth() const { return prepassDepthImage != nullptr; }
-    void createPrepassDepth(vk::CommandPool commandPool);
+    void createPrepassDepth();
     // Handed out, so the frames in flight that still sample it can finish first.
     [[nodiscard]] std::unique_ptr<Kataglyphis::Texture> takePrepassDepth() { return std::move(prepassDepthImage); }
 
@@ -96,6 +96,7 @@ class Rasterizer
     /// Multisampled targets refuse both: the prepass and the culler's pyramid hold one depth a pixel.
     /// `depthIsRead` says whether a later pass reads getDepthImageView(); without a reader no samples are resolved.
     void recordCommands(vk::CommandBuffer &commandBuffer,
+      uint32_t imageIndex,
       Kataglyphis::Texture &sceneColor,
       Kataglyphis::Scene *scene,
       std::span<const vk::DescriptorSet> descriptorSets,
@@ -125,7 +126,7 @@ class Rasterizer
     unsigned int getDrawCalls() const { return drawCalls; }
 
     // At a new scene extent; a released path stays released, and so does a released prepass depth.
-    void recreateFrameResources(vk::Extent2D extent, vk::CommandPool commandPool);
+    void recreateFrameResources(const RetireSink &retire, vk::Extent2D extent, uint32_t imageCount);
 
     void cleanUp();
 
@@ -185,10 +186,10 @@ class Rasterizer
 
     [[nodiscard]] bool multisampled() const { return getSamples() != vk::SampleCountFlagBits::e1; }
 
-    void createTextures(vk::CommandPool commandPool);
+    void createTextures();
     void createSampleTextures();
     void createMultisampledPipelines();
-    void releaseFrameTextures();
+    [[nodiscard]] std::vector<std::unique_ptr<Kataglyphis::Texture>> takeFrameTextures();
     void createGraphicsPipeline(std::span<const vk::DescriptorSetLayout> descriptorSetLayouts);
     [[nodiscard]] vk::Pipeline buildOpaquePipeline(OpaquePass pass,
       bool indirect,

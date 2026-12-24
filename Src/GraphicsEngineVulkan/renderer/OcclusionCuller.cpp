@@ -21,6 +21,7 @@ module;
 #include "common/PipelineLayoutHelper.hpp"
 #include "oxidant_bridge/occlusion.h"
 #include "renderer/CullUniforms.hpp"
+#include "renderer/FrameRetireQueue.hpp"
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
 #include "scene/MeshInstances.hpp"
 #include "shared/util/environment.hpp"
@@ -140,11 +141,12 @@ void Kataglyphis::VulkanRendererInternals::OcclusionCuller::createFrameResources
     }
 }
 
-void Kataglyphis::VulkanRendererInternals::OcclusionCuller::recreateFrameResources(vk::Extent2D depthExtent,
+void Kataglyphis::VulkanRendererInternals::OcclusionCuller::recreateFrameResources(const RetireSink &retire,
+  vk::Extent2D depthExtent,
   uint32_t swapchainImages)
 {
     if (!isSupported) { return; }
-    pyramid.recreateFrameResources(depthExtent, swapchainImages);
+    pyramid.recreateFrameResources(retire, depthExtent, swapchainImages);
     if (swapchainImages == imageCount()) { return; }
     createFrameResources(swapchainImages);
     if (draws) { createRecordBuffers(*draws); }

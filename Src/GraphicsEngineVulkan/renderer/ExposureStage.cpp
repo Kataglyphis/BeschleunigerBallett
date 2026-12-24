@@ -76,6 +76,8 @@ void Kataglyphis::VulkanRendererInternals::ExposureStage::init(const std::shared
 
 void Kataglyphis::VulkanRendererInternals::ExposureStage::recreateFrameResources(uint32_t imageCount)
 {
+    // Another render scale keeps the count, and with it the sets the frames in flight bind.
+    if (imageCount == parameters.size()) { return; }
     descriptors.cleanUp();
     parameters.clear();
     parameters.resize(imageCount);

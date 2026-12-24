@@ -9,6 +9,7 @@ module;
 #include <glm/glm.hpp>
 
 #include "renderer/DenoiseView.hpp"
+#include "renderer/FrameRetireQueue.hpp"
 
 export module kataglyphis.vulkan.denoise_stage;
 
@@ -41,7 +42,7 @@ class DenoiseStage
 
     void init(const std::shared_ptr<VulkanDevice> &in_device, uint32_t swapchainImages);
     // Sets and uniforms per swapchain image, and pictures of the new extent where there are any.
-    void recreateFrameResources(vk::Extent2D extent, uint32_t swapchainImages);
+    void recreateFrameResources(const RetireSink &retire, vk::Extent2D extent, uint32_t swapchainImages);
     void shaderHotReload();
 
     // Whether the device binds a picture's buffers whole; without them the raw mean shows.
