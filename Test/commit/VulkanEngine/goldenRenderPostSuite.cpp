@@ -920,6 +920,56 @@ TEST(GoldenRender, SsaoLeavesACornerTheLightThatRaysFind)
     EXPECT_EQ(validation_errors.errorCount(), 0) << "the occlusion logged a validation error";
 }
 
+// Rays up to the radius darken the corner by the same measure, once their samples add up; half a scale keeps it quick.
+TEST(GoldenRender, TracedAoLeavesACornerTheLightThatRaysFind)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto corner = write_corner_scene();
+    ASSERT_TRUE(corner.has_value()) << "could not write the corner scene";
+    const std::string corner_path = corner->string();
+    const ScopedModelOverride model_override(corner_path.c_str());
+
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    if (!harness.renderer->supportsHardwareRaytracing()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
+    auto &renderer_vars = harness.useForwardRaster();
+    renderer_vars.rasterizationMode = RasterizationMode::Deferred;
+    renderer_vars.render_scale = 0.5F;
+    renderer_vars.traced_ao = true;
+    auto &scene_vars = harness.settings.scene;
+    scene_vars.shadows_enabled = false;
+    scene_vars.directional_light_radiance = 0.0F;
+    scene_vars.directional_light_ambient = 1.0F;
+    harness.camera->set_camera_position(glm::vec3(0.0F, 2.3F, 3.1F));
+    harness.camera->set_orientation(-90.0F, -25.0F);
+    const ScopedValidationErrorCounter validation_errors;
+
+    // The docks shift the lens, which a depth's position must follow.
+    for (const bool docked : { false, true }) {
+        harness.gui->setOverlayVisible(docked);
+        uint32_t width = 0;
+        uint32_t height = 0;
+        const auto capture = [&](float strength, float radius, int frames) {
+            renderer_vars.ssao_strength = strength;
+            renderer_vars.ssao_radius = radius;
+            harness.render_frames(frames);
+            return harness.capture_hdr_frame(width, height);
+        };
+        const std::vector<float> without = capture(0.0F, 0.6F, SETTLE_FRAMES);
+        ASSERT_EQ(without.size(), static_cast<std::size_t>(width) * height * 4U);
+        const std::vector<SeenPoint> seen = seen_points(harness, width, height);
+        for (const float radius : { 0.6F, 0.3F }) {
+            const std::vector<float> with = capture(1.0F, radius, 64);
+            ASSERT_FALSE(harness.renderer->hasDeviceLost());
+            ASSERT_EQ(with.size(), without.size());
+            expect_the_rays_light(compare_with_rays(with, without, seen, corner_points(seen, radius), radius),
+              std::string("traced, ") + (docked ? "docked" : "centred") + ", radius " + std::to_string(radius));
+        }
+    }
+    EXPECT_EQ(validation_errors.errorCount(), 0) << "the traced occlusion logged a validation error";
+}
+
 // The sun stands behind the wall and the maps end before it: the depth alone darkens the floor as far as the walk reaches.
 TEST(GoldenRender, ContactShadowsDarkenTheFloorAtAWallsFootAndNoFurther)
 {

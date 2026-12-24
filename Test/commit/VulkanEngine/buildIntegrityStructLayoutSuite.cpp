@@ -28,6 +28,7 @@
 #include "renderer/SceneUBO.hpp"
 #include "renderer/SsaoUniforms.hpp"
 #include "renderer/TemporalUniforms.hpp"
+#include "renderer/TracedOcclusionUniforms.hpp"
 #include "renderer/pushConstants/PushConstantMotion.hpp"
 #include "renderer/pushConstants/PushConstantPathTracing.hpp"
 #include "renderer/pushConstants/PushConstantPose.hpp"
@@ -61,6 +62,7 @@ using Kataglyphis::VulkanRendererInternals::PushConstantPost;
 using Kataglyphis::VulkanRendererInternals::PushConstantRasterizer;
 using Kataglyphis::VulkanRendererInternals::PushConstantRaytracing;
 using Kataglyphis::VulkanRendererInternals::SceneUBO;
+using Kataglyphis::VulkanRendererInternals::TracedOcclusionUniforms;
 
 constexpr uint32_t kOpName = 5;
 constexpr uint32_t kOpMemberName = 6;
@@ -477,6 +479,14 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
             { "last", offsetof(DenoiseUniforms, last) } },
           sizeof(DenoiseUniforms),
           alignof(DenoiseUniforms) },
+        // And its traced_occlusion.slang, which TracedOcclusionStage fills from TracedOcclusionUniforms.hpp.
+        { "OcclusionFrame_std140",
+          { { "view", offsetof(TracedOcclusionUniforms, view) },
+            { "sun", offsetof(TracedOcclusionUniforms, sun) },
+            { "sky", offsetof(TracedOcclusionUniforms, sky) },
+            { "drawn", offsetof(TracedOcclusionUniforms, drawn) } },
+          sizeof(TracedOcclusionUniforms),
+          alignof(TracedOcclusionUniforms) },
         // What moved_mesh.slang and OxidANT's motion.slang read, which MotionPass fills.
         { "MotionFrame_std140",
           { { "view_proj", offsetof(MotionUniforms, view_proj) },

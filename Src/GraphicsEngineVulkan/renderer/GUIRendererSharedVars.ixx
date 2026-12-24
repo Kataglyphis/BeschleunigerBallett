@@ -91,6 +91,7 @@ enum class GpuTimedPass : int {
     Pose,
     Temporal,
     FogVolume,
+    TracedOcclusion,
     Count
 };
 
@@ -118,6 +119,7 @@ inline constexpr std::array GPU_TIMED_PASS_NAMES = std::to_array<const char *>({
   "Pose (compute)",
   "Temporal AA",
   "Fog volume",
+  "  Traced shadows + AO",
 });
 inline constexpr int GPU_TIMED_PASS_COUNT = static_cast<int>(GPU_TIMED_PASS_NAMES.size());
 // The Rust renderer's AVERAGE_WINDOW: the GUI and the renderer smooth pass times over the same frames.
@@ -149,6 +151,7 @@ inline constexpr std::array GPU_TIMED_PASS_EXPORT_NAMES = std::to_array<const ch
   "Pose",
   "Temporal",
   "FogVolume",
+  "TracedOcclusion",
 });
 
 // The pass whose scope encloses each one, Count for a top-level pass: a frame sum adds only the top level.
@@ -173,6 +176,7 @@ inline constexpr std::array GPU_TIMED_PASS_PARENTS = std::to_array<GpuTimedPass>
   GpuTimedPass::Count,
   GpuTimedPass::Count,
   GpuTimedPass::Count,
+  GpuTimedPass::Main,
 });
 
 static_assert(GPU_TIMED_PASS_EXPORT_NAMES.size() == GPU_TIMED_PASS_NAMES.size(),
@@ -315,6 +319,12 @@ struct GUIRendererSharedVars
     float ssao_strength = kDefaultSsaoStrength;
     // How far away an occluder still darkens a surface, in scene units.
     float ssao_radius = kDefaultSsaoRadius;
+    // The deferred path finds the sun's shadow by rays to its disk, in place of the shadow maps and contact shadows.
+    bool traced_shadows = false;
+    // And how open its surfaces are to the sky by rays up to ssao_radius, in place of the depth buffer's horizons.
+    bool traced_ao = false;
+    // What a pixel casts for each of them a frame; the frames before and the neighbours steady it.
+    int traced_rays_per_pixel = 1;
 };
 
 // The manual EV a frame applies: the editor's range, the default for NaN.
@@ -336,6 +346,21 @@ inline float frameSsaoStrength(const GUIRendererSharedVars &vars)
 // The SSAO radius a frame applies: the editor's range, the default for NaN.
 inline float frameSsaoRadius(const GUIRendererSharedVars &vars)
 { return sanitizePostSetting(vars.ssao_radius, kMinSsaoRadius, kMaxSsaoRadius, kDefaultSsaoRadius); }
+
+inline constexpr int kMaxTracedRaysPerPixel = 8;
+
+// The rays a pixel casts for each traced share of a frame's light, within the editor's range.
+inline std::uint32_t frameTracedRays(const GUIRendererSharedVars &vars)
+{ return static_cast<std::uint32_t>(std::clamp(vars.traced_rays_per_pixel, 1, kMaxTracedRaysPerPixel)); }
+
+/// Why the editor greys the traced shadows and AO; nullptr where a pick of them draws. `mode` is drawnRenderMode()'s.
+inline const char *tracedOcclusionHint(bool rayTracing, int mode, RasterizationMode path)
+{
+    if (!rayTracing) { return "Traced shadows and AO need hardware ray tracing."; }
+    if (mode != 0) { return "Ray and path tracing find their shadows by rays already."; }
+    if (path != RasterizationMode::Deferred) { return "Traced shadows and AO need the deferred raster path."; }
+    return nullptr;
+}
 
 /// A loaded glTF's first directional light: the unit direction towards it, as the editor stores it, and its colour.
 struct PublishedSun

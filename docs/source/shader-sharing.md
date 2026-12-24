@@ -126,6 +126,7 @@ tonemap shader.
 | `Resources/ShadersSlang/rasterizer/rasterizer_uniform_index.slang` | spirv |
 | `Resources/ShadersSlang/rasterizer/shadows/shadow_map.slang` | spirv |
 | `Resources/ShadersSlang/rasterizer/shadows/shadow_map_uniform_index.slang` | spirv |
+| `Resources/ShadersSlang/raytracing/occlusion_rays.slang` | spirv |
 | `Resources/ShadersSlang/raytracing/raytrace.rahit.slang` | spirv |
 | `Resources/ShadersSlang/raytracing/raytrace.rchit.slang` | spirv |
 | `Resources/ShadersSlang/raytracing/raytrace.rgen.slang` | spirv |
@@ -137,6 +138,7 @@ tonemap shader.
 | `third_party/OxidANT/shaders/tex_quad/tex_quad.slang` | wgsl |
 | `third_party/OxidANT/shaders/tonemap/tonemap.slang` | wgsl |
 | `third_party/OxidANT/shaders/tracer/denoise_passes.slang` | both |
+| `third_party/OxidANT/shaders/tracer/occlusion_passes.slang` | spirv |
 | `third_party/OxidANT/shaders/tracer/trace_debug.slang` | wgsl |
 | `third_party/OxidANT/shaders/tracer/trace_resolve.slang` | wgsl |
 | `third_party/OxidANT/shaders/tracer/traced.slang` | wgsl |
@@ -244,6 +246,7 @@ so a module that only its vector kernel imports still shows both targets.
 | `third_party/OxidANT/shaders/common/tonemappers.slang` | both |
 | `third_party/OxidANT/shaders/common/trace_constants.slang` | both |
 | `Resources/ShadersSlang/common/traced_hit.slang` | spirv |
+| `third_party/OxidANT/shaders/common/traced_occlusion.slang` | both |
 | `Resources/ShadersSlang/common/uv1_slots.slang` | spirv |
 | `third_party/OxidANT/shaders/common/vertex_pose.slang` | both |
 | `third_party/OxidANT/shaders/common/volumetric_clouds.slang` | both |

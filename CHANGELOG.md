@@ -12,6 +12,16 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Added (2026-12-24, traced shadows and AO in the deferred path)
+
+- **The deferred path can find the sun's shadow and the ambient occlusion by rays.** SHADOWS has a new row "Shadows" (Maps
+  or Traced), POST the rows "AO" (GTAO or Traced) and "Rays". Both are off by default and need hardware ray tracing. The
+  editor greys them where they cannot work and says why.
+- A pixel casts one ray for each a frame. The frames before and the path tracer's filter steady them, for 56 bytes a pixel.
+  Shadows are as soft as the sun's size and the caster's distance make them. MASK cut-outs, instances and posed meshes
+  cast. Glass, fog, point and spot lights keep their shadow maps.
+- [How it works](docs/source/traced-occlusion.md). Only llvmpipe has run it so far, no real GPU.
+
 ### Changed (2026-12-24, one material buffer a model)
 
 - **A model's materials are uploaded once** instead of once per mesh. A model of 400 meshes and 40 materials keeps 9 KB

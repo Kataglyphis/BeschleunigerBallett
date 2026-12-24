@@ -480,6 +480,28 @@ TEST(Integration, FeatureTargetsExistOnlyWhileTheirFeatureDraws)
     EXPECT_EQ(engine.renderer->deviceIdleWaitCount(), drains) << "an SSAO, clouds or temporal AA switch drained the "
                                                                  "device";
 
+    // Traced shadows and AO keep 56 B/px of buffers while a deferred frame traces either.
+    if (engine.renderer->supportsHardwareRaytracing()) {
+        renderer_vars.rasterizationMode = RasterizationMode::Deferred;
+        run_frames(engine, kSettle, "deferred");
+        EXPECT_EQ(engine.renderer->sceneTargetFootprint().tracedOcclusionBytes, 0U);
+        renderer_vars.traced_ao = true;
+        run_frames(engine, kSettle, "deferred with traced AO");
+        footprint = engine.renderer->sceneTargetFootprint();
+        EXPECT_EQ(footprint.tracedOcclusionBytes, pixels * 56U) << "traced AO drew without its pictures";
+        allocated_before = allocated();
+        renderer_vars.traced_ao = false;
+        run_frames(engine, kSettle, "deferred without traced AO");
+        const Kataglyphis::SceneTargetFootprint untraced = engine.renderer->sceneTargetFootprint();
+        expect_released("the traced occlusion's pictures",
+          footprint.tracedOcclusionBytes,
+          untraced.tracedOcclusionBytes,
+          allocated_before,
+          56U);
+        renderer_vars.rasterizationMode = RasterizationMode::Forward;
+        run_frames(engine, kSettle, "forward after deferred");
+    }
+
     // The history and the traced depth, 20 B/px, exist while a traced mode draws.
     if (engine.renderer->supportsHardwareRaytracing()) {
         renderer_vars.pathTracingSamplesPerPixel = 1;

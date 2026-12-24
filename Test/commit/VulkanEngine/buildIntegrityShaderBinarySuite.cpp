@@ -758,6 +758,7 @@ TEST(BuildIntegrity, SharedConstantsMatchTheCompiledHostValues)
     EXPECT_EQ(shader.at("GBUFFER_MATERIAL_BINDING"), GBUFFER_MATERIAL_BINDING);
     EXPECT_EQ(shader.at("GBUFFER_DEPTH_BINDING"), GBUFFER_DEPTH_BINDING);
     EXPECT_EQ(shader.at("GBUFFER_DIELECTRIC_BINDING"), GBUFFER_DIELECTRIC_BINDING);
+    EXPECT_EQ(shader.at("GBUFFER_OCCLUSION_BINDING"), GBUFFER_OCCLUSION_BINDING);
 }
 
 // The inverse of the manifest-driven checks: every source with an entry point needs an enabled manifest row.

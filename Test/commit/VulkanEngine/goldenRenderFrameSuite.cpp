@@ -959,6 +959,110 @@ TEST(GoldenRender, TemporalResolvesAreFreeOfSyncHazards)
                                                     "depth it reads (recordTemporalStage) is gone";
 }
 
+// The rays read the G-buffer's depth and the TLAS, each pass what the one before wrote, and the lighting the last one.
+TEST(GoldenRender, TracedShadowsAndAoAreFreeOfSyncHazards)
+{
+    SKIP_WITHOUT_GPU();
+
+    ScopedModelOverride rig(SHADOW_RIG_MODEL);
+    ScopedSyncValidation sync_validation;
+    EngineHarness harness;
+    if (!harness.renderer->supportsHardwareRaytracing()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
+    auto &renderer_vars = harness.useForwardRaster();
+    auto &scene_vars = harness.settings.scene;
+    renderer_vars.rasterizationMode = RasterizationMode::Deferred;
+    renderer_vars.render_scale = 0.5F;
+    renderer_vars.ssao_strength = 0.7F;
+    scene_vars.shadows_enabled = true;
+    scene_vars.contact_shadow_length = 0.25F;
+    scene_vars.directional_light_angular_size = 5.0F;
+    const Kataglyphis::TestSupport::ScopedTempDir shots("traced-occlusion-hazards");
+    ASSERT_FALSE(shots.path().empty());
+    harness.renderer->setScreenshotDirectory(shots.path());
+    // From the first frame: the layer reports one message id ten times, then goes quiet, so warmup would spend them.
+    ScopedValidationErrorCounter validation_errors;
+    const auto draw_still_and_moving = [&] {
+        harness.render_frames(SETTLE_FRAMES);
+        // A scene that slides updates its TLAS in the command buffer that traces it.
+        scene_vars.model_transform_changed = true;
+        for (int step = 0; step < SETTLE_FRAMES; ++step) {
+            scene_vars.model_position[0] += 0.01F;
+            harness.render_frame();
+        }
+        scene_vars.model_transform_changed = false;
+    };
+    // SSAO runs beside the rays in the first two for what they leave to it: the sky's share, then the contact shadows.
+    struct Pick
+    {
+        bool sun;
+        bool sky;
+    };
+    for (const Pick pick : { Pick{ true, false }, Pick{ false, true }, Pick{ true, true } }) {
+        renderer_vars.traced_shadows = pick.sun;
+        renderer_vars.traced_ao = pick.sky;
+        draw_still_and_moving();
+    }
+    renderer_vars.temporal_aa = true;
+    draw_still_and_moving();
+    // A traced mode and back: its frames read the TLAS elsewhere, and the pictures are retired and made again.
+    renderer_vars.raytracing = true;
+    harness.render_frames(SETTLE_FRAMES);
+    renderer_vars.raytracing = false;
+    harness.render_frames(SETTLE_FRAMES);
+    renderer_vars.shader_hot_reload_triggered = true;
+    harness.render_frames(SETTLE_FRAMES);
+    renderer_vars.screenshot_requested = true;
+    harness.render_frames(SETTLE_FRAMES);
+    harness.renderer->waitForScreenshots();
+    harness.renderer->recreateSwapChain();
+    harness.render_frames(SETTLE_FRAMES);
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+
+    EXPECT_EQ(validation_errors.errorCount(), 0)
+      << "synchronization validation logged an error - a barrier of the traced occlusion's steps "
+         "(TracedOcclusionStage.cpp), or of the TLAS or depth its rays read, is gone";
+}
+
+// The picks belong to the deferred path: every other picture keeps its bytes, and that one gets them back.
+TEST(GoldenRender, TracedPicksChangeOnlyTheDeferredPathAndOnlyWhileOn)
+{
+    SKIP_WITHOUT_GPU();
+
+    ScopedModelOverride rig(SHADOW_RIG_MODEL);
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    auto &renderer_vars = harness.useForwardRaster();
+    harness.settings.scene.shadows_enabled = true;
+    renderer_vars.ssao_strength = 0.7F;
+    const bool traces = harness.renderer->supportsHardwareRaytracing();
+    uint32_t width = 0;
+    uint32_t height = 0;
+    const auto capture = [&](RasterizationMode path, bool raytracing, bool picks) {
+        renderer_vars.rasterizationMode = path;
+        renderer_vars.raytracing = raytracing;
+        renderer_vars.traced_shadows = picks;
+        renderer_vars.traced_ao = picks;
+        harness.render_frames(SETTLE_FRAMES);
+        return harness.capture_frame(width, height);
+    };
+    const std::vector<uint8_t> forward = capture(RasterizationMode::Forward, false, false);
+    ASSERT_FALSE(forward.empty());
+    EXPECT_EQ(capture(RasterizationMode::Forward, false, true), forward) << "the forward path has no traced shares";
+    EXPECT_EQ(harness.renderer->sceneTargetFootprint().tracedOcclusionBytes, 0U);
+    const std::vector<uint8_t> deferred = capture(RasterizationMode::Deferred, false, false);
+    const std::vector<uint8_t> picked = capture(RasterizationMode::Deferred, false, true);
+    if (traces) {
+        EXPECT_NE(picked, deferred) << "the picks do nothing";
+        const std::vector<uint8_t> ray_traced = capture(RasterizationMode::Deferred, true, false);
+        EXPECT_EQ(capture(RasterizationMode::Deferred, true, true), ray_traced)
+          << "a traced mode has shadows of its own";
+    } else {
+        EXPECT_EQ(picked, deferred) << "without ray query the maps and SSAO stay";
+    }
+    EXPECT_EQ(capture(RasterizationMode::Deferred, false, false), deferred) << "a pick that is off again left a trace";
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
+}
+
 // The fog's one volume, filled every frame from the cascades and the clouds' shadow while earlier frames still read it.
 TEST(GoldenRender, FogVolumesAreFreeOfSyncHazards)
 {

@@ -115,7 +115,8 @@ inline const std::vector<std::string> kSharedConstantNames = { "MAX_TEXTURE_COUN
     "GBUFFER_ALBEDO_BINDING",
     "GBUFFER_MATERIAL_BINDING",
     "GBUFFER_DEPTH_BINDING",
-    "GBUFFER_DIELECTRIC_BINDING" };
+    "GBUFFER_DIELECTRIC_BINDING",
+    "GBUFFER_OCCLUSION_BINDING" };
 
 bool is_identifier_char(char ch);
 

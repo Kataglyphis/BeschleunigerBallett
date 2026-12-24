@@ -77,6 +77,7 @@ Prerequisites, both platforms, the scenes, packaging and troubleshooting:
 | glTF animation: the clock, the pose pass, the traced modes | [docs/source/animation.md](docs/source/animation.md) |
 | Path tracing | [docs/source/path-tracing.md](docs/source/path-tracing.md) |
 | Render scale, SSAO, exposure, bloom, tonemap | [docs/source/post-processing.md](docs/source/post-processing.md) |
+| Ray-traced shadows and ambient occlusion in the deferred path | [docs/source/traced-occlusion.md](docs/source/traced-occlusion.md) |
 | Volumetric clouds | [docs/source/clouds.md](docs/source/clouds.md) |
 | Height fog and the sun's shafts in it | [docs/source/fog.md](docs/source/fog.md) |
 | Running the GPU golden tests | [docs/source/gpu-golden-testing.md](docs/source/gpu-golden-testing.md) |

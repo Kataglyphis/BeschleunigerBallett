@@ -39,6 +39,7 @@ import kataglyphis.vulkan.gui_overlay;
 import kataglyphis.vulkan.frustum;
 import kataglyphis.vulkan.instance;
 import kataglyphis.vulkan.denoise_stage;
+import kataglyphis.vulkan.traced_occlusion_stage;
 import kataglyphis.vulkan.path_tracing;
 import kataglyphis.vulkan.pose_pass;
 import kataglyphis.vulkan.post_stage;
@@ -104,11 +105,13 @@ struct SceneTargetFootprint
     SceneTargetGroup temporal;
     // The path tracer's denoiser keeps buffers, not images.
     vk::DeviceSize denoiserBytes = 0;
+    // And so does the traced occlusion of a deferred frame.
+    vk::DeviceSize tracedOcclusionBytes = 0;
 
     [[nodiscard]] vk::DeviceSize totalBytes() const
     {
         return color.bytes + forward.bytes + deferred.bytes + fxaa.bytes + traced.bytes + post.bytes + clouds.bytes
-               + temporal.bytes + hdrOutput.bytes + denoiserBytes;
+               + temporal.bytes + hdrOutput.bytes + denoiserBytes + tracedOcclusionBytes;
     }
 };
 
@@ -301,6 +304,8 @@ class VulkanRenderer
     void ensureTracedTargets();
     // While the path tracer draws and is denoised; without room for them the raw mean shows.
     void ensureDenoiseTargets();
+    // While a deferred frame finds the sun or the sky by rays.
+    void ensureTracedOcclusionTargets();
     void ensureTemporalTargets();
     // Unlike them, once made the fog's volume stays: its size follows no window.
     void ensureFogVolume();
@@ -550,6 +555,23 @@ class VulkanRenderer
     Kataglyphis::VulkanRendererInternals::DenoiseStage denoiseStage;
     // Said once, until the size or the setting changes.
     bool denoiserTooLarge{ false };
+    // Which shares of a deferred frame's light rays find, in place of the shadow maps and SSAO.
+    struct TracedShares
+    {
+        bool sun{ false };
+        bool sky{ false };
+        [[nodiscard]] bool any() const { return sun || sky; }
+    };
+    Kataglyphis::VulkanRendererInternals::TracedOcclusionStage tracedOcclusionStage;
+    // What the settings ask and the drawn path, the device and the scene allow.
+    [[nodiscard]] TracedShares tracedShares() const;
+    // What the frame being recorded traces; its SceneUBO tells the lighting the same.
+    TracedShares frameShares{};
+    // Whether the frame's rays, of any mode, need the acceleration structures at the current pose.
+    [[nodiscard]] bool tracesScene(bool tracingOwnsFrame) const { return tracingOwnsFrame || frameShares.any(); }
+    void recordTracedOcclusion(vk::CommandBuffer commandBuffer, uint32_t image_index);
+    // globalUBO's, before temporal anti-aliasing moves it to the frame's sample.
+    glm::mat4 steadyProjection{ 1.0F };
     // Path-tracing temporal accumulation: ONE persistent full-float history
     // image (deliberately not per swapchain image - it must survive across
     // frames), the samples per pixel accumulated since the last reset, and the

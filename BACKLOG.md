@@ -188,8 +188,11 @@ New in both:
   textures wait for the texture ingest.
 - [b] `Shared` **Editor scene tools: outline, GPU picking, light and material inspectors, gizmo, undo**
   (XL, plan N11; after the settings schema and the framing).
-- [b] `Shared` **Ray-traced shadows and AO in the deferred raster path** (L, plan N14; after the TLAS
-  update; the denoiser is in).
+- [ ] `Rust` **Ray-traced shadows and AO in the WebGPU deferred path** (M, plan N14; the C++ engine has them since
+  2026-12-24). `traced_occlusion.slang` and `occlusion_passes.slang` are ready; missing are the rays' kernel over the
+  compute BVH, the pass, the picks in the editor and the goldens.
+- [ ] `C++` **Look at the traced shadows and AO on a real GPU** (S). Only llvmpipe has run them. Measure the
+  `TracedOcclusion` scope against `Shadow` and `Ssao`, and look at a moving camera and a playing clip.
 - [ ] `Shared` **Bent normals from the GTAO; SSR with Hi-Z pyramids** (M + L, plan N15; the GTAO is in; the
   pyramid is C12's Hi-Z).
 - [b] `Shared` **GPU particles** (XL, plan N16; parked behind the P2 work). The Rust half first, as the

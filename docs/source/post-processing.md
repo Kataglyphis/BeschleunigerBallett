@@ -52,6 +52,7 @@ all at `VulkanRenderer::sceneExtent()`, the one scene extent: the swapchain's at
 | path-traced history, traced depth | RGBA32F, R32F | 20 | while a traced mode draws |
 | bloom's two, SSAO's two | RGBA16F, at half the extent, bloom's at half the picture's | 8 | always |
 | clouds, full and half resolution | RGBA16F | 10 | while the clouds draw |
+| [traced shadows and AO](traced-occlusion.md), in buffers | two 16-bit shares and their deviations, a normal, a depth | 56 | while a deferred frame traces either |
 | temporal mean, the last and the next | RGBA16F, at the output's extent | 8 + 8 | while temporal AA runs |
 
 - **A raster path's targets exist from its first frame until the switch away**, as Rust's transient pool drops
@@ -313,7 +314,7 @@ the scene is lit:
   `SceneUBO::screenOcclusion` (strength, the depth at infinity, contact shadows' length; w is the materials' level bias) and multiply OxidANT's `screen_space_occlusion` into the
   ambient term (`Resources/ShadersSlang/common/screen_occlusion.slang`); a BLEND surface takes none, as its texel belongs
   to the surface behind it.
-  The traced modes run no SSAO.
+  The traced modes run no SSAO, and the deferred path none while it [traces its AO](traced-occlusion.md).
 - Contact shadows (SHADOWS, "Contact") are the same pass's third channel. Each surface walks that far towards the sun over
   the depth, and the lit passes take the darker of the maps' shadow and this one. They too need the prepass on the
   forward path.

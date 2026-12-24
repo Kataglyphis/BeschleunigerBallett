@@ -51,3 +51,5 @@ static const int GBUFFER_ALBEDO_BINDING = 1;
 static const int GBUFFER_MATERIAL_BINDING = 2;
 static const int GBUFFER_DEPTH_BINDING = 3;
 static const int GBUFFER_DIELECTRIC_BINDING = 4;
+// The shares of the sun and the sky that rays found open (OxidANT's traced_occlusion.slang), or a few unused bytes.
+static const int GBUFFER_OCCLUSION_BINDING = 5;

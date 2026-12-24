@@ -131,6 +131,11 @@ The Slang modules under `common/` that entry points import and never emit direct
   `gtao_upsample` over an `IGtaoTexels`).
   `ssao.slang` runs it; this engine's forward and deferred lighting upsample through
   `Resources/ShadersSlang/common/screen_occlusion.slang`. Both.
+- `third_party/OxidANT/shaders/common/traced_occlusion.slang` — the deferred path's
+  [traced shadows and AO](traced-occlusion.md): a pixel's rays to the sun's disk and into the sky behind an
+  `IOcclusionScene` (`occlusion_found`), what it joins with the last frame's (`occlusion_joined`, `occlusion_kept`) and the
+  words both are packed in. The engine's rays are `Resources/ShadersSlang/raytracing/occlusion_rays.slang`. SPIR-V only so
+  far.
 - `third_party/OxidANT/shaders/common/specular_aa.slang` — specular anti-aliasing: the roughness that also spans the normals
   within a pixel (`roughness_over_pixel`), which the forward and geometry passes shade and store. Both.
 - `third_party/OxidANT/shaders/common/contact_shadow.slang` — the shadows the maps' texels are too coarse for: a walk over
