@@ -57,7 +57,11 @@ class Clouds
     void shadowBakeDropped() { shadowBakes.dropped(); }
 
     // The depth a variant's sets read, as NDC depth in `layout` at dispatch time.
-    void setSceneDepth(vk::ImageView sceneDepthView, vk::ImageLayout layout, DepthVariant variant);
+    // A multisampled path's spread comes along (DepthResolvePass); without one a pixel has only its own depth.
+    void setSceneDepth(vk::ImageView sceneDepthView,
+      vk::ImageLayout layout,
+      DepthVariant variant,
+      vk::ImageView depthSpreadView = {});
 
     void shaderHotReload(vk::DescriptorSetLayout sharedLayout);
 

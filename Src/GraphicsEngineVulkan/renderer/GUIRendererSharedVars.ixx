@@ -17,7 +17,15 @@ export import kataglyphis.vulkan.animation_clock;
 export namespace Kataglyphis::VulkanRendererInternals::FrontendShared {
 enum class RasterizationMode { Forward, Deferred };
 
-// Which frames FXAA smooths after the tonemap: raster frames have no other anti-aliasing, traced ones may accumulate.
+// The samples a pixel of the forward pass takes; deferred shades a G-buffer of one, traced frames take rays instead.
+enum class MsaaMode : std::uint8_t { Off, Four };
+
+// The editor's labels, in MsaaMode's order.
+inline constexpr std::array MSAA_MODE_LABELS = std::to_array<const char *>({ "Off", "4x" });
+
+constexpr std::uint32_t msaaSamples(MsaaMode mode) { return mode == MsaaMode::Four ? 4U : 1U; }
+
+// Which frames FXAA smooths after the tonemap: raster frames have MSAA in forward alone, traced ones may accumulate.
 enum class FxaaMode : std::uint8_t { Off, Raster, Always };
 
 // The editor's labels, in FxaaMode's order.
@@ -257,7 +265,9 @@ struct GUIRendererSharedVars
     /// culling why this is missing" for shadows too.
     bool frustum_culling_enabled = true;
 
-    // Always by default: forward has no MSAA yet, so FXAA is the only anti-aliasing a raster frame gets.
+    // Off by default, unlike the Rust renderer, whose forward pass always takes four.
+    MsaaMode msaaMode = MsaaMode::Off;
+    // Always by default: without MSAA, FXAA is the only anti-aliasing a raster frame gets.
     FxaaMode fxaaMode = FxaaMode::Always;
     // The mean of the last frames, each sampled at another place in its pixels; it stands in for FXAA while it runs.
     bool temporal_aa = false;

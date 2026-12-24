@@ -100,6 +100,12 @@ Kataglyphis::PipelineBuilder &Kataglyphis::PipelineBuilder::setDynamicCulling(bo
     return *this;
 }
 
+Kataglyphis::PipelineBuilder &Kataglyphis::PipelineBuilder::setSampleCount(vk::SampleCountFlagBits samples)
+{
+    sample_count = samples;
+    return *this;
+}
+
 Kataglyphis::PipelineBuilder &Kataglyphis::PipelineBuilder::setDebugName(const char *name)
 {
     debug_name = name;
@@ -189,7 +195,7 @@ Kataglyphis::GraphicsPipelineState Kataglyphis::PipelineBuilder::buildState() co
     state.rasterizer_create_info.depthBiasEnable = VK_FALSE;
 
     state.multisample_create_info.sampleShadingEnable = VK_FALSE;
-    state.multisample_create_info.rasterizationSamples = vk::SampleCountFlagBits::e1;
+    state.multisample_create_info.rasterizationSamples = sample_count;
 
     state.depth_stencil_create_info.depthTestEnable = depth_test ? VK_TRUE : VK_FALSE;
     state.depth_stencil_create_info.depthWriteEnable = depth_write ? VK_TRUE : VK_FALSE;

@@ -222,6 +222,30 @@ TEST(PhysicalDeviceChoicesUnit, EachMaterialChoiceLogsTheFeatureItLacks)
     EXPECT_NE(uniform, non_uniform);
 }
 
+// The forward pass takes four samples only where its colour, its depth and the resolve's read of the depth all do.
+TEST(PhysicalDeviceChoicesUnit, ForwardSamplesFallBackToOneWhereALimitLacksThem)
+{
+    using Kataglyphis::forwardSampleCount;
+    constexpr vk::SampleCountFlagBits kOne = vk::SampleCountFlagBits::e1;
+    constexpr vk::SampleCountFlagBits kFour = vk::SampleCountFlagBits::e4;
+    vk::PhysicalDeviceLimits offered{};
+    offered.framebufferColorSampleCounts = kOne | vk::SampleCountFlagBits::e2 | kFour | vk::SampleCountFlagBits::e8;
+    offered.framebufferDepthSampleCounts = kOne | kFour;
+    offered.sampledImageDepthSampleCounts = kOne | kFour;
+    EXPECT_EQ(forwardSampleCount(4, offered), kFour);
+    EXPECT_EQ(forwardSampleCount(1, offered), kOne);
+    // The editor offers one and four, so any other count is none it asked for.
+    for (const uint32_t odd : { 0U, 2U, 3U, 8U, 64U }) { EXPECT_EQ(forwardSampleCount(odd, offered), kOne) << odd; }
+
+    for (vk::SampleCountFlags vk::PhysicalDeviceLimits::*limit : { &vk::PhysicalDeviceLimits::framebufferColorSampleCounts,
+           &vk::PhysicalDeviceLimits::framebufferDepthSampleCounts,
+           &vk::PhysicalDeviceLimits::sampledImageDepthSampleCounts }) {
+        vk::PhysicalDeviceLimits lacking = offered;
+        lacking.*limit = kOne | vk::SampleCountFlagBits::e2;
+        EXPECT_EQ(forwardSampleCount(4, lacking), kOne) << "a limit without four samples was not asked";
+    }
+}
+
 TEST(QueueFamilyIndicesUnit, CreatesNoQueueOnTheComputeFamily)
 {
     using Kataglyphis::VulkanRendererInternals::QueueFamilyIndices;

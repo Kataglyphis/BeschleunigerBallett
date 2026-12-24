@@ -563,9 +563,10 @@ TEST(BuildIntegrity, ActivePipelineShadersHaveCompiledBinaries)
 
     const auto referenced = collect_spirv_paths_referenced_by_sources(repo_root);
     // Catches a scanner that silently finds nothing; raise this floor when a pass is added, never lower it.
-    ASSERT_GE(referenced.size(), 28U)
+    ASSERT_GE(referenced.size(), 30U)
       << "collect_spirv_paths_referenced_by_sources found only " << referenced.size()
-      << " .spv reference(s) under Src/ - expected at least 28 from Rasterizer.cpp, DeferredRasterizer.cpp, "
+      << " .spv reference(s) under Src/ - expected at least 30 from Rasterizer.cpp, DeferredRasterizer.cpp, "
+         "DepthResolvePass.cpp, "
          "MotionPass.cpp, TemporalStage.cpp, PostStage.cpp, FxaaStage.cpp, SkyBox.cpp, CascadedShadowMap.cpp, "
          "Clouds.cpp, "
          "FogStage.cpp, Raytracing.cpp and PathTracing.cpp. "

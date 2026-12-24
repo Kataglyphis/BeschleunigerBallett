@@ -87,6 +87,8 @@ bytes). `third_party/OxidANT/shaders/histogram/histogram.slang` is auto exposure
 over the same two-float exposure buffer `post.slang` reads, and `third_party/OxidANT/shaders/bloom/bloom.slang` is bloom, whose three fragment
 entries the C++ engine compiles behind `post.slang`'s vertex, as `third_party/OxidANT/shaders/ssao/ssao.slang`'s occlusion and blur
 and `third_party/OxidANT/shaders/taa/taa.slang`'s two resolves, of the scene alone and under its clouds.
+`third_party/OxidANT/shaders/depth_resolve/depth_resolve.slang`'s fragment runs behind the same vertex while the forward
+path multisamples; its SPIR-V row is this repository's.
 `third_party/OxidANT/shaders/motion/motion.slang`'s fragment shades the motion picture behind
 `Resources/ShadersSlang/motion/moved_mesh.slang`'s vertices, which the C++ engine has posed already
 ([`post-processing.md`](post-processing.md)). Every other source compiles to one target. `third_party/OxidANT/shaders/tonemap/tonemap.slang` (WGSL) and `Resources/ShadersSlang/post/post.slang` (SPIR-V) look
@@ -107,7 +109,7 @@ tonemap shader.
 | `Resources/ShadersSlang/compute/pose_vertices.slang` | spirv |
 | `Resources/ShadersSlang/deferred/deferred.slang` | spirv |
 | `Resources/ShadersSlang/deferred/deferred_uniform_index.slang` | spirv |
-| `third_party/OxidANT/shaders/depth_resolve/depth_resolve.slang` | wgsl |
+| `third_party/OxidANT/shaders/depth_resolve/depth_resolve.slang` | both |
 | `third_party/OxidANT/shaders/draw_cull/draw_cull.slang` | wgsl |
 | `third_party/OxidANT/shaders/forward/fog_volume.slang` | wgsl |
 | `third_party/OxidANT/shaders/forward/forward.slang` | wgsl |

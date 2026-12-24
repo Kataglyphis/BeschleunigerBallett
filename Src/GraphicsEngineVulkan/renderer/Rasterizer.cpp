@@ -34,7 +34,47 @@ import kataglyphis.vulkan.frustum;
 import kataglyphis.vulkan.shader_helper;
 import kataglyphis.vulkan.pipeline_builder;
 import kataglyphis.vulkan.mesh_draw_recorder;
+import kataglyphis.vulkan.color_attachment;
 import kataglyphis.vulkan.depth_attachment;
+import kataglyphis.vulkan.depth_resolve_pass;
+
+namespace {
+// The opaque and MASK meshes' pipeline: a depth tie goes to the last draw, as over the prepass, where every one passes.
+vk::Pipeline buildForwardPipeline(const std::shared_ptr<Kataglyphis::VulkanDevice> &device,
+  vk::PipelineLayout layout,
+  vk::Format depth_format,
+  const char *name,
+  bool over_prepass_depth,
+  vk::SampleCountFlagBits samples)
+{
+    // Relative path: the engine runs from the repo root.
+    std::string const slang_spv_dir = "Resources/ShadersSlang/build/spirv/rasterizer/";
+    Kataglyphis::ShaderStagePair stages{ device,
+        slang_spv_dir + "rasterizer.vs_main.spv",
+        Kataglyphis::materialShaderPath(
+          slang_spv_dir + "rasterizer.fs_main.spv", device->materialTextureIndexing()) };
+
+    vk::VertexInputBindingDescription binding_description;
+    binding_description.binding = 0;
+    binding_description.stride = sizeof(Vertex);
+    binding_description.inputRate = vk::VertexInputRate::eVertex;
+    const auto attribute_descriptions = vertex::getVertexInputAttributeDesc();
+
+    return Kataglyphis::PipelineBuilder()
+      .setShaderStages({ stages.stages().begin(), stages.stages().end() })
+      .setVertexInput({ binding_description }, { attribute_descriptions.begin(), attribute_descriptions.end() })
+      .setAlphaBlending(true)
+      .setDepthCompareOp(Kataglyphis::kNearerOrLevel)
+      // Over SSAO's prepass it is never written, since that depth already holds this pass's draws.
+      .setDepthWrite(!over_prepass_depth)
+      // Dynamic, so doubleSided glTF meshes skip back-face culling and mirrored models flip their winding per draw.
+      .setDynamicCulling(true)
+      .setSampleCount(samples)
+      .setRenderingFormats({ Kataglyphis::VulkanRendererInternals::Rasterizer::OFFSCREEN_FORMAT }, depth_format)
+      .setDebugName(name)
+      .build(device->getLogicalDevice(), layout, device->getPipelineCache());
+}
+}// namespace
 
 Kataglyphis::VulkanRendererInternals::Rasterizer::Rasterizer() = default;
 
@@ -46,12 +86,14 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::init(const std::shared_pt
 
     createPushConstantRange();
     createGraphicsPipeline(descriptorSetLayouts);
+    depthResolvePass.init(device, depth_format);
 }
 
 auto Kataglyphis::VulkanRendererInternals::buildTransparentScenePipeline(const std::shared_ptr<VulkanDevice> &device,
   vk::PipelineLayout layout,
   vk::Format color_format,
-  vk::Format depth_format) -> vk::Pipeline
+  vk::Format depth_format,
+  vk::SampleCountFlagBits samples) -> vk::Pipeline
 {
     // Relative path: the engine runs from the repo root.
     std::string const slang_spv_dir = "Resources/ShadersSlang/build/spirv/rasterizer/";
@@ -75,6 +117,7 @@ auto Kataglyphis::VulkanRendererInternals::buildTransparentScenePipeline(const s
       .setDepthCompareOp(kNearer)
       .setDepthWrite(false)
       .setDynamicCulling(true)
+      .setSampleCount(samples)
       .setRenderingFormats({ color_format }, depth_format)
       .setDebugName("transparent")
       .build(device->getLogicalDevice(), layout, device->getPipelineCache());
@@ -167,10 +210,16 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
         spdlog::error("Rasterizer::recordCommands: SSAO's prepass depth was not made; drawing nothing.");
         return;
     }
+    const bool resolves = multisampled();
+    if (depthFromPrepass && resolves) {
+        spdlog::error("Rasterizer::recordCommands: the prepass has one sample a pixel; drawing nothing.");
+        return;
+    }
 
     const vk::Image offscreen_image = sceneColor.getImage();
     // Over the prepass, the depth it wrote is this pass's: SSAO sampled it and left it readable.
-    const vk::Image depth_image = depthFromPrepass ? prepassDepthImage->getImage() : depthBufferImage->getImage();
+    Texture &pass_depth = depthFromPrepass ? *prepassDepthImage : resolves ? *depthSamplesImage : *depthBufferImage;
+    const vk::Image depth_image = pass_depth.getImage();
     const vk::ImageAspectFlags depth_aspect = depthStencilTransitionAspect(depth_format);
     const vk::ImageLayout depth_layout = depthFromPrepass ? vk::ImageLayout::eDepthStencilReadOnlyOptimal
                                                           : vk::ImageLayout::eDepthStencilAttachmentOptimal;
@@ -198,8 +247,8 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
             depth_tests,
             depth_read_write,
             depth_aspect);
-    // UNDEFINED: both cleared; every frame in flight shares them, so this waits out the last one's reads and traces.
-    const std::array<vk::ImageMemoryBarrier2, 2> to_attachment = {
+    // UNDEFINED: each cleared or resolved into; frames in flight share them, so this waits out the last one's use.
+    std::vector<vk::ImageMemoryBarrier2> to_attachment = {
         buildImageMemoryBarrier(offscreen_image,
           vk::ImageLayout::eUndefined,
           vk::ImageLayout::eColorAttachmentOptimal,
@@ -210,19 +259,32 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
           vk::AccessFlagBits2::eColorAttachmentRead | vk::AccessFlagBits2::eColorAttachmentWrite),
         depth_to_attachment,
     };
+    if (resolves) {
+        to_attachment.push_back(buildImageMemoryBarrier(colorSamplesImage->getImage(),
+          vk::ImageLayout::eUndefined,
+          vk::ImageLayout::eColorAttachmentOptimal,
+          vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+          vk::AccessFlagBits2::eColorAttachmentWrite,
+          vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+          vk::AccessFlagBits2::eColorAttachmentRead | vk::AccessFlagBits2::eColorAttachmentWrite));
+    }
     recordImageBarriers(commandBuffer, to_attachment);
 
-    const vk::RenderingAttachmentInfo color_attachment = buildRenderingAttachmentInfo(sceneColor.getImageView(),
-      vk::ImageLayout::eColorAttachmentOptimal,
-      vk::AttachmentLoadOp::eClear,
-      vk::AttachmentStoreOp::eStore,
-      vk::ClearValue{ vk::ClearColorValue{ std::array<float, 4>{ 0.0F, 0.0F, 0.0F, 0.0F } } });
+    const vk::ClearValue no_color{ vk::ClearColorValue{ std::array<float, 4>{ 0.0F, 0.0F, 0.0F, 0.0F } } };
+    // The plain mean of the HDR samples, as the Rust renderer resolves them.
+    const vk::RenderingAttachmentInfo color_attachment =
+      resolves ? buildResolvingAttachmentInfo(colorSamplesImage->getImageView(), sceneColor.getImageView(), no_color)
+               : buildRenderingAttachmentInfo(sceneColor.getImageView(),
+                   vk::ImageLayout::eColorAttachmentOptimal,
+                   vk::AttachmentLoadOp::eClear,
+                   vk::AttachmentStoreOp::eStore,
+                   no_color);
     // Stored: the clouds stop their march at it; over the prepass it stays read-only, since a store is a write.
     const vk::RenderingAttachmentInfo depth_attachment =
       depthFromPrepass
         ? buildRenderingAttachmentInfo(
-            prepassDepthImage->getImageView(), depth_layout, vk::AttachmentLoadOp::eLoad, vk::AttachmentStoreOp::eNone)
-        : buildRenderingAttachmentInfo(depthBufferImage->getImageView(),
+            pass_depth.getImageView(), depth_layout, vk::AttachmentLoadOp::eLoad, vk::AttachmentStoreOp::eNone)
+        : buildRenderingAttachmentInfo(pass_depth.getImageView(),
             depth_layout,
             vk::AttachmentLoadOp::eClear,
             vk::AttachmentStoreOp::eStore,
@@ -234,8 +296,10 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
 
     setFullExtentViewportAndScissor(commandBuffer, targetExtent);
 
-    commandBuffer.bindPipeline(
-      vk::PipelineBindPoint::eGraphics, depthFromPrepass ? graphics_pipeline_prepass_depth : graphics_pipeline);
+    const vk::Pipeline opaque_pipeline = depthFromPrepass ? graphics_pipeline_prepass_depth
+                                         : resolves       ? multisampled_pipeline
+                                                          : graphics_pipeline;
+    commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, opaque_pipeline);
     // The set is identical for every mesh: bind once, not per draw.
     commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pipeline_layout, 0, descriptorSets, nullptr);
 
@@ -254,7 +318,8 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
     // glTF BLEND last, farthest first, over the opaque colour and sky and against their depth.
     const std::vector<BlendDraw> blend_draws = collectBlendDraws(scene, cameraFrustum, eye);
     if (!blend_draws.empty()) {
-        commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, transparent_pipeline);
+        commandBuffer.bindPipeline(
+          vk::PipelineBindPoint::eGraphics, resolves ? multisampled_transparent_pipeline : transparent_pipeline);
         // The sky's own set 0 replaced the shared one.
         commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pipeline_layout, 0, descriptorSets, nullptr);
         meshesDrawn += recordBlendDraws(commandBuffer,
@@ -267,7 +332,7 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
 
     commandBuffer.endRendering();
 
-    // Both leave for sampling: post reads the colour, the clouds' compute pass and the temporal stage the depth.
+    // Both leave for sampling: post reads the colour, the clouds, the temporal stage or the depth resolve the depth.
     const std::array<vk::ImageMemoryBarrier2, 2> to_sampled = {
         buildImageMemoryBarrier(offscreen_image,
           vk::ImageLayout::eColorAttachmentOptimal,
@@ -287,6 +352,8 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
           depth_aspect),
     };
     recordImageBarriers(commandBuffer, to_sampled);
+
+    if (resolves) { depthResolvePass.recordCommands(commandBuffer, targetExtent, *depthBufferImage, *depthSpreadImage); }
 }
 
 void Kataglyphis::VulkanRendererInternals::Rasterizer::cleanUp()
@@ -298,23 +365,21 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::cleanUp()
 
     destroyDerivedPipelines();
     Kataglyphis::destroyPipelineAndLayout(device->getLogicalDevice(), graphics_pipeline, pipeline_layout);
+    depthResolvePass.cleanUp();
 
     device.reset();
 }
 
 void Kataglyphis::VulkanRendererInternals::Rasterizer::destroyDerivedPipelines()
 {
-    if (transparent_pipeline) {
-        device->getLogicalDevice().destroyPipeline(transparent_pipeline);
-        transparent_pipeline = nullptr;
-    }
-    if (prepass_pipeline) {
-        device->getLogicalDevice().destroyPipeline(prepass_pipeline);
-        prepass_pipeline = nullptr;
-    }
-    if (graphics_pipeline_prepass_depth) {
-        device->getLogicalDevice().destroyPipeline(graphics_pipeline_prepass_depth);
-        graphics_pipeline_prepass_depth = nullptr;
+    for (vk::Pipeline *pipeline : { &transparent_pipeline,
+           &prepass_pipeline,
+           &graphics_pipeline_prepass_depth,
+           &multisampled_pipeline,
+           &multisampled_transparent_pipeline }) {
+        if (!*pipeline) { continue; }
+        device->getLogicalDevice().destroyPipeline(*pipeline);
+        *pipeline = nullptr;
     }
 }
 
@@ -322,10 +387,11 @@ Kataglyphis::VulkanRendererInternals::Rasterizer::~Rasterizer() { cleanUp(); }
 
 void Kataglyphis::VulkanRendererInternals::Rasterizer::releaseFrameTextures()
 {
-    if (depthBufferImage) { depthBufferImage->cleanUp(); }
-    depthBufferImage.reset();
-    if (prepassDepthImage) { prepassDepthImage->cleanUp(); }
-    prepassDepthImage.reset();
+    for (std::unique_ptr<Texture> *target :
+      { &depthBufferImage, &prepassDepthImage, &colorSamplesImage, &depthSamplesImage, &depthSpreadImage }) {
+        if (*target) { (*target)->cleanUp(); }
+        target->reset();
+    }
 }
 
 void Kataglyphis::VulkanRendererInternals::Rasterizer::recreateFrameResources(vk::Extent2D extent,
@@ -335,16 +401,22 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recreateFrameResources(vk
     const bool with_prepass_depth = hasPrepassDepth();
     releaseFrameTextures();
 
-    createFrameTargets(extent, commandPool, with_prepass_depth);
+    createFrameTargets(extent, commandPool, with_prepass_depth, targetSamples);
 }
 
 void Kataglyphis::VulkanRendererInternals::Rasterizer::createFrameTargets(vk::Extent2D extent,
   vk::CommandPool commandPool,
-  bool withPrepassDepth)
+  bool withPrepassDepth,
+  vk::SampleCountFlagBits samples)
 {
     releaseFrameTextures();
     targetExtent = extent;
+    targetSamples = samples;
     createTextures(commandPool);
+    if (multisampled()) {
+        createSampleTextures();
+        if (!multisampled_pipeline) { createMultisampledPipelines(); }
+    }
     if (withPrepassDepth) { createPrepassDepth(commandPool); }
 }
 
@@ -354,6 +426,10 @@ auto Kataglyphis::VulkanRendererInternals::Rasterizer::frameTargetTextures() con
     if (!hasFrameTargets()) { return {}; }
     std::vector<Kataglyphis::Texture *> textures{ depthBufferImage.get() };
     if (hasPrepassDepth()) { textures.push_back(prepassDepthImage.get()); }
+    if (multisampled()) {
+        textures.insert(
+          textures.end(), { colorSamplesImage.get(), depthSamplesImage.get(), depthSpreadImage.get() });
+    }
     return textures;
 }
 
@@ -390,6 +466,43 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::createTextures(vk::Comman
       1);
 }
 
+void Kataglyphis::VulkanRendererInternals::Rasterizer::createSampleTextures()
+{
+    // No layout yet: the pass takes each from UNDEFINED, and nothing samples one before it has drawn.
+    colorSamplesImage = std::make_unique<Texture>();
+    createColorAttachment(*colorSamplesImage,
+      device,
+      targetExtent,
+      OFFSCREEN_FORMAT,
+      vk::ImageUsageFlagBits::eColorAttachment,
+      "forward colour samples",
+      targetSamples);
+    depthSamplesImage = std::make_unique<Texture>();
+    std::ignore = createDepthAttachment(*depthSamplesImage,
+      device,
+      targetExtent,
+      vk::ImageUsageFlagBits::eSampled,
+      vk::ImageAspectFlagBits::eDepth,
+      "forward depth samples",
+      targetSamples);
+    depthSpreadImage = std::make_unique<Texture>();
+    createColorAttachment(*depthSpreadImage,
+      device,
+      targetExtent,
+      DepthResolvePass::kSpreadFormat,
+      vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled,
+      "forward depth spread");
+    depthResolvePass.bindSamples(depthSamplesImage->getImageView());
+}
+
+void Kataglyphis::VulkanRendererInternals::Rasterizer::createMultisampledPipelines()
+{
+    multisampled_pipeline =
+      buildForwardPipeline(device, pipeline_layout, depth_format, "forward, multisampled", false, targetSamples);
+    multisampled_transparent_pipeline =
+      buildTransparentScenePipeline(device, pipeline_layout, OFFSCREEN_FORMAT, depth_format, targetSamples);
+}
+
 void Kataglyphis::VulkanRendererInternals::Rasterizer::createPrepassDepth(vk::CommandPool commandPool)
 {
     if (prepassDepthImage) { prepassDepthImage->cleanUp(); }
@@ -414,20 +527,6 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::createPrepassDepth(vk::Co
 void Kataglyphis::VulkanRendererInternals::Rasterizer::createGraphicsPipeline(
   std::span<const vk::DescriptorSetLayout> descriptorSetLayouts)
 {
-    // Relative path: the engine runs from the repo root.
-    std::string const slang_spv_dir = "Resources/ShadersSlang/build/spirv/rasterizer/";
-
-    ShaderStagePair stages{ device,
-        slang_spv_dir + "rasterizer.vs_main.spv",
-        materialShaderPath(slang_spv_dir + "rasterizer.fs_main.spv", device->materialTextureIndexing()) };
-
-    vk::VertexInputBindingDescription binding_description;
-    binding_description.binding = 0;
-    binding_description.stride = sizeof(Vertex);
-    binding_description.inputRate = vk::VertexInputRate::eVertex;
-
-    const auto attribute_describtions = vertex::getVertexInputAttributeDesc();
-
     const std::array<vk::PushConstantRange, 1> push_constant_ranges = { push_constant_range };
     vk::PipelineLayoutCreateInfo pipeline_layout_create_info =
       buildPipelineLayoutCreateInfo(descriptorSetLayouts, push_constant_ranges);
@@ -436,33 +535,28 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::createGraphicsPipeline(
       "Failed to create pipeline layout!");
     debug::nameObject(device->getLogicalDevice(), pipeline_layout, "forward layout");
 
-    // A tie passes on both, so it goes to the last draw as over the prepass, where every tied draw passes.
-    const auto build_forward = [&](const char *name, bool over_prepass_depth) {
-        PipelineBuilder pipeline_builder;
-        pipeline_builder.setDepthCompareOp(kNearerOrLevel);
-        // Over SSAO's prepass it is never written, since that depth already holds this pass's draws.
-        if (over_prepass_depth) { pipeline_builder.setDepthWrite(false); }
-        return pipeline_builder.setShaderStages({ stages.stages().begin(), stages.stages().end() })
-          .setVertexInput({ binding_description }, { attribute_describtions.begin(), attribute_describtions.end() })
-          .setAlphaBlending(true)
-          // Dynamic, so doubleSided glTF meshes skip back-face culling and mirrored models flip their winding per draw.
-          .setDynamicCulling(true)
-          .setRenderingFormats({ OFFSCREEN_FORMAT }, depth_format)
-          .setDebugName(name)
-          .build(device->getLogicalDevice(), pipeline_layout, device->getPipelineCache());
-    };
-    graphics_pipeline = build_forward("forward", false);
-    graphics_pipeline_prepass_depth = build_forward("forward over the prepass depth", true);
+    constexpr vk::SampleCountFlagBits single = vk::SampleCountFlagBits::e1;
+    graphics_pipeline = buildForwardPipeline(device, pipeline_layout, depth_format, "forward", false, single);
+    graphics_pipeline_prepass_depth =
+      buildForwardPipeline(device, pipeline_layout, depth_format, "forward over the prepass depth", true, single);
+    transparent_pipeline =
+      buildTransparentScenePipeline(device, pipeline_layout, OFFSCREEN_FORMAT, depth_format, single);
+    if (multisampled()) { createMultisampledPipelines(); }
 
-    transparent_pipeline = buildTransparentScenePipeline(device, pipeline_layout, OFFSCREEN_FORMAT, depth_format);
-
+    // Relative path: the engine runs from the repo root.
+    std::string const slang_spv_dir = "Resources/ShadersSlang/build/spirv/rasterizer/";
+    vk::VertexInputBindingDescription binding_description;
+    binding_description.binding = 0;
+    binding_description.stride = sizeof(Vertex);
+    binding_description.inputRate = vk::VertexInputRate::eVertex;
+    const auto attribute_descriptions = vertex::getVertexInputAttributeDesc();
     ShaderStagePair prepass_stages{ device,
         slang_spv_dir + "rasterizer.vs_main.spv",
         materialShaderPath(slang_spv_dir + "rasterizer.fs_depth_prepass.spv", device->materialTextureIndexing()) };
     prepass_pipeline =
       PipelineBuilder()
         .setShaderStages({ prepass_stages.stages().begin(), prepass_stages.stages().end() })
-        .setVertexInput({ binding_description }, { attribute_describtions.begin(), attribute_describtions.end() })
+        .setVertexInput({ binding_description }, { attribute_descriptions.begin(), attribute_descriptions.end() })
         .setDepthCompareOp(kNearer)
         .setDynamicCulling(true)
         .setRenderingFormats({}, depth_format)

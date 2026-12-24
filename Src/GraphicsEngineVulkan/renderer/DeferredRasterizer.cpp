@@ -198,7 +198,8 @@ void DeferredRasterizer::createPipelines(std::span<const vk::DescriptorSetLayout
         .build(device->getLogicalDevice(), geometryPipelineLayout, device->getPipelineCache());
 
     // BLEND has no G-buffer encoding: it is shaded forward over the lit result, as the Rust renderer does.
-    transparentPipeline = buildTransparentScenePipeline(device, geometryPipelineLayout, FINAL_FORMAT, depth_format);
+    transparentPipeline = buildTransparentScenePipeline(
+      device, geometryPipelineLayout, FINAL_FORMAT, depth_format, vk::SampleCountFlagBits::e1);
 
     // Lighting Pipeline (Slang-emitted SPIR-V)
     ShaderStagePair lightStages{

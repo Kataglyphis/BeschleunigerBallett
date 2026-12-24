@@ -75,7 +75,7 @@ struct SceneTargetGroup
 {
     uint32_t images = 0;
     vk::DeviceSize bytes = 0;
-    // Each image's pixels times its format's texel bytes, which the allocator's rounding does not touch.
+    // Each image's samples times its format's texel bytes, which the allocator's rounding does not touch.
     vk::DeviceSize pixelBytes = 0;
 };
 
@@ -87,7 +87,7 @@ struct SceneTargetFootprint
     vk::Extent2D outputExtent{};
     // The HDR target every mode draws into and post reads.
     SceneTargetGroup color;
-    // The forward path's depth and SSAO prepass depth.
+    // The forward path's depth and SSAO prepass depth; multisampled also its samples' colour and depth, and the spread.
     SceneTargetGroup forward;
     // The G-buffer and its depth.
     SceneTargetGroup deferred;
@@ -293,6 +293,8 @@ class VulkanRenderer
     // The swap alone, without the drain and the rebinds; true when it changed anything.
     [[nodiscard]] bool allocateRasterPathTargets();
     [[nodiscard]] bool rasterPathTargetsMatch() const;
+    // What the forward pass takes of the MSAA setting on this device; 1 while another path or a traced mode draws.
+    [[nodiscard]] vk::SampleCountFlagBits forwardSamples() const;
     // The traced targets while a traced mode draws, the clouds' while they draw, SSAO's prepass depth while SSAO runs;
     // a switch off retires them behind the frames in flight. False when the device failed a wait, which ends the run.
     [[nodiscard]] bool ensureFeatureTargets();
@@ -549,6 +551,8 @@ class VulkanRenderer
     Kataglyphis::VulkanRendererInternals::DenoiseStage denoiseStage;
     // Said once, until the size or the setting changes.
     bool denoiserTooLarge{ false };
+    // Said once, until the setting is off again.
+    bool msaaRefused{ false };
     // Path-tracing temporal accumulation: ONE persistent full-float history
     // image (deliberately not per swapchain image - it must survive across
     // frames), the samples per pixel accumulated since the last reset, and the

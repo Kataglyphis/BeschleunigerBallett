@@ -39,6 +39,9 @@ using Kataglyphis::VulkanRendererInternals::FrontendShared::FXAA_MODE_LABELS;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::FxaaMode;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::fxaaFilters;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::GUIRendererSharedVars;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::MSAA_MODE_LABELS;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::MsaaMode;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::msaaSamples;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::RasterizationMode;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::renderModeLogName;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::temporalResolves;
@@ -187,12 +190,23 @@ TEST(RenderModeUnit, FxaaFiltersRasterFramesOrEveryFrame)
           << "post rendered into the intermediate of an FXAA that cannot run";
     }
     EXPECT_FALSE(FxaaStage{}.ready()) << "a stage without its sets and pipeline reported ready";
-    // Forward has no MSAA yet, so the editor starts with FXAA on every frame.
+    // Forward starts without MSAA, so the editor starts with FXAA on every frame.
     EXPECT_EQ(GUIRendererSharedVars{}.fxaaMode, FxaaMode::Always);
     // The labels the editor shows, in the enum's order.
     EXPECT_STREQ(FXAA_MODE_LABELS[static_cast<std::size_t>(FxaaMode::Off)], "Off");
     EXPECT_STREQ(FXAA_MODE_LABELS[static_cast<std::size_t>(FxaaMode::Raster)], "Raster");
     EXPECT_STREQ(FXAA_MODE_LABELS[static_cast<std::size_t>(FxaaMode::Always)], "Always");
+}
+
+// The forward pass's samples: one unless asked, so the default frame is the one before MSAA.
+TEST(RenderModeUnit, MsaaIsOffByDefaultAndTakesFourSamples)
+{
+    EXPECT_EQ(GUIRendererSharedVars{}.msaaMode, MsaaMode::Off);
+    EXPECT_EQ(msaaSamples(MsaaMode::Off), 1U);
+    EXPECT_EQ(msaaSamples(MsaaMode::Four), 4U);
+    ASSERT_EQ(MSAA_MODE_LABELS.size(), 2U);
+    EXPECT_STREQ(MSAA_MODE_LABELS[static_cast<std::size_t>(MsaaMode::Off)], "Off");
+    EXPECT_STREQ(MSAA_MODE_LABELS[static_cast<std::size_t>(MsaaMode::Four)], "4x");
 }
 
 // A path-traced frame keeps the path tracer's own mean, so it takes no jitter and no resolve; the switch starts off.

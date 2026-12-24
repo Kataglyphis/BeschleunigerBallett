@@ -639,8 +639,9 @@ TEST(BuildIntegrity, ScenePassesTakeTheSceneExtentNeverTheSwapchains)
     const fs::path repo_root = repoRoot();
     ASSERT_FALSE(repo_root.empty()) << "could not locate the repository root";
 
-    static const std::array<const char *, 11> kScenePasses = {
+    static const std::array<const char *, 12> kScenePasses = {
         "Src/GraphicsEngineVulkan/renderer/Rasterizer.cpp",
+        "Src/GraphicsEngineVulkan/renderer/DepthResolvePass.cpp",
         "Src/GraphicsEngineVulkan/renderer/DeferredRasterizer.cpp",
         "Src/GraphicsEngineVulkan/renderer/Raytracing.cpp",
         "Src/GraphicsEngineVulkan/renderer/PathTracing.cpp",

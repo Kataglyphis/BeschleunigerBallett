@@ -73,6 +73,7 @@ namespace Kataglyphis::TestSupport::GoldenRender {
 using Kataglyphis::VulkanRendererInternals::FrontendShared::GpuTimedPass;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::FxaaMode;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::GUIRendererSharedVars;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::MsaaMode;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::RasterizationMode;
 using Kataglyphis::Test::GoldenMetrics::Crop;
 using Kataglyphis::Test::GoldenMetrics::GroundPixel;

@@ -180,6 +180,16 @@ inline auto materialShaderPath(std::string_view spvPath, MaterialTextureIndexing
 constexpr float resolveMaxAnisotropy(bool anisotropyEnabled, float deviceLimit)
 { return anisotropyEnabled ? std::clamp(16.0F, 1.0F, deviceLimit) : 1.0F; }
 
+// What the forward pass's targets take of the samples asked for, or 1: its depth is sampled too, by the resolve.
+constexpr auto forwardSampleCount(uint32_t wanted, const vk::PhysicalDeviceLimits &limits) -> vk::SampleCountFlagBits
+{
+    constexpr vk::SampleCountFlagBits kMultisampled = vk::SampleCountFlagBits::e4;
+    if (wanted != static_cast<uint32_t>(kMultisampled)) { return vk::SampleCountFlagBits::e1; }
+    const vk::SampleCountFlags offered = limits.framebufferColorSampleCounts & limits.framebufferDepthSampleCounts
+                                         & limits.sampledImageDepthSampleCounts;
+    return (offered & kMultisampled) ? kMultisampled : vk::SampleCountFlagBits::e1;
+}
+
 inline auto scorePhysicalDevice(const vk::PhysicalDeviceProperties &properties) -> PhysicalDeviceScore
 {
     int type_rank = 0;

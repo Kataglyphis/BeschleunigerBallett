@@ -20,6 +20,8 @@ struct TemporalScene
     // drawnRenderMode()'s value and the raster path.
     int renderMode{ 0 };
     int rasterPath{ 0 };
+    // The forward pass's, whose edges a switch moves.
+    std::uint32_t samples{ 1 };
     float ssaoRadius{ 0.0F };
     bool clouds{ false };
     bool cloudsAtHalfResolution{ false };

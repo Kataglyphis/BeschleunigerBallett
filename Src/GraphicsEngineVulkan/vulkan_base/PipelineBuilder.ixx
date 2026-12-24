@@ -90,6 +90,8 @@ class PipelineBuilder
     // keeps its static state. Used by the forward and deferred geometry passes:
     // doubleSided glTF meshes skip culling, mirrored models wind clockwise.
     PipelineBuilder &setDynamicCulling(bool enable);
+    // The samples a pixel of the pass's attachments holds; one draw covers a share of them and shades once.
+    PipelineBuilder &setSampleCount(vk::SampleCountFlagBits samples);
     // What captures and validation messages call the pipeline; build() names it when debug_utils is on.
     PipelineBuilder &setDebugName(const char *name);
 
@@ -127,6 +129,7 @@ class PipelineBuilder
     vk::CompareOp depth_compare_op = vk::CompareOp::eLess;
     bool depth_clamp = false;
     bool dynamic_culling = false;
+    vk::SampleCountFlagBits sample_count = vk::SampleCountFlagBits::e1;
     const char *debug_name = nullptr;
 };
 }// namespace Kataglyphis
