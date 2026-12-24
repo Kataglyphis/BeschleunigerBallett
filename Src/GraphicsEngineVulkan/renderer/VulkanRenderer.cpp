@@ -356,7 +356,8 @@ void Kataglyphis::VulkanRenderer::updateUniforms(Scene *scene_data, Camera *came
       computed_sky ? ComputedSky::bakedYaw(sun_travel) : skyBox.skyYaw(sun_travel),
       computed_sky ? glm::vec3(0.0F) : skyBox.groundLight(sun_travel, glm::vec3(sun_light) * sun_light.w));
     // By how far a depth lies above infinity's, 1 / distance, the lit fragments tell their surface's SSAO from another's.
-    sceneUBO.screenOcclusion = glm::vec4(frameSsaoStrength(settings.renderer), -globalUBO.projection[2][2], contactReach(), 0.0F);
+    sceneUBO.screenOcclusion =
+      glm::vec4(frameSsaoStrength(settings.renderer), -globalUBO.projection[2][2], contactReach(), 0.0F);
 
     // Last: the fog scatters the light set above. Only the path tracer's rays find the sun without the volume.
     const bool fog_is_shadowed = sceneSettings.fog_enabled && drawn_mode != 2 && active_cascades > 0
