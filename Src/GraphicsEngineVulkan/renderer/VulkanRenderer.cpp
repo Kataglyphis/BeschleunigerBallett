@@ -1560,8 +1560,9 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
     };
 
     // Recoverable post-acquire returns: recreateSwapChain() retires the signaled, never-waited acquire semaphore.
-    const auto abort_frame_after_acquire = [&](const char *message) -> void {
-        spdlog::error(message);
+    const auto abort_frame_after_acquire =
+      [&](const char *message, spdlog::level::level_enum level = spdlog::level::err) -> void {
+        spdlog::log(level, message);
         abandonUnsubmittedCaptures();
         end_imgui_frame_if_needed();
         recreateSwapChain();
@@ -1654,7 +1655,8 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
       &image_index);
 
     if (result == vk::Result::eErrorOutOfDateKHR) {
-        abort_frame_after_acquire("Swapchain out of date at acquire; recreating.");
+        // What every resize brings.
+        abort_frame_after_acquire("Swapchain out of date at acquire; recreating.", spdlog::level::info);
         return;
     }
 
