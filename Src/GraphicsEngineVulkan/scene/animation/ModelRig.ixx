@@ -71,6 +71,12 @@ class ModelRig
     /// Where `part`'s vertices and deltas start on the device.
     [[nodiscard]] vk::DeviceAddress vertexAddress(const RigPart &part) const;
     [[nodiscard]] vk::DeviceAddress deltaAddress(const RigPart &part) const;
+    /// Where the pose pass leaves `part`'s positions of the pose before, three floats a vertex.
+    [[nodiscard]] vk::DeviceAddress lastPositionAddress(const RigPart &part) const;
+    [[nodiscard]] vk::Buffer lastPositionBuffer() const { return lastPositions.getBuffer(); }
+    [[nodiscard]] static vk::DeviceSize lastPositionOffset(const RigPart &part)
+    { return part.firstVertex * kLastPositionStride; }
+    static constexpr vk::DeviceSize kLastPositionStride = 3 * sizeof(float);
 
   private:
     explicit ModelRig(const ParsedRig &parsed);
@@ -81,8 +87,10 @@ class ModelRig
     std::vector<MeshPose> poses;
     VulkanBuffer vertices;
     VulkanBuffer deltas;
+    VulkanBuffer lastPositions;
     vk::DeviceAddress verticesStart = 0;
     vk::DeviceAddress deltasStart = 0;
+    vk::DeviceAddress lastPositionsStart = 0;
 };
 
 }// namespace Kataglyphis
