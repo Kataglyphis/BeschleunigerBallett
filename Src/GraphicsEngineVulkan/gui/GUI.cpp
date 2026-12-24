@@ -1569,7 +1569,7 @@ void GUI::renderRenderInspector()
     const int mode = displayedRenderMode();
     renderModeSwitch("##render_mode", -1.0F);
     if (!renderUserSelectionForRRT) {
-        mutedWrappedText("Ray and path tracing need hardware ray tracing.");
+        mutedWrappedText("This device lacks what ray and path tracing need.");
     } else if (!rendererFeedback.tracingReady) {
         mutedWrappedText(renderMode() != 0 ? "Your pick starts once a model has loaded; Raster cancels it."
                                            : "Ray and path tracing start once a model has loaded.");

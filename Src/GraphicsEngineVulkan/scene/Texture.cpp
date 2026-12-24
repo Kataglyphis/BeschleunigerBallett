@@ -370,6 +370,25 @@ auto Kataglyphis::UploadBatch::stageBuffer(vk::Buffer target, vk::DeviceSize byt
     return { region, static_cast<std::size_t>(byteCount) };
 }
 
+auto Kataglyphis::UploadBatch::stageStorage(VulkanBuffer &target, const char *name, std::span<const std::byte> data)
+  -> vk::DeviceAddress
+{
+    target.create(device,
+      name,
+      data.size(),
+      vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eTransferDst
+        | vk::BufferUsageFlagBits::eShaderDeviceAddress,
+      vk::MemoryPropertyFlagBits::eDeviceLocal,
+      vk::MemoryAllocateFlagBits::eDeviceAddress);
+    const std::span<std::byte> staged = stageBuffer(target.getBuffer(), data.size());
+    if (staged.empty()) {
+        spdlog::error("UploadBatch: upload failed; {} left unwritten.", name);
+        return 0;
+    }
+    std::memcpy(staged.data(), data.data(), data.size());
+    return device->getBufferDeviceAddress(vk::BufferDeviceAddressInfo{ target.getBuffer() });
+}
+
 auto Kataglyphis::UploadBatch::reserve(vk::DeviceSize bytes) -> bool
 {
     if (command_buffer && used + bytes > capacity) {

@@ -86,7 +86,7 @@ TEST(GoldenRender, RendersNonBlankFrame)
       antfrastructure::environment::variable("KATAGLYPHIS_GRADED_FRAME_MODE").value_or("forward");
     ASSERT_TRUE(use_graded_mode(harness, mode)) << "KATAGLYPHIS_GRADED_FRAME_MODE names no mode: " << mode;
     auto &renderer_vars = harness.settings.renderer;
-    if ((renderer_vars.raytracing || renderer_vars.pathTracing) && !harness.renderer->supportsHardwareRaytracing()) {
+    if ((renderer_vars.raytracing || renderer_vars.pathTracing) && !harness.renderer->tracesRays()) {
         GTEST_SKIP() << "Hardware raytracing unsupported; no " << mode << " frame.";
     }
     harness.settings.scene.shadows_enabled = true;
@@ -519,9 +519,7 @@ TEST(GoldenRender, WorldUpIsScreenUp)
     };
     std::vector<Mode> modes{ { "forward", false, RasterizationMode::Forward },
         { "deferred", false, RasterizationMode::Deferred } };
-    if (harness.renderer->supportsHardwareRaytracing()) {
-        modes.push_back({ "raytracing", true, RasterizationMode::Forward });
-    }
+    if (harness.renderer->tracesRays()) { modes.push_back({ "raytracing", true, RasterizationMode::Forward }); }
 
     harness.useForwardRaster();
     harness.render_frames(WARMUP_FRAMES);
@@ -811,7 +809,7 @@ TEST(GoldenRender, CloudCompositeAndTracedSkyAreFreeOfSyncHazards)
     ScopedValidationErrorCounter validation_errors;
     harness.render_frames(WARMUP_FRAMES + SETTLE_FRAMES);
     ASSERT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost compositing the clouds.";
-    if (harness.renderer->supportsHardwareRaytracing()) {
+    if (harness.renderer->tracesRays()) {
         harness.settings.renderer.raytracing = true;
         harness.render_frames(SETTLE_FRAMES);
         ASSERT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost filling the traced frame's sky.";
@@ -850,7 +848,7 @@ TEST(GoldenRender, CloudShadowRebakesAreFreeOfSyncHazards)
     renderer_vars.rasterizationMode = RasterizationMode::Deferred;
     drifting_frames(SETTLE_FRAMES);
     renderer_vars.rasterizationMode = RasterizationMode::Forward;
-    if (harness.renderer->supportsHardwareRaytracing()) {
+    if (harness.renderer->tracesRays()) {
         renderer_vars.raytracing = true;
         drifting_frames(SETTLE_FRAMES);
         renderer_vars.raytracing = false;
@@ -886,7 +884,7 @@ TEST(GoldenRender, SharedSceneTargetsAreFreeOfCrossFrameHazards)
     // Back to back, each mode's first writer follows frames of its own and, on the switch, another mode's.
     renderer_vars.rasterizationMode = RasterizationMode::Deferred;
     harness.render_frames(SETTLE_FRAMES);
-    if (harness.renderer->supportsHardwareRaytracing()) {
+    if (harness.renderer->tracesRays()) {
         renderer_vars.raytracing = true;
         harness.render_frames(SETTLE_FRAMES);
         renderer_vars.raytracing = false;
@@ -942,7 +940,7 @@ TEST(GoldenRender, TemporalResolvesAreFreeOfSyncHazards)
     draw_with_and_without_clouds();
     renderer_vars.rasterizationMode = RasterizationMode::Deferred;
     draw_with_and_without_clouds();
-    if (harness.renderer->supportsHardwareRaytracing()) {
+    if (harness.renderer->tracesRays()) {
         renderer_vars.raytracing = true;
         draw_with_and_without_clouds();
     }
@@ -988,7 +986,7 @@ TEST(GoldenRender, FogVolumesAreFreeOfSyncHazards)
     renderer_vars.rasterizationMode = RasterizationMode::Deferred;
     drifting_frames(SETTLE_FRAMES);
     renderer_vars.rasterizationMode = RasterizationMode::Forward;
-    if (harness.renderer->supportsHardwareRaytracing()) {
+    if (harness.renderer->tracesRays()) {
         renderer_vars.raytracing = true;
         drifting_frames(SETTLE_FRAMES);
         renderer_vars.raytracing = false;

@@ -164,9 +164,9 @@ New in both:
   queries row changes with it). GPU frustum culling alone gains nothing over the exact CPU cull.
 - [ ] `Assets` **A many-light showcase scene** (S, follows C13; owner 2026-12-13). An AssetANT release with
   more punctual lights than a tile lists, so the tiled lighting has a scene to show and to time on the host.
-- [ ] `C++` **A compute-BVH fallback for the ray-traced mode** (L, plan C14 step 2; a device without ray
-  tracing already runs the raster path). The RT pipeline stays as the showcase and the A/B
-  against ray query (owner 2026-11-19), so step 1, the ray-query kernel, is dropped.
+- [b] `C++` **The compute BVH on a device without ray tracing** (S, rest of plan C14 step 2). Both traced modes run over
+  OxidANT's BVH there since 2026-12-24, checked on llvmpipe by `KATAGLYPHIS_FORCE_COMPUTE_BVH=1`. Run them on a real one
+  under the validation layer, and time the RX 9070 XT both ways.
 - [b] `C++` **Runtime-sized texture descriptor arrays** (L, plan C15; **waits for a host run**).
   `PARTIALLY_BOUND` with a capacity from the device limits; the fixed 128 slots stay as the fallback (owner
   2026-11-19). That fallback does not keep the Raspberry Pi 5 a target: v3dv offers 16 sampled images per

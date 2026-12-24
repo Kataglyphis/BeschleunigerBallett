@@ -142,7 +142,7 @@ TEST(Integration, RenderModesSelectableInGui)
     renderer_vars.rasterizationMode = RasterizationMode::Forward;
     run_frames(engine, frames_per_mode, "forward-again");
 
-    if (engine.renderer->supportsHardwareRaytracing()) {
+    if (engine.renderer->tracesRays()) {
         renderer_vars.raytracing = true;
         renderer_vars.pathTracing = false;
         run_frames(engine, frames_per_mode, "raytracing");
@@ -252,7 +252,7 @@ TEST(Integration, EditorShowsRasterUntilTheSceneCanBeTraced)
     engine.frame();
     ASSERT_FALSE(engine.renderer->hasDeviceLost());
     ASSERT_EQ(engine.scene->getModelCount(), 1U) << "the shadow rig did not load";
-    if (engine.renderer->supportsHardwareRaytracing()) {
+    if (engine.renderer->tracesRays()) {
         EXPECT_TRUE(engine.feedback.tracingReady);
         EXPECT_EQ(engine.gui->displayedRenderMode(), 1) << "the model has loaded, so ray tracing now draws";
         EXPECT_EQ(engine.feedback.visibility.meshes_drawn, 0U) << "a traced frame must not run the raster pass";
@@ -370,7 +370,7 @@ TEST(Integration, SceneTargetsAreOneSetOfTheDrawnRasterPath)
     expect_targets_of(RasterizationMode::Forward, "forward at a smaller extent");
 
     // A traced frame keeps the picked raster path's but SSAO's prepass: without a TLAS the same pick draws raster.
-    if (engine.renderer->supportsHardwareRaytracing()) {
+    if (engine.renderer->tracesRays()) {
         // One path per pixel and frame: the targets are measured, not the image.
         renderer_vars.pathTracingSamplesPerPixel = 1;
         renderer_vars.pathTracingMaxBounces = 1;
@@ -481,7 +481,7 @@ TEST(Integration, FeatureTargetsExistOnlyWhileTheirFeatureDraws)
                                                                  "device";
 
     // The history and the traced depth, 20 B/px, exist while a traced mode draws.
-    if (engine.renderer->supportsHardwareRaytracing()) {
+    if (engine.renderer->tracesRays()) {
         renderer_vars.pathTracingSamplesPerPixel = 1;
         renderer_vars.pathTracingMaxBounces = 1;
         renderer_vars.pathTracing = true;
@@ -601,7 +601,7 @@ TEST(Integration, SceneTargetsFollowTheRenderScale)
     run_frames(engine, 1, "deferred with clouds at three quarters, recreated");
     expect_scaled(0.75F, full_deferred, "deferred with clouds at three quarters after a swapchain recreation");
 
-    if (engine.renderer->supportsHardwareRaytracing()) {
+    if (engine.renderer->tracesRays()) {
         // The traced targets exist only while a traced mode draws, so their full-scale bytes come from a traced frame.
         renderer_vars.rasterizationMode = RasterizationMode::Forward;
         renderer_vars.render_scale = 1.0F;

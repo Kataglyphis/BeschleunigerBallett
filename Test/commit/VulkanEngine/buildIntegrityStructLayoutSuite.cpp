@@ -60,6 +60,7 @@ using Kataglyphis::VulkanRendererInternals::PushConstantPose;
 using Kataglyphis::VulkanRendererInternals::PushConstantPost;
 using Kataglyphis::VulkanRendererInternals::PushConstantRasterizer;
 using Kataglyphis::VulkanRendererInternals::PushConstantRaytracing;
+using Kataglyphis::VulkanRendererInternals::PushConstantRaytracingBvh;
 using Kataglyphis::VulkanRendererInternals::SceneUBO;
 
 constexpr uint32_t kOpName = 5;
@@ -501,6 +502,32 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
           { { "clear_color", offsetof(PushConstantRaytracing, clear_color) } },
           sizeof(PushConstantRaytracing),
           alignof(PushConstantRaytracing) },
+        { "PushConstantRaytracingBvh_std430",
+          { { "width", offsetof(PushConstantRaytracingBvh, width) },
+            { "height", offsetof(PushConstantRaytracingBvh, height) },
+            { "tile_x", offsetof(PushConstantRaytracingBvh, tile_x) },
+            { "tile_y", offsetof(PushConstantRaytracingBvh, tile_y) },
+            { "tile_width", offsetof(PushConstantRaytracingBvh, tile_width) },
+            { "tile_height", offsetof(PushConstantRaytracingBvh, tile_height) } },
+          sizeof(PushConstantRaytracingBvh),
+          alignof(PushConstantRaytracingBvh) },
+        // Rust writes bvh_rays.slang's three records, so these are kataglyphis_assets's sizes, which its tests pin.
+        { "BvhNode_std430", { { "lo", 0 }, { "first", 12 }, { "hi", 16 }, { "count", 28 } }, 32, 4 },
+        { "BvhNode_natural", { { "lo", 0 }, { "first", 12 }, { "hi", 16 }, { "count", 28 } }, 32, 4 },
+        { "TraceTriangle_natural",
+          { { "p0", 0 }, { "primitive", 12 }, { "p1", 16 }, { "range", 28 }, { "p2", 32 }, { "unused", 44 } },
+          48,
+          4 },
+        { "TraceInstance_std430",
+          { { "world_to_object", 0 },
+            { "object_to_world", 48 },
+            { "nodes", 96 },
+            { "triangles", 104 },
+            { "first_object", 112 },
+            { "unused", 116 } },
+          128,
+          8,
+          { { "world_to_object", 16 }, { "object_to_world", 16 }, { "unused", 4 } } },
         { "ShadowPushConstants_std430",
           // The host's cascadeIndex carries the shader's objectIndex (makeShadowPush); what must agree is the offset.
           { { "model", offsetof(ShadowPushConstants, model) },

@@ -172,7 +172,7 @@ The Slang modules under `common/` that entry points import and never emit direct
   `fetch_object_description`/`fetch_material` lookups on it. Spirv only: the
   raster (`rasterizer.slang`, `deferred.slang`, `shadow_map.slang`),
   closest-hit/any-hit ray tracing (`raytrace.rchit.slang`,
-  `raytrace.rahit.slang`) and path tracing (`path_tracing.slang`) entry points.
+  `raytrace.rahit.slang`, `ray_traced_bvh.slang`) and path tracing (`path_tracing.slang`) entry points.
 - `Resources/ShadersSlang/common/material_rules.slang` — the binding-free glue from the fetched
   `ObjMaterial` to OxidANT's `third_party/OxidANT/shaders/common/gltf_material.slang` (below). It holds `roughness_factor` (the OBJ shininess fallback), `material_metallic_roughness`
   (glTF SS3.9.2 G=roughness/B=metallic channel swizzle), `material_masked_out`
@@ -196,7 +196,7 @@ The Slang modules under `common/` that entry points import and never emit direct
 - `third_party/OxidANT/shaders/common/path_integrator.slang` — both renderers' path tracer. `trace_path` walks one path over an `ITracedScene`, which gives the closest hit, the
   shadow ray, the camera and bounce skies, the sun, the punctual lights and the
   furnace. `path_tracing.slang` implements it over ray queries
-  (`EnginePathScene`), OxidANT's `third_party/OxidANT/shaders/tracer/trace_shading.slang` over
+  or `bvh_walk` (`EnginePathScene`), OxidANT's `third_party/OxidANT/shaders/tracer/trace_shading.slang` over
   `bvh_traverse` (`TracerScene`). One closest-hit and one shadow-ray call site
   per kernel, because SwiftShader inlines a whole traversal per site. The
   clouds' depth ray takes the path loop's first pass (`PathDepth`). Both.
@@ -214,11 +214,21 @@ The Slang modules under `common/` that entry points import and never emit direct
   read from the baked maps by `iblParams.z`.
   `SkyBox::skyYaw` takes the yaw from OxidANT's `render_core::photo_sun`, which finds the photo's sun once
   per load. Both.
-- `Resources/ShadersSlang/common/traced_hit.slang` — this engine's ray-traced hit. `traced_surface` fetches a committed triangle's vertices and material at
-  level 0 for both `raytrace.rchit.slang` and `path_tracing.slang`. `commit_unmasked_candidates` is the ray queries' MASK test, which an any-hit
-  stage does for the ray-tracing pipeline. Spirv only;
-  `BuildIntegrity.TracedModesShareOneHitFetchAndOneIntegrator` keeps both
-  callers on it.
+- `third_party/OxidANT/shaders/common/bvh_walk.slang` — the walk over the two-level hierarchy that `kataglyphis_assets::bvh`
+  builds. `walk_bvh` finds the closest hit or any hit in an `IBvhScene`, which says where the nodes and triangles lie and
+  whether a masked triangle is cut out there. OxidANT's `bvh_traverse.slang` implements it over WebGPU's storage buffers,
+  `bvh_rays.slang` over this engine's. Both.
+- `Resources/ShadersSlang/common/ray_traversal.slang` — what the traced shaders ask of a scene's rays: `IRayTraversal`'s
+  `closest_hit` and `any_hit`, and the `RayHit` they return. Shading code calls the interface, so it is written once for
+  both of the next two. Spirv only.
+- `Resources/ShadersSlang/common/ray_queries.slang` — `IRayTraversal` over the device's acceleration structures.
+  `commit_unmasked_candidates` is the ray queries' MASK test, which an any-hit stage does for the ray-tracing pipeline.
+  Spirv only.
+- `Resources/ShadersSlang/common/bvh_rays.slang` — `IRayTraversal` over `bvh_walk`, for a device without ray tracing
+  ([Path Tracing](path-tracing.md#without-ray-tracing-hardware)). Spirv only.
+- `Resources/ShadersSlang/common/traced_hit.slang` — this engine's ray-traced hit. `traced_surface` fetches a hit triangle's
+  vertices and material at level 0 for `raytrace.rchit.slang`, `ray_traced_bvh.slang` and `path_tracing.slang`. Spirv
+  only; `BuildIntegrity.TracedModesShareOneHitFetchAndOneIntegrator` keeps the callers on it.
 - `Resources/ShadersSlang/common/cascaded_shadow.slang` — this engine's map binding and
   `calc_cascaded_shadow` over OxidANT's `cascade_visibility.slang`. Spirv only:
   the raster and deferred lighting paths (`rasterizer.slang`, `deferred.slang`).
@@ -261,9 +271,9 @@ The Slang modules under `common/` that entry points import and never emit direct
   outputs and the deferred G-buffer's emission, the ray-generation store, and
   the path tracer's per-sample sum and output store. In OxidANT the forward
   pass, the sky, bloom and the tracer. Both.
-- `Resources/ShadersSlang/common/alpha_test.slang` — the glTF MASK alpha test for ray queries, in `raytrace.rahit.slang`'s any-hit shader and `traced_hit.slang`'s
+- `Resources/ShadersSlang/common/alpha_test.slang` — the glTF MASK alpha test for ray queries, in `raytrace.rahit.slang`'s any-hit shader, in `ray_queries.slang`'s
   `commit_unmasked_candidates`, the ray-query candidate loop the path tracer
-  runs for want of an any-hit stage. Spirv only.
+  runs for want of an any-hit stage, and in `bvh_rays.slang`. Spirv only.
 - `third_party/OxidANT/shaders/common/volumetric_clouds.slang` — the volumetric clouds. It holds the noise volume's texel (`noise_volume_texel`), `cloud_unpack` of the SceneUBO's four
   cloud `vec4`s, the axis-aligned box test, density, the light's optical
   depth (`light_optical_depth`), the sun's multiple-scattering octaves, the sky ambient (`CloudAmbient`) and `march_clouds`. The march stops at the scene

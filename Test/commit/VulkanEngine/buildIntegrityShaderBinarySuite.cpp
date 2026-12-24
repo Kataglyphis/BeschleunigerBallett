@@ -365,9 +365,9 @@ TEST(BuildIntegrity, UniformIndexTwinsDeclareNoNonUniformIndexing)
             }
         }
         if (!declares) { continue; }
-        // Without the feature VulkanDevice.cpp turns hardware RT off, and with it ray tracing and path tracing.
+        // Without the feature rayTraversalFor() is None, so neither the hardware nor a compute pass traces.
         const bool ray_tracing_stage = info->execution_model >= 5313 && info->execution_model <= 5318;
-        if (ray_tracing_stage || file.starts_with("path_tracing/")) { continue; }
+        if (ray_tracing_stage || file.starts_with("path_tracing/") || file.starts_with("raytracing/")) { continue; }
         const std::string twin =
           (source.parent_path() / (source.stem().string() + kTwinSuffix + ".slang")).generic_string();
         if (!manifest->spirv_entries.contains({ twin, entry })) {
@@ -753,6 +753,8 @@ TEST(BuildIntegrity, SharedConstantsMatchTheCompiledHostValues)
     EXPECT_EQ(shader.at("SKYBOX_CUBEMAP_BINDING"), SKYBOX_CUBEMAP_BINDING);
     EXPECT_EQ(shader.at("SKY_VIEW_BINDING"), SKY_VIEW_BINDING);
     EXPECT_EQ(shader.at("DENOISE_TRACED_BINDING"), DENOISE_TRACED_BINDING);
+    EXPECT_EQ(shader.at("TRACE_NODES_BINDING"), TRACE_NODES_BINDING);
+    EXPECT_EQ(shader.at("TRACE_INSTANCES_BINDING"), TRACE_INSTANCES_BINDING);
     EXPECT_EQ(shader.at("GBUFFER_NORMAL_BINDING"), GBUFFER_NORMAL_BINDING);
     EXPECT_EQ(shader.at("GBUFFER_ALBEDO_BINDING"), GBUFFER_ALBEDO_BINDING);
     EXPECT_EQ(shader.at("GBUFFER_MATERIAL_BINDING"), GBUFFER_MATERIAL_BINDING);

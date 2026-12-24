@@ -21,6 +21,7 @@ import kataglyphis.vulkan.mesh;
 import kataglyphis.vulkan.model_rig;
 import kataglyphis.vulkan.vertex;
 import kataglyphis.vulkan.sampler_builder;
+import kataglyphis.vulkan.trace_meshes;
 import kataglyphis.vulkan.upload_queue;
 
 using namespace Kataglyphis;
@@ -45,6 +46,7 @@ void Model::cleanUp()
     for (Mesh &m : meshes) { m.cleanUp(); }
     meshes.clear();
     rig.reset();
+    traceMeshes.reset();
 }
 
 void Model::add_new_mesh(const std::shared_ptr<VulkanDevice> &vulkan_device,
@@ -78,6 +80,7 @@ PoseChange Model::pose(const AnimationClock &clock)
                 mesh->setPose(poses[i].bounds, poses[i].winding);
             }
         }
+        if (traceMeshes != nullptr) { traceMeshes->poseChanged(); }
     }
     if (change.lights) { punctualLights = rig->getAnimator().lights(); }
     return change;

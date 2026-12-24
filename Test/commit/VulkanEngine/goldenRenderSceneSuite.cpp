@@ -221,7 +221,7 @@ TEST(GoldenRender, AddedModelAppearsInPathTracing)
     ScopedModelOverride rig(SHADOW_RIG_MODEL);
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) {
+    if (!harness.renderer->tracesRays()) {
         GTEST_SKIP() << "Hardware raytracing unsupported; path tracing unavailable.";
     }
 
@@ -310,7 +310,7 @@ TEST(GoldenRender, ReloadedModelIsVisibleInPathTracing)
     ScopedModelOverride rig(SHADOW_RIG_MODEL);
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) {
+    if (!harness.renderer->tracesRays()) {
         GTEST_SKIP() << "Hardware raytracing unsupported; path tracing unavailable.";
     }
 
@@ -430,7 +430,7 @@ TEST(GoldenRender, TracedSecondModelResolvesItsOwnMeshAndTextures)
     ScopedModelOverride first_model(first->string().c_str());
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
+    if (!harness.renderer->tracesRays()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
 
     auto &renderer_vars = harness.useForwardRaster();
     renderer_vars.pathTracingSamplesPerPixel = 2;
@@ -518,7 +518,7 @@ struct NamedMode
 std::vector<NamedMode> drawable_modes(const EngineHarness &harness)
 {
     std::vector<NamedMode> modes{ { DrawnMode::Forward, "forward" }, { DrawnMode::Deferred, "deferred" } };
-    if (harness.renderer->supportsHardwareRaytracing()) {
+    if (harness.renderer->tracesRays()) {
         modes.push_back({ DrawnMode::RayTraced, "ray traced" });
         modes.push_back({ DrawnMode::PathTraced, "path traced" });
     }
@@ -887,7 +887,7 @@ TEST(GoldenRender, APoseRestartsThePathTracedMeanAndAHeldOneConverges)
 
     ScopedModelOverride scene(moving_parts().c_str());
     EngineHarness harness;
-    if (!harness.renderer->supportsHardwareRaytracing()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
+    if (!harness.renderer->tracesRays()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
     draw_in(harness, DrawnMode::PathTraced);
     harness.settings.renderer.pathTracingSamplesPerPixel = 1;
     harness.settings.scene.animation = AnimationClock{ .playing = false, .timeS = 0.5F };
@@ -1031,7 +1031,7 @@ TEST(GoldenRender, GuiInputSweepNeverCrashesOrLosesTheDevice)
 
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    const bool rt_supported = harness.renderer->supportsHardwareRaytracing();
+    const bool rt_supported = harness.renderer->tracesRays();
 
     harness.render_frames(WARMUP_FRAMES);
     ASSERT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost while warming up.";

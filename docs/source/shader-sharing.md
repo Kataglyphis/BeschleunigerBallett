@@ -65,8 +65,10 @@ emit, so sharing goes through Slang's module system, not textual `#include`:
   `third_party/OxidANT/shaders/forward/forward_lighting.slang` is the WebGPU forward and G-buffer lighting.
   `third_party/OxidANT/shaders/forward/frame_sun.slang` is the frame, cascades and clouds it shares with the fog's
   volume. The compute tracers have `third_party/OxidANT/shaders/tracer/bvh_traverse.slang` and
-  `third_party/OxidANT/shaders/tracer/trace_shading.slang`. Slang finds them in the importer's own directory. They
-  compile to WGSL only, and the reachable-function gate follows those imports as it does `common/`.
+  `third_party/OxidANT/shaders/tracer/trace_shading.slang`. They compile to WGSL only.
+  `Resources/ShadersSlang/raytracing/ray_traced.slang` is the light of this engine's ray-traced mode, for the closest-hit
+  shader and the compute pass, SPIR-V only. Slang finds them in the importer's own directory, and the reachable-function
+  gate follows those imports as it does `common/`.
 
 ## What is wired today
 
@@ -121,11 +123,13 @@ tonemap shader.
 | `third_party/OxidANT/shaders/occlusion_bbox/occlusion_bbox.slang` | wgsl |
 | `Resources/ShadersSlang/path_tracing/denoise_show.slang` | spirv |
 | `Resources/ShadersSlang/path_tracing/path_tracing.slang` | spirv |
+| `Resources/ShadersSlang/path_tracing/path_tracing_bvh.slang` | spirv |
 | `Resources/ShadersSlang/post/post.slang` | spirv |
 | `Resources/ShadersSlang/rasterizer/rasterizer.slang` | spirv |
 | `Resources/ShadersSlang/rasterizer/rasterizer_uniform_index.slang` | spirv |
 | `Resources/ShadersSlang/rasterizer/shadows/shadow_map.slang` | spirv |
 | `Resources/ShadersSlang/rasterizer/shadows/shadow_map_uniform_index.slang` | spirv |
+| `Resources/ShadersSlang/raytracing/ray_traced_bvh.slang` | spirv |
 | `Resources/ShadersSlang/raytracing/raytrace.rahit.slang` | spirv |
 | `Resources/ShadersSlang/raytracing/raytrace.rchit.slang` | spirv |
 | `Resources/ShadersSlang/raytracing/raytrace.rgen.slang` | spirv |
@@ -189,6 +193,8 @@ so a module that only its vector kernel imports still shows both targets.
 | `third_party/OxidANT/shaders/common/bloom_filter.slang` | both |
 | `third_party/OxidANT/shaders/common/brdf.slang` | both |
 | `third_party/OxidANT/shaders/common/brdf_energy_fit.slang` | both |
+| `Resources/ShadersSlang/common/bvh_rays.slang` | spirv |
+| `third_party/OxidANT/shaders/common/bvh_walk.slang` | both |
 | `third_party/OxidANT/shaders/common/camera_ray.slang` | both |
 | `third_party/OxidANT/shaders/common/cascade_visibility.slang` | both |
 | `Resources/ShadersSlang/common/cascaded_shadow.slang` | spirv |
@@ -225,6 +231,8 @@ so a module that only its vector kernel imports still shows both targets.
 | `Resources/ShadersSlang/common/punctual_lights.slang` | spirv |
 | `Resources/ShadersSlang/common/push_constants.slang` | spirv |
 | `Resources/ShadersSlang/common/raster_geometry.slang` | spirv |
+| `Resources/ShadersSlang/common/ray_queries.slang` | spirv |
+| `Resources/ShadersSlang/common/ray_traversal.slang` | spirv |
 | `third_party/OxidANT/shaders/common/scene_depth.slang` | both |
 | `Resources/ShadersSlang/common/scene_fog.slang` | spirv |
 | `Resources/ShadersSlang/common/scene_types.slang` | spirv |

@@ -12,6 +12,19 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Added (2026-12-24, traced modes without ray-tracing hardware)
+
+- **Ray tracing and path tracing now also run on a GPU without ray tracing.** The rays then walk a hierarchy built on the
+  CPU, in compute shaders. OxidANT builds and walks it, as for the WebGPU renderer. A GPU with ray tracing keeps its hardware.
+- Cut-outs, moved models and playing clips work the same way. The GPU needs non-uniform texture indexing and buffer
+  device addresses; the Raspberry Pi 5 has neither the first nor the texture slots, so it stays on raster.
+- `KATAGLYPHIS_FORCE_COMPUTE_BVH=1` takes the compute way on any GPU that can. Three goldens draw one scene
+  both ways.
+
+### Fixed (2026-12-24, animated models)
+
+- An animated model whose upload finds no staging memory now stands still. Before, it could read a buffer nobody wrote.
+
 ### Added (2026-12-24, HDR output)
 
 - **The engine shows highlights brighter than white on an HDR display.** POST has a new "HDR" switch, off by default, with

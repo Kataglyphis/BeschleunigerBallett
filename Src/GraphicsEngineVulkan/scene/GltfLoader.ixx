@@ -26,6 +26,7 @@ import kataglyphis.vulkan.obj_material;
 import kataglyphis.vulkan.vertex;
 // Re-exported: getRig() returns a ParsedRig.
 export import kataglyphis.vulkan.model_rig;
+import kataglyphis.vulkan.trace_meshes;
 // Re-exported: setUploadQueue takes an UploadQueue.
 export import kataglyphis.vulkan.upload_queue;
 // Re-exported: MeshRange appears in getMeshRanges()'s return type, so consumers
@@ -44,6 +45,8 @@ struct GltfLoadOptions
     bool mikktspaceTangents = false;
     /// The block families the device samples: a KTX2 arrives as their blocks, transcoded once, else as RGBA8.
     BlockSupport blocks{};
+    /// Also builds what a compute pass traces, for a device without ray tracing.
+    bool traceBvh = false;
 };
 
 /// One texture slot as parseCpu leaves it: a mip chain, level 0 first and packed back to back, of RGBA8 texels halving
@@ -215,6 +218,7 @@ class GltfLoader
     SceneMetadata metadata;
     std::shared_ptr<const ParsedRig> rig;
     std::shared_ptr<const SkyOccluders> skyOccluders;
+    std::shared_ptr<const ParsedTraceMeshes> traceMeshes;
     std::thread::id textureDecodeThread;
     std::size_t uploadSubmits = 0;
     std::string parseError;

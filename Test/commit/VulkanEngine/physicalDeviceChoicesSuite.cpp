@@ -222,6 +222,37 @@ TEST(PhysicalDeviceChoicesUnit, EachMaterialChoiceLogsTheFeatureItLacks)
     EXPECT_NE(uniform, non_uniform);
 }
 
+TEST(PhysicalDeviceChoicesUnit, RaysTakeTheHardwareWhereItIsAndTheComputeBvhWhereOnlyItsFeaturesAre)
+{
+    using Kataglyphis::RayTraversal;
+    using Kataglyphis::rayTraversalFor;
+    EXPECT_EQ(rayTraversalFor({ .hardware = true, .textureArrays = true, .bufferDeviceAddress = true }),
+      RayTraversal::Hardware);
+    EXPECT_EQ(rayTraversalFor({ .hardware = true, .textureArrays = true, .bufferDeviceAddress = true }, true),
+      RayTraversal::ComputeBvh)
+      << "the knob must let one device draw through both traversals";
+    EXPECT_EQ(rayTraversalFor({ .hardware = false, .textureArrays = true, .bufferDeviceAddress = true }),
+      RayTraversal::ComputeBvh);
+    // The compute pass reads any mesh's texture and vertices at a hit, so neither feature is optional to it.
+    EXPECT_EQ(
+      rayTraversalFor({ .hardware = false, .textureArrays = false, .bufferDeviceAddress = true }), RayTraversal::None);
+    EXPECT_EQ(
+      rayTraversalFor({ .hardware = false, .textureArrays = true, .bufferDeviceAddress = false }), RayTraversal::None);
+    EXPECT_EQ(rayTraversalFor({}, true), RayTraversal::None) << "the knob must not promise what the device lacks";
+}
+
+TEST(PhysicalDeviceChoicesUnit, EachRayTraversalLogsALineOfItsOwn)
+{
+    using Kataglyphis::RayTraversal;
+    using Kataglyphis::rayTraversalLogLine;
+    const std::string_view hardware = rayTraversalLogLine(RayTraversal::Hardware);
+    const std::string_view compute = rayTraversalLogLine(RayTraversal::ComputeBvh);
+    const std::string_view none = rayTraversalLogLine(RayTraversal::None);
+    EXPECT_NE(hardware.find("acceleration structures"), std::string_view::npos);
+    EXPECT_NE(compute.find("BVH"), std::string_view::npos);
+    EXPECT_NE(none.find("off"), std::string_view::npos);
+}
+
 TEST(QueueFamilyIndicesUnit, CreatesNoQueueOnTheComputeFamily)
 {
     using Kataglyphis::VulkanRendererInternals::QueueFamilyIndices;

@@ -49,6 +49,8 @@ class UploadBatch
     /// Records a copy of `byteCount` bytes into `target`, which the caller created; the ring bytes to fill before the
     /// next stage, or empty when there is no room or command buffer. A failed submit leaves the buffer unwritten.
     [[nodiscard]] std::span<std::byte> stageBuffer(vk::Buffer target, vk::DeviceSize byteCount);
+    /// Creates `target` as a device-local copy of `data` that shaders read by the address returned; 0 when it failed.
+    vk::DeviceAddress stageStorage(VulkanBuffer &target, const char *name, std::span<const std::byte> data);
 
     [[nodiscard]] std::size_t stagedCount() const { return staged_count; }
     [[nodiscard]] std::size_t submitCount() const { return submit_count; }

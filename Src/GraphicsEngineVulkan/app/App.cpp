@@ -68,7 +68,7 @@ auto Kataglyphis::App::run(const AppOptions &options) -> AppOutcome
       vulkan_renderer.vulkanInstance(),
       vulkan_renderer.editorFormat(),
       vulkan_renderer.swapChainImageCount());
-    gui->setUserSelectionForRRT(vulkan_renderer.supportsHardwareRaytracing());
+    gui->setUserSelectionForRRT(vulkan_renderer.tracesRays());
     vulkan_renderer.setNotice(options.startupNotice);
     // Rust's viewer starts at the preset its adapter's class gets natively, so this one does too.
     const std::shared_ptr<Kataglyphis::VulkanDevice> device = vulkan_renderer.sharedDevice();

@@ -315,7 +315,7 @@ TEST(GoldenRender, MaskCardDiscardsCutoutTexelsInRaytracing)
     ScopedModelOverride rig(SHADOW_RIG_MODEL);
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
+    if (!harness.renderer->tracesRays()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
 
     auto &renderer_vars = harness.settings.renderer;
     renderer_vars.raytracing = true;
@@ -420,7 +420,7 @@ TEST(GoldenRender, PathTracedMaskCardShowsItsCutout)
     ScopedModelOverride rig(SHADOW_RIG_MODEL);
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) {
+    if (!harness.renderer->tracesRays()) {
         GTEST_SKIP() << "Hardware raytracing unsupported; path tracing unavailable.";
     }
 
@@ -934,7 +934,7 @@ TEST(GoldenRender, EmissiveOnTexCoord1FollowsTheSecondUvSetInEveryMode)
     };
     std::vector<Mode> modes = { { "forward", RasterizationMode::Forward, false, false },
         { "deferred", RasterizationMode::Deferred, false, false } };
-    if (harness.renderer->supportsHardwareRaytracing()) {
+    if (harness.renderer->tracesRays()) {
         modes.push_back({ "ray traced", RasterizationMode::Forward, true, false });
         modes.push_back({ "path traced", RasterizationMode::Forward, false, true });
     } else {
@@ -1098,7 +1098,7 @@ void expect_ramp_in_every_mode(EngineHarness &harness, const char *lost)
     EXPECT_GT(cube_ramp_spread(harness, "forward"), 80.0) << "forward: the cube shows no ramp - " << lost;
     renderer_vars.rasterizationMode = RasterizationMode::Deferred;
     EXPECT_GT(cube_ramp_spread(harness, "deferred"), 80.0) << "deferred: the cube shows no ramp - " << lost;
-    if (harness.renderer->supportsHardwareRaytracing()) {
+    if (harness.renderer->tracesRays()) {
         renderer_vars.raytracing = true;
         EXPECT_GT(cube_ramp_spread(harness, "ray traced"), 80.0) << "ray traced: the cube shows no ramp - " << lost;
     }
@@ -1299,7 +1299,7 @@ TEST(GoldenRender, NormalMappedBackFaceFlipsItsWholeTangentFrame)
     };
     std::vector<Mode> modes = { Mode{ "forward", RasterizationMode::Forward, false, false, SETTLE_FRAMES },
         Mode{ "deferred", RasterizationMode::Deferred, false, false, SETTLE_FRAMES } };
-    if (harness.renderer->supportsHardwareRaytracing()) {
+    if (harness.renderer->tracesRays()) {
         modes.push_back(Mode{ "ray traced", RasterizationMode::Forward, true, false, SETTLE_FRAMES });
         modes.push_back(Mode{ "path traced", RasterizationMode::Forward, false, true, 12 });
     }
@@ -1378,7 +1378,7 @@ TEST(GoldenRender, TwoChannelNormalMapShadesAsItsThreeChannelTwin)
     };
     std::vector<Mode> modes = { Mode{ "forward", RasterizationMode::Forward, false, false, SETTLE_FRAMES },
         Mode{ "deferred", RasterizationMode::Deferred, false, false, SETTLE_FRAMES } };
-    if (harness.renderer->supportsHardwareRaytracing()) {
+    if (harness.renderer->tracesRays()) {
         modes.push_back(Mode{ "ray traced", RasterizationMode::Forward, true, false, SETTLE_FRAMES });
         modes.push_back(Mode{ "path traced", RasterizationMode::Forward, false, true, 12 });
     }
@@ -1458,7 +1458,7 @@ TEST(GoldenRender, MirroredModelKeepsItsWindingAndNormalMapRelief)
     };
     std::vector<Mode> modes = { Mode{ "forward", RasterizationMode::Forward, false, false, SETTLE_FRAMES },
         Mode{ "deferred", RasterizationMode::Deferred, false, false, SETTLE_FRAMES } };
-    if (harness.renderer->supportsHardwareRaytracing()) {
+    if (harness.renderer->tracesRays()) {
         modes.push_back(Mode{ "ray traced", RasterizationMode::Forward, true, false, SETTLE_FRAMES });
         modes.push_back(Mode{ "path traced", RasterizationMode::Forward, false, true, 12 });
     }

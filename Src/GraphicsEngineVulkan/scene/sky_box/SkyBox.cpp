@@ -394,7 +394,7 @@ void SkyBox::recordTracedDraw(vk::CommandBuffer commandBuffer,
       buildImageMemoryBarrier(target,
         vk::ImageLayout::eGeneral,
         vk::ImageLayout::eColorAttachmentOptimal,
-        vk::PipelineStageFlagBits2::eRayTracingShaderKHR,
+        device->tracingStages(),
         vk::AccessFlagBits2::eShaderStorageWrite,
         vk::PipelineStageFlagBits2::eColorAttachmentOutput,
         vk::AccessFlagBits2::eColorAttachmentRead | vk::AccessFlagBits2::eColorAttachmentWrite));

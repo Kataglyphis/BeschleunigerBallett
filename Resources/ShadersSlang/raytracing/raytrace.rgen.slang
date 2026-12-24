@@ -1,9 +1,7 @@
 import camera_ray;
 import scene_types;
+import ray_traced;
 import rt_types;
-import hdr_safe;
-import scene_depth;
-import scene_fog;
 
 [vk::binding(globalUBO_BINDING, 0)] ConstantBuffer<GlobalUBO> globalUBO;
 [vk::binding(sceneUBO_BINDING, 0)] ConstantBuffer<SceneUBO> sceneUBO;
@@ -42,16 +40,8 @@ void rgen_main()
         ray,
         payload);
 
-    float3 color = payload.hit_value;
-    // NDC depth for the clouds; the far plane's on a miss, like a cleared depth buffer. The sky brings its own fog.
-    float tracedNdcDepth = FAR_DEPTH;
-    if (payload.is_hit > 0.5)
-    {
-        float3 position = ray.Origin + ray.Direction * payload.hit_t;
-        color = through_fog(sceneUBO, color, position);
-        float4 clip = mul(globalUBO.projection, mul(globalUBO.view, float4(position, 1.0)));
-        tracedNdcDepth = clip.z / clip.w;
-    }
-    image[DispatchRaysIndex().xy] = float4(hdr_safe(color), payload.is_hit);
-    tracedDepth[DispatchRaysIndex().xy] = tracedNdcDepth;
+    RayTracedPixel pixel = ray_traced_pixel(globalUBO, sceneUBO, payload.hit_value, payload.is_hit > 0.5,
+        ray.Origin + ray.Direction * payload.hit_t);
+    image[DispatchRaysIndex().xy] = pixel.color;
+    tracedDepth[DispatchRaysIndex().xy] = pixel.depth;
 }
