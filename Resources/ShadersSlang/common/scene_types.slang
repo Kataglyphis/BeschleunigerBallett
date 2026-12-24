@@ -6,6 +6,7 @@ __exported import shared_constants;
 // ObjMaterial.alphaMode's values, which C++ includes too.
 __exported import alpha_mode;
 import fog;
+import sky_visibility;
 
 // Vertex layout (matches Src/shared/scene/Vertex.hpp).
 struct Vertex

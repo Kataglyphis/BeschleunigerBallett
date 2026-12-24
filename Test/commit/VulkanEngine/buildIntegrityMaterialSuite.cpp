@@ -331,7 +331,8 @@ TEST(BuildIntegrity, EmissiveIsConsumedByEveryShadingPath)
     const auto deferred_text_opt = readFileText(deferred_path);
     ASSERT_TRUE(deferred_text_opt.has_value()) << "could not open " << deferred_path.string();
     const std::string &deferred_text = *deferred_text_opt;
-    EXPECT_NE(deferred_text.find("surface.emissive = hdr_safe(resolved_emission(obj, material, In.texCoords, mipBias))"),
+    EXPECT_NE(
+      deferred_text.find("surface.emissive = hdr_safe(resolved_emission(obj, material, In.texCoords, mipBias))"),
       std::string::npos)
       << "deferred.slang's geometry pass no longer packs resolved_emission() into the G-buffer. " << kFailureMessage;
     EXPECT_NE(deferred_text.find("ambient, s.emissive),"), std::string::npos)

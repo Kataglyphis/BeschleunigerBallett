@@ -64,12 +64,9 @@ std::unique_ptr<Kataglyphis::Texture> createVolumeTexture(const std::shared_ptr<
       vk::ImageLayout::eTransferDstOptimal,
       1,
       vk::ImageAspectFlagBits::eColor);
-    const vk::BufferImageCopy region{ 0,
-        0,
-        0,
-        vk::ImageSubresourceLayers{ vk::ImageAspectFlagBits::eColor, 0, 0, 1 },
-        vk::Offset3D{ 0, 0, 0 },
-        extent };
+    const vk::BufferImageCopy region{
+        0, 0, 0, vk::ImageSubresourceLayers{ vk::ImageAspectFlagBits::eColor, 0, 0, 1 }, vk::Offset3D{ 0, 0, 0 }, extent
+    };
     commandBuffer.copyBufferToImage(
       staging.getBuffer(), texture->getImage(), vk::ImageLayout::eTransferDstOptimal, region);
     texture->getVulkanImage().transitionImageLayout(commandBuffer,

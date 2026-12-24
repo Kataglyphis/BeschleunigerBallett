@@ -2009,8 +2009,7 @@ TEST(GoldenRender, TemporalAaKeepsAHalfScaleScenesTextureDetail)
         texture["extensions"]["KHR_texture_transform"]["scale"] = { repeats, repeats };
         make_card_scene(gltf,
           { material },
-          { { 0U,
-            card_node(glm::vec3(0.0F), glm::vec3(kWallWidth, 0.0F, 0.0F), glm::vec3(0.0F, kWallWidth, 0.0F)) } });
+          { { 0U, card_node(glm::vec3(0.0F), glm::vec3(kWallWidth, 0.0F, 0.0F), glm::vec3(0.0F, kWallWidth, 0.0F)) } });
         nlohmann::json image;
         image["uri"] = kStripes;
         gltf["images"] = nlohmann::json::array({ image });
