@@ -56,9 +56,11 @@ class DenoiseStage
     [[nodiscard]] vk::Buffer tracedBuffer() const
     { return hasTargets() ? pictures.traced.getBuffer() : unused.getBuffer(); }
 
-    // A mean starts over; `onlyTheCamera` when nothing else changed since the last one.
-    void startMean(const glm::mat4 &viewProjection, bool onlyTheCamera)
-    { pictures.view.start(viewProjection, onlyTheCamera); }
+    // A mean starts over; `onlyTheCamera` when nothing else changed since the last one, which held `samples`.
+    void startMean(const glm::mat4 &viewProjection, bool onlyTheCamera, uint64_t samples)
+    { pictures.view.start(viewProjection, onlyTheCamera, samples); }
+    // PathTracingFrame::denoise: 0 while nothing is denoised.
+    [[nodiscard]] uint32_t stream() const { return hasTargets() ? pictures.view.stream() : 0U; }
 
     // Over the picture in `image`, before and after in eShaderReadOnlyOptimal. The image's last frame must be done.
     void recordCommands(vk::CommandBuffer commandBuffer,

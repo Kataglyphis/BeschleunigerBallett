@@ -962,13 +962,34 @@ TEST(GoldenRender, PathTracingBlursACardOffTheLensesFocus)
     EXPECT_LT(blurred, 0.4 * pinhole) << "the lens blurs nothing off its focus";
 }
 
-// The root of the mean squared difference of two HDR pictures' colours.
-double hdr_error(const std::vector<float> &a, const std::vector<float> &b)
+// Which pixels of an HDR picture look like all those around them: no edge runs beside them.
+std::vector<bool> hdr_inside(const std::vector<float> &rgba, uint32_t width, uint32_t height)
+{
+    std::vector<bool> inside(std::size_t{ width } * height, true);
+    for (std::size_t pixel = 0; pixel < inside.size(); ++pixel) {
+        const std::size_t x = pixel % width;
+        const std::size_t y = pixel / width;
+        for (std::size_t row = y - std::min<std::size_t>(y, 1U); row <= std::min<std::size_t>(y + 1U, height - 1U);
+          ++row) {
+            for (std::size_t col = x - std::min<std::size_t>(x, 1U); col <= std::min<std::size_t>(x + 1U, width - 1U);
+              ++col) {
+                for (std::size_t channel = 0; channel < 3U; ++channel) {
+                    const float step = rgba[(((row * width) + col) * 4U) + channel] - rgba[(pixel * 4U) + channel];
+                    if (std::abs(step) >= 0.08F) { inside[pixel] = false; }
+                }
+            }
+        }
+    }
+    return inside;
+}
+
+// The root of the mean squared difference of two HDR pictures' colours, over the pixels `counted` names if it names any.
+double hdr_error(const std::vector<float> &a, const std::vector<float> &b, const std::vector<bool> &counted = {})
 {
     double sum = 0.0;
     std::size_t channels = 0;
     for (std::size_t i = 0; i < a.size() && i < b.size(); ++i) {
-        if (i % 4U == 3U) { continue; }
+        if (i % 4U == 3U || (!counted.empty() && !counted[i / 4U])) { continue; }
         const double step = double{ a[i] } - double{ b[i] };
         sum += step * step;
         ++channels;
@@ -1018,7 +1039,7 @@ TEST(GoldenRender, PathTracingDenoisesAYoungMeanAndLeavesAGrownOneAlone)
     EXPECT_LT(kept, 0.1 * raw) << "the denoiser changes a mean that needs none";
 }
 
-// Under a moving camera each view starts from what the last one found on the same surfaces.
+// Under a moving camera each view starts from what the last one found on the same surfaces; an edge's pixels are no surface.
 TEST(GoldenRender, PathTracingKeepsTheLastViewsLightWhileTheCameraMoves)
 {
     SKIP_WITHOUT_GPU();
@@ -1042,10 +1063,12 @@ TEST(GoldenRender, PathTracingKeepsTheLastViewsLightWhileTheCameraMoves)
     renderer_vars.pathTracingRestartRequested = true;
     harness.render_frames(31);
     const std::vector<float> grown = harness.capture_hdr_frame(width, height);
+    const std::vector<bool> surfaces = hdr_inside(grown, width, height);
+    ASSERT_GT(std::count(surfaces.begin(), surfaces.end(), true), static_cast<std::ptrdiff_t>(surfaces.size() / 2U));
 
     renderer_vars.pathTracingDenoise = true;
     renderer_vars.pathTracingSamplesPerPixel = 1;
-    const double fresh = hdr_error(harness.capture_hdr_frame(width, height), grown);
+    const double fresh = hdr_error(harness.capture_hdr_frame(width, height), grown, surfaces);
     for (int step = 12; step > 0; --step) {
         harness.camera->set_camera_position(goal + glm::vec3(0.02F * static_cast<float>(step), 0.0F, 0.0F));
         harness.render_frame();
@@ -1054,7 +1077,7 @@ TEST(GoldenRender, PathTracingKeepsTheLastViewsLightWhileTheCameraMoves)
     const std::vector<float> arrived = harness.capture_hdr_frame(width, height);
     EXPECT_EQ(harness.feedback.pathTracingAccumulatedSamples, 1U) << "a moved camera kept the raw mean";
     ASSERT_FALSE(harness.renderer->hasDeviceLost());
-    const double moved = hdr_error(arrived, grown);
+    const double moved = hdr_error(arrived, grown, surfaces);
     GTEST_LOG_(INFO) << "one sample off the grown mean: " << fresh << " from nothing, " << moved << " after 12 views";
     EXPECT_LT(moved, 0.8 * fresh) << "the last views' light did not help";
 }

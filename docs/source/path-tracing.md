@@ -306,8 +306,9 @@ is measured from there. A radius of 0 is the pinhole of before, sample for sampl
 "Denoise" (`pathTracingDenoise`, off by default) filters the picture while its mean is young. OxidANT's `denoise.slang`
 does it for both renderers, spatiotemporal variance-guided filtering. The kernel leaves three pictures in one storage
 buffer (`DENOISE_TRACED_BINDING`): the mean with its depth, the first hits' albedo and their normals. `DenoiseStage`
-joins them with what the last view held of the same surfaces, filters along the surfaces in five passes and writes the
-HDR target. The raw mean stays in the history image. A camera move alone keeps the last view (`onlyTheCameraMoved`). The
+joins them with what the last view held of the same surfaces and filters along the surfaces in five passes. One more draws
+the pixels at edges back to their own mean, and the result goes to the HDR target. The raw mean stays in the history image.
+A camera move alone keeps the last view (`onlyTheCameraMoved`), whose random numbers the new one goes on with. The
 stage's buffers take 96 bytes a pixel and exist only while it runs. Where the device cannot bind them whole
 (`maxStorageBufferRange`), the raw mean shows and the log says so.
 
