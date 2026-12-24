@@ -257,7 +257,7 @@ const std::vector<SharedDescriptorBinding> kSharedDescriptorSetBindings = {
     { "rasterizer/rasterizer.slang", "globalUBO" },
     { "rasterizer/rasterizer.slang", "sceneUBO" },
     { "deferred/deferred.slang", "globalUBO" },
-    { "deferred/deferred.slang", "sceneUBO_lighting" },
+    { "deferred/deferred.slang", "sceneUBO" },
     { "deferred/deferred.slang", "inNormal" },
     { "deferred/deferred.slang", "inAlbedo" },
     { "deferred/deferred.slang", "inMaterial" },
