@@ -83,6 +83,8 @@ The Slang modules under `common/` that entry points import and never emit direct
 - `third_party/OxidANT/shaders/common/sun_disk.slang` — the same sun for shadow rays: a direction towards a point of its
   disk (`sun_disk_direction`), and a ray-traced pixel's 4 rays near the rim and one inside, with 11 more where those
   disagree (`sun_ray_point`, `sun_rays_agree`). `raytrace.rchit.slang` and both path tracers import it. Both.
+- `third_party/OxidANT/shaders/common/thin_lens.slang` — depth of field: a camera ray from a point of the lens
+  (`thin_lens_ray`). Both path tracers import it. Both.
 - `third_party/OxidANT/shaders/common/punctual_light.slang` — `KHR_lights_punctual` as both renderers
   shade it. The C++ engine reads it through `Resources/ShadersSlang/common/punctual_lights.slang`,
   which owns set 0's `PUNCTUAL_LIGHTS_BINDING` (a count row, then the four
@@ -111,9 +113,9 @@ The Slang modules under `common/` that entry points import and never emit direct
   the cascades to the scene rect's frustum, not the whole image's. The docks are opaque, and the image's would cost every shown pixel 1.6-1.7x the texel
   size (the default docks at 1200x768), so only ground under them is retried.
 - `third_party/OxidANT/shaders/common/surface_lighting.slang` and `third_party/OxidANT/shaders/common/gbuffer.slang` — the
-  `SurfacePoint`, its f0, how a lit point combines the shadowed sun with the
+  `SurfacePoint`, its reflectance head on and at grazing angles, how a lit point combines the shadowed sun with the
   punctual, ambient and emissive terms. It also holds the G-buffer both deferred paths write and read: rgba16f normal and metallic, whose sign -1 marks unlit.
-  Rgba8 sRGB albedo and occlusion. Rgba16f roughness and emissive. Both.
+  Rgba8 sRGB albedo and occlusion. Rgba16f roughness and emissive. Rgba8 with what the dielectric part reflects. Both.
 - `third_party/OxidANT/shaders/common/cloud_upsample.slang` — the half-resolution cloud march's nearest
   half-texel depth and its depth-weighted four-texel upsample, behind
   `ICloudUpsampleTexels`, which each renderer's pass implements. Both.
@@ -124,6 +126,10 @@ The Slang modules under `common/` that entry points import and never emit direct
   `gtao_upsample` over an `IGtaoTexels`).
   `ssao.slang` runs it; this engine's forward and deferred lighting upsample through
   `Resources/ShadersSlang/common/screen_occlusion.slang`. Both.
+- `third_party/OxidANT/shaders/common/specular_aa.slang` — specular anti-aliasing: the roughness that also spans the normals
+  within a pixel (`roughness_over_pixel`), which the forward and geometry passes shade and store. Both.
+- `third_party/OxidANT/shaders/common/contact_shadow.slang` — the shadows the maps' texels are too coarse for: a walk over
+  the depth towards the sun (`contact_visibility` over an `IContactDepth`). `ssao.slang` runs it too. Both.
 - `third_party/OxidANT/shaders/common/temporal.slang` — temporal anti-aliasing's resolve: the space the frames are
   averaged in (`temporal_shown`, `temporal_radiance`), a pixel's place in the last frame (`temporal_place`), what this
   frame lets the history hold (`temporal_clip`) and its weight (`temporal_frames`). `temporal_resolve` runs them over

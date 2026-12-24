@@ -51,7 +51,12 @@ struct ObjMaterial
     float occlusionStrength;
     float3 occlusion_uv_transform_row0;
     float3 occlusion_uv_transform_row1;
+    float4 dielectric;
 };
+
+// MeshWinding's values in ObjectDescription.hpp, but its 0.
+static const uint WINDING_REVERSED = 1u;
+static const uint WINDING_UNSURE = 2u;
 
 // Matches ObjectDescription.hpp; the uint64_t fields are buffer device addresses.
 struct ObjectDescription
@@ -61,7 +66,7 @@ struct ObjectDescription
     uint64_t material_index_address;
     uint64_t material_address;
     uint texture_offset;
-    uint winding_reversed; // nonzero while a pose mirrors the mesh
+    uint winding; // WINDING_REVERSED or WINDING_UNSURE while a pose mirrors the mesh or some of its joints
 };
 
 // Buffer-reference types: Slang T* maps to SPIR-V PhysicalStorageBuffer.
@@ -121,7 +126,7 @@ struct SceneUBO
     float4 cloudAmbientTop;
     float4 cloudAmbientBottom;
     float4 iblParams; // x: 1 when the skybox's baked maps light the scene, y: the prefiltered map's top mip, z: their yaw about up
-    float4 screenOcclusion; // x: SSAO strength (0 off), y: the depth of a point infinitely far away
+    float4 screenOcclusion; // x: SSAO strength (0 off), y: the depth of a point infinitely far away, z: contact shadows' length (0 off)
     uint4 lightTiles; // xy: the tile grid's tiles across and down, 0 shading every light; zw unused
     float4 cloudShadow; // x: 1 while the clouds shadow the sun, so CLOUD_SHADOW_BINDING holds this frame's bake
     float4 sunDisk; // x: the tangent of the sun's angular radius, 0 for a hard sun

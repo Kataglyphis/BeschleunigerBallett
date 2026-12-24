@@ -5,6 +5,7 @@ import material_fetch;
 import material_textures;
 import gltf_material;
 import path_integrator;
+import vertex_pose;
 
 // The C++ ray-traced hit as both raytrace.rchit.slang and path_tracing.slang shade it, and the ray queries' MASK test.
 
@@ -31,7 +32,7 @@ TracedSurface traced_surface(uint objIndex, uint primitiveID, float2 bary, float
 {
     ObjectDescription obj = fetch_object_description(objIndex);
     // The trace told the side by the posed vertices' winding, which a mirroring pose turns over; raster flips its state.
-    frontFace = frontFace != (obj.winding_reversed != 0u);
+    frontFace = frontFace != (obj.winding == WINDING_REVERSED);
     Vertices* vertices = (Vertices*)obj.vertex_address;
     Indices* indices = (Indices*)obj.index_address;
 
@@ -49,6 +50,7 @@ TracedSurface traced_surface(uint objIndex, uint primitiveID, float2 bary, float
     float3 normalHit = v0.normal * barycentrics.x + v1.normal * barycentrics.y + v2.normal * barycentrics.z;
     // Inverse-transpose = row-multiply worldToObject: mul(v, M), not mul(M, v).
     float3 authoredNormal = normalize(mul(normalHit, (float3x3)worldToObject));
+    frontFace = shows_front(frontFace, obj.winding == WINDING_UNSURE, authoredNormal, -rayDirection);
     // The winding decides the side, as SV_IsFrontFace does in raster; near a silhouette the vertex normal can disagree.
     float3 hitWorldNormal = frontFace ? authoredNormal : -authoredNormal;
     // The triangle's own plane, facing the ray: what the next ray must leave from and stay above.
@@ -99,6 +101,7 @@ TracedSurface traced_surface(uint objIndex, uint primitiveID, float2 bary, float
     s.emissive = resolved_emission_lod0(obj, material, texCoords);
     s.metallic = metallicRoughness.x;
     s.roughness = metallicRoughness.y;
+    s.dielectric = material.dielectric;
     s.occlusion = resolved_occlusion_lod0(obj, material, texCoords);
     // KHR_materials_unlit ends shading at its albedo, before metallic can darken it.
     s.unlit = material.unlit != 0;

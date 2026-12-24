@@ -31,7 +31,7 @@ TEST(BuildIntegrity, ModelLoadingDocDocumentsEveryObjMaterialMember)
     const auto doc_content = readFileText(doc_path);
     ASSERT_TRUE(doc_content.has_value()) << "could not open " << doc_path.string();
 
-    static constexpr std::array<const char *, 22> kObjMaterialMembers{ "diffuse",
+    static constexpr std::array<const char *, 23> kObjMaterialMembers{ "diffuse",
         "emission",
         "shininess",
         "dissolve",
@@ -52,7 +52,8 @@ TEST(BuildIntegrity, ModelLoadingDocDocumentsEveryObjMaterialMember)
         "emissive_uv_transform_row0",
         "emissive_uv_transform_row1",
         "unlit",
-        "alphaTextureID" };
+        "alphaTextureID",
+        "dielectric" };
 
     const auto table_start = doc_content->find("Material fields and where they come from");
     ASSERT_NE(table_start, std::string::npos)

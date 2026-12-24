@@ -539,6 +539,10 @@ class VulkanRenderer
     Kataglyphis::VulkanRendererInternals::SsaoStage ssaoStage;
     // Points SSAO at the forward prepass's and the G-buffer's depth, after either was (re)created.
     void bindSsaoDepths();
+    // ssao.slang runs on a raster frame that shows SSAO or contact shadows.
+    [[nodiscard]] bool ssaoRuns() const;
+    // How far off a contact shadow's caster may stand this frame; 0 without them and without shadows.
+    [[nodiscard]] float contactReach() const;
 
     // Declared before the sky pass, whose sets name its table.
     Kataglyphis::ComputedSky computedSky;

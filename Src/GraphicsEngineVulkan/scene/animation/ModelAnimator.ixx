@@ -6,6 +6,7 @@ module;
 #include <span>
 #include <vector>
 
+#include "ObjectDescription.hpp"
 #include "scene/animation/BridgeTypes.hpp"
 #include "scene/animation/RigTypes.hpp"
 
@@ -24,8 +25,8 @@ export namespace Kataglyphis {
 struct MeshPose
 {
     AABB bounds;
-    /// Its front faces wind the other way than its indices, as a pose that mirrors it leaves them.
-    bool windingReversed = false;
+    /// How the pose winds its front faces against its indices.
+    MeshWinding winding = MeshWinding::Kept;
     /// Its run of the pose's morph weights.
     std::uint32_t firstWeight = 0;
     std::uint32_t weightCount = 0;

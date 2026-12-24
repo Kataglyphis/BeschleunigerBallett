@@ -12,6 +12,35 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Added (2026-12-24, specular anti-aliasing)
+
+- **Highlights no longer sparkle on small or distant round and bumpy surfaces** in the forward and the deferred path. The
+  roughness rises with the normals a pixel spans, by OxidANT's `specular_aa.slang`. Flat surfaces look as before.
+
+### Added (2026-12-24, contact shadows)
+
+- **Contact shadows**, off by default: SHADOWS has "Contact", how far off a caster may stand. A short walk over the depth
+  towards the sun darkens what the shadow maps' texels are too coarse for, in both raster paths. The walk is OxidANT's
+  `contact_shadow.slang`. SSAO's pass runs it and shares its blur, so its two targets are RGBA16F now.
+
+### Added (2026-12-24, glTF's index of refraction and specular)
+
+- **`KHR_materials_ior` and `KHR_materials_specular`** in all four shading paths: glass, plastic and varnish reflect as
+  strongly, and in the tint, their file says. Every dielectric reflected a plain 4 % before, which stays the default.
+  OxidANT reads both extensions. Their textures are not read yet.
+- The G-buffer has a fourth target, RGBA8 (28 bytes a pixel with its depth). `ObjMaterial` is 224 bytes.
+
+
+### Fixed (2026-12-24, joints that mirror)
+
+- **A joint that a clip mirrors no longer turns its part of the skin inside out**, in every render mode. While only some
+  of a skin's joints mirror, raster draws both sides and the normals say which one shows.
+
+### Added (2026-12-24, depth of field in the path tracer)
+
+- **The path tracer has a lens.** PATH TRACING's "Lens radius" and "Focus distance" blur what lies off the focus. 0, the
+  default, is the pinhole of before.
+
 ### Added (2026-12-24, reference pictures from the path tracer)
 
 - **A path-traced picture can end.** "Stop at" ends the mean at that many samples a pixel. The picture stays, and only a

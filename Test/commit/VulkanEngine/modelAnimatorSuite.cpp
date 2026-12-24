@@ -14,6 +14,7 @@
 #include <glm/geometric.hpp>
 #include <glm/glm.hpp>
 
+#include "ObjectDescription.hpp"
 #include "RepoFiles.hpp"
 #include "scene/animation/RigTypes.hpp"
 
@@ -224,12 +225,25 @@ TEST_F(ModelAnimatorUnit, OnlyAPoseThatMirrorsAMeshReversesItsWinding)
         posed.pose(clip, time);
         std::array<bool, 3> flags{};
         const std::vector<MeshPose> poses = posed.meshPoses();
-        for (std::size_t i = 0; i < flags.size(); ++i) { flags[i] = poses[i].windingReversed; }
+        for (std::size_t i = 0; i < flags.size(); ++i) { flags[i] = poses[i].winding == MeshWinding::Reversed; }
         return flags;
     };
     EXPECT_EQ(reversed(kMirrorClip, 0.25F), (std::array{ false, false, false }));
     EXPECT_EQ(reversed(kMirrorClip, 0.75F), (std::array{ true, false, false }));
     EXPECT_EQ(reversed(kMoveClip, 0.75F), (std::array{ false, false, false }));
+}
+
+// skinned_mirroring.gltf: two cubes in one mesh, a joint each, of which the clip mirrors one.
+TEST_F(ModelAnimatorUnit, APoseThatMirrorsSomeJointsLeavesTheWindingUnsure)
+{
+    GltfLoader skinned;
+    ASSERT_TRUE(skinned.parseCpu(oxidantGltfFixture("skinned_mirroring.gltf")));
+    ASSERT_NE(skinned.getRig(), nullptr);
+    ModelAnimator posed = skinned.getRig()->animator;
+    posed.pose(0, 0.25F);
+    EXPECT_EQ(posed.meshPoses().at(0).winding, MeshWinding::Kept);
+    posed.pose(0, 0.75F);
+    EXPECT_EQ(posed.meshPoses().at(0).winding, MeshWinding::Unsure);
 }
 
 TEST_F(ModelAnimatorUnit, ALightOnAMovedNodeMovesWithIt)

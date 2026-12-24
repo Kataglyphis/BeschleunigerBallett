@@ -31,6 +31,8 @@ auto key_for(const DirectionalLightData &light, float sunTanRadius = kSunTanRadi
       4,
       3,
       0.0F,
+      0.0F,
+      5.0F,
       PathTracingSky{},
       PathTracingFurnace{},
       FogParams{});
@@ -146,6 +148,18 @@ TEST(PathTracingHistoryUnit, TheFireflyClampInvalidatesTheHistory)
     EXPECT_TRUE(make_key() != clamped);
 }
 
+// Another lens draws another picture; a pinhole draws the same one at every focus.
+TEST(PathTracingHistoryUnit, TheLensInvalidatesTheHistory)
+{
+    PathTracingHistoryKey wide = make_key();
+    EXPECT_FLOAT_EQ(wide.focusDistance, 0.0F) << "a pinhole's focus restarts the mean";
+    wide.lensRadius = 0.1F;
+    EXPECT_TRUE(make_key() != wide);
+    PathTracingHistoryKey refocused = wide;
+    refocused.focusDistance = 2.0F;
+    EXPECT_TRUE(wide != refocused);
+}
+
 // The editor's White furnace swaps every surface and the sky, so a mean across the toggle blends two scenes.
 TEST(PathTracingHistoryUnit, TheFurnaceAndItsSurfaceInvalidateTheHistory)
 {
@@ -206,6 +220,8 @@ auto key_with_clouds(const std::optional<CloudShadowKey> &clouds) -> PathTracing
       4,
       3,
       0.0F,
+      0.0F,
+      5.0F,
       PathTracingSky{},
       PathTracingFurnace{},
       FogParams{},

@@ -749,6 +749,22 @@ std::vector<SeenPoint> seen_points(EngineHarness &harness, uint32_t width, uint3
     return seen;
 }
 
+// CORNER_SCENE in white, rough dielectric cards.
+std::optional<GltfVariant> write_corner_scene()
+{
+    return write_gltf_variant(EMISSIVE_CARD_MODEL, "kataglyphis_corner.gltf", [](auto &gltf) {
+        const nlohmann::json white = {
+            { "pbrMetallicRoughness",
+              { { "baseColorFactor", { 1.0, 1.0, 1.0, 1.0 } },
+                { "metallicFactor", 0.0 },
+                { "roughnessFactor", 1.0 } } },
+        };
+        std::vector<std::pair<std::size_t, nlohmann::json>> nodes;
+        for (const Quad &quad : CORNER_SCENE) { nodes.emplace_back(0U, card_node(quad.centre, quad.u, quad.v)); }
+        make_card_scene(gltf, { white }, nodes);
+    });
+}
+
 // A point near the corner and the light that rays find left there.
 struct CornerPoint
 {
@@ -835,17 +851,7 @@ TEST(GoldenRender, SsaoLeavesACornerTheLightThatRaysFind)
 {
     SKIP_WITHOUT_GPU();
 
-    const auto corner = write_gltf_variant(EMISSIVE_CARD_MODEL, "kataglyphis_corner.gltf", [](auto &gltf) {
-        const nlohmann::json white = {
-            { "pbrMetallicRoughness",
-              { { "baseColorFactor", { 1.0, 1.0, 1.0, 1.0 } },
-                { "metallicFactor", 0.0 },
-                { "roughnessFactor", 1.0 } } },
-        };
-        std::vector<std::pair<std::size_t, nlohmann::json>> nodes;
-        for (const Quad &quad : CORNER_SCENE) { nodes.emplace_back(0U, card_node(quad.centre, quad.u, quad.v)); }
-        make_card_scene(gltf, { white }, nodes);
-    });
+    const auto corner = write_corner_scene();
     ASSERT_TRUE(corner.has_value()) << "could not write the corner scene";
     const std::string corner_path = corner->string();
     const ScopedModelOverride model_override(corner_path.c_str());
@@ -910,6 +916,80 @@ TEST(GoldenRender, SsaoLeavesACornerTheLightThatRaysFind)
         }
     }
     EXPECT_EQ(validation_errors.errorCount(), 0) << "the occlusion logged a validation error";
+}
+
+// The sun stands behind the wall and the maps end before it: the depth alone darkens the floor as far as the walk reaches.
+TEST(GoldenRender, ContactShadowsDarkenTheFloorAtAWallsFootAndNoFurther)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto corner = write_corner_scene();
+    ASSERT_TRUE(corner.has_value()) << "could not write the corner scene";
+    const std::string corner_path = corner->string();
+    const ScopedModelOverride model_override(corner_path.c_str());
+
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    auto &renderer_vars = harness.useForwardRaster();
+    renderer_vars.ssao_strength = 0.0F;
+    auto &scene_vars = harness.settings.scene;
+    scene_vars.shadows_enabled = true;
+    scene_vars.cascaded_shadow_intensity = 1.0F;
+    scene_vars.shadow_distance = 5.0F;
+    scene_vars.directional_light_radiance = 3.0F;
+    // The sky's light is no contact shadow's to take.
+    scene_vars.directional_light_ambient = 0.0F;
+    scene_vars.directional_light_direction[0] = 0.0F;
+    scene_vars.directional_light_direction[1] = 1.0F;
+    scene_vars.directional_light_direction[2] = -1.0F;
+    scene_vars.camera_fov = 20.0F;
+    harness.camera->set_camera_position(glm::vec3(0.0F, 5.4F, 6.8F));
+    harness.camera->set_orientation(-90.0F, -35.0F);
+    harness.render_frames(WARMUP_FRAMES);
+    const ScopedValidationErrorCounter validation_errors;
+
+    constexpr float REACH = 0.6F;
+    for (const RasterizationMode path : { RasterizationMode::Forward, RasterizationMode::Deferred }) {
+        const char *name = path == RasterizationMode::Forward ? "forward" : "deferred";
+        renderer_vars.rasterizationMode = path;
+        uint32_t width = 0;
+        uint32_t height = 0;
+        const auto capture = [&](float reach) {
+            scene_vars.contact_shadow_length = reach;
+            harness.render_frames(SETTLE_FRAMES);
+            return harness.capture_hdr_frame(width, height);
+        };
+        const std::vector<float> open = capture(0.0F);
+        const std::vector<float> shadowed = capture(REACH);
+        ASSERT_FALSE(harness.renderer->hasDeviceLost());
+        ASSERT_EQ(open.size(), static_cast<std::size_t>(width) * height * 4U);
+        ASSERT_EQ(shadowed.size(), open.size());
+
+        std::size_t near_count = 0;
+        std::size_t far_count = 0;
+        float lightest_near = 0.0F;
+        float darkest_far = 1.0F;
+        for (const SeenPoint &seen : seen_points(harness, width, height)) {
+            if (seen.quad != 0U) { continue; }
+            const float kept = shadowed[seen.pixel * 4U] / open[seen.pixel * 4U];
+            // The share of the walk after which its ray crosses the wall.
+            const float crossing = (seen.point.z + 1.0F) * std::numbers::sqrt2_v<float> / REACH;
+            if (crossing > 0.1F && crossing < 0.5F) {
+                ++near_count;
+                lightest_near = std::max(lightest_near, kept);
+            } else if (crossing > 1.15F) {
+                ++far_count;
+                darkest_far = std::min(darkest_far, kept);
+            }
+        }
+        GTEST_LOG_(INFO) << name << ": the lightest of " << near_count << " near pixels keeps " << lightest_near
+                         << ", the darkest of " << far_count << " far ones " << darkest_far;
+        ASSERT_GT(near_count, 300U) << name;
+        ASSERT_GT(far_count, 300U) << name;
+        EXPECT_LT(lightest_near, 0.05F) << name << ": the wall's foot stays lit";
+        EXPECT_GT(darkest_far, 0.995F) << name << ": the walk darkens the open floor";
+    }
+    EXPECT_EQ(validation_errors.errorCount(), 0) << "the contact shadows logged a validation error";
 }
 
 namespace {
@@ -2024,4 +2104,131 @@ TEST(GoldenRender, AScreenshotUnderTemporalAaIsSmoothAndKeepsTheScreensMean)
                      << " levels, one frame's " << std::sqrt(single_squares / count);
     ASSERT_GT(edge, 1000U) << "the card's edges cross too few pixels";
     EXPECT_LT(shot_squares, 0.05 * single_squares) << "the shot is jagged";
+}
+
+namespace {
+
+constexpr int kBallColumns = 8;
+constexpr int kBallRows = 6;
+constexpr float kBallRadius = 0.05F;
+// In radii of a five pixel ball, no whole number of pixels: every ball lies elsewhere between them.
+constexpr float kBallPitch = 27.37F / 5.0F * kBallRadius;
+
+glm::vec2 ball_centre(int column, int row)
+{
+    return kBallPitch
+           * glm::vec2(static_cast<float>(column) - 0.5F * static_cast<float>(kBallColumns - 1),
+             static_cast<float>(row) - 0.5F * static_cast<float>(kBallRows - 1));
+}
+
+// Polished metal balls side by side at z = 0; false when the files could not be written.
+bool write_balls(const std::filesystem::path &obj)
+{
+    std::filesystem::path material = obj;
+    material.replace_extension(".mtl");
+    std::ofstream(material) << "newmtl metal\nKd 1 1 1\nPm 1\nPr 0.1\n";
+
+    constexpr int kColumns = 48;
+    constexpr int kRows = 24;
+    std::ofstream out(obj);
+    out << "mtllib " << material.filename().string() << "\nusemtl metal\n";
+    int first = 1;
+    for (int ball = 0; ball < kBallColumns * kBallRows; ++ball) {
+        const glm::vec3 centre(ball_centre(ball % kBallColumns, ball / kBallColumns), 0.0F);
+        for (int row = 0; row <= kRows; ++row) {
+            const float theta = std::numbers::pi_v<float> * static_cast<float>(row) / static_cast<float>(kRows);
+            for (int column = 0; column < kColumns; ++column) {
+                const float phi =
+                  2.0F * std::numbers::pi_v<float> * static_cast<float>(column) / static_cast<float>(kColumns);
+                const glm::vec3 n(std::sin(theta) * std::cos(phi), std::cos(theta), std::sin(theta) * std::sin(phi));
+                const glm::vec3 p = centre + n * kBallRadius;
+                out << "v " << p.x << ' ' << p.y << ' ' << p.z << "\nvn " << n.x << ' ' << n.y << ' ' << n.z << '\n';
+            }
+        }
+        const auto corner = [&](int row, int column) {
+            const std::string index = std::to_string(first + row * kColumns + column % kColumns);
+            return ' ' + index + "//" + index;
+        };
+        for (int row = 0; row < kRows; ++row) {
+            for (int column = 0; column < kColumns; ++column) {
+                out << 'f' << corner(row, column) << corner(row, column + 1) << corner(row + 1, column) << "\nf"
+                    << corner(row, column + 1) << corner(row + 1, column + 1) << corner(row + 1, column) << '\n';
+            }
+        }
+        first += (kRows + 1) * kColumns;
+    }
+    return out.good();
+}
+
+}// namespace
+
+// Specular anti-aliasing: a highlight smaller than a pixel gives off the same light wherever it falls between the pixels.
+TEST(GoldenRender, AHighlightSmallerThanAPixelShinesTheSameBetweenThePixels)
+{
+    SKIP_WITHOUT_GPU();
+
+    const Kataglyphis::TestSupport::ScopedTempDir folder("kataglyphis_balls");
+    const std::string balls_path = (folder.path() / "balls.obj").string();
+    ASSERT_TRUE(write_balls(balls_path)) << "could not write " << balls_path;
+    const ScopedModelOverride model_override(balls_path.c_str());
+
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    auto &renderer_vars = harness.useForwardRaster();
+    auto &scene_vars = harness.settings.scene;
+    scene_vars.shadows_enabled = false;
+    scene_vars.skybox_enabled = false;
+    scene_vars.directional_light_ambient = 0.0F;
+    scene_vars.directional_light_radiance = 5.0F;
+    // The Sun high behind the camera: its highlight lies well inside each ball.
+    scene_vars.directional_light_direction[0] = 0.3F;
+    scene_vars.directional_light_direction[1] = 0.4F;
+    scene_vars.directional_light_direction[2] = 1.0F;
+    scene_vars.camera_fov = 20.0F;
+    harness.camera->set_orientation(-90.0F, 0.0F);
+    harness.render_frames(WARMUP_FRAMES);
+
+    // As far away as makes a ball's radius five pixels.
+    uint32_t width = 0;
+    uint32_t height = 0;
+    ASSERT_FALSE(harness.capture_hdr_frame(width, height).empty());
+    const float pixel = kBallRadius / 5.0F;
+    harness.camera->set_camera_position(
+      glm::vec3(0.0F, 0.0F, pixel * static_cast<float>(height) / (2.0F * std::tan(glm::radians(10.0F)))));
+
+    for (const RasterizationMode path : { RasterizationMode::Forward, RasterizationMode::Deferred }) {
+        const char *name = path == RasterizationMode::Forward ? "forward" : "deferred";
+        renderer_vars.rasterizationMode = path;
+        harness.render_frames(SETTLE_FRAMES);
+        const std::vector<float> hdr = harness.capture_hdr_frame(width, height);
+        ASSERT_EQ(hdr.size(), static_cast<std::size_t>(width) * height * 4U) << name;
+
+        std::vector<double> light;
+        for (int ball = 0; ball < kBallColumns * kBallRows; ++ball) {
+            const glm::vec2 centre = ball_centre(ball % kBallColumns, ball / kBallColumns) / pixel;
+            const glm::vec2 middle(
+              0.5F * static_cast<float>(width) + centre.x, 0.5F * static_cast<float>(height) - centre.y);
+            constexpr float kReach = 7.0F;
+            double sum = 0.0;
+            for (auto y = static_cast<uint32_t>(middle.y - kReach); y <= static_cast<uint32_t>(middle.y + kReach);
+              ++y) {
+                for (auto x = static_cast<uint32_t>(middle.x - kReach); x <= static_cast<uint32_t>(middle.x + kReach);
+                  ++x) {
+                    // Green: the switched-off sky is a navy that has none.
+                    sum += static_cast<double>(hdr[(static_cast<std::size_t>(y) * width + x) * 4U + 1U]);
+                }
+            }
+            light.push_back(sum);
+        }
+        const auto count = static_cast<double>(light.size());
+        const double mean = std::accumulate(light.begin(), light.end(), 0.0) / count;
+        const double variance = std::accumulate(light.begin(), light.end(), 0.0, [mean](double sum, double each) {
+            return sum + (each - mean) * (each - mean);
+        }) / count;
+        const double spread = std::sqrt(variance) / mean;
+        GTEST_LOG_(INFO) << name << ": a ball gives off " << mean << ", spread " << spread;
+        EXPECT_GT(mean, 0.1) << name << ": the balls are dark";
+        EXPECT_LT(spread, 0.2) << name << ": the highlights sparkle";
+    }
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
 }

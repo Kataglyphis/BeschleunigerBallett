@@ -908,6 +908,58 @@ TEST(GoldenRender, PathTracingStopsAtItsTargetAndSavesTheMeanAsHdr)
     EXPECT_GT(brightest(clamped), 0.1F);
 }
 
+// The card's edges stay as sharp as a pinhole's in the focus plane and blur by the closed form off it.
+TEST(GoldenRender, PathTracingBlursACardOffTheLensesFocus)
+{
+    SKIP_WITHOUT_GPU();
+
+    ScopedModelOverride card(METALLIC_CARD_MODEL);
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    if (!harness.renderer->supportsHardwareRaytracing()) {
+        GTEST_SKIP() << "Hardware raytracing unsupported; path tracing unavailable.";
+    }
+    auto &renderer_vars = harness.settings.renderer;
+    renderer_vars.pathTracing = true;
+    renderer_vars.pathTracingSamplesPerPixel = 16;
+    renderer_vars.pathTracingMaxBounces = 1;
+    // One colour behind the card, so only its edges change along the row.
+    harness.settings.scene.skybox_enabled = false;
+    harness.render_frames(WARMUP_FRAMES);
+    ASSERT_TRUE(harness.feedback.tracingReady) << "no TLAS after the warm-up, so nothing was path traced";
+    constexpr float kDistance = 3.0F;
+    harness.camera->set_camera_position(glm::vec3(0.0F, 0.0F, kDistance));
+    harness.camera->set_orientation(-90.0F, 0.0F);
+
+    uint32_t width = 0;
+    uint32_t height = 0;
+    // The middle row's change between neighbours, squared: an edge spread over n pixels keeps about a share of 1 / n.
+    const auto sharpness = [&](float lens_radius, float focus_distance) {
+        renderer_vars.pathTracingLensRadius = lens_radius;
+        renderer_vars.pathTracingFocusDistance = focus_distance;
+        harness.render_frames(8);
+        const std::vector<float> rgba = harness.capture_hdr_frame(width, height);
+        double sum = 0.0;
+        const std::size_t row = std::size_t{ height / 2U } * width;
+        for (std::size_t x = 1; x < width; ++x) {
+            for (std::size_t channel = 0; channel < 3U; ++channel) {
+                const auto step = double{ rgba[((row + x) * 4U) + channel] - rgba[((row + x - 1U) * 4U) + channel] };
+                sum += step * step;
+            }
+        }
+        return sum;
+    };
+    const float focus = kDistance - harness.camera->get_near_plane();
+    const double pinhole = sharpness(0.0F, 5.0F);
+    const double focused = sharpness(0.2F, focus);
+    const double blurred = sharpness(0.2F, 2.0F * focus);
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+    GTEST_LOG_(INFO) << "edge sharpness: pinhole " << pinhole << ", in focus " << focused << ", off it " << blurred;
+    ASSERT_GT(pinhole, 0.01) << "the card has no edge against the sky";
+    EXPECT_GT(focused, 0.7 * pinhole) << "the focus plane blurs";
+    EXPECT_LT(blurred, 0.4 * pinhole) << "the lens blurs nothing off its focus";
+}
+
 // The editor's Restart accumulation and White furnace: what Rust's PATH TRACING rows do, through the same settings.
 TEST(GoldenRender, PathTracingRestartAndTheFurnaceFollowTheEditor)
 {
@@ -2015,4 +2067,73 @@ TEST(Integration, ABlasBuildKeepsItsScratchUntilTheGpuIsDone)
       << "the compaction did not point the TLAS at its copies";
     EXPECT_EQ(structures.hostWaitCount(), waits);
     EXPECT_EQ(validation_errors.errorCount(), 0) << "the gated build or its compaction logged an error";
+}
+
+// Black but for a red reflection: KHR_materials_ior and _specular reach every mode, and the Sun's highlight is alike in all.
+TEST(GoldenRender, ATintedDielectricReflectsItsTintInEveryMode)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto card = write_gltf_variant(EMISSIVE_CARD_MODEL, "kataglyphis_tinted_dielectric.gltf", [](auto &gltf) {
+        nlohmann::json tinted;
+        tinted["pbrMetallicRoughness"] = {
+            { "baseColorFactor", { 0.0, 0.0, 0.0, 1.0 } }, { "metallicFactor", 0.0 }, { "roughnessFactor", 0.6 }
+        };
+        tinted["extensions"]["KHR_materials_ior"]["ior"] = 2.5;
+        tinted["extensions"]["KHR_materials_specular"]["specularColorFactor"] = { 1.0, 0.0, 0.0 };
+        gltf["extensionsUsed"] = { "KHR_materials_ior", "KHR_materials_specular" };
+        make_card_scene(gltf,
+          { tinted },
+          { { 0U, card_node(glm::vec3(0.0F), glm::vec3(4.0F, 0.0F, 0.0F), glm::vec3(0.0F, 4.0F, 0.0F)) } });
+    });
+    ASSERT_TRUE(card.has_value()) << "could not write the tinted card";
+    const std::string card_path = card->string();
+    const ScopedModelOverride model_override(card_path.c_str());
+
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    auto &renderer_vars = harness.useForwardRaster();
+    auto &scene_vars = harness.settings.scene;
+    scene_vars.shadows_enabled = false;
+    scene_vars.directional_light_ambient = 0.0F;
+    scene_vars.directional_light_radiance = 5.0F;
+    scene_vars.directional_light_direction[0] = 0.2F;
+    scene_vars.directional_light_direction[1] = 0.3F;
+    scene_vars.directional_light_direction[2] = 1.0F;
+    harness.camera->set_camera_position(glm::vec3(0.0F, 0.0F, 2.0F));
+    harness.camera->set_orientation(-90.0F, 0.0F);
+    harness.render_frames(WARMUP_FRAMES);
+
+    const auto shade = [&harness](const char *name) {
+        uint32_t width = 0;
+        uint32_t height = 0;
+        const std::vector<float> hdr = harness.capture_hdr_frame(width, height);
+        EXPECT_FALSE(hdr.empty()) << name;
+        if (hdr.empty()) { return glm::dvec3(0.0); }
+        const glm::dvec3 mean = centre_mean_rgb(hdr, width, height, 24U);
+        GTEST_LOG_(INFO) << name << ": (" << mean.r << ", " << mean.g << ", " << mean.b << ")";
+        // The white left at grazing angles is all that green and blue may show head on.
+        EXPECT_GT(mean.r, 0.01) << name << " reflects nothing";
+        EXPECT_GT(mean.r, 20.0 * std::max(mean.g, mean.b)) << name << " lost the reflection's tint";
+        return mean;
+    };
+    const glm::dvec3 forward = shade("forward");
+    const auto expect_as_forward = [&](const char *name) {
+        EXPECT_NEAR(shade(name).r, forward.r, 0.05 * forward.r) << name << " reflects otherwise than forward";
+    };
+
+    renderer_vars.rasterizationMode = RasterizationMode::Deferred;
+    harness.render_frames(SETTLE_FRAMES);
+    expect_as_forward("deferred");
+    if (harness.renderer->supportsHardwareRaytracing()) {
+        renderer_vars.raytracing = true;
+        harness.render_frames(SETTLE_FRAMES);
+        expect_as_forward("ray traced");
+        renderer_vars.raytracing = false;
+        renderer_vars.pathTracing = true;
+        renderer_vars.pathTracingSamplesPerPixel = 4;
+        harness.render_frames(path_traced_history(8, 4));
+        expect_as_forward("path traced");
+    }
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
 }

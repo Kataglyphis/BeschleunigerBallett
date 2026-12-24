@@ -193,6 +193,7 @@ so a module that only its vector kernel imports still shows both targets.
 | `Resources/ShadersSlang/common/cloud_shadow_map.slang` | spirv |
 | `third_party/OxidANT/shaders/common/cloud_upsample.slang` | both |
 | `third_party/OxidANT/shaders/common/constants.slang` | both |
+| `third_party/OxidANT/shaders/common/contact_shadow.slang` | both |
 | `third_party/OxidANT/shaders/common/drawn_sky.slang` | both |
 | `Resources/ShadersSlang/common/emission.slang` | spirv |
 | `third_party/OxidANT/shaders/common/exposure.slang` | both |
@@ -226,10 +227,12 @@ so a module that only its vector kernel imports still shows both targets.
 | `third_party/OxidANT/shaders/common/sky_model.slang` | both |
 | `third_party/OxidANT/shaders/common/sky_view.slang` | both |
 | `third_party/OxidANT/shaders/common/soft_shadow.slang` | both |
+| `third_party/OxidANT/shaders/common/specular_aa.slang` | both |
 | `third_party/OxidANT/shaders/common/sun_disk.slang` | both |
 | `third_party/OxidANT/shaders/common/sun_mask.slang` | both |
 | `third_party/OxidANT/shaders/common/surface_lighting.slang` | both |
 | `third_party/OxidANT/shaders/common/temporal.slang` | both |
+| `third_party/OxidANT/shaders/common/thin_lens.slang` | both |
 | `third_party/OxidANT/shaders/common/tonemappers.slang` | both |
 | `third_party/OxidANT/shaders/common/trace_constants.slang` | both |
 | `Resources/ShadersSlang/common/traced_hit.slang` | spirv |
@@ -312,6 +315,7 @@ being rediscovered one field at a time:
 | `occlusionStrength` | `resolved_occlusion()` | `resolved_occlusion()` | `resolved_occlusion_lod0()` | not read — see `occlusionTextureID` | not read — no lighting |
 | `occlusion_uv_transform_row0` | `resolved_occlusion()` | `resolved_occlusion()` | `resolved_occlusion_lod0()` | not read — see `occlusionTextureID` | not read — no lighting |
 | `occlusion_uv_transform_row1` | `resolved_occlusion()` | `resolved_occlusion()` | `resolved_occlusion_lod0()` | not read — see `occlusionTextureID` | not read — no lighting |
+| `dielectric` | `material.dielectric` | `material.dielectric`, over the G-buffer's fourth target | `material.dielectric` | `material.dielectric` | not read — no lighting |
 
 ## Beyond shaders
 

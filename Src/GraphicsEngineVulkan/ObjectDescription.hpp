@@ -3,6 +3,15 @@
 
 #include <cstdint>
 
+// How a mesh's front faces wind against its indices; the values are the bridge's PartPose::winding.
+enum class MeshWinding : uint32_t {
+    Kept = 0,
+    // The pose mirrors the whole mesh.
+    Reversed = 1,
+    // The pose mirrors some of its joints, so only the normals tell a triangle's side.
+    Unsure = 2,
+};
+
 struct ObjectDescription
 {
     uint64_t vertex_address;
@@ -11,8 +20,8 @@ struct ObjectDescription
     uint64_t material_address;
     // First global texture slot of this model (textureIDs are model-local); layout pinned to scene_types.slang.
     uint32_t texture_offset;
-    // Nonzero while a pose mirrors the mesh, whose front faces then wind the other way than its indices.
-    uint32_t winding_reversed;
+    // A MeshWinding.
+    uint32_t winding;
 };
 
 #endif

@@ -81,7 +81,7 @@ void rchit_main(
     // Shadow rays leave the triangle's own plane, as the path tracer's do.
     float3 shadowOrigin = s.position + s.face_normal * TRACE_SURFACE_OFFSET;
     float3 L = normalize(-sceneUBO.dirLight.direction.xyz);
-    float3 f0 = surface_f0(s.albedo, s.metallic);
+    float4 reflectance = hit_reflectance(s);
     // The fit once per hit, not once per light: the sun, every punctual light and the ambient share it.
     float2 energy = ggx_energy(dot(N, V), s.roughness);
 
@@ -95,7 +95,7 @@ void rchit_main(
         if (any(sun > 0.0))
         {
             payload.hit_value += sun_share(shadowOrigin, L)
-              * brdf_direct(N, V, L, s.albedo, s.metallic, s.roughness, f0, sun, energy);
+              * brdf_direct(N, V, L, s.albedo, s.metallic, s.roughness, reflectance, sun, energy);
         }
     }
 
@@ -109,13 +109,13 @@ void rchit_main(
             continue;
         if (occluded(shadowOrigin, incidence.l, incidence.distance * TRACE_LIGHT_SPAN))
             continue;
-        payload.hit_value += brdf_direct(N, V, incidence.l, s.albedo, s.metallic, s.roughness, f0,
+        payload.hit_value += brdf_direct(N, V, incidence.l, s.albedo, s.metallic, s.roughness, reflectance,
             light.radiance * incidence.attenuation, energy);
     }
 
     // As the raster passes add it: the sky lights what the sun cannot reach, as far as occlusion and the clouds let it.
     float skyAmbient = sceneUBO.dirLight.direction.w * s.occlusion * scene_cloud_ambient(sceneUBO, s.position, N);
-    payload.hit_value += skyAmbient * scene_sky_ambient(sceneUBO, N, V, s.albedo, s.metallic, s.roughness, f0, energy);
+    payload.hit_value += skyAmbient * scene_sky_ambient(sceneUBO, N, V, s.albedo, s.metallic, s.roughness, reflectance, energy);
 
     // Emissive is added after shadowing: emitted light is not shadowed.
     payload.hit_value += s.emissive;

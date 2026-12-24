@@ -43,6 +43,7 @@ class DeferredRasterizer
     vk::ImageView getGBufferNormal() const { return gBufferNormal->getImageView(); }
     vk::ImageView getGBufferAlbedo() const { return gBufferAlbedo->getImageView(); }
     vk::ImageView getGBufferMaterial() const { return gBufferMaterial->getImageView(); }
+    vk::ImageView getGBufferDielectric() const { return gBufferDielectric->getImageView(); }
     vk::ImageView getDepthBufferImageView() const { return depthBufferImage->getImageView(); }
     vk::Format getDepthFormat() const { return depth_format; }
 
@@ -89,6 +90,7 @@ class DeferredRasterizer
     static constexpr vk::Format GBUFFER_NORMAL_FORMAT = vk::Format::eR16G16B16A16Sfloat;
     static constexpr vk::Format GBUFFER_ALBEDO_FORMAT = vk::Format::eR8G8B8A8Srgb;
     static constexpr vk::Format GBUFFER_MATERIAL_FORMAT = vk::Format::eR16G16B16A16Sfloat;
+    static constexpr vk::Format GBUFFER_DIELECTRIC_FORMAT = vk::Format::eR8G8B8A8Unorm;
     // FINAL_FORMAT backs the same forward-offscreen contract as Rasterizer's
     // offscreen target, so the two must never drift apart silently.
     static_assert(FINAL_FORMAT == Rasterizer::OFFSCREEN_FORMAT);
@@ -101,7 +103,8 @@ class DeferredRasterizer
     // GBuffer attachments: written by the geometry pass, sampled by the lighting pass; one for every frame in flight.
     std::unique_ptr<Kataglyphis::Texture> gBufferNormal;
     std::unique_ptr<Kataglyphis::Texture> gBufferAlbedo;
-    std::unique_ptr<Kataglyphis::Texture> gBufferMaterial;// Metallic, Roughness, AO
+    std::unique_ptr<Kataglyphis::Texture> gBufferMaterial;// Roughness, emissive
+    std::unique_ptr<Kataglyphis::Texture> gBufferDielectric;// ObjMaterial::dielectric, rgb by its square root
 
     std::unique_ptr<Kataglyphis::Texture> depthBufferImage;
     // The extent the targets were made at, which every pass here renders at.

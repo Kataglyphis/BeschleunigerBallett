@@ -358,7 +358,8 @@ void Kataglyphis::VulkanRenderer::updateUniforms(Scene *scene_data, Camera *came
       computed_sky ? ComputedSky::bakedYaw(sun_travel) : skyBox.skyYaw(sun_travel),
       computed_sky ? glm::vec3(0.0F) : skyBox.groundLight(sun_travel, glm::vec3(sun_light) * sun_light.w));
     // By how far a depth lies above infinity's, 1 / distance, the lit fragments tell their surface's SSAO from another's.
-    sceneUBO.screenOcclusion = glm::vec4(frameSsaoStrength(settings.renderer), -globalUBO.projection[2][2], 0.0F, 0.0F);
+    sceneUBO.screenOcclusion =
+      glm::vec4(frameSsaoStrength(settings.renderer), -globalUBO.projection[2][2], contactReach(), 0.0F);
 
     // Last: the fog scatters the light set above. Only the path tracer's rays find the sun without the volume.
     const bool fog_is_shadowed = sceneSettings.fog_enabled && drawn_mode != 2 && active_cascades > 0
@@ -554,7 +555,17 @@ bool Kataglyphis::VulkanRenderer::ensureCloudTargets()
 bool Kataglyphis::VulkanRenderer::prepassDepthNeeded() const
 {
     // SSAO runs inside the raster pass, which a traced frame skips.
-    return frameSsaoStrength(frameSettings.renderer) > 0.0F && drawnRenderMode() == 0;
+    return ssaoRuns() && drawnRenderMode() == 0;
+}
+
+bool Kataglyphis::VulkanRenderer::ssaoRuns() const
+{ return frameSsaoStrength(frameSettings.renderer) > 0.0F || contactReach() > 0.0F; }
+
+float Kataglyphis::VulkanRenderer::contactReach() const
+{
+    const GUISceneSharedVars &scene_vars = frameSettings.scene;
+    if (!scene_vars.shadows_enabled || !std::isfinite(scene_vars.contact_shadow_length)) { return 0.0F; }
+    return std::clamp(scene_vars.contact_shadow_length, kMinUnitSetting, kMaxUnitSetting);
 }
 
 bool Kataglyphis::VulkanRenderer::forwardDepthIsPrepass() const
@@ -2506,8 +2517,10 @@ void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuf
     const auto draw_sky = [this, image_index](
                             vk::CommandBuffer passes) { skyBox.recordRasterDraw(passes, image_index); };
 
-    // SSAO scales only the ambient light, so it reads a depth before the pass that lights the scene.
-    const bool ssao = frameSsaoStrength(frameSettings.renderer) > 0.0F;
+    // SSAO scales the ambient light and contact shadows the sun's, so both read a depth before the pass that lights.
+    const bool ssao = ssaoRuns();
+    const glm::vec4 sun_in_view(
+      glm::normalize(glm::mat3(globalUBO.view) * -glm::vec3(sceneUBO.dirLight.direction)), contactReach());
     const auto record_ssao = [&](
                                vk::CommandBuffer passes, Kataglyphis::VulkanRendererInternals::SsaoDepthSource source) {
         Kataglyphis::debug::ScopedCmdLabel const label(passes, "ssao", { 0.50F, 0.50F, 0.55F, 1.0F });
@@ -2516,7 +2529,7 @@ void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuf
             rasterizer.recordDepthPrepass(passes, scene, rasterizer_descriptor_sets, camera_frustum);
         }
         ssaoStage.recordCommands(
-          passes, image_index, source, globalUBO.projection, frameSsaoRadius(frameSettings.renderer));
+          passes, image_index, source, globalUBO.projection, frameSsaoRadius(frameSettings.renderer), sun_in_view);
         gpuTiming.writeTimestamp(passes, GpuTimedPass::Ssao, false);
     };
 
@@ -2638,6 +2651,8 @@ void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffe
             rendererSettings.pathTracingSamplesPerPixel,
             rendererSettings.pathTracingMaxBounces,
             rendererSettings.pathTracingClampSample,
+            rendererSettings.pathTracingLensRadius,
+            rendererSettings.pathTracingFocusDistance,
             { .mode = skyMode, .revision = computedSky.revision() },
             furnace,
             sceneUBO.fog,
@@ -2659,6 +2674,8 @@ void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffe
             .sky_mode = skyMode,
             .skybox_yaw = skyBox.skyYaw(glm::vec3(sceneUBO.dirLight.direction)),
             .clamp_sample = std::max(rendererSettings.pathTracingClampSample, 0.0F),
+            .lens_radius = std::max(rendererSettings.pathTracingLensRadius, 0.0F),
+            .focus_distance = std::max(rendererSettings.pathTracingFocusDistance, 0.1F),
         };
         gpuTiming.writeTimestamp(commandBuffer, GpuTimedPass::PathTrace, true);
         pathTracing.recordCommands(commandBuffer,
@@ -3333,8 +3350,12 @@ void Kataglyphis::VulkanRenderer::writeTexturesForImage(uint32_t image_index)
 void Kataglyphis::VulkanRenderer::create_gbuffer_descriptor_resources()
 {
     // Must match deferred.slang's GBUFFER_*_BINDING textures, which the lighting pass texel-fetches (no sampler).
-    static constexpr std::array<uint32_t, 4> kGBufferBindings = {
-        GBUFFER_NORMAL_BINDING, GBUFFER_ALBEDO_BINDING, GBUFFER_MATERIAL_BINDING, GBUFFER_DEPTH_BINDING
+    static constexpr std::array<uint32_t, 5> kGBufferBindings = {
+        GBUFFER_NORMAL_BINDING,
+        GBUFFER_ALBEDO_BINDING,
+        GBUFFER_MATERIAL_BINDING,
+        GBUFFER_DEPTH_BINDING,
+        GBUFFER_DIELECTRIC_BINDING,
     };
     for (const uint32_t binding : kGBufferBindings) {
         gbufferDescriptors.addBinding(
@@ -3362,6 +3383,10 @@ void Kataglyphis::VulkanRenderer::updateGBufferDescriptorSets()
         gbufferDescriptors.writeImage(i,
           GBUFFER_DEPTH_BINDING,
           deferredRasterizer.getDepthBufferImageView(),
+          vk::ImageLayout::eShaderReadOnlyOptimal);
+        gbufferDescriptors.writeImage(i,
+          GBUFFER_DIELECTRIC_BINDING,
+          deferredRasterizer.getGBufferDielectric(),
           vk::ImageLayout::eShaderReadOnlyOptimal);
     }
 }

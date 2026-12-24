@@ -78,6 +78,9 @@ struct ObjMaterial
 
     glm::vec3 occlusion_uv_transform_row0{ 1.0F, 0.0F, 0.0F };
     glm::vec3 occlusion_uv_transform_row1{ 0.0F, 1.0F, 0.0F };
+
+    // What the dielectric part reflects, KHR_materials_ior and _specular in one: rgb head on, a at grazing angles.
+    glm::vec4 dielectric{ 0.04F, 0.04F, 0.04F, 1.0F };
 };
 
 // Bit positions of ObjMaterial::uv1SlotMask, with external linkage for kataglyphis.vulkan.obj_material's export.

@@ -609,11 +609,11 @@ TEST(BuildIntegrity, PathTracingTakesTheRustTracersPlanDefaultsAndRows)
     }
     EXPECT_FALSE(defaults.pathTracingFurnace) << "TraceSettings::default() starts without the furnace";
 
-    // Every row of Rust's path_tracing(), its label and its hover text, and the restart button.
+    // Every row of Rust's path_tracing() and its lens(), its label and its hover text, and the restart button.
     const std::size_t section = inspector->find("fn path_tracing(");
     ASSERT_NE(section, std::string::npos) << "renderer.rs has no path_tracing() section - the scan broke";
-    const std::string rows = inspector->substr(section, inspector->find("\nfn ", section + 1) - section);
-    const std::regex row(R"re(property_row\(\s*ui,\s*"([^"]+)",\s*Some\("([^"]+)"\))re");
+    const std::string rows = inspector->substr(section, inspector->find("\nfn save_hdr(", section) - section);
+    const std::regex row(R"re(property_row\(\s*ui,\s*"([^"]+)",\s*Some\(\s*"([^"]+)",?\s*\))re");
     const auto literal = [](const std::string &text) {
         return std::regex_replace(text, std::regex(R"([.^$|()\[\]{}*+?\\])"), R"(\$&)");
     };
@@ -626,7 +626,7 @@ TEST(BuildIntegrity, PathTracingTakesTheRustTracersPlanDefaultsAndRows)
         EXPECT_TRUE(std::regex_search(*gui, cpp_row)) << "the editor's PATH TRACING has no '" << label
                                                       << "' row with the Rust hover text '" << (*it)[2].str() << "'";
     }
-    EXPECT_EQ(rows_found, 6U) << "renderer.rs's path_tracing() changed its rows - the scan or this list needs updating";
+    EXPECT_EQ(rows_found, 8U) << "renderer.rs's path_tracing() changed its rows - the scan or this list needs updating";
     ASSERT_TRUE(
       std::regex_search(*settings, match, std::regex(R"(CLAMP_SAMPLE: RangeInclusive<f32> = ([\d.]+)\.\.=([\d.]+);)")))
       << "settings.rs has no CLAMP_SAMPLE - the scan broke";
@@ -634,6 +634,18 @@ TEST(BuildIntegrity, PathTracingTakesTheRustTracersPlanDefaultsAndRows)
       gui->find("&guiRendererSharedVars.pathTracingClampSample, " + match[1].str() + "F, " + match[2].str() + "F"),
       std::string::npos)
       << "the editor's Firefly clamp does not span the Rust range";
+    for (const auto &[constant, member] : { std::pair{ "LENS_RADIUS", "pathTracingLensRadius" },
+           std::pair{ "FOCUS_DISTANCE", "pathTracingFocusDistance" } }) {
+        const std::regex range(std::string(constant) + R"(: RangeInclusive<f32> = ([\d.]+)\.\.=([\d.]+);)");
+        ASSERT_TRUE(std::regex_search(*settings, match, range)) << "settings.rs has no " << constant;
+        EXPECT_NE(gui->find("&guiRendererSharedVars." + std::string(member) + ", " + match[1].str() + "F, "
+                            + match[2].str() + "F"),
+          std::string::npos)
+          << "the editor's slider for " << member << " does not span the Rust range";
+    }
+    EXPECT_FLOAT_EQ(defaults.pathTracingLensRadius, 0.0F);
+    ASSERT_TRUE(std::regex_search(*settings, match, std::regex(R"(focus_distance: ([\d.]+),)")));
+    EXPECT_FLOAT_EQ(defaults.pathTracingFocusDistance, std::stof(match[1].str()));
     ASSERT_TRUE(std::regex_search(rows, match, std::regex(R"(target_samples,\s*(\d+)\.\.=(\d+),?\s*\))")))
       << "the Rust Stop at row moved";
     EXPECT_NE(gui->find("&guiRendererSharedVars.pathTracingTargetSamples, " + match[1].str() + ", " + match[2].str()),
@@ -674,7 +686,7 @@ TEST(BuildIntegrity, TheRenderScaleRowsAndTextsAreTheRustEditors)
     const std::string rows = section_of(*inspector, "fn render_scale(");
     ASSERT_FALSE(rows.empty()) << "renderer.rs has no render_scale() section - the scan broke";
 
-    const std::regex row(R"re(property_row\(\s*ui,\s*"([^"]+)",\s*Some\("([^"]+)"\))re");
+    const std::regex row(R"re(property_row\(\s*ui,\s*"([^"]+)",\s*Some\(\s*"([^"]+)",?\s*\))re");
     const auto literal = [](const std::string &text) {
         return std::regex_replace(text, std::regex(R"([.^$|()\[\]{}*+?\\])"), R"(\$&)");
     };
@@ -756,7 +768,7 @@ TEST(BuildIntegrity, TheQualityRowIsTheRustEditors)
     EXPECT_NE(row.find(R"(&["Custom"])"), std::string::npos);
     EXPECT_NE(row.find("[true, true, true, true, false]"), std::string::npos) << "Rust's Custom became pickable";
     std::smatch hover;
-    ASSERT_TRUE(std::regex_search(row, hover, std::regex(R"re("Preset",\s*Some\("([^"]+)"\))re")));
+    ASSERT_TRUE(std::regex_search(row, hover, std::regex(R"re("Preset",\s*Some\(\s*"([^"]+)",?\s*\))re")));
     // The C++ forward path has no MSAA to leave, so its text says the rest.
     const std::string msaa = " instead of 4x MSAA";
     std::string cpp_hover = hover[1].str();
