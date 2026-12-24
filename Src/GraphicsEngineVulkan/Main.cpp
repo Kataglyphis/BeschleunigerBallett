@@ -348,8 +348,9 @@ auto main(int argc, char **argv) -> int
     spdlog::info("OxidANT {}", Kataglyphis::oxidantVersion());
 
     // No try/catch: exceptions are disabled project-wide and vkCheck aborts on fatal failures.
-    const Kataglyphis::AppOutcome outcome = Kataglyphis::App::run(
-      Kataglyphis::AppOptions{ .startupModel = model.model, .startupNotice = Kataglyphis::startupNotice(model) });
+    const Kataglyphis::AppOutcome outcome = Kataglyphis::App::run(Kataglyphis::AppOptions{ .startupModel = model.model,
+      .startupNotice = Kataglyphis::startupNotice(model),
+      .restart = [&arguments](const std::string &entry) { return restartOnAdapter(arguments, entry); } });
     int result = outcome.exitCode;
     if (!outcome.restartAdapter.empty() && !restartOnAdapter(arguments, outcome.restartAdapter)) {
         result = EXIT_FAILURE;

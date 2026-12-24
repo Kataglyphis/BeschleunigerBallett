@@ -280,6 +280,28 @@ inline auto chooseAdapter(std::span<const AdapterEntry> adapters,
     return AdapterChoice{ .index = *any, .unmatchedRequest = name.has_value(), .unmatchedMode = true };
 }
 
+// One adapter by its whole entry label: where it is listed, or why it cannot be had.
+struct NamedAdapter
+{
+    std::optional<std::size_t> index;
+    std::string refusal;
+};
+
+// What Use moves to: the row somebody pressed and never another, so a device that went away is not replaced silently.
+inline auto namedAdapter(std::span<const AdapterEntry> adapters, std::string_view entryLabel) -> NamedAdapter
+{
+    for (std::size_t index = 0; index < adapters.size(); ++index) {
+        if (!adapterNameIsEntry(adapters[index].entryLabel, entryLabel)) { continue; }
+        if (adapters[index].usable()) { return { .index = index, .refusal = {} }; }
+        return { .index = std::nullopt, .refusal = "the renderer cannot use it: " + adapters[index].unusableReason };
+    }
+    return { .index = std::nullopt, .refusal = "it is not listed any more" };
+}
+
+// The editor's error notice after a move that did not happen.
+inline auto adapterRefusedText(std::string_view entryLabel, std::string_view reason) -> std::string
+{ return "Could not switch to " + std::string(entryLabel) + ": " + std::string(reason); }
+
 // The status bar's word beside the adapter and the tooltip that explains it.
 struct AdapterHint
 {
@@ -287,13 +309,13 @@ struct AdapterHint
     const char *tooltip;
 };
 
-// Rust's NATIVE_INTEGRATED; a function, since Sphinx's C++ parser rejects this initializer in the API docs.
+// Rust's NATIVE_INTEGRATED, but Use restarts nothing; a function, as Sphinx's C++ parser rejects this initializer.
 constexpr auto nativeIntegratedHint() -> AdapterHint
 {
     return { .text = "Integrated GPU",
         .tooltip =
-          "A discrete GPU is available: Renderer > Adapter > Use restarts the viewer on it, as does --adapter "
-          "<name> or KATAGLYPHIS_ADAPTER=<name>." };
+          "A discrete GPU is available: Renderer > Adapter > Use switches to it, and --adapter <name> or "
+          "KATAGLYPHIS_ADAPTER=<name> starts on it." };
 }
 
 // Rust's native hint: on an integrated adapter while a usable discrete one is listed.

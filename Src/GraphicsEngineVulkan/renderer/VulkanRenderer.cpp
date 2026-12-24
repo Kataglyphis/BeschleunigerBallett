@@ -134,6 +134,23 @@ void recordGeneralImageBarrier(vk::CommandBuffer commandBuffer,
         image, vk::ImageLayout::eGeneral, vk::ImageLayout::eGeneral, srcStage, srcAccess, dstStage, dstAccess));
 }
 
+// The program's first device, on an instance of its own; without one there is no program, so each step may end it.
+Kataglyphis::RendererTarget firstTarget(Kataglyphis::Frontend::Window *window,
+  const Kataglyphis::RenderSettings &settings)
+{
+    const auto instance = std::make_shared<Kataglyphis::VulkanInstance>();
+    VkSurfaceKHR surface = VK_NULL_HANDLE;
+    Kataglyphis::vkCheck(
+      glfwCreateWindowSurface(instance->getVulkanInstance(), window->get_window(), nullptr, &surface),
+      "Failed to create a surface!");
+    Kataglyphis::RendererTarget target{
+        .device = std::make_shared<Kataglyphis::VulkanDevice>(instance, vk::SurfaceKHR(surface)), .swapchain = {}
+    };
+    target.swapchain.initVulkanContext(
+      target.device, window, target.device->getSurface(), settings.renderer.vsync, settings.renderer.hdr);
+    return target;
+}
+
 }// namespace
 
 Kataglyphis::VulkanRenderer::VulkanRenderer(Kataglyphis::Frontend::Window *in_window,
@@ -141,16 +158,28 @@ Kataglyphis::VulkanRenderer::VulkanRenderer(Kataglyphis::Frontend::Window *in_wi
   Camera *in_camera,
   const RenderSettings &settings,
   RendererFeedback &feedback)
-  : window(in_window), scene(in_scene), camera(in_camera), frameSettings(settings)
+  : VulkanRenderer(in_window, in_scene, in_camera, settings, feedback, firstTarget(in_window, settings))
+{ scene->beginModelLoadAsync(); }
+
+Kataglyphis::VulkanRenderer::VulkanRenderer(Kataglyphis::Frontend::Window *in_window,
+  Scene *in_scene,
+  Camera *in_camera,
+  const RenderSettings &settings,
+  RendererFeedback &feedback,
+  RendererTarget target)
+  : instance(target.device->getInstance()), device(std::move(target.device)),
+    vulkanSwapChain(std::move(target.swapchain)), window(in_window), scene(in_scene), camera(in_camera),
+    frameSettings(settings), output(feedback)
 {
-    instance = std::make_shared<VulkanInstance>();
-    device = std::make_shared<VulkanDevice>(instance, create_surface());
+    // What the renderer before this one measured on its own device; the rest of the feedback is about the scene.
+    output.tracingReady = false;
+    output.loadProgress.clear();
+    output.exposureEv.reset();
+    output.pathTracingAccumulatedSamples = 0;
 
     create_command_pool();
     scene->setUploadQueue(uploadQueue);
 
-    vulkanSwapChain.initVulkanContext(
-      device, window, device->getSurface(), settings.renderer.vsync, settings.renderer.hdr);
     output.offersHdr = vulkanSwapChain.offersHdr();
     updateSceneExtent();
     gpuTiming.create(*device, vulkanSwapChain.getNumberSwapChainImages(), output.gpuTimings);
@@ -234,8 +263,7 @@ Kataglyphis::VulkanRenderer::VulkanRenderer(Kataglyphis::Frontend::Window *in_wi
     skyBox.init(device, graphics_command_pool.get(), image_count, computedSky.getTableView());
     // One raster sky pipeline serves both paths, so their depth buffers must share a format.
     if (rasterizer.getDepthFormat() != deferredRasterizer.getDepthFormat()) {
-        spdlog::critical("The forward and deferred depth formats differ; the sky has one raster pipeline.");
-        std::abort();
+        vkFail("The forward and deferred depth formats differ; the sky has one raster pipeline.");
     }
     skyBox.createGraphicsPipelines(
       Kataglyphis::VulkanRendererInternals::Rasterizer::OFFSCREEN_FORMAT, rasterizer.getDepthFormat());
@@ -249,7 +277,6 @@ Kataglyphis::VulkanRenderer::VulkanRenderer(Kataglyphis::Frontend::Window *in_wi
 
     // Anything depending on scene contents waits for finishModelLoad(), on the frame the model arrives.
     scene->setBlockSupport(device->getBlockSupport());
-    scene->beginModelLoadAsync();
 
     // Descriptors need valid contents before the first frame, while the model still loads.
     create_object_description_buffer();
@@ -827,7 +854,10 @@ void Kataglyphis::VulkanRenderer::updateStateDueToUserInput(const RenderSettings
     // Polled first, so the rest of the frame sees a model on the frame it arrives.
     bool published_load = false;
     const bool load_was_pending = scene->isModelLoadPending();
-    if (scene->pollModelLoad(device, graphics_command_pool.get())) {
+    if (scene->pollRestore(device, graphics_command_pool.get())) {
+        // The scene as it was, on this device: no load landed, so nothing is published and the camera stays.
+        finishModelLoad();
+    } else if (scene->pollModelLoad(device, graphics_command_pool.get())) {
         finishModelLoad();
         // A pick this frame starts its own parse below; this model draws until that one lands.
         publishLoadedModel();
@@ -835,6 +865,8 @@ void Kataglyphis::VulkanRenderer::updateStateDueToUserInput(const RenderSettings
     } else if (load_was_pending && !scene->isModelLoadPending() && scene->getLoadedModelPath().empty()) {
         // A failed load leaves no model, so no credit may outlive the scene it named; a failed replace keeps both.
         output.loadedModelCredit.clear();
+        output.loadedModelPath.clear();
+        output.animationClips.clear();
     }
     if (const std::optional<ModelLoadFailure> failure = scene->takeModelLoadFailure(); failure.has_value()) {
         reportModelLoadFailure(*failure);
@@ -1237,7 +1269,9 @@ void Kataglyphis::VulkanRenderer::publishLoadProgress()
 void Kataglyphis::VulkanRenderer::handleFrameSceneRequest(const GUISceneSharedVars &sceneSettings)
 {
     // Rust's FrameScene does nothing before a scene has a start view.
-    if (!sceneSettings.frame_scene_requested || scene->getLoadedModelPath().empty()) { return; }
+    if (!sceneSettings.frame_scene_requested || scene->getLoadedModelPath().empty() || scene->getModelCount() == 0) {
+        return;
+    }
     const CameraPose &fixed = camera->fixed_pose();
     const CameraPose start = startView(frameScene(scene->getLoadedModelMetadata(), fixed), fixed);
     camera->apply_pose(start);
@@ -3021,14 +3055,6 @@ Kataglyphis::VulkanRenderer::~VulkanRenderer()
     waitForScreenshots();
 }
 
-auto Kataglyphis::VulkanRenderer::create_surface() -> vk::SurfaceKHR
-{
-    VkSurfaceKHR rawSurface = VK_NULL_HANDLE;
-    vkCheck(glfwCreateWindowSurface(instance->getVulkanInstance(), window->get_window(), nullptr, &rawSurface),
-      "Failed to create a surface!");
-    return vk::SurfaceKHR(rawSurface);
-}
-
 void Kataglyphis::VulkanRenderer::create_post_descriptor_resources()
 {
     postDescriptors.addBinding(0, vk::DescriptorType::eCombinedImageSampler, 1, vk::ShaderStageFlagBits::eFragment)
@@ -3395,8 +3421,7 @@ void Kataglyphis::VulkanRenderer::create_command_pool()
         vk::CommandPool pool{};
         vk::Result const result = device->getLogicalDevice().createCommandPool(&pool_info, nullptr, &pool);
         if (result != vk::Result::eSuccess) {
-            spdlog::error("Failed to create graphics command pool! Error: {}", static_cast<int>(result));
-            std::abort();
+            vkFail(fmt::format("Failed to create graphics command pool! Error: {}", static_cast<int>(result)));
         }
         debug::nameObject(device->getLogicalDevice(), pool, "graphics commands");
         graphics_command_pool = vk::UniqueCommandPool(pool, device->getLogicalDevice());

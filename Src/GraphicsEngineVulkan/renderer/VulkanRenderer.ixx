@@ -112,6 +112,13 @@ struct SceneTargetFootprint
     }
 };
 
+// What a renderer is built on, made before it, so a refusal is known while nothing hangs on it yet.
+struct RendererTarget
+{
+    std::shared_ptr<VulkanDevice> device;
+    VulkanSwapChain swapchain;
+};
+
 class VulkanRenderer
 {
   public:
@@ -121,6 +128,14 @@ class VulkanRenderer
       Camera *camera,
       const RenderSettings &settings,
       RendererFeedback &feedback);
+
+    // Goes on with the scene, the settings and the feedback of the renderer before it, on another device; loads nothing.
+    VulkanRenderer(Kataglyphis::Frontend::Window *window,
+      Scene *scene,
+      Camera *camera,
+      const RenderSettings &settings,
+      RendererFeedback &feedback,
+      RendererTarget target);
 
     void drawFrame(const RenderSettings &settings, RendererFeedback &feedback);
 
@@ -144,6 +159,11 @@ class VulkanRenderer
 
     // The status bar's notice from the next update on, until a load starts: Rust's Notice::Hint, the startup's notes.
     void setNotice(std::string text) { setNotice(std::move(text), NoticeKind::Hint); }
+    void setNotice(std::string text, NoticeKind kind)
+    {
+        output.notice = std::move(text);
+        output.noticeKind = kind;
+    }
 
     // Acts on the settings' one-shot requests; the caller spends them with applyRendererFeedback afterwards.
     void updateStateDueToUserInput(const RenderSettings &settings, RendererFeedback &feedback);
@@ -385,11 +405,6 @@ class VulkanRenderer
     void handleModelReloadRequest(const GUISceneSharedVars &sceneSettings);
     // Every replace starts here, which ends the notice, as a load does in Rust.
     void beginModelReplace(std::string modelPath);
-    void setNotice(std::string text, NoticeKind kind)
-    {
-        output.notice = std::move(text);
-        output.noticeKind = kind;
-    }
     // Rust's Notice::Error for a load that did not install its model, kept until the next load starts.
     void reportModelLoadFailure(const ModelLoadFailure &failure);
     // OxidANT's progress line for the load in flight, recomputed when the model it names changes.
@@ -405,7 +420,6 @@ class VulkanRenderer
 
     // Shared with the device, which owns the surface, so both live while the scene or GUI holds the device.
     std::shared_ptr<VulkanInstance> instance;
-    [[nodiscard]] vk::SurfaceKHR create_surface();
 
     // Every Vulkan-owning member below releases before this reference, so it never outlives the device.
     std::shared_ptr<VulkanDevice> device;

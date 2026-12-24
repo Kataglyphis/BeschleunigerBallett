@@ -92,14 +92,12 @@ Loader:
   decode budget. Native ETC2 and ASTC upload is untested on a device that samples them (llvmpipe and lavapipe sample
   neither). The bridge sits at its budget again (63 runtime packages on all five targets since OxidANT moved the ETC2
   decoder into its own dependency-free crate), so any new runtime crate needs a reviewed raise.
-- [b] `C++` **Restart on another adapter from the editor on a two-adapter host** (S; **waits for a host run**). CI
-  has llvmpipe alone, so no Use button was ever pressed. On a host with an integrated and a discrete GPU, or lavapipe
-  beside a GPU, the Renderer tab must list both, Use must close the window and the new process start on the other
-  device (`Selected Vulkan physical device:`) with the scene argument kept, on Windows (`CreateProcessW`) and Linux
-  (`posix_spawnp` of argv[0], also from the .deb's launcher); the status bar's Integrated GPU hint shows on the
-  integrated one.
-- [ ] `C++` **Switch the adapter in-process** (L: every GPU resource rebuilds). Use restarts the program; rebuilding the device, swapchain and
-  every GPU resource on another adapter would keep the scene and the editor's state, as neither renderer does yet.
+- [b] `C++` **Move to another adapter from the editor on a two-adapter host** (S; **waits for a host run**). CI has
+  llvmpipe alone, so no Use button was ever pressed and every tested move went to the same adapter. On a host with an
+  integrated and a discrete GPU, or lavapipe beside a GPU, the Renderer tab must list both. Use must keep the window, the
+  scene, the camera and the settings, and draw on the other device (`Drawing on` in the log). Try it both ways, on Windows and
+  Linux, with a KTX2 scene and while a clip plays. The status bar's Integrated GPU hint must come and go. The restart
+  (`CreateProcessW`, `posix_spawnp`) is only the way out of a double failure now and needs a forced one.
 - [b] `C++` **See the device-loss breadcrumbs on a marker GPU** (S, follows C10; **waits for a host run**). No CI
   device lists `VK_AMD_buffer_marker`, `VK_NV_device_diagnostic_checkpoints` or `VK_EXT_device_fault`, so the
   marker writes, their readback, the bottom-marker analysis and the fault query never ran. On the RX 9070 XT the

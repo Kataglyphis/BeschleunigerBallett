@@ -1,5 +1,6 @@
 module;
 #include <algorithm>
+#include <cstdint>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <memory>
@@ -39,6 +40,9 @@ struct ScenePoseChange
     /// A pose mirrored a mesh or turned it back, so its object description changed.
     bool windings = false;
 };
+
+/// How far Scene::prepareRestore is.
+enum class RestoreState : std::uint8_t { Parsing, Ready, Failed };
 
 /// A load that did not install its model: the model as it was asked for, and OxidANT's reason or the upload's.
 struct ModelLoadFailure
@@ -240,7 +244,7 @@ class Scene
     /// The replace a running parse holds back; empty when none waits.
     [[nodiscard]] const std::optional<std::string> &queuedModelReplace() const { return queuedReplacePath; }
 
-    /// True between beginModelLoadAsync() and the model being installed.
+    /// True between beginModelLoadAsync() and the model being installed, and from releaseDevice() to its return.
     [[nodiscard]] bool isModelLoadPending() const;
 
     /// The model the pending load installs: the queued replace, else the one parsing; empty while none is pending.
@@ -255,6 +259,16 @@ class Scene
     /// scene contents. Cheap to call every frame. A replace drains nothing: the
     /// models it replaced wait in takeReplacedModels() for the frames in flight.
     bool pollModelLoad(const std::shared_ptr<VulkanDevice> &device, vk::CommandPool commandPool);
+
+    /// Parses every model's file again for a device that samples `blocks`, while the scene draws on; call until Ready.
+    [[nodiscard]] RestoreState prepareRestore(const BlockSupport &blocks);
+    /// The file prepareRestore could not read again, and why.
+    [[nodiscard]] const ModelLoadFailure &restoreFailure() const { return restoreError; }
+    void cancelRestore();
+    /// Frees all that the scene holds on its device and remembers where each model stood, for pollRestore.
+    void releaseDevice();
+    /// Puts those models on `device` once their files are parsed, and is true on that call; no load has landed then.
+    bool pollRestore(const std::shared_ptr<VulkanDevice> &device, vk::CommandPool commandPool);
 
     /// Loads an ADDITIONAL model, leaving existing ones in place, and returns
     /// its model index (the value the raster paths push as objectIndex) or
@@ -294,6 +308,19 @@ class Scene
     std::vector<std::shared_ptr<Model>> model_list;
     std::vector<std::shared_ptr<Model>> replacedModels;
     std::weak_ptr<UploadQueue> uploadQueue;
+
+    // One model on its way to another device: its file, parsed on a worker, and what only the scene knows of it.
+    struct RestoredModel
+    {
+        std::string path{};
+        glm::mat4 matrix{ 1.0F };
+        std::shared_ptr<SkyVisibilityBake> skyVisibility{};
+        std::unique_ptr<AsyncModelParse> parse{};
+    };
+    std::vector<RestoredModel> restore;
+    BlockSupport restoreBlocks{};
+    bool restorePending{ false };
+    ModelLoadFailure restoreError{};
 
     void startModelParse(std::string modelPath, bool replacesScene);
 };

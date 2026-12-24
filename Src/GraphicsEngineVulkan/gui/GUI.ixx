@@ -20,6 +20,7 @@ class GUI
     // The editor writes the app's settings and shows the renderer's feedback; both outlive it.
     GUI(Window *window, RenderSettings &settings, const RendererFeedback &feedback);
 
+    // The first call also makes the editor; one after detachRenderer() goes on with it on another device.
     void initializeVulkanContext(const std::shared_ptr<VulkanDevice> &device,
       const vk::Instance &instance,
       vk::Format post_color_format,
@@ -47,9 +48,11 @@ class GUI
     [[nodiscard]] std::string_view drawnNotice() const;
     // The colour that line took: muted for a load in flight, amber for a hint, red for a failed load; none undrawn.
     [[nodiscard]] std::optional<VulkanRendererInternals::FrontendShared::NoticeTone> drawnNoticeTone() const;
-    // The Renderer tab's Use, which also closed the window: the adapter's entry label, empty for none.
-    [[nodiscard]] const std::string &restartAdapter() const;
+    // The Renderer tab's Use since the last call: the adapter's entry label, empty for none.
+    [[nodiscard]] std::string takeAdapterRequest();
 
+    // Frees what the editor holds on the device and keeps the editor: its layout, its fonts and what is typed.
+    void detachRenderer();
     void cleanUp();
 
     ~GUI();
@@ -57,10 +60,8 @@ class GUI
   private:
     struct StudioState;
 
-    void create_gui_context(Window *window,
-      const vk::Instance &instance,
-      vk::Format post_color_format,
-      uint32_t image_count);
+    void create_gui_context();
+    void create_vulkan_backend(const vk::Instance &instance, vk::Format post_color_format, uint32_t image_count);
 
     [[nodiscard]] int renderMode() const;
     void setRenderMode(int mode);

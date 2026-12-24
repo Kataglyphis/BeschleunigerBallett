@@ -300,3 +300,20 @@ TEST(AdapterChoicesUnit, TheHintNamesTheSwitchOnlyWhileAUsableDiscreteGpuIsListe
     EXPECT_FALSE(Kataglyphis::adapterHint(laptop(), 0).has_value());
     EXPECT_FALSE(Kataglyphis::adapterHint(laptop(), 7).has_value());
 }
+
+// Use moves to the row somebody pressed: a part of a label, another adapter or an unusable one is no answer to it.
+TEST(AdapterChoicesUnit, AMoveTakesTheWholeEntryAndSaysWhyItCannotHaveIt)
+{
+    const std::vector<AdapterEntry> adapters = laptop({ true, true, false, true, true });
+    const Kataglyphis::NamedAdapter named = Kataglyphis::namedAdapter(adapters, adapters[3].entryLabel);
+    EXPECT_EQ(named.index, 3U);
+    EXPECT_TRUE(named.refusal.empty()) << named.refusal;
+
+    EXPECT_EQ(Kataglyphis::namedAdapter(adapters, "uhd").index, std::nullopt) << "a part of a label names no row";
+    EXPECT_EQ(Kataglyphis::namedAdapter(adapters, "Radeon Graphics (Vulkan)").refusal, "it is not listed any more");
+    const Kataglyphis::NamedAdapter unusable = Kataglyphis::namedAdapter(adapters, adapters[2].entryLabel);
+    EXPECT_EQ(unusable.index, std::nullopt);
+    EXPECT_TRUE(unusable.refusal.ends_with(adapters[2].unusableReason)) << unusable.refusal;
+    EXPECT_EQ(Kataglyphis::adapterRefusedText("A (Vulkan)", "it is not listed any more"),
+      "Could not switch to A (Vulkan): it is not listed any more");
+}

@@ -12,6 +12,14 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Added (2026-12-24, moving to another adapter without a restart)
+
+- **The Renderer tab's Use moves the picture to another adapter while the program runs.** The scene, the camera, the
+  clip's time and every setting stay. An adapter that refuses leaves the old one drawing, and the status bar says why.
+  Only when neither adapter draws does the program restart, as every Use did before. The Rust viewer still restarts.
+- `RendererHost` owns the renderer and replaces it as a whole. The scene's files are read once more for the new device.
+  The move is tested on one adapter only; a host with two is still to be tried (BACKLOG).
+
 ### Added (2026-12-24, HDR output)
 
 - **The engine shows highlights brighter than white on an HDR display.** POST has a new "HDR" switch, off by default, with

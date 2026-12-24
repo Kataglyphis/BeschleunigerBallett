@@ -91,6 +91,19 @@ class Model
         }
         return skyVisibilityBake;
     }
+    /// The bake if one was started, which outlives the model's device.
+    [[nodiscard]] const std::shared_ptr<SkyVisibilityBake> &startedSkyVisibilityBake() const
+    { return skyVisibilityBake; }
+    /// Takes over the bake of the same file's model on another device, instead of baking the same grid again.
+    void adoptSkyVisibilityBake(std::shared_ptr<SkyVisibilityBake> bake)
+    {
+        bake->handOverAgain();
+        skyVisibilityBake = std::move(bake);
+        skyOccluders.reset();
+    }
+    /// The file it was loaded from, as the load named it; empty for a model made by hand.
+    void setSourcePath(std::string path) { sourcePath = std::move(path); }
+    [[nodiscard]] const std::string &getSourcePath() const { return sourcePath; }
     /// cleanUp waits for this before it frees what the upload still writes.
     void setUploadTicket(UploadTicket ticket) { uploadTicket = std::move(ticket); }
     void addTexture(Texture &&newTexture, GltfSamplerDesc samplerDesc = {});
@@ -106,6 +119,7 @@ class Model
     // Mesh is move-only (noexcept move), so vector storage is fine.
     std::vector<Mesh> meshes;
     glm::mat4 model{};
+    std::string sourcePath;
     std::vector<PunctualLight> punctualLights;
     std::optional<PunctualLight> sun;
     SceneMetadata metadata;
