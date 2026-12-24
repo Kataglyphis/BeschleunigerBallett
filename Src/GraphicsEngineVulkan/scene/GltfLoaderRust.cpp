@@ -18,6 +18,7 @@ module;
 
 #include "scene/TextureFit.hpp"
 #include "scene/animation/RigTypes.hpp"
+#include "scene/sky_box/SkyVisibility.hpp"
 #include "spdlog/spdlog.h"
 
 #include "oxidant_bridge/gltf.h"
