@@ -71,4 +71,7 @@ struct FogView
 // What the shaders draw the frame's fog from, the settings clamped to the editor's ranges (FrameMath.cpp).
 auto fogParams(const FogView &view) -> FogParams;
 
+// Whether two frames' fogs differ at most by the camera that sees them (FrameMath.cpp).
+auto sameAir(const FogParams &last, const FogParams &now) -> bool;
+
 }// namespace Kataglyphis

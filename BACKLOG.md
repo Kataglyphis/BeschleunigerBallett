@@ -181,15 +181,15 @@ New in both:
   first); sampling with a constant index or one texture per draw, such as a descriptor set per draw, instead of
   a dynamic index; and at most 16 sampled images per stage on such a device. Then a run of the forward path on
   a Pi 5 under the validation layer.
-- [ ] `Shared` **HDR output** (L, plan N2; the tonemapper choice and the colour table are in).
+- [b] `Shared` **HDR output on a real display** (S, plan N2; both renderers have it since 2026-12-24). Look at it on an
+  HDR monitor under Windows and Linux: paper white, the peak and the editor's colours. HDR10 surfaces stay SDR.
 - [b] `Shared` **Preferences, camera bookmarks and flythroughs** (M + L, plan N6; after the view file).
 - [ ] `Shared` **KHR_materials extensions** (XL, plan N10; N1, ior and specular are in). The specular
   textures wait for the texture ingest.
 - [b] `Shared` **Editor scene tools: outline, GPU picking, light and material inspectors, gizmo, undo**
   (XL, plan N11; after the settings schema and the framing).
-- [ ] `Shared` **A shared SVGF denoiser** (L, plan N13; the shared integrator and the reference mode are in).
 - [b] `Shared` **Ray-traced shadows and AO in the deferred raster path** (L, plan N14; after the TLAS
-  update and SVGF).
+  update; the denoiser is in).
 - [ ] `Shared` **Bent normals from the GTAO; SSR with Hi-Z pyramids** (M + L, plan N15; the GTAO is in; the
   pyramid is C12's Hi-Z).
 - [b] `Shared` **GPU particles** (XL, plan N16; parked behind the P2 work). The Rust half first, as the

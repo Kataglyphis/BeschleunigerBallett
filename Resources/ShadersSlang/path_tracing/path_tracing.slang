@@ -3,8 +3,10 @@ import ambient;
 import ambient_maps;
 import camera_ray;
 import cloud_shadow_map;
+import denoise;
 import drawn_sky;
 import fog;
+import fullscreen;
 import hdr_safe;
 import path_estimator;
 import path_integrator;
@@ -52,6 +54,8 @@ struct PushConstantPathTracing
     // Depth of field, thin_lens.slang's: a radius of 0 is a pinhole.
     float lens_radius;
     float focus_distance;
+    // 0 without the denoiser, else 1 + the samples of the views before: a kept view's numbers go on from theirs.
+    uint denoise;
 };
 
 [vk::binding(globalUBO_BINDING, 0)] ConstantBuffer<GlobalUBO> globalUBO;
@@ -63,6 +67,8 @@ struct PushConstantPathTracing
 [vk::binding(TRACED_DEPTH_IMAGE_BINDING, 1)] RWTexture2D<float> tracedDepth;
 [vk::binding(SKYBOX_CUBEMAP_BINDING, 1)] SamplerCube skyboxCubemap;
 [vk::binding(SKY_VIEW_BINDING, 1)] Texture2D<float4> skyView;
+// The mean with the depth, then denoise.slang's guide in two pictures behind it.
+[vk::binding(DENOISE_TRACED_BINDING, 1)] RWStructuredBuffer<float4> denoiseTraced;
 
 [[vk::push_constant]] PushConstantPathTracing pc_ray;
 
@@ -188,8 +194,9 @@ void path_tracing_main(uint3 tid : SV_DispatchThreadID)
     float4x4 clipToWorld = clip_to_world(globalUBO);
     EnginePathScene scene;
 
-    // The clouds' depth: the unjittered centre ray, through the frame's first sample's pass, and only when they read it.
-    bool depthWanted = pc_ray.trace_cloud_depth != 0u && pc_ray.first_sample == 0u;
+    // The clouds' and the denoiser's depth: the unjittered centre ray, through the frame's first sample's pass.
+    bool denoises = pc_ray.denoise != 0u && pc_ray.samples > 0u;
+    bool depthWanted = (pc_ray.trace_cloud_depth != 0u || denoises) && pc_ray.first_sample == 0u;
     CameraRay centre = camera_ray_through_pixel(clipToWorld, float2(pixel) + 0.5, float2(resolution));
     PathDepth probe = no_depth();
     probe.wanted = depthWanted;
@@ -197,14 +204,24 @@ void path_tracing_main(uint3 tid : SV_DispatchThreadID)
     probe.ray.tmin = 0.0;
     probe.ray.direction = centre.direction;
     probe.ray.tmax = centre.length;
+    if (denoises && !depthWanted)
+    {
+        // A frame's later dispatches take the pixel's middle from what its first one found.
+        float2 ndc = fullscreen_uv_to_ndc((float2(pixel) + 0.5) / float2(resolution));
+        DenoiseSurface middle = denoise_surface(clipToWorld, ndc, denoiseTraced[pixelIndex].a, float3(0.0));
+        probe.hit = middle.hit;
+        probe.position = middle.position;
+    }
 
     float3 summedColor = float3(0.0);
+    DenoiseGuide seen = denoise_no_guide();
+    uint stream = max(pc_ray.denoise, 1u) - 1u + pc_ray.accumulated;
     // A done picture adds no sample, but the clouds still read its depth: one probe path, whose light is dropped.
     uint paths = max(pc_ray.samples, depthWanted ? 1u : 0u);
     for (uint sampleIdx = 0u; sampleIdx < paths; sampleIdx++)
     {
         // The sample's index in the mean picks its numbers, so tiles and chunks never change what a pixel draws.
-        PathRng rngState = path_rng_seed(pixelIndex, pc_ray.accumulated + sampleIdx);
+        PathRng rngState = path_rng_seed(pixelIndex, stream + sampleIdx);
         // Jitter within the pixel so accumulation anti-aliases edges instead of only denoising.
         float2 pixelCenter = float2(pixel) + rng_next_pair(rngState);
         // The camera segment runs from the near plane to the far plane, as raster sees; later ones leave a surface.
@@ -218,18 +235,25 @@ void path_tracing_main(uint3 tid : SV_DispatchThreadID)
         segment.direction = camera.direction;
         segment.tmax = camera.length;
         // One NaN or Inf sample would poison the running mean until the next reset.
-        float3 radiance = trace_path(scene, segment, pc_ray.max_bounces, rngState, probe);
+        float3 radiance = clamp_sample(hdr_safe(trace_path(scene, segment, pc_ray.max_bounces, rngState, probe)),
+            pc_ray.clamp_sample);
         if (sampleIdx < pc_ray.samples)
-            summedColor += clamp_sample(hdr_safe(radiance), pc_ray.clamp_sample);
+        {
+            summedColor += radiance;
+            seen = denoise_added(seen, radiance, probe.albedo, probe.normal);
+        }
         probe.wanted = false;
     }
 
-    if (depthWanted)
+    // The far plane's on a miss, like a cleared depth buffer.
+    float depth = FAR_DEPTH;
+    if (probe.hit)
     {
         float4 clip = mul(globalUBO.projection, mul(globalUBO.view, float4(probe.position, 1.0)));
-        // The far plane's on a miss, like a cleared depth buffer.
-        tracedDepth[pixel] = probe.hit ? clip.z / clip.w : FAR_DEPTH;
+        depth = clip.z / clip.w;
     }
+    if (depthWanted && pc_ray.trace_cloud_depth != 0u)
+        tracedDepth[pixel] = depth;
 
     // The running mean weighs every sample alike, however the frames and their dispatches split them.
     float before = float(pc_ray.accumulated);
@@ -241,4 +265,12 @@ void path_tracing_main(uint3 tid : SV_DispatchThreadID)
         accumulationImage[pixel] = float4(mean, 1.0);
     }
     image[pixel] = float4(hdr_safe(mean), 1.0);
+    if (!denoises)
+        return;
+    uint pixels = resolution.x * resolution.y;
+    denoiseTraced[pixelIndex] = float4(mean, depthWanted ? depth : denoiseTraced[pixelIndex].a);
+    DenoiseGuide guide = { denoiseTraced[pixelIndex + pixels], denoiseTraced[pixelIndex + 2u * pixels] };
+    guide = denoise_averaged(guide, before, seen, float(pc_ray.samples));
+    denoiseTraced[pixelIndex + pixels] = guide.albedo;
+    denoiseTraced[pixelIndex + 2u * pixels] = guide.normal;
 }

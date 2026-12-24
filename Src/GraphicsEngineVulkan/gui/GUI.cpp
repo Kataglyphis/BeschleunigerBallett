@@ -158,11 +158,15 @@ using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxAutoExposureSpee
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxBloomStrength;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxColorTableStrength;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxExposureEv;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxPaperWhite;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxPeak;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxSsaoRadius;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxSsaoStrength;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMinSsaoRadius;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMinAutoExposureSpeed;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMinExposureEv;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::kMinPaperWhite;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::kMinPeak;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::GPU_TIMED_PASS_NAMES;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::NoticeLine;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::NoticeTone;
@@ -1647,6 +1651,18 @@ void GUI::renderRenderInspector()
         studioSlider(
           "##color_table_strength", &guiRendererSharedVars.color_table_strength, 0.0F, kMaxColorTableStrength, "%.2f");
         studioEndDisabled();
+        studioBeginDisabled(!rendererFeedback.offersHdr);
+        studioPropertyLabel(
+          "HDR", "Shows highlights brighter than white, where the display and the system's HDR mode offer it");
+        studioToggle("##hdr", &guiRendererSharedVars.hdr);
+        studioEndDisabled();
+        studioBeginDisabled(!rendererFeedback.offersHdr || !guiRendererSharedVars.hdr);
+        studioPropertyLabel("Paper white", "How bright white and the editor show, in nits");
+        studioSlider(
+          "##hdr_paper_white", &guiRendererSharedVars.hdr_paper_white, kMinPaperWhite, kMaxPaperWhite, "%.0f");
+        studioPropertyLabel("Peak", "The brightest the display shows, in nits");
+        studioSlider("##hdr_peak", &guiRendererSharedVars.hdr_peak, kMinPeak, kMaxPeak, "%.0f");
+        studioEndDisabled();
         endStudioProperties();
     }
 
@@ -1670,6 +1686,9 @@ void GUI::renderRenderInspector()
         studioPropertyLabel(
           "Firefly clamp", "The brightest a sample may be: less noise, but a darker picture; 0 turns it off");
         studioSlider("##clamp_sample", &guiRendererSharedVars.pathTracingClampSample, 0.0F, 100.0F, "%.1f");
+        studioPropertyLabel(
+          "Denoise", "Filters the picture along its surfaces while it holds few samples; a grown mean stays as it is");
+        studioToggle("##denoise", &guiRendererSharedVars.pathTracingDenoise);
         studioPropertyLabel(
           "Lens radius", "Depth of field, in scene units: a wider lens blurs more off the focus; 0 is a pinhole");
         studioSlider("##lens_radius", &guiRendererSharedVars.pathTracingLensRadius, 0.0F, 1.0F, "%.3f");

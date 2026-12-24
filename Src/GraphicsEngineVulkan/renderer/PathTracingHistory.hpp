@@ -51,6 +51,8 @@ struct PathTracingHistoryKey
     PathTracingSky sky{};
     // Another surface and sky: a mean across the switch would blend the scene into the furnace.
     PathTracingFurnace furnace{};
+    // The denoiser needs what each sample saw first from the mean's start.
+    bool denoise{ false };
     // What every camera ray passes through.
     FogParams fog{};
     // The clouds' shape and density while they shadow the sun: the wind's drift averages into the mean instead.
@@ -71,6 +73,7 @@ inline auto makePathTracingHistoryKey(const glm::mat4 &view,
   float focusDistance,
   const PathTracingSky &sky,
   const PathTracingFurnace &furnace,
+  bool denoise,
   const FogParams &fog,
   const std::optional<CloudShadowKey> &cloudShadow = std::nullopt) -> PathTracingHistoryKey
 {
@@ -87,9 +90,20 @@ inline auto makePathTracingHistoryKey(const glm::mat4 &view,
         .focusDistance = lensRadius > 0.0F ? focusDistance : 0.0F,
         .sky = sky,
         .furnace = furnace,
+        .denoise = denoise,
         .fog = fog,
         .cloudShadow = cloudShadow,
     };
+}
+
+// Whether `now` sees the same scene under the same light as `last`, from wherever: then the denoiser keeps what it found.
+inline auto onlyTheCameraMoved(const PathTracingHistoryKey &last, PathTracingHistoryKey now) -> bool
+{
+    if (!sameAir(last.fog, now.fog)) { return false; }
+    now.view = last.view;
+    now.projection = last.projection;
+    now.fog = last.fog;
+    return now == last;
 }
 
 }// namespace Kataglyphis::VulkanRendererInternals
