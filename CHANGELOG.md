@@ -12,6 +12,11 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Added (2026-12-24, specular anti-aliasing)
+
+- **Highlights no longer sparkle on small or distant round and bumpy surfaces** in the forward and the deferred path. The
+  roughness rises with the normals a pixel spans, by OxidANT's `specular_aa.slang`. Flat surfaces look as before.
+
 ### Added (2026-12-24, glTF's index of refraction and specular)
 
 - **`KHR_materials_ior` and `KHR_materials_specular`** in all four shading paths: glass, plastic and varnish reflect as

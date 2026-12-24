@@ -16,6 +16,7 @@ import punctual_lights;
 import scene_depth;
 import scene_fog;
 import screen_occlusion;
+import specular_aa;
 
 // Defined by deferred_uniform_index.slang, the build for a device without non-uniform indexing.
 #if defined(KATAGLYPHIS_UNIFORM_TEXTURE_INDEX)
@@ -57,6 +58,12 @@ GBufferOut geometry_fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, b
     ObjectDescription obj = fetch_object_description(pc_raster.objectIndex);
     ObjMaterial material = fetch_material(obj, primitiveID);
 
+    // Only doubleSided materials disable culling; resolved here, since the lighting pass has no SV_IsFrontFace.
+    float3 n = resolved_normal(normalize(In.shadingNormal), In.worldTangent, isFrontFace, obj, material, In.texCoords);
+    // Before any discard, after which a neighbour may hold no normal to differ from.
+    float3 normalAcross = ddx(n);
+    float3 normalDown = ddy(n);
+
     // map_d alpha feeds both branches' material_masked_out(), so it is sampled once up front.
     float alphaTexSample = 1.0;
     if (material.alphaTextureID >= 0)
@@ -80,14 +87,13 @@ GBufferOut geometry_fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, b
 
     texColor.rgb *= In.fragmentColor.rgb;
 
-    // Only doubleSided materials disable culling; resolved here, since the lighting pass has no SV_IsFrontFace.
     SurfacePoint surface;
     surface.position = In.worldPosition;
-    surface.n = resolved_normal(normalize(In.shadingNormal), In.worldTangent, isFrontFace, obj, material, In.texCoords);
+    surface.n = n;
     float2 metallicRoughness = resolved_metallic_roughness(obj, material, In.texCoords);
     surface.albedo = texColor.rgb;
     surface.metallic = metallicRoughness.x;
-    surface.roughness = metallicRoughness.y;
+    surface.roughness = roughness_over_pixel(metallicRoughness.y, normalAcross, normalDown);
     surface.dielectric = material.dielectric;
     surface.occlusion = resolved_occlusion(obj, material, In.texCoords);
     // The float16 format keeps emissive strength above 1.0, short of +Inf.

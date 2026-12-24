@@ -124,6 +124,8 @@ The Slang modules under `common/` that entry points import and never emit direct
   `gtao_upsample` over an `IGtaoTexels`).
   `ssao.slang` runs it; this engine's forward and deferred lighting upsample through
   `Resources/ShadersSlang/common/screen_occlusion.slang`. Both.
+- `third_party/OxidANT/shaders/common/specular_aa.slang` — specular anti-aliasing: the roughness that also spans the normals
+  within a pixel (`roughness_over_pixel`), which the forward and geometry passes shade and store. Both.
 - `third_party/OxidANT/shaders/common/temporal.slang` — temporal anti-aliasing's resolve: the space the frames are
   averaged in (`temporal_shown`, `temporal_radiance`), a pixel's place in the last frame (`temporal_place`), what this
   frame lets the history hold (`temporal_clip`) and its weight (`temporal_frames`). `temporal_resolve` runs them over

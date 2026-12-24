@@ -192,8 +192,8 @@ New in both:
   depth prepass).
 - [ ] `C++` **glTF instancing** (L, plan N4). A BLAS per instanced range, TLAS instances, instanced draws.
 - [b] `Shared` **Preferences, camera bookmarks and flythroughs** (M + L, plan N6; after the view file).
-- [ ] `Shared` **Temporal upscaling, a velocity buffer, specular anti-aliasing** (L, plan N9; temporal anti-aliasing,
-  FXAA and the render scale are in). Without velocities a mesh that moves relies on the clip of its history alone.
+- [ ] `Shared` **Temporal upscaling, a velocity buffer** (L, plan N9; temporal and specular anti-aliasing, FXAA and
+  the render scale are in). Without velocities a mesh that moves relies on the clip of its history alone.
 - [ ] `Shared` **KHR_materials extensions** (XL, plan N10; N1, ior and specular are in). The specular
   textures wait for the texture ingest.
 - [b] `Shared` **Editor scene tools: outline, GPU picking, light and material inspectors, gizmo, undo**

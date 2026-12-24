@@ -13,6 +13,7 @@ import hdr_safe;
 import punctual_lights;
 import scene_fog;
 import screen_occlusion;
+import specular_aa;
 import surface_lighting;
 
 // Defined by rasterizer_uniform_index.slang, the build for a device without non-uniform indexing.
@@ -48,6 +49,9 @@ float4 fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, bool isFrontFa
     float3 L = normalize(-sceneUBO.dirLight.direction.xyz);
     // Only doubleSided materials disable culling (MeshDrawRecorder.cpp), so a back face means doubleSided.
     float3 N = resolved_normal(normalize(In.shadingNormal), In.worldTangent, isFrontFace, obj, material, In.texCoords);
+    // Before any discard, after which a neighbour may hold no normal to differ from.
+    float3 normalAcross = ddx(N);
+    float3 normalDown = ddy(N);
     float3 V = normalize(sceneUBO.cam_pos.xyz - In.worldPosition);
 
     // map_d alpha feeds both branches' material_masked_out(), so it is sampled once up front.
@@ -82,7 +86,7 @@ float4 fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, bool isFrontFa
 
     float2 metallicRoughness = resolved_metallic_roughness(obj, material, In.texCoords);
     float metallic = metallicRoughness.x;
-    float roughness = metallicRoughness.y;
+    float roughness = roughness_over_pixel(metallicRoughness.y, normalAcross, normalDown);
     float3 lightColor = sceneUBO.dirLight.color.rgb;
     float lightIntensity = sceneUBO.dirLight.color.w;
 
