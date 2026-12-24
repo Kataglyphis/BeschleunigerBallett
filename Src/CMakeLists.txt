@@ -40,6 +40,7 @@ corrosion_add_cxxbridge(
 set_target_properties(oxidant_bridge PROPERTIES SYSTEM ON)
 
 add_subdirectory(GraphicsEngineVulkan)
+add_subdirectory(VulkanHeaderModule)
 # Off by default: kompute's headers throw, so the playground cannot use the no-exceptions options.
 if(KATAGLYPHIS_BUILD_KOMPUTE_PLAYGROUND)
   add_subdirectory(KomputePlayground)

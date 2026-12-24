@@ -9,6 +9,7 @@ module;
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <spdlog/spdlog.h>
 #include <string>

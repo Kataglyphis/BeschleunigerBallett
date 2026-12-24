@@ -36,11 +36,6 @@ kataglyphis_append_prefixed_files(
   PushConstantRayTracing.ixx)
 
 kataglyphis_append_prefixed_files(AS_FILTER "${PROJECT_SRC_DIR}renderer/accelerationStructures/" ASManager.ixx)
-kataglyphis_append_prefixed_files(
-  AS_FILTER
-  "${PROJECT_INCLUDE_DIR}renderer/accelerationStructures/"
-  BottomLevelAccelerationStructure.hpp
-  TopLevelAccelerationStructure.hpp)
 kataglyphis_append_prefixed_files(AS_FILTER "${PROJECT_SRC_DIR}renderer/accelerationStructures/" ASManager.cpp)
 
 kataglyphis_append_prefixed_files(
