@@ -12,6 +12,11 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Added (2026-12-25, occlusion culling for each place of a mesh)
+
+- **A wall hides the places of a shared mesh one by one.** Until now the CPU drew such a mesh, with all its places in view.
+  Each place is a draw of its own now, over one copy of the geometry. A mesh with more than 1024 places stays with the CPU.
+
 ### Added (2026-12-25, occlusion culling with MSAA)
 
 - **"Occlusion" works with MSAA too.** A mesh that shows in one of a pixel's four samples is drawn, and the picture stays

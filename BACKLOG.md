@@ -154,11 +154,8 @@ New in both:
   Harden `qem.rs` (`remap[i]` panics on bad indices), return each level's error, pick the level by
   screen-space error at draw time; shadows and BLAS keep full detail.
 - [b] `C++` **Time occlusion culling on the host** (S; **waits for a host run**). Off by default until a frame of the
-  larger scenes is measured with it and without it ([the page](docs/source/occlusion-culling.md)).
-- [ ] `Shared` **Occlusion culling for each place of a shared mesh** (M). The CPU draws a mesh with several places, so what
-  a wall hides of them costs its vertices. Give `plan_draws` a record per place over one copy of the geometry, up to a
-  count that measuring finds, as a record costs more than a place in an instanced draw. Done when
-  `OcclusionCullingDrawsEveryPlaceOfASharedMesh` sees the hidden places skipped.
+  larger scenes is measured with it and without it ([the page](docs/source/occlusion-culling.md)). The limit of 1024
+  places a mesh is a guess for a real GPU too: `DISABLED_PlacesSweepTimesRecordsAgainstAnInstancedDraw` times it.
 - [ ] `C++` **Cull SSAO's prepass under MSAA** (S). It has one sample a pixel, which hides what one of four shows, so it
   draws everything in the frustum. Cull it by a pyramid of its own and the forward pass by a second one over the four
   samples. Done when a hidden mesh costs neither pass a vertex and the picture stays.

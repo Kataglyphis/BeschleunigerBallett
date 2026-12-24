@@ -83,6 +83,8 @@
   {"test": "GoldenRender.ACardBehindAWallIsDrawnInTheFrameTheWallLeaves", "reason": "gap: what a moved wall uncovers is drawn in its first frame; Rust draws by the last frame's test"},
   {"test": "GoldenRender.OcclusionCullingDrawsTheSameOnDevicesThatLackAFeature", "reason": "Vulkan only: devices without drawIndirectCount or without indirect draws"},
   {"test": "GoldenRender.OcclusionCullingDrawsEveryPlaceOfASharedMesh", "reason": "gap: meshes drawn at several places under occlusion culling"},
+  {"test": "GoldenRender.OcclusionCullingSkipsTheHiddenPlacesOfAMeshUpToALimit", "reason": "gap: each place of a shared mesh culled by itself; Rust culls an instanced primitive as a whole"},
+  {"test": "GoldenRender.DISABLED_PlacesSweepTimesRecordsAgainstAnInstancedDraw", "reason": "C++ only: measures the culler's limit of places a mesh"},
   {"test": "GoldenRender.OcclusionCullingKeepsThePictureOfEveryKindOfMesh", "reason": "gap: masked, mirrored and posed meshes under occlusion culling"},
   {"test": "GoldenRender.OcclusionCullingFollowsResizesReloadsAndNewScenes", "reason": "gap: occlusion culling through a resize, a render scale, a hot reload, a shot and a new scene"},
   {"test": "GoldenRender.OcclusionCullingHoldsStillUnderTemporalAasJitter", "reason": "gap: occlusion culling under temporal AA's jitter"},

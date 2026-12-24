@@ -57,9 +57,8 @@ PushConstantRasterizer culled_draw_constants(PushConstantRasterizer pc, uint ind
     PushConstantRasterizer own;
     own.model = transpose(float4x4(draw.model[0], draw.model[1], draw.model[2], draw.model[3]));
     own.objectIndex = draw.object_index;
-    // A mesh of several places is the CPU's to draw.
-    own.instanced = 0;
-    own.instances = pc.instances;
+    own.instanced = draw.placed;
+    own.instances = draw.place;
     own.draws = pc.draws;
     return own;
 }

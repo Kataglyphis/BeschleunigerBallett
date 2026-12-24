@@ -18,7 +18,7 @@ struct PushConstantHiZ
     glm::uvec2 source_size;
 };
 
-// culled_draw.slang's record of one mesh, which the cull tests and the draw's vertex stage read.
+// culled_draw.slang's record of a mesh at one place, which the cull tests and the draw's vertex stage read.
 struct CulledDraw
 {
     mat4 model;
@@ -32,6 +32,9 @@ struct CulledDraw
     // The indirect call it belongs to and its place in there.
     uint run;
     uint slot;
+    // The device address of its place's rows (MeshInstances.hpp), and whether it has one.
+    uint64_t place;
+    uint placed;
 };
 
 // occlusion_cull.slang's view of one frame.

@@ -43,8 +43,9 @@ An indirect draw has no push constants of its own. Its first instance is the num
 holds the model matrix and the object index, and the push constants carry the records' address. The shader reads
 `SV_VulkanInstanceID`, as `SV_InstanceID` would need `shaderDrawParameters`.
 
-A record holds one place, so the CPU draws a mesh with several ([instancing](model-loading.md)) as it does without
-culling: each run of places in the frustum is one draw.
+A record is a mesh at one place. A mesh with several ([instancing](model-loading.md)) has one copy of its geometry and a
+record a place, which names the place's matrix, so a wall hides some of them and not the others. Mirrored places turn the
+front face over and are calls of their own.
 
 | Device | Draws with |
 | --- | --- |
@@ -55,6 +56,10 @@ culling: each run of places in the frustum is one draw.
 `KATAGLYPHIS_NO_DRAW_COUNT=1` and `KATAGLYPHIS_NO_INDIRECT_DRAWS=1` make a device with all of it take the lower rows.
 `KATAGLYPHIS_CULLED_BUFFER_BYTES` and `KATAGLYPHIS_CULLED_GEOMETRY_BYTES` lower what one merged buffer and both together
 may take.
+
+A record costs more than one more place in an instanced draw. A mesh with more than 1024 places therefore stays with the
+CPU, and each run of its places in the frustum is one draw. `KATAGLYPHIS_CULLED_PLACES` sets another number, and
+`GoldenRender.DISABLED_PlacesSweepTimesRecordsAgainstAnInstancedDraw` times both ways.
 
 ## What the CPU still draws
 

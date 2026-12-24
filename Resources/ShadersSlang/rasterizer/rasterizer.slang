@@ -63,7 +63,7 @@ IndirectVsOut vs_indirect(
 {
     PushConstantRasterizer own = culled_draw_constants(pc_raster, record);
     IndirectVsOut o;
-    o.surface = raster_geometry_vs(globalUBO, own, record, positions, normal, color, tex_coords, tangent, tex_coords1);
+    o.surface = raster_geometry_vs(globalUBO, own, 0u, positions, normal, color, tex_coords, tangent, tex_coords1);
     o.objectIndex = own.objectIndex;
     return o;
 }

@@ -114,14 +114,17 @@ class OcclusionCuller
         uint32_t mesh = 0;
         MeshCulling culling;
         bool gpuDriven = false;
-        /// How often it is drawn.
+        /// How often it is drawn, and how many of these places turn its winding over, the last ones.
         uint32_t places = 1;
+        uint32_t mirrored = 0;
+        /// Its places' rows on the device; 0 for a mesh drawn once.
+        vk::DeviceAddress placeRows = 0;
         uint32_t vertexCount = 0;
         uint32_t indexCount = 0;
         vk::Buffer vertices;
         vk::Buffer indices;
     };
-    /// One call: an indirect one over `count` records, or the mesh `first` on its own.
+    /// One call: an indirect one over `count` records, or the CPU's draws of the mesh `first`.
     struct Step
     {
         bool gpuDriven = false;
@@ -138,11 +141,14 @@ class OcclusionCuller
         uint32_t runs = 0;
         /// Their object index is the mesh's place in `meshes`.
         std::vector<CulledDraw> records;
+        /// Which of its mesh's places each record draws.
+        std::vector<uint32_t> places;
         /// Goes up with every record a moved model changed.
         std::uint64_t revision = 0;
 
         VulkanBuffer vertices;
         VulkanBuffer indices;
+        vk::DeviceSize geometryBytes = 0;
         VulkanBuffer shown;
         VulkanBuffer arguments;
         VulkanBuffer counts;

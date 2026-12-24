@@ -272,7 +272,9 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
         { "vertex_offset", offsetof(CulledDraw, vertex_offset) },
         { "object_index", offsetof(CulledDraw, object_index) },
         { "run", offsetof(CulledDraw, run) },
-        { "slot", offsetof(CulledDraw, slot) } };
+        { "slot", offsetof(CulledDraw, slot) },
+        { "place", offsetof(CulledDraw, place) },
+        { "placed", offsetof(CulledDraw, placed) } };
     return {
         { "SceneUBO_std140",
           { { "dirLight", offsetof(SceneUBO, dirLight) },
