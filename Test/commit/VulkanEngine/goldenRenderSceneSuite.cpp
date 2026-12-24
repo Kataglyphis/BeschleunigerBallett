@@ -810,15 +810,22 @@ void look_at_the_props(EngineHarness &harness)
     harness.camera->set_fixed_pose(harness.camera->pose(harness.camera->fixed_pose().shadowDistance));
 }
 
-// Loads `path` in place of the scene but keeps the view: a load frames planes and a shadow distance that move the cascades.
-void replace_scene(EngineHarness &harness, const std::string &path, bool shared)
+void take_view(EngineHarness &harness, const Kataglyphis::CameraPose &view)
+{
+    harness.camera->apply_pose(view);
+    harness.settings.scene.shadow_distance = view.shadowDistance;
+}
+
+// Loads `path` in place of the scene but keeps the view, and returns the one the load framed.
+Kataglyphis::CameraPose replace_scene(EngineHarness &harness, const std::string &path, bool shared)
 {
     const Kataglyphis::CameraPose view = harness.camera->pose(harness.settings.scene.shadow_distance);
     harness.scene->setMeshSharing(shared);
     harness.scene->beginModelReplaceAsync(path);
     harness.render_frames(SETTLE_FRAMES);
-    harness.camera->apply_pose(view);
-    harness.settings.scene.shadow_distance = view.shadowDistance;
+    const Kataglyphis::CameraPose framed = harness.camera->pose(harness.settings.scene.shadow_distance);
+    take_view(harness, view);
+    return framed;
 }
 
 // The cube at `side` times `side` places in front of a camera at the origin's height, each a node of its own.
@@ -863,9 +870,9 @@ TEST(GoldenRender, MeshesSharedByTheirPlacesDrawAsTheirCopiesInEveryMode)
     const std::array<Moment, 3> moments{ { { "at rest", AnimationClock{ .playing = false }, 0.0F },
       { "mid-clip", kPosed, 0.0F },
       { "turned by the editor", kPosed, 35.0F } } };
-    const auto capture_all = [&](std::span<const NamedMode> drawn_modes) {
+    const auto capture_all = [&](std::span<const NamedMode> drawn_modes, std::span<const Moment> when) {
         std::vector<std::vector<float>> frames;
-        for (const Moment &moment : moments) {
+        for (const Moment &moment : when) {
             harness.settings.scene.model_rotation[1] = moment.turn;
             harness.settings.scene.model_position[1] = moment.turn * 0.01F;
             harness.settings.scene.model_transform_changed = true;
@@ -879,10 +886,12 @@ TEST(GoldenRender, MeshesSharedByTheirPlacesDrawAsTheirCopiesInEveryMode)
     };
 
     ASSERT_EQ(harness.scene->getMeshCount(0), 12U) << "the scene's repeated meshes were not shared";
-    const auto shared = capture_all(modes);
-    replace_scene(harness, Kataglyphis::TestSupport::oxidantGltfFixture("copied_props.gltf"), false);
+    const auto shared = capture_all(modes, moments);
+    const Kataglyphis::CameraPose view = harness.camera->pose(harness.settings.scene.shadow_distance);
+    const Kataglyphis::CameraPose framed =
+      replace_scene(harness, Kataglyphis::TestSupport::oxidantGltfFixture("copied_props.gltf"), false);
     ASSERT_EQ(harness.scene->getMeshCount(0), 21U) << "the control shares its meshes too";
-    const auto copied = capture_all(modes);
+    const auto copied = capture_all(modes, moments);
     for (std::size_t m = 0; m < moments.size(); ++m) {
         for (std::size_t i = 0; i < modes.size(); ++i) {
             const std::size_t frame = (m * modes.size()) + i;
@@ -892,12 +901,24 @@ TEST(GoldenRender, MeshesSharedByTheirPlacesDrawAsTheirCopiesInEveryMode)
         }
     }
 
+    // Why the view is kept: other planes and another shadow distance move every cascade's texels, which no ray sees.
+    GTEST_LOG_(INFO) << "planes " << view.nearPlane << " to " << view.farPlane << ", shadows to " << view.shadowDistance
+                     << "; the load framed " << framed.nearPlane << " to " << framed.farPlane << ", "
+                     << framed.shadowDistance;
+    take_view(harness, framed);
+    const auto reframed = capture_all(modes, std::span(moments).first(1));
+    take_view(harness, view);
+    for (std::size_t i = 0; i < modes.size(); ++i) {
+        GTEST_LOG_(INFO) << modes[i].name << ", copies under the framed view: "
+                         << differing_share(reframed[i], copied[i]) << " of the pixels differ";
+    }
+
     // What the measure makes of one of the places without its mirror and stretch, and of the clip.
     const std::optional<GltfVariant> plain = GltfVariant::create(
       instanced_props(), "plain_props.gltf", [](nlohmann::json &gltf) { gltf["nodes"][2].erase("scale"); });
     ASSERT_TRUE(plain.has_value()) << "could not write the twin of " << instanced_props() << " without a mirror";
     replace_scene(harness, plain->string(), true);
-    const auto unmirrored = capture_all(std::span(modes).first(1));
+    const auto unmirrored = capture_all(std::span(modes).first(1), std::span(moments).first(1));
     const double other_place = differing_share(unmirrored[0], copied[0]);
     const double other_pose = differing_share(shared[0], copied[modes.size()]);
     GTEST_LOG_(INFO) << "without one mirror " << other_place << ", at another time " << other_pose;
