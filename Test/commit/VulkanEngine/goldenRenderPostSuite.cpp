@@ -2064,11 +2064,14 @@ TEST(GoldenRender, AHighlightSmallerThanAPixelShinesTheSameBetweenThePixels)
         std::vector<double> light;
         for (int ball = 0; ball < kBallColumns * kBallRows; ++ball) {
             const glm::vec2 centre = ball_centre(ball % kBallColumns, ball / kBallColumns) / pixel;
-            const glm::vec2 middle(0.5F * static_cast<float>(width) + centre.x, 0.5F * static_cast<float>(height) - centre.y);
+            const glm::vec2 middle(
+              0.5F * static_cast<float>(width) + centre.x, 0.5F * static_cast<float>(height) - centre.y);
             constexpr float kReach = 7.0F;
             double sum = 0.0;
-            for (auto y = static_cast<uint32_t>(middle.y - kReach); y <= static_cast<uint32_t>(middle.y + kReach); ++y) {
-                for (auto x = static_cast<uint32_t>(middle.x - kReach); x <= static_cast<uint32_t>(middle.x + kReach); ++x) {
+            for (auto y = static_cast<uint32_t>(middle.y - kReach); y <= static_cast<uint32_t>(middle.y + kReach);
+              ++y) {
+                for (auto x = static_cast<uint32_t>(middle.x - kReach); x <= static_cast<uint32_t>(middle.x + kReach);
+                  ++x) {
                     // Green: the switched-off sky is a navy that has none.
                     sum += static_cast<double>(hdr[(static_cast<std::size_t>(y) * width + x) * 4U + 1U]);
                 }

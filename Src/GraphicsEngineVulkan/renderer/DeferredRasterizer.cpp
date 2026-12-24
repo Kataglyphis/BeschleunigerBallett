@@ -103,11 +103,9 @@ void DeferredRasterizer::createFrameTargets(vk::Extent2D extent)
 auto DeferredRasterizer::frameTargetTextures() const -> std::vector<Kataglyphis::Texture *>
 {
     if (!hasFrameTargets()) { return {}; }
-    return { gBufferNormal.get(),
-        gBufferAlbedo.get(),
-        gBufferMaterial.get(),
-        gBufferDielectric.get(),
-        depthBufferImage.get() };
+    return {
+        gBufferNormal.get(), gBufferAlbedo.get(), gBufferMaterial.get(), gBufferDielectric.get(), depthBufferImage.get()
+    };
 }
 
 void DeferredRasterizer::createPushConstantRange()
