@@ -844,6 +844,70 @@ TEST(GoldenRender, PathTracingSplitsAFrameWithoutChangingItsMean)
     EXPECT_LT(difference.mean, 1.0e-4) << "a split frame's mean drifted from the whole frame's";
 }
 
+// The reference mode: the last frame adds what is left, later ones show the same mean, and the .hdr file holds it.
+TEST(GoldenRender, PathTracingStopsAtItsTargetAndSavesTheMeanAsHdr)
+{
+    SKIP_WITHOUT_GPU();
+
+    ScopedModelOverride card(METALLIC_CARD_MODEL);
+    const Kataglyphis::TestSupport::ScopedTempDir dir("hdr-save");
+    ASSERT_FALSE(dir.path().empty());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    if (!harness.renderer->supportsHardwareRaytracing()) {
+        GTEST_SKIP() << "Hardware raytracing unsupported; path tracing unavailable.";
+    }
+    harness.renderer->setScreenshotDirectory(dir.path());
+    auto &renderer_vars = harness.settings.renderer;
+    renderer_vars.pathTracing = true;
+    renderer_vars.pathTracingSamplesPerPixel = 4;
+    renderer_vars.pathTracingMaxBounces = 2;
+    harness.render_frames(WARMUP_FRAMES);
+    ASSERT_TRUE(harness.feedback.tracingReady) << "no TLAS after the warm-up, so nothing was path traced";
+    harness.camera->set_camera_position(glm::vec3(0.0F, 0.0F, 2.0F));
+    harness.camera->set_orientation(-90.0F, 0.0F);
+
+    uint32_t width = 0;
+    uint32_t height = 0;
+    renderer_vars.pathTracingTargetSamples = 10;
+    renderer_vars.pathTracingRestartRequested = true;
+    harness.render_frames(2);
+    const std::vector<float> eight = harness.capture_hdr_frame(width, height);
+    EXPECT_EQ(harness.feedback.pathTracingAccumulatedSamples, 10U) << "the last frame did not add just the rest";
+    harness.render_frames(3);
+    renderer_vars.hdr_save_requested = true;
+    const std::vector<float> done = harness.capture_hdr_frame(width, height);
+    EXPECT_FALSE(renderer_vars.hdr_save_requested) << "the request was not spent";
+    EXPECT_EQ(harness.feedback.pathTracingAccumulatedSamples, 10U) << "a done picture went on";
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+    ASSERT_FALSE(done.empty());
+    ASSERT_EQ(eight.size(), done.size());
+    EXPECT_EQ(hdr_difference(eight, done).largest, 0.0) << "a done picture changed on screen";
+    harness.renderer->waitForScreenshots();
+    std::error_code error;
+    EXPECT_GT(std::filesystem::file_size(dir.path() / "screenshot-000.hdr", error), 100U) << error.message();
+
+    renderer_vars.pathTracingTargetSamples = 0;
+    harness.render_frame();
+    EXPECT_EQ(harness.feedback.pathTracingAccumulatedSamples, 14U) << "the mean does not go on without a target";
+
+    // No sample passes the clamp, so no mean does, and the change starts the mean over.
+    renderer_vars.pathTracingClampSample = 0.2F;
+    const std::vector<float> clamped = harness.capture_hdr_frame(width, height);
+    EXPECT_EQ(harness.feedback.pathTracingAccumulatedSamples, 4U) << "the clamp kept the free samples";
+    const auto brightest = [](const std::vector<float> &rgba) {
+        float peak = 0.0F;
+        for (std::size_t i = 0; i < rgba.size(); ++i) {
+            if (i % 4U != 3U) { peak = std::max(peak, rgba[i]); }
+        }
+        return peak;
+    };
+    GTEST_LOG_(INFO) << "brightest pixel " << brightest(done) << ", under a clamp of 0.2 " << brightest(clamped);
+    EXPECT_GT(brightest(done), 0.4F) << "nothing to clamp";
+    EXPECT_LE(brightest(clamped), 0.201F);
+    EXPECT_GT(brightest(clamped), 0.1F);
+}
+
 // The editor's Restart accumulation and White furnace: what Rust's PATH TRACING rows do, through the same settings.
 TEST(GoldenRender, PathTracingRestartAndTheFurnaceFollowTheEditor)
 {

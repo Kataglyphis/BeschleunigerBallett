@@ -30,6 +30,8 @@ struct PushConstantPathTracing
     float sky_mode;
     // The photo sky's yaw about up: a camera miss turns its cube map lookup by it.
     float skybox_yaw;
+    // The brightest a sample may be, hdr_safe.slang's clamp_sample; 0 turns the firefly clamp off.
+    float clamp_sample;
 };
 
 }// namespace Kataglyphis::VulkanRendererInternals

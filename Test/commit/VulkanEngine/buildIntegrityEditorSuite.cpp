@@ -626,7 +626,22 @@ TEST(BuildIntegrity, PathTracingTakesTheRustTracersPlanDefaultsAndRows)
         EXPECT_TRUE(std::regex_search(*gui, cpp_row)) << "the editor's PATH TRACING has no '" << label
                                                       << "' row with the Rust hover text '" << (*it)[2].str() << "'";
     }
-    EXPECT_EQ(rows_found, 4U) << "renderer.rs's path_tracing() changed its rows - the scan or this list needs updating";
+    EXPECT_EQ(rows_found, 6U) << "renderer.rs's path_tracing() changed its rows - the scan or this list needs updating";
+    ASSERT_TRUE(std::regex_search(*settings, match, std::regex(R"(CLAMP_SAMPLE: RangeInclusive<f32> = ([\d.]+)\.\.=([\d.]+);)")))
+      << "settings.rs has no CLAMP_SAMPLE - the scan broke";
+    EXPECT_NE(
+      gui->find("&guiRendererSharedVars.pathTracingClampSample, " + match[1].str() + "F, " + match[2].str() + "F"),
+      std::string::npos)
+      << "the editor's Firefly clamp does not span the Rust range";
+    ASSERT_TRUE(std::regex_search(rows, match, std::regex(R"(target_samples, (\d+)\.\.=(\d+)\))")))
+      << "the Rust Stop at row moved";
+    EXPECT_NE(gui->find("&guiRendererSharedVars.pathTracingTargetSamples, " + match[1].str() + ", " + match[2].str()),
+      std::string::npos)
+      << "the editor's Stop at does not span the Rust range";
+    EXPECT_EQ(defaults.pathTracingTargetSamples, 0);
+    EXPECT_FLOAT_EQ(defaults.pathTracingClampSample, 0.0F);
+    EXPECT_NE(inspector->find("Button::new(\"Save as .hdr\")"), std::string::npos) << "the Rust save button moved";
+    EXPECT_NE(gui->find("ImGui::Button(\"Save as .hdr\""), std::string::npos) << "the editor cannot save an .hdr file";
     ASSERT_NE(rows.find("Button::new(\"Restart accumulation\")"), std::string::npos) << "the Rust restart button moved";
     EXPECT_NE(gui->find("ImGui::Button(\"Restart accumulation\""), std::string::npos)
       << "the editor has no Restart accumulation button";

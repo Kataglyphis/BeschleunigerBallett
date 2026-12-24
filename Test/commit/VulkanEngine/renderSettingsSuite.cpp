@@ -25,6 +25,7 @@ RenderSettings settingsWithEveryRequestRaised()
     settings.renderer.shader_hot_reload_triggered = true;
     settings.renderer.pathTracingRestartRequested = true;
     settings.renderer.screenshot_requested = true;
+    settings.renderer.hdr_save_requested = true;
     settings.scene.selected_model_index = 3;
     settings.scene.model_position[0] = 1.0F;
     settings.scene.model_position[2] = -2.0F;
@@ -51,6 +52,7 @@ TEST(RenderSettingsUnit, ApplyingFeedbackSpendsEveryOneShotRequest)
     EXPECT_FALSE(settings.renderer.shader_hot_reload_triggered);
     EXPECT_FALSE(settings.renderer.pathTracingRestartRequested);
     EXPECT_FALSE(settings.renderer.screenshot_requested) << "one F12 would save a screenshot every frame";
+    EXPECT_FALSE(settings.renderer.hdr_save_requested) << "one click would save a file every frame";
 }
 
 // Without a load, the editor's selection and transform are the user's and must survive.

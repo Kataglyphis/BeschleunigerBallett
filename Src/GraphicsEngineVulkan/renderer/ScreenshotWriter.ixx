@@ -6,6 +6,8 @@ module;
 #include <filesystem>
 #include <mutex>
 #include <optional>
+#include <span>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -13,12 +15,18 @@ export module kataglyphis.vulkan.screenshot_writer;
 
 export namespace Kataglyphis {
 
-/// `screenshot-000.png` in `directory`, else the first number not taken: the Rust viewer's names.
-std::filesystem::path nextScreenshotPath(const std::filesystem::path &directory);
+/// `screenshot-000.png` in `directory`, else the first number not taken: the Rust viewer's names. `extension` has its dot.
+std::filesystem::path nextScreenshotPath(const std::filesystem::path &directory, std::string_view extension = ".png");
 
 /// Writes RGBA8 as an opaque PNG at nextScreenshotPath(), making `directory`; nothing when a step failed, as logged.
 std::optional<std::filesystem::path> saveScreenshotPng(const std::filesystem::path &directory,
   std::vector<std::uint8_t> rgba,
+  std::uint32_t width,
+  std::uint32_t height);
+
+/// Writes RGBA16F radiance as a Radiance .hdr file at the next free number, making `directory`; failures are logged.
+std::optional<std::filesystem::path> saveScreenshotHdr(const std::filesystem::path &directory,
+  std::span<const std::uint8_t> rgba16f,
   std::uint32_t width,
   std::uint32_t height);
 
@@ -38,6 +46,12 @@ class ScreenshotWriter
     void
       write(std::filesystem::path directory, std::vector<std::uint8_t> rgba, std::uint32_t width, std::uint32_t height);
 
+    // The same for the scene's radiance, as an .hdr file.
+    void writeHdr(std::filesystem::path directory,
+      std::vector<std::uint8_t> rgba16f,
+      std::uint32_t width,
+      std::uint32_t height);
+
     // Until every queued shot is on disk, or failed as logged.
     void wait();
 
@@ -45,11 +59,13 @@ class ScreenshotWriter
     struct Shot
     {
         std::filesystem::path directory;
-        std::vector<std::uint8_t> rgba;
+        std::vector<std::uint8_t> texels;
         std::uint32_t width = 0;
         std::uint32_t height = 0;
+        bool hdr = false;
     };
 
+    void enqueue(Shot shot);
     void drain();
 
     std::mutex mutex;

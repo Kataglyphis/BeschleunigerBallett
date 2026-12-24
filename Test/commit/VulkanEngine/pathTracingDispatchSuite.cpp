@@ -124,6 +124,17 @@ TEST(PathTracingDispatchUnit, AFrameThatFitsTheBudgetIsOneDispatch)
     EXPECT_EQ(dispatches[0].accumulated, 7U);
 }
 
+// A picture that reached its target: one dispatch adds nothing and shows the mean.
+TEST(PathTracingDispatchUnit, AFrameWithoutSamplesIsOneDispatchOverTheWholeImage)
+{
+    const std::vector<PathTracingDispatch> dispatches = planPathTracingDispatches(3840, 2160, 0, 16, 4096);
+    ASSERT_EQ(dispatches.size(), 1U);
+    EXPECT_EQ(dispatches[0].width, 3840U);
+    EXPECT_EQ(dispatches[0].height, 2160U);
+    EXPECT_EQ(dispatches[0].samples, 0U);
+    EXPECT_EQ(dispatches[0].accumulated, 4096U);
+}
+
 // The budget is 4,194,304 segments: a frame of exactly that many fits, one more pixel splits it into tiles.
 TEST(PathTracingDispatchUnit, TheBudgetEdgeDecidesBetweenOneDispatchAndTiles)
 {

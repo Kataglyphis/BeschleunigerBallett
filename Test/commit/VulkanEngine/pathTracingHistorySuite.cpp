@@ -25,7 +25,7 @@ constexpr float kSunTanRadius = 0.004625F;
 auto key_for(const DirectionalLightData &light, float sunTanRadius = kSunTanRadius) -> PathTracingHistoryKey
 {
     return makePathTracingHistoryKey(
-      glm::mat4(1.0F), glm::mat4(1.0F), light, sunTanRadius, 4, 3, PathTracingSky{}, PathTracingFurnace{}, FogParams{});
+      glm::mat4(1.0F), glm::mat4(1.0F), light, sunTanRadius, 4, 3, 0.0F, PathTracingSky{}, PathTracingFurnace{}, FogParams{});
 }
 
 auto make_key() -> PathTracingHistoryKey
@@ -130,6 +130,14 @@ TEST(PathTracingHistoryUnit, TheAmbientInTheLightsWInvalidatesTheHistory)
     EXPECT_TRUE(key_for(dim) != key_for(bright)) << "an Ambient change kept the path-traced mean";
 }
 
+// Clamped samples in a mean of free ones would leave it at neither picture.
+TEST(PathTracingHistoryUnit, TheFireflyClampInvalidatesTheHistory)
+{
+    PathTracingHistoryKey clamped = make_key();
+    clamped.clampSample = 10.0F;
+    EXPECT_TRUE(make_key() != clamped);
+}
+
 // The editor's White furnace swaps every surface and the sky, so a mean across the toggle blends two scenes.
 TEST(PathTracingHistoryUnit, TheFurnaceAndItsSurfaceInvalidateTheHistory)
 {
@@ -189,6 +197,7 @@ auto key_with_clouds(const std::optional<CloudShadowKey> &clouds) -> PathTracing
       kSunTanRadius,
       4,
       3,
+      0.0F,
       PathTracingSky{},
       PathTracingFurnace{},
       FogParams{},

@@ -33,6 +33,7 @@ inline void applyRendererFeedback(RenderSettings &settings, const RendererFeedba
     settings.renderer.shader_hot_reload_triggered = false;
     settings.renderer.pathTracingRestartRequested = false;
     settings.renderer.screenshot_requested = false;
+    settings.renderer.hdr_save_requested = false;
     if (feedback.publishedModelIndex.has_value()) {
         settings.scene.selected_model_index = *feedback.publishedModelIndex;
         std::fill(std::begin(settings.scene.model_position), std::end(settings.scene.model_position), 0.0F);

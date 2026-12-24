@@ -112,9 +112,6 @@ Loader:
 
 New in both:
 
-- [ ] `Shared` **Path-traced reference mode, firefly clamp and .hdr export** (L, plan N7; the shared
-  integrator is in since Phase 18, 66d528d9). A target sample count with a resolve-only path in C++,
-  `clamp_sample` off by default, a Radiance `.hdr` encoder in a wgpu-free crate returning bytes, EXR natively.
 - [ ] `Shared` **Debug views, wireframe, debug lines and a GPU memory panel** (L, plan N5; the leaf modules
   are in since Phase 6). Material and G-buffer channels from a shared `debug_view.slang`, wireframe as a line
   list over an edge index buffer, `vmaGetHeapBudgets` with `VK_EXT_memory_budget`.
@@ -201,7 +198,7 @@ New in both:
 - [ ] `Shared` **Aerial perspective** (M, plan N12). The Hillaire sky is in, a third sky mode beside the photo sky and
   the navy; the photo sky stays the default (owner 2026-11-19). Height fog with the sun's shafts is in too; point and spot
   lights do not light it, and the clouds are drawn over it ([limits](docs/source/fog.md#limits)).
-- [b] `Shared` **A shared SVGF denoiser** (L, plan N13; after the shared integrator and the reference mode).
+- [ ] `Shared` **A shared SVGF denoiser** (L, plan N13; the shared integrator and the reference mode are in).
 - [b] `Shared` **Ray-traced shadows and AO in the deferred raster path** (L, plan N14; after the TLAS
   update and SVGF).
 - [ ] `Shared` **Bent normals from the GTAO; SSR with Hi-Z pyramids** (M + L, plan N15; the GTAO is in; the
