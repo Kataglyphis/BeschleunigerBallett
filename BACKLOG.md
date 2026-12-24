@@ -277,6 +277,9 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
 
 ## Rust renderer ideas (OxidANT)
 
+- **[P1] The WebGPU demo in the kataglyphis-theme.** The pinned OxidANT still has the old look. The next pin needs the far
+  air's `far_*` fields of `FogView` in `Src/GraphicsEngineVulkan/common/FrameMath.cpp`; then take
+  `images/webgpu-editor.webp` again.
 - **[P3] Bindless material textures** for scenes with thousands of materials. OxidANT streams,
   evicts and GPU-copies material mips since 04f7a0e; bindless is blocked on slangc's WGSL output
   (no `binding_array`, no `NonUniformResourceIndex`; OxidANT's `BACKLOG.md`, "Texture streaming

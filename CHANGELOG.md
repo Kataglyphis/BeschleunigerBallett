@@ -24,6 +24,14 @@ the GitHub releases themselves.
 - **Highlights no longer sparkle on small or distant round and bumpy surfaces** in the forward and the deferred path. The
   roughness rises with the normals a pixel spans, by OxidANT's `specular_aa.slang`. Flat surfaces look as before.
 
+### Changed (2026-12-24, one look with the family)
+
+- **The editor wears the kataglyphis-theme**: the brand's dark greens and square corners, as on the slides, the websites
+  and in the apps. Only status dots, drawn icons and the colour picker's cursor stay round. Disabled text is brighter.
+- `KataglyphisImGuiStyle.ixx` names the brand's roles and mixes the steps between them, the same bytes as in OxidANT's
+  editor. A test holds the roles to `brand.css`, so a new brand colour fails until the editor follows.
+- The website's WebGPU demo and its picture in the README keep the old look until the OxidANT pin moves.
+
 ### Added (2026-12-24, contact shadows)
 
 - **Contact shadows**, off by default: SHADOWS has "Contact", how far off a caster may stand. A short walk over the depth
