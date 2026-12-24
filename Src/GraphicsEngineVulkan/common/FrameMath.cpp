@@ -95,7 +95,11 @@ auto fogParams(const FogView &view) -> FogParams
       .sky_top = toArray(view.skyTop),
       .sky_bottom = toArray(view.skyBottom),
       .towards_sun = toArray(view.towardsSun),
-      .sun = toArray(view.sun) });
+      .sun = toArray(view.sun),
+      .far_takes = toArray(view.farAir.takes),
+      .far_molecules = toArray(view.farAir.molecules),
+      .far_haze = toArray(view.farAir.haze),
+      .far_glow = toArray(view.farAir.glow) });
     return { .air = toGlm(fog.air),
         .sky = toGlm(fog.sky),
         .eye = toGlm(fog.eye),
@@ -104,7 +108,11 @@ auto fogParams(const FogView &view) -> FogParams
         .across = toGlm(fog.across),
         .down = toGlm(fog.down),
         .to_sun = toGlm(fog.to_sun),
-        .sun = toGlm(fog.sun) };
+        .sun = toGlm(fog.sun),
+        .far_takes = toGlm(fog.far_takes),
+        .far_molecules = toGlm(fog.far_molecules),
+        .far_haze = toGlm(fog.far_haze),
+        .far_glow = toGlm(fog.far_glow) };
 }
 
 auto makeGuiModelTransform(std::span<const float, 3> position, std::span<const float, 3> rotationDegrees) -> glm::mat4

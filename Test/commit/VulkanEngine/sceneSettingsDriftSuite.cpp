@@ -86,6 +86,7 @@ TEST(SceneSettingsDrift, DefaultsMatchOxidantsFieldByField)
 
     EXPECT_EQ(defaults.atmosphere_enabled, rust.atmosphere.enabled);
     EXPECT_EQ(defaults.atmosphere_haze, rust.atmosphere.haze);
+    EXPECT_EQ(defaults.atmosphere_distance, rust.atmosphere.distance);
 
     EXPECT_EQ(defaults.fog_enabled, rust.fog.enabled);
     EXPECT_EQ(defaults.fog_density, rust.fog.density);
@@ -151,6 +152,7 @@ TEST(SceneSettingsDrift, RangesMatchTheEditorsBounds)
     expectRange(rust.sun.angular_size, 0.0F, kMaxSunAngularSize, "sun size");
     expectRange(rust.sun.ambient, kMinUnitSetting, kMaxAmbient, "ambient");
     expectRange(rust.atmosphere.haze, 0.0F, kMaxAtmosphereHaze, "haze");
+    expectRange(rust.atmosphere.distance, 0.0F, kMaxAtmosphereDistance, "air distance");
     expectRange(rust.fog.density, kMinUnitSetting, kMaxFogDensity, "fog density");
     expectRange(rust.fog.height, kMinFogHeight, kMaxFogHeight, "fog height");
     expectRange(rust.fog.glow, kMinUnitSetting, kMaxFogGlow, "fog glow");

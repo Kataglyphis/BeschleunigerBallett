@@ -68,6 +68,7 @@ GUISceneSharedVars makeNonDefaultVars()
     vars.skybox_enabled = false;
     vars.atmosphere_enabled = true;
     vars.atmosphere_haze = 4.5F;
+    vars.atmosphere_distance = 12.5F;
     vars.fog_enabled = true;
     vars.fog_density = 0.15F;
     vars.fog_height = 0.55F;

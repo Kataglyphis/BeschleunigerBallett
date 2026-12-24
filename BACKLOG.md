@@ -190,9 +190,6 @@ New in both:
   textures wait for the texture ingest.
 - [b] `Shared` **Editor scene tools: outline, GPU picking, light and material inspectors, gizmo, undo**
   (XL, plan N11; after the settings schema and the framing).
-- [ ] `Shared` **Aerial perspective** (M, plan N12). The Hillaire sky is in, a third sky mode beside the photo sky and
-  the navy; the photo sky stays the default (owner 2026-11-19). Height fog with the sun's shafts is in too; point and spot
-  lights do not light it, and the clouds are drawn over it ([limits](docs/source/fog.md#limits)).
 - [ ] `Shared` **A shared SVGF denoiser** (L, plan N13; the shared integrator and the reference mode are in).
 - [b] `Shared` **Ray-traced shadows and AO in the deferred raster path** (L, plan N14; after the TLAS
   update and SVGF).

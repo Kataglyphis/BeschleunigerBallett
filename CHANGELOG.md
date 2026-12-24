@@ -18,6 +18,12 @@ the GitHub releases themselves.
   looks each tonemapped, display-encoded colour up in it, before the dither. OxidANT's `color_lut.slang` and its `.cube`
   reader do the work, so both renderers show one grade.
 
+### Added (2026-12-24, the air before a distant scene)
+
+- **What stands far away fades into the computed sky**, in every render mode. The Sky tab's new "Distance" says how many
+  kilometres of air the scene's size stands for. 0, the default, leaves every picture as it was. The far ground pales,
+  turns blue, glows towards the sun and reddens as the sun sinks. The air is OxidANT's (`Atmosphere::far_air`).
+
 ### Added (2026-12-24, specular anti-aliasing)
 
 - **Highlights no longer sparkle on small or distant round and bumpy surfaces** in the forward and the deferred path. The
