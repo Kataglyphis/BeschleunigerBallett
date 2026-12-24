@@ -29,7 +29,9 @@ The box test is OxidANT's `box_cull.slang`, which its own culling shares, and ha
 
 One indirect call draws neighbouring meshes that need the same cull mode and front face. They keep the scene's order,
 because the last draw wins a depth tie. A call has one vertex and one index buffer, so `OcclusionCuller` copies the
-meshes into a pair of its own. While the switch is on, the scene's geometry is in memory twice.
+meshes into a pair of its own. While the switch is on, the scene's geometry is in memory twice. Meshes past the device's
+`maxBufferSize` or `maxMemoryAllocationSize` stay with the CPU. When the copy does not fit into the free device memory at
+all, the CPU draws the whole scene, the log says how much is missing, and the draws come back once there is room.
 
 An indirect draw has no push constants of its own. Its first instance is the number of its `CulledDraw` record, which
 holds the model matrix and the object index, and the push constants carry the records' address. The shader reads
@@ -42,6 +44,8 @@ holds the model matrix and the object index, and the push constants carry the re
 | Without one of the other two, or with a 24-bit depth buffer | The CPU's path; the switch is grey |
 
 `KATAGLYPHIS_NO_DRAW_COUNT=1` and `KATAGLYPHIS_NO_INDIRECT_DRAWS=1` make a device with all of it take the lower rows.
+`KATAGLYPHIS_CULLED_BUFFER_BYTES` and `KATAGLYPHIS_CULLED_GEOMETRY_BYTES` lower what one merged buffer and both together
+may take.
 
 ## What the CPU still draws
 

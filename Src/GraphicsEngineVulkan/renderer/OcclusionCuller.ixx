@@ -50,8 +50,8 @@ class OcclusionCuller
     [[nodiscard]] bool supported() const { return isSupported; }
 
     /// Brings the draws to `scene` and the pyramid to `depthExtent`. Returns what that replaced, or null, which the
-    /// caller keeps until the frames in flight are done.
-    [[nodiscard]] std::shared_ptr<void> prepare(Scene &scene, vk::Extent2D depthExtent);
+    /// caller keeps until the frames in flight are done. `sceneChanges` goes up with every change of its meshes.
+    [[nodiscard]] std::shared_ptr<void> prepare(Scene &scene, vk::Extent2D depthExtent, std::uint64_t sceneChanges);
     [[nodiscard]] std::shared_ptr<void> release();
     /// The scene's meshes were replaced, so equal handles no longer mean equal meshes.
     void sceneChanged() { planStale = true; }
@@ -146,6 +146,8 @@ class OcclusionCuller
         /// The records for each swapchain image, and the revision it has.
         std::vector<VulkanBuffer> recordBuffers;
         std::vector<std::uint64_t> recordRevisions;
+        /// The free device memory these draws wait for while the CPU draws the scene; 0 when they have it.
+        vk::DeviceSize roomNeeded = 0;
         /// Whether a submitted frame copied the geometry and cleared what was shown.
         bool filled = false;
     };
@@ -153,6 +155,8 @@ class OcclusionCuller
     std::shared_ptr<VulkanDevice> device{ nullptr };
     bool isSupported{ false };
     bool planStale{ false };
+    /// prepare()'s `sceneChanges` when it last looked at the scene.
+    std::uint64_t plannedChanges{ 0 };
 
     HiZPyramid pyramid;
     std::unique_ptr<SceneDraws> draws;
@@ -178,6 +182,10 @@ class OcclusionCuller
     void createPipelines();
     void destroyPipelines();
     [[nodiscard]] static std::vector<SceneMesh> meshesOf(Scene &scene);
+    /// For geometry that is in memory a second time.
+    [[nodiscard]] vk::DeviceSize freeGeometryMemory() const;
+    /// The merged buffers, or false and `made.roomNeeded` where the device has no memory for them now.
+    [[nodiscard]] bool createGeometry(SceneDraws &made, vk::DeviceSize vertexBytes, vk::DeviceSize indexBytes) const;
     [[nodiscard]] std::unique_ptr<SceneDraws> planDraws(std::vector<SceneMesh> &&meshes) const;
     void createRecordBuffers(SceneDraws &made) const;
     void updateRecords(Scene &scene) const;

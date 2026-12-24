@@ -28,6 +28,7 @@ import kataglyphis.vulkan.hi_z_pyramid;
 import kataglyphis.vulkan.image;
 import kataglyphis.vulkan.occlusion_culler;
 import kataglyphis.vulkan.renderer;
+import kataglyphis.vulkan.vertex;
 
 using namespace Kataglyphis::TestSupport::GoldenRender;
 using Kataglyphis::VulkanRendererInternals::DrawList;
@@ -373,6 +374,115 @@ TEST(GoldenRender, OcclusionCullingDrawsTheSameOnDevicesThatLackAFeature)
     EXPECT_EQ(harness.feedback.visibility.occlusion_considered, 0U);
     EXPECT_EQ(harness.renderer->sceneTargetFootprint().cullingBytes, 0U);
     EXPECT_FALSE(harness.renderer->hasDeviceLost());
+}
+
+// Meshes past what one merged buffer holds stay with the CPU; with no memory for any, all do until there is some.
+TEST(GoldenRender, OcclusionCullingLeavesTheCpuWhatTheDeviceHasNoMemoryFor)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto wall = write_wall_scene();
+    ASSERT_TRUE(wall.has_value()) << "could not write the wall scene";
+    const std::string wall_path = wall->string();
+    const ScopedModelOverride model_override(wall_path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    const ScopedValidationErrorCounter validation;
+    look_from(harness, 0.0F);
+    // A card is a quad, and the first ten stand behind the wall.
+    constexpr unsigned int FIT = 10;
+    const std::string ten_quads = std::to_string(FIT * 4U * sizeof(Vertex));
+    const auto &visibility = harness.feedback.visibility;
+
+    for (const RasterPath &path : RASTER_PATHS) {
+        SCOPED_TRACE(path.name);
+        draw_by(harness, path);
+        {
+            const ScopedEnvVar one_buffer("KATAGLYPHIS_CULLED_BUFFER_BYTES", ten_quads);
+            expect_the_same_picture(harness, "with room for ten cards");
+            EXPECT_EQ(visibility.occlusion_considered, FIT);
+            EXPECT_EQ(visibility.occlusion_drawn, 0U) << "the wall that the CPU draws hides none of them";
+            EXPECT_EQ(visibility.meshes_drawn, OPAQUE_CARDS + 1U - FIT);
+        }
+        {
+            const ScopedEnvVar no_room("KATAGLYPHIS_CULLED_GEOMETRY_BYTES", "1");
+            harness.settings.renderer.occlusion_culling_enabled = false;
+            harness.render_frames(SETTLE_FRAMES);
+            const std::vector<uint8_t> all = frame_of(harness);
+            harness.settings.renderer.occlusion_culling_enabled = true;
+            harness.render_frames(COUNTED_FRAMES);
+            EXPECT_EQ(pixels_apart(all, frame_of(harness)), 0U);
+            EXPECT_EQ(visibility.occlusion_considered, 0U) << "the geometry went into memory that is not there";
+            EXPECT_EQ(visibility.meshes_drawn, OPAQUE_CARDS + 1U);
+            EXPECT_EQ(harness.renderer->sceneTargetFootprint().cullingBytes, 0U);
+        }
+        // Nothing in the scene changes, only the memory.
+        harness.render_frames(COUNTED_FRAMES);
+        EXPECT_EQ(visibility.occlusion_considered, OPAQUE_CARDS) << "the draws never came back";
+        EXPECT_EQ(visibility.occlusion_drawn, 3U);
+    }
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
+    EXPECT_EQ(validation.errorCount(), 0);
+}
+
+// The clip changes a posed mesh's winding, which no indirect draw has a use for: the wall's draws must stay.
+TEST(GoldenRender, AWindingAClipTurnsLeavesTheIndirectDrawsAlone)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto wall = write_wall_scene();
+    ASSERT_TRUE(wall.has_value()) << "could not write the wall scene";
+    const std::string wall_path = wall->string();
+    const ScopedModelOverride model_override(wall_path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    const std::string cubes = Kataglyphis::TestSupport::oxidantGltfFixture("skinned_mirroring.gltf");
+    const glm::mat4 before_the_wall = glm::translate(glm::mat4(1.0F), glm::vec3(0.0F, -1.5F, 4.0F));
+    ASSERT_TRUE(harness.renderer->addModel(cubes, before_the_wall).has_value());
+    look_from(harness, 0.0F);
+    auto &animation = harness.settings.scene.animation;
+    animation.playing = false;
+    animation.timeS = 0.25F;
+    harness.useForwardRaster().occlusion_culling_enabled = true;
+    harness.render_frames(COUNTED_FRAMES);
+    const OcclusionCuller &culling = harness.renderer->occlusionCulling();
+    const vk::Buffer drawn_by = culling.drawArguments();
+    ASSERT_TRUE(drawn_by);
+    ASSERT_EQ(harness.scene->getObjectDescriptions().back().winding, 0U);
+
+    animation.timeS = 0.75F;
+    harness.render_frame();
+    ASSERT_NE(harness.scene->getObjectDescriptions().back().winding, 0U) << "the clip did not mirror a joint";
+    EXPECT_EQ(culling.drawArguments(), drawn_by) << "the whole scene's geometry was copied anew";
+    EXPECT_EQ(drawn_of(draws_told(harness, DrawList::Late)), 0U) << "the culler forgot what the last frame showed";
+    expect_the_same_picture(harness, "after the clip mirrored a joint");
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
+}
+
+// No memory type is all of these, as on a device whose memory is full; the next create() must find a clean buffer.
+TEST(Integration, ABufferTheDeviceHasNoMemoryForIsReportedAndLeavesNothingBehind)
+{
+    SKIP_WITHOUT_GPU();
+
+    const ScopedModelOverride rig(SHADOW_RIG_MODEL);
+    const EngineHarness harness;
+    const std::shared_ptr<Kataglyphis::VulkanDevice> device = harness.renderer->sharedDevice();
+    const ScopedValidationErrorCounter validation;
+    const vk::BufferUsageFlags usage = vk::BufferUsageFlagBits::eTransferDst;
+    Kataglyphis::VulkanBuffer buffer;
+    EXPECT_TRUE(buffer.tryCreate(device, "culling test", 64, usage, vk::MemoryPropertyFlagBits::eDeviceLocal));
+    EXPECT_TRUE(buffer.getBuffer());
+    EXPECT_FALSE(buffer.tryCreate(device,
+      "culling test",
+      64,
+      usage,
+      vk::MemoryPropertyFlagBits::eProtected | vk::MemoryPropertyFlagBits::eHostVisible));
+    EXPECT_FALSE(buffer.getBuffer()) << "a handle to a buffer that was never made";
+    create_host_buffer(buffer, device, 64);
+    EXPECT_TRUE(buffer.getBuffer());
+    EXPECT_GE(device->getMaxBufferBytes(), vk::DeviceSize{ 1 } << 30U) << "Vulkan guarantees one GiB";
+    EXPECT_GT(device->freeDeviceMemory(), 0U);
+    EXPECT_EQ(validation.errorCount(), 0);
 }
 
 // The default scene with a masked card, a mirrored cube, one whose clip the CPU's path draws, and lights and shadows.

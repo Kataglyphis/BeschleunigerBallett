@@ -19,7 +19,7 @@ the GitHub releases themselves.
   Nothing is missing for a frame when the camera turns ([Occlusion culling](docs/source/occlusion-culling.md)).
 - The meshes are drawn by indirect calls, one for neighbours of the same cull mode. A device without indirect draws keeps
   the CPU's path. Transparent meshes and those a clip poses stay there too. The scene's geometry is in memory twice while
-  the switch is on.
+  the switch is on. What the device has no memory for the CPU draws.
 
 ### Added (2026-12-24, HDR output)
 

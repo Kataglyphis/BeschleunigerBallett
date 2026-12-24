@@ -10,6 +10,7 @@ module;
 #include "spdlog/spdlog.h"
 #include "vulkan_base/PhysicalDeviceChoices.hpp"
 #include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -19,6 +20,7 @@ module;
 #include <string>
 #include <utility>
 #include <vector>
+#include <vk_mem_alloc.h>
 #include <vulkan/vulkan.hpp>
 
 module kataglyphis.vulkan.device;
@@ -245,13 +247,31 @@ void Kataglyphis::VulkanDevice::get_physical_device()
       adapterClassName(adapter_list[adapter_in_use].type));
     spdlog::info("Vulkan GPU selection mode: {}", gpuSelectionModeToString(selection_mode));
 
+    vk::PhysicalDeviceVulkan13Properties vulkan13_properties{};
     vk::PhysicalDeviceVulkan11Properties vulkan11_properties{};
+    vulkan11_properties.pNext = &vulkan13_properties;
     vk::PhysicalDeviceProperties2 properties2{};
     properties2.pNext = &vulkan11_properties;
     physical_device.getProperties2(&properties2);
     maxMultiviewViewCount = vulkan11_properties.maxMultiviewViewCount;
+    maxBufferBytes = std::min(vulkan11_properties.maxMemoryAllocationSize, vulkan13_properties.maxBufferSize);
     spdlog::default_logger_raw()->log(
       spdlog::level::info, std::string("Device maxMultiviewViewCount: ") + std::to_string(maxMultiviewViewCount));
+}
+
+vk::DeviceSize Kataglyphis::VulkanDevice::freeDeviceMemory() const
+{
+    const VkPhysicalDeviceMemoryProperties *memory = nullptr;
+    vmaGetMemoryProperties(getVmaAllocator(), &memory);
+    std::array<VmaBudget, VK_MAX_MEMORY_HEAPS> budgets{};
+    vmaGetHeapBudgets(getVmaAllocator(), budgets.data());
+    vk::DeviceSize free = 0;
+    for (uint32_t heap = 0; heap < memory->memoryHeapCount; ++heap) {
+        if ((memory->memoryHeaps[heap].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) == 0) { continue; }
+        const VmaBudget &budget = budgets.at(heap);
+        free = std::max(free, budget.budget - std::min(budget.budget, budget.usage));
+    }
+    return free;
 }
 
 void Kataglyphis::VulkanDevice::create_logical_device()

@@ -73,6 +73,10 @@ class VulkanDevice
     // VkPhysicalDeviceLimits::maxImageDimension2D/Cube: a texture or skybox face past them is halved until it fits.
     uint32_t getMaxImageDimension2D() const { return device_properties.limits.maxImageDimension2D; };
     uint32_t getMaxStorageBufferRange() const { return device_properties.limits.maxStorageBufferRange; };
+    // What one buffer may hold: the smaller of maxBufferSize and maxMemoryAllocationSize.
+    vk::DeviceSize getMaxBufferBytes() const { return maxBufferBytes; };
+    // The most that a device-local heap has left by VMA's estimate, which counts this device's allocations alone.
+    [[nodiscard]] vk::DeviceSize freeDeviceMemory() const;
     uint32_t getMaxImageDimensionCube() const { return device_properties.limits.maxImageDimensionCube; };
     // The block families this device samples, enabled at creation, and its maxImageDimension2D: the loader's choice.
     const BlockSupport &getBlockSupport() const { return blockSupport; };
@@ -126,6 +130,7 @@ class VulkanDevice
     float deviceMaxSamplerAnisotropy = 1.0F;
     BlockSupport blockSupport{};
     uint32_t maxMultiviewViewCount = 0;
+    vk::DeviceSize maxBufferBytes = 0;
     vk::DeviceSize deviceAddressAlignment{ 1 };
     uint32_t graphics_queue_timestamp_valid_bits{ 0 };
     DeviceDiagnostics diagnostics{};

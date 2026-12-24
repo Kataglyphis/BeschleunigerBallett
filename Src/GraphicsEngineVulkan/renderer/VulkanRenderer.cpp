@@ -599,7 +599,7 @@ void Kataglyphis::VulkanRenderer::ensureOcclusionCulling()
         } else {
             deferredRasterizer.createIndirectPipelines();
         }
-        replaced = occlusionCuller.prepare(*scene, sceneExtent());
+        replaced = occlusionCuller.prepare(*scene, sceneExtent(), sceneChanges);
     } else {
         replaced = occlusionCuller.release();
         occlusionCounts.reset();

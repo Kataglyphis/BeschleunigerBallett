@@ -5,11 +5,14 @@ module;
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <optional>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -19,6 +22,7 @@ module;
 #include "oxidant_bridge/occlusion.h"
 #include "renderer/CullUniforms.hpp"
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
+#include "shared/util/environment.hpp"
 #include "vulkan_base/PhysicalDeviceChoices.hpp"
 #include <glm/glm.hpp>
 #include <spdlog/spdlog.h>
@@ -50,9 +54,6 @@ constexpr uint32_t kCountsBinding = 4;
 constexpr uint32_t kTallyBinding = 5;
 constexpr uint32_t kPyramidBinding = 6;
 
-// One gigabyte of indices; what lies past it the CPU draws.
-constexpr uint32_t kMaxMergedIndices = 1U << 28U;
-
 constexpr vk::DeviceSize kArgumentsStride = sizeof(vk::DrawIndexedIndirectCommand);
 constexpr vk::DeviceSize kTallyBytes = sizeof(Kataglyphis::VulkanRendererInternals::CullCounts);
 
@@ -67,6 +68,27 @@ uint32_t stateOf(const Kataglyphis::VulkanRendererInternals::MeshCulling &cullin
 {
     return (culling.mode == vk::CullModeFlagBits::eNone ? 1U : 0U)
            | (culling.frontFace == vk::FrontFace::eClockwise ? 2U : 0U);
+}
+
+// `bytes`, or what `variable` holds a test's or a user's device down to.
+vk::DeviceSize atMost(vk::DeviceSize bytes, const char *variable)
+{
+    const std::string value = antfrastructure::environment::variable(variable).value_or(std::string());
+    vk::DeviceSize limit = 0;
+    const std::from_chars_result read = std::from_chars(value.data(), value.data() + value.size(), limit);
+    return read.ec == std::errc{} ? std::min(bytes, limit) : bytes;
+}
+
+// `largest` bytes of each merged buffer at most; what does not fit the CPU draws.
+bridge::DrawPlan planWithin(const std::vector<bridge::MeshDraw> &meshes, vk::DeviceSize largest, uint32_t maxRun)
+{
+    const auto count = [largest](std::size_t size) {
+        return static_cast<uint32_t>(std::min<vk::DeviceSize>(largest / size, std::numeric_limits<uint32_t>::max()));
+    };
+    return bridge::plan_draws(rust::Slice<const bridge::MeshDraw>(meshes.data(), meshes.size()),
+      count(sizeof(Vertex)),
+      count(sizeof(uint32_t)),
+      maxRun);
 }
 }// namespace
 
@@ -183,6 +205,31 @@ auto Kataglyphis::VulkanRendererInternals::OcclusionCuller::meshesOf(Scene &scen
     return meshes;
 }
 
+vk::DeviceSize Kataglyphis::VulkanRendererInternals::OcclusionCuller::freeGeometryMemory() const
+{ return atMost(device->freeDeviceMemory(), "KATAGLYPHIS_CULLED_GEOMETRY_BYTES"); }
+
+bool Kataglyphis::VulkanRendererInternals::OcclusionCuller::createGeometry(SceneDraws &made,
+  vk::DeviceSize vertexBytes,
+  vk::DeviceSize indexBytes) const
+{
+    const vk::DeviceSize free = freeGeometryMemory();
+    const vk::MemoryPropertyFlags local = vk::MemoryPropertyFlagBits::eDeviceLocal;
+    const vk::BufferUsageFlags filled = vk::BufferUsageFlagBits::eTransferDst;
+    if (vertexBytes + indexBytes <= free
+        && made.vertices.tryCreate(
+          device, "culled vertices", vertexBytes, vk::BufferUsageFlagBits::eVertexBuffer | filled, local)
+        && made.indices.tryCreate(
+          device, "culled indices", indexBytes, vk::BufferUsageFlagBits::eIndexBuffer | filled, local)) {
+        return true;
+    }
+    made.vertices.cleanUp();
+    // An allocation that failed although the estimate had room for it waits for more.
+    made.roomNeeded = std::max(vertexBytes + indexBytes, free + 1);
+    spdlog::warn("Occlusion culling waits for {} MiB of free device memory; until then the CPU draws the scene",
+      (made.roomNeeded >> 20U) + 1U);
+    return false;
+}
+
 auto Kataglyphis::VulkanRendererInternals::OcclusionCuller::planDraws(std::vector<SceneMesh> &&meshes) const
   -> std::unique_ptr<SceneDraws>
 {
@@ -196,9 +243,15 @@ auto Kataglyphis::VulkanRendererInternals::OcclusionCuller::planDraws(std::vecto
           .vertices = mesh.vertexCount,
           .indices = mesh.indexCount });
     }
-    const bridge::DrawPlan plan = bridge::plan_draws(rust::Slice<const bridge::MeshDraw>(asked.data(), asked.size()),
-      kMaxMergedIndices,
-      device->getMaxDrawIndirectCount());
+    const uint32_t max_run = device->getMaxDrawIndirectCount();
+    const vk::DeviceSize largest = atMost(device->getMaxBufferBytes(), "KATAGLYPHIS_CULLED_BUFFER_BYTES");
+    bridge::DrawPlan plan = planWithin(asked, largest, max_run);
+    if (!plan.draws.empty()
+        && !createGeometry(*made,
+          vk::DeviceSize{ plan.vertices } * sizeof(Vertex),
+          vk::DeviceSize{ plan.indices } * sizeof(uint32_t))) {
+        plan = planWithin(asked, 0, max_run);
+    }
 
     for (const bridge::DrawStep &step : plan.steps) {
         const std::size_t mesh = step.gpu_driven ? plan.draws[step.first].mesh : step.first;
@@ -226,18 +279,8 @@ auto Kataglyphis::VulkanRendererInternals::OcclusionCuller::planDraws(std::vecto
     }
 
     const vk::MemoryPropertyFlags local = vk::MemoryPropertyFlagBits::eDeviceLocal;
-    const vk::BufferUsageFlags storage = vk::BufferUsageFlagBits::eStorageBuffer;
     const vk::BufferUsageFlags filled = vk::BufferUsageFlagBits::eTransferDst;
-    made->vertices.create(device,
-      "culled vertices",
-      vk::DeviceSize{ plan.vertices } * sizeof(Vertex),
-      vk::BufferUsageFlagBits::eVertexBuffer | filled,
-      local);
-    made->indices.create(device,
-      "culled indices",
-      vk::DeviceSize{ plan.indices } * sizeof(uint32_t),
-      vk::BufferUsageFlagBits::eIndexBuffer | filled,
-      local);
+    const vk::BufferUsageFlags storage = vk::BufferUsageFlagBits::eStorageBuffer;
     const vk::DeviceSize records = made->records.size();
     made->shown.create(device, "draws shown", records * sizeof(uint32_t), storage | filled, local);
     // A test copies them out.
@@ -276,22 +319,28 @@ void Kataglyphis::VulkanRendererInternals::OcclusionCuller::createRecordBuffers(
 }
 
 std::shared_ptr<void> Kataglyphis::VulkanRendererInternals::OcclusionCuller::prepare(Scene &scene,
-  vk::Extent2D depthExtent)
+  vk::Extent2D depthExtent,
+  std::uint64_t sceneChanges)
 {
     if (!isSupported) { return nullptr; }
     using Replaced = std::array<std::shared_ptr<void>, 2>;
     Replaced replaced{};
-    std::vector<SceneMesh> meshes = meshesOf(scene);
     const auto same = [](const SceneMesh &a, const SceneMesh &b) {
+        // A clip may turn a posed mesh's winding, which the CPU reads anew for each draw.
         return a.model == b.model && a.mesh == b.mesh && a.gpuDriven == b.gpuDriven
-               && stateOf(a.culling) == stateOf(b.culling) && a.vertexCount == b.vertexCount
+               && (!a.gpuDriven || stateOf(a.culling) == stateOf(b.culling)) && a.vertexCount == b.vertexCount
                && a.indexCount == b.indexCount && a.vertices == b.vertices && a.indices == b.indices;
     };
-    if (planStale || !draws
-        || !std::equal(meshes.begin(), meshes.end(), draws->meshes.begin(), draws->meshes.end(), same)) {
-        replaced[0] = std::shared_ptr<void>(std::move(draws));
-        draws = planDraws(std::move(meshes));
-        planStale = false;
+    // A plan that found no room is made again once there is.
+    const bool anew = planStale || !draws || (draws->roomNeeded > 0 && draws->roomNeeded <= freeGeometryMemory());
+    if (anew || plannedChanges != sceneChanges) {
+        plannedChanges = sceneChanges;
+        std::vector<SceneMesh> meshes = meshesOf(scene);
+        if (anew || !std::equal(meshes.begin(), meshes.end(), draws->meshes.begin(), draws->meshes.end(), same)) {
+            replaced[0] = std::shared_ptr<void>(std::move(draws));
+            draws = planDraws(std::move(meshes));
+            planStale = false;
+        }
     }
     if (draws->records.empty()) {
         replaced[1] = pyramid.takePicture();
