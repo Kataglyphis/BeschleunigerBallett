@@ -306,8 +306,6 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
 - **[P3] The mobile view on a real phone** (S): OxidANT's lane proves the compact editor, the gestures and the PWA
   under Chrome's device emulation only; check them once on Android Chrome and iOS Safari (no
   `devicePixelContentBoxSize`, so winit's size path differs), with Add to Home Screen and an offline start.
-- **[P3] A maskable 512 px icon from the SVG** (XS): the manifest's 512 px PNG is upscaled from `images/logo.png`
-  (256 px); render `logo.svg` at 512 with a safe-zone variant for `purpose: maskable`.
 - **[P3] Refresh the 18 placeholder perf baseline rows** (`BM_ObjLoaderParseCpu_Suzanne`,
   `BM_GltfLoaderParseCpu_CubeTextured`, `BM_UploadCpuHalf/*`, `BM_RecordCommands*`, their `label`
   says so): they come from an aarch64 WSL host (the last four on llvmpipe under Xvfb), not the
