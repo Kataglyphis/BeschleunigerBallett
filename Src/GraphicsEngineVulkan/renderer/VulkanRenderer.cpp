@@ -10,6 +10,7 @@ module;
 #include "common/Shot.hpp"
 #include "common/Utilities.hpp"
 #include "common/host_device_shared_vars.hpp"
+#include "renderer/ColorTableFile.hpp"
 #include "renderer/FrameRetireQueue.hpp"
 #include "renderer/PathTracingHistory.hpp"
 #include "renderer/SwapChainDetails.hpp"
@@ -70,6 +71,7 @@ module;
 module kataglyphis.vulkan.renderer;
 
 import kataglyphis.vulkan.device;
+import kataglyphis.vulkan.color_table_texture;
 import kataglyphis.vulkan.motion_pass;
 import kataglyphis.vulkan.object_description;
 import kataglyphis.vulkan.queue_family_indices;
@@ -154,6 +156,17 @@ Kataglyphis::VulkanRenderer::VulkanRenderer(Kataglyphis::Frontend::Window *in_wi
     posePass.init(device, vulkanSwapChain.getNumberSwapChainImages());
 
     createSynchronization();
+
+    // Post's sets bind a table from their first write on, loaded or not.
+    if (!makeColorTable({ .ok = true, .size = 1, .texels = std::vector<float>(4) })) {
+        vkFail("Failed to upload the colour table's stand-in!");
+    }
+    if (const auto requested = colorTableRequest(); requested.has_value()) {
+        const LoadedColorTable table = loadColorTableFile(*requested);
+        if (!table.ok || !makeColorTable(table)) {
+            spdlog::warn("Showing the picture ungraded: {}", table.ok ? "the table's upload failed" : table.error);
+        }
+    }
 
     initDescriptorResources();
 
@@ -423,6 +436,29 @@ void Kataglyphis::VulkanRenderer::resizeStagesToOutput()
     updateAllDescriptorSets();
     // Every depth image the clouds can read was just recreated.
     bindCloudSceneDepth();
+}
+
+bool Kataglyphis::VulkanRenderer::makeColorTable(const LoadedColorTable &table)
+{
+    auto made = Kataglyphis::VulkanRendererInternals::createColorTableTexture(
+      device, graphics_command_pool.get(), table.size, table.texels);
+    if (made == nullptr) { return false; }
+    if (colorTable != nullptr) { colorTable->cleanUp(); }
+    colorTable = std::move(made);
+    // One colour is the stand-in for no table.
+    colorTableSize = table.size > 1 ? table.size : 0;
+    output.gradesColors = colorTableSize != 0;
+    return true;
+}
+
+bool Kataglyphis::VulkanRenderer::setColorTable(const LoadedColorTable &table)
+{
+    if (!table.ok || !waitForDeviceIdleOrEndRun("Failed to wait for the device before a new colour table!")) {
+        return false;
+    }
+    if (!makeColorTable(table)) { return false; }
+    updatePostDescriptorSets();
+    return true;
 }
 
 void Kataglyphis::VulkanRenderer::createSceneColor()
@@ -2310,6 +2346,8 @@ void Kataglyphis::VulkanRenderer::recordPostStage(const RenderStageFrame &frame)
         .sceneScaled = frame.sceneExtent != frame.outputExtent,
         .tonemapper = static_cast<uint32_t>(frameSettings.renderer.tonemapper),
         .dither = frameSettings.renderer.dither,
+        .tableSize = colorTableSize,
+        .tableStrength = frameTableStrength(frameSettings.renderer),
     };
     postStage.recordCommands(commandBuffer,
       outputTargetOf(frame),
@@ -2799,7 +2837,8 @@ void Kataglyphis::VulkanRenderer::create_post_descriptor_resources()
     postDescriptors.addBinding(0, vk::DescriptorType::eCombinedImageSampler, 1, vk::ShaderStageFlagBits::eFragment)
       .addBinding(1, vk::DescriptorType::eCombinedImageSampler, 1, vk::ShaderStageFlagBits::eFragment)
       .addBinding(2, vk::DescriptorType::eStorageBuffer, 1, vk::ShaderStageFlagBits::eFragment)
-      .addBinding(3, vk::DescriptorType::eCombinedImageSampler, 1, vk::ShaderStageFlagBits::eFragment);
+      .addBinding(3, vk::DescriptorType::eCombinedImageSampler, 1, vk::ShaderStageFlagBits::eFragment)
+      .addBinding(4, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eFragment);
 
     if (!postDescriptors.create(device, "post", vulkanSwapChain.getNumberSwapChainImages())) {
         spdlog::error("Failed to create post descriptor resources!");
@@ -2842,6 +2881,7 @@ void Kataglyphis::VulkanRenderer::writePostDescriptorsForImage(uint32_t i)
       i, 2, exposureStage.exposureBuffer(), Kataglyphis::VulkanRendererInternals::ExposureStage::kExposureStateBytes);
     postDescriptors.writeImage(
       i, 3, bloomStage.getOutput().getImageView(), vk::ImageLayout::eShaderReadOnlyOptimal, bloomStage.getSampler());
+    postDescriptors.writeImage(i, 4, colorTable->getImageView(), vk::ImageLayout::eShaderReadOnlyOptimal);
     // The histogram meters the same target post reads, and the bloom's bright pass thresholds it.
     exposureStage.bindHdrTarget(i, sceneColor.getImageView());
     bloomStage.bindInputs(i, sceneColor.getImageView(), exposureStage.exposureBuffer());

@@ -146,6 +146,7 @@
   {"test": "GoldenRender.ANearerSurfaceFarAwayIsNoTie", "twin": "depth_ties.rs::a_nearer_surface_far_away_is_no_tie"},
   {"test": "GoldenRender.HalfRenderScaleDrawsTheFullScalePictureInEveryMode", "twin": "render_scale.rs::a_half_scale_frame_fills_the_output_with_the_same_picture_from_a_quarter_of_the_pixels"},
   {"test": "GoldenRender.EveryTonemapperRampsAGreyCardFromBlackToWhite", "twin": "tonemappers.rs::every_tonemapper_ramps_a_grey_card_from_black_to_white"},
+  {"test": "GoldenRender.AColourTableGradesTheEncodedPicture", "twin": "tonemappers.rs::a_colour_table_grades_the_encoded_picture"},
   {"test": "GoldenRender.DitherBreaksAGradientsBandsAndKeepsItsMean", "twin": "tonemappers.rs::the_dither_breaks_a_gradients_bands_and_keeps_its_mean"},
   {"test": "GoldenRender.TemporalAaReachesAnEdgesExactCoverageInEveryMode", "twin": "temporal.rs::a_still_pictures_edges_reach_their_exact_coverage_in_every_mode"},
   {"test": "GoldenRender.TemporalAaKeepsAMovingCamerasEdgesSmooth", "twin": "temporal.rs::a_moving_cameras_edges_stay_smoother_than_one_frames"},

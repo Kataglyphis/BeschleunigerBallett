@@ -156,6 +156,7 @@ using Kataglyphis::VulkanRendererInternals::FrontendShared::TONEMAPPER_LABELS;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::Tonemapper;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxAutoExposureSpeed;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxBloomStrength;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxColorTableStrength;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxExposureEv;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxSsaoRadius;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxSsaoStrength;
@@ -1632,6 +1633,15 @@ void GUI::renderRenderInspector()
         }
         studioPropertyLabel("Dither", "Breaks the bands of an 8-bit gradient with under half a code of noise");
         studioToggle("##dither", &guiRendererSharedVars.dither);
+        studioBeginDisabled(!rendererFeedback.gradesColors);
+        studioPropertyLabel(
+          "Grade", "How much of the colour table's grade shows; KATAGLYPHIS_COLOR_LUT names its .cube file");
+        studioSlider("##color_table_strength",
+          &guiRendererSharedVars.color_table_strength,
+          0.0F,
+          kMaxColorTableStrength,
+          "%.2f");
+        studioEndDisabled();
         endStudioProperties();
     }
 

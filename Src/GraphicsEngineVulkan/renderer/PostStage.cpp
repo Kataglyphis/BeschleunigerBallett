@@ -92,6 +92,8 @@ void Kataglyphis::VulkanRendererInternals::PostStage::recordCommands(vk::Command
     pc_post.scene_scaled = settings.sceneScaled ? 1u : 0u;
     pc_post.tonemapper = settings.tonemapper;
     pc_post.dither = settings.dither ? 1u : 0u;
+    pc_post.table_size = settings.tableSize;
+    pc_post.table_strength = settings.tableStrength;
     commandBuffer.pushConstants(pipeline_layout,
       vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment,
       0,

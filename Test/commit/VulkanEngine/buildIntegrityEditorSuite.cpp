@@ -473,6 +473,7 @@ TEST(BuildIntegrity, PostSettingsTakeTheRustRenderersDefaultsAndRanges)
           FrontendShared::kMinAutoExposureSpeed,
           FrontendShared::kMaxAutoExposureSpeed },
         { "bloom_strength", defaults.bloom_strength, 0.0F, FrontendShared::kMaxBloomStrength },
+        { "color_table_strength", defaults.color_table_strength, 0.0F, FrontendShared::kMaxColorTableStrength },
         { "ssao_strength", defaults.ssao_strength, 0.0F, FrontendShared::kMaxSsaoStrength },
         { "ssao_radius", defaults.ssao_radius, FrontendShared::kMinSsaoRadius, FrontendShared::kMaxSsaoRadius },
     };

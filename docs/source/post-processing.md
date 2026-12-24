@@ -25,6 +25,16 @@ and taps `third_party/OxidANT/shaders/common/bloom_filter.slang`; the tonemapper
 modules' vector files, `third_party/OxidANT/shaders/tests/vectors/exposure.json`, `bloom_filter.json` and `tonemappers.json`, run on both
 targets (`Integration.SharedSlangKernelsMeetTheirVectors`).
 
+## The colour table
+
+`KATAGLYPHIS_COLOR_LUT=<file>` grades the picture with a `.cube` file, as graders export it: a 3D table of 2 to 128
+colours a side over 0 to 1, for display-encoded (sRGB) colours. POST's "Grade" sets how much of it shows. A file that
+does not load leaves the picture as it is, and the log says why.
+
+OxidANT's `kataglyphis_assets::color_lut` reads the file (`ColorTableFile.hpp`), and `ColorTableTexture.ixx` uploads it as
+an RGBA32F 3D image. `post.slang` calls OxidANT's `color_lut.slang` between the tonemapper and the dither, as
+`tonemap.slang` does. Without a table, post binds one black texel and reads nothing.
+
 ## The scene targets
 
 One set serves every frame in flight, as the Rust renderer's `RenderTargets` does, never one per swapchain image,
@@ -327,6 +337,9 @@ against the frame's own HDR capture:
   (`tonemapped_display_levels`, which `GoldenMetrics.TonemapperOracleMeetsTheSharedVectors` holds to the vector
   file), grey stays grey, the ramp never falls, starts within 3 levels of black, ends at 253 or more and climbs
   every stop through the mid-tones.
+- `AColourTableGradesTheEncodedPicture`: a 9x9x9 table that bends and swaps the channels, on the golden scene. At full
+  and at half strength every pixel is within 1.5 levels of the table's function of the ungraded one. No strength is the
+  ungraded picture, byte for byte.
 - `DitherBreaksAGradientsBandsAndKeepsItsMean`: the golden scene's HDR target is the same under all three
   tonemappers; on the 8x8 tiles whose exact levels span under one level, the dithered tile means miss the exact
   ones by under 0.3 times plain rounding's miss, no byte moves by more than a level, and the frame's mean stays

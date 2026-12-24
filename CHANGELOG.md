@@ -12,6 +12,12 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Added (2026-12-24, colour tables)
+
+- **A `.cube` file grades the picture**: `KATAGLYPHIS_COLOR_LUT` names it, and POST's new "Grade" mixes it in. Post
+  looks each tonemapped, display-encoded colour up in it, before the dither. OxidANT's `color_lut.slang` and its `.cube`
+  reader do the work, so both renderers show one grade.
+
 ### Added (2026-12-24, specular anti-aliasing)
 
 - **Highlights no longer sparkle on small or distant round and bumpy surfaces** in the forward and the deferred path. The

@@ -1403,6 +1403,68 @@ TEST(GoldenRender, EveryTonemapperRampsAGreyCardFromBlackToWhite)
     EXPECT_FALSE(harness.renderer->hasDeviceLost());
 }
 
+// Every pixel's levels against the table's own function, as it is linear in each colour; then without a grade again.
+TEST(GoldenRender, AColourTableGradesTheEncodedPicture)
+{
+    SKIP_WITHOUT_GPU();
+
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    auto &renderer_vars = harness.useForwardRaster();
+    harness.settings.scene.shadows_enabled = false;
+    harness.render_frames(WARMUP_FRAMES);
+    ASSERT_FALSE(harness.feedback.gradesColors);
+    uint32_t width = 0;
+    uint32_t height = 0;
+    const std::vector<uint8_t> plain = harness.capture_frame(width, height);
+    ASSERT_FALSE(plain.empty()) << "the capture returned no texels";
+
+    const auto bent = [](const std::array<double, 3> &c) {
+        return std::array<double, 3>{ 0.1 + 0.8 * c[2], 0.5 * c[1], 1.0 - c[0] };
+    };
+    Kataglyphis::LoadedColorTable table{ .ok = true, .size = 9, .texels = {}, .error = {} };
+    for (uint32_t texel = 0; texel < table.size * table.size * table.size; ++texel) {
+        const auto at = [&table](uint32_t index) { return static_cast<double>(index % table.size) / (table.size - 1U); };
+        const std::array<double, 3> shown =
+          bent({ at(texel), at(texel / table.size), at(texel / (table.size * table.size)) });
+        for (const double c : shown) { table.texels.push_back(static_cast<float>(c)); }
+        table.texels.push_back(1.0F);
+    }
+    ASSERT_TRUE(harness.renderer->setColorTable(table));
+
+    for (const float strength : { 1.0F, 0.5F }) {
+        renderer_vars.color_table_strength = strength;
+        harness.render_frames(SETTLE_FRAMES);
+        EXPECT_TRUE(harness.feedback.gradesColors) << "the renderer does not tell the editor";
+        const std::vector<uint8_t> graded = harness.capture_frame(width, height);
+        ASSERT_EQ(graded.size(), plain.size());
+        double furthest = 0.0;
+        double moved = 0.0;
+        for (std::size_t pixel = 0; pixel < plain.size() / 4U; ++pixel) {
+            std::array<double, 3> before{};
+            for (std::size_t c = 0; c < 3U; ++c) { before[c] = plain[pixel * 4U + c] / 255.0; }
+            const std::array<double, 3> after = bent(before);
+            for (std::size_t c = 0; c < 3U; ++c) {
+                const double want = 255.0 * (before[c] + (after[c] - before[c]) * static_cast<double>(strength));
+                const double got = graded[pixel * 4U + c];
+                furthest = std::max(furthest, std::abs(got - want));
+                moved += std::abs(got - 255.0 * before[c]);
+            }
+        }
+        GTEST_LOG_(INFO) << "strength " << strength << ": at most " << furthest << " levels off, "
+                         << moved / (static_cast<double>(plain.size()) * 0.75) << " moved on average";
+        // Both captures round: half a level on this side, up to half on the other.
+        EXPECT_LE(furthest, 1.5) << "strength " << strength;
+        EXPECT_GT(moved / (static_cast<double>(plain.size()) * 0.75), 10.0) << "the table graded next to nothing";
+    }
+    renderer_vars.color_table_strength = 0.0F;
+    harness.render_frames(SETTLE_FRAMES);
+    EXPECT_EQ(harness.capture_frame(width, height), plain) << "no strength still grades";
+    table.texels.pop_back();
+    EXPECT_FALSE(harness.renderer->setColorTable(table)) << "a table too short for its size";
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
+}
+
 // The pick never moves the HDR target; on the sky's gradient dithered tile means track what rounding bands.
 TEST(GoldenRender, DitherBreaksAGradientsBandsAndKeepsItsMean)
 {

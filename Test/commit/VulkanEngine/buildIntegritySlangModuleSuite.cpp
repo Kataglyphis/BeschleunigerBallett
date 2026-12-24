@@ -280,6 +280,9 @@ TEST(BuildIntegrity, NoShaderCopiesASharedLeafModule)
             kDefines
             + R"((pbr_neutral_tonemap|agx_tonemap|apply_tonemapper|dither_offset|encode_display|srgb_to_linear)\s*\()"),
           "a tonemapper, the dither or the sRGB decode" },
+        { "common/color_lut.slang",
+          std::regex(kDefines + R"((lut_color|graded)\s*(<[^>]*>)?\s*\()"),
+          "a colour table's lookup" },
         { "common/tonemappers.slang", std::regex(R"(\b40\.14\b|\b0\.842479\d*)"), "an AgX coefficient" },
         { "common/trace_constants.slang",
           std::regex(R"(\bstatic\s+const\s+\w+\s+\w*(TMIN|TMAX|SURFACE_OFFSET|LIGHT_SPAN)\s*=)"),

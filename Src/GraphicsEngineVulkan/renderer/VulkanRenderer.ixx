@@ -1,5 +1,6 @@
 module;
 #include "renderer/BreadcrumbTrail.hpp"
+#include "renderer/ColorTableFile.hpp"
 #include "renderer/FrameRetireQueue.hpp"
 #include "renderer/PathTracingHistory.hpp"
 #include "renderer/TemporalScene.hpp"
@@ -140,6 +141,8 @@ class VulkanRenderer
     // Acts on the settings' one-shot requests; the caller spends them with applyRendererFeedback afterwards.
     void updateStateDueToUserInput(const RenderSettings &settings, RendererFeedback &feedback);
     bool hasDeviceLost() const { return device_lost_detected; }
+    // Grades the picture with this table from the next frame on; false, and the last one stays, when it cannot.
+    bool setColorTable(const LoadedColorTable &table);
     // No skybox faces loaded, so the sky is OxidANT's procedural gradient baked into the cubemap.
     bool skyIsAnalytic() const { return skyBox.usesAnalyticSky(); }
     // True once any frame has hit a fatal (non-recoverable) error - a failed
@@ -646,6 +649,11 @@ class VulkanRenderer
     void updateTexturesInSharedRenderDescriptorSet();
     void writeTexturesForImage(uint32_t image_index);
     void updateUBODescriptorSets();
+
+    // The colour table post reads, one texel while none is loaded, and its colours a side, 0 then.
+    std::unique_ptr<Texture> colorTable;
+    uint32_t colorTableSize{ 0 };
+    bool makeColorTable(const LoadedColorTable &table);
 
     DescriptorSetGroup postDescriptors;
     void create_post_descriptor_resources();

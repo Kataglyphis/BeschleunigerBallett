@@ -181,7 +181,7 @@ New in both:
   first); sampling with a constant index or one texture per draw, such as a descriptor set per draw, instead of
   a dynamic index; and at most 16 sampled images per stage on such a device. Then a run of the forward path on
   a Pi 5 under the validation layer.
-- [ ] `Shared` **HDR output and a grading LUT** (L, plan N2; the tonemapper choice is in).
+- [ ] `Shared` **HDR output** (L, plan N2; the tonemapper choice and the colour table are in).
 - [ ] `C++` **glTF instancing** (L, plan N4). A BLAS per instanced range, TLAS instances, instanced draws.
 - [b] `Shared` **Preferences, camera bookmarks and flythroughs** (M + L, plan N6; after the view file).
 - [ ] `Shared` **Temporal upscaling** (L, plan N9; temporal anti-aliasing with its motion

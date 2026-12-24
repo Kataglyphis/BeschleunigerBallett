@@ -64,6 +64,7 @@ needs Python 3.12 or newer on `PATH` (`python` on Windows, `python3` elsewhere).
 - The skybox comes the same way: `Resources/skyboxes.lock` pins AssetANT's CC0 `kloofendal_43d_clear_puresky`, which every
   fetch extracts into `Resources/Textures/Skybox`. Without it the engine draws OxidANT's procedural sky
   and logs a warning; `KATAGLYPHIS_SKYBOX_DIR=<folder>` loads another six faces (`RT LF UP DN FT BK.png`).
+- `KATAGLYPHIS_COLOR_LUT=<file>` grades the picture with a `.cube` file ([colour table](post-processing.md#the-colour-table)).
 - Offline, put each archive in the cache as `<sha256>-<name>.tar.xz`, or configure with
   `-DKATAGLYPHIS_FETCH_ASSETS=OFF` and go without the scenes; the tests that read one then skip or fail.
 - `Build-Windows-Container.ps1` runs the fetch on the host, so a run from the repository root finds the

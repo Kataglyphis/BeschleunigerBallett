@@ -436,7 +436,9 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
             { "bloom_strength", offsetof(PushConstantPost, bloom_strength) },
             { "scene_scaled", offsetof(PushConstantPost, scene_scaled) },
             { "tonemapper", offsetof(PushConstantPost, tonemapper) },
-            { "dither", offsetof(PushConstantPost, dither) } },
+            { "dither", offsetof(PushConstantPost, dither) },
+            { "table_size", offsetof(PushConstantPost, table_size) },
+            { "table_strength", offsetof(PushConstantPost, table_strength) } },
           sizeof(PushConstantPost),
           alignof(PushConstantPost) },
         // OxidANT's ssao.slang, which SsaoStage fills from SsaoUniforms.hpp.
