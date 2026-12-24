@@ -1,5 +1,9 @@
 # vulkan.hpp as one Clang header unit: as text in every module it ran the renderer's importers out of source locations.
-if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR NOT MYPROJECT_CXX_SCAN_FOR_MODULES)
+if(NOT
+   CMAKE_CXX_COMPILER_ID
+   STREQUAL
+   "Clang"
+   OR NOT MYPROJECT_CXX_SCAN_FOR_MODULES)
   return()
 endif()
 
@@ -27,9 +31,8 @@ target_compile_definitions(VulkanHeaderUnit PRIVATE "$<TARGET_PROPERTY:VulkanEng
 target_include_directories(VulkanHeaderUnit SYSTEM PRIVATE ${Vulkan_INCLUDE_DIRS})
 
 target_compile_options(
-  VulkanEngineCore
-  PUBLIC "$<$<COMPILE_LANGUAGE:CXX>:-fmodule-file=$<TARGET_OBJECTS:VulkanHeaderUnit>>"
-         "$<$<COMPILE_LANGUAGE:CXX>:-Wno-experimental-header-units>")
+  VulkanEngineCore PUBLIC "$<$<COMPILE_LANGUAGE:CXX>:-fmodule-file=$<TARGET_OBJECTS:VulkanHeaderUnit>>"
+                          "$<$<COMPILE_LANGUAGE:CXX>:-Wno-experimental-header-units>")
 # A custom target, because an object library alone would not finish before the engine's first compile.
 add_custom_target(vulkan_header_unit_built DEPENDS "$<TARGET_OBJECTS:VulkanHeaderUnit>")
 add_dependencies(VulkanEngineCore vulkan_header_unit_built)
