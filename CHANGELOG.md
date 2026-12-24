@@ -17,6 +17,13 @@ the GitHub releases themselves.
 - The Windows lane compiles Slang with the release the Linux image pins (ANTfrastructure pin). It took the Vulkan SDK's older
   `slangc`, which refused this project's shaders (run 51454032512).
 
+### Added (2026-12-24, temporal anti-aliasing follows what moves by itself)
+
+- **A mesh that moves keeps smooth edges** under temporal anti-aliasing, whether its model's transform moves it or a clip
+  does. `MotionPass` draws how far each such mesh went since the last resolved frame, and OxidANT's resolve reads its
+  history from there. Until now it relied on the clip of its history alone. A still scene draws nothing more.
+- The pose pass keeps each posed vertex's last position, 12 bytes a vertex of a rig.
+
 ### Changed (2026-12-23, the weekly riscv64 GPU run has room for the new tests)
 
 - Eight raster shards instead of four. The slowest had come to 5 h 02 of the job's 6 h (run 50427400883), and by its
