@@ -2823,9 +2823,9 @@ void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffe
             sceneUBO.fog,
             cloud_shadow_shape);
         // A mean that something else reset, as another scene does, leaves the denoiser nothing to keep.
-        const bool goes_on = pathTracingAccumulatedSamples > 0
-                             && Kataglyphis::VulkanRendererInternals::onlyTheCameraMoved(
-                               pathTracingLastHistory, current_history);
+        const bool goes_on =
+          pathTracingAccumulatedSamples > 0
+          && Kataglyphis::VulkanRendererInternals::onlyTheCameraMoved(pathTracingLastHistory, current_history);
         if (current_history != pathTracingLastHistory) {
             pathTracingAccumulatedSamples = 0;
             pathTracingLastHistory = current_history;
