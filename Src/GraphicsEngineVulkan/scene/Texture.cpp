@@ -378,14 +378,16 @@ auto Kataglyphis::UploadBatch::stageStorage(VulkanBuffer &target, const char *na
     if (addressed) { usage |= vk::BufferUsageFlagBits::eShaderDeviceAddress; }
     target.create(device,
       name,
-      data.size(),
+      std::max(data.size(), sizeof(uint32_t)),
       usage,
       vk::MemoryPropertyFlagBits::eDeviceLocal,
       addressed ? vk::MemoryAllocateFlagBits::eDeviceAddress : vk::MemoryAllocateFlags{});
-    const std::span<std::byte> staged = stageBuffer(target.getBuffer(), data.size());
-    if (staged.empty()) {
+    // Empty data still gets a buffer, so its address stays valid.
+    const std::span<std::byte> staged =
+      data.empty() ? std::span<std::byte>{} : stageBuffer(target.getBuffer(), data.size());
+    if (staged.size() < data.size()) {
         spdlog::error("UploadBatch: upload failed; {} left unwritten.", name);
-    } else {
+    } else if (!data.empty()) {
         std::memcpy(staged.data(), data.data(), data.size());
     }
     return addressed ? device->getBufferDeviceAddress(vk::BufferDeviceAddressInfo{ target.getBuffer() }) : 0;

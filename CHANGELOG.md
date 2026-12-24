@@ -12,6 +12,11 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Changed (2026-12-24, one material buffer a model)
+
+- **A model's materials are uploaded once** instead of once per mesh. A model of 400 meshes and 40 materials keeps 9 KB
+  of them instead of 3.6 MB.
+
 ### Added (2026-12-24, one mesh with many places)
 
 - **A mesh that several nodes use is stored, built and drawn once**, and `EXT_mesh_gpu_instancing` loads. It has one set

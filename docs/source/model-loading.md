@@ -80,7 +80,7 @@ keeps such a mesh once, with a list of *places*, one matrix each. `GltfLoadOptio
 
 | Part | What a shared mesh has |
 | --- | --- |
-| Buffers | One vertex, index and material buffer. Its vertices are in the mesh's own space |
+| Buffers | One vertex and one index buffer. Its vertices are in the mesh's own space |
 | Places | `Model::instances`, and on the GPU one buffer of three rows (48 bytes) a place. `MeshRange::firstInstance` and `instanceCount` name a mesh's run. Its primitives share the run |
 | Object description | One, so one flat mesh index |
 | BLAS | One for the meshes of a run (`BlasParts.hpp`). The TLAS names it once per place, with `model * place` |
@@ -218,11 +218,11 @@ some faces keeps those).
 OxidANT's OBJ reader resolves every texture an `.mtl` names this way, for both
 renderers:
 
-**Normalise `\` to `/` in the `map_Kd` value; resolve the result relative to
+Normalise `\` to `/` in the `map_Kd` value; resolve the result relative to
 the directory containing the `.mtl` (tinyobjloader's rule, and the format's);
 if that file does not exist, retry under a `textures/` subdirectory of the
 same directory; if that misses too, or either path leaves the OBJ's folder,
-warn and draw the material untextured (slot -1).**
+warn and draw the material untextured (slot -1).
 
 - The `\`-to-`/` normalisation deliberately deviates from "as written in the
   `.mtl`": a Windows-authored relative path (`textures\wood.png`) must still
@@ -256,7 +256,5 @@ glTF, never outside its folder.
   `ObjParseUnit.EachUsemtlRunIsOneMeshRange`/`MultiPrimitive…RecordsPerPrimitiveMeshRanges` parse tests
   assert this at parse level, and `Test/commit/VulkanEngine/meshRangeSliceSuite.cpp`
   unit-tests `rebaseIndices` and `meshRangeFits` directly.
-- Each mesh currently shares the full `materials` array (its `materialIndex`
-  holds the original indices). Trimming to a per-mesh material subset would be
-  an optional optimisation, which no backlog entry tracks; it would go into
-  `addMeshesForRangesInPlace` in `Src/GraphicsEngineVulkan/scene/ModelAssembly.ixx`.
+- A model has one material buffer (`Model::setMaterials`), and every mesh's `material_address` is its start. A mesh's
+  `materialIndex` holds the file's own numbers.

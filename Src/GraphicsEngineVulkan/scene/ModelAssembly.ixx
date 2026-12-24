@@ -93,6 +93,7 @@ void addMeshesForRangesInPlace(Model &model,
   std::span<const MeshRange> ranges,
   UploadBatch &batch)
 {
+    model.setMaterials(materials, batch);
     if (ranges.empty()) {
         model.add_new_mesh(device, pool, vertices, indices, materialIndex, materials, false, false, 0, &batch);
         return;

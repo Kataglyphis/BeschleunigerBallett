@@ -26,14 +26,15 @@ export namespace Kataglyphis {
 class Mesh
 {
   public:
-    /// `indices` count from vertex `firstVertex` of the array `vertices` was cut from; the upload re-bases them. With a
-    /// `batch` the four buffers' copies are only recorded, and written once the batch is finished.
+    /// `indices` count from vertex `firstVertex` of the array `vertices` was cut from; the upload re-bases them. A
+    /// `batch` only records the copies until it is finished. `materialsStart` is where the model holds `materials`.
     Mesh(const std::shared_ptr<VulkanDevice> &device,
       vk::CommandPool transfer_command_pool,
       std::span<const Vertex> vertices,
       std::span<const uint32_t> indices,
       std::span<const unsigned int> materialIndex,
       std::span<const ObjMaterial> materials,
+      vk::DeviceAddress materialsStart,
       uint32_t firstVertex = 0,
       UploadBatch *batch = nullptr);
 
@@ -115,7 +116,6 @@ class Mesh
     VulkanBuffer vertexBuffer;
     VulkanBuffer indexBuffer;
     VulkanBuffer materialIdsBuffer;
-    VulkanBuffer materialsBuffer;
 
     static constexpr uint32_t INVALID_COUNT = ~uint32_t(0);
     uint32_t vertex_count{ INVALID_COUNT };
@@ -141,9 +141,7 @@ class Mesh
 
     void createMaterialIDBuffer(vk::CommandPool transfer_command_pool, std::span<const unsigned int> materialIndex);
 
-    void createMaterialBuffer(vk::CommandPool transfer_command_pool, std::span<const ObjMaterial> materials);
-
-    // Shared body of the four create*Buffer uploads: a device-local buffer,
+    // Shared body of the three create*Buffer uploads: a device-local buffer,
     // eTransferDst plus the caller's `baseUsage` bit(s), and - when the device
     // supports it - the buffer-device-address / ray-tracing-input usage and the
     // matching allocate flag, so the buffer's address can be fetched afterwards.

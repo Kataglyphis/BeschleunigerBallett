@@ -14,8 +14,8 @@ the bundled 27 MB `dinosaurs.obj`), so it runs off the render thread:
    calls `uploadParsed`, the only ~15 ms the frame loop pays.
 
 Every texture is decoded by then, PSD and PIC included, so the device thread only copies.
-`uploadParsed` records the model's textures and every mesh's vertex, index, material-id and
-material buffers into one command buffer through an `UploadBatch` (`Src/GraphicsEngineVulkan/scene/Texture.ixx`): a
+`uploadParsed` records the model's textures, its materials and every mesh's vertex, index and
+material-id buffers into one command buffer through an `UploadBatch` (`Src/GraphicsEngineVulkan/scene/Texture.ixx`): a
 staging ring, one host-visible buffer of the upload's size up to 64 MiB, filled front to back.
 A model pays one submit per fill instead of one per texture and four per mesh (`Colosseum-gltf`'s
 760 MB about 12 instead of 69 for the textures alone;

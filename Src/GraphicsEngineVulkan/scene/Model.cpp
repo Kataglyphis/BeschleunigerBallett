@@ -48,6 +48,7 @@ void Model::cleanUp()
     for (Mesh &m : meshes) { m.cleanUp(); }
     meshes.clear();
     instanceRows.cleanUp();
+    materialsBuffer.cleanUp();
     instances.clear();
     rig.reset();
 }
@@ -64,10 +65,14 @@ void Model::add_new_mesh(const std::shared_ptr<VulkanDevice> &vulkan_device,
   UploadBatch *batch)
 {
     // One mesh per glTF primitive or OBJ group.
-    meshes.emplace_back(vulkan_device, command_pool, vertices, indices, materialIndex, materials, firstVertex, batch);
+    meshes.emplace_back(
+      vulkan_device, command_pool, vertices, indices, materialIndex, materials, materialsStart, firstVertex, batch);
     meshes.back().setDoubleSided(double_sided);
     meshes.back().setAlphaBlended(alpha_blended);
 }
+
+void Model::setMaterials(std::span<const ObjMaterial> materials, UploadBatch &batch)
+{ materialsStart = batch.stageStorage(materialsBuffer, "model materials", std::as_bytes(materials)); }
 
 void Model::setInstances(std::vector<glm::mat4> places, UploadBatch &batch)
 {

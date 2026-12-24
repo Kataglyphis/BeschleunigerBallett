@@ -50,6 +50,8 @@ class Model
       unsigned int firstVertex = 0,
       UploadBatch *batch = nullptr);
 
+    /// The materials every mesh reads by the file's numbers, written once `batch` is finished; before the first mesh.
+    void setMaterials(std::span<const ObjMaterial> materials, UploadBatch &batch);
     /// The places of the meshes drawn more than once, written once `batch` is finished; before the first mesh that views
     /// them, and only once.
     void setInstances(std::vector<glm::mat4> places, UploadBatch &batch);
@@ -114,6 +116,8 @@ class Model
     // A Model holds one or more meshes: one per glTF primitive / OBJ group.
     // Mesh is move-only (noexcept move), so vector storage is fine.
     std::vector<Mesh> meshes;
+    VulkanBuffer materialsBuffer;
+    vk::DeviceAddress materialsStart = 0;
     // Viewed by the meshes placed at them, on both sides.
     std::vector<glm::mat4> instances;
     VulkanBuffer instanceRows;
