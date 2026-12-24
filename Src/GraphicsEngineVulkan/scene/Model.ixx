@@ -17,6 +17,7 @@ import kataglyphis.vulkan.mesh;
 import kataglyphis.vulkan.texture;
 import kataglyphis.vulkan.upload_queue;
 import kataglyphis.vulkan.device;
+import kataglyphis.vulkan.buffer;
 import kataglyphis.vulkan.vertex;
 // Re-exported: ModelRig and what its pose changed are the rig accessors' types.
 export import kataglyphis.vulkan.model_rig;
@@ -48,6 +49,16 @@ class Model
       bool alpha_blended = false,
       unsigned int firstVertex = 0,
       UploadBatch *batch = nullptr);
+
+    /// The materials every mesh reads by the file's numbers, written once `batch` is finished; before the first mesh.
+    void setMaterials(std::span<const ObjMaterial> materials, UploadBatch &batch);
+    /// The places of the meshes drawn more than once, written once `batch` is finished; before the first mesh that views
+    /// them, and only once.
+    void setInstances(std::vector<glm::mat4> places, UploadBatch &batch);
+    /// Draws the mesh added last at `count` of the places from `first` on.
+    void placeLastMesh(std::size_t first, std::size_t count);
+    /// How many still meshes in a row share their places, front to back: each run is one acceleration structure.
+    [[nodiscard]] std::vector<uint32_t> getStillMeshRuns() const;
 
     uint32_t getTextureCount() const { return static_cast<uint32_t>(modelTextures.size()); };
     std::vector<Texture> &getTextures() { return modelTextures; }
@@ -105,6 +116,12 @@ class Model
     // A Model holds one or more meshes: one per glTF primitive / OBJ group.
     // Mesh is move-only (noexcept move), so vector storage is fine.
     std::vector<Mesh> meshes;
+    VulkanBuffer materialsBuffer;
+    vk::DeviceAddress materialsStart = 0;
+    // Viewed by the meshes placed at them, on both sides.
+    std::vector<glm::mat4> instances;
+    VulkanBuffer instanceRows;
+    vk::DeviceAddress instanceRowsStart = 0;
     glm::mat4 model{};
     std::vector<PunctualLight> punctualLights;
     std::optional<PunctualLight> sun;

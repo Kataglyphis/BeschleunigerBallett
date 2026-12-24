@@ -219,6 +219,7 @@ so a module that only its vector kernel imports still shows both targets.
 | `Resources/ShadersSlang/common/material_fetch.slang` | spirv |
 | `Resources/ShadersSlang/common/material_rules.slang` | spirv |
 | `Resources/ShadersSlang/common/material_textures.slang` | spirv |
+| `Resources/ShadersSlang/common/mesh_instances.slang` | spirv |
 | `third_party/OxidANT/shaders/common/motion_picture.slang` | both |
 | `third_party/OxidANT/shaders/common/noise.slang` | both |
 | `third_party/OxidANT/shaders/common/path_estimator.slang` | both |

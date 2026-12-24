@@ -46,6 +46,20 @@ on, and a placeholder declaring more than its views decode (each rounded up to 1
 bytes) fail the load. One file's views decode to at most 1 GiB. A view is held to the extension it names. EXT allows the attribute codec's version 0 and no colour filter. KHR allows attribute versions 0 and 1 and the index codecs' version 1
 only, and a view under both is refused.
 
+**A mesh used more than once arrives once, with its places**
+([what the engine does with them](model-loading.md#a-mesh-with-several-places)). Its uses are the nodes that name it and
+the instances of `EXT_mesh_gpu_instancing`, each at the node's world transform times the instance's. Their matrices
+arrive as `GltfModel::instances`. The vertices then stay in the mesh's space, and no winding is reversed: the engine
+reads the matrix's sign. These meshes are copied to each use as before:
+
+- one used once;
+- one a clip moves, or one with a skin;
+- one with a place that is singular or not finite.
+
+The ranges arrive in this order: the still meshes used once, the shared ones, then those a clip moves. The option is
+`share_meshes`, off in the bridge and on in the engine. The WebGPU renderer reads the extension too and keeps one copy
+per instance.
+
 **Textures are decoded in Rust, on every core of the parse thread**.
 Each slot is a mip chain, level 0 first and packed back to back (`levels.rs`'s
 `TextureChain`, tagged with its `ChainFormat`), which `Texture::createFromLevels`
@@ -86,10 +100,10 @@ and the textures take 190 MiB of device memory instead of 760 MiB. The document,
 its images must be regular files, the buffers and images inside the document's
 directory.
 
-What a load asks beyond the file is a `GltfLoadOptions` (`mikktspaceTangents`
-and the device's `blocks`), which `parseCpu`, `loadModel`, `AsyncModelParse::start`
-and `Scene` hand to `load_gltf_flat_with`. Each field's zero is the loader's default,
-RGBA8 for every texture. The
+What a load asks beyond the file is a `GltfLoadOptions` (`mikktspaceTangents`,
+`shareMeshes` and the device's `blocks`), which `parseCpu`, `loadModel`, `AsyncModelParse::start`
+and `Scene` hand to `load_gltf_flat_with`. The bridge's zero for each field is its
+default, RGBA8 for every texture; the engine sets `shareMeshes`. The
 loader reads no environment: `App::run` turns `KATAGLYPHIS_MIKKTSPACE_TANGENTS`
 into the options once, through `gltfLoadOptionsFromEnvironment` (any non-empty
 value; empty counts as unset, as in OxidANT's viewer), and tests ask through the

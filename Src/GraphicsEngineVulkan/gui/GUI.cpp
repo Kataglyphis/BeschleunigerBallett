@@ -1892,11 +1892,12 @@ void GUI::renderVisibilityTab()
     }
     ImGui::PopStyleVar();
     ImGui::PushStyleColor(ImGuiCol_Text, studio_palette::kTextMuted);
-    ImGui::Text("Culled: %u meshes (%.1f %%), %u shadow casters (%.1f %%)",
+    ImGui::Text("Culled: %u meshes (%.1f %%), %u shadow casters (%.1f %%). Draws: %u",
       visibility.meshes_total - visibility.meshes_drawn,
       culledPercent(visibility.meshes_drawn, visibility.meshes_total),
       visibility.shadow_casters_total - visibility.shadow_casters_drawn,
-      culledPercent(visibility.shadow_casters_drawn, visibility.shadow_casters_total));
+      culledPercent(visibility.shadow_casters_drawn, visibility.shadow_casters_total),
+      visibility.mesh_draw_calls);
     ImGui::PopStyleColor();
 }
 

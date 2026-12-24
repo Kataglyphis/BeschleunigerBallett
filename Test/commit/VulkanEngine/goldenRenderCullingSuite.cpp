@@ -512,6 +512,30 @@ TEST(GoldenRender, OcclusionCullingKeepsThePictureOfEveryKindOfMesh)
     EXPECT_EQ(validation.errorCount(), 0);
 }
 
+// A record holds one place, so a mesh of several stays the CPU's; as a record it would show at one of them alone.
+TEST(GoldenRender, OcclusionCullingDrawsEveryPlaceOfASharedMesh)
+{
+    SKIP_WITHOUT_GPU();
+
+    const std::string props = Kataglyphis::TestSupport::oxidantGltfFixture("instanced_props.gltf");
+    const ScopedModelOverride model_override(props.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    harness.settings.scene.animation.playing = false;
+    const ScopedValidationErrorCounter validation;
+    ASSERT_EQ(harness.scene->getMeshCount(0), 12U) << "the scene's repeated meshes were not shared";
+    for (const RasterPath &path : RASTER_PATHS) {
+        SCOPED_TRACE(path.name);
+        draw_by(harness, path);
+        expect_the_same_picture(harness, path.name);
+        const auto &visibility = harness.feedback.visibility;
+        EXPECT_EQ(visibility.meshes_total, 21U) << "a place counts as a mesh";
+        EXPECT_LT(visibility.occlusion_considered, 12U) << "a shared mesh is no GPU draw";
+        EXPECT_GT(visibility.meshes_drawn, visibility.occlusion_drawn) << "the CPU drew no place";
+    }
+    EXPECT_EQ(validation.errorCount(), 0);
+}
+
 // What makes the pyramid, the lists and the pipelines anew: another size, scale, scene and shader, and F12's shot.
 TEST(GoldenRender, OcclusionCullingFollowsResizesReloadsAndNewScenes)
 {

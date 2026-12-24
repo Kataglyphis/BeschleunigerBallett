@@ -101,6 +101,8 @@ class Rasterizer
     /// reports zeros rather than stale counts from the previous frame.
     unsigned int getMeshesDrawn() const { return meshesDrawn; }
     unsigned int getMeshesConsidered() const { return meshesConsidered; }
+    /// The draws that took: a shared mesh's visible instances in a row are one.
+    unsigned int getDrawCalls() const { return drawCalls; }
 
     // At a new scene extent; a released path stays released, and so does a released prepass depth.
     void recreateFrameResources(vk::Extent2D extent, vk::CommandPool commandPool);
@@ -124,6 +126,7 @@ class Rasterizer
 
     unsigned int meshesDrawn{ 0 };
     unsigned int meshesConsidered{ 0 };
+    unsigned int drawCalls{ 0 };
     std::shared_ptr<VulkanDevice> device{ nullptr };
 
     std::unique_ptr<Kataglyphis::Texture> depthBufferImage;

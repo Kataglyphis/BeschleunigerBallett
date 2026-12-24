@@ -26,6 +26,7 @@ module;
 #include "common/ViewportHelper.hpp"
 #include "renderer/MotionUniforms.hpp"
 #include "renderer/pushConstants/PushConstantMotion.hpp"
+#include "scene/MeshInstances.hpp"
 
 module kataglyphis.vulkan.motion_pass;
 
@@ -86,15 +87,21 @@ auto Kataglyphis::VulkanRendererInternals::collectMovedDraws(const Kataglyphis::
             const bool moved_by_clip = part != parts.end();
             // Glass writes no depth, so the picture shows what lies behind it as the surface.
             if (mesh == nullptr || mesh->isAlphaBlended() || (placed == last[m] && !moved_by_clip)) { continue; }
-            if (frustum.has_value() && !isVisible(*frustum, transformAABB(placed, mesh->getBounds()))) { continue; }
-            draws.push_back(MovedDraw{ .mesh = mesh,
-              .vertices = mesh->getVertexBuffer(),
-              .indices = mesh->getIndexBuffer(),
-              .last = moved_by_clip ? rig->lastPositionBuffer() : mesh->getVertexBuffer(),
-              .lastOffset = moved_by_clip ? ModelRig::lastPositionOffset(*part) : 0,
-              .posed = moved_by_clip,
-              .model = placed,
-              .lastModel = last[m] });
+            const auto add = [&](const glm::mat4 &now, const glm::mat4 &before) {
+                if (frustum.has_value() && !isVisible(*frustum, transformAABB(now, mesh->getOwnBounds()))) { return; }
+                draws.push_back(MovedDraw{ .mesh = mesh,
+                  .vertices = mesh->getVertexBuffer(),
+                  .indices = mesh->getIndexBuffer(),
+                  .last = moved_by_clip ? rig->lastPositionBuffer() : mesh->getVertexBuffer(),
+                  .lastOffset = moved_by_clip ? ModelRig::lastPositionOffset(*part) : 0,
+                  .posed = moved_by_clip,
+                  .model = now,
+                  .lastModel = before });
+            };
+            const std::span<const glm::mat4> places = mesh->getInstances().places;
+            if (places.empty()) { add(placed, last[m]); }
+            // Only the editor moves a shared mesh, and its push constant has no room for a third matrix.
+            for (const glm::mat4 &place : places) { add(placed * place, last[m] * place); }
         }
     }
     return draws;

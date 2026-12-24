@@ -30,9 +30,11 @@ TEST(PushConstantRasterizerUnit, ObjectIndexFollowsTheMatrixAndIsCovered)
 {
     // model (64 bytes), then objectIndex: the shader derives the normal transform from model.
     EXPECT_EQ(offsetof(PushConstantRasterizer, objectIndex), 64U);
-    // An indirect call's records, whose 64-bit address leaves four bytes after the index.
-    EXPECT_EQ(offsetof(PushConstantRasterizer, draws), 72U);
-    EXPECT_EQ(sizeof(PushConstantRasterizer), 80U);
+    // The places' address is eight bytes wide, so it starts at a multiple of eight.
+    EXPECT_EQ(offsetof(PushConstantRasterizer, instanced), 68U);
+    EXPECT_EQ(offsetof(PushConstantRasterizer, instances), 72U);
+    EXPECT_EQ(offsetof(PushConstantRasterizer, draws), 80U);
+    EXPECT_EQ(sizeof(PushConstantRasterizer), 88U);
 }
 
 TEST(PushConstantRasterizerUnit, FitsTheGuaranteedPushConstantBudget)
@@ -48,6 +50,7 @@ TEST(PushConstantRasterizerUnit, CarriesTheValuesItIsGiven)
     push.objectIndex = 7U;
 
     EXPECT_EQ(push.objectIndex, 7U);
+    EXPECT_EQ(push.instanced, 0U) << "a mesh is drawn once unless a draw names its places";
     EXPECT_FLOAT_EQ(push.model[0][0], 3.0F);
     EXPECT_NE(push.model, glm::mat4(1.0F));
 }

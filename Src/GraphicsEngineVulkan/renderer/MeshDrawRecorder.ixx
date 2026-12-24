@@ -1,4 +1,5 @@
 module;
+#include <cstddef>
 #include <cstdint>
 #include <glm/glm.hpp>
 #include <optional>
@@ -6,6 +7,7 @@ module;
 #include <vulkan/vulkan.hpp>
 
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
+#include "scene/MeshInstances.hpp"
 
 export module kataglyphis.vulkan.mesh_draw_recorder;
 
@@ -16,12 +18,77 @@ import kataglyphis.vulkan.mesh;
 export namespace Kataglyphis::VulkanRendererInternals {
 
 /// Meshes drawn vs considered by one walkSceneMeshes/recordSceneMeshDraws
-/// call, for the caller's frame-timing/HUD counters.
+/// call, for the caller's frame-timing/HUD counters. A shared mesh counts once
+/// for each of its places, as its copies would.
 struct MeshDrawStats
 {
     unsigned int drawn;
     unsigned int considered;
+    /// The draws recorded for them.
+    unsigned int calls;
 };
+
+/// One draw of a walk: a mesh at its model's matrix, or at `count` of its places in a row that wind alike.
+struct MeshDraw
+{
+    glm::mat4 model;
+    // The flat object-description index.
+    uint32_t objectIndex;
+    Mesh *mesh;
+    // The first place's rows on the device; 0 for a mesh drawn once.
+    vk::DeviceAddress instances = 0;
+    uint32_t count = 1;
+    // The places turn the mesh's winding over.
+    bool mirrored = false;
+};
+
+/// Records one mesh whose whole box is in sight: one draw, or one per run of visible places for a shared mesh.
+template<typename CullPredicate, typename PerMeshSetup>
+void recordMeshPlaces(vk::CommandBuffer commandBuffer,
+  Mesh *mesh,
+  const glm::mat4 &modelMatrix,
+  uint32_t objectIndex,
+  CullPredicate &&shouldCull,
+  PerMeshSetup &&onMesh,
+  MeshDrawStats &stats)
+{
+    bool bound = false;
+    const auto record = [&](const MeshDraw &draw) {
+        onMesh(draw);
+        if (!bound) {
+            const vk::Buffer vertex_buffer = mesh != nullptr ? mesh->getVertexBuffer() : vk::Buffer{};
+            const vk::DeviceSize offset = 0;
+            commandBuffer.bindVertexBuffers(0, 1, &vertex_buffer, &offset);
+            commandBuffer.bindIndexBuffer(
+              mesh != nullptr ? mesh->getIndexBuffer() : vk::Buffer{}, 0, vk::IndexType::eUint32);
+            bound = true;
+        }
+        commandBuffer.drawIndexed(mesh != nullptr ? mesh->getIndexCount() : 0, draw.count, 0, 0, 0);
+        stats.drawn += draw.count;
+        ++stats.calls;
+    };
+    const std::size_t places = mesh != nullptr ? mesh->getInstances().places.size() : 0;
+    if (places == 0) {
+        record(MeshDraw{ .model = modelMatrix, .objectIndex = objectIndex, .mesh = mesh });
+        return;
+    }
+    const MeshInstances &instances = mesh->getInstances();
+    forEachVisibleRun(
+      places,
+      instances.kept,
+      [&](std::size_t place) {
+          return !shouldCull(transformAABB(modelMatrix * instances.places[place], mesh->getOwnBounds()),
+            static_cast<const Mesh *>(mesh));
+      },
+      [&](std::size_t first, std::size_t count) {
+          record(MeshDraw{ .model = modelMatrix,
+            .objectIndex = objectIndex,
+            .mesh = mesh,
+            .instances = instances.rowsFrom(first),
+            .count = static_cast<uint32_t>(count),
+            .mirrored = first >= instances.kept });
+      });
+}
 
 /// The per-frame model x mesh draw walk, shared by every pass that iterates
 /// `scene`'s flattened meshes: forward/deferred rasterization
@@ -32,15 +99,16 @@ struct MeshDrawStats
 /// while leaving genuine per-caller differences to the two callbacks:
 ///
 /// - `onModel(modelMatrix)` runs once per model, before its meshes. Forward
-///   rasterization uses it to seed the push constant's model;
+///   rasterization uses it to tell the model's front face;
 ///   the shadow pass has nothing model-level to precompute and passes a
 ///   no-op.
 /// - `shouldCull(worldBounds, mesh)` runs once per mesh (after `onModel`, before
 ///   any draw-related side effect) and returning true skips the mesh.
 ///   Forward rasterization tests one camera frustum; the shadow pass unions
 ///   `isVisibleAsShadowCaster` over every cascade.
-/// - `onMesh(modelMatrix, objectIndex, mesh)` runs once per surviving mesh,
-///   before the shared bind+draw. It is where each caller pushes its own
+/// - `onMesh(draw)` runs once per draw: once for a surviving mesh, once per
+///   run of visible places for a shared one, whose places are culled one by
+///   one after its whole box. It is where each caller pushes its own
 ///   push-constant type/content (`PushConstantRasterizer` and the dynamic
 ///   `setCullMode`/`setFrontFace`, vs
 ///   `ShadowPushConstants` with no cull-mode toggle since the shadow
@@ -57,7 +125,7 @@ MeshDrawStats walkSceneMeshes(vk::CommandBuffer commandBuffer,
   CullPredicate &&shouldCull,
   PerMeshSetup &&onMesh)
 {
-    MeshDrawStats stats{ 0, 0 };
+    MeshDrawStats stats{ 0, 0, 0 };
 
     // object descriptions are flattened one-per-mesh across all models
     // (Scene::add_model), so objectIndex is the running FLAT mesh index, not
@@ -70,7 +138,6 @@ MeshDrawStats walkSceneMeshes(vk::CommandBuffer commandBuffer,
 
         for (unsigned int k = 0; k < scene->getMeshCount(m); k++) {
             const uint32_t object_index = flat_mesh_index++;
-            ++stats.considered;
 
             // Unreachable with a null mesh: m/k come from getModelCount()/
             // getMeshCount(m), so findMesh() always resolves here. Kept as a
@@ -79,27 +146,18 @@ MeshDrawStats walkSceneMeshes(vk::CommandBuffer commandBuffer,
             Mesh *mesh = scene->findMesh(m, k);
             static const AABB unknownBounds{ glm::vec3(1.0F), glm::vec3(-1.0F) };
             const AABB &meshBounds = mesh != nullptr ? mesh->getBounds() : unknownBounds;
+            const std::size_t places = mesh != nullptr ? mesh->getInstances().places.size() : 0;
+            stats.considered += places == 0 ? 1U : static_cast<unsigned int>(places);
 
             if (shouldCull(transformAABB(model_matrix, meshBounds), static_cast<const Mesh *>(mesh))) { continue; }
-
-            onMesh(model_matrix, object_index, mesh);
-
-            const vk::Buffer vertex_buffer = mesh != nullptr ? mesh->getVertexBuffer() : vk::Buffer{};
-            const vk::DeviceSize offset = 0;
-            commandBuffer.bindVertexBuffers(0, 1, &vertex_buffer, &offset);
-
-            commandBuffer.bindIndexBuffer(
-              mesh != nullptr ? mesh->getIndexBuffer() : vk::Buffer{}, 0, vk::IndexType::eUint32);
-
-            commandBuffer.drawIndexed(mesh != nullptr ? mesh->getIndexCount() : 0, 1, 0, 0, 0);
-            ++stats.drawn;
+            recordMeshPlaces(commandBuffer, mesh, model_matrix, object_index, shouldCull, onMesh, stats);
         }
     }
 
     return stats;
 }
 
-/// The winding a model's front faces have on the screen, before a mesh's pose reverses it.
+/// The winding a model's front faces have on the screen, before a mesh's places or its pose reverse it.
 vk::FrontFace modelFrontFace(const glm::mat4 &modelMatrix);
 
 /// The dynamic state one mesh's draw needs, which an indirect call's draws have to share.
@@ -114,25 +172,26 @@ void setMeshCulling(vk::CommandBuffer commandBuffer, const MeshCulling &culling)
 /// The dynamic cull mode and front face of one mesh's draw.
 void setMeshCulling(vk::CommandBuffer commandBuffer, const Mesh *mesh, vk::FrontFace modelFace);
 
-/// One mesh's own draw, as recordSceneMeshDraws records it; `objectIndex` is the scene's flat mesh index.
-void recordMeshDraw(vk::CommandBuffer commandBuffer,
+/// One mesh's own draws as recordSceneMeshDraws records them, none for a mesh out of sight, added to `stats`' drawn and
+/// calls. `objectIndex` is the scene's flat mesh index.
+void recordMeshDraws(vk::CommandBuffer commandBuffer,
   vk::PipelineLayout pipelineLayout,
   vk::ShaderStageFlags pushConstantStages,
   Mesh &mesh,
   const glm::mat4 &modelMatrix,
   uint32_t objectIndex,
-  PushConstantRasterizer &pushConstant);
+  const std::optional<FrustumPlanes> &cameraFrustum,
+  PushConstantRasterizer &pushConstant,
+  MeshDrawStats &stats);
 
-/// Forward/deferred rasterization's use of walkSceneMeshes: seeds
-/// `pushConstant`'s model per model, culls against one camera
-/// frustum, then pushes `PushConstantRasterizer` and sets the dynamic cull
-/// mode and front face per mesh. `pipelineLayout` and `pushConstantStages` are the two
+/// Forward/deferred rasterization's use of walkSceneMeshes: culls against one
+/// camera frustum, then pushes `PushConstantRasterizer` and sets the dynamic
+/// cull mode and front face per draw. `pipelineLayout` and `pushConstantStages` are the two
 /// genuine differences between the callers - forward pushes
 /// eVertex|eFragment through pipeline_layout, deferred pushes eAll through
 /// geometryPipelineLayout - and must NOT be collapsed to one value.
 /// `pushConstant` is taken by reference so the caller's already-seeded fields
-/// (set via setPushConstant) survive; .model / .objectIndex
-/// are (re)written per mesh exactly as the inline loops did. glTF BLEND meshes
+/// (set via setPushConstant) survive; the draw's are written per draw. glTF BLEND meshes
 /// are skipped: recordBlendDraws composites them afterwards.
 MeshDrawStats recordSceneMeshDraws(vk::CommandBuffer commandBuffer,
   vk::PipelineLayout pipelineLayout,
@@ -141,7 +200,7 @@ MeshDrawStats recordSceneMeshDraws(vk::CommandBuffer commandBuffer,
   const std::optional<FrustumPlanes> &cameraFrustum,
   PushConstantRasterizer &pushConstant);
 
-/// One glTF BLEND mesh the camera sees, keyed for the back-to-front sort.
+/// One glTF BLEND mesh the camera sees, or one place of a shared one, keyed for the back-to-front sort.
 struct BlendDraw
 {
     uint32_t modelIndex;
@@ -150,6 +209,8 @@ struct BlendDraw
     uint32_t objectIndex;
     // Squared distance from the eye to the centre of the mesh's world bounds, as the Rust renderer sorts.
     float distanceSquared;
+    // Which of a shared mesh's places; each is a draw of its own, since others may lie between two of them.
+    uint32_t place = 0;
 };
 
 /// Farthest first; equal distances keep the scene order, so a frame never flickers between two orders.

@@ -161,6 +161,10 @@ New in both:
   screen-space error at draw time; shadows and BLAS keep full detail.
 - [b] `C++` **Time occlusion culling on the host** (S; **waits for a host run**). Off by default until a frame of the
   larger scenes is measured with it and without it ([the page](docs/source/occlusion-culling.md)).
+- [ ] `Shared` **Occlusion culling for each place of a shared mesh** (M). The CPU draws a mesh with several places, so what
+  a wall hides of them costs its vertices. Give `plan_draws` a record per place over one copy of the geometry, up to a
+  count that measuring finds, as a record costs more than a place in an instanced draw. Done when
+  `OcclusionCullingDrawsEveryPlaceOfASharedMesh` sees the hidden places skipped.
 - [ ] `Assets` **A many-light showcase scene** (S, follows C13; owner 2026-12-13). An AssetANT release with
   more punctual lights than a tile lists, so the tiled lighting has a scene to show and to time on the host.
 - [ ] `C++` **A compute-BVH fallback for the ray-traced mode** (L, plan C14 step 2; a device without ray
@@ -182,7 +186,6 @@ New in both:
   a Pi 5 under the validation layer.
 - [b] `Shared` **HDR output on a real display** (S, plan N2; both renderers have it since 2026-12-24). Look at it on an
   HDR monitor under Windows and Linux: paper white, the peak and the editor's colours. HDR10 surfaces stay SDR.
-- [ ] `C++` **glTF instancing** (L, plan N4). A BLAS per instanced range, TLAS instances, instanced draws.
 - [b] `Shared` **Preferences, camera bookmarks and flythroughs** (M + L, plan N6; after the view file).
 - [ ] `Shared` **KHR_materials extensions** (XL, plan N10; N1, ior and specular are in). The specular
   textures wait for the texture ingest.

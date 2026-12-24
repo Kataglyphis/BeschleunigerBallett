@@ -241,7 +241,7 @@ void CascadedShadowMap::buildGraphicsPipeline()
     // The fragment stage now reads objectIndex from the push block too.
     pushConstantRange.stageFlags = vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment;
     pushConstantRange.offset = 0;
-    pushConstantRange.size = sizeof(glm::mat4) + sizeof(uint32_t);
+    pushConstantRange.size = sizeof(ShadowPushConstants);
 
     // Set 0 = VulkanRenderer's shared set, which the alpha test samples; set 1 = this pass's light matrices.
     std::array<vk::DescriptorSetLayout, 2> setLayouts = { sharedRenderDescriptorSetLayout,
@@ -286,6 +286,7 @@ void CascadedShadowMap::recordCommands(vk::CommandBuffer &commandBuffer,
     castersDrawn = 0;
     castersConsidered = 0;
     castersAlphaTested = 0;
+    drawCalls = 0;
 
     // Multiview culls against the union of cascade frusta: only geometry outside every cascade's box is skipped.
     if (numCascades > CASCADE_COUNT) {
@@ -370,15 +371,15 @@ void CascadedShadowMap::recordCommands(vk::CommandBuffer &commandBuffer,
           }
           return true;
       },
-      [&](const glm::mat4 &modelMatrix, uint32_t object_index, Mesh *mesh) {
+      [&](const VulkanRendererInternals::MeshDraw &draw) {
           const vk::Pipeline wanted =
-            mesh != nullptr && mesh->hasMaskedMaterial() ? graphicsPipeline : depthOnlyPipeline;
-          castersAlphaTested += wanted == graphicsPipeline ? 1U : 0U;
+            draw.mesh != nullptr && draw.mesh->hasMaskedMaterial() ? graphicsPipeline : depthOnlyPipeline;
+          castersAlphaTested += wanted == graphicsPipeline ? draw.count : 0U;
           if (wanted != boundPipeline) {
               commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, wanted);
               boundPipeline = wanted;
           }
-          const ShadowPushConstants push = makeShadowPush(modelMatrix, object_index);
+          const ShadowPushConstants push = makeShadowPush(draw.model, draw.objectIndex, draw.instances);
           commandBuffer.pushConstants(pipelineLayout,
             vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment,
             0,
@@ -387,6 +388,7 @@ void CascadedShadowMap::recordCommands(vk::CommandBuffer &commandBuffer,
       });
     castersDrawn = stats.drawn;
     castersConsidered = stats.considered;
+    drawCalls = stats.calls;
 
     commandBuffer.endRendering();
 
@@ -411,6 +413,7 @@ void CascadedShadowMap::recordSkippedPass(vk::CommandBuffer &commandBuffer)
     castersDrawn = 0;
     castersConsidered = 0;
     castersAlphaTested = 0;
+    drawCalls = 0;
     if (!shadowMapArray) { return; }
 
     // Never read (the scene UBO says zero cascades), so UNDEFINED is safe; it waits out the last frame's sampling.

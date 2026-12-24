@@ -1628,7 +1628,7 @@ TEST(Integration, AModelsTexturesUploadThroughOneStagingRingSubmit)
     model->cleanUp();
 }
 
-// Each mesh paid a staging buffer and four fence-waited submits: one per vertex, index, material-id and material buffer.
+// Each mesh paid a staging buffer and a fence-waited submit per buffer, and held its own copy of the model's materials.
 TEST(Integration, AModelsMeshesUploadInTheSubmitItsTexturesTake)
 {
     SKIP_WITHOUT_GPU();
@@ -1668,6 +1668,9 @@ TEST(Integration, AModelsMeshesUploadInTheSubmitItsTexturesTake)
           << "mesh " << mesh << " has no index buffer";
         if (device->supportsBufferDeviceAddress()) {
             EXPECT_NE(description.vertex_address, 0U) << "mesh " << mesh << "'s vertex address is unset";
+            EXPECT_NE(description.material_address, 0U) << "mesh " << mesh << "'s material address is unset";
+            EXPECT_EQ(description.material_address, model->getMesh(0)->getObjectDescription().material_address)
+              << "mesh " << mesh << " holds a copy of the model's materials";
         }
     }
     model->cleanUp();

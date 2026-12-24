@@ -350,15 +350,15 @@ void PunctualShadowMaps::recordLight(vk::CommandBuffer commandBuffer,
       [&](const AABB &casterBounds, const Mesh * /*mesh*/) {
           return cullingEnabled && !castsIntoPunctualShadow(casterBounds, light.position, light.farPlane);
       },
-      [&](const glm::mat4 &modelMatrix, uint32_t object_index, Mesh *mesh) {
+      [&](const VulkanRendererInternals::MeshDraw &draw) {
           const vk::Pipeline wanted =
-            mesh != nullptr && mesh->hasMaskedMaterial() ? graphicsPipeline : depthOnlyPipeline;
-          castersAlphaTested += wanted == graphicsPipeline ? 1U : 0U;
+            draw.mesh != nullptr && draw.mesh->hasMaskedMaterial() ? graphicsPipeline : depthOnlyPipeline;
+          castersAlphaTested += wanted == graphicsPipeline ? draw.count : 0U;
           if (wanted != boundPipeline) {
               commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, wanted);
               boundPipeline = wanted;
           }
-          const ShadowPushConstants push = makeShadowPush(modelMatrix, object_index);
+          const ShadowPushConstants push = makeShadowPush(draw.model, draw.objectIndex, draw.instances);
           commandBuffer.pushConstants(pipelineLayout,
             vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment,
             0,

@@ -282,7 +282,7 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
 
     const OpaquePass pass = depthFromPrepass ? OpaquePass::ForwardOverPrepass : OpaquePass::Forward;
     const bool in_halves = culler != nullptr && !depthFromPrepass;
-    const MeshDrawStats draw_stats = recordOpaque(
+    MeshDrawStats draw_stats = recordOpaque(
       commandBuffer, pass, in_halves ? DrawList::Early : DrawList::All, scene, descriptorSets, cameraFrustum, culler);
     if (in_halves) {
         commandBuffer.endRendering();
@@ -301,10 +301,12 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
         depth_kept.loadOp = vk::AttachmentLoadOp::eLoad;
         commandBuffer.beginRendering(
           buildRenderingInfo(targetExtent, std::span<const vk::RenderingAttachmentInfo>(&color_kept, 1), &depth_kept));
-        std::ignore = recordOpaque(commandBuffer, pass, DrawList::Late, scene, descriptorSets, cameraFrustum, culler);
+        draw_stats.calls +=
+          recordOpaque(commandBuffer, pass, DrawList::Late, scene, descriptorSets, cameraFrustum, culler).calls;
     }
     meshesDrawn = draw_stats.drawn;
     meshesConsidered = draw_stats.considered;
+    drawCalls = draw_stats.calls;
 
     // After the opaque draws, so it fills only what they left cleared; before BLEND, which shows it through.
     if (drawSky) { drawSky(commandBuffer); }
@@ -315,12 +317,14 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
         commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, transparent_pipeline);
         // The sky's own set 0 replaced the shared one.
         commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pipeline_layout, 0, descriptorSets, nullptr);
-        meshesDrawn += recordBlendDraws(commandBuffer,
+        const unsigned int blended = recordBlendDraws(commandBuffer,
           pipeline_layout,
           vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment,
           scene,
           blend_draws,
           pushConstant);
+        meshesDrawn += blended;
+        drawCalls += blended;
     }
 
     commandBuffer.endRendering();

@@ -24,7 +24,7 @@ import kataglyphis.vulkan.texture;
 
 export namespace Kataglyphis::VulkanRendererInternals {
 
-// One opaque mesh that moved by itself since the last resolved frame.
+// One opaque mesh that moved by itself since the last resolved frame, or one place of a shared mesh that did.
 struct MovedDraw
 {
     const Kataglyphis::Mesh *mesh = nullptr;

@@ -2,7 +2,10 @@
 #include <memory>
 
 #include "common/Utilities.hpp"
+#include "renderer/accelerationStructures/TlasInstance.hpp"
+#include "scene/MeshInstances.hpp"
 #include "vulkan_base/PhysicalDeviceChoices.hpp"
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <glm/ext/matrix_float4x4.hpp>
@@ -44,6 +47,9 @@ void Model::cleanUp()
 
     for (Mesh &m : meshes) { m.cleanUp(); }
     meshes.clear();
+    instanceRows.cleanUp();
+    materialsBuffer.cleanUp();
+    instances.clear();
     rig.reset();
 }
 
@@ -59,9 +65,47 @@ void Model::add_new_mesh(const std::shared_ptr<VulkanDevice> &vulkan_device,
   UploadBatch *batch)
 {
     // One mesh per glTF primitive or OBJ group.
-    meshes.emplace_back(vulkan_device, command_pool, vertices, indices, materialIndex, materials, firstVertex, batch);
+    meshes.emplace_back(
+      vulkan_device, command_pool, vertices, indices, materialIndex, materials, materialsStart, firstVertex, batch);
     meshes.back().setDoubleSided(double_sided);
     meshes.back().setAlphaBlended(alpha_blended);
+}
+
+void Model::setMaterials(std::span<const ObjMaterial> materials, UploadBatch &batch)
+{ materialsStart = batch.stageStorage(materialsBuffer, "model materials", std::as_bytes(materials)); }
+
+void Model::setInstances(std::vector<glm::mat4> places, UploadBatch &batch)
+{
+    instances = std::move(places);
+    std::vector<vk::TransformMatrixKHR> rows;
+    rows.reserve(instances.size());
+    for (const glm::mat4 &place : instances) { rows.push_back(tlasInstanceTransform(place)); }
+    instanceRowsStart = batch.stageStorage(instanceRows, "mesh instances", std::as_bytes(std::span(rows)));
+}
+
+void Model::placeLastMesh(std::size_t first, std::size_t count)
+{
+    const std::span<const glm::mat4> places = std::span<const glm::mat4>(instances).subspan(first, count);
+    const auto mirrored = std::ranges::find_if(places, mirrorsWinding);
+    meshes.back().setInstances(MeshInstances{ .places = places,
+      .kept = static_cast<std::size_t>(mirrored - places.begin()),
+      .rows = instanceRowsStart + (first * kInstanceRowsBytes) });
+}
+
+std::vector<uint32_t> Model::getStillMeshRuns() const
+{
+    std::vector<uint32_t> runs;
+    const std::size_t still = meshes.size() - std::min<std::size_t>(getPosedMeshCount(), meshes.size());
+    for (std::size_t mesh = 0; mesh < still; ++mesh) {
+        const bool goes_on =
+          mesh > 0 && meshes[mesh].getInstances().places.data() == meshes[mesh - 1].getInstances().places.data();
+        if (goes_on) {
+            ++runs.back();
+        } else {
+            runs.push_back(1);
+        }
+    }
+    return runs;
 }
 
 void Model::set_model(glm::mat4 new_model) { this->model = new_model; }

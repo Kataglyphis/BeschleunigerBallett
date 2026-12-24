@@ -37,6 +37,9 @@ An indirect draw has no push constants of its own. Its first instance is the num
 holds the model matrix and the object index, and the push constants carry the records' address. The shader reads
 `SV_VulkanInstanceID`, as `SV_InstanceID` would need `shaderDrawParameters`.
 
+A record holds one place, so the CPU draws a mesh with several ([instancing](model-loading.md)) as it does without
+culling: each run of places in the frustum is one draw.
+
 | Device | Draws with |
 | --- | --- |
 | `drawIndirectCount`, `multiDrawIndirect`, `drawIndirectFirstInstance` | `vkCmdDrawIndexedIndirectCount` |

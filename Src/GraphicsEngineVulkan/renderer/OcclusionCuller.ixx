@@ -112,6 +112,8 @@ class OcclusionCuller
         uint32_t mesh = 0;
         MeshCulling culling;
         bool gpuDriven = false;
+        /// How often it is drawn.
+        uint32_t places = 1;
         uint32_t vertexCount = 0;
         uint32_t indexCount = 0;
         vk::Buffer vertices;

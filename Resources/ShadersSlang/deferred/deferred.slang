@@ -50,9 +50,10 @@ RasterVsOut geometry_vs_main(
     float4 color : COLOR,
     float2 tex_coords : TEXCOORD0,
     float4 tangent : TANGENT,
-    float2 tex_coords1 : TEXCOORD1)
+    float2 tex_coords1 : TEXCOORD1,
+    uint instance : SV_VulkanInstanceID)
 {
-    return raster_geometry_vs(globalUBO, pc_raster, positions, normal, color, tex_coords, tangent, tex_coords1);
+    return raster_geometry_vs(globalUBO, pc_raster, instance, positions, normal, color, tex_coords, tangent, tex_coords1);
 }
 
 // For an indirect call's draws, as rasterizer.slang's vs_indirect.
@@ -68,7 +69,7 @@ IndirectVsOut geometry_vs_indirect(
 {
     PushConstantRasterizer own = culled_draw_constants(pc_raster, record);
     IndirectVsOut o;
-    o.surface = raster_geometry_vs(globalUBO, own, positions, normal, color, tex_coords, tangent, tex_coords1);
+    o.surface = raster_geometry_vs(globalUBO, own, record, positions, normal, color, tex_coords, tangent, tex_coords1);
     o.objectIndex = own.objectIndex;
     return o;
 }

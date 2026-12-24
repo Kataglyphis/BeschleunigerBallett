@@ -22,6 +22,7 @@ module;
 #include "oxidant_bridge/occlusion.h"
 #include "renderer/CullUniforms.hpp"
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
+#include "scene/MeshInstances.hpp"
 #include "shared/util/environment.hpp"
 #include "vulkan_base/PhysicalDeviceChoices.hpp"
 #include <glm/glm.hpp>
@@ -194,7 +195,10 @@ auto Kataglyphis::VulkanRendererInternals::OcclusionCuller::meshesOf(Scene &scen
             Mesh *const mesh = scene.findMesh(m, k);
             // Drawn by nobody here: BLEND waits for the sorted pass.
             if (mesh == nullptr || mesh->isAlphaBlended() || !mesh->getVertexBuffer()) { continue; }
-            entry.gpuDriven = k + posed < mesh_count;
+            const std::size_t places = mesh->getInstances().places.size();
+            entry.places = static_cast<uint32_t>(std::max<std::size_t>(places, 1));
+            // A record draws one place, so the CPU draws a mesh of several, each run of visible ones at once.
+            entry.gpuDriven = k + posed < mesh_count && places == 0;
             entry.culling = meshCulling(mesh, model_face);
             entry.vertexCount = mesh->getVertexCount();
             entry.indexCount = mesh->getIndexCount();
@@ -328,7 +332,7 @@ std::shared_ptr<void> Kataglyphis::VulkanRendererInternals::OcclusionCuller::pre
     const auto same = [](const SceneMesh &a, const SceneMesh &b) {
         // A clip may turn a posed mesh's winding, which the CPU reads anew for each draw.
         return a.model == b.model && a.mesh == b.mesh && a.gpuDriven == b.gpuDriven
-               && (!a.gpuDriven || stateOf(a.culling) == stateOf(b.culling)) && a.vertexCount == b.vertexCount
+               && a.places == b.places && (!a.gpuDriven || stateOf(a.culling) == stateOf(b.culling)) && a.vertexCount == b.vertexCount
                && a.indexCount == b.indexCount && a.vertices == b.vertices && a.indices == b.indices;
     };
     // A plan that found no room is made again once there is.
@@ -543,7 +547,8 @@ auto Kataglyphis::VulkanRendererInternals::OcclusionCuller::recordDraws(vk::Comm
   const std::optional<FrustumPlanes> &frustum,
   PushConstantRasterizer &pushConstant) const -> MeshDrawStats
 {
-    MeshDrawStats stats{ 0, static_cast<unsigned int>(draws->meshes.size()) };
+    MeshDrawStats stats{ 0, 0, 0 };
+    for (const SceneMesh &mesh : draws->meshes) { stats.considered += mesh.places; }
     PushConstantRasterizer shared = pushConstant;
     shared.draws =
       device->getBufferDeviceAddress(vk::BufferDeviceAddressInfo{ draws->recordBuffers[frameImage].getBuffer() });
@@ -561,18 +566,24 @@ auto Kataglyphis::VulkanRendererInternals::OcclusionCuller::recordDraws(vk::Comm
             }
             setMeshCulling(commandBuffer, step.culling);
             recordIndirectCall(commandBuffer, list, step);
+            ++stats.calls;
             continue;
         }
         if (list == DrawList::Late) { continue; }
         const SceneMesh &place = draws->meshes[step.first];
         Mesh *const mesh = scene.findMesh(place.model, place.mesh);
         if (mesh == nullptr) { continue; }
-        const glm::mat4 model = scene.getModelMatrix(place.model);
-        if (frustum.has_value() && !isVisible(*frustum, transformAABB(model, mesh->getBounds()))) { continue; }
         commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, pass.direct);
-        recordMeshDraw(commandBuffer, pass.layout, pass.pushConstantStages, *mesh, model, step.first, pushConstant);
+        recordMeshDraws(commandBuffer,
+          pass.layout,
+          pass.pushConstantStages,
+          *mesh,
+          scene.getModelMatrix(place.model),
+          step.first,
+          frustum,
+          pushConstant,
+          stats);
         indirect_bound = false;
-        ++stats.drawn;
     }
     return stats;
 }
