@@ -29,5 +29,5 @@ void hi_z_main(uint3 id : SV_DispatchThreadID)
     {
         for (uint x = first.x; x <= last.x; ++x) farthest = min(farthest, source.Load(int3(int2(x, y), 0)));
     }
-    level[texel] = farthest;
+    level.Store(texel, farthest);
 }
