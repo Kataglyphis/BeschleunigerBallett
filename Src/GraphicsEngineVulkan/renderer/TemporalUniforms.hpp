@@ -9,7 +9,7 @@ struct TemporalUniforms
     mat4 reprojection;
     // xy: the jitter in NDC, z: the depth of a point infinitely far away, w: unused.
     vec4 view;
-    // x: the most frames a pixel's mean spans, 0 without a history; y: 1 while the picture stands still; zw: unused.
+    // x: the most frames a pixel's mean spans (0: no history), y: 1 while the picture stands still, z: 1 with motion.
     vec4 mean;
 };
 

@@ -15,7 +15,7 @@ on:
         default: false
       full-round:
         description: >-
-          Every job; false runs only clang-tests plus the format check, the pull request and
+          Every job; false runs only clang-tests with the format check and gcc, the pull request and
           develop push tier (docs/source/ci.md § Tiers).
         required: false
         type: boolean
@@ -497,8 +497,8 @@ jobs:
 
   # gcc: build, tests, coverage (uploaded with the gcc flag); no compiler cache, since neither ccache nor sccache caches -fmodules-ts TUs
   gcc:
+    # In tier 1 too: #136 broke only the GCC build, and its pull request was green.
     name: gcc + tests + coverage
-    if: inputs.full-round
     runs-on: ${{ inputs.runner }}
     # 30-41 min on x64 and 24-26 on arm64 (last five runs), with no compiler cache to go cold.
     timeout-minutes: 90

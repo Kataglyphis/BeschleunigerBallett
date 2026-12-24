@@ -20,6 +20,13 @@ the GitHub releases themselves.
 - **"Save as .hdr"** writes the scene's light before exposure and tonemap, in every mode, beside F12's screenshots. The
   encoder and the sample count are OxidANT's, over the bridge's new `reference.rs`.
 
+### Added (2026-12-24, temporal anti-aliasing follows what moves by itself)
+
+- **A mesh that moves keeps smooth edges** under temporal anti-aliasing, whether its model's transform moves it or a clip
+  does. `MotionPass` draws how far each such mesh went since the last resolved frame, and OxidANT's resolve reads its
+  history from there. Until now it relied on the clip of its history alone. A still scene draws nothing more.
+- The pose pass keeps each posed vertex's last position, 12 bytes a vertex of a rig.
+
 ### Changed (2026-12-23, the weekly riscv64 GPU run has room for the new tests)
 
 - Eight raster shards instead of four. The slowest had come to 5 h 02 of the job's 6 h (run 50427400883), and by its
@@ -42,6 +49,11 @@ the GitHub releases themselves.
   Sun, scaled by Ambient like the sky. Undersides were nearly black, since a photo's own ground is dark. The rule is
   OxidANT's, so both renderers light a scene alike.
 - `SceneUBO` holds the ground's light (`skyGround`), 640 bytes in all.
+
+### Changed (2026-12-23, pull requests build with GCC)
+
+- A pull request and a push to `develop` also run the `gcc` job: the GCC build, its CPU tests and coverage. #136 broke
+  only that build, and its pull request was green. The job runs beside `clang-tests` and is the shorter of the two.
 
 ### Fixed (2026-12-23, the GCC build with the shared test headers)
 
