@@ -26,12 +26,14 @@ DenoiseView::~DenoiseView() = default;
 DenoiseView::DenoiseView(DenoiseView &&) noexcept = default;
 DenoiseView &DenoiseView::operator=(DenoiseView &&) noexcept = default;
 
-void DenoiseView::start(const glm::mat4 &viewProjection, bool onlyTheCamera)
+void DenoiseView::start(const glm::mat4 &viewProjection, bool onlyTheCamera, std::uint64_t samples)
 {
     std::array<float, 16> columns{};
     std::copy_n(glm::value_ptr(viewProjection), columns.size(), columns.begin());
-    bridged->view->start(columns, onlyTheCamera);
+    bridged->view->start(columns, onlyTheCamera, samples);
 }
+
+std::uint32_t DenoiseView::stream() const { return bridged->view->stream(); }
 
 std::uint32_t DenoiseView::written() const { return bridged->view->written(); }
 

@@ -2823,15 +2823,16 @@ void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffe
             sceneUBO.fog,
             cloud_shadow_shape);
         // A mean that something else reset, as another scene does, leaves the denoiser nothing to keep.
+        const uint64_t last_samples = pathTracingAccumulatedSamples;
         const bool goes_on =
-          pathTracingAccumulatedSamples > 0
+          last_samples > 0
           && Kataglyphis::VulkanRendererInternals::onlyTheCameraMoved(pathTracingLastHistory, current_history);
         if (current_history != pathTracingLastHistory) {
             pathTracingAccumulatedSamples = 0;
             pathTracingLastHistory = current_history;
         }
         if (pathTracingAccumulatedSamples == 0) {
-            denoiseStage.startMean(globalUBO.projection * globalUBO.view, goes_on);
+            denoiseStage.startMean(globalUBO.projection * globalUBO.view, goes_on, last_samples);
         }
 
         const Kataglyphis::VulkanRendererInternals::PathTracingFrame frame{
@@ -2848,7 +2849,7 @@ void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffe
             .clamp_sample = std::max(rendererSettings.pathTracingClampSample, 0.0F),
             .lens_radius = std::max(rendererSettings.pathTracingLensRadius, 0.0F),
             .focus_distance = std::max(rendererSettings.pathTracingFocusDistance, 0.1F),
-            .denoise = denoiseStage.hasTargets(),
+            .denoise = denoiseStage.stream(),
         };
         gpuTiming.writeTimestamp(commandBuffer, GpuTimedPass::PathTrace, true);
         pathTracing.recordCommands(commandBuffer,
@@ -2857,7 +2858,7 @@ void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffe
           sceneExtent(),
           raytracing_descriptor_sets,
           frame);
-        if (frame.denoise) {
+        if (frame.denoise != 0U) {
             denoiseStage.recordCommands(commandBuffer,
               image_index,
               sceneColor.getImage(),
