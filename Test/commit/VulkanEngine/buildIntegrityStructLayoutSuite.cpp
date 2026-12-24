@@ -20,10 +20,10 @@
 
 #include "BuildIntegrityScan.hpp"
 #include "ObjectDescription.hpp"
-#include "renderer/FxaaUniforms.hpp"
-#include "renderer/HdrPresentUniforms.hpp"
-#include "renderer/GlobalUBO.hpp"
 #include "renderer/DenoiseUniforms.hpp"
+#include "renderer/FxaaUniforms.hpp"
+#include "renderer/GlobalUBO.hpp"
+#include "renderer/HdrPresentUniforms.hpp"
 #include "renderer/MotionUniforms.hpp"
 #include "renderer/SceneUBO.hpp"
 #include "renderer/SsaoUniforms.hpp"
