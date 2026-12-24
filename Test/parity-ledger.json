@@ -219,6 +219,7 @@
   {"test": "GoldenRender.PathTracingSplitsAFrameWithoutChangingItsMean", "twin": "traced_modes.rs::path_tracing_splits_a_frame_without_changing_its_mean"},
   {"test": "GoldenRender.PathTracingStopsAtItsTargetAndSavesTheMeanAsHdr", "twin": "traced_modes.rs::a_path_traced_picture_stops_at_its_target_and_stays_on_screen"},
   {"test": "GoldenRender.PathTracingDenoisesAYoungMeanAndLeavesAGrownOneAlone", "twin": "denoise.rs::a_young_picture_comes_closer_to_its_grown_mean"},
+  {"test": "GoldenRender.PathTracingStartsAgainWithTheDenoiserAfterTheRayTracer", "reason": "Vulkan only: Rust drops the mean on every frame of another mode"},
   {"test": "GoldenRender.PathTracingKeepsTheLastViewsLightWhileTheCameraMoves", "twin": "denoise.rs::the_last_views_help_the_next_one"},
   {"test": "GoldenRender.PathTracingBlursACardOffTheLensesFocus", "twin": "traced_modes.rs::a_lens_blurs_a_card_off_its_focus_and_keeps_one_on_it"},
   {"test": "GoldenRender.PathTracingRestartAndTheFurnaceFollowTheEditor", "reason": "gap: editor PATH TRACING rows (Restart, White furnace) follow the settings"},

@@ -1039,6 +1039,44 @@ TEST(GoldenRender, PathTracingDenoisesAYoungMeanAndLeavesAGrownOneAlone)
     EXPECT_LT(kept, 0.1 * raw) << "the denoiser changes a mean that needs none";
 }
 
+// The ray tracer keeps the path tracer's mean and drops the denoiser's pictures: the mean's guides do not come back.
+TEST(GoldenRender, PathTracingStartsAgainWithTheDenoiserAfterTheRayTracer)
+{
+    SKIP_WITHOUT_GPU();
+
+    ScopedModelOverride rig(SHADOW_RIG_MODEL);
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    if (!harness.renderer->supportsHardwareRaytracing()) {
+        GTEST_SKIP() << "Hardware raytracing unsupported; path tracing unavailable.";
+    }
+    auto &renderer_vars = harness.settings.renderer;
+    renderer_vars.pathTracing = true;
+    renderer_vars.pathTracingMaxBounces = 2;
+    renderer_vars.pathTracingSamplesPerPixel = 2;
+    renderer_vars.pathTracingDenoise = true;
+    harness.render_frames(WARMUP_FRAMES);
+    ASSERT_TRUE(harness.feedback.tracingReady) << "no TLAS after the warm-up, so nothing was path traced";
+
+    uint32_t width = 0;
+    uint32_t height = 0;
+    renderer_vars.pathTracingRestartRequested = true;
+    const std::vector<float> first = harness.capture_hdr_frame(width, height);
+    ASSERT_EQ(harness.feedback.pathTracingAccumulatedSamples, 2U);
+    harness.render_frames(3);
+    renderer_vars.pathTracing = false;
+    renderer_vars.raytracing = true;
+    harness.render_frames(2);
+    renderer_vars.raytracing = false;
+    renderer_vars.pathTracing = true;
+    const std::vector<float> again = harness.capture_hdr_frame(width, height);
+    EXPECT_EQ(harness.feedback.pathTracingAccumulatedSamples, 2U) << "the mean went on without its guides";
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+    ASSERT_FALSE(first.empty());
+    ASSERT_EQ(again.size(), first.size());
+    EXPECT_LT(hdr_difference(first, again).largest, 1.0e-6) << "it is not the first denoised frame after a reset";
+}
+
 // Under a moving camera each view starts from what the last one found on the same surfaces; an edge's pixels are no surface.
 TEST(GoldenRender, PathTracingKeepsTheLastViewsLightWhileTheCameraMoves)
 {

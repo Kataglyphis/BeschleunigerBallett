@@ -395,7 +395,7 @@ TEST(BuildIntegrity, OversizedTexturesAreFittedBeforeTheirImageIsCreated)
         const char *function;
         std::vector<std::string> inOrder;
     };
-    const std::array<UploadSite, 3> sites{ {
+    const std::array<UploadSite, 4> sites{ {
       { "Src/GraphicsEngineVulkan/scene/Texture.cpp",
         "Kataglyphis::Texture::uploadRgba",
         { "getMaxImageDimension2D()", "fitRgba8ToLimit(", "mipLevelCount(", "uploadLevels(" } },
@@ -405,6 +405,9 @@ TEST(BuildIntegrity, OversizedTexturesAreFittedBeforeTheirImageIsCreated)
       { "Src/GraphicsEngineVulkan/scene/sky_box/SkyBox.cpp",
         "SkyBox::loadCubeMap",
         { "getMaxImageDimensionCube()", "fitCubemapFacesToLimit(", "uploadCubeMapFaces(" } },
+      { "Src/GraphicsEngineVulkan/renderer/VolumeTexture.ixx",
+        "createVolumeTexture",
+        { "getMaxImageDimension3D()", "createImage(" } },
     } };
     for (const UploadSite &site : sites) {
         const fs::path path = repoRoot() / site.file;

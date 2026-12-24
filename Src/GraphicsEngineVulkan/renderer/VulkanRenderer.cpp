@@ -617,6 +617,8 @@ void Kataglyphis::VulkanRenderer::ensureDenoiseTargets()
     markTargetDescriptorsStale();
     if (wanted) {
         denoiseStage.createTargets(sceneExtent());
+        // The new pictures hold nothing of a mean that outlived the last ones, as one does under the ray tracer.
+        pathTracingAccumulatedSamples = 0;
         return;
     }
     using Kataglyphis::VulkanRendererInternals::DenoiseStage;
@@ -682,7 +684,9 @@ void Kataglyphis::VulkanRenderer::updateSkyVisibility()
     if (bake == nullptr) { return; }
     if (const std::optional<BakedSkyVisibility> baked = bake->poll(); baked.has_value() && !baked->texels.empty()) {
         skyVisibilityBound = bindSkyVisibility(*baked);
-        spdlog::info("Sky visibility: {} x {} x {} texels", baked->width, baked->height, baked->depth);
+        if (skyVisibilityBound) {
+            spdlog::info("Sky visibility: {} x {} x {} texels", baked->width, baked->height, baked->depth);
+        }
         // Each image's set takes it before the next frame that binds it; those in flight go on with the last one.
         markSceneDescriptorsStale();
     }

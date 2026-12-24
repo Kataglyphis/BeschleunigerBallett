@@ -271,7 +271,8 @@ a sixteen-bit picture, and the editor into a layer of its own in the SDR format 
 - `hdrShown` turns the two nits settings into the shader's numbers (`render_core::hdr_display`).
 - F12 draws SDR on an HDR surface too, so its PNG is the picture that every display shows.
 - A surface with HDR10 alone counts as SDR. So does Windows with its HDR mode off: `DisplayHdr` asks DXGI, because
-  drivers list the format there too and the desktop would clip the picture. It asks again on another display or on focus.
+  drivers list the format there too and the desktop would clip the picture. It asks again on another
+  display, on focus, and when DXGI says that the displays changed, as they do with the HDR mode.
 
 ## SSAO
 
