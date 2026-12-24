@@ -95,7 +95,7 @@ struct SceneTargetFootprint
     SceneTargetGroup fxaa;
     // The picture and the editor's layer before an HDR surface; none on an SDR one.
     SceneTargetGroup hdrOutput;
-    // The path tracer's history and the traced depth, on a device with ray tracing.
+    // The traced depth while a traced mode draws, and the path tracer's history while that one does.
     SceneTargetGroup traced;
     // Bloom's and SSAO's half-resolution targets.
     SceneTargetGroup post;
@@ -292,10 +292,12 @@ class VulkanRenderer
     // The swap alone, without the drain and the rebinds; true when it changed anything.
     [[nodiscard]] bool allocateRasterPathTargets();
     [[nodiscard]] bool rasterPathTargetsMatch() const;
-    // The traced targets while a traced mode draws, the clouds' while they draw, SSAO's prepass depth while SSAO runs;
-    // a switch off retires them behind the frames in flight. False when the device failed a wait, which ends the run.
+    // Each feature's targets while it draws; a switch off retires them behind the frames in flight.
+    // False when the device failed a wait, which ends the run.
     [[nodiscard]] bool ensureFeatureTargets();
-    [[nodiscard]] bool tracedTargetsNeeded() const;
+    [[nodiscard]] bool tracedDepthNeeded() const;
+    // The ray tracer keeps no mean, so only the path tracer pays for the history's four floats a pixel.
+    [[nodiscard]] bool pathTracingHistoryNeeded() const;
     void ensureTracedTargets();
     // While the path tracer draws and is denoised; without room for them the raw mean shows.
     void ensureDenoiseTargets();

@@ -49,7 +49,8 @@ all at `VulkanRenderer::sceneExtent()`, the one scene extent: the swapchain's at
 | forward depth, SSAO prepass depth | D32 | 4 + 4 | while the forward path is picked; the prepass only while SSAO runs |
 | G-buffer normal, albedo, material, dielectric, its depth | RGBA16F, RGBA8 sRGB, RGBA16F, RGBA8, D32 | 28 | while the deferred path is picked |
 | FXAA intermediate | the swapchain's, at the output's extent | 4 | always |
-| path-traced history, traced depth | RGBA32F, R32F | 20 | while a traced mode draws |
+| traced depth | R32F | 4 | while a traced mode draws |
+| path-traced history | RGBA32F | 16 | while path tracing draws; the ray tracer's set binds the HDR target there |
 | bloom's two, SSAO's two | RGBA16F, at half the extent, bloom's at half the picture's | 8 | always |
 | clouds, full and half resolution | RGBA16F | 10 | while the clouds draw |
 | temporal mean, the last and the next | RGBA16F, at the output's extent | 8 + 8 | while temporal AA runs |
@@ -75,7 +76,7 @@ all at `VulkanRenderer::sceneExtent()`, the one scene extent: the swapchain's at
   408 MiB. SSAO's two held one byte a pixel each then. The raster targets and post's alone are 22 and 38 B/px: plan
   C6's 12 and 32 plus the SSAO prepass on the forward path and bloom's and SSAO's 6. With the features' targets made
   lazily, a raster frame without clouds holds 26 B/px forward and 42 deferred. That is 51 and 83 MiB at 1080p. Without
-  SSAO forward holds 22. The clouds add 10, a traced mode 20.
+  SSAO forward holds 22. The clouds add 10, ray tracing 4, path tracing 20.
 - `VulkanRenderer::sceneTargetFootprint()` sums `vkGetImageMemoryRequirements` by row of this table;
   `Integration.SceneTargetsAreOneSetOfTheDrawnRasterPath` pins one HDR target and one FXAA intermediate, and the
   absent path, across switches, a swapchain recreation and the traced modes.

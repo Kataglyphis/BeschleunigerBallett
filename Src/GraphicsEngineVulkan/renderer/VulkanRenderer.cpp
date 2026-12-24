@@ -579,26 +579,37 @@ bool Kataglyphis::VulkanRenderer::ensureFeatureTargets()
     return ensureCloudTargets() && ensurePrepassDepth() && ensurePictureTarget();
 }
 
-bool Kataglyphis::VulkanRenderer::tracedTargetsNeeded() const
+bool Kataglyphis::VulkanRenderer::tracedDepthNeeded() const
 { return device->supportsHardwareAcceleratedRRT() && drawnRenderMode() != 0; }
+
+bool Kataglyphis::VulkanRenderer::pathTracingHistoryNeeded() const
+{ return device->supportsHardwareAcceleratedRRT() && drawnRenderMode() == 2; }
 
 void Kataglyphis::VulkanRenderer::ensureTracedTargets()
 {
-    const bool needed = tracedTargetsNeeded();
-    if (needed == static_cast<bool>(tracedDepth.getImage())) { return; }
-    if (needed) {
-        // A new history starts the mean over; each image's traced set is rewritten before it records.
-        createPathTracingAccumulationResources();
-        createTracedDepthResources();
-        markTargetDescriptorsStale();
-        return;
+    const auto retire = [this](Texture &target) {
+        retireBehindFramesInFlight([old = std::make_shared<Texture>(std::move(target))] { old->cleanUp(); });
+    };
+    if (const bool needed = tracedDepthNeeded(); needed != static_cast<bool>(tracedDepth.getImage())) {
+        if (needed) {
+            createTracedDepthResources();
+            markTargetDescriptorsStale();
+        } else {
+            // Raster frames bind no traced set; the clouds' depth moves off this one before the next frame records.
+            retire(tracedDepth);
+        }
     }
-    // Raster frames bind no traced set; the clouds' depth moves off the traced one before the next frame records.
-    retireBehindFramesInFlight([history = std::make_shared<Texture>(std::move(pathTracingAccumulation)),
-                                 depth = std::make_shared<Texture>(std::move(tracedDepth))] {
-        history->cleanUp();
-        depth->cleanUp();
-    });
+    if (const bool needed = pathTracingHistoryNeeded();
+      needed != static_cast<bool>(pathTracingAccumulation.getImage())) {
+        // A new history starts the mean over.
+        if (needed) {
+            createPathTracingAccumulationResources();
+        } else {
+            retire(pathTracingAccumulation);
+        }
+        // A ray-traced frame binds the traced set too, so each image's is rewritten before it records.
+        markTargetDescriptorsStale();
+    }
 }
 
 void Kataglyphis::VulkanRenderer::ensureDenoiseTargets()
@@ -1373,7 +1384,7 @@ void Kataglyphis::VulkanRenderer::registerBuiltInStages()
         const bool keep_history = std::exchange(keepPathTracingHistory, false);
         if (tracedDepth.getImage()) {
             // F12's shot hands the screen's history back instead, so the screen's mean goes on.
-            if (!keep_history) { createPathTracingAccumulationResources(); }
+            if (!keep_history && pathTracingHistoryNeeded()) { createPathTracingAccumulationResources(); }
             createTracedDepthResources();
         }
         if (device->supportsHardwareAcceleratedRRT()) {
@@ -2093,10 +2104,12 @@ void Kataglyphis::VulkanRenderer::writeRaytracingDescriptorsForImage(uint32_t im
     raytracingDescriptors.writeAccelerationStructure(image_index, TLAS_BINDING, vulkanTLAS);
     raytracingDescriptors.writeImage(
       image_index, OUT_IMAGE_BINDING, sceneColor.getImageView(), vk::ImageLayout::eGeneral);
-    // Only while a traced mode draws; ensureTracedTargets marks the sets stale once they exist.
-    if (pathTracingAccumulation.getImage() && tracedDepth.getImage()) {
-        raytracingDescriptors.writeImage(
-          image_index, ACCUMULATION_IMAGE_BINDING, pathTracingAccumulation.getImageView(), vk::ImageLayout::eGeneral);
+    // The ray tracer reads no history, so the target it writes, in the layout it writes it in, fills that binding.
+    Texture &history = pathTracingAccumulation.getImage() ? pathTracingAccumulation : sceneColor;
+    raytracingDescriptors.writeImage(
+      image_index, ACCUMULATION_IMAGE_BINDING, history.getImageView(), vk::ImageLayout::eGeneral);
+    // Only while a traced mode draws; ensureTracedTargets marks the sets stale once it exists.
+    if (tracedDepth.getImage()) {
         raytracingDescriptors.writeImage(
           image_index, TRACED_DEPTH_IMAGE_BINDING, tracedDepth.getImageView(), vk::ImageLayout::eGeneral);
     }
@@ -2821,7 +2834,8 @@ void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffe
 
     // Before the model loads the ray-tracing descriptor sets are unwritten.
     if (!raytracingOwnsFrame(image_index)) { return; }
-    if (!tracedDepth.getImage() || !pathTracingAccumulation.getImage()) {
+    const int mode = drawnRenderMode();
+    if (!tracedDepth.getImage() || (mode == 2 && !pathTracingAccumulation.getImage())) {
         spdlog::error("recordRaytracingOrPathTracing: the traced targets are missing; tracing nothing.");
         return;
     }
@@ -2839,7 +2853,6 @@ void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffe
       vk::AccessFlagBits2::eShaderStorageWrite);
 
     using Kataglyphis::VulkanRendererInternals::FrontendShared::GpuTimedPass;
-    const int mode = drawnRenderMode();
     if (mode == 1) {
         Kataglyphis::debug::ScopedCmdLabel const label(commandBuffer, "raytracing", { 0.85F, 0.25F, 0.55F, 1.0F });
         gpuTiming.writeTimestamp(commandBuffer, GpuTimedPass::RayTrace, true);

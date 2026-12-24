@@ -12,6 +12,11 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Added (2026-12-24, small engine work)
+
+- **Ray tracing holds 16 bytes a pixel less**: the path tracer's history exists only while path tracing draws. A look at
+  the ray-traced mode and back starts the mean over, as one at the raster mode did.
+
 ### Added (2026-12-24, HDR output)
 
 - **The engine shows highlights brighter than white on an HDR display.** POST has a new "HDR" switch, off by default, with

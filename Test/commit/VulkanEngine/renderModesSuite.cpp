@@ -2,6 +2,7 @@
 #include "EngineLoadWait.hpp"
 #include "GpuTestGuard.hpp"
 #include "ScopedEnvVar.hpp"
+#include "ScopedValidationErrorCounter.hpp"
 #include <gtest/gtest.h>
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -33,6 +34,7 @@ import kataglyphis.vulkan.window;
 namespace {
 
 using Kataglyphis::TestSupport::ScopedEnvVar;
+using Kataglyphis::TestSupport::ScopedValidationErrorCounter;
 using Kataglyphis::VulkanRendererInternals::FxaaStage;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::drawnRenderMode;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::FXAA_MODE_LABELS;
@@ -378,12 +380,13 @@ TEST(Integration, SceneTargetsAreOneSetOfTheDrawnRasterPath)
         run_frames(engine, 2, "ray traced");
         ASSERT_TRUE(engine.feedback.tracingReady) << "the shadow rig has no TLAS";
         expect_targets_of(RasterizationMode::Forward, "ray traced", true);
-        EXPECT_EQ(engine.renderer->sceneTargetFootprint().traced.images, 2U) << "the path tracer's history and depth";
+        EXPECT_EQ(engine.renderer->sceneTargetFootprint().traced.images, 1U) << "the traced depth, and no history";
         renderer_vars.raytracing = false;
         renderer_vars.pathTracing = true;
         renderer_vars.rasterizationMode = RasterizationMode::Deferred;
         run_frames(engine, 2, "path traced");
         expect_targets_of(RasterizationMode::Deferred, "path traced with deferred picked", true);
+        EXPECT_EQ(engine.renderer->sceneTargetFootprint().traced.images, 2U) << "the path tracer's history and depth";
         renderer_vars.pathTracing = false;
     }
     ASSERT_FALSE(engine.renderer->hasDeviceLost());
@@ -480,7 +483,7 @@ TEST(Integration, FeatureTargetsExistOnlyWhileTheirFeatureDraws)
     EXPECT_EQ(engine.renderer->deviceIdleWaitCount(), drains) << "an SSAO, clouds or temporal AA switch drained the "
                                                                  "device";
 
-    // The history and the traced depth, 20 B/px, exist while a traced mode draws.
+    // The traced depth, 4 B/px, exists while a traced mode draws, the history, 16 B/px, while the path tracer does.
     if (engine.renderer->supportsHardwareRaytracing()) {
         renderer_vars.pathTracingSamplesPerPixel = 1;
         renderer_vars.pathTracingMaxBounces = 1;
@@ -506,6 +509,27 @@ TEST(Integration, FeatureTargetsExistOnlyWhileTheirFeatureDraws)
         renderer_vars.pathTracing = true;
         run_frames(engine, 2, "path traced again");
         EXPECT_EQ(engine.feedback.pathTracingAccumulatedSamples, 2U) << "the mean kept samples of a released history";
+
+        run_frames(engine, kSettle, "path traced, settled");
+        footprint = engine.renderer->sceneTargetFootprint();
+        allocated_before = allocated();
+        renderer_vars.pathTracing = false;
+        renderer_vars.raytracing = true;
+        // Its trace binds the set whose history has gone.
+        const ScopedValidationErrorCounter validation_errors;
+        run_frames(engine, kSettle, "ray traced after path tracing");
+        const Kataglyphis::SceneTargetFootprint ray_traced = engine.renderer->sceneTargetFootprint();
+        EXPECT_EQ(ray_traced.traced.images, 1U) << "the ray tracer pays for a history it never reads";
+        EXPECT_GE(ray_traced.traced.bytes, pixels * 4U);
+        EXPECT_LT(ray_traced.traced.bytes, pixels * 8U);
+        expect_released(
+          "the path tracer's history", footprint.traced.bytes, ray_traced.traced.bytes, allocated_before, 16U);
+        renderer_vars.raytracing = false;
+        renderer_vars.pathTracing = true;
+        run_frames(engine, 2, "path traced after ray tracing");
+        EXPECT_EQ(engine.renderer->sceneTargetFootprint().traced.images, 2U);
+        EXPECT_EQ(engine.feedback.pathTracingAccumulatedSamples, 2U) << "the mean kept samples of a released history";
+        EXPECT_EQ(validation_errors.errorCount(), 0U) << "a traced frame bound a history that does not exist";
         renderer_vars.pathTracing = false;
     }
     ASSERT_FALSE(engine.renderer->hasDeviceLost());
@@ -602,30 +626,35 @@ TEST(Integration, SceneTargetsFollowTheRenderScale)
     expect_scaled(0.75F, full_deferred, "deferred with clouds at three quarters after a swapchain recreation");
 
     if (engine.renderer->supportsHardwareRaytracing()) {
-        // The traced targets exist only while a traced mode draws, so their full-scale bytes come from a traced frame.
+        // The traced targets exist only while their mode draws, so their full-scale bytes come from a frame of each.
         renderer_vars.rasterizationMode = RasterizationMode::Forward;
         renderer_vars.render_scale = 1.0F;
-        renderer_vars.raytracing = true;
-        run_frames(engine, 2, "ray traced at full scale");
-        ASSERT_TRUE(engine.feedback.tracingReady) << "the shadow rig has no TLAS";
-        const Kataglyphis::SceneTargetFootprint full_traced = engine.renderer->sceneTargetFootprint();
-        ASSERT_EQ(full_traced.traced.images, 2U) << "the path tracer's history and the traced depth";
-        renderer_vars.render_scale = 0.5F;
-        run_frames(engine, 2, "ray traced at half scale");
-        expect_scaled(0.5F, full_traced, "ray traced at half scale");
-
         // One path per pixel and frame: the history's length is measured, not the image.
         renderer_vars.pathTracingSamplesPerPixel = 1;
         renderer_vars.pathTracingMaxBounces = 1;
+        renderer_vars.pathTracing = true;
+        run_frames(engine, 2, "path traced at full scale");
+        ASSERT_TRUE(engine.feedback.tracingReady) << "the shadow rig has no TLAS";
+        const Kataglyphis::SceneTargetFootprint full_path_traced = engine.renderer->sceneTargetFootprint();
+        ASSERT_EQ(full_path_traced.traced.images, 2U) << "the path tracer's history and the traced depth";
+        renderer_vars.pathTracing = false;
+        renderer_vars.raytracing = true;
+        run_frames(engine, 2, "ray traced at full scale");
+        const Kataglyphis::SceneTargetFootprint full_ray_traced = engine.renderer->sceneTargetFootprint();
+        ASSERT_EQ(full_ray_traced.traced.images, 1U) << "the traced depth";
+        renderer_vars.render_scale = 0.5F;
+        run_frames(engine, 2, "ray traced at half scale");
+        expect_scaled(0.5F, full_ray_traced, "ray traced at half scale");
+
         renderer_vars.raytracing = false;
         renderer_vars.pathTracing = true;
         run_frames(engine, 3, "path traced at half scale");
-        expect_scaled(0.5F, full_traced, "path traced at half scale");
+        expect_scaled(0.5F, full_path_traced, "path traced at half scale");
         EXPECT_EQ(engine.feedback.pathTracingAccumulatedSamples, 3U);
         // Another extent is another image: the running mean starts over, though camera and settings stayed.
         renderer_vars.render_scale = 0.75F;
         run_frames(engine, 1, "path traced at three quarters");
-        expect_scaled(0.75F, full_traced, "path traced at three quarters");
+        expect_scaled(0.75F, full_path_traced, "path traced at three quarters");
         EXPECT_EQ(engine.feedback.pathTracingAccumulatedSamples, 1U)
           << "the path tracer kept averaging a history of another extent";
         renderer_vars.pathTracing = false;

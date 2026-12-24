@@ -334,9 +334,6 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
   transient targets without one; the scene targets could retire through a frame-delayed free list instead.
 - **[P3] The raster-traced switch still drains**, for the clouds' one depth descriptor (`handleCloudDepthSourceChange`).
   Per-frame cloud sets, or one set per depth source, would let it retire through `FrameRetireQueue` instead.
-- **[P3] The RGBA32F history only while path tracing.** `tracedTargetsNeeded()` allocates it in both traced modes
-  on a device with hardware ray tracing, so ray tracing (mode 1) pays 16 B/px for history no RT shader reads;
-  limit it to path tracing, and the RT pipeline's unused binding must then stay safely unbound.
 - **[P3] The clouds' half-resolution target only at half resolution** (2 B/px): every cloud set binds it now.
 - **[P3] SSAO's two half-resolution targets with SSAO off**: they still exist while its prepass depth does not.
 - **[P3] Per-cascade culling** would need one pass per cascade instead of multiview; every Dinosaurs mesh lies in
