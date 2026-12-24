@@ -83,7 +83,7 @@ class Model
     void setMetadata(SceneMetadata newMetadata) { metadata = std::move(newMetadata); }
     void setSkyOccluders(std::shared_ptr<const SkyOccluders> occluders) { skyOccluders = std::move(occluders); }
     /// The bake of how much sky each place in the model sees, which the first call starts; null without a parse.
-    std::shared_ptr<SkyVisibilityBake> getSkyVisibilityBake()
+    std::shared_ptr<SkyVisibilityBake> startSkyVisibilityBake()
     {
         if (skyOccluders != nullptr) {
             // The bake holds what it needs of them, and frees it at its end.
