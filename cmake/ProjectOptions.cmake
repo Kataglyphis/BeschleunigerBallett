@@ -49,6 +49,8 @@ macro(myproject_global_options)
 
   set(myproject_CXX_SCAN_FOR_MODULES ON)
   set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+  # Nothing here imports std; CMake would build it beside every target, before the header unit its flags name.
+  set(CMAKE_CXX_MODULE_STD OFF)
 
   if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
     # MYPROJECT_CLANG_CL_MODULE_SCAN_READY=OFF is the escape hatch from clang-cl module scanning.
