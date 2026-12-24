@@ -1715,11 +1715,11 @@ std::optional<GltfVariant> write_two_cards(const CardShades &shades = CALM_SHADE
     });
 }
 
-// The cards head on, at a quarter of the window's resolution.
+// The cards head on, in a window small enough to draw the many frames of a mean.
 GUIRendererSharedVars &face_the_two_cards(EngineHarness &harness)
 {
     auto &renderer_vars = harness.useForwardRaster();
-    renderer_vars.render_scale = 0.25F;
+    harness.resize_window(WINDOW_WIDTH / 4, WINDOW_HEIGHT / 4);
     harness.settings.scene.shadows_enabled = false;
     harness.camera->set_camera_position(glm::vec3(0.0F, 0.0F, NEAR_CARD_DISTANCE));
     harness.camera->set_orientation(-90.0F, 0.0F);
@@ -1935,6 +1935,123 @@ TEST(GoldenRender, TemporalAaReachesAnEdgesExactCoverageInEveryMode)
         EXPECT_LT(settled.flat, 0.008);
     }
     EXPECT_EQ(validation_errors.errorCount(), 0) << "the resolve logged a validation error";
+}
+
+// A scene of a quarter of the output's pixels fills them all over the frames, better than one frame that draws each.
+TEST(GoldenRender, TemporalAaFillsAHalfScaleScenesPictureInEveryMode)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto cards = write_two_cards();
+    ASSERT_TRUE(cards.has_value()) << "could not write the two cards";
+    const std::string cards_path = cards->string();
+    const ScopedModelOverride model_override(cards_path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    auto &renderer_vars = face_the_two_cards(harness);
+    // Both read the picture the mean fills.
+    renderer_vars.auto_exposure = true;
+    renderer_vars.bloom_strength = 0.6F;
+    const ScopedValidationErrorCounter validation_errors;
+
+    for (const ResolvedMode &mode : RESOLVED_MODES) {
+        SCOPED_TRACE(mode.name);
+        renderer_vars.render_scale = 1.0F;
+        if (!start_a_mean(harness, mode)) { continue; }
+        renderer_vars.temporal_aa = false;
+        uint32_t width = 0;
+        uint32_t height = 0;
+        const std::vector<float> single = harness.capture_hdr_frame(width, height);
+        ASSERT_FALSE(single.empty());
+        const std::vector<double> shares = near_card_shares(harness, width, height);
+        const CoverageError one = coverage_error(single, shares, width);
+
+        renderer_vars.render_scale = 0.5F;
+        uint32_t scene_width = 0;
+        uint32_t scene_height = 0;
+        ASSERT_FALSE(harness.capture_hdr_frame(scene_width, scene_height).empty());
+        EXPECT_EQ(scene_width, (width + 1U) / 2U) << "without a mean post stretches the scene";
+        renderer_vars.temporal_aa = true;
+        harness.render_frames(250);
+        uint32_t mean_width = 0;
+        uint32_t mean_height = 0;
+        const std::vector<float> filled = harness.capture_hdr_frame(mean_width, mean_height);
+        ASSERT_FALSE(harness.renderer->hasDeviceLost());
+        ASSERT_EQ(std::pair(mean_width, mean_height), std::pair(width, height)) << "the mean is not the output's size";
+        const CoverageError settled = coverage_error(filled, shares, width, 2);
+        GTEST_LOG_(INFO) << mode.name << ", one frame at full scale: " << one;
+        GTEST_LOG_(INFO) << mode.name << ", 250 at half scale: " << settled;
+        EXPECT_LT(settled.rms, 0.5 * one.rms);
+        EXPECT_LT(settled.flat, 0.01) << "the picture is wrong away from the edges";
+    }
+    EXPECT_EQ(validation_errors.errorCount(), 0) << "the upscaled frames logged a validation error";
+}
+
+// Stripes too fine for a half-scale frame: its textures are read as finely as the output shows them, so the mean has them.
+TEST(GoldenRender, TemporalAaKeepsAHalfScaleScenesTextureDetail)
+{
+    SKIP_WITHOUT_GPU();
+
+    // 64 columns, black and white in turn.
+    constexpr const char *kStripes =
+      "data:image/png;base64,"
+      "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAATUlEQVR42u3PMQ0AMBADseNPOmXweyUv3l217WsFBAQEBAQEBAQEBAQEBAQE"
+      "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBG4fHzXpWv6d4UkAAAAASUVORK5CYII=";
+    constexpr float kWallWidth = 60.0F;
+    const float pixel =
+      2.0F * NEAR_CARD_DISTANCE * std::tan(glm::radians(45.0F) * 0.5F) / (static_cast<float>(WINDOW_HEIGHT) / 4.0F);
+    // Three texels on four of the output's pixels.
+    const float repeats = kWallWidth / pixel * 0.75F / 64.0F;
+    const auto wall = write_gltf_variant(EMISSIVE_CARD_MODEL, "kataglyphis_striped_wall.gltf", [&](auto &gltf) {
+        nlohmann::json material = unlit_material(glm::dvec4(0.8, 0.8, 0.8, 1.0));
+        nlohmann::json &texture = material["pbrMetallicRoughness"]["baseColorTexture"];
+        texture["index"] = 0;
+        texture["extensions"]["KHR_texture_transform"]["scale"] = { repeats, repeats };
+        make_card_scene(gltf,
+          { material },
+          { { 0U,
+            card_node(glm::vec3(0.0F), glm::vec3(kWallWidth, 0.0F, 0.0F), glm::vec3(0.0F, kWallWidth, 0.0F)) } });
+        nlohmann::json image;
+        image["uri"] = kStripes;
+        gltf["images"] = nlohmann::json::array({ image });
+        nlohmann::json source;
+        source["source"] = 0;
+        gltf["textures"] = nlohmann::json::array({ source });
+        gltf["extensionsUsed"] = nlohmann::json::array({ "KHR_materials_unlit", "KHR_texture_transform" });
+    });
+    ASSERT_TRUE(wall.has_value()) << "could not write the striped wall";
+    const std::string wall_path = wall->string();
+    const ScopedModelOverride model_override(wall_path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    auto &renderer_vars = face_the_two_cards(harness);
+
+    // Ray tracing reads the finest level at every scale.
+    for (const ResolvedMode &mode : { RESOLVED_MODES[0], RESOLVED_MODES[1] }) {
+        SCOPED_TRACE(mode.name);
+        const auto contrast_at = [&](float scale) {
+            renderer_vars.render_scale = scale;
+            if (!start_a_mean(harness, mode)) { return 0.0; }
+            harness.render_frames(250);
+            uint32_t width = 0;
+            uint32_t height = 0;
+            const std::vector<float> hdr = harness.capture_hdr_frame(width, height);
+            const double pixels = static_cast<double>(std::max<std::size_t>(hdr.size() / 4U, 1U));
+            double sum = 0.0;
+            double squares = 0.0;
+            for (std::size_t i = 1; i < hdr.size(); i += 4U) {
+                sum += hdr[i];
+                squares += static_cast<double>(hdr[i]) * hdr[i];
+            }
+            return std::sqrt(std::max(squares / pixels - (sum / pixels) * (sum / pixels), 0.0));
+        };
+        const double full = contrast_at(1.0F);
+        const double half = contrast_at(0.5F);
+        GTEST_LOG_(INFO) << mode.name << ": the stripes' contrast " << full << ", from half the scale " << half;
+        ASSERT_GT(full, 0.1) << "the wall shows no stripes";
+        EXPECT_GT(half, 0.5 * full) << "the mean holds a coarser level than the output shows";
+    }
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
 }
 
 // While the camera pans the mean follows each card at its own speed, and the bright one never grows over the dark one.
@@ -2182,9 +2299,14 @@ TEST(GoldenRender, TheTemporalMeanStartsOverWithAnotherSceneSizeOrMode)
     EXPECT_LT(glm::distance(harness.camera->get_camera_position(), eye), 1e-4F) << "the load moved the view";
 
     EXPECT_GE(mean_after(12).second, 12.0F) << "the new scene's mean does not grow";
+    // The picture's size decides, not the scene's in it.
     renderer_vars.render_scale = 0.5F;
-    EXPECT_EQ(mean_after(1), std::pair(1.0F, 1.0F)) << "another size kept the mean";
-    EXPECT_EQ(mean_after(3), std::pair(4.0F, 4.0F));
+    EXPECT_GT(mean_after(1).second, 4.0F) << "another render scale ended the mean";
+    renderer_vars.render_scale = 1.0F;
+    harness.render_frame();
+    harness.resize_window(WINDOW_WIDTH / 2, WINDOW_HEIGHT / 2);
+    EXPECT_LE(mean_after(2).second, 2.0F) << "another size kept the mean";
+    EXPECT_GE(mean_after(4).second, 4.0F) << "the resized picture's mean does not grow";
 
     if (!harness.renderer->supportsHardwareRaytracing()) { return; }
     renderer_vars.pathTracingSamplesPerPixel = 1;
@@ -2223,8 +2345,6 @@ TEST(GoldenRender, AScreenshotUnderTemporalAaIsSmoothAndKeepsTheScreensMean)
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
     harness.renderer->setScreenshotDirectory(dir.path());
     auto &renderer_vars = face_the_two_cards(harness);
-    // The shot takes the scale too, and post would smooth what it stretches.
-    renderer_vars.render_scale = 1.0F;
     ASSERT_TRUE(start_a_mean(harness, RESOLVED_MODES[0]));
     const ScopedValidationErrorCounter validation_errors;
     harness.render_frames(20);

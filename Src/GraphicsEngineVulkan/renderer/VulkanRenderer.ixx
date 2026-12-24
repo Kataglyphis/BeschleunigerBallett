@@ -242,6 +242,8 @@ class VulkanRenderer
 
     // The extent every scene target is sized at and the scene passes draw at: the render scale's share of the output.
     [[nodiscard]] vk::Extent2D sceneExtent() const { return sceneTargetExtent; }
+    // The extent of the HDR picture that post reads: the scene's, or the output's under temporal upscaling.
+    [[nodiscard]] vk::Extent2D pictureExtent() const { return pictureTargetExtent; }
     // The swapchain's, which post, FXAA, the editor and the captures but the HDR one draw at; F12's while it renders.
     [[nodiscard]] vk::Extent2D outputExtent() const
     { return screenshotOutputExtent.value_or(vulkanSwapChain.getSwapChainExtent()); }
@@ -442,9 +444,18 @@ class VulkanRenderer
     [[nodiscard]] bool applyRenderScale();
     // Resizes every stage to outputExtent() and its render-scaled scene extent, after the caller drained the device.
     void resizeStagesToOutput();
-    // The HDR target every mode draws into and post, bloom and the histogram read; one for all frames in flight.
+    // The HDR target every mode draws into; one for all frames in flight.
     Texture sceneColor;
     void createSceneColor();
+    // What post, bloom and the histogram read: the scene's target, or `upscaled` while a mean of the output's extent
+    // fills up a smaller scene's pixels over the frames.
+    Texture upscaled;
+    vk::Extent2D pictureTargetExtent{};
+    [[nodiscard]] Texture &picture() { return upscaled.getImage() ? upscaled : sceneColor; }
+    [[nodiscard]] vk::Extent2D wantedPictureExtent() const;
+    void createPictureTarget();
+    // Resizes what is made of the picture when temporal AA turns on or off; false when the device failed its idle wait.
+    [[nodiscard]] bool ensurePictureTarget();
 
     // Records the active raster path (forward Rasterizer or deferred
     // DeferredRasterizer) for this frame and publishes its visibility stats.

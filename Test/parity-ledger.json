@@ -150,6 +150,8 @@
   {"test": "GoldenRender.AColourTableGradesTheEncodedPicture", "twin": "tonemappers.rs::a_colour_table_grades_the_encoded_picture"},
   {"test": "GoldenRender.DitherBreaksAGradientsBandsAndKeepsItsMean", "twin": "tonemappers.rs::the_dither_breaks_a_gradients_bands_and_keeps_its_mean"},
   {"test": "GoldenRender.TemporalAaReachesAnEdgesExactCoverageInEveryMode", "twin": "temporal.rs::a_still_pictures_edges_reach_their_exact_coverage_in_every_mode"},
+  {"test": "GoldenRender.TemporalAaFillsAHalfScaleScenesPictureInEveryMode", "twin": "temporal.rs::a_smaller_scenes_mean_has_the_outputs_edges"},
+  {"test": "GoldenRender.TemporalAaKeepsAHalfScaleScenesTextureDetail", "twin": "temporal.rs::a_smaller_scenes_mean_keeps_the_textures_detail"},
   {"test": "GoldenRender.TemporalAaKeepsAMovingCamerasEdgesSmooth", "twin": "temporal.rs::a_moving_cameras_edges_stay_smoother_than_one_frames"},
   {"test": "GoldenRender.TemporalAaKeepsASlidingCardsEdgesSmooth", "twin": "temporal.rs::a_sliding_cards_edges_stay_smoother_than_one_frames"},
   {"test": "GoldenRender.TemporalAaLeavesNoTrailBehindAMovedCard", "twin": "temporal.rs::a_moved_card_leaves_no_trail"},

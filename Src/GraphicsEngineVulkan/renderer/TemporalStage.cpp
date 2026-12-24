@@ -97,7 +97,7 @@ void Kataglyphis::VulkanRendererInternals::TemporalStage::releaseSets()
 }
 
 void Kataglyphis::VulkanRendererInternals::TemporalStage::recreateFrameResources(vk::CommandPool commandPool,
-  vk::Extent2D sceneExtent,
+  vk::Extent2D pictureExtent,
   uint32_t swapchainImages)
 {
     if (swapchainImages != uniforms.size()) {
@@ -105,17 +105,18 @@ void Kataglyphis::VulkanRendererInternals::TemporalStage::recreateFrameResources
         createSets(swapchainImages);
     }
     motionPass.recreateSets(swapchainImages);
-    if (hasTargets()) { createTargets(commandPool, sceneExtent); }
+    // Of the old scene's extent, which no frame in flight reads any more.
+    std::ignore = takeMotion();
+    // Another render scale leaves the picture its size, and with it the mean.
+    if (hasTargets() && mean.extent != pictureExtent) { createTargets(commandPool, pictureExtent); }
 }
 
 void Kataglyphis::VulkanRendererInternals::TemporalStage::createTargets(vk::CommandPool commandPool,
-  vk::Extent2D sceneExtent)
+  vk::Extent2D pictureExtent)
 {
-    mean.extent = sceneExtent;
+    mean.extent = pictureExtent;
     mean.newest = 0;
     mean.scene.reset();
-    // Of the old extent, which no frame in flight reads any more.
-    std::ignore = takeMotion();
     // A frame opened before this keeps its sample, which its projection already drew by.
     mean.view.restart();
     const vk::ImageUsageFlags usage = vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled
@@ -123,7 +124,7 @@ void Kataglyphis::VulkanRendererInternals::TemporalStage::createTargets(vk::Comm
     for (std::unique_ptr<Texture> &picture : mean.pictures) {
         picture.reset();
         picture = std::make_unique<Texture>();
-        createColorAttachment(*picture, device, sceneExtent, kFormat, usage, "temporal mean");
+        createColorAttachment(*picture, device, pictureExtent, kFormat, usage, "temporal mean");
     }
     // The first frame binds the last mean though it reads none of it, so both start sampleable.
     const std::array<vk::Image, 2> images = { mean.pictures[0]->getImage(), mean.pictures[1]->getImage() };
@@ -137,10 +138,10 @@ void Kataglyphis::VulkanRendererInternals::TemporalStage::giveMean(Mean &&taken)
 
 glm::mat4 Kataglyphis::VulkanRendererInternals::TemporalStage::frameProjection(const glm::mat4 &view,
   const glm::mat4 &projection,
-  vk::Extent2D sceneExtent,
+  const TemporalSizes &sizes,
   bool resolves)
 {
-    if (resolves) { return mean.view.begin(view, projection, sceneExtent.width, sceneExtent.height); }
+    if (resolves) { return mean.view.begin(view, projection, sizes); }
     mean.view.skip();
     return projection;
 }
@@ -235,7 +236,7 @@ void Kataglyphis::VulkanRendererInternals::TemporalStage::recordCommands(vk::Com
         .last_view_proj = frame.lastViewProjection,
         .jitter = glm::vec4(values.view.x, values.view.y, 0.0F, 0.0F) };
     const bool moves = motionPass.recordCommands(
-      commandBuffer, imageIndex, mean.extent, motion_frame, moved, pictures.depthView, pictures.depthLayout);
+      commandBuffer, imageIndex, pictures.sceneExtent, motion_frame, moved, pictures.depthView, pictures.depthLayout);
     values.mean.z = moves ? 1.0F : 0.0F;
     std::memcpy(uniforms[imageIndex].getMappedData(), &values, sizeof(values));
 
@@ -267,7 +268,7 @@ void Kataglyphis::VulkanRendererInternals::TemporalStage::recordCommands(vk::Com
     commandBuffer.draw(3, 1, 0, 0);
     commandBuffer.endRendering();
 
-    // The scene takes the resolved picture, so everything after this pass reads it where it reads any other frame's.
+    // Everything after this pass reads one image, whichever of the two means is the newest.
     const std::array<vk::ImageMemoryBarrier2, 2> to_copy = {
         buildImageMemoryBarrier(resolved.getImage(),
           vk::ImageLayout::eColorAttachmentOptimal,
@@ -276,10 +277,10 @@ void Kataglyphis::VulkanRendererInternals::TemporalStage::recordCommands(vk::Com
           kColorWrite,
           kCopy,
           vk::AccessFlagBits2::eTransferRead),
-        buildImageMemoryBarrier(pictures.scene,
+        buildImageMemoryBarrier(pictures.resolved,
           vk::ImageLayout::eShaderReadOnlyOptimal,
           vk::ImageLayout::eTransferDstOptimal,
-          kFragment,
+          kFragment | vk::PipelineStageFlagBits2::eComputeShader,
           vk::AccessFlagBits2::eNone,
           kCopy,
           vk::AccessFlagBits2::eTransferWrite),
@@ -289,7 +290,7 @@ void Kataglyphis::VulkanRendererInternals::TemporalStage::recordCommands(vk::Com
     const vk::ImageCopy region{ whole, {}, whole, {}, vk::Extent3D{ mean.extent, 1 } };
     commandBuffer.copyImage(resolved.getImage(),
       vk::ImageLayout::eTransferSrcOptimal,
-      pictures.scene,
+      pictures.resolved,
       vk::ImageLayout::eTransferDstOptimal,
       1,
       &region);
@@ -301,7 +302,7 @@ void Kataglyphis::VulkanRendererInternals::TemporalStage::recordCommands(vk::Com
           vk::AccessFlagBits2::eNone,
           kFragment,
           kSampledRead),
-        buildImageMemoryBarrier(pictures.scene,
+        buildImageMemoryBarrier(pictures.resolved,
           vk::ImageLayout::eTransferDstOptimal,
           vk::ImageLayout::eShaderReadOnlyOptimal,
           kCopy,

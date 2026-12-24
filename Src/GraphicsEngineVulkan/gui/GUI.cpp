@@ -1537,7 +1537,8 @@ void GUI::renderRenderScaleRows()
     const Kataglyphis::RenderScaleRanges ranges = Kataglyphis::renderScaleRanges();
     if (beginStudioProperties("##render_scale", propertyLabelWidth())) {
         studioBeginDisabled(guiRendererSharedVars.render_scale_auto);
-        studioPropertyLabel("Render scale", "The scene's resolution against the viewport; the tonemap upsamples it");
+        studioPropertyLabel("Render scale",
+          "The scene's resolution against the viewport; temporal AA fills it up, else the tonemap does");
         studioSlider("##render_scale", &guiRendererSharedVars.render_scale, ranges.minScale, ranges.maxScale, "%.2f");
         studioEndDisabled();
         studioPropertyLabel(

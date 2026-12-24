@@ -206,6 +206,9 @@ struct EngineHarness
         wait_for_model();
     }
 
+    // The next frame draws at the new size, unless the window system refuses it.
+    void resize_window(int width, int height) { glfwSetWindowSize(window->get_window(), width, height); }
+
     // takeCapturedFrame fence-syncs the readback.
     std::vector<uint8_t> capture_frame(uint32_t &width, uint32_t &height)
     {

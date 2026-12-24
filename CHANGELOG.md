@@ -12,6 +12,12 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Added (2026-12-24, temporal upscaling)
+
+- **A render scale below 1 with temporal anti-aliasing now fills the output's own pixels over the frames.** Before, the
+  mean was as small as the scene and post stretched it. Auto scale profits as well, and changing the scale keeps the
+  mean. OxidANT's `temporal.slang` weighs the samples and its `mip_bias` keeps the textures as fine as the output.
+
 ### Added (2026-12-24, sky visibility)
 
 - **Courtyards, arcades and rooms no longer glow in the raster and ray-traced modes.** The sky and the sunlit ground lit

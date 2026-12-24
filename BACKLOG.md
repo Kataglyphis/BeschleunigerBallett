@@ -184,8 +184,6 @@ New in both:
 - [ ] `Shared` **HDR output** (L, plan N2; the tonemapper choice and the colour table are in).
 - [ ] `C++` **glTF instancing** (L, plan N4). A BLAS per instanced range, TLAS instances, instanced draws.
 - [b] `Shared` **Preferences, camera bookmarks and flythroughs** (M + L, plan N6; after the view file).
-- [ ] `Shared` **Temporal upscaling** (L, plan N9; temporal anti-aliasing with its motion
-  picture, specular anti-aliasing, FXAA and the render scale are in).
 - [ ] `Shared` **KHR_materials extensions** (XL, plan N10; N1, ior and specular are in). The specular
   textures wait for the texture ingest.
 - [b] `Shared` **Editor scene tools: outline, GPU picking, light and material inspectors, gizmo, undo**
