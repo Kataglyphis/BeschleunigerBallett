@@ -105,6 +105,9 @@ vk::FrontFace modelFrontFace(const glm::mat4 &modelMatrix);
 /// The dynamic cull mode and front face of one mesh's draw.
 void setMeshCulling(vk::CommandBuffer commandBuffer, const Mesh *mesh, vk::FrontFace modelFace);
 
+/// Binds the mesh's own textures at DRAW_TEXTURE_SET; nothing where the shaders index an array.
+void bindDrawTextures(vk::CommandBuffer commandBuffer, vk::PipelineLayout pipelineLayout, const Mesh *mesh);
+
 /// Forward/deferred rasterization's use of walkSceneMeshes: seeds
 /// `pushConstant`'s model per model, culls against one camera
 /// frustum, then pushes `PushConstantRasterizer` and sets the dynamic cull

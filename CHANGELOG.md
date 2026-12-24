@@ -12,6 +12,16 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Added (2026-12-24, material shaders for the Raspberry Pi 5)
+
+- **The forward and deferred paths can run on a device that cannot index a texture array**, or has no room for 128
+  textures in one stage, as the Raspberry Pi 5. Each draw then binds its own six textures
+  (`*_draw_textures.slang`). No map is dropped: 15 of 16 images are in use, and the log says so. Ray and path tracing
+  are off there. A run on a real Pi 5 is still to come.
+- `KATAGLYPHIS_FORCE_V3DV_LIMITS=1` makes any device count as one with the Pi's features and limits. On llvmpipe the
+  frames equal the default ones byte for byte.
+- No shader needs `shaderInt64` any more: buffer addresses are typed pointers. The engine no longer enables it.
+
 ### Added (2026-12-24, temporal upscaling)
 
 - **A render scale below 1 with temporal anti-aliasing now fills the output's own pixels over the frames.** Before, the

@@ -165,6 +165,9 @@ budget:
   `clamp(int(obj.texture_offset) + material.textureID, 0, MAX_TEXTURE_COUNT - 1)`,
   so a model that pushes the total past budget samples a wrong (but in-bounds)
   slot instead of reading out of the descriptor array.
+- The Raspberry Pi 5 cannot index such an array and has none. Each mesh brings
+  its own textures there. The budget does not apply. See
+  [its section](shader-build-pipeline.md#one-texture-set-per-draw-for-the-raspberry-pi-5).
 
 Both readers fill `Vertex::texture_coords1`, the second UV set (vertex
 attribute location 5): the glTF loader reads `TEXCOORD_1` and copies

@@ -10,6 +10,8 @@
 #include <vulkan/vulkan.hpp>
 
 #include "renderer/accelerationStructures/BlasGeometryLimits.hpp"
+#include "scene/DrawTextureSlots.hpp"
+#include "vulkan_base/PhysicalDeviceChoices.hpp"
 
 module kataglyphis.vulkan.mesh;
 
@@ -57,6 +59,12 @@ Mesh::Mesh(const std::shared_ptr<VulkanDevice> &in_device,
     }
 
     has_masked_material = Kataglyphis::blasGeometryNeedsAnyHit(materials);
+    if (device->materialTextureIndexing() == MaterialTextureIndexing::DrawSet) {
+        draw_texture_slots = drawTextureSlots(materialIndex, materials);
+        if (!drawsOneMaterial(materialIndex)) {
+            spdlog::warn("A mesh holds triangles of several materials; all of them sample the first one's textures.");
+        }
+    }
 
     object_description = ObjectDescription{};
     createVertexBuffer(transfer_command_pool, vertices);

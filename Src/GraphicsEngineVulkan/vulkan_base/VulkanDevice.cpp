@@ -1,5 +1,6 @@
 module;
 
+#include "renderer/MaterialPassBindings.hpp"
 #include "renderer/SwapChainDetails.hpp"
 #include <cstdint>
 
@@ -299,6 +300,11 @@ void Kataglyphis::VulkanDevice::create_logical_device()
     vk::PhysicalDeviceFeatures2 available_features2{};
     available_features2.pNext = &available_features11;
     physical_device.getFeatures2(&available_features2);
+    // A test knob: from here on the device has a Raspberry Pi 5's features and limits, and enables none beyond them.
+    if (antfrastructure::environment::flag("KATAGLYPHIS_FORCE_V3DV_LIMITS")) {
+        limitToV3dv(available_features2.features, available_features12, device_properties.limits);
+        spdlog::info("KATAGLYPHIS_FORCE_V3DV_LIMITS: the device counts as one with v3dv's features and limits.");
+    }
 
     // --ENABLE RAY TRACING PIPELINE
     vk::PhysicalDeviceRayTracingPipelineFeaturesKHR ray_tracing_pipeline_features{};
@@ -358,7 +364,6 @@ void Kataglyphis::VulkanDevice::create_logical_device()
     // The material texture arrays are indexed by a variable slot, which Vulkan allows only with this feature on.
     features2.features.shaderSampledImageArrayDynamicIndexing =
       available_features2.features.shaderSampledImageArrayDynamicIndexing;
-    features2.features.shaderInt64 = available_features2.features.shaderInt64;
     features2.features.geometryShader = available_features2.features.geometryShader;
     features2.features.fragmentStoresAndAtomics = available_features2.features.fragmentStoresAndAtomics;
     features2.features.logicOp = available_features2.features.logicOp;
@@ -394,12 +399,11 @@ void Kataglyphis::VulkanDevice::create_logical_device()
     deviceSupportsSamplerAnisotropy = available_features2.features.samplerAnisotropy == VK_TRUE;
     // A test knob: llvmpipe has both indexing features, and only this makes it create and draw the twins.
     const bool forceUniformTextureIndex = antfrastructure::environment::flag("KATAGLYPHIS_FORCE_UNIFORM_TEXTURE_INDEX");
-    deviceMaterialTextureIndexing =
-      materialTextureIndexingFor(available_features2.features, available_features12, forceUniformTextureIndex);
-    spdlog::log(
-      deviceMaterialTextureIndexing == MaterialTextureIndexing::None ? spdlog::level::warn : spdlog::level::info,
-      "{}",
-      materialTextureIndexingLogLine(deviceMaterialTextureIndexing));
+    const bool textureArraysFit =
+      fitsStage(VulkanRendererInternals::indexedMaterialPassTextures(), device_properties.limits);
+    deviceMaterialTextureIndexing = materialTextureIndexingFor(
+      available_features2.features, available_features12, textureArraysFit, forceUniformTextureIndex);
+    spdlog::info("{}", materialTextureIndexingLogLine(deviceMaterialTextureIndexing));
     deviceMaxSamplerAnisotropy = device_properties.limits.maxSamplerAnisotropy;
     blockSupport = blockSupportFrom(available_features2.features,
       device_properties.limits.maxImageDimension2D,
@@ -434,6 +438,12 @@ void Kataglyphis::VulkanDevice::create_logical_device()
         deviceSupportsHardwareAcceleratedRRT = false;
         spdlog::info(
           "Required Vulkan 1.2 descriptor indexing features are not supported; disabling hardware ray tracing path.");
+    }
+
+    // The traced shaders have no draw to bring them a set, so they index the arrays or do not run.
+    if (deviceSupportsHardwareAcceleratedRRT && deviceMaterialTextureIndexing == MaterialTextureIndexing::DrawSet) {
+        deviceSupportsHardwareAcceleratedRRT = false;
+        spdlog::info("The texture arrays cannot be indexed; disabling hardware ray tracing path.");
     }
 
     if (deviceSupportsHardwareAcceleratedRRT && !hasBufferDeviceAddressFeature) {

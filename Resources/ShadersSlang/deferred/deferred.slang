@@ -25,6 +25,12 @@ export static const bool kUniformTextureIndex = true;
 #else
 export static const bool kUniformTextureIndex = false;
 #endif
+// Defined by deferred_draw_textures.slang, the build for a device that cannot index a texture array.
+#if defined(KATAGLYPHIS_DRAW_TEXTURE_SET)
+export static const bool kDrawTextureSet = true;
+#else
+export static const bool kDrawTextureSet = false;
+#endif
 
 // Deferred geometry pass (writes the G-buffer) and lighting pass.
 
@@ -80,8 +86,7 @@ GBufferOut geometry_fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, b
     float4 texColor;
     if (material.textureID >= 0)
     {
-        int textureId = resolve_texture_slot(obj, material);
-        texColor = textures[material_texture_index(textureId)].SampleBias(textureSamplers[material_texture_index(textureId)], base_color_uv(In.texCoords, material), mipBias);
+        texColor = sample_base_color(obj, material, In.texCoords, mipBias);
         if (material_masked_out(material, texColor.a * In.fragmentColor.a * alphaTexSample)) discard;
         texColor = float4(base_color(material, texColor.rgb), texColor.a);
     }

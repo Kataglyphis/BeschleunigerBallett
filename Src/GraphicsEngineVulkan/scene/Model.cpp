@@ -2,6 +2,8 @@
 #include <memory>
 
 #include "common/Utilities.hpp"
+#include "renderer/MaterialPassBindings.hpp"
+#include "scene/DrawTextureSlots.hpp"
 #include "vulkan_base/PhysicalDeviceChoices.hpp"
 #include <cstddef>
 #include <cstdint>
@@ -14,6 +16,7 @@
 
 module kataglyphis.vulkan.model;
 
+import kataglyphis.vulkan.descriptor_set_group;
 import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.obj_material;
 import kataglyphis.vulkan.texture;
@@ -34,6 +37,7 @@ void Model::cleanUp()
     if (device == nullptr) return;
     // A model released before its upload landed would free buffers and images a copy still writes.
     std::exchange(uploadTicket, {}).wait();
+    drawTextureSets.cleanUp();
     for (Texture &texture : modelTextures) { texture.cleanUp(); }
     modelTextures.clear();
 
@@ -87,6 +91,28 @@ void Model::addTexture(Texture &&newTexture, GltfSamplerDesc samplerDesc)
 {
     modelTextures.emplace_back(std::move(newTexture));
     addSampler(modelTextures.back(), samplerDesc);
+}
+
+void Model::createDrawTextureSets()
+{
+    if (device == nullptr || device->materialTextureIndexing() != MaterialTextureIndexing::DrawSet) { return; }
+    if (meshes.empty() || modelTextures.empty()) { return; }
+
+    drawTextureSets.cleanUp();
+    drawTextureSets.addBindings(VulkanRendererInternals::drawTextureBindings());
+    if (!drawTextureSets.create(device, "draw textures", getMeshCount())) { return; }
+    for (uint32_t mesh = 0; mesh < getMeshCount(); ++mesh) {
+        const DrawTextureSlots &slots = meshes[mesh].getDrawTextureSlots();
+        for (uint32_t binding = 0; binding < static_cast<uint32_t>(slots.size()); ++binding) {
+            const std::size_t texture = boundDrawTexture(slots[binding], modelTextures.size());
+            drawTextureSets.writeImage(mesh,
+              binding,
+              modelTextures[texture].getImageView(),
+              vk::ImageLayout::eShaderReadOnlyOptimal,
+              modelTextureSamplers[texture]);
+        }
+        meshes[mesh].setDrawTextureSet(drawTextureSets.sets()[mesh]);
+    }
 }
 
 Model::~Model() { cleanUp(); }

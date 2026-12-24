@@ -10,6 +10,12 @@ export static const bool kUniformTextureIndex = true;
 #else
 export static const bool kUniformTextureIndex = false;
 #endif
+// Defined by shadow_map_draw_textures.slang, the build for a device that cannot index a texture array.
+#if defined(KATAGLYPHIS_DRAW_TEXTURE_SET)
+export static const bool kDrawTextureSet = true;
+#else
+export static const bool kDrawTextureSet = false;
+#endif
 
 // Single-pass layered cascades: SV_ViewID is the cascade index.
 
@@ -81,8 +87,7 @@ void shadow_fs_main(ShadowVsOut In, uint primitiveID : SV_PrimitiveID)
 
         if (material.textureID >= 0)
         {
-            int textureId = resolve_texture_slot(obj, material);
-            float alpha = textures[material_texture_index(textureId)].Sample(textureSamplers[material_texture_index(textureId)], base_color_uv(In.fragUV, material)).a;
+            float alpha = sample_base_color(obj, material, In.fragUV).a;
             if (material_masked_out(material, alpha * In.fragAlpha * alphaTexSample)) discard;
         }
         else

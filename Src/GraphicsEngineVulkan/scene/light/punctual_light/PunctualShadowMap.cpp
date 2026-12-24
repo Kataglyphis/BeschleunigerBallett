@@ -86,10 +86,12 @@ AABB sceneRestBounds(const Scene &scene)
 
 void PunctualShadowMaps::init(const std::shared_ptr<VulkanDevice> &in_device,
   vk::DescriptorSetLayout sharedLayout,
-  uint32_t imageCount)
+  uint32_t imageCount,
+  vk::DescriptorSetLayout drawTextureLayout)
 {
     device = in_device;
     sharedRenderDescriptorSetLayout = sharedLayout;
+    drawTextureSetLayout = drawTextureLayout;
     swapChainImageCount = imageCount;
     depthFormat = Kataglyphis::chooseDepthFormat(device->getPhysicalDevice());
     if (!isSupported()) { spdlog::warn("Punctual-light shadows need six multiview views; lights stay unshadowed."); }
@@ -241,8 +243,10 @@ void PunctualShadowMaps::buildGraphicsPipeline()
     pushConstantRange.offset = 0;
     pushConstantRange.size = sizeof(ShadowPushConstants);
 
-    std::array<vk::DescriptorSetLayout, 2> setLayouts = { sharedRenderDescriptorSetLayout,
+    std::vector<vk::DescriptorSetLayout> setLayouts = { sharedRenderDescriptorSetLayout,
         faceMatrixDescriptors.getLayout() };
+    // Where each draw brings its own textures, the alpha test samples those at set 2 instead.
+    if (drawTextureSetLayout) { setLayouts.push_back(drawTextureSetLayout); }
     const std::array<vk::PushConstantRange, 1> pushConstantRanges = { pushConstantRange };
     vk::PipelineLayoutCreateInfo pipelineLayoutInfo = buildPipelineLayoutCreateInfo(setLayouts, pushConstantRanges);
     pipelineLayout = vkCheck(device->getLogicalDevice().createPipelineLayout(pipelineLayoutInfo),
@@ -357,6 +361,9 @@ void PunctualShadowMaps::recordLight(vk::CommandBuffer commandBuffer,
           if (wanted != boundPipeline) {
               commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, wanted);
               boundPipeline = wanted;
+          }
+          if (wanted == graphicsPipeline) {
+              VulkanRendererInternals::bindDrawTextures(commandBuffer, pipelineLayout, mesh);
           }
           const ShadowPushConstants push = makeShadowPush(modelMatrix, object_index);
           commandBuffer.pushConstants(pipelineLayout,

@@ -663,6 +663,14 @@ class VulkanRenderer
     // image sets; see kataglyphis.vulkan.descriptor_set_group)
     DescriptorSetGroup sharedRenderDescriptors;
     void createSharedRenderDescriptorResources();
+    // Only where a draw brings its own textures (MaterialTextureIndexing::DrawSet): the layouts its passes name.
+    DescriptorSetGroup drawTextureLayout;
+    DescriptorSetGroup emptySetLayout;
+    void logDrawSetStageTextures() const;
+    // The sets a pass's pipeline layout names: the shared one, and those the pass or its draws bring.
+    [[nodiscard]] std::vector<vk::DescriptorSetLayout> materialPassLayouts() const;
+    [[nodiscard]] std::vector<vk::DescriptorSetLayout> deferredGeometryLayouts() const;
+    [[nodiscard]] std::vector<vk::DescriptorSetLayout> deferredLightingLayouts() const;
     void updateTexturesInSharedRenderDescriptorSet();
     void writeTexturesForImage(uint32_t image_index);
     void updateUBODescriptorSets();

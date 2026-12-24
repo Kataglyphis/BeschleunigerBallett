@@ -29,9 +29,11 @@ class DeferredRasterizer
 
     // Builds the pipelines only; the G-buffer waits for createFrameTargets, as a forward frame needs none.
     void init(const std::shared_ptr<VulkanDevice> &in_device,
-      std::span<const vk::DescriptorSetLayout> descriptorSetLayouts);
+      std::span<const vk::DescriptorSetLayout> geometryLayouts,
+      std::span<const vk::DescriptorSetLayout> lightingLayouts);
 
-    void shaderHotReload(std::span<const vk::DescriptorSetLayout> descriptor_set_layouts);
+    void shaderHotReload(std::span<const vk::DescriptorSetLayout> geometryLayouts,
+      std::span<const vk::DescriptorSetLayout> lightingLayouts);
 
     // The G-buffer and its depth at the scene extent, which recordCommands then draws at.
     void createFrameTargets(vk::Extent2D extent);
@@ -129,7 +131,8 @@ class DeferredRasterizer
 
     void createTextures();
     void releaseFrameTextures();
-    void createPipelines(std::span<const vk::DescriptorSetLayout> descriptorSetLayouts);
+    void createPipelines(std::span<const vk::DescriptorSetLayout> geometryLayouts,
+      std::span<const vk::DescriptorSetLayout> lightingLayouts);
     void destroyTransparentPipeline();
     unsigned int recordSkyAndTransparentPass(vk::CommandBuffer &commandBuffer,
       Kataglyphis::Texture &sceneColor,

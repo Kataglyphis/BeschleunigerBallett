@@ -49,7 +49,8 @@ void CascadedShadowMap::init(const std::shared_ptr<VulkanDevice> &in_device,
   uint32_t num_cascades,
   vk::DescriptorSetLayout in_sharedRenderDescriptorSetLayout,
   uint32_t in_swapChainImageCount,
-  vk::CommandPool in_commandPool)
+  vk::CommandPool in_commandPool,
+  vk::DescriptorSetLayout in_drawTextureSetLayout)
 {
     this->device = in_device;
     this->shadowWidth = width;
@@ -58,6 +59,7 @@ void CascadedShadowMap::init(const std::shared_ptr<VulkanDevice> &in_device,
     this->sharedRenderDescriptorSetLayout = in_sharedRenderDescriptorSetLayout;
     this->swapChainImageCount = in_swapChainImageCount;
     this->commandPool = in_commandPool;
+    this->drawTextureSetLayout = in_drawTextureSetLayout;
 
     cascadeData.resize(numCascades);
 
@@ -244,8 +246,10 @@ void CascadedShadowMap::buildGraphicsPipeline()
     pushConstantRange.size = sizeof(glm::mat4) + sizeof(uint32_t);
 
     // Set 0 = VulkanRenderer's shared set, which the alpha test samples; set 1 = this pass's light matrices.
-    std::array<vk::DescriptorSetLayout, 2> setLayouts = { sharedRenderDescriptorSetLayout,
+    std::vector<vk::DescriptorSetLayout> setLayouts = { sharedRenderDescriptorSetLayout,
         lightMatricesDescriptors.getLayout() };
+    // Where each draw brings its own textures, the alpha test samples those at set 2 instead.
+    if (drawTextureSetLayout) { setLayouts.push_back(drawTextureSetLayout); }
     const std::array<vk::PushConstantRange, 1> pushConstantRanges = { pushConstantRange };
 
     vk::PipelineLayoutCreateInfo pipelineLayoutInfo = buildPipelineLayoutCreateInfo(setLayouts, pushConstantRanges);
@@ -377,6 +381,9 @@ void CascadedShadowMap::recordCommands(vk::CommandBuffer &commandBuffer,
           if (wanted != boundPipeline) {
               commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, wanted);
               boundPipeline = wanted;
+          }
+          if (wanted == graphicsPipeline) {
+              VulkanRendererInternals::bindDrawTextures(commandBuffer, pipelineLayout, mesh);
           }
           const ShadowPushConstants push = makeShadowPush(modelMatrix, object_index);
           commandBuffer.pushConstants(pipelineLayout,

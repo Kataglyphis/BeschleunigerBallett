@@ -12,6 +12,7 @@ module;
 
 export module kataglyphis.vulkan.model;
 
+import kataglyphis.vulkan.descriptor_set_group;
 import kataglyphis.vulkan.obj_material;
 import kataglyphis.vulkan.mesh;
 import kataglyphis.vulkan.texture;
@@ -94,6 +95,8 @@ class Model
     /// cleanUp waits for this before it frees what the upload still writes.
     void setUploadTicket(UploadTicket ticket) { uploadTicket = std::move(ticket); }
     void addTexture(Texture &&newTexture, GltfSamplerDesc samplerDesc = {});
+    /// One set of textures per mesh, once every texture and mesh is in; nothing where the shaders index an array.
+    void createDrawTextureSets();
 
     ~Model();
 
@@ -116,6 +119,8 @@ class Model
 
     std::vector<Texture> modelTextures;
     std::vector<vk::Sampler> modelTextureSamplers;
+    // Set i is mesh i's; see createDrawTextureSets.
+    DescriptorSetGroup drawTextureSets;
 
     // Backing storage for the samplers this Model actually created (and
     // therefore owns and must destroy). Distinct from modelTextureSamplers,

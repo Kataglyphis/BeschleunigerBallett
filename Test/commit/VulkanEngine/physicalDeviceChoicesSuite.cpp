@@ -148,8 +148,8 @@ TEST(PhysicalDeviceChoicesUnit, MaterialShadersTakeTheUniformTwinExactlyWhenNonU
     dynamic.shaderSampledImageArrayDynamicIndexing = VK_TRUE;
     vk::PhysicalDeviceVulkan12Features offered{};
     offered.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
-    EXPECT_EQ(materialTextureIndexingFor(dynamic, offered), MaterialTextureIndexing::NonUniform);
-    EXPECT_EQ(materialTextureIndexingFor(dynamic, offered, true), MaterialTextureIndexing::Uniform)
+    EXPECT_EQ(materialTextureIndexingFor(dynamic, offered, true), MaterialTextureIndexing::NonUniform);
+    EXPECT_EQ(materialTextureIndexingFor(dynamic, offered, true, true), MaterialTextureIndexing::Uniform)
       << "the goldens' knob must load the twins on a device that has both features";
 
     // Other descriptor-indexing bits do not stand in for the sampled-image one; descriptorIndexing would imply it.
@@ -159,30 +159,64 @@ TEST(PhysicalDeviceChoicesUnit, MaterialShadersTakeTheUniformTwinExactlyWhenNonU
     others.shaderStorageBufferArrayNonUniformIndexing = VK_TRUE;
     others.shaderStorageImageArrayNonUniformIndexing = VK_TRUE;
     others.descriptorBindingPartiallyBound = VK_TRUE;
-    EXPECT_EQ(materialTextureIndexingFor(dynamic, others), MaterialTextureIndexing::Uniform);
-    EXPECT_EQ(
-      materialTextureIndexingFor(dynamic, vk::PhysicalDeviceVulkan12Features{}), MaterialTextureIndexing::Uniform);
+    EXPECT_EQ(materialTextureIndexingFor(dynamic, others, true), MaterialTextureIndexing::Uniform);
+    EXPECT_EQ(materialTextureIndexingFor(dynamic, vk::PhysicalDeviceVulkan12Features{}, true),
+      MaterialTextureIndexing::Uniform);
 }
 
-TEST(PhysicalDeviceChoicesUnit, ADeviceWithoutDynamicSampledImageIndexingHasNoValidMaterialVariant)
+TEST(PhysicalDeviceChoicesUnit, ADeviceThatCannotIndexTheTextureArraysTakesOneSetPerDraw)
 {
     using Kataglyphis::MaterialTextureIndexing;
     using Kataglyphis::materialTextureIndexingFor;
     // v3dv's shape (V3D 7.1, Mesa 26.2): every descriptor-indexing bit and dynamic sampled-image indexing are false.
     const vk::PhysicalDeviceFeatures v3dv{};
     const vk::PhysicalDeviceVulkan12Features v3dv12{};
-    EXPECT_EQ(materialTextureIndexingFor(v3dv, v3dv12), MaterialTextureIndexing::None);
-    EXPECT_EQ(materialTextureIndexingFor(v3dv, v3dv12, true), MaterialTextureIndexing::None)
-      << "the knob must not hide a device that cannot take either variant";
+    EXPECT_EQ(materialTextureIndexingFor(v3dv, v3dv12, true), MaterialTextureIndexing::DrawSet);
+    EXPECT_EQ(materialTextureIndexingFor(v3dv, v3dv12, true, true), MaterialTextureIndexing::DrawSet)
+      << "the knob must not pick a variant the device cannot load";
 
     // Non-uniform indexing alone does not help: a non-uniform index is a variable index first.
     vk::PhysicalDeviceVulkan12Features nonUniformOnly{};
     nonUniformOnly.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
-    EXPECT_EQ(materialTextureIndexingFor(v3dv, nonUniformOnly), MaterialTextureIndexing::None);
+    EXPECT_EQ(materialTextureIndexingFor(v3dv, nonUniformOnly, true), MaterialTextureIndexing::DrawSet);
 
-    // The nearest variant still loads, so the device runs what its driver tolerates.
-    EXPECT_EQ(Kataglyphis::materialShaderPath("rasterizer/rasterizer.fs_main.spv", MaterialTextureIndexing::None),
-      "rasterizer/rasterizer_uniform_index.fs_main.spv");
+    // Both features, but no room for the arrays: a layout that declares them is invalid whatever the shader indexes.
+    vk::PhysicalDeviceFeatures dynamic{};
+    dynamic.shaderSampledImageArrayDynamicIndexing = VK_TRUE;
+    EXPECT_EQ(materialTextureIndexingFor(dynamic, nonUniformOnly, false), MaterialTextureIndexing::DrawSet);
+
+    EXPECT_EQ(Kataglyphis::materialShaderPath("rasterizer/rasterizer.fs_main.spv", MaterialTextureIndexing::DrawSet),
+      "rasterizer/rasterizer_draw_textures.fs_main.spv");
+}
+
+TEST(PhysicalDeviceChoicesUnit, LimitToV3dvTakesAwayWhatARaspberryPi5Lacks)
+{
+    vk::PhysicalDeviceFeatures core{};
+    core.shaderInt64 = VK_TRUE;
+    core.shaderSampledImageArrayDynamicIndexing = VK_TRUE;
+    core.imageCubeArray = VK_TRUE;
+    vk::PhysicalDeviceVulkan12Features features12{};
+    features12.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
+    features12.descriptorIndexing = VK_TRUE;
+    features12.runtimeDescriptorArray = VK_TRUE;
+    features12.descriptorBindingPartiallyBound = VK_TRUE;
+    features12.bufferDeviceAddress = VK_TRUE;
+    vk::PhysicalDeviceLimits limits{};
+    limits.maxPerStageDescriptorSampledImages = 1000000;
+    limits.maxPerStageDescriptorSamplers = 8;
+    Kataglyphis::limitToV3dv(core, features12, limits);
+
+    EXPECT_FALSE(core.shaderInt64);
+    EXPECT_FALSE(core.shaderSampledImageArrayDynamicIndexing);
+    EXPECT_FALSE(features12.shaderSampledImageArrayNonUniformIndexing);
+    EXPECT_FALSE(features12.descriptorIndexing);
+    EXPECT_FALSE(features12.runtimeDescriptorArray);
+    EXPECT_FALSE(features12.descriptorBindingPartiallyBound);
+    EXPECT_EQ(limits.maxPerStageDescriptorSampledImages, 16U);
+    EXPECT_EQ(limits.maxPerStageDescriptorSamplers, 8U) << "a device that offers less must keep its own limit";
+    // What v3dv does offer stays, or the knob would test a device that does not exist.
+    EXPECT_TRUE(core.imageCubeArray);
+    EXPECT_TRUE(features12.bufferDeviceAddress);
 }
 
 TEST(PhysicalDeviceChoicesUnit, TheUniformTwinKeepsTheDirectoryAndEntryAndSuffixesTheStem)
@@ -213,12 +247,12 @@ TEST(PhysicalDeviceChoicesUnit, EachMaterialChoiceLogsTheFeatureItLacks)
     using Kataglyphis::materialTextureIndexingLogLine;
     const std::string_view non_uniform = materialTextureIndexingLogLine(MaterialTextureIndexing::NonUniform);
     const std::string_view uniform = materialTextureIndexingLogLine(MaterialTextureIndexing::Uniform);
-    const std::string_view none = materialTextureIndexingLogLine(MaterialTextureIndexing::None);
+    const std::string_view draw_set = materialTextureIndexingLogLine(MaterialTextureIndexing::DrawSet);
     EXPECT_NE(uniform.find("shaderSampledImageArrayNonUniformIndexing"), std::string_view::npos);
     EXPECT_EQ(non_uniform.find("shaderSampledImageArrayNonUniformIndexing"), std::string_view::npos);
-    EXPECT_NE(none.find("shaderSampledImageArrayDynamicIndexing"), std::string_view::npos);
-    EXPECT_NE(none.find("no valid variant"), std::string_view::npos);
-    EXPECT_EQ(uniform.find("no valid variant"), std::string_view::npos);
+    EXPECT_NE(draw_set.find("shaderSampledImageArrayDynamicIndexing"), std::string_view::npos);
+    EXPECT_NE(draw_set.find("ray and path tracing, which need the arrays, are off"), std::string_view::npos);
+    EXPECT_EQ(uniform.find("are off"), std::string_view::npos);
     EXPECT_NE(uniform, non_uniform);
 }
 

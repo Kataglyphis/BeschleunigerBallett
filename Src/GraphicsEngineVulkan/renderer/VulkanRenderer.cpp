@@ -12,6 +12,7 @@ module;
 #include "common/host_device_shared_vars.hpp"
 #include "renderer/ColorTableFile.hpp"
 #include "renderer/FrameRetireQueue.hpp"
+#include "renderer/MaterialPassBindings.hpp"
 #include "renderer/PathTracingHistory.hpp"
 #include "renderer/SwapChainDetails.hpp"
 #include "renderer/TemporalScene.hpp"
@@ -27,6 +28,7 @@ module;
 #include "scene/sky_box/SkyUniforms.hpp"
 #include "scene/sky_box/SkyVisibility.hpp"
 #include "spdlog/spdlog.h"
+#include "vulkan_base/PhysicalDeviceChoices.hpp"
 #include <optional>
 
 #include <cmath>
@@ -176,15 +178,8 @@ Kataglyphis::VulkanRenderer::VulkanRenderer(Kataglyphis::Frontend::Window *in_wi
 
     initDescriptorResources();
 
-    std::array<vk::DescriptorSetLayout, 1> const descriptor_set_layouts_rasterizer = {
-        sharedRenderDescriptors.getLayout()
-    };
-    std::array<vk::DescriptorSetLayout, 2> const descriptor_set_layouts_deferred = {
-        sharedRenderDescriptors.getLayout(), gbufferDescriptors.getLayout()
-    };
-
-    rasterizer.init(device, descriptor_set_layouts_rasterizer);
-    deferredRasterizer.init(device, descriptor_set_layouts_deferred);
+    rasterizer.init(device, materialPassLayouts());
+    deferredRasterizer.init(device, deferredGeometryLayouts(), deferredLightingLayouts());
     createSceneColor();
     createPictureTarget();
     // The drawn raster path's targets only; a switch to the other path frees them.
@@ -968,7 +963,8 @@ void Kataglyphis::VulkanRenderer::reinitShadowMapForCurrentSettings()
       cascade_count,
       sharedRenderDescriptors.getLayout(),
       vulkanSwapChain.getNumberSwapChainImages(),
-      graphics_command_pool.get());
+      graphics_command_pool.get(),
+      drawTextureLayout.getLayout());
     dirShadowMap.createGraphicsPipeline();
 
     // The pipeline was seeded from stale cascadeData; re-seed every image once updateUniforms() has run.
@@ -978,7 +974,10 @@ void Kataglyphis::VulkanRenderer::reinitShadowMapForCurrentSettings()
 void Kataglyphis::VulkanRenderer::reinitPunctualShadows()
 {
     punctualShadows.cleanUp();
-    punctualShadows.init(device, sharedRenderDescriptors.getLayout(), vulkanSwapChain.getNumberSwapChainImages());
+    punctualShadows.init(device,
+      sharedRenderDescriptors.getLayout(),
+      vulkanSwapChain.getNumberSwapChainImages(),
+      drawTextureLayout.getLayout());
     punctualShadows.createGraphicsPipeline();
     punctualShadows.setSlots(punctualShadowSlots);
 }
@@ -1342,12 +1341,8 @@ void Kataglyphis::VulkanRenderer::registerBuiltInStages()
         }
     };
     built_in[1].shaderHotReload = [this] {
-        std::array<vk::DescriptorSetLayout, 1> const descriptor_set_layouts = { sharedRenderDescriptors.getLayout() };
-        rasterizer.shaderHotReload(descriptor_set_layouts);
-        std::array<vk::DescriptorSetLayout, 2> const descriptor_set_layouts_deferred = {
-            sharedRenderDescriptors.getLayout(), gbufferDescriptors.getLayout()
-        };
-        deferredRasterizer.shaderHotReload(descriptor_set_layouts_deferred);
+        rasterizer.shaderHotReload(materialPassLayouts());
+        deferredRasterizer.shaderHotReload(deferredGeometryLayouts(), deferredLightingLayouts());
         // SSAO records inside the raster paths, before their lighting.
         ssaoStage.shaderHotReload();
         // The sky draws inside the main stage's passes.
@@ -2014,6 +2009,8 @@ void Kataglyphis::VulkanRenderer::updateAllDescriptorSets()
 void Kataglyphis::VulkanRenderer::cleanUpDescriptorResources()
 {
     sharedRenderDescriptors.cleanUp();
+    drawTextureLayout.cleanUp();
+    emptySetLayout.cleanUp();
     postDescriptors.cleanUp();
     gbufferDescriptors.cleanUp();
 }
@@ -3187,87 +3184,15 @@ void Kataglyphis::VulkanRenderer::updateRaytracingDescriptorSets()
 
 void Kataglyphis::VulkanRenderer::createSharedRenderDescriptorResources()
 {
-    // Only a warning: MAX_TEXTURE_COUNT is a shader constant, so shrinking the host array would desync them.
-    if (const uint32_t max_sampled_images = device->getMaxPerStageDescriptorSampledImages();
-      max_sampled_images < static_cast<uint32_t>(MAX_TEXTURE_COUNT)) {
-        spdlog::critical(
-          "Device maxPerStageDescriptorSampledImages ({}) is below MAX_TEXTURE_COUNT ({}) - texture binding may fail.",
-          max_sampled_images,
-          MAX_TEXTURE_COUNT);
+    const bool indexed_textures = device->materialTextureIndexing() != MaterialTextureIndexing::DrawSet;
+    sharedRenderDescriptors.addBindings(
+      VulkanRendererInternals::sharedRenderBindings(device->supportsHardwareAcceleratedRRT(), indexed_textures));
+    if (!indexed_textures) {
+        drawTextureLayout.addBindings(VulkanRendererInternals::drawTextureBindings());
+        drawTextureLayout.createLayoutOnly(device, "draw textures");
+        emptySetLayout.createLayoutOnly(device, "empty set");
+        logDrawSetStageTextures();
     }
-    if (const uint32_t max_samplers = device->getMaxPerStageDescriptorSamplers();
-      max_samplers < static_cast<uint32_t>(MAX_TEXTURE_COUNT)) {
-        spdlog::critical(
-          "Device maxPerStageDescriptorSamplers ({}) is below MAX_TEXTURE_COUNT ({}) - texture binding may fail.",
-          max_samplers,
-          MAX_TEXTURE_COUNT);
-    }
-
-    const bool raytracing_available = device->supportsHardwareAcceleratedRRT();
-
-    // eFragment: deferred lighting rebuilds positions from depth. eCompute: the clouds' and the fog's compute passes.
-    vk::ShaderStageFlags global_ubo_stages =
-      vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment | vk::ShaderStageFlagBits::eCompute;
-    vk::ShaderStageFlags scene_ubo_stages = global_ubo_stages;
-    vk::ShaderStageFlags object_description_stages =
-      vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment;
-    vk::ShaderStageFlags sampler_stages = vk::ShaderStageFlagBits::eFragment;
-    vk::ShaderStageFlags textures_stages = vk::ShaderStageFlagBits::eFragment;
-    vk::ShaderStageFlags punctual_light_stages = vk::ShaderStageFlagBits::eFragment;
-    vk::ShaderStageFlags ambient_map_stages = vk::ShaderStageFlagBits::eFragment;
-    // eCompute: the fog's volume takes the shadows of both the cascades and the clouds.
-    const vk::ShaderStageFlags shadow_map_stages =
-      vk::ShaderStageFlagBits::eFragment | vk::ShaderStageFlagBits::eCompute;
-    vk::ShaderStageFlags cloud_shadow_stages = shadow_map_stages;
-    vk::ShaderStageFlags fog_volume_stages = vk::ShaderStageFlagBits::eFragment;
-    vk::ShaderStageFlags sky_visibility_stages = vk::ShaderStageFlagBits::eFragment;
-
-    if (raytracing_available) {
-        global_ubo_stages |= vk::ShaderStageFlagBits::eRaygenKHR;
-        scene_ubo_stages |= vk::ShaderStageFlagBits::eRaygenKHR | vk::ShaderStageFlagBits::eClosestHitKHR;
-        object_description_stages |= vk::ShaderStageFlagBits::eClosestHitKHR | vk::ShaderStageFlagBits::eAnyHitKHR
-                                     | vk::ShaderStageFlagBits::eCompute;
-        sampler_stages |= vk::ShaderStageFlagBits::eClosestHitKHR | vk::ShaderStageFlagBits::eAnyHitKHR
-                          | vk::ShaderStageFlagBits::eCompute;
-        textures_stages |= vk::ShaderStageFlagBits::eClosestHitKHR | vk::ShaderStageFlagBits::eAnyHitKHR
-                           | vk::ShaderStageFlagBits::eCompute;
-        punctual_light_stages |= vk::ShaderStageFlagBits::eClosestHitKHR | vk::ShaderStageFlagBits::eCompute;
-        // eCompute: a path-traced bounce that misses reads the prefiltered map's sharpest level.
-        ambient_map_stages |= vk::ShaderStageFlagBits::eClosestHitKHR | vk::ShaderStageFlagBits::eCompute;
-        // The ray tracer's closest hit and the path tracer's compute kernel dim the sun by the clouds too.
-        cloud_shadow_stages |= vk::ShaderStageFlagBits::eClosestHitKHR;
-        fog_volume_stages |= vk::ShaderStageFlagBits::eRaygenKHR;
-        sky_visibility_stages |= vk::ShaderStageFlagBits::eClosestHitKHR;
-    }
-
-    sharedRenderDescriptors.addBinding(globalUBO_BINDING, vk::DescriptorType::eUniformBuffer, 1, global_ubo_stages)
-      .addBinding(sceneUBO_BINDING, vk::DescriptorType::eUniformBuffer, 1, scene_ubo_stages)
-      .addBinding(OBJECT_DESCRIPTION_BINDING, vk::DescriptorType::eStorageBuffer, 1, object_description_stages)
-      .addBinding(
-        TEXTURES_BINDING, vk::DescriptorType::eSampledImage, static_cast<uint32_t>(MAX_TEXTURE_COUNT), textures_stages)
-      .addBinding(
-        SAMPLER_BINDING, vk::DescriptorType::eSampler, static_cast<uint32_t>(MAX_TEXTURE_COUNT), sampler_stages)
-      // Cascaded shadow map array, consumed by the raster paths' lighting and the fog's volume.
-      .addBinding(SHADOW_MAP_BINDING, vk::DescriptorType::eCombinedImageSampler, 1, shadow_map_stages)
-      .addBinding(PUNCTUAL_LIGHTS_BINDING, vk::DescriptorType::eStorageBuffer, 1, punctual_light_stages)
-      // The punctual lights' cube shadow maps, sampled by the forward and deferred lighting shaders.
-      .addBinding(
-        PUNCTUAL_SHADOW_MAP_BINDING, vk::DescriptorType::eCombinedImageSampler, 1, vk::ShaderStageFlagBits::eFragment)
-      // The skybox's baked environment, read by the raster and traced modes' ambient term and the path tracer's bounce sky.
-      .addBinding(IBL_IRRADIANCE_BINDING, vk::DescriptorType::eCombinedImageSampler, 1, ambient_map_stages)
-      .addBinding(IBL_PREFILTERED_BINDING, vk::DescriptorType::eCombinedImageSampler, 1, ambient_map_stages)
-      .addBinding(IBL_BRDF_LUT_BINDING, vk::DescriptorType::eCombinedImageSampler, 1, ambient_map_stages)
-      // SSAO's occlusion, read by the forward and deferred lighting shaders' ambient term.
-      .addBinding(SSAO_BINDING, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eFragment)
-      // The raster lighting's tile-light grid; the traced modes loop over every light.
-      .addBinding(TILE_LIGHT_GRID_BINDING, vk::DescriptorType::eStorageBuffer, 1, vk::ShaderStageFlagBits::eFragment)
-      .addBinding(TILE_LIGHT_INDICES_BINDING, vk::DescriptorType::eStorageBuffer, 1, vk::ShaderStageFlagBits::eFragment)
-      // The clouds' optical depth towards the sun, which every lit pass reads (Clouds' cloud shadow map).
-      .addBinding(CLOUD_SHADOW_BINDING, vk::DescriptorType::eSampledImage, 1, cloud_shadow_stages)
-      // The share of the sun's light that reaches the fog (FogStage), which every pass that draws the scene reads.
-      .addBinding(FOG_VOLUME_BINDING, vk::DescriptorType::eCombinedImageSampler, 1, fog_volume_stages)
-      // How much sky each place sees, which every ambient term reads but the path tracer's, which finds it out itself.
-      .addBinding(SKY_VISIBILITY_BINDING, vk::DescriptorType::eCombinedImageSampler, 1, sky_visibility_stages);
 
     if (!sharedRenderDescriptors.create(device, "shared render", vulkanSwapChain.getNumberSwapChainImages())) {
         spdlog::error("Failed to create shared render descriptor resources!");
@@ -3276,6 +3201,45 @@ void Kataglyphis::VulkanRenderer::createSharedRenderDescriptorResources()
 
     // Other bindings are written once their resources exist.
     updateUBODescriptorSets();
+}
+
+void Kataglyphis::VulkanRenderer::logDrawSetStageTextures() const
+{
+    const StageTextures material = VulkanRendererInternals::drawSetMaterialPassTextures();
+    const StageTextures lighting = VulkanRendererInternals::drawSetLightingPassTextures();
+    const vk::PhysicalDeviceLimits &limits = device->getLimits();
+    const bool fits = fitsStage(material, limits) && fitsStage(lighting, limits);
+    // Critical, not a fallback: on a device below these counts a pass would have to go without one of its maps.
+    spdlog::log(fits ? spdlog::level::info : spdlog::level::critical,
+      "Textures a fragment stage sees: {} images and {} samplers in the material passes, {} and {} in deferred "
+      "lighting, of the device's {} and {}: {}",
+      material.sampledImages,
+      material.samplers,
+      lighting.sampledImages,
+      lighting.samplers,
+      limits.maxPerStageDescriptorSampledImages,
+      limits.maxPerStageDescriptorSamplers,
+      fits ? "no map is dropped" : "the raster passes do not fit it");
+}
+
+std::vector<vk::DescriptorSetLayout> Kataglyphis::VulkanRenderer::materialPassLayouts() const
+{
+    if (device->materialTextureIndexing() != MaterialTextureIndexing::DrawSet) {
+        return { sharedRenderDescriptors.getLayout() };
+    }
+    // Set 1 is the shadow passes' matrices and deferred lighting's G-buffer; these passes have none.
+    static_assert(DRAW_TEXTURE_SET == 2);
+    return { sharedRenderDescriptors.getLayout(), emptySetLayout.getLayout(), drawTextureLayout.getLayout() };
+}
+
+std::vector<vk::DescriptorSetLayout> Kataglyphis::VulkanRenderer::deferredLightingLayouts() const
+{ return { sharedRenderDescriptors.getLayout(), gbufferDescriptors.getLayout() }; }
+
+std::vector<vk::DescriptorSetLayout> Kataglyphis::VulkanRenderer::deferredGeometryLayouts() const
+{
+    // With a draw's six textures the G-buffer's five would not fit 16 images, and this pass only writes it.
+    return device->materialTextureIndexing() == MaterialTextureIndexing::DrawSet ? materialPassLayouts()
+                                                                                 : deferredLightingLayouts();
 }
 
 void Kataglyphis::VulkanRenderer::create_command_pool()
@@ -3452,6 +3416,8 @@ void Kataglyphis::VulkanRenderer::writeTexturesForImage(uint32_t image_index)
     }
 
     if (scene->getModelCount() == 0) { return; }
+    // Each model wrote its own textures into its draws' sets.
+    if (device->materialTextureIndexing() == MaterialTextureIndexing::DrawSet) { return; }
 
     // Model order must match assignTextureOffsets; both read Scene::getTextureCountPerModel().
     const Kataglyphis::FlattenedTexturePlan plan = Kataglyphis::planFlattenedTextureSlots(
@@ -3492,19 +3458,7 @@ void Kataglyphis::VulkanRenderer::writeTexturesForImage(uint32_t image_index)
 
 void Kataglyphis::VulkanRenderer::create_gbuffer_descriptor_resources()
 {
-    // Must match deferred.slang's GBUFFER_*_BINDING textures, which the lighting pass texel-fetches (no sampler).
-    static constexpr std::array<uint32_t, 5> kGBufferBindings = {
-        GBUFFER_NORMAL_BINDING,
-        GBUFFER_ALBEDO_BINDING,
-        GBUFFER_MATERIAL_BINDING,
-        GBUFFER_DEPTH_BINDING,
-        GBUFFER_DIELECTRIC_BINDING,
-    };
-    for (const uint32_t binding : kGBufferBindings) {
-        gbufferDescriptors.addBinding(
-          binding, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eFragment);
-    }
-
+    gbufferDescriptors.addBindings(VulkanRendererInternals::gbufferBindings());
     if (!gbufferDescriptors.create(device, "g-buffer", vulkanSwapChain.getNumberSwapChainImages())) {
         spdlog::error("Failed to create gbuffer descriptor resources!");
     }

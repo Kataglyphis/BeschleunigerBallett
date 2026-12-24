@@ -7,6 +7,7 @@ module;
 #include <vulkan/vulkan.hpp>
 
 #include "ObjectDescription.hpp"
+#include "common/host_device_shared_vars.hpp"
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
 
 module kataglyphis.vulkan.mesh_draw_recorder;
@@ -37,6 +38,7 @@ namespace {
         commandBuffer.pushConstants(
           pipelineLayout, pushConstantStages, 0, sizeof(PushConstantRasterizer), &pushConstant);
         setMeshCulling(commandBuffer, mesh, front_face);
+        bindDrawTextures(commandBuffer, pipelineLayout, mesh);
     }
 
 }// namespace
@@ -60,6 +62,22 @@ void Kataglyphis::VulkanRendererInternals::setMeshCulling(vk::CommandBuffer comm
     const vk::FrontFace other_face =
       modelFace == vk::FrontFace::eClockwise ? vk::FrontFace::eCounterClockwise : vk::FrontFace::eClockwise;
     commandBuffer.setFrontFace(mesh != nullptr && mesh->getWinding() == MeshWinding::Reversed ? other_face : modelFace);
+}
+
+void Kataglyphis::VulkanRendererInternals::bindDrawTextures(vk::CommandBuffer commandBuffer,
+  vk::PipelineLayout pipelineLayout,
+  const Mesh *mesh)
+{
+    if (mesh == nullptr) { return; }
+    const vk::DescriptorSet textures = mesh->getDrawTextureSet();
+    if (!textures) { return; }
+    commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eGraphics,
+      pipelineLayout,
+      static_cast<uint32_t>(DRAW_TEXTURE_SET),
+      1,
+      &textures,
+      0,
+      nullptr);
 }
 
 Kataglyphis::VulkanRendererInternals::MeshDrawStats Kataglyphis::VulkanRendererInternals::recordSceneMeshDraws(
