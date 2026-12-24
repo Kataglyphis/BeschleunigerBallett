@@ -35,8 +35,7 @@ auto saveRadianceHdr(const std::filesystem::path &path,
     }
     const std::u8string name = path.u8string();
     const std::vector<std::uint8_t> bytes(name.begin(), name.end());
-    return std::string(reference::save_hdr(
-      { bytes.data(), bytes.size() }, width, height, { rgb.data(), rgb.size() }));
+    return std::string(reference::save_hdr({ bytes.data(), bytes.size() }, width, height, { rgb.data(), rgb.size() }));
 }
 
 }// namespace Kataglyphis

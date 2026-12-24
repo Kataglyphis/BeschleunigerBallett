@@ -178,8 +178,9 @@ TEST(PathTracingDispatchUnit, TheAccumulatedCountSaturates)
     for (const PathTracingDispatch &d : planPathTracingDispatches(16, 16, 8, 1, kPast)) {
         EXPECT_EQ(d.accumulated, std::numeric_limits<uint32_t>::max());
     }
-    // Degenerate input still plans one sample over one pixel.
+    // Degenerate input still plans one dispatch over one pixel.
     const std::vector<PathTracingDispatch> empty = planPathTracingDispatches(0, 0, 0, 0, 0);
     ASSERT_EQ(empty.size(), 1U);
-    EXPECT_EQ(empty[0].width * empty[0].height * empty[0].samples, 1U);
+    EXPECT_EQ(empty[0].width * empty[0].height, 1U);
+    EXPECT_EQ(empty[0].samples, 0U);
 }

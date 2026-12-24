@@ -627,7 +627,8 @@ TEST(BuildIntegrity, PathTracingTakesTheRustTracersPlanDefaultsAndRows)
                                                       << "' row with the Rust hover text '" << (*it)[2].str() << "'";
     }
     EXPECT_EQ(rows_found, 6U) << "renderer.rs's path_tracing() changed its rows - the scan or this list needs updating";
-    ASSERT_TRUE(std::regex_search(*settings, match, std::regex(R"(CLAMP_SAMPLE: RangeInclusive<f32> = ([\d.]+)\.\.=([\d.]+);)")))
+    ASSERT_TRUE(
+      std::regex_search(*settings, match, std::regex(R"(CLAMP_SAMPLE: RangeInclusive<f32> = ([\d.]+)\.\.=([\d.]+);)")))
       << "settings.rs has no CLAMP_SAMPLE - the scan broke";
     EXPECT_NE(
       gui->find("&guiRendererSharedVars.pathTracingClampSample, " + match[1].str() + "F, " + match[2].str() + "F"),
