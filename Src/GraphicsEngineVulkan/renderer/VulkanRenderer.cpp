@@ -4,6 +4,7 @@ module;
 #include "common/FrameSubmitHelper.hpp"
 #include "common/GuiModelTransform.hpp"
 #include "common/ImageBarrierHelper.hpp"
+#include "common/ReferencePicture.hpp"
 #include "common/ResultReturningCalls.hpp"
 #include "common/SceneUboMarshal.hpp"
 #include "common/Shot.hpp"
@@ -673,6 +674,7 @@ void Kataglyphis::VulkanRenderer::updateStateDueToUserInput(const RenderSettings
     // The editor's Restart accumulation: the next path-traced frame starts the mean over.
     if (settings.renderer.pathTracingRestartRequested) { pathTracingAccumulatedSamples = 0; }
     handleScreenshotRequest(settings.renderer);
+    if (settings.renderer.hdr_save_requested) { hdrSave.request(); }
     if (!ensureRasterPathTargets() || !ensureFeatureTargets() || !applyRenderScale()) {
         feedback = output;
         return;
@@ -1372,6 +1374,7 @@ void Kataglyphis::VulkanRenderer::drawFrame(const RenderSettings &settings, Rend
     drawFrameImpl();
     // After the present, so the frame F12 was pressed in is on screen before the shot holds the next one up.
     if (std::exchange(screenshotQueued, false)) { renderScreenshot(); }
+    if (hdrSave.isPending()) { writeHdrSave(); }
     feedback = output;
 }
 
@@ -1471,6 +1474,7 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
     // Reset for this frame's submit below, so the copies it guarded are marked finished first.
     frameCapture.fenceWaited(frameSync.inFlightFence());
     hdrCapture.fenceWaited(frameSync.inFlightFence());
+    hdrSave.fenceWaited(frameSync.inFlightFence());
     bloomCapture.fenceWaited(frameSync.inFlightFence());
 
     uint32_t image_index = 0;
@@ -1605,6 +1609,7 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
     // takeCapturedFrame() waits on this frame's in-flight fence.
     frameCapture.bindSubmitFence(frameSync.inFlightFence());
     hdrCapture.bindSubmitFence(frameSync.inFlightFence());
+    hdrSave.bindSubmitFence(frameSync.inFlightFence());
     bloomCapture.bindSubmitFence(frameSync.inFlightFence());
     exposureStage.bindCaptureFence(frameSync.inFlightFence());
 
@@ -1676,6 +1681,7 @@ bool Kataglyphis::VulkanRenderer::recreateSwapChain()
     // createSynchronization() recreates every fence; after waitIdle the captured pixels stay readable.
     frameCapture.invalidateFence();
     hdrCapture.invalidateFence();
+    hdrSave.invalidateFence();
     bloomCapture.invalidateFence();
     exposureStage.invalidateCaptureFence();
 
@@ -1971,8 +1977,9 @@ bool Kataglyphis::VulkanRenderer::record_commands(uint32_t image_index,
         frameCapture.record(device, commandBuffer, vulkanSwapChain, image_index, device_lost_detected);
     }
     // The scene radiance post just read, still RGBA16F: a value past fp16's range shows here, not in the 8-bit frame.
-    if (hdrCapture.isArmed()) {
-        hdrCapture.recordImage(device,
+    for (FrameCapture *const capture : { &hdrCapture, &hdrSave }) {
+        if (!capture->isArmed()) { continue; }
+        capture->recordImage(device,
           commandBuffer,
           sceneColor.getImage(),
           sceneExtent(),
@@ -2437,7 +2444,22 @@ void Kataglyphis::VulkanRenderer::abandonUnsubmittedCaptures()
 {
     frameCapture.abandonUnsubmitted();
     hdrCapture.abandonUnsubmitted();
+    // A dropped frame must not swallow the click.
+    if (hdrSave.abandonUnsubmitted()) { hdrSave.request(); }
     bloomCapture.abandonUnsubmitted();
+}
+
+void Kataglyphis::VulkanRenderer::writeHdrSave()
+{
+    uint32_t width = 0;
+    uint32_t height = 0;
+    std::vector<uint8_t> texels = hdrSave.take(device, device_lost_detected, width, height);
+    reportDeviceLossOnce();
+    if (texels.empty()) {
+        spdlog::error("The scene's light was not read back; no .hdr file was saved.");
+        return;
+    }
+    screenshotWriter.writeHdr(screenshotDirectory, std::move(texels), width, height);
 }
 
 void Kataglyphis::VulkanRenderer::waitForScreenshots() { screenshotWriter.wait(); }
@@ -2615,6 +2637,7 @@ void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffe
             sceneUBO.sunDisk.x,
             rendererSettings.pathTracingSamplesPerPixel,
             rendererSettings.pathTracingMaxBounces,
+            rendererSettings.pathTracingClampSample,
             { .mode = skyMode, .revision = computedSky.revision() },
             furnace,
             sceneUBO.fog,
@@ -2626,12 +2649,16 @@ void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffe
 
         const Kataglyphis::VulkanRendererInternals::PathTracingFrame frame{
             .accumulated = pathTracingAccumulatedSamples,
-            .samples_per_pixel = static_cast<uint32_t>(std::max(rendererSettings.pathTracingSamplesPerPixel, 1)),
+            .samples_per_pixel = Kataglyphis::referenceFrameSamples(
+              static_cast<uint32_t>(std::max(rendererSettings.pathTracingSamplesPerPixel, 1)),
+              pathTracingAccumulatedSamples,
+              static_cast<uint32_t>(std::max(rendererSettings.pathTracingTargetSamples, 0))),
             .max_bounces = static_cast<uint32_t>(std::max(rendererSettings.pathTracingMaxBounces, 1)),
             .furnace = furnace,
             .trace_cloud_depth = clouds_enabled,
             .sky_mode = skyMode,
             .skybox_yaw = skyBox.skyYaw(glm::vec3(sceneUBO.dirLight.direction)),
+            .clamp_sample = std::max(rendererSettings.pathTracingClampSample, 0.0F),
         };
         gpuTiming.writeTimestamp(commandBuffer, GpuTimedPass::PathTrace, true);
         pathTracing.recordCommands(commandBuffer,

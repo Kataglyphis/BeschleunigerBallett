@@ -56,7 +56,7 @@ constexpr auto pathTracingSamplesPerDispatch(uint32_t samples,
     return std::min(static_cast<uint32_t>(fit), std::max(samples, 1U));
 }
 
-// The frame's dispatches: every pixel gets `samples` more after `accumulated`, chunk by chunk, each over every tile.
+// `samples` more for every pixel after `accumulated`, chunk by chunk, each over every tile; 0: one dispatch shows the mean.
 inline auto planPathTracingDispatches(uint32_t width,
   uint32_t height,
   uint32_t samples,
@@ -66,10 +66,10 @@ inline auto planPathTracingDispatches(uint32_t width,
 {
     width = std::max(width, 1U);
     height = std::max(height, 1U);
-    samples = std::max(samples, 1U);
     constexpr uint64_t kMaxAccumulated = std::numeric_limits<uint32_t>::max();
     // A frame whose every sample fits the budget is one dispatch; dividing keeps the test exact in integers.
-    if (uint64_t{ width } * height <= budget / (uint64_t{ samples } * std::max(segments_per_sample, 1U))) {
+    if (samples == 0U
+        || uint64_t{ width } * height <= budget / (uint64_t{ samples } * std::max(segments_per_sample, 1U))) {
         return std::vector<PathTracingDispatch>{ PathTracingDispatch{ .x = 0,
           .y = 0,
           .width = width,

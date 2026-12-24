@@ -46,6 +46,8 @@ struct PushConstantPathTracing
     float sky_mode;
     // The photo sky's yaw about up: a camera miss turns its cube map lookup by it.
     float skybox_yaw;
+    // The brightest a sample may be, hdr_safe.slang's clamp_sample; 0 turns the firefly clamp off.
+    float clamp_sample;
 };
 
 [vk::binding(globalUBO_BINDING, 0)] ConstantBuffer<GlobalUBO> globalUBO;
@@ -193,7 +195,9 @@ void path_tracing_main(uint3 tid : SV_DispatchThreadID)
     probe.ray.tmax = centre.length;
 
     float3 summedColor = float3(0.0);
-    for (uint sampleIdx = 0u; sampleIdx < pc_ray.samples; sampleIdx++)
+    // A done picture adds no sample, but the clouds still read its depth: one probe path, whose light is dropped.
+    uint paths = max(pc_ray.samples, depthWanted ? 1u : 0u);
+    for (uint sampleIdx = 0u; sampleIdx < paths; sampleIdx++)
     {
         // The sample's index in the mean picks its numbers, so tiles and chunks never change what a pixel draws.
         PathRng rngState = path_rng_seed(pixelIndex, pc_ray.accumulated + sampleIdx);
@@ -207,7 +211,9 @@ void path_tracing_main(uint3 tid : SV_DispatchThreadID)
         segment.direction = camera.direction;
         segment.tmax = camera.length;
         // One NaN or Inf sample would poison the running mean until the next reset.
-        summedColor += hdr_safe(trace_path(scene, segment, pc_ray.max_bounces, rngState, probe));
+        float3 radiance = trace_path(scene, segment, pc_ray.max_bounces, rngState, probe);
+        if (sampleIdx < pc_ray.samples)
+            summedColor += clamp_sample(hdr_safe(radiance), pc_ray.clamp_sample);
         probe.wanted = false;
     }
 
@@ -221,7 +227,11 @@ void path_tracing_main(uint3 tid : SV_DispatchThreadID)
     // The running mean weighs every sample alike, however the frames and their dispatches split them.
     float before = float(pc_ray.accumulated);
     float3 previous = pc_ray.accumulated > 0u ? accumulationImage[pixel].rgb : float3(0.0);
-    float3 mean = (previous * before + summedColor) / (before + float(pc_ray.samples));
-    accumulationImage[pixel] = float4(mean, 1.0);
+    float3 mean = previous;
+    if (pc_ray.samples > 0u)
+    {
+        mean = (previous * before + summedColor) / (before + float(pc_ray.samples));
+        accumulationImage[pixel] = float4(mean, 1.0);
+    }
     image[pixel] = float4(hdr_safe(mean), 1.0);
 }
