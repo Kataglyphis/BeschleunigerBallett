@@ -3,6 +3,7 @@
 #include "ScopedLogCapture.hpp"
 #include "ScopedTempDir.hpp"
 #include "common/Globals.hpp"
+#include "renderer/DebugView.hpp"
 #include "renderer/PathTracingDispatch.hpp"
 
 #include <algorithm>
