@@ -219,7 +219,7 @@ constexpr auto materialTextureIndexingLogLine(MaterialTextureIndexing indexing) 
 // How a scene's draws can come from the GPU: a call that reads its own count, one that reads every record, or neither.
 enum class IndirectDraws : std::uint8_t { None, Whole, Counted };
 
-// A record names its mesh by its first instance, and a call's draws share their textures. The switches imitate lesser devices.
+// A record names its mesh by its first instance; a call's draws share their textures. The switches imitate lesser devices.
 constexpr auto indirectDrawsFor(const vk::PhysicalDeviceFeatures &core,
   const vk::PhysicalDeviceVulkan12Features &features12,
   MaterialTextureIndexing textures,
