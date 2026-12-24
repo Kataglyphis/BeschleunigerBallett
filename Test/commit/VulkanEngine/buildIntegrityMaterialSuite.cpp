@@ -214,6 +214,39 @@ TEST(BuildIntegrity, EveryBaseColourSampleIsScaledByTheMaterialFactor)
                                     << joinViolations(violations);
 }
 
+// Clearcoat, sheen and anisotropy reach a mode only through the shared layered functions; brdf_direct alone drops them.
+TEST(BuildIntegrity, EveryLitPassShadesAMaterialsLayers)
+{
+    const auto shader = [](const char *relative) {
+        const auto text = readFileText(slangRoot() / relative);
+        EXPECT_TRUE(text.has_value()) << "missing " << relative;
+        return text.value_or(std::string{});
+    };
+    for (const char *relative :
+      { "rasterizer/rasterizer.slang", "raytracing/raytrace.rchit.slang", "common/punctual_lights.slang" }) {
+        const std::string text = shader(relative);
+        EXPECT_NE(text.find("layered_direct("), std::string::npos) << relative << " lights the bare surface alone";
+        EXPECT_EQ(text.find("brdf_direct("), std::string::npos) << relative << " lights a surface past its layers";
+    }
+    for (const char *relative : { "rasterizer/rasterizer.slang", "raytracing/raytrace.rchit.slang" }) {
+        const std::string text = shader(relative);
+        EXPECT_NE(text.find("layers_toward(layers, "), std::string::npos) << relative << " never fits its layers";
+        EXPECT_NE(text.find("* coat_transmission(layers)"), std::string::npos)
+          << relative << " emits through a coat undimmed";
+    }
+    for (const char *relative : { "rasterizer/rasterizer.slang", "common/traced_hit.slang" }) {
+        EXPECT_NE(shader(relative).find("material_layers(material.lobes, material.sheen, "), std::string::npos)
+          << relative << " does not read the material's rows";
+    }
+    EXPECT_NE(shader("common/ambient_maps.slang").find("return layered_ambient(maps, "), std::string::npos)
+      << "the sky lights the bare surface alone";
+    // The G-buffer has no texel for them, so its surfaces are bare and DeferredRasterizer draws the layered ones again.
+    EXPECT_NE(shader("deferred/deferred.slang").find("surface.layers = no_layers();"), std::string::npos);
+    const auto renderer = readFileText(repoRoot() / "Src/GraphicsEngineVulkan/renderer/DeferredRasterizer.cpp");
+    ASSERT_TRUE(renderer.has_value());
+    EXPECT_NE(renderer->find("MeshChoice::Layered"), std::string::npos) << "deferred loses the layers";
+}
+
 // f0 = mix(0.04, albedo, metallic); a literal 0.0 there renders every metal as a dielectric.
 TEST(BuildIntegrity, NoShadingPathPinsMetallicToZero)
 {
@@ -324,7 +357,7 @@ TEST(BuildIntegrity, EmissiveIsConsumedByEveryShadingPath)
     const auto rasterizer_text_opt = readFileText(rasterizer_path);
     ASSERT_TRUE(rasterizer_text_opt.has_value()) << "could not open " << rasterizer_path.string();
     const std::string &rasterizer_text = *rasterizer_text_opt;
-    EXPECT_NE(rasterizer_text.find("resolved_emission(obj, material, In.texCoords, mipBias)),"), std::string::npos)
+    EXPECT_NE(rasterizer_text.find("emitted = resolved_emission(obj, material, In.texCoords"), std::string::npos)
       << "rasterizer.slang no longer uses resolved_emission(). " << kFailureMessage;
 
     const fs::path deferred_path = repo_root / "Resources/ShadersSlang/deferred/deferred.slang";

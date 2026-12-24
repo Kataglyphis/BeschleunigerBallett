@@ -17,6 +17,7 @@ import scene_depth;
 import scene_fog;
 import screen_occlusion;
 import specular_aa;
+import surface_lighting;
 import vertex_pose;
 
 // Defined by deferred_uniform_index.slang, the build for a device without non-uniform indexing.
@@ -104,6 +105,8 @@ GBufferOut geometry_fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, b
     surface.occlusion = resolved_occlusion(obj, material, In.texCoords, mipBias);
     // The float16 format keeps emissive strength above 1.0, short of +Inf.
     surface.emissive = hdr_safe(resolved_emission(obj, material, In.texCoords, mipBias));
+    // The texels have no room for layers: DeferredRasterizer draws such a mesh again over the lit picture, with fs_main.
+    surface.layers = no_layers();
     GBufferTexels t = gbuffer_pack(surface, material.unlit != 0);
     GBufferOut g;
     g.outNormal = t.normalMetallic;
@@ -170,14 +173,14 @@ float4 lighting_fs_main(FullscreenVsOut In) : SV_Target
 
     // The cascades shadow the sun only; the first point and spot lights have their own cubes.
     float3 punctual = punctual_lighting(s.position, s.n, V, s.albedo, s.metallic, s.roughness, reflectance, energy,
-                                        sceneUBO.punctualShadowCount, In.svPosition.xy,
+                                        s.layers, sceneUBO.punctualShadowCount, In.svPosition.xy,
                                         sceneUBO.lightTiles.xy);
     // The sky lights what the sun cannot reach, as far as the surface's occlusion and SSAO let it.
     float3 ambient = sceneUBO.dirLight.direction.w * s.occlusion
                      * scene_screen_occlusion(sceneUBO, texel.xy, depth, false)
                      * scene_cloud_ambient(sceneUBO, s.position, s.n)
                      * scene_sky_ambient(sceneUBO, s.position, s.n, V, s.albedo, s.metallic, s.roughness, reflectance,
-                                         energy);
+                                         energy, s.layers);
 
     // Emitted light is not shadowed.
     return float4(through_fog(sceneUBO, surface_lighting(sunDirect, sunVisibility,

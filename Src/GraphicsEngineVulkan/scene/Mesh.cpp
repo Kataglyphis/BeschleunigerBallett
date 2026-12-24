@@ -57,6 +57,7 @@ Mesh::Mesh(const std::shared_ptr<VulkanDevice> &in_device,
     }
 
     has_masked_material = Kataglyphis::blasGeometryNeedsAnyHit(materials);
+    has_layered_material = anyTriangleHasLayers(materialIndex, materials);
 
     object_description = ObjectDescription{};
     createVertexBuffer(transfer_command_pool, vertices);

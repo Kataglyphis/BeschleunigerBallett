@@ -53,6 +53,8 @@ struct ObjMaterial
     float3 occlusion_uv_transform_row0;
     float3 occlusion_uv_transform_row1;
     float4 dielectric;
+    float4 lobes; // material_layers' first row, and its second
+    float4 sheen;
 };
 
 // MeshWinding's values in ObjectDescription.hpp, but its 0.

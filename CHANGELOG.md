@@ -12,6 +12,14 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Added (2026-12-24, clearcoat, sheen and anisotropy)
+
+- **Car paint, cloth and brushed metal look as their glTF files say**, in all four modes: `KHR_materials_clearcoat`,
+  `KHR_materials_sheen` and `KHR_materials_anisotropy`. The numbers of the extensions are read, their textures are not.
+  OxidANT's `layered_brdf.slang` shades them for both renderers. A material without them looks as before.
+- The G-buffer has no room for the layers, so deferred draws a mesh that has them a second time after the lighting pass.
+  Other meshes cost nothing more there.
+
 ### Added (2026-12-24, HDR output)
 
 - **The engine shows highlights brighter than white on an HDR display.** POST has a new "HDR" switch, off by default, with

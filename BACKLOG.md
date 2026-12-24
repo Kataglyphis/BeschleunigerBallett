@@ -185,8 +185,9 @@ New in both:
   HDR monitor under Windows and Linux: paper white, the peak and the editor's colours. HDR10 surfaces stay SDR.
 - [ ] `C++` **glTF instancing** (L, plan N4). A BLAS per instanced range, TLAS instances, instanced draws.
 - [b] `Shared` **Preferences, camera bookmarks and flythroughs** (M + L, plan N6; after the view file).
-- [ ] `Shared` **KHR_materials extensions** (XL, plan N10; N1, ior and specular are in). The specular
-  textures wait for the texture ingest.
+- [ ] `Shared` **The rest of the KHR_materials extensions** (XL, plan N10; ior, specular, clearcoat, sheen and
+  anisotropy are in). Open: transmission, volume, iridescence and dispersion, and the textures of all of them, which
+  need slots of their own in the texture budget; a coat's normal map is one of these.
 - [b] `Shared` **Editor scene tools: outline, GPU picking, light and material inspectors, gizmo, undo**
   (XL, plan N11; after the settings schema and the framing).
 - [b] `Shared` **Ray-traced shadows and AO in the deferred raster path** (L, plan N14; after the TLAS

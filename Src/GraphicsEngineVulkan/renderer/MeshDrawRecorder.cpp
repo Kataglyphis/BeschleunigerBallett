@@ -68,7 +68,8 @@ Kataglyphis::VulkanRendererInternals::MeshDrawStats Kataglyphis::VulkanRendererI
   vk::ShaderStageFlags pushConstantStages,
   Kataglyphis::Scene *scene,
   const std::optional<FrustumPlanes> &cameraFrustum,
-  PushConstantRasterizer &pushConstant)
+  PushConstantRasterizer &pushConstant,
+  MeshChoice choice)
 {
     vk::FrontFace front_face = vk::FrontFace::eCounterClockwise;
     return walkSceneMeshes(
@@ -78,6 +79,7 @@ Kataglyphis::VulkanRendererInternals::MeshDrawStats Kataglyphis::VulkanRendererI
       [&](const AABB &worldBounds, const Mesh *mesh) {
           // BLEND meshes wait for the sorted transparent pass.
           if (mesh != nullptr && mesh->isAlphaBlended()) { return true; }
+          if (choice == MeshChoice::Layered && (mesh == nullptr || !mesh->hasLayeredMaterial())) { return true; }
           // isVisible() treats unknown bounds as visible, so only provably hidden meshes are skipped.
           return cameraFrustum.has_value() && !isVisible(*cameraFrustum, worldBounds);
       },
@@ -85,6 +87,17 @@ Kataglyphis::VulkanRendererInternals::MeshDrawStats Kataglyphis::VulkanRendererI
           pushMeshConstantsAndCulling(
             commandBuffer, pipelineLayout, pushConstantStages, pushConstant, object_index, mesh, front_face);
       });
+}
+
+bool Kataglyphis::VulkanRendererInternals::sceneHasLayeredMesh(Kataglyphis::Scene *scene)
+{
+    for (uint32_t m = 0; m < scene->getModelCount(); m++) {
+        for (uint32_t k = 0; k < scene->getMeshCount(m); k++) {
+            const Mesh *mesh = scene->findMesh(m, k);
+            if (mesh != nullptr && !mesh->isAlphaBlended() && mesh->hasLayeredMaterial()) { return true; }
+        }
+    }
+    return false;
 }
 
 void Kataglyphis::VulkanRendererInternals::sortBackToFront(std::vector<BlendDraw> &draws)

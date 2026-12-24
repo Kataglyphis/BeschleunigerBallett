@@ -57,6 +57,7 @@ class DeferredRasterizer
     /// deletes shadows rather than saving work.
     /// `afterGeometryPass` runs right after the G-buffer pass, `beforeLighting` once its targets are sampleable (SSAO).
     /// `drawSky` records the sky into the lit target before BLEND, inside a pass with the G-buffer depth attached.
+    /// In that pass a mesh whose material has layers is first drawn again as the forward path shades it: lit twice.
     /// `sceneColor` is the HDR target every frame in flight shares, the lighting pass's and BLEND's.
     void recordCommands(vk::CommandBuffer &commandBuffer,
       Kataglyphis::Texture &sceneColor,
@@ -126,19 +127,26 @@ class DeferredRasterizer
 
     // glTF BLEND meshes after the lighting pass; shares geometryPipelineLayout.
     vk::Pipeline transparentPipeline{};
+    // Materials with layers over their lit pixels; shares geometryPipelineLayout.
+    vk::Pipeline layeredPipeline{};
 
     void createTextures();
     void releaseFrameTextures();
     void createPipelines(std::span<const vk::DescriptorSetLayout> descriptorSetLayouts);
-    void destroyTransparentPipeline();
-    unsigned int recordSkyAndTransparentPass(vk::CommandBuffer &commandBuffer,
+    void destroyForwardPipelines();
+    // The layered meshes, the sky, then BLEND, over the lit colour and against the G-buffer pass's depth.
+    unsigned int recordForwardPass(vk::CommandBuffer &commandBuffer,
       Kataglyphis::Texture &sceneColor,
       Kataglyphis::Scene *scene,
       std::span<const vk::DescriptorSet> descriptorSets,
       const std::vector<BlendDraw> &blend_draws,
-      const vk::Extent2D &extent,
+      const std::optional<FrustumPlanes> &cameraFrustum,
       vk::ImageAspectFlags depth_aspect,
       const std::function<void(vk::CommandBuffer)> &drawSky);
+    void recordLayeredMeshes(vk::CommandBuffer commandBuffer,
+      Kataglyphis::Scene *scene,
+      std::span<const vk::DescriptorSet> descriptorSets,
+      const std::optional<FrustumPlanes> &cameraFrustum);
     void createPushConstantRange();
 };
 }// namespace Kataglyphis::VulkanRendererInternals

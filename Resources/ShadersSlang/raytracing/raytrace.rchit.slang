@@ -1,8 +1,8 @@
 import scene_types;
 import rt_types;
 import ambient_maps;
-import brdf;
 import cloud_shadow_map;
+import layered_brdf;
 import noise;
 import path_integrator;
 import punctual_light;
@@ -83,10 +83,11 @@ void rchit_main(
     float3 L = normalize(-sceneUBO.dirLight.direction.xyz);
     float4 reflectance = hit_reflectance(s);
     // The fit once per hit, not once per light: the sun, every punctual light and the ambient share it.
-    float2 energy = ggx_energy(dot(N, V), s.roughness);
+    SurfaceLayers layers = s.layers;
+    float2 energy = layers_toward(layers, N, V, s.roughness);
 
     payload.hit_value = float3(0.0);
-    if (dot(N, L) > 0.0)
+    if (layers_face(layers, N, L))
     {
         // The clouds dim the sun at full strength, as the path tracer's sun_transmittance does.
         float3 sun = sceneUBO.dirLight.color.rgb * sceneUBO.dirLight.color.w
@@ -95,7 +96,7 @@ void rchit_main(
         if (any(sun > 0.0))
         {
             payload.hit_value += sun_share(shadowOrigin, L)
-              * brdf_direct(N, V, L, s.albedo, s.metallic, s.roughness, reflectance, sun, energy);
+              * layered_direct(N, V, L, s.albedo, s.metallic, s.roughness, reflectance, sun, energy, layers);
         }
     }
 
@@ -105,19 +106,19 @@ void rchit_main(
     {
         PunctualLight light = fetch_punctual_light(i);
         PunctualIncidence incidence = punctual_incidence(light, s.position);
-        if (incidence.attenuation <= 0.0 || dot(N, incidence.l) <= 0.0)
+        if (incidence.attenuation <= 0.0 || !layers_face(layers, N, incidence.l))
             continue;
         if (occluded(shadowOrigin, incidence.l, incidence.distance * TRACE_LIGHT_SPAN))
             continue;
-        payload.hit_value += brdf_direct(N, V, incidence.l, s.albedo, s.metallic, s.roughness, reflectance,
-            light.radiance * incidence.attenuation, energy);
+        payload.hit_value += layered_direct(N, V, incidence.l, s.albedo, s.metallic, s.roughness, reflectance,
+            light.radiance * incidence.attenuation, energy, layers);
     }
 
     // As the raster passes add it: the sky lights what the sun cannot reach, as far as occlusion and the clouds let it.
     float skyAmbient = sceneUBO.dirLight.direction.w * s.occlusion * scene_cloud_ambient(sceneUBO, s.position, N);
     payload.hit_value += skyAmbient * scene_sky_ambient(sceneUBO, s.position, N, V, s.albedo, s.metallic,
-        s.roughness, reflectance, energy);
+        s.roughness, reflectance, energy, layers);
 
-    // Emissive is added after shadowing: emitted light is not shadowed.
-    payload.hit_value += s.emissive;
+    // Emissive is added after shadowing: emitted light is not shadowed, but the coat lies over it.
+    payload.hit_value += s.emissive * coat_transmission(layers);
 }

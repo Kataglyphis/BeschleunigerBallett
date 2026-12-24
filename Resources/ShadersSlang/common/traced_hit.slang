@@ -5,6 +5,7 @@ import material_fetch;
 import material_textures;
 import gltf_material;
 import path_integrator;
+import surface_lighting;
 import vertex_pose;
 
 // The C++ ray-traced hit as both raytrace.rchit.slang and path_tracing.slang shade it, and the ray queries' MASK test.
@@ -64,17 +65,20 @@ TracedSurface traced_surface(uint objIndex, uint primitiveID, float2 bary, float
 
     ObjMaterial material = fetch_material(obj, primitiveID);
 
-    // The mapped normal shades as raster's does; the triangle's face normal offsets the next ray and bounds it.
-    float3 shadingNormal = hitWorldNormal;
-    if (material.normalTextureID >= 0)
+    // Only a normal map and a stretched highlight have a direction along the surface.
+    float4 worldTangent = float4(0.0);
+    if (material.normalTextureID >= 0 || material.lobes.z > 0.0)
     {
         float4 tangentHit = v0.tangent * barycentrics.x + v1.tangent * barycentrics.y + v2.tangent * barycentrics.z;
         // A tangent is a surface direction: objToWorld, not the inverse-transpose.
-        float3 worldTangent = normalize(mul(objToWorld, float4(tangentHit.xyz, 0.0)));
-        // Explicit LOD: see the base-colour sample below for why.
-        float handedness = tangentHit.w * mirror_sign((float3x3)objToWorld);
-        shadingNormal = resolved_normal_lod0(authoredNormal, float4(worldTangent, handedness), frontFace, obj, material, texCoords);
+        worldTangent = float4(normalize(mul(objToWorld, float4(tangentHit.xyz, 0.0))),
+            tangentHit.w * mirror_sign((float3x3)objToWorld));
     }
+    // The mapped normal shades as raster's does; the triangle's face normal offsets the next ray and bounds it.
+    float3 shadingNormal = hitWorldNormal;
+    // Explicit LOD: see the base-colour sample below for why.
+    if (material.normalTextureID >= 0)
+        shadingNormal = resolved_normal_lod0(authoredNormal, worldTangent, frontFace, obj, material, texCoords);
 
     float3 albedo;
     if (material.textureID >= 0)
@@ -105,5 +109,6 @@ TracedSurface traced_surface(uint objIndex, uint primitiveID, float2 bary, float
     s.occlusion = resolved_occlusion_lod0(obj, material, texCoords);
     // KHR_materials_unlit ends shading at its albedo, before metallic can darken it.
     s.unlit = material.unlit != 0;
+    s.layers = material_layers(material.lobes, material.sheen, authoredNormal, worldTangent, frontFace);
     return s;
 }

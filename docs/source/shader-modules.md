@@ -25,7 +25,7 @@ The Slang modules under `common/` that entry points import and never emit direct
   and must stay in its shadow). `sky_ambient<M : IAmbientMaps>` takes the split sum from a renderer's baked maps when it has them, else
   `analytic_ambient`. Here `rasterizer`, `deferred` and `raytrace.rchit` add it
   after the sun's shadow through `Resources/ShadersSlang/common/ambient_maps.slang`'s
-  `scene_sky_ambient` over `AmbientMaps`'s bake of the drawn skybox, scaled by `dirLight.direction.w` (the Sky tab's Ambient slider) and the
+  `scene_sky_ambient`, which calls `layered_ambient`, over `AmbientMaps`'s bake of the drawn skybox, scaled by `dirLight.direction.w` (the Sky tab's Ambient slider) and the
   occlusion map. The bake is OxidANT's `ibl.slang`: `fs_skybox_to_cube` untonemaps
   the faces as `sky.slang` draws them, without the sun `fs_find_sun` finds in them.
   OxidANT's `third_party/OxidANT/shaders/common/sun_mask.slang` caps 10 degrees around
@@ -69,6 +69,12 @@ The Slang modules under `common/` that entry points import and never emit direct
   shading point evaluates it once, `ggx_energy(dot(n, v), roughness)`, and hands
   it to `brdf_direct`, `brdf_sampled`, `brdf_smith_k` and `sample_bounce` as
   `energy`, so a light costs no fit of its own.
+- `third_party/OxidANT/shaders/common/layered_brdf.slang` — a coat over a sheen over the base (`KHR_materials_clearcoat`,
+  `_sheen`, `_anisotropy`). `surface_lighting.slang`'s `material_layers()` reads a material's two rows into a
+  `SurfaceLayers`, or `no_layers()` stands in. `layers_toward` fits what depends on the viewer once per shading point and
+  returns the base's `energy`; then `layered_direct`, `layered_ambient` and `coat_transmission` (for what the base emits)
+  take both. The fibres' lobe is `sheen.slang`'s, the stretched highlight `anisotropy.slang`'s. Without layers each is a
+  branch on the material's row round the plain function. Both.
 - `third_party/OxidANT/shaders/common/path_estimator.slang` — both path tracers' estimator: the
   Owen-scrambled Sobol sampler and its per-pixel seed (`rng_next`, `rng_next_pair`, `path_rng_seed`), Russian roulette
   (`russian_roulette_survives`) and `sample_bounce`, the one-sample MIS over

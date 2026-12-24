@@ -49,6 +49,10 @@ What each test proves beyond "something changed":
 | `SkyFillsTheHdrTargetInEveryMode` | Every mode draws the sky into the HDR target |
 | `WithoutSkyboxFacesTheSkyIsTheAnalyticGradient` | A missing sky picture gives the gradient sky, not black |
 | `UnshadowedFogHasItsClosedFormInEveryMode` | Fog hides a wall and the sky as much as the air summed along each ray says |
+| `ACoatAndASheenAddTheirOwnLobesUnderTheSunInEveryMode` | Coated and woven cards send what OxidANT's `layered_brdf` vectors give, and without their layers something else |
+| `AStretchedHighlightFollowsItsRotationInEveryMode` | The same for anisotropy, turned and with a mirrored tangent frame |
+| `LayersInAUniformSkyReturnTheirAlbedoInEveryMode` | A layer takes from the base and its glow what it reflects; a coat keeps the vertex normal |
+| `DeferredDrawsLayeredSurfacesAsForwardDoes` | Deferred's second draw of layered meshes shows them exactly where they are in front |
 | `PathTracingPassesTheWhiteFurnaceTest` | A white surface neither loses nor gains light |
 | `PathTracingAntiAliasesGeometricEdges` | Edges blend; it reads the slab's top against the sky, the only edge without another gradient |
 | `FxaaSmoothsTheRasterStaircaseAndLeavesFlatRegionsAlone` | FXAA changes edges and nothing else |

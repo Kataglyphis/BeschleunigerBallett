@@ -593,7 +593,7 @@ TEST(BuildIntegrity, CascadedShadowMapDoesNotStageThroughABufferManager)
          "VulkanBufferManager staging round trip";
 }
 
-// The GGX energy fit runs once per shading point in each lighting pass; a second call costs frame time on every light.
+// The lobes' energy fits run once per shading point in each lighting pass; a second call costs frame time on every light.
 TEST(BuildIntegrity, GgxEnergyIsEvaluatedOnceInEachLightingPass)
 {
     const fs::path shader_root = slangRoot();
@@ -608,9 +608,11 @@ TEST(BuildIntegrity, GgxEnergyIsEvaluatedOnceInEachLightingPass)
         ASSERT_TRUE(contentOpt.has_value()) << "could not open " << it->path().string();
 
         std::size_t calls = 0;
-        for (auto at = contentOpt->find("ggx_energy("); at != std::string::npos;
-          at = contentOpt->find("ggx_energy(", at + 1)) {
-            ++calls;
+        // layers_toward holds the bare surface's fit too; the G-buffer has no layers, so its pass takes that fit alone.
+        for (const char *fit : { "ggx_energy(", "layers_toward(" }) {
+            for (auto at = contentOpt->find(fit); at != std::string::npos; at = contentOpt->find(fit, at + 1)) {
+                ++calls;
+            }
         }
         if (calls > 0) { callers.insert(fs::relative(it->path(), shader_root).generic_string()); }
         total_calls += calls;
