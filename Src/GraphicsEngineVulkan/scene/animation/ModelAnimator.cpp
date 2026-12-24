@@ -10,6 +10,7 @@ module;
 
 #include <glm/glm.hpp>
 
+#include "ObjectDescription.hpp"
 #include "scene/animation/RigTypes.hpp"
 
 #include "oxidant_bridge/gltf.h"
@@ -95,7 +96,7 @@ std::vector<MeshPose> ModelAnimator::meshPoses() const
     std::vector<MeshPose> poses;
     for (const ox::PartPose &part : animator->state->part_poses()) {
         poses.push_back(MeshPose{ .bounds = AABB{ toVec3(part.min), toVec3(part.max) },
-          .windingReversed = part.reversed,
+          .winding = static_cast<MeshWinding>(part.winding),
           .firstWeight = static_cast<std::uint32_t>(part.first_weight),
           .weightCount = static_cast<std::uint32_t>(part.weight_count) });
     }

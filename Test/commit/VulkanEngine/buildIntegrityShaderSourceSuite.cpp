@@ -257,7 +257,7 @@ const std::vector<SharedDescriptorBinding> kSharedDescriptorSetBindings = {
     { "rasterizer/rasterizer.slang", "globalUBO" },
     { "rasterizer/rasterizer.slang", "sceneUBO" },
     { "deferred/deferred.slang", "globalUBO" },
-    { "deferred/deferred.slang", "sceneUBO_lighting" },
+    { "deferred/deferred.slang", "sceneUBO" },
     { "deferred/deferred.slang", "inNormal" },
     { "deferred/deferred.slang", "inAlbedo" },
     { "deferred/deferred.slang", "inMaterial" },
@@ -436,7 +436,7 @@ TEST(BuildIntegrity, EveryHdrTargetWriteGoesThroughHdrSafe)
       { "deferred/deferred.slang", "return float4(", 2U },
       { "raytracing/raytrace.rgen.slang", "image[", 1U },
       { "path_tracing/path_tracing.slang", "image[pixel] =", 1U },
-      { "path_tracing/path_tracing.slang", "summedColor += hdr_safe(", 1U },
+      { "path_tracing/path_tracing.slang", "summedColor += clamp_sample(hdr_safe(", 1U },
     } };
 
     std::vector<std::string> violations;

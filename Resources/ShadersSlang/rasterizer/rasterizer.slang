@@ -15,6 +15,7 @@ import scene_fog;
 import screen_occlusion;
 import specular_aa;
 import surface_lighting;
+import vertex_pose;
 
 // Defined by rasterizer_uniform_index.slang, the build for a device without non-uniform indexing.
 #if defined(KATAGLYPHIS_UNIFORM_TEXTURE_INDEX)
@@ -47,12 +48,13 @@ float4 fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, bool isFrontFa
     ObjMaterial material = fetch_material(obj, primitiveID);
 
     float3 L = normalize(-sceneUBO.dirLight.direction.xyz);
-    // Only doubleSided materials disable culling (MeshDrawRecorder.cpp), so a back face means doubleSided.
+    // Only doubleSided materials and an unsure winding disable culling (MeshDrawRecorder.cpp).
+    float3 V = normalize(sceneUBO.cam_pos.xyz - In.worldPosition);
+    isFrontFace = shows_front(isFrontFace, obj.winding == WINDING_UNSURE, In.shadingNormal, V);
     float3 N = resolved_normal(normalize(In.shadingNormal), In.worldTangent, isFrontFace, obj, material, In.texCoords);
     // Before any discard, after which a neighbour may hold no normal to differ from.
     float3 normalAcross = ddx(N);
     float3 normalDown = ddy(N);
-    float3 V = normalize(sceneUBO.cam_pos.xyz - In.worldPosition);
 
     // map_d alpha feeds both branches' material_masked_out(), so it is sampled once up front.
     float alphaTexSample = 1.0;
@@ -94,9 +96,12 @@ float4 fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, bool isFrontFa
     // The fit once per fragment, not once per light: the sun, every punctual light and the ambient share it.
     float2 energy = ggx_energy(dot(N, V), roughness);
     float3 sunDirect = brdf_direct(N, V, L, albedo, metallic, roughness, reflectance, lightColor * lightIntensity, energy);
+    // The maps and the depth find the same casters, so the darker one counts.
+    float shadowed = min(1.0 - calc_cascaded_shadow(In.worldPosition, N, L, sceneUBO),
+                         scene_contact(sceneUBO, int2(In.svPosition.xy), In.svPosition.z,
+                                       material.alphaMode == ALPHA_BLEND));
     // The clouds join the cascades inside surface_lighting's strength mix, as an opaque cloud is a cascade shadow.
-    float sunVisibility = (1.0 - calc_cascaded_shadow(In.worldPosition, N, L, sceneUBO))
-                          * scene_cloud_transmittance(sceneUBO, In.worldPosition);
+    float sunVisibility = shadowed * scene_cloud_transmittance(sceneUBO, In.worldPosition);
 
     // The cascades shadow the sun only; the first point and spot lights have their own cubes.
     float3 punctual = punctual_lighting(In.worldPosition, N, V, albedo, metallic, roughness, reflectance, energy,

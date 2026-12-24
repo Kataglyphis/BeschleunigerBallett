@@ -193,6 +193,7 @@ so a module that only its vector kernel imports still shows both targets.
 | `Resources/ShadersSlang/common/cloud_shadow_map.slang` | spirv |
 | `third_party/OxidANT/shaders/common/cloud_upsample.slang` | both |
 | `third_party/OxidANT/shaders/common/constants.slang` | both |
+| `third_party/OxidANT/shaders/common/contact_shadow.slang` | both |
 | `third_party/OxidANT/shaders/common/drawn_sky.slang` | both |
 | `Resources/ShadersSlang/common/emission.slang` | spirv |
 | `third_party/OxidANT/shaders/common/exposure.slang` | both |
@@ -231,6 +232,7 @@ so a module that only its vector kernel imports still shows both targets.
 | `third_party/OxidANT/shaders/common/sun_mask.slang` | both |
 | `third_party/OxidANT/shaders/common/surface_lighting.slang` | both |
 | `third_party/OxidANT/shaders/common/temporal.slang` | both |
+| `third_party/OxidANT/shaders/common/thin_lens.slang` | both |
 | `third_party/OxidANT/shaders/common/tonemappers.slang` | both |
 | `third_party/OxidANT/shaders/common/trace_constants.slang` | both |
 | `Resources/ShadersSlang/common/traced_hit.slang` | spirv |

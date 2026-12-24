@@ -4,6 +4,7 @@ module;
 #include "common/FrameSubmitHelper.hpp"
 #include "common/GuiModelTransform.hpp"
 #include "common/ImageBarrierHelper.hpp"
+#include "common/ReferencePicture.hpp"
 #include "common/ResultReturningCalls.hpp"
 #include "common/SceneUboMarshal.hpp"
 #include "common/Shot.hpp"
@@ -357,7 +358,8 @@ void Kataglyphis::VulkanRenderer::updateUniforms(Scene *scene_data, Camera *came
       computed_sky ? ComputedSky::bakedYaw(sun_travel) : skyBox.skyYaw(sun_travel),
       computed_sky ? glm::vec3(0.0F) : skyBox.groundLight(sun_travel, glm::vec3(sun_light) * sun_light.w));
     // By how far a depth lies above infinity's, 1 / distance, the lit fragments tell their surface's SSAO from another's.
-    sceneUBO.screenOcclusion = glm::vec4(frameSsaoStrength(settings.renderer), -globalUBO.projection[2][2], 0.0F, 0.0F);
+    sceneUBO.screenOcclusion =
+      glm::vec4(frameSsaoStrength(settings.renderer), -globalUBO.projection[2][2], contactReach(), 0.0F);
 
     // Last: the fog scatters the light set above. Only the path tracer's rays find the sun without the volume.
     const bool fog_is_shadowed = sceneSettings.fog_enabled && drawn_mode != 2 && active_cascades > 0
@@ -553,7 +555,17 @@ bool Kataglyphis::VulkanRenderer::ensureCloudTargets()
 bool Kataglyphis::VulkanRenderer::prepassDepthNeeded() const
 {
     // SSAO runs inside the raster pass, which a traced frame skips.
-    return frameSsaoStrength(frameSettings.renderer) > 0.0F && drawnRenderMode() == 0;
+    return ssaoRuns() && drawnRenderMode() == 0;
+}
+
+bool Kataglyphis::VulkanRenderer::ssaoRuns() const
+{ return frameSsaoStrength(frameSettings.renderer) > 0.0F || contactReach() > 0.0F; }
+
+float Kataglyphis::VulkanRenderer::contactReach() const
+{
+    const GUISceneSharedVars &scene_vars = frameSettings.scene;
+    if (!scene_vars.shadows_enabled || !std::isfinite(scene_vars.contact_shadow_length)) { return 0.0F; }
+    return std::clamp(scene_vars.contact_shadow_length, kMinUnitSetting, kMaxUnitSetting);
 }
 
 bool Kataglyphis::VulkanRenderer::forwardDepthIsPrepass() const
@@ -673,6 +685,7 @@ void Kataglyphis::VulkanRenderer::updateStateDueToUserInput(const RenderSettings
     // The editor's Restart accumulation: the next path-traced frame starts the mean over.
     if (settings.renderer.pathTracingRestartRequested) { pathTracingAccumulatedSamples = 0; }
     handleScreenshotRequest(settings.renderer);
+    if (settings.renderer.hdr_save_requested) { hdrSave.request(); }
     if (!ensureRasterPathTargets() || !ensureFeatureTargets() || !applyRenderScale()) {
         feedback = output;
         return;
@@ -1372,6 +1385,7 @@ void Kataglyphis::VulkanRenderer::drawFrame(const RenderSettings &settings, Rend
     drawFrameImpl();
     // After the present, so the frame F12 was pressed in is on screen before the shot holds the next one up.
     if (std::exchange(screenshotQueued, false)) { renderScreenshot(); }
+    if (hdrSave.isPending()) { writeHdrSave(); }
     feedback = output;
 }
 
@@ -1471,6 +1485,7 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
     // Reset for this frame's submit below, so the copies it guarded are marked finished first.
     frameCapture.fenceWaited(frameSync.inFlightFence());
     hdrCapture.fenceWaited(frameSync.inFlightFence());
+    hdrSave.fenceWaited(frameSync.inFlightFence());
     bloomCapture.fenceWaited(frameSync.inFlightFence());
 
     uint32_t image_index = 0;
@@ -1605,6 +1620,7 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
     // takeCapturedFrame() waits on this frame's in-flight fence.
     frameCapture.bindSubmitFence(frameSync.inFlightFence());
     hdrCapture.bindSubmitFence(frameSync.inFlightFence());
+    hdrSave.bindSubmitFence(frameSync.inFlightFence());
     bloomCapture.bindSubmitFence(frameSync.inFlightFence());
     exposureStage.bindCaptureFence(frameSync.inFlightFence());
 
@@ -1676,6 +1692,7 @@ bool Kataglyphis::VulkanRenderer::recreateSwapChain()
     // createSynchronization() recreates every fence; after waitIdle the captured pixels stay readable.
     frameCapture.invalidateFence();
     hdrCapture.invalidateFence();
+    hdrSave.invalidateFence();
     bloomCapture.invalidateFence();
     exposureStage.invalidateCaptureFence();
 
@@ -1971,8 +1988,9 @@ bool Kataglyphis::VulkanRenderer::record_commands(uint32_t image_index,
         frameCapture.record(device, commandBuffer, vulkanSwapChain, image_index, device_lost_detected);
     }
     // The scene radiance post just read, still RGBA16F: a value past fp16's range shows here, not in the 8-bit frame.
-    if (hdrCapture.isArmed()) {
-        hdrCapture.recordImage(device,
+    for (FrameCapture *const capture : { &hdrCapture, &hdrSave }) {
+        if (!capture->isArmed()) { continue; }
+        capture->recordImage(device,
           commandBuffer,
           sceneColor.getImage(),
           sceneExtent(),
@@ -2437,7 +2455,22 @@ void Kataglyphis::VulkanRenderer::abandonUnsubmittedCaptures()
 {
     frameCapture.abandonUnsubmitted();
     hdrCapture.abandonUnsubmitted();
+    // A dropped frame must not swallow the click.
+    if (hdrSave.abandonUnsubmitted()) { hdrSave.request(); }
     bloomCapture.abandonUnsubmitted();
+}
+
+void Kataglyphis::VulkanRenderer::writeHdrSave()
+{
+    uint32_t width = 0;
+    uint32_t height = 0;
+    std::vector<uint8_t> texels = hdrSave.take(device, device_lost_detected, width, height);
+    reportDeviceLossOnce();
+    if (texels.empty()) {
+        spdlog::error("The scene's light was not read back; no .hdr file was saved.");
+        return;
+    }
+    screenshotWriter.writeHdr(screenshotDirectory, std::move(texels), width, height);
 }
 
 void Kataglyphis::VulkanRenderer::waitForScreenshots() { screenshotWriter.wait(); }
@@ -2484,8 +2517,10 @@ void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuf
     const auto draw_sky = [this, image_index](
                             vk::CommandBuffer passes) { skyBox.recordRasterDraw(passes, image_index); };
 
-    // SSAO scales only the ambient light, so it reads a depth before the pass that lights the scene.
-    const bool ssao = frameSsaoStrength(frameSettings.renderer) > 0.0F;
+    // SSAO scales the ambient light and contact shadows the sun's, so both read a depth before the pass that lights.
+    const bool ssao = ssaoRuns();
+    const glm::vec4 sun_in_view(
+      glm::normalize(glm::mat3(globalUBO.view) * -glm::vec3(sceneUBO.dirLight.direction)), contactReach());
     const auto record_ssao = [&](
                                vk::CommandBuffer passes, Kataglyphis::VulkanRendererInternals::SsaoDepthSource source) {
         Kataglyphis::debug::ScopedCmdLabel const label(passes, "ssao", { 0.50F, 0.50F, 0.55F, 1.0F });
@@ -2494,7 +2529,7 @@ void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuf
             rasterizer.recordDepthPrepass(passes, scene, rasterizer_descriptor_sets, camera_frustum);
         }
         ssaoStage.recordCommands(
-          passes, image_index, source, globalUBO.projection, frameSsaoRadius(frameSettings.renderer));
+          passes, image_index, source, globalUBO.projection, frameSsaoRadius(frameSettings.renderer), sun_in_view);
         gpuTiming.writeTimestamp(passes, GpuTimedPass::Ssao, false);
     };
 
@@ -2615,6 +2650,9 @@ void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffe
             sceneUBO.sunDisk.x,
             rendererSettings.pathTracingSamplesPerPixel,
             rendererSettings.pathTracingMaxBounces,
+            rendererSettings.pathTracingClampSample,
+            rendererSettings.pathTracingLensRadius,
+            rendererSettings.pathTracingFocusDistance,
             { .mode = skyMode, .revision = computedSky.revision() },
             furnace,
             sceneUBO.fog,
@@ -2626,12 +2664,18 @@ void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffe
 
         const Kataglyphis::VulkanRendererInternals::PathTracingFrame frame{
             .accumulated = pathTracingAccumulatedSamples,
-            .samples_per_pixel = static_cast<uint32_t>(std::max(rendererSettings.pathTracingSamplesPerPixel, 1)),
+            .samples_per_pixel = Kataglyphis::referenceFrameSamples(
+              static_cast<uint32_t>(std::max(rendererSettings.pathTracingSamplesPerPixel, 1)),
+              pathTracingAccumulatedSamples,
+              static_cast<uint32_t>(std::max(rendererSettings.pathTracingTargetSamples, 0))),
             .max_bounces = static_cast<uint32_t>(std::max(rendererSettings.pathTracingMaxBounces, 1)),
             .furnace = furnace,
             .trace_cloud_depth = clouds_enabled,
             .sky_mode = skyMode,
             .skybox_yaw = skyBox.skyYaw(glm::vec3(sceneUBO.dirLight.direction)),
+            .clamp_sample = std::max(rendererSettings.pathTracingClampSample, 0.0F),
+            .lens_radius = std::max(rendererSettings.pathTracingLensRadius, 0.0F),
+            .focus_distance = std::max(rendererSettings.pathTracingFocusDistance, 0.1F),
         };
         gpuTiming.writeTimestamp(commandBuffer, GpuTimedPass::PathTrace, true);
         pathTracing.recordCommands(commandBuffer,

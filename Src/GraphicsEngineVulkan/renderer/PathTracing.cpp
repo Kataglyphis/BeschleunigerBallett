@@ -128,6 +128,9 @@ void Kataglyphis::VulkanRendererInternals::PathTracing::recordCommands(vk::Comma
     push_constant.trace_cloud_depth = frame.trace_cloud_depth ? 1U : 0U;
     push_constant.sky_mode = frame.sky_mode;
     push_constant.skybox_yaw = frame.skybox_yaw;
+    push_constant.clamp_sample = frame.clamp_sample;
+    push_constant.lens_radius = frame.lens_radius;
+    push_constant.focus_distance = frame.focus_distance;
 
     commandBuffer.bindPipeline(vk::PipelineBindPoint::eCompute, pipeline);
 
@@ -144,7 +147,7 @@ void Kataglyphis::VulkanRendererInternals::PathTracing::recordCommands(vk::Comma
     const std::tuple<std::size_t, uint32_t, uint32_t> plan_shape{
         dispatches.size(), dispatches.front().samples, max_bounces
     };
-    if (plan_shape != logged_plan_shape) {
+    if (frame.samples_per_pixel > 0U && plan_shape != logged_plan_shape) {
         logged_plan_shape = plan_shape;
         spdlog::info("path tracer: {} dispatches a frame, up to {} samples of {} bounces each",
           std::get<0>(plan_shape),
