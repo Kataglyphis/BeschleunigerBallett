@@ -194,9 +194,9 @@ ScenePoseChange Scene::pose(const AnimationClock &clock)
         scene_change.lights |= change.lights;
         const uint32_t mesh_count = model->getMeshCount();
         for (uint32_t k = change.meshes ? mesh_count - model->getPosedMeshCount() : mesh_count; k < mesh_count; ++k) {
-            const uint32_t reversed = model->getMesh(k)->getObjectDescription().winding_reversed;
-            uint32_t &described = object_descriptions[first_description + k].winding_reversed;
-            scene_change.windings |= std::exchange(described, reversed) != reversed;
+            const uint32_t winding = model->getMesh(k)->getObjectDescription().winding;
+            uint32_t &described = object_descriptions[first_description + k].winding;
+            scene_change.windings |= std::exchange(described, winding) != winding;
         }
         first_description += mesh_count;
     }

@@ -665,7 +665,9 @@ TEST(BuildIntegrity, DoubleSidedBackFacesFlipTheShadingNormal)
     ASSERT_TRUE(forward_text_opt.has_value()) << "could not open " << forward_path.string();
     EXPECT_NE(forward_text_opt->find("SV_IsFrontFace"), std::string::npos)
       << "forward.slang's fs_main no longer reads SV_IsFrontFace. " << kFailureMessage;
-    EXPECT_NE(forward_text_opt->find("apply_normal_map(nGeom, In.worldTangent, nTs, isFrontFace)"), std::string::npos)
+    EXPECT_NE(forward_text_opt->find("bool front = shows_front(isFrontFace, "), std::string::npos)
+      << "forward.slang's sample_material no longer asks shows_front() for the fragment's side. " << kFailureMessage;
+    EXPECT_NE(forward_text_opt->find("apply_normal_map(nGeom, In.worldTangent, nTs, front)"), std::string::npos)
       << "forward.slang's sample_material no longer hands apply_normal_map() the fragment's face. " << kFailureMessage;
     EXPECT_EQ(forward_text_opt->find("nGeom = -nGeom"), std::string::npos)
       << "forward.slang negates nGeom before the normal map again. " << kFailureMessage;

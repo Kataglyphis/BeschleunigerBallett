@@ -298,6 +298,8 @@ class VulkanRenderer
       const Kataglyphis::VulkanRendererInternals::FrontendShared::GUIRendererSharedVars &rendererSettings);
     // Rust's render_shot: Shot's size and frames, offscreen, full-frame camera, no editor.
     void renderScreenshot();
+    // Hands the frame's copy of the scene's light to the screenshot writer.
+    void writeHdrSave();
     // Draws a frame of the shot into `target` and waits; the one to `keep` goes to the PNG writer. False on a failure.
     [[nodiscard]] bool submitScreenshot(Texture &target, bool keep);
     // A model dropped on the window replaces the scene through the asynchronous load.
@@ -606,6 +608,8 @@ class VulkanRenderer
     // kataglyphis.vulkan.frame_capture for the arm/record/bind/take lifecycle.
     FrameCapture frameCapture;
     FrameCapture hdrCapture;
+    // "Save as .hdr"; its own, so a test's capture and a save never share a copy.
+    FrameCapture hdrSave;
     FrameCapture bloomCapture;
     FrameCapture screenshotCapture;
     ScreenshotWriter screenshotWriter;

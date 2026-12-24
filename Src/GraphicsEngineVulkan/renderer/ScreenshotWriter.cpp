@@ -10,13 +10,16 @@ module;
 #include <fstream>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <thread>
 #include <tuple>
 #include <utility>
 #include <vector>
 
+#include "common/ReferencePicture.hpp"
 #include "spdlog/spdlog.h"
 #include <stb_image_write.h>
 
@@ -29,12 +32,13 @@ void appendToStream(void *context, void *data, int size)
 
 namespace Kataglyphis {
 
-auto nextScreenshotPath(const std::filesystem::path &directory) -> std::filesystem::path
+auto nextScreenshotPath(const std::filesystem::path &directory, std::string_view extension) -> std::filesystem::path
 {
     for (unsigned int index = 0;; ++index) {
         std::array<char, 32> name{};
-        std::snprintf(name.data(), name.size(), "screenshot-%03u.png", index);
+        std::snprintf(name.data(), name.size(), "screenshot-%03u", index);
         std::filesystem::path candidate = directory / name.data();
+        candidate += extension;
         std::error_code error;
         // An unreadable folder answers with an error; the write then fails and says why.
         if (!std::filesystem::exists(candidate, error) || error) { return candidate; }
@@ -82,6 +86,23 @@ auto saveScreenshotPng(const std::filesystem::path &directory,
     return path;
 }
 
+auto saveScreenshotHdr(const std::filesystem::path &directory,
+  std::span<const std::uint8_t> rgba16f,
+  std::uint32_t width,
+  std::uint32_t height) -> std::optional<std::filesystem::path>
+{
+    std::error_code error;
+    std::filesystem::create_directories(directory, error);
+    const std::filesystem::path path = nextScreenshotPath(directory, ".hdr");
+    const std::string failure = error ? error.message() : saveRadianceHdr(path, rgba16f, width, height);
+    if (!failure.empty()) {
+        spdlog::error("Failed to save the .hdr file: {}", failure);
+        return std::nullopt;
+    }
+    spdlog::info("Saved {}", path.string());
+    return path;
+}
+
 ScreenshotWriter::~ScreenshotWriter()
 {
     {
@@ -97,10 +118,19 @@ void ScreenshotWriter::write(std::filesystem::path directory,
   std::vector<std::uint8_t> rgba,
   std::uint32_t width,
   std::uint32_t height)
+{ enqueue(Shot{ std::move(directory), std::move(rgba), width, height, false }); }
+
+void ScreenshotWriter::writeHdr(std::filesystem::path directory,
+  std::vector<std::uint8_t> rgba16f,
+  std::uint32_t width,
+  std::uint32_t height)
+{ enqueue(Shot{ std::move(directory), std::move(rgba16f), width, height, true }); }
+
+void ScreenshotWriter::enqueue(Shot shot)
 {
     {
         const std::scoped_lock lock(mutex);
-        queue.push_back(Shot{ std::move(directory), std::move(rgba), width, height });
+        queue.push_back(std::move(shot));
         if (!worker.joinable()) {
             worker = std::thread([this] { drain(); });
         }
@@ -124,7 +154,11 @@ void ScreenshotWriter::drain()
         queue.pop_front();
         busy = true;
         lock.unlock();
-        std::ignore = saveScreenshotPng(shot.directory, std::move(shot.rgba), shot.width, shot.height);
+        if (shot.hdr) {
+            std::ignore = saveScreenshotHdr(shot.directory, shot.texels, shot.width, shot.height);
+        } else {
+            std::ignore = saveScreenshotPng(shot.directory, std::move(shot.texels), shot.width, shot.height);
+        }
         lock.lock();
         busy = false;
         if (queue.empty()) { idle.notify_all(); }
