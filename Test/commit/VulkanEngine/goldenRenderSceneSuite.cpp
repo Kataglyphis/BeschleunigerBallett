@@ -909,8 +909,9 @@ TEST(GoldenRender, MeshesSharedByTheirPlacesDrawAsTheirCopiesInEveryMode)
     const auto reframed = capture_all(modes, std::span(moments).first(1));
     take_view(harness, view);
     for (std::size_t i = 0; i < modes.size(); ++i) {
-        GTEST_LOG_(INFO) << modes[i].name << ", copies under the framed view: "
-                         << differing_share(reframed[i], copied[i]) << " of the pixels differ";
+        GTEST_LOG_(INFO) << modes[i].name
+                         << ", copies under the framed view: " << differing_share(reframed[i], copied[i])
+                         << " of the pixels differ";
     }
 
     // What the measure makes of one of the places without its mirror and stretch, and of the clip.
