@@ -94,6 +94,13 @@ the GitHub releases themselves.
 - `--view FILE#NAME` starts the engine at a saved view. A view that cannot be read ends the start with the reason.
 - `compare-renderer-pixels.sh --view` and `Compare-RendererPixels.ps1 -View` compare the two renderers from a saved view.
 
+### Added (2026-12-24, scene tools)
+
+- **A click on the picture picks a part of the model.** A box marks it, and three arrows and three rings on it move and
+  turn the whole model, about the world's axes. A click beside the model takes them away again.
+- OxidANT finds the part and holds the handles for both renderers (`GltfModel::picker`, `scene_tools.rs`). Here
+  `ModelPicker` keeps the one, and `gui/SceneTools` draws the other in ImGui.
+
 ### Added (2026-12-24, HDR output)
 
 - **The engine shows highlights brighter than white on an HDR display.** POST has a new "HDR" switch, off by default, with

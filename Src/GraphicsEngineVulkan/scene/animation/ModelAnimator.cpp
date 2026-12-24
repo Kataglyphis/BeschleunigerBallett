@@ -75,6 +75,8 @@ PoseChange ModelAnimator::pose(std::size_t clip, float timeS)
     return PoseChange{ .meshes = change.parts, .lights = change.lights };
 }
 
+const ox::SceneAnimator &ModelAnimator::bridged() const { return *animator->state; }
+
 std::size_t ModelAnimator::matrixCount() const { return animator->state->matrix_count(); }
 
 std::size_t ModelAnimator::weightCapacity() const { return animator->state->weight_capacity(); }

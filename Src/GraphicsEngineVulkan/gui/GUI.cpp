@@ -13,6 +13,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "common/SavedViews.hpp"
@@ -21,8 +22,10 @@
 #include "common/host_device_shared_vars.hpp"
 #include "gui/DoubleClickWindow.hpp"
 #include "gui/LoadSweep.hpp"
-#include "renderer/OcclusionSummary.hpp"
+#include "gui/SceneTools.hpp"
 #include "renderer/DebugView.hpp"
+#include "renderer/OcclusionSummary.hpp"
+#include "scene/ModelPicker.hpp"
 #include "scene/atmospheric_effects/clouds/CloudDispatch.hpp"
 
 #include <GLFW/glfw3.h>
@@ -70,7 +73,6 @@ inline constexpr float kMinProfilerDockHeight = 116.0F;
 inline constexpr float kMaxSceneDockShare = 0.3F;
 inline constexpr float kMaxInspectorDockShare = 0.4F;
 inline constexpr float kMaxProfilerDockShare = 0.45F;
-inline constexpr float kSplitterThickness = 6.0F;
 // The least of the scene a dock may leave; a smaller window drops docks instead of overlapping them.
 inline constexpr float kMinSceneViewWidth = 320.0F;
 inline constexpr float kMinSceneViewHeight = 180.0F;
@@ -107,6 +109,11 @@ struct GUI::StudioState
     StudioSplitterDrag sceneDrag;
     StudioSplitterDrag inspectorDrag;
     StudioSplitterDrag profilerDrag;
+
+    SceneTools tools;
+    ToolCamera toolCamera;
+    std::optional<PickedPart> picked;
+    ToolRequest toolRequest;
 
     gui_detail::SceneObject selection = gui_detail::SceneObject::Model;
     // Set when the selection changed outside the tab bar, and at start (a new bar opens tab one), so the bar follows.
@@ -671,6 +678,8 @@ void GUI::render()
         studio->sceneDrag.active = false;
         studio->inspectorDrag.active = false;
         studio->profilerDrag.active = false;
+        studio->tools.letGo();
+        studio->toolRequest = {};
         studio->drawnNotice.clear();
         studio->drawnNoticeTone.reset();
         studio->drawnChip.clear();
@@ -772,8 +781,37 @@ void GUI::renderDocks(float uiScale)
           .y0 = (scene.Min.y - main_viewport->Pos.y) / main_viewport->Size.y,
           .x1 = (scene.Max.x - main_viewport->Pos.x) / main_viewport->Size.x,
           .y1 = (scene.Max.y - main_viewport->Pos.y) / main_viewport->Size.y };
+    renderSceneTools(scene.Min.x, scene.Min.y, scene.Max.x, scene.Max.y);
     renderViewportOverlay(scene.Min.x, scene.Min.y, scene.Max.x, scene.Max.y);
 }
+
+void GUI::renderSceneTools(float sceneX0, float sceneY0, float sceneX1, float sceneY1)
+{
+    studio->toolCamera.fovDegrees = guiSceneSharedVars.camera_fov;
+    studio->toolRequest = studio->tools.frame(ImVec2(sceneX0, sceneY0),
+      ImVec2(sceneX1, sceneY1),
+      studio->appliedScale,
+      studio->toolCamera,
+      studio->picked,
+      { guiSceneSharedVars.model_position, guiSceneSharedVars.model_rotation });
+    if (studio->toolRequest.moved) { guiSceneSharedVars.model_transform_changed = true; }
+    if (studio->toolRequest.pick.has_value()) {
+        studio->selection = gui_detail::SceneObject::Model;
+        studio->selectionChanged = true;
+    }
+}
+
+void GUI::lookThrough(const glm::vec3 &position, const glm::vec3 &direction)
+{
+    studio->toolCamera.position = position;
+    studio->toolCamera.direction = direction;
+}
+
+void GUI::showPicked(const std::optional<PickedPart> &part) { studio->picked = part; }
+
+std::optional<PickRay> GUI::takePick() { return std::exchange(studio->toolRequest.pick, std::nullopt); }
+
+bool GUI::holdsPointer() const { return studio->toolRequest.holdsPointer; }
 
 void GUI::renderMenuBar()
 {

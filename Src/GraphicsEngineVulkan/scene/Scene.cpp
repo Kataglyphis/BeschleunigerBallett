@@ -165,6 +165,7 @@ bool Scene::pollModelLoad(const std::shared_ptr<VulkanDevice> &device, vk::Comma
         model_list.clear();
         object_descriptions.clear();
         loadedModelPath.clear();
+        picked.reset();
     }
     const std::optional<uint32_t> model_index = add_model(new_model);
     if (model_index) {

@@ -68,6 +68,9 @@ class ModelAnimator
     /// Every punctual light but the Sun at the pose, in the parse's order.
     [[nodiscard]] std::vector<PunctualLight> lights() const;
 
+    /// The bridge's own, at the last pose, for the calls that take one.
+    [[nodiscard]] const kataglyphis::oxidant::gltf::SceneAnimator &bridged() const;
+
   private:
     struct Animator;
     std::unique_ptr<Animator> animator;
