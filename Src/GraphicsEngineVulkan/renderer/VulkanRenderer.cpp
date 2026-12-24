@@ -10,11 +10,9 @@ module;
 #include "common/Shot.hpp"
 #include "common/Utilities.hpp"
 #include "common/host_device_shared_vars.hpp"
-#include "renderer/HdrDisplay.hpp"
-#include "vulkan_base/PhysicalDeviceChoices.hpp"
-#include "vulkan_base/SwapchainChoices.hpp"
 #include "renderer/ColorTableFile.hpp"
 #include "renderer/FrameRetireQueue.hpp"
+#include "renderer/HdrDisplay.hpp"
 #include "renderer/PathTracingHistory.hpp"
 #include "renderer/SwapChainDetails.hpp"
 #include "renderer/TemporalScene.hpp"
@@ -30,6 +28,8 @@ module;
 #include "scene/sky_box/SkyUniforms.hpp"
 #include "scene/sky_box/SkyVisibility.hpp"
 #include "spdlog/spdlog.h"
+#include "vulkan_base/PhysicalDeviceChoices.hpp"
+#include "vulkan_base/SwapchainChoices.hpp"
 #include <optional>
 
 #include <cmath>
@@ -2121,8 +2121,7 @@ void Kataglyphis::VulkanRenderer::writeRaytracingDescriptorsForImage(uint32_t im
         raytracingDescriptors.writeImage(
           image_index, TRACED_DEPTH_IMAGE_BINDING, tracedDepth.getImageView(), vk::ImageLayout::eGeneral);
     }
-    raytracingDescriptors.writeBuffer(
-      image_index, DENOISE_TRACED_BINDING, denoiseStage.tracedBuffer(), vk::WholeSize);
+    raytracingDescriptors.writeBuffer(image_index, DENOISE_TRACED_BINDING, denoiseStage.tracedBuffer(), vk::WholeSize);
     // Uploaded once and left read-only, as the drawn sky samples it; a TLAS exists only after skyBox.init().
     if (Kataglyphis::Texture *cube_map = skyBox.getCubeMapTexture(); cube_map != nullptr) {
         raytracingDescriptors.writeImage(image_index,
