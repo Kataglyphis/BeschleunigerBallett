@@ -148,9 +148,7 @@ void Kataglyphis::VulkanSwapChain::initVulkanContext(const std::shared_ptr<Vulka
 }
 
 bool Kataglyphis::VulkanSwapChain::displayChanged()
-{
-    return window != nullptr && display.shows(window->get_window()) != display_shows_hdr;
-}
+{ return window != nullptr && display.shows(window->get_window()) != display_shows_hdr; }
 
 void Kataglyphis::VulkanSwapChain::destroyImageViews()
 {
