@@ -979,7 +979,6 @@ TEST(GoldenRender, MsaaSwitchesAtRunTimeWithoutAnError)
     harness.renderer->setScreenshotDirectory(shots.path());
     // From the first frame: the layer reports one message id ten times, then goes quiet, so warmup would spend them.
     ScopedValidationErrorCounter validation_errors;
-    const ScopedLogCapture capture;
     harness.render_frames(WARMUP_FRAMES);
 
     const vk::DeviceSize depth_texel = [&harness] {
@@ -1065,10 +1064,7 @@ TEST(GoldenRender, MsaaSwitchesAtRunTimeWithoutAnError)
     }
     ASSERT_FALSE(harness.renderer->hasDeviceLost());
 
-    // The smaller window's own message, which the frame recovers from.
-    const auto resized = static_cast<int>(capture.errorCount("Swapchain out of date at acquire"));
-    EXPECT_LE(resized, 1) << "one resize, one recreation";
-    EXPECT_EQ(validation_errors.errorCount(), resized)
+    EXPECT_EQ(validation_errors.errorCount(), 0)
       << "a frame logged an error - a barrier of the samples or of their resolve (Rasterizer.cpp, DepthResolvePass.cpp), "
          "or a set or pipeline that a switch of the samples left behind";
 }
