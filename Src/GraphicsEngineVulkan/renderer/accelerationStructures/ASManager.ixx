@@ -101,7 +101,7 @@ class ASManager
     // Records the instances' new transforms and an in-place TLAS update into a frame's command buffer; false, recording
     // nothing, when canUpdateTLAS is not.
     bool recordTLASUpdate(vk::CommandBuffer commandBuffer, Kataglyphis::Scene *scene);
-    // Updates the posed meshes' BLAS, then the TLAS, in place after the pose pass; false when canUpdateTLAS is not.
+    // Updates the posed meshes' BLAS, then the TLAS around them, in place; false when canUpdateTLAS is not.
     bool recordPoseUpdate(vk::CommandBuffer commandBuffer, Kataglyphis::Scene *scene);
 
     // What the builds since the last call replaced, for the caller to release once no frame in flight reads it.
@@ -127,7 +127,7 @@ class ASManager
     [[nodiscard]] std::uint64_t getBuildSubmitCount() const { return buildSubmits; }
     [[nodiscard]] std::uint64_t getBlasCompactionCount() const { return blasCompactionCount; }
     [[nodiscard]] std::size_t buildsInFlight() const { return buildRetireQueue.size(); }
-    // Every in-place TLAS update recorded, a compaction's included, so a test sees it point the TLAS at its copies.
+    // Every write of the TLAS's instances, for a move or a compaction, so a test sees that a pose causes none.
     [[nodiscard]] std::uint64_t getInstanceRewriteCount() const { return instanceRewrites; }
     // Every time the CPU waited for a build; only the teardown of an unfinished one does.
     [[nodiscard]] std::uint64_t hostWaitCount() const { return hostWaits; }
@@ -206,6 +206,8 @@ class ASManager
     void releaseTLAS();
     // Records the instances' current transforms and BLAS addresses and an in-place TLAS update; canUpdateTLAS holds.
     void recordInstanceUpdate(vk::CommandBuffer commandBuffer, Kataglyphis::Scene *scene);
+    // Records the in-place TLAS update alone, over the instances as they are; the caller's barrier goes before it.
+    void recordTLASRefit(vk::CommandBuffer commandBuffer);
 
     // Records a BLAS per part of the models from blasModels.size() on, and the still ones' compacted-size query.
     bool createBLAS(const std::shared_ptr<VulkanDevice> &device, BuildBatch &batch, Kataglyphis::Scene *scene);

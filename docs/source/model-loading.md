@@ -96,7 +96,7 @@ keeps such a mesh once, with a list of *places*, one matrix each. `GltfLoadOptio
 - Normals go through the inverse transpose and are normalized at each vertex, before they are interpolated. A
   stretched place shades as its copy would.
 - A move of the model writes all its TLAS instances in the frame. More than 1024 take several `vkCmdUpdateBuffer`,
-  which holds 64 KiB each.
+  which holds 64 KiB each. A pose moves no place, so it updates the TLAS and leaves the instances as they are.
 - A mesh drawn once has no places. Its draw, its BLAS and its TLAS instance are what they were. Only the push constant
   is 12 bytes longer, and the vertex shader tests one flag.
 

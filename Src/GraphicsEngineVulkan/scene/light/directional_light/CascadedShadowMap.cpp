@@ -286,6 +286,7 @@ void CascadedShadowMap::recordCommands(vk::CommandBuffer &commandBuffer,
     castersDrawn = 0;
     castersConsidered = 0;
     castersAlphaTested = 0;
+    drawCalls = 0;
 
     // Multiview culls against the union of cascade frusta: only geometry outside every cascade's box is skipped.
     if (numCascades > CASCADE_COUNT) {
@@ -412,6 +413,7 @@ void CascadedShadowMap::recordSkippedPass(vk::CommandBuffer &commandBuffer)
     castersDrawn = 0;
     castersConsidered = 0;
     castersAlphaTested = 0;
+    drawCalls = 0;
     if (!shadowMapArray) { return; }
 
     // Never read (the scene UBO says zero cascades), so UNDEFINED is safe; it waits out the last frame's sampling.

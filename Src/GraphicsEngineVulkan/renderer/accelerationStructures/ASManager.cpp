@@ -773,8 +773,17 @@ bool Kataglyphis::VulkanRendererInternals::ASManager::recordPoseUpdate(vk::Comma
         commandBuffer.buildAccelerationStructuresKHR(static_cast<uint32_t>(infos.size()), infos.data(), ranges.data());
         blasUpdateCount += infos.size();
     }
-    // Its first barrier orders the TLAS's update after the BLAS's: the instances' boxes follow from theirs.
-    return recordTLASUpdate(commandBuffer, scene);
+    // After the BLAS's updates, as the instances' boxes follow from theirs, and after whatever traced or wrote the TLAS.
+    Kataglyphis::recordMemoryBarrier(commandBuffer,
+      vk::PipelineStageFlagBits2::eAccelerationStructureBuildKHR | vk::PipelineStageFlagBits2::eRayTracingShaderKHR
+        | vk::PipelineStageFlagBits2::eComputeShader,
+      vk::AccessFlagBits2::eAccelerationStructureWriteKHR,
+      vk::PipelineStageFlagBits2::eAccelerationStructureBuildKHR,
+      vk::AccessFlagBits2::eAccelerationStructureReadKHR | vk::AccessFlagBits2::eAccelerationStructureWriteKHR);
+    // A pose moves vertices, never a place or a BLAS, so the instances stay as they were written.
+    recordTLASRefit(commandBuffer);
+    ++tlasUpdateCount;
+    return true;
 }
 
 void Kataglyphis::VulkanRendererInternals::ASManager::recordInstanceUpdate(vk::CommandBuffer commandBuffer,
@@ -791,7 +800,7 @@ void Kataglyphis::VulkanRendererInternals::ASManager::recordInstanceUpdate(vk::C
       vk::PipelineStageFlagBits2::eTransfer | vk::PipelineStageFlagBits2::eAccelerationStructureBuildKHR,
       vk::AccessFlagBits2::eTransferWrite | vk::AccessFlagBits2::eAccelerationStructureReadKHR
         | vk::AccessFlagBits2::eAccelerationStructureWriteKHR);
-    // One command holds kMaxInlineUpdateBytes, and a pose must reach the TLAS however many places the scene has.
+    // One command holds kMaxInlineUpdateBytes, and a move must reach the TLAS however many places the scene has.
     constexpr std::size_t kInstancesPerUpdate =
       Kataglyphis::kMaxInlineUpdateBytes / sizeof(vk::AccelerationStructureInstanceKHR);
     for (std::size_t first = 0; first < instances.size(); first += kInstancesPerUpdate) {
@@ -806,7 +815,12 @@ void Kataglyphis::VulkanRendererInternals::ASManager::recordInstanceUpdate(vk::C
       vk::AccessFlagBits2::eTransferWrite,
       vk::PipelineStageFlagBits2::eAccelerationStructureBuildKHR,
       vk::AccessFlagBits2::eShaderRead);
+    ++instanceRewrites;
+    recordTLASRefit(commandBuffer);
+}
 
+void Kataglyphis::VulkanRendererInternals::ASManager::recordTLASRefit(vk::CommandBuffer commandBuffer)
+{
     vk::BufferDeviceAddressInfo instance_address_info{};
     instance_address_info.buffer = tlas.instanceBuffer.getBuffer();
     vk::BufferDeviceAddressInfo scratch_address_info{};
@@ -831,10 +845,10 @@ void Kataglyphis::VulkanRendererInternals::ASManager::recordInstanceUpdate(vk::C
     update_info.scratchData.deviceAddress = logical.getBufferAddress(scratch_address_info);
 
     vk::AccelerationStructureBuildRangeInfoKHR range{};
-    range.primitiveCount = static_cast<uint32_t>(instances.size());
+    // An update takes as many instances as the build did.
+    range.primitiveCount = static_cast<uint32_t>(tlasInstanceCount);
     const vk::AccelerationStructureBuildRangeInfoKHR *ranges = &range;
     commandBuffer.buildAccelerationStructuresKHR(1, &update_info, &ranges);
-    ++instanceRewrites;
 
     Kataglyphis::recordMemoryBarrier(commandBuffer,
       vk::PipelineStageFlagBits2::eAccelerationStructureBuildKHR,

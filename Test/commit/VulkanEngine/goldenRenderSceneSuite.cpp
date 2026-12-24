@@ -1007,6 +1007,10 @@ TEST(GoldenRender, AMeshOfManyPlacesIsStoredBuiltAndDrawnOnce)
     EXPECT_LT(shared.drawn, kPlaces);
     EXPECT_GT(shared.drawn, 0U);
     EXPECT_LT(shared.calls * 4U, shared.drawn);
+    harness.settings.scene.shadows_enabled = false;
+    draw_in(harness, DrawnMode::Forward);
+    harness.render_frame();
+    EXPECT_EQ(harness.renderer->cascadeDrawCalls(), 0U) << "a frame without shadows tells of the last one's draws";
     EXPECT_FALSE(harness.renderer->hasDeviceLost());
     EXPECT_EQ(validation_errors.errorCount(), 0) << "a mesh of many places logged an error";
 }
@@ -1167,6 +1171,9 @@ TEST(GoldenRender, OnlyATracedFrameUpdatesThePosedMeshsBlas)
     const std::uint64_t builds = harness.renderer->bottomLevelBuildCount();
     const std::uint64_t top_builds = harness.renderer->topLevelBuildCount();
     const std::uint64_t updates = structures.getBlasUpdateCount();
+    const std::uint64_t top_updates = structures.getTlasUpdateCount();
+    // A compaction may land in any of these frames, and points the instances at its copies.
+    const std::uint64_t rewrites = structures.getInstanceRewriteCount() - structures.getBlasCompactionCount();
     const std::uint64_t drains = harness.renderer->deviceIdleWaitCount();
     ScopedValidationErrorCounter validation_errors;
 
@@ -1189,6 +1196,9 @@ TEST(GoldenRender, OnlyATracedFrameUpdatesThePosedMeshsBlas)
     harness.settings.renderer.shader_hot_reload_triggered = true;
     draw_at(DrawnMode::RayTraced, 0.4F);
     EXPECT_EQ(structures.getBlasUpdateCount(), updates + 3U) << "a held pose kept what the old kernel wrote";
+    EXPECT_EQ(structures.getTlasUpdateCount(), top_updates + 3U) << "a pose left the TLAS's boxes behind";
+    EXPECT_EQ(structures.getInstanceRewriteCount() - structures.getBlasCompactionCount(), rewrites)
+      << "a pose, which moves no place, wrote the instances";
     EXPECT_FALSE(harness.renderer->hasDeviceLost());
     EXPECT_EQ(validation_errors.errorCount(), 0) << "updating the posed BLAS logged a validation error";
 }
