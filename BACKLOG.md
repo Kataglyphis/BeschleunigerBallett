@@ -176,16 +176,16 @@ New in both:
   `KATAGLYPHIS_FORCE_V3DV_LIMITS` ([shader-build-pipeline](docs/source/shader-build-pipeline.md)). What remains is a
   run there with the validation layer on, forward and deferred: the log must name one texture set per draw and no
   layer error, and the frame time decides what the Pi's defaults should be.
-- [ ] `Shared` **HDR output** (L, plan N2; the tonemapper choice and the colour table are in).
+- [b] `Shared` **HDR output on a real display** (S, plan N2; both renderers have it since 2026-12-24). Look at it on an
+  HDR monitor under Windows and Linux: paper white, the peak and the editor's colours. HDR10 surfaces stay SDR.
 - [ ] `C++` **glTF instancing** (L, plan N4). A BLAS per instanced range, TLAS instances, instanced draws.
 - [b] `Shared` **Preferences, camera bookmarks and flythroughs** (M + L, plan N6; after the view file).
 - [ ] `Shared` **KHR_materials extensions** (XL, plan N10; N1, ior and specular are in). The specular
   textures wait for the texture ingest.
 - [b] `Shared` **Editor scene tools: outline, GPU picking, light and material inspectors, gizmo, undo**
   (XL, plan N11; after the settings schema and the framing).
-- [ ] `Shared` **A shared SVGF denoiser** (L, plan N13; the shared integrator and the reference mode are in).
 - [b] `Shared` **Ray-traced shadows and AO in the deferred raster path** (L, plan N14; after the TLAS
-  update and SVGF).
+  update; the denoiser is in).
 - [ ] `Shared` **Bent normals from the GTAO; SSR with Hi-Z pyramids** (M + L, plan N15; the GTAO is in; the
   pyramid is C12's Hi-Z).
 - [b] `Shared` **GPU particles** (XL, plan N16; parked behind the P2 work). The Rust half first, as the

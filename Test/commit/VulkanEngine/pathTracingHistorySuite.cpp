@@ -15,6 +15,7 @@ namespace {
 using Kataglyphis::FogParams;
 using Kataglyphis::VulkanRendererInternals::DirectionalLightData;
 using Kataglyphis::VulkanRendererInternals::makePathTracingHistoryKey;
+using Kataglyphis::VulkanRendererInternals::onlyTheCameraMoved;
 using Kataglyphis::VulkanRendererInternals::PathTracingFurnace;
 using Kataglyphis::VulkanRendererInternals::PathTracingSky;
 
@@ -35,6 +36,7 @@ auto key_for(const DirectionalLightData &light, float sunTanRadius = kSunTanRadi
       5.0F,
       PathTracingSky{},
       PathTracingFurnace{},
+      false,
       FogParams{});
 }
 
@@ -127,6 +129,34 @@ TEST(PathTracingHistoryUnit, AnotherFogInvalidatesTheHistory)
     PathTracingHistoryKey glowing = foggy;
     glowing.fog.sky.w = 0.6F;
     EXPECT_TRUE(foggy != glowing);
+}
+
+// The denoiser needs what every sample of the mean saw first, so its switch starts the mean over.
+TEST(PathTracingHistoryUnit, TheDenoisersSwitchInvalidatesTheHistory)
+{
+    PathTracingHistoryKey denoised = make_key();
+    denoised.denoise = true;
+    EXPECT_TRUE(make_key() != denoised);
+}
+
+// A frame's fog holds its camera, whose move alone must not cost the denoiser what the last view found.
+TEST(PathTracingHistoryUnit, OnlyAMovedCameraKeepsWhatTheLastViewFound)
+{
+    PathTracingHistoryKey last = make_key();
+    last.fog.air = glm::vec4(0.1F, 0.4F, 0.2F, 0.0F);
+    PathTracingHistoryKey now = last;
+    now.view = glm::translate(glm::mat4(1.0F), glm::vec3(1.0F, 0.0F, 0.0F));
+    now.projection = glm::perspective(glm::radians(60.0F), 16.0F / 9.0F, 0.1F, 150.0F);
+    now.fog.air.y = 0.9F;
+    now.fog.eye = glm::vec4(1.0F, 2.0F, 3.0F, 0.0F);
+    now.fog.axis = glm::vec4(0.0F, 0.0F, -1.0F, 0.0F);
+    EXPECT_TRUE(onlyTheCameraMoved(last, now));
+    PathTracingHistoryKey denser = now;
+    denser.fog.air.x = 0.2F;
+    EXPECT_FALSE(onlyTheCameraMoved(last, denser));
+    PathTracingHistoryKey darker = now;
+    darker.lightColorAndRadiance.w *= 0.5F;
+    EXPECT_FALSE(onlyTheCameraMoved(last, darker));
 }
 
 // The Ambient slider moves dirLight.direction.w, which scales the sky a path-traced bounce sees, so it restarts the mean.
@@ -224,6 +254,7 @@ auto key_with_clouds(const std::optional<CloudShadowKey> &clouds) -> PathTracing
       5.0F,
       PathTracingSky{},
       PathTracingFurnace{},
+      false,
       FogParams{},
       clouds);
 }

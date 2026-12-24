@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
@@ -25,6 +26,7 @@ void Kataglyphis::VulkanSwapChain::initVulkanContext(const std::shared_ptr<Vulka
   Kataglyphis::Frontend::Window *frontend_window,
   const vk::SurfaceKHR &surface,
   bool vsync,
+  bool hdr,
   const vk::SwapchainKHR &oldSwapchain)
 {
     this->device = in_device;
@@ -33,7 +35,11 @@ void Kataglyphis::VulkanSwapChain::initVulkanContext(const std::shared_ptr<Vulka
     // get swap chain details so we can pick the best settings
     Kataglyphis::VulkanRendererInternals::SwapChainDetails const swap_chain_details = device->getSwapchainDetails();
 
-    vk::SurfaceFormatKHR const surface_format = chooseBestSurfaceFormat(swap_chain_details.formats);
+    vk::SurfaceFormatKHR const sdr_surface = chooseBestSurfaceFormat(swap_chain_details.formats);
+    display_shows_hdr = display.shows(window->get_window());
+    std::optional<vk::SurfaceFormatKHR> const hdr_surface =
+      display_shows_hdr ? hdrSurfaceFormat(swap_chain_details.formats) : std::nullopt;
+    vk::SurfaceFormatKHR const surface_format = hdr ? hdr_surface.value_or(sdr_surface) : sdr_surface;
     vk::PresentModeKHR const chosen_present_mode =
       chooseBestPresentationMode(swap_chain_details.presentation_mode, vsync);
 
@@ -117,6 +123,9 @@ void Kataglyphis::VulkanSwapChain::initVulkanContext(const std::shared_ptr<Vulka
     swap_chain_image_format = surface_format.format;
     swap_chain_extent = extent;
     vsync_requested = vsync;
+    sdr_format = sdr_surface.format;
+    hdr_offered = hdr_surface.has_value();
+    hdr_requested = hdr;
     present_mode = chosen_present_mode;
 
     // get swapchain images
@@ -138,6 +147,9 @@ void Kataglyphis::VulkanSwapChain::initVulkanContext(const std::shared_ptr<Vulka
     }
 }
 
+bool Kataglyphis::VulkanSwapChain::displayChanged()
+{ return window != nullptr && display.shows(window->get_window()) != display_shows_hdr; }
+
 void Kataglyphis::VulkanSwapChain::destroyImageViews()
 {
     // Frees only the views: setImage() marked the swapchain images as not owned.
@@ -158,11 +170,12 @@ Kataglyphis::VulkanSwapChain::~VulkanSwapChain() { cleanUp(); }
 
 void Kataglyphis::VulkanSwapChain::recreate(const std::shared_ptr<VulkanDevice> &in_device,
   const vk::SurfaceKHR &surface,
-  bool vsync)
+  bool vsync,
+  bool hdr)
 {
     // The old handle survives the create as the oldSwapchain handoff; its views go first, as they reference its images.
     const vk::SwapchainKHR previousSwapchain = swapchain;
     destroyImageViews();
-    initVulkanContext(in_device, window, surface, vsync, previousSwapchain);
+    initVulkanContext(in_device, window, surface, vsync, hdr, previousSwapchain);
     if (previousSwapchain) { in_device->getLogicalDevice().destroySwapchainKHR(previousSwapchain); }
 }

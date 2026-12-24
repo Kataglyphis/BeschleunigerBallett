@@ -12,6 +12,7 @@ struct PushConstantPost
     uint dither;
     uint table_size;
     float table_strength;
+    float peak;
 };
 
 }// namespace Kataglyphis::VulkanRendererInternals

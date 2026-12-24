@@ -131,6 +131,13 @@ void Kataglyphis::VulkanRendererInternals::PathTracing::recordCommands(vk::Comma
     push_constant.clamp_sample = frame.clamp_sample;
     push_constant.lens_radius = frame.lens_radius;
     push_constant.focus_distance = frame.focus_distance;
+    push_constant.denoise = frame.denoise;
+    // The denoiser's buffer follows the last frame's kernel, as the accumulation image does; so do its unused bytes while off.
+    Kataglyphis::recordMemoryBarrier(commandBuffer,
+      vk::PipelineStageFlagBits2::eComputeShader,
+      vk::AccessFlagBits2::eShaderStorageWrite,
+      vk::PipelineStageFlagBits2::eComputeShader,
+      vk::AccessFlagBits2::eShaderStorageRead | vk::AccessFlagBits2::eShaderStorageWrite);
 
     commandBuffer.bindPipeline(vk::PipelineBindPoint::eCompute, pipeline);
 

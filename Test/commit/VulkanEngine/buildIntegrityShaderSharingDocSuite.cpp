@@ -568,6 +568,7 @@ TEST(BuildIntegrity, ShaderSharingDocCoversEveryObjMaterialFieldPerShadingPath)
         { "base_color", { "diffuse" } },
         { "transform_uv", { "uv_transform_row0", "uv_transform_row1" } },
         { "base_color_uv", { "uv_transform_row0", "uv_transform_row1", "uv1SlotMask" } },
+        { "sample_base_color", { "uv_transform_row0", "uv_transform_row1", "uv1SlotMask" } },
         { "slot_uv", { "uv1SlotMask" } },
         { "blend_coverage", { "alphaMode", "dissolve" } },
         { "material_metallic_roughness", { "metallic" } },

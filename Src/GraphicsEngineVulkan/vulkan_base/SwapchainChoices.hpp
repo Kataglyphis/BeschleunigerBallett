@@ -2,10 +2,25 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <optional>
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
 namespace Kataglyphis {
+
+// The one format an HDR surface has here, and the pictures before it.
+inline constexpr vk::Format kHdrSurfaceFormat = vk::Format::eR16G16B16A16Sfloat;
+
+// Linear scRGB, whose 1 is 80 nits, as OxidANT's HdrSurface::Scrgb; a surface with HDR10 alone counts as SDR.
+inline std::optional<vk::SurfaceFormatKHR> hdrSurfaceFormat(const std::vector<vk::SurfaceFormatKHR> &formats)
+{
+    for (const auto &format : formats) {
+        if (format.format == kHdrSurfaceFormat && format.colorSpace == vk::ColorSpaceKHR::eExtendedSrgbLinearEXT) {
+            return format;
+        }
+    }
+    return std::nullopt;
+}
 
 // UNORM on purpose: the shaders that write the swapchain apply linear_to_srgb themselves.
 inline vk::SurfaceFormatKHR chooseBestSurfaceFormat(const std::vector<vk::SurfaceFormatKHR> &formats)
@@ -27,6 +42,9 @@ inline vk::SurfaceFormatKHR chooseBestSurfaceFormat(const std::vector<vk::Surfac
     }
 
     // Last resort, and how a non-capturable format reaches runtime (FormatHelper.hpp's isCapturableSwapchainFormat).
+    for (const auto &format : formats) {
+        if (format.colorSpace == vk::ColorSpaceKHR::eSrgbNonlinear) { return format; }
+    }
     return formats[0];
 }
 

@@ -106,6 +106,7 @@ tonemap shader.
 | `Resources/ShadersSlang/compute/noise_volume.slang` | spirv |
 | `Resources/ShadersSlang/compute/pose_vertices.slang` | spirv |
 | `Resources/ShadersSlang/deferred/deferred.slang` | spirv |
+| `Resources/ShadersSlang/deferred/deferred_draw_textures.slang` | spirv |
 | `Resources/ShadersSlang/deferred/deferred_uniform_index.slang` | spirv |
 | `third_party/OxidANT/shaders/depth_resolve/depth_resolve.slang` | wgsl |
 | `third_party/OxidANT/shaders/draw_cull/draw_cull.slang` | wgsl |
@@ -113,16 +114,20 @@ tonemap shader.
 | `third_party/OxidANT/shaders/forward/forward.slang` | wgsl |
 | `third_party/OxidANT/shaders/fxaa/fxaa.slang` | both |
 | `third_party/OxidANT/shaders/gpu_cull/gpu_cull.slang` | wgsl |
+| `third_party/OxidANT/shaders/hdr_present/hdr_present.slang` | both |
 | `third_party/OxidANT/shaders/histogram/histogram.slang` | both |
 | `third_party/OxidANT/shaders/ibl/ibl.slang` | both |
 | `third_party/OxidANT/shaders/motion/motion.slang` | both |
 | `Resources/ShadersSlang/motion/moved_mesh.slang` | spirv |
 | `third_party/OxidANT/shaders/occlusion_bbox/occlusion_bbox.slang` | wgsl |
+| `Resources/ShadersSlang/path_tracing/denoise_show.slang` | spirv |
 | `Resources/ShadersSlang/path_tracing/path_tracing.slang` | spirv |
 | `Resources/ShadersSlang/post/post.slang` | spirv |
 | `Resources/ShadersSlang/rasterizer/rasterizer.slang` | spirv |
+| `Resources/ShadersSlang/rasterizer/rasterizer_draw_textures.slang` | spirv |
 | `Resources/ShadersSlang/rasterizer/rasterizer_uniform_index.slang` | spirv |
 | `Resources/ShadersSlang/rasterizer/shadows/shadow_map.slang` | spirv |
+| `Resources/ShadersSlang/rasterizer/shadows/shadow_map_draw_textures.slang` | spirv |
 | `Resources/ShadersSlang/rasterizer/shadows/shadow_map_uniform_index.slang` | spirv |
 | `Resources/ShadersSlang/raytracing/raytrace.rahit.slang` | spirv |
 | `Resources/ShadersSlang/raytracing/raytrace.rchit.slang` | spirv |
@@ -134,6 +139,7 @@ tonemap shader.
 | `third_party/OxidANT/shaders/taa/taa.slang` | both |
 | `third_party/OxidANT/shaders/tex_quad/tex_quad.slang` | wgsl |
 | `third_party/OxidANT/shaders/tonemap/tonemap.slang` | wgsl |
+| `third_party/OxidANT/shaders/tracer/denoise_passes.slang` | both |
 | `third_party/OxidANT/shaders/tracer/trace_debug.slang` | wgsl |
 | `third_party/OxidANT/shaders/tracer/trace_resolve.slang` | wgsl |
 | `third_party/OxidANT/shaders/tracer/traced.slang` | wgsl |
@@ -196,6 +202,7 @@ so a module that only its vector kernel imports still shows both targets.
 | `third_party/OxidANT/shaders/common/sky_visibility.slang` | both |
 | `third_party/OxidANT/shaders/common/constants.slang` | both |
 | `third_party/OxidANT/shaders/common/contact_shadow.slang` | both |
+| `third_party/OxidANT/shaders/common/denoise.slang` | both |
 | `third_party/OxidANT/shaders/common/drawn_sky.slang` | both |
 | `Resources/ShadersSlang/common/emission.slang` | spirv |
 | `third_party/OxidANT/shaders/common/exposure.slang` | both |
@@ -204,6 +211,7 @@ so a module that only its vector kernel imports still shows both targets.
 | `third_party/OxidANT/shaders/common/gbuffer.slang` | both |
 | `third_party/OxidANT/shaders/common/gltf_material.slang` | both |
 | `third_party/OxidANT/shaders/common/gtao.slang` | both |
+| `third_party/OxidANT/shaders/common/hdr_display.slang` | both |
 | `third_party/OxidANT/shaders/common/hdr_safe.slang` | both |
 | `third_party/OxidANT/shaders/common/light_tiles.slang` | both |
 | `third_party/OxidANT/shaders/common/limits.slang` | both |
@@ -295,8 +303,8 @@ being rediscovered one field at a time:
 | `dissolve` | `material_masked_out()` | `material_masked_out()` | not read — the MASK cut-out for ray-traced hits runs in the any-hit shader (`raytrace.rahit.slang`, via `alpha_test.slang`) | not read — candidates are alpha-tested earlier, by `alpha_test.slang`'s `ray_hit_masked_out()` | `material_masked_out()` |
 | `textureID` | `material.textureID` | `material.textureID` | `material.textureID` | `material.textureID` | `material.textureID` |
 | `alphaCutoff` | `material_masked_out()` | `material_masked_out()` | not read — see `dissolve` | not read — see `dissolve` | `material_masked_out()` |
-| `uv_transform_row0` | `base_color_uv()` | `base_color_uv()` | `base_color_uv()` | `base_color_uv()` | `base_color_uv()` |
-| `uv_transform_row1` | `base_color_uv()` | `base_color_uv()` | `base_color_uv()` | `base_color_uv()` | `base_color_uv()` |
+| `uv_transform_row0` | `sample_base_color()` | `sample_base_color()` | `base_color_uv()` | `base_color_uv()` | `sample_base_color()` |
+| `uv_transform_row1` | `sample_base_color()` | `sample_base_color()` | `base_color_uv()` | `base_color_uv()` | `sample_base_color()` |
 | `metallic` | `resolved_metallic_roughness()` | `resolved_metallic_roughness()` | `resolved_metallic_roughness_lod0()` | `resolved_metallic_roughness_lod0()` | not read — no lighting |
 | `roughness` | `resolved_metallic_roughness()` | `resolved_metallic_roughness()` | `resolved_metallic_roughness_lod0()` | `resolved_metallic_roughness_lod0()` | not read — no lighting |
 | `emissiveTextureID` | `resolved_emission()` | `resolved_emission()` | `resolved_emission_lod0()` | `resolved_emission_lod0()` | not read — no lighting |

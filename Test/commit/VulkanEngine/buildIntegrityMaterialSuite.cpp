@@ -168,7 +168,9 @@ TEST(BuildIntegrity, EveryBaseColourSampleIsScaledByTheMaterialFactor)
     };
     static const std::string kGuard = "material.textureID >= 0)";
     static const std::string kSample = ".Sample";// covers both .Sample( and .SampleLevel(
-    static const std::string kHelper = "base_color(";
+    static const std::string kRasterSample = "= sample_base_color(";
+    // With its first argument, or sample_base_color( would count as the scaling too.
+    static const std::string kHelper = "base_color(material,";
 
     std::vector<std::string> violations;
     for (const char *relative_path : kShaders) {
@@ -195,7 +197,10 @@ TEST(BuildIntegrity, EveryBaseColourSampleIsScaledByTheMaterialFactor)
             brace_depth += static_cast<int>(std::count(lines[index].begin(), lines[index].end(), '{'));
             brace_depth -= static_cast<int>(std::count(lines[index].begin(), lines[index].end(), '}'));
             if (brace_depth > 0) { body_started = true; }
-            if (lines[index].find(kSample) != std::string::npos) { sawSample = true; }
+            if (lines[index].find(kSample) != std::string::npos
+                || lines[index].find(kRasterSample) != std::string::npos) {
+                sawSample = true;
+            }
             if (lines[index].find(kHelper) != std::string::npos) { sawHelper = true; }
             if (body_started && brace_depth <= 0) { break; }
         }

@@ -22,6 +22,20 @@ the GitHub releases themselves.
   frames equal the default ones byte for byte.
 - No shader needs `shaderInt64` any more: buffer addresses are typed pointers. The engine no longer enables it.
 
+### Added (2026-12-24, HDR output)
+
+- **The engine shows highlights brighter than white on an HDR display.** POST has a new "HDR" switch, off by default, with
+  "Paper white" and "Peak" in nits. It is greyed where the surface offers no linear scRGB or Windows' HDR mode is off. Up
+  to half of white the picture is the SDR one; above that it runs up to the display's peak. Screenshots stay SDR.
+- The curve and the last pass are OxidANT's `hdr_display.slang` and `hdr_present.slang`. Nobody has seen it on an HDR
+  display yet: a golden checks the numbers in a sixteen-bit target.
+
+### Added (2026-12-24, a denoiser for the path tracer)
+
+- **PATH TRACING's new "Denoise" cleans up a young path-traced picture** (off by default). It filters along the surfaces
+  and, while the camera moves, keeps what the last view found. A grown mean passes nearly unchanged. OxidANT's
+  `denoise.slang` does it for both renderers.
+
 ### Added (2026-12-24, temporal upscaling)
 
 - **A render scale below 1 with temporal anti-aliasing now fills the output's own pixels over the frames.** Before, the
@@ -34,6 +48,11 @@ the GitHub releases themselves.
   every surface as if nothing stood around it. OxidANT now bakes a grid per scene, off the render thread, of how much
   sky, ground and lit surface each place sees, and the ambient light is scaled by it. The Sky tab's "Occluded" turns it off.
 - The bake crosses the bridge (`SkyVisibility.hpp`). A scene of several models gets no grid and looks as before.
+
+### Fixed (2026-12-24, swapchain message)
+
+- A swapchain that a resize made out of date is logged as information, no longer as an error, so a GPU test that counts
+  errors does not fail by it.
 
 ### Added (2026-12-24, colour tables)
 

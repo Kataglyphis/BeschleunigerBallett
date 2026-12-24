@@ -16,6 +16,8 @@ SSAO records inside `main`, before the pass that lights the scene (below). Each 
 | `exposure_reduce` | 410 | every frame | one compute invocation: the bins, or the manual EV, into the exposure buffer |
 | `bloom` | 450 | bloom strength above 0 | three half-resolution fullscreen passes: bright pass, horizontal and vertical blur |
 | `post` | 500 | every frame | clouds over the HDR radiance unless the mean holds them, times `2^EV`, plus the bloom, the tonemapper, sRGB, the dither |
+| `fxaa` | 520 | FXAA filters the frame | one fullscreen pass over post's picture |
+| `hdr_present` | 540 | HDR output | the editor into a layer of its own, then that and the picture onto the surface |
 
 The shaders are OxidANT's: `third_party/OxidANT/shaders/histogram/histogram.slang`'s `cs_clear_histogram`, `cs_build_histogram` and
 `cs_reduce_exposure` compile to SPIR-V through its manifest rows, and the maths they share with the Rust
@@ -258,6 +260,19 @@ dithers (`encode_display`, `PushConstantPost::dither`), as `tonemap.slang` does 
   is the output pixel's, the same in both renderers and every frame. On by default; the Rust renderer's sRGB targets
   get the dithered code decoded back to linear (`srgb_to_linear`), the web's non-sRGB canvas the code itself.
 
+## HDR output
+
+POST's HDR switch asks for a linear scRGB swapchain (`hdrSurfaceFormat`), whose 1 is 80 nits. Post and FXAA then draw into
+a sixteen-bit picture, and the editor into a layer of its own in the SDR format its pipeline was built for.
+`HdrPresentStage` puts both on the surface.
+
+- `hdr_highlights` keeps every colour up to half of white. Above that it runs the brightest channel up to the peak, in
+  paper whites, and keeps the hue. A peak of 1 is SDR.
+- `hdrShown` turns the two nits settings into the shader's numbers (`render_core::hdr_display`).
+- F12 draws SDR on an HDR surface too, so its PNG is the picture that every display shows.
+- A surface with HDR10 alone counts as SDR. So does Windows with its HDR mode off: `DisplayHdr` asks DXGI, because
+  drivers list the format there too and the desktop would clip the picture. It asks again on another display or on focus.
+
 ## SSAO
 
 `Src/GraphicsEngineVulkan/renderer/SsaoStage.cpp` runs OxidANT's `third_party/OxidANT/shaders/ssao/ssao.slang` at half
@@ -352,6 +367,8 @@ against the frame's own HDR capture:
 - `AColourTableGradesTheEncodedPicture`: a 9x9x9 table that bends and swaps the channels, on the golden scene. At full
   and at half strength every pixel is within 1.5 levels of the table's function of the ungraded one. No strength is the
   ungraded picture, byte for byte.
+- `AnHdrSurfaceShowsTheSameFrameWithRoomAboveWhite`: the shot drawn as an HDR surface gets it equals the SDR frame below
+  the knee, holds highlights above paper white and nothing past the peak, with and without FXAA.
 - `DitherBreaksAGradientsBandsAndKeepsItsMean`: the golden scene's HDR target is the same under all three
   tonemappers; on the 8x8 tiles whose exact levels span under one level, the dithered tile means miss the exact
   ones by under 0.3 times plain rounding's miss, no byte moves by more than a level, and the frame's mean stays
