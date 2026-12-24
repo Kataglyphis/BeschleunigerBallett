@@ -56,11 +56,11 @@ docs/source/path-tracing.md | long-share | 36.2
 docs/source/path-tracing.md | ids-per-k | 3.9
 docs/source/path-tracing.md | bold-per-k | 2.8
 docs/source/post-processing.md | avg-sentence | 21.4
-docs/source/post-processing.md | long-share | 15.9
+docs/source/post-processing.md | long-share | 15.7
 docs/source/post-processing.md | ids-per-k | 0.0
 docs/source/post-processing.md | bold-per-k | 4.9
-docs/source/shader-build-pipeline.md | avg-sentence | 19.3
-docs/source/shader-build-pipeline.md | long-share | 13.4
+docs/source/shader-build-pipeline.md | avg-sentence | 19.2
+docs/source/shader-build-pipeline.md | long-share | 13.3
 docs/source/shader-build-pipeline.md | ids-per-k | 1.4
 docs/source/shader-build-pipeline.md | bold-per-k | 7.4
 docs/source/shader-sharing.md | avg-sentence | 20.7

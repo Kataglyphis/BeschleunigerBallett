@@ -149,7 +149,8 @@ Kataglyphis::VulkanRenderer::VulkanRenderer(Kataglyphis::Frontend::Window *in_wi
     create_command_pool();
     scene->setUploadQueue(uploadQueue);
 
-    vulkanSwapChain.initVulkanContext(device, window, device->getSurface(), settings.renderer.vsync, settings.renderer.hdr);
+    vulkanSwapChain.initVulkanContext(
+      device, window, device->getSurface(), settings.renderer.vsync, settings.renderer.hdr);
     output.offersHdr = vulkanSwapChain.offersHdr();
     updateSceneExtent();
     gpuTiming.create(*device, vulkanSwapChain.getNumberSwapChainImages(), output.gpuTimings);
@@ -689,7 +690,7 @@ bool Kataglyphis::VulkanRenderer::bindSkyVisibility(const BakedSkyVisibility &ba
       std::as_bytes(std::span(baked.texels)));
     if (made == nullptr) { return false; }
     // Clamped, as a wall at the grid's edge must not see what the opposite one does.
-    made->createTextureSampler(device, 1, vk::SamplerAddressMode::eClampToEdge);
+    made->createTextureSampler(device, vk::Filter::eLinear, vk::SamplerAddressMode::eClampToEdge);
     if (skyVisibility != nullptr) {
         retireBehindFramesInFlight(
           [retired = std::shared_ptr<Texture>(std::move(skyVisibility))] { retired->cleanUp(); });
@@ -1005,7 +1006,7 @@ void Kataglyphis::VulkanRenderer::handleSurfaceChange(
 {
     // frameSettings already holds the new choices, which recreateSwapChain() reads.
     if (rendererSettings.vsync != vulkanSwapChain.vsyncRequested()
-        || rendererSettings.hdr != vulkanSwapChain.hdrRequested()) {
+        || rendererSettings.hdr != vulkanSwapChain.hdrRequested() || vulkanSwapChain.displayChanged()) {
         recreateSwapChain();
     }
 }
@@ -2574,6 +2575,12 @@ void Kataglyphis::VulkanRenderer::renderScreenshot()
     uint32_t height = 0;
     std::vector<uint8_t> pixels = renderShot(vulkanSwapChain.getSdrFormat(), width, height);
     if (!pixels.empty()) { screenshotWriter.write(screenshotDirectory, std::move(pixels), width, height); }
+}
+
+std::vector<uint8_t>
+  Kataglyphis::VulkanRenderer::renderShotForTesting(bool hdr, uint32_t &outWidth, uint32_t &outHeight)
+{
+    return renderShot(hdr ? kHdrSurfaceFormat : editorFormat(), outWidth, outHeight);
 }
 
 std::vector<uint8_t>

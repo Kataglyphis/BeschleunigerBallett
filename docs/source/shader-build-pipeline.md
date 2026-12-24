@@ -192,11 +192,11 @@ material shader has a twin without the decoration:
   `#define KATAGLYPHIS_UNIFORM_TEXTURE_INDEX` and `#include "<stem>.slang"`:
   the hub driver passes slangc no `-D`, so the define lives in a source file.
   Its manifest rows (forward's `fs_main` and `fs_depth_prepass`, the G-buffer's
-  `geometry_fs_main`, the forms of these three for
-  [indirect calls](occlusion-culling.md#the-draws), the shadow casters'
-  `shadow_fs_main`) emit
+  `geometry_fs_main`, the shadow casters' `shadow_fs_main`) emit
   `<stem>_uniform_index.<entry>.spv` like any other row. The vertex entries and
   `lighting_fs_main` never index the arrays and need no twin.
+  The [indirect](occlusion-culling.md#the-draws) forms of the first three have
+  twins too.
 - `raytrace.rchit`, `raytrace.rahit` and `path_tracing` export `false` and have
   no twin: without the feature `VulkanDevice.cpp` turns hardware ray tracing off,
   and both traced modes with it.

@@ -337,8 +337,7 @@ TEST(GoldenRender, ACardBehindAWallIsDrawnInTheFrameTheWallLeaves)
     EXPECT_FALSE(harness.renderer->hasDeviceLost());
 }
 
-// Without drawIndirectCount a call reads every record, without non-uniform indexing it draws with the shaders' twins, and
-// without indirect draws the CPU's path stays.
+// Calls that read every record, the shaders' uniform-index twins, and a device whose draws stay with the CPU.
 TEST(GoldenRender, OcclusionCullingDrawsTheSameOnDevicesThatLackAFeature)
 {
     SKIP_WITHOUT_GPU();
@@ -486,8 +485,7 @@ TEST(GoldenRender, OcclusionCullingHoldsStillUnderTemporalAasJitter)
     EXPECT_FALSE(harness.renderer->hasDeviceLost());
 }
 
-// Against the definition: a texel is the farthest, so the smallest, of the depths that halve down to it, and an odd
-// side's last row or column goes to the last texel.
+// A texel is the smallest of the depths that halve down to it; an odd side's last row or column joins the last texel.
 TEST(Integration, TheDepthPyramidHoldsTheFarthestDepthUnderEveryTexelAtOddSizes)
 {
     SKIP_WITHOUT_GPU();

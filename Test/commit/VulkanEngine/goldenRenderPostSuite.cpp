@@ -5,10 +5,10 @@
 #include <utility>
 
 #include "ScopedTempDir.hpp"
-
-#include "GoldenRenderHarness.hpp"
 #include "common/SrgbConversion.hpp"
 #include "renderer/ColorTableFile.hpp"
+
+#include "GoldenRenderHarness.hpp"
 
 import kataglyphis.vulkan.renderer;
 
@@ -1073,7 +1073,7 @@ TEST(GoldenRender, TheSkyLightsACourtyardOnlyAsFarAsItsWallsLetIt)
                 harness.render_frames(SETTLE_FRAMES);
                 const std::vector<float> frame = harness.capture_hdr_frame(width, height);
                 double sum = 0.0;
-                for (std::size_t at = 1; at < frame.size(); at += 4U) { sum += frame[at]; }
+                for (std::size_t at = 1; at < frame.size(); at += 4U) { sum += static_cast<double>(frame[at]); }
                 return frame.empty() ? 0.0 : sum / (static_cast<double>(frame.size()) / 4.0);
             };
             const double unhidden = floor_light(false);
@@ -1584,10 +1584,11 @@ TEST(GoldenRender, AnHdrSurfaceShowsTheSameFrameWithRoomAboveWhite)
     for (const FxaaMode fxaa : { FxaaMode::Off, FxaaMode::Always }) {
         renderer_vars.fxaaMode = fxaa;
         harness.render_frames(SETTLE_FRAMES);
-        const std::vector<uint8_t> sdr = harness.capture_frame(width, height);
+        // Both through F12's path, whose size is not the window's.
+        const std::vector<uint8_t> sdr = harness.renderer->renderShotForTesting(false, width, height);
         uint32_t hdr_width = 0;
         uint32_t hdr_height = 0;
-        const std::vector<uint8_t> raw = harness.renderer->renderHdrSurfaceForTesting(hdr_width, hdr_height);
+        const std::vector<uint8_t> raw = harness.renderer->renderShotForTesting(true, hdr_width, hdr_height);
         ASSERT_FALSE(harness.renderer->hasDeviceLost());
         const std::vector<std::string> &stages = harness.renderer->renderStageRegistry().lastRecorded();
         ASSERT_FALSE(stages.empty());
@@ -2108,8 +2109,9 @@ TEST(GoldenRender, TemporalAaKeepsAHalfScaleScenesTextureDetail)
             double sum = 0.0;
             double squares = 0.0;
             for (std::size_t i = 1; i < hdr.size(); i += 4U) {
-                sum += hdr[i];
-                squares += static_cast<double>(hdr[i]) * hdr[i];
+                const double value = static_cast<double>(hdr[i]);
+                sum += value;
+                squares += value * value;
             }
             return std::sqrt(std::max(squares / pixels - (sum / pixels) * (sum / pixels), 0.0));
         };

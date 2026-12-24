@@ -24,8 +24,8 @@ the GitHub releases themselves.
 ### Added (2026-12-24, HDR output)
 
 - **The engine shows highlights brighter than white on an HDR display.** POST has a new "HDR" switch, off by default, with
-  "Paper white" and "Peak" in nits. It is greyed where the surface offers no linear scRGB. Up to half of white the picture
-  is the SDR one; above that it runs up to the display's peak. Screenshots stay SDR.
+  "Paper white" and "Peak" in nits. It is greyed where the surface offers no linear scRGB or Windows' HDR mode is off. Up
+  to half of white the picture is the SDR one; above that it runs up to the display's peak. Screenshots stay SDR.
 - The curve and the last pass are OxidANT's `hdr_display.slang` and `hdr_present.slang`. Nobody has seen it on an HDR
   display yet: a golden checks the numbers in a sixteen-bit target.
 

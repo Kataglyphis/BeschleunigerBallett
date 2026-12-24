@@ -240,9 +240,8 @@ class VulkanRenderer
 
     // F12's PNGs go to `screenshots` below the working directory, as Rust's viewer writes them, unless a test says.
     void setScreenshotDirectory(std::filesystem::path directory) { screenshotDirectory = std::move(directory); }
-    // Test instrumentation: F12's shot as an HDR surface gets it, without the editor; raw RGBA16F texels, empty on failure.
-    std::vector<uint8_t> renderHdrSurfaceForTesting(uint32_t &outWidth, uint32_t &outHeight)
-    { return renderShot(kHdrSurfaceFormat, outWidth, outHeight); }
+    // Test instrumentation: F12's shot, as RGBA8 or as an HDR surface's RGBA16F; empty on failure.
+    std::vector<uint8_t> renderShotForTesting(bool hdr, uint32_t &outWidth, uint32_t &outHeight);
     // Asked for and not yet rendered; drawFrame renders it after its present.
     [[nodiscard]] bool isScreenshotPending() const { return screenshotQueued; }
     // Test instrumentation: a shot's copy recorded and not taken, which only a shot in progress holds.
