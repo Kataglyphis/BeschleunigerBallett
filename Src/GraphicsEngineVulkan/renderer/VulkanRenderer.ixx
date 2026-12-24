@@ -97,7 +97,7 @@ struct SceneTargetFootprint
     SceneTargetGroup hdrOutput;
     // The traced depth while a traced mode draws, and the path tracer's history while that one does.
     SceneTargetGroup traced;
-    // Bloom's and SSAO's half-resolution targets.
+    // Bloom's half-resolution targets, and SSAO's while it runs.
     SceneTargetGroup post;
     SceneTargetGroup clouds;
     // Temporal anti-aliasing's last mean and the one before it.
@@ -289,7 +289,7 @@ class VulkanRenderer
     // Allocates the drawn raster path's targets and frees the other path's, as Rust's pool drops what a frame lacks;
     // false when the device failed the wait before it, which ends the run.
     [[nodiscard]] bool ensureRasterPathTargets();
-    // The swap alone, without the drain and the rebinds; true when it changed anything.
+    // The swap alone, without the drain and the rebind; true when it changed anything.
     [[nodiscard]] bool allocateRasterPathTargets();
     [[nodiscard]] bool rasterPathTargetsMatch() const;
     // Each feature's targets while it draws; a switch off retires them behind the frames in flight.
@@ -308,14 +308,11 @@ class VulkanRenderer
     void updateSkyVisibility();
     bool bindSkyVisibility(const BakedSkyVisibility &baked);
     void ensureCloudTargets();
-    [[nodiscard]] bool prepassDepthNeeded() const;
+    // SSAO's two pictures and the forward path's prepass depth, which only a raster frame with SSAO draws.
+    void ensureSsaoTargets();
+    [[nodiscard]] bool ssaoDrawsFrame() const;
     // The forward pass draws over SSAO's prepass depth this frame, instead of its own depth buffer.
     [[nodiscard]] bool forwardDepthIsPrepass() const;
-    [[nodiscard]] bool ensurePrepassDepth();
-    // The last frame submitted while SSAO's released depth was bound; its single blur set is rewritten after it alone.
-    std::uint64_t ssaoForwardSetsLastUse{ 0 };
-    // Waits for the frames through `serial` only when the fences show one still in flight; false when it failed.
-    [[nodiscard]] bool waitForFramesThrough(std::uint64_t serial, const char *message);
     void handleSurfaceChange(
       const Kataglyphis::VulkanRendererInternals::FrontendShared::GUIRendererSharedVars &rendererSettings);
     void handleShadowResolutionChange(const GUISceneSharedVars &sceneSettings);
@@ -579,8 +576,6 @@ class VulkanRenderer
     Kataglyphis::VulkanRendererInternals::BloomStage bloomStage;
     // ssao.slang's passes over the raster paths' depth; declared before the shared sets, which bind its occlusion.
     Kataglyphis::VulkanRendererInternals::SsaoStage ssaoStage;
-    // Points SSAO at the forward prepass's and the G-buffer's depth, after either was (re)created.
-    void bindSsaoDepths();
     // ssao.slang runs on a raster frame that shows SSAO or contact shadows.
     [[nodiscard]] bool ssaoRuns() const;
     // How far off a contact shadow's caster may stand this frame; 0 without them and without shadows.
@@ -694,6 +689,8 @@ class VulkanRenderer
     void create_post_descriptor_resources();
     void updatePostDescriptorSets();
     void writePostDescriptorsForImage(uint32_t image_index);
+    // The occlusion the lit passes scale their ambient light by, or white while SSAO does not run.
+    void writeOcclusionForImage(uint32_t image_index);
     // Post's and the bloom's per-image cloud binding: the clouds' target, or the HDR target while they are off.
     void writeCloudBindingsForImage(uint32_t image_index);
     [[nodiscard]] std::pair<vk::ImageView, vk::ImageLayout> cloudBinding();

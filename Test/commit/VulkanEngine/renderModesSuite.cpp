@@ -325,6 +325,7 @@ TEST(Integration, SceneTargetsAreOneSetOfTheDrawnRasterPath)
         const std::uint32_t forward_images = traced ? 1U : 2U;
         EXPECT_EQ(footprint.forward.images, forward ? forward_images : 0U) << when << ": the forward targets";
         EXPECT_EQ(footprint.deferred.images, forward ? 0U : 5U) << when << ": the deferred targets";
+        EXPECT_EQ(footprint.post.images, traced ? 2U : 4U) << when << ": bloom's two, and SSAO's two in a raster frame";
         if (forward) {
             EXPECT_GE(footprint.forward.bytes, pixels * 4U * vk::DeviceSize{ forward_images }) << when;
         } else {
@@ -431,21 +432,30 @@ TEST(Integration, FeatureTargetsExistOnlyWhileTheirFeatureDraws)
 
     Kataglyphis::SceneTargetFootprint footprint = engine.renderer->sceneTargetFootprint();
     EXPECT_EQ(footprint.forward.images, 2U) << "the forward depth and SSAO's prepass depth";
+    EXPECT_EQ(footprint.post.images, 4U) << "bloom's two pictures and SSAO's";
     EXPECT_EQ(footprint.clouds.images, 0U) << "the clouds' targets exist with the clouds off";
     EXPECT_EQ(footprint.traced.images, 0U) << "the traced targets exist in a raster mode";
     EXPECT_EQ(footprint.temporal.images, 0U) << "the temporal mean exists with temporal AA off";
     const std::uint64_t drains = engine.renderer->deviceIdleWaitCount();
 
-    // SSAO off: its prepass depth goes, 4 B/px of D32, behind the frames in flight.
+    // SSAO off: its prepass depth goes, 4 B/px of D32, and its two pictures, as much, behind the frames in flight.
+    const ScopedValidationErrorCounter ssao_validation_errors;
     double allocated_before = allocated();
     renderer_vars.ssao_strength = 0.0F;
     run_frames(engine, kSettle, "forward without SSAO");
     const Kataglyphis::SceneTargetFootprint without_ssao = engine.renderer->sceneTargetFootprint();
     EXPECT_EQ(without_ssao.forward.images, 1U) << "SSAO's prepass depth outlived SSAO";
-    expect_released("SSAO's prepass depth", footprint.forward.bytes, without_ssao.forward.bytes, allocated_before, 4U);
+    EXPECT_EQ(without_ssao.post.images, 2U) << "SSAO's pictures outlived SSAO";
+    expect_released("SSAO's prepass depth and pictures",
+      footprint.forward.bytes + footprint.post.bytes,
+      without_ssao.forward.bytes + without_ssao.post.bytes,
+      allocated_before,
+      8U);
     renderer_vars.ssao_strength = 0.7F;
     run_frames(engine, kSettle, "forward with SSAO again");
     EXPECT_EQ(engine.renderer->sceneTargetFootprint().forward.images, 2U) << "SSAO came back without its depth";
+    EXPECT_EQ(engine.renderer->sceneTargetFootprint().post.images, 4U) << "SSAO came back without its pictures";
+    EXPECT_EQ(ssao_validation_errors.errorCount(), 0) << "a lit pass bound an occlusion that does not exist";
 
     // The clouds' full and half-resolution targets, 10 B/px of RGBA16F, exist from their first frame to the last.
     scene_vars.cloud_half_resolution = true;
@@ -511,17 +521,18 @@ TEST(Integration, FeatureTargetsExistOnlyWhileTheirFeatureDraws)
         EXPECT_EQ(footprint.traced.images, 2U) << "the path tracer drew without its targets";
         EXPECT_GE(footprint.traced.bytes, pixels * 20U);
         EXPECT_EQ(footprint.forward.images, 1U) << "SSAO's prepass depth outlived the raster pass";
+        EXPECT_EQ(footprint.post.images, 2U) << "SSAO's pictures outlived the raster pass";
         allocated_before = allocated();
         renderer_vars.pathTracing = false;
         run_frames(engine, kSettle, "raster after path tracing");
         const Kataglyphis::SceneTargetFootprint raster = engine.renderer->sceneTargetFootprint();
         EXPECT_EQ(raster.traced.images, 0U) << "the traced targets outlived the traced mode";
         EXPECT_EQ(raster.forward.images, 2U) << "SSAO came back without its prepass depth";
-        // The raster frame made SSAO's prepass depth again, so its bytes are discounted.
-        const double prepass_bytes =
-          static_cast<double>(raster.forward.bytes) - static_cast<double>(footprint.forward.bytes);
+        // The raster frame made SSAO's prepass depth and pictures again, so their bytes are discounted.
+        const double ssao_bytes = static_cast<double>(raster.forward.bytes + raster.post.bytes)
+                                  - static_cast<double>(footprint.forward.bytes + footprint.post.bytes);
         expect_released(
-          "the traced targets", footprint.traced.bytes, raster.traced.bytes, allocated_before + prepass_bytes, 20U);
+          "the traced targets", footprint.traced.bytes, raster.traced.bytes, allocated_before + ssao_bytes, 20U);
         // A new history starts the mean over.
         renderer_vars.pathTracing = true;
         run_frames(engine, 2, "path traced again");

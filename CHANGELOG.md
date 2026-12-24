@@ -17,6 +17,7 @@ the GitHub releases themselves.
 - **Ray tracing holds 16 bytes a pixel less**: the path tracer's history exists only while path tracing draws. A look at
   the ray-traced mode and back starts the mean over, as one at the raster mode did.
 - **Clouds at full resolution hold 2 bytes a pixel less**: the half-resolution target exists only while they march at half.
+- **Without SSAO and contact shadows, and in the traced modes, 4 bytes a pixel less**: SSAO's two pictures go with it.
 
 ### Added (2026-12-24, HDR output)
 

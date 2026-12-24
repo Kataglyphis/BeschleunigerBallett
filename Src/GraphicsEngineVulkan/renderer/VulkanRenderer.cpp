@@ -195,8 +195,7 @@ Kataglyphis::VulkanRenderer::VulkanRenderer(Kataglyphis::Frontend::Window *in_wi
     // The drawn raster path's targets only; a switch to the other path frees them.
     std::ignore = allocateRasterPathTargets();
     // Before the shared sets' first write, which binds its occlusion.
-    ssaoStage.init(device, &vulkanSwapChain, graphics_command_pool.get(), sceneExtent());
-    bindSsaoDepths();
+    ssaoStage.init(device, graphics_command_pool.get(), vulkanSwapChain.getNumberSwapChainImages());
 
     clouds.init(device,
       graphics_command_pool.get(),
@@ -417,18 +416,6 @@ void Kataglyphis::VulkanRenderer::updateUniforms(Scene *scene_data, Camera *came
       .farAir = computed_sky ? computedSky.farAir(sceneSettings.atmosphere_distance) : FarAir{} });
 }
 
-void Kataglyphis::VulkanRenderer::bindSsaoDepths()
-{
-    using Kataglyphis::VulkanRendererInternals::SsaoDepthSource;
-    // Only the allocated path's: the other's sets keep a freed view, and only its own frames bind them.
-    if (rasterizer.hasPrepassDepth()) {
-        ssaoStage.bindDepth(SsaoDepthSource::ForwardPrepass, rasterizer.getPrepassDepthImageView());
-    }
-    if (deferredRasterizer.hasFrameTargets()) {
-        ssaoStage.bindDepth(SsaoDepthSource::Deferred, deferredRasterizer.getDepthBufferImageView());
-    }
-}
-
 void Kataglyphis::VulkanRenderer::updateSceneExtent()
 {
     const vk::Extent2D output_extent = outputExtent();
@@ -544,7 +531,7 @@ bool Kataglyphis::VulkanRenderer::allocateRasterPathTargets()
     if (frameSettings.renderer.rasterizationMode
         == Kataglyphis::VulkanRendererInternals::FrontendShared::RasterizationMode::Forward) {
         deferredRasterizer.releaseFrameTargets();
-        rasterizer.createFrameTargets(sceneExtent(), graphics_command_pool.get(), prepassDepthNeeded());
+        rasterizer.createFrameTargets(sceneExtent(), graphics_command_pool.get(), ssaoDrawsFrame());
     } else {
         rasterizer.releaseFrameTargets();
         deferredRasterizer.createFrameTargets(sceneExtent());
@@ -560,7 +547,6 @@ bool Kataglyphis::VulkanRenderer::ensureRasterPathTargets()
         return false;
     }
     std::ignore = allocateRasterPathTargets();
-    bindSsaoDepths();
     updateGBufferDescriptorSets();
     return true;
 }
@@ -573,7 +559,8 @@ bool Kataglyphis::VulkanRenderer::ensureFeatureTargets()
     ensureFogVolume();
     updateSkyVisibility();
     ensureCloudTargets();
-    return ensurePrepassDepth() && ensurePictureTarget();
+    ensureSsaoTargets();
+    return ensurePictureTarget();
 }
 
 bool Kataglyphis::VulkanRenderer::tracedDepthNeeded() const
@@ -722,7 +709,7 @@ void Kataglyphis::VulkanRenderer::ensureCloudTargets()
     }
 }
 
-bool Kataglyphis::VulkanRenderer::prepassDepthNeeded() const
+bool Kataglyphis::VulkanRenderer::ssaoDrawsFrame() const
 {
     // SSAO runs inside the raster pass, which a traced frame skips.
     return ssaoRuns() && drawnRenderMode() == 0;
@@ -743,34 +730,31 @@ bool Kataglyphis::VulkanRenderer::forwardDepthIsPrepass() const
     // The prepass holds the forward pass's opaque and MASK depth, so the forward pass can test against it.
     return frameSettings.renderer.rasterizationMode
              == Kataglyphis::VulkanRendererInternals::FrontendShared::RasterizationMode::Forward
-           && prepassDepthNeeded();
+           && ssaoDrawsFrame();
 }
 
-bool Kataglyphis::VulkanRenderer::ensurePrepassDepth()
+void Kataglyphis::VulkanRenderer::ensureSsaoTargets()
 {
-    const bool wanted = rasterizer.hasFrameTargets() && prepassDepthNeeded();
-    if (wanted == rasterizer.hasPrepassDepth()) { return true; }
-    if (!wanted) {
-        ssaoForwardSetsLastUse = frameSerials.submitted();
+    using Kataglyphis::VulkanRendererInternals::SsaoStage;
+    const bool wanted = ssaoDrawsFrame();
+    if (wanted != ssaoStage.hasTargets()) {
+        if (wanted) {
+            ssaoStage.createTargets(sceneExtent());
+        } else {
+            retireBehindFramesInFlight(
+              [targets = std::make_shared<SsaoStage::Targets>(ssaoStage.takeTargets())] { *targets = {}; });
+        }
+        // Each image's lit passes take the occlusion, or white in its place, before the next frame that binds them.
+        markTargetDescriptorsStale();
+    }
+    const bool prepass_wanted = wanted && rasterizer.hasFrameTargets();
+    if (prepass_wanted == rasterizer.hasPrepassDepth()) { return; }
+    if (prepass_wanted) {
+        rasterizer.createPrepassDepth(graphics_command_pool.get());
+    } else {
         retireBehindFramesInFlight(
           [depth = std::shared_ptr<Texture>(rasterizer.takePrepassDepth())] { depth->cleanUp(); });
-        return true;
     }
-    // SSAO's blur set is single, and a frame from before the switch off may still bind it.
-    if (!waitForFramesThrough(ssaoForwardSetsLastUse, "Failed to wait for the frames that last ran SSAO!")) {
-        return false;
-    }
-    rasterizer.createPrepassDepth(graphics_command_pool.get());
-    bindSsaoDepths();
-    return true;
-}
-
-bool Kataglyphis::VulkanRenderer::waitForFramesThrough(std::uint64_t serial, const char *message)
-{
-    if (frameSerials.completed() >= serial) { return true; }
-    pollInFlightFences();
-    if (frameSerials.completed() >= serial) { return true; }
-    return waitForDeviceIdleOrEndRun(message);
 }
 
 auto Kataglyphis::VulkanRenderer::supportsHardwareRaytracing() const -> bool
@@ -1133,6 +1117,7 @@ void Kataglyphis::VulkanRenderer::refreshStaleSceneDescriptors(uint32_t image_in
     if (image_index < targetDescriptorsStale.size() && targetDescriptorsStale[image_index] != 0) {
         targetDescriptorsStale[image_index] = 0;
         writeCloudBindingsForImage(image_index);
+        writeOcclusionForImage(image_index);
         if (device->supportsHardwareAcceleratedRRT() && asManager.hasTLAS()) {
             writeRaytracingDescriptorsForImage(image_index);
         }
@@ -1312,8 +1297,7 @@ void Kataglyphis::VulkanRenderer::registerBuiltInStages()
         rasterizer.recreateFrameResources(resize.sceneExtent, graphics_command_pool.get());
         deferredRasterizer.recreateFrameResources(resize.sceneExtent);
         // Half the new extent; updateAllDescriptorSets rebinds its occlusion in the shared sets afterwards.
-        ssaoStage.recreateFrameResources(graphics_command_pool.get(), resize.sceneExtent);
-        bindSsaoDepths();
+        ssaoStage.recreateFrameResources(resize.sceneExtent, resize.imageCount);
         // The accumulation history is extent-sized; recreating it also resets the frame counter. Released stay so.
         const bool keep_history = std::exchange(keepPathTracingHistory, false);
         if (tracedDepth.getImage()) {
@@ -2683,23 +2667,26 @@ void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuf
                             vk::CommandBuffer passes) { skyBox.recordRasterDraw(passes, image_index); };
 
     // SSAO scales the ambient light and contact shadows the sun's, so both read a depth before the pass that lights.
-    const bool ssao = ssaoRuns();
+    const bool ssao = ssaoDrawsFrame();
     const glm::vec4 sun_in_view(
       glm::normalize(glm::mat3(globalUBO.view) * -glm::vec3(sceneUBO.dirLight.direction)), contactReach());
-    const auto record_ssao = [&](
-                               vk::CommandBuffer passes, Kataglyphis::VulkanRendererInternals::SsaoDepthSource source) {
+    const bool forward =
+      raster_mode == Kataglyphis::VulkanRendererInternals::FrontendShared::RasterizationMode::Forward;
+    const auto record_ssao = [&](vk::CommandBuffer passes) {
         Kataglyphis::debug::ScopedCmdLabel const label(passes, "ssao", { 0.50F, 0.50F, 0.55F, 1.0F });
         gpuTiming.writeTimestamp(passes, GpuTimedPass::Ssao, true);
-        if (source == Kataglyphis::VulkanRendererInternals::SsaoDepthSource::ForwardPrepass) {
-            rasterizer.recordDepthPrepass(passes, scene, rasterizer_descriptor_sets, camera_frustum);
-        }
-        ssaoStage.recordCommands(
-          passes, image_index, source, globalUBO.projection, frameSsaoRadius(frameSettings.renderer), sun_in_view);
+        if (forward) { rasterizer.recordDepthPrepass(passes, scene, rasterizer_descriptor_sets, camera_frustum); }
+        ssaoStage.recordCommands(passes,
+          image_index,
+          forward ? rasterizer.getPrepassDepthImageView() : deferredRasterizer.getDepthBufferImageView(),
+          globalUBO.projection,
+          frameSsaoRadius(frameSettings.renderer),
+          sun_in_view);
         gpuTiming.writeTimestamp(passes, GpuTimedPass::Ssao, false);
     };
 
-    if (raster_mode == Kataglyphis::VulkanRendererInternals::FrontendShared::RasterizationMode::Forward) {
-        if (ssao) { record_ssao(commandBuffer, Kataglyphis::VulkanRendererInternals::SsaoDepthSource::ForwardPrepass); }
+    if (forward) {
+        if (ssao) { record_ssao(commandBuffer); }
         Kataglyphis::debug::ScopedCmdLabel const label(commandBuffer, "forward", { 0.20F, 0.60F, 1.00F, 1.0F });
         gpuTiming.writeTimestamp(commandBuffer, GpuTimedPass::Forward, true);
         rasterizer.recordCommands(commandBuffer,
@@ -2726,18 +2713,16 @@ void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuf
           [this](vk::CommandBuffer passes) { gpuTiming.writeTimestamp(passes, GpuTimedPass::GBuffer, false); },
           draw_sky,
           [&](vk::CommandBuffer passes) {
-              if (ssao) { record_ssao(passes, Kataglyphis::VulkanRendererInternals::SsaoDepthSource::Deferred); }
+              if (ssao) { record_ssao(passes); }
               gpuTiming.writeTimestamp(passes, GpuTimedPass::DeferredLighting, true);
           });
         gpuTiming.writeTimestamp(commandBuffer, GpuTimedPass::DeferredLighting, false);
     }
 
     // Publish only the path that recorded: the inactive one still holds pre-switch numbers.
-    const bool forward_active =
-      raster_mode == Kataglyphis::VulkanRendererInternals::FrontendShared::RasterizationMode::Forward;
-    output.visibility.meshes_drawn = forward_active ? rasterizer.getMeshesDrawn() : deferredRasterizer.getMeshesDrawn();
+    output.visibility.meshes_drawn = forward ? rasterizer.getMeshesDrawn() : deferredRasterizer.getMeshesDrawn();
     output.visibility.meshes_total =
-      forward_active ? rasterizer.getMeshesConsidered() : deferredRasterizer.getMeshesConsidered();
+      forward ? rasterizer.getMeshesConsidered() : deferredRasterizer.getMeshesConsidered();
 }
 
 bool Kataglyphis::VulkanRenderer::raytracingOwnsFrame(uint32_t image_index)
@@ -2997,7 +2982,6 @@ void Kataglyphis::VulkanRenderer::updatePostDescriptorSets()
     }
 
     for (uint32_t i = 0; i < vulkanSwapChain.getNumberSwapChainImages(); i++) { writePostDescriptorsForImage(i); }
-    targetDescriptorsStale.clear();
 }
 
 auto Kataglyphis::VulkanRenderer::cloudBinding() -> std::pair<vk::ImageView, vk::ImageLayout>
@@ -3443,6 +3427,13 @@ void Kataglyphis::VulkanRenderer::updateTexturesInSharedRenderDescriptorSet()
     for (uint32_t i = 0; i < vulkanSwapChain.getNumberSwapChainImages(); i++) { writeTexturesForImage(i); }
 }
 
+void Kataglyphis::VulkanRenderer::writeOcclusionForImage(uint32_t image_index)
+{
+    if (image_index >= sharedRenderDescriptors.sets().size()) { return; }
+    sharedRenderDescriptors.writeImage(
+      image_index, SSAO_BINDING, ssaoStage.boundOcclusion().getImageView(), vk::ImageLayout::eShaderReadOnlyOptimal);
+}
+
 void Kataglyphis::VulkanRenderer::writeTexturesForImage(uint32_t image_index)
 {
     if (image_index >= sharedRenderDescriptors.sets().size()) { return; }
@@ -3465,8 +3456,7 @@ void Kataglyphis::VulkanRenderer::writeTexturesForImage(uint32_t image_index)
           cubes->getSampler());
     }
 
-    sharedRenderDescriptors.writeImage(
-      image_index, SSAO_BINDING, ssaoStage.getOcclusion().getImageView(), vk::ImageLayout::eShaderReadOnlyOptimal);
+    writeOcclusionForImage(image_index);
 
     // Bound whether or not the clouds draw: SceneUBO::cloudShadow gates the read, not the descriptor.
     if (Kataglyphis::Texture *cloud_shadow = clouds.getCloudShadowTexture(); cloud_shadow != nullptr) {

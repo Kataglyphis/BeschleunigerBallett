@@ -51,33 +51,34 @@ all at `VulkanRenderer::sceneExtent()`, the one scene extent: the swapchain's at
 | FXAA intermediate | the swapchain's, at the output's extent | 4 | always |
 | traced depth | R32F | 4 | while a traced mode draws |
 | path-traced history | RGBA32F | 16 | while path tracing draws; the ray tracer's set binds the HDR target there |
-| bloom's two, SSAO's two | RGBA16F, at half the extent, bloom's at half the picture's | 8 | always |
+| bloom's two | RGBA16F, at half the picture's extent | 4 | always |
+| SSAO's two | RGBA16F, at half the extent | 4 | while SSAO or contact shadows run in a raster frame; else a white texel is bound |
 | clouds | RGBA16F | 8 | while the clouds draw |
 | clouds' half-resolution march | RGBA16F, at half the extent | 2 | while they march at half resolution |
 | temporal mean, the last and the next | RGBA16F, at the output's extent | 8 + 8 | while temporal AA runs |
 
 - **A raster path's targets exist from its first frame until the switch away**, as Rust's transient pool drops
   what a frame's graph does not declare. `ensureRasterPathTargets` drains the GPU, frees the other path's targets,
-  makes the picked path's and rebinds SSAO's depth and the G-buffer sets. It runs in
+  makes the picked path's and rebinds the G-buffer sets. It runs in
   `updateStateDueToUserInput` and again before `drawFrame` records, so no frame records against the other path's
   targets. A traced frame keeps the picked path's, but for SSAO's prepass: without a TLAS the same pick draws raster.
 - **A feature's targets exist from its first frame until the switch off**, as in Rust's pool. `ensureFeatureTargets`
   runs where `ensureRasterPathTargets` does. It makes the targets the frame needs. It retires the rest through the
   `FrameRetireQueue`. SSAO's and the clouds' switches drain nothing. Each image's cloud bindings and traced set are
-  rewritten before that image records. The clouds' own sets are per image and written as it records. SSAO's blur set is
-  single. It waits for a frame from before the switch off. With the clouds off, post and the bloom bind the HDR
-  target instead. A new path-tracing history starts the mean over.
+  rewritten before that image records. The clouds' and SSAO's own sets are per image too. They are written as it
+  records and take the depth that frame drew. With the clouds off, post and the bloom bind the HDR target instead. A
+  new path-tracing history starts the mean over.
   Temporal AA's two pictures come and go the same way, and its set is rewritten before each image records.
 - **Frames overlap on the queue, so each target's first barrier in a frame waits out the stages the last frame used
   it in**: a pipeline barrier orders against everything submitted before it, where the per-image fence the targets
   relied on before only ordered against the frame that used the same swapchain image.
 - **What it saves**, measured on llvmpipe (4 swapchain images) as the allocator's growth from 1200x768 to 1920x1080,
   which `sceneTargetFootprint()` matches to the byte: every extent-sized image together held 206.5 B/px in both
-  modes before, 54.5 forward and 70.5 deferred after, so at 1080p 108 MiB forward and 139 MiB deferred instead of
+  modes before, 54.5 forward and 70.5 deferred after. At 1080p that is 108 MiB forward and 139 MiB deferred instead of
   408 MiB. SSAO's two held one byte a pixel each then. The raster targets and post's alone are 22 and 38 B/px: plan
   C6's 12 and 32 plus the SSAO prepass on the forward path and bloom's and SSAO's 6. With the features' targets made
-  lazily, a raster frame without clouds holds 26 B/px forward and 42 deferred. That is 51 and 83 MiB at 1080p. Without
-  SSAO forward holds 22. The clouds add 10, ray tracing 4, path tracing 20.
+  lazily, a raster frame without clouds holds 28 B/px forward and 48 deferred. That is 55 and 95 MiB at 1080p. Without
+  SSAO forward holds 20 and deferred 44. The clouds add 10, ray tracing 4, path tracing 20.
 - `VulkanRenderer::sceneTargetFootprint()` sums `vkGetImageMemoryRequirements` by row of this table;
   `Integration.SceneTargetsAreOneSetOfTheDrawnRasterPath` pins one HDR target and one FXAA intermediate, and the
   absent path, across switches, a swapchain recreation and the traced modes.
