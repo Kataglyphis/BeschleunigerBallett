@@ -1,4 +1,5 @@
 module;
+#include "common/SavedViews.hpp"
 #include "renderer/BreadcrumbTrail.hpp"
 #include "renderer/ColorTableFile.hpp"
 #include "renderer/CullUniforms.hpp"
@@ -151,6 +152,11 @@ class VulkanRenderer
 
     // The status bar's notice from the next update on, until a load starts: Rust's Notice::Hint, the startup's notes.
     void setNotice(std::string text) { setNotice(std::move(text), NoticeKind::Hint); }
+
+    // Keeps each scene's saved views as `<folder>/<scene>.json` from now on; without a folder they end with the run.
+    void keepViewsIn(const std::filesystem::path &folder);
+    // Shows `view` in the next update, or once the scene in flight has landed; a load that fails drops it.
+    void startAtView(SavedView view) { pendingView = std::move(view); }
 
     // Acts on the settings' one-shot requests; the caller spends them with applyRendererFeedback afterwards.
     void updateStateDueToUserInput(const RenderSettings &settings, RendererFeedback &feedback);
@@ -427,6 +433,18 @@ class VulkanRenderer
     bool loadProgressUploads{ false };
     // Frame the scene: the camera back at the loaded scene's start view, its field of view and fly speed published.
     void handleFrameSceneRequest(const GUISceneSharedVars &sceneSettings);
+    // The Camera tab's VIEWS: OxidANT's book of the loaded scene's saved views, and the flight through them.
+    ViewBook viewBook;
+    std::optional<SavedView> pendingView;
+    // Takes up the views of the scene on screen, filed under the name the editor shows.
+    void openViews();
+    // The camera, and the sun and the mode where the view names them; applyRendererFeedback gives the editor its share.
+    void showView(const SavedView &view);
+    void placeCamera(const ViewCamera &view);
+    void handleViewRequest(const RenderSettings &settings);
+    void advanceFlight(const RenderSettings &settings);
+    // Republishes the views; a problem goes to the log and the status bar, as Rust's report does.
+    void publishViews(const std::string &problem);
     // Reports what the scene now holds; applyRendererFeedback moves the editor's selection and inspector to it.
     void publishLoadedModel();
 

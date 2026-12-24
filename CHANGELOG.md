@@ -85,6 +85,15 @@ the GitHub releases themselves.
 - OxidANT's `debug_view.slang` and `debug_view.rs` hold the views, their texts and the edges for both renderers. The
   frame uniform grew by one `float4` (`debugView`).
 
+### Added (2026-12-24, saved views and flights)
+
+- **The Camera tab saves views of a scene and flies through them.** A view holds the camera, the sun's direction and the
+  render mode. "Fly through" moves smoothly from view to view until the last one, "Stop" or a hand on the camera.
+- Each scene's views are in `views/<scene>.json` below the working directory. The Rust viewer reads the same files:
+  OxidANT's `view_book.rs` and `flight.rs` do the work for both.
+- `--view FILE#NAME` starts the engine at a saved view. A view that cannot be read ends the start with the reason.
+- `compare-renderer-pixels.sh --view` and `Compare-RendererPixels.ps1 -View` compare the two renderers from a saved view.
+
 ### Added (2026-12-24, HDR output)
 
 - **The engine shows highlights brighter than white on an HDR display.** POST has a new "HDR" switch, off by default, with

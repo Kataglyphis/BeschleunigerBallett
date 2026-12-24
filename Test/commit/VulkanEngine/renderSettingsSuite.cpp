@@ -4,6 +4,7 @@
 
 #include <type_traits>
 
+#include "common/SavedViews.hpp"
 #include "renderer/DebugView.hpp"
 
 import kataglyphis.vulkan.render_settings;
@@ -25,6 +26,7 @@ RenderSettings settingsWithEveryRequestRaised()
     settings.scene.model_transform_changed = true;
     settings.scene.model_reload_requested = true;
     settings.scene.frame_scene_requested = true;
+    settings.scene.view_request = { .action = Kataglyphis::ViewAction::Show, .row = 2 };
     settings.renderer.shader_hot_reload_triggered = true;
     settings.renderer.pathTracingRestartRequested = true;
     settings.renderer.screenshot_requested = true;
@@ -99,6 +101,7 @@ TEST(RenderSettingsUnit, ApplyingFeedbackSpendsEveryOneShotRequest)
     EXPECT_FALSE(settings.scene.model_transform_changed);
     EXPECT_FALSE(settings.scene.model_reload_requested);
     EXPECT_FALSE(settings.scene.frame_scene_requested) << "one press would hold the camera at the start view";
+    EXPECT_EQ(settings.scene.view_request.action, Kataglyphis::ViewAction::None) << "one press would save every frame";
     EXPECT_FALSE(settings.renderer.shader_hot_reload_triggered);
     EXPECT_FALSE(settings.renderer.pathTracingRestartRequested);
     EXPECT_FALSE(settings.renderer.screenshot_requested) << "one F12 would save a screenshot every frame";
@@ -228,6 +231,53 @@ TEST(RenderSettingsUnit, APublishedFovBecomesTheCameraTabsWithinTheSliderRange)
     feedback.publishedFov = 5.0F;
     applyRendererFeedback(settings, feedback);
     EXPECT_FLOAT_EQ(settings.scene.camera_fov, kMinCameraFov);
+}
+
+// A clamp to the slider's ends would move the view, and end a flight, whose camera must stay where it put it.
+TEST(RenderSettingsUnit, AShownViewSetsTheLensPastTheSliderAndTheSunAndTheModeItNames)
+{
+    using Kataglyphis::ViewMode;
+    RenderSettings settings;
+    settings.renderer.pathTracing = true;
+    settings.scene.directional_light_direction[0] = 0.5F;
+    settings.scene.directional_light_color[1] = 0.25F;
+    const float ambient = settings.scene.directional_light_ambient;
+    RendererFeedback feedback;
+    feedback.publishedView = Kataglyphis::SavedView{};
+    feedback.publishedView->camera.fov = 7.25F;
+    applyRendererFeedback(settings, feedback);
+    EXPECT_EQ(settings.scene.camera_fov, 7.25F);
+    EXPECT_FLOAT_EQ(settings.scene.directional_light_direction[0], 0.5F) << "a view without a sun moved it";
+    EXPECT_TRUE(settings.renderer.pathTracing) << "a view without a mode changed it";
+
+    // The load that brings the view's scene in publishes its own start; the view goes over it.
+    feedback.publishedFov = 60.0F;
+    feedback.publishedView->towardSun = { 1.0F, 2.0F, -3.0F };
+    feedback.publishedView->mode = ViewMode::Deferred;
+    applyRendererFeedback(settings, feedback);
+    EXPECT_EQ(settings.scene.camera_fov, 7.25F);
+    EXPECT_FLOAT_EQ(settings.scene.directional_light_direction[0], 1.0F);
+    EXPECT_FLOAT_EQ(settings.scene.directional_light_direction[1], 2.0F);
+    EXPECT_FLOAT_EQ(settings.scene.directional_light_direction[2], -3.0F);
+    EXPECT_FLOAT_EQ(settings.scene.directional_light_color[1], 0.25F) << "a view holds no colour";
+    EXPECT_FLOAT_EQ(settings.scene.directional_light_ambient, ambient) << "the ambient light is no part of a view";
+    EXPECT_EQ(Kataglyphis::viewModeOf(settings.renderer), ViewMode::Deferred);
+}
+
+// Rust's every_mode_of_a_view_is_the_renderers_and_back; a traced mode keeps the raster path for the frames before it.
+TEST(RenderSettingsUnit, EveryModeOfAViewIsTheRenderersAndBack)
+{
+    using Kataglyphis::ViewMode;
+    using Kataglyphis::VulkanRendererInternals::FrontendShared::RasterizationMode;
+    RenderSettings settings;
+    for (const ViewMode mode : { ViewMode::PathTraced, ViewMode::Deferred, ViewMode::RayTraced, ViewMode::Forward }) {
+        Kataglyphis::pickViewMode(settings.renderer, mode);
+        EXPECT_EQ(Kataglyphis::viewModeOf(settings.renderer), mode);
+        if (mode == ViewMode::RayTraced) {
+            EXPECT_EQ(settings.renderer.rasterizationMode, RasterizationMode::Deferred);
+            EXPECT_FALSE(settings.renderer.pathTracing);
+        }
+    }
 }
 
 // A framing fits the fly speed to the scene, and the renderer sets the camera's from the Camera tab every frame.

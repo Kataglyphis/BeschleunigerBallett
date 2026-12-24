@@ -183,6 +183,7 @@ TEST(BuildIntegrity, EveryGuiSceneVarIsComparedWithOxidantsSettingsOrExempt)
         { "shadow_resolution_changed", "a latch the resolution combo raises for the renderer, not a setting" },
         { "model_reload_requested", "a latch the model picker raises, not a setting" },
         { "frame_scene_requested", "a latch the Frame the scene button raises, not a setting" },
+        { "view_request", "a latch the Camera tab's VIEWS raise, not a setting" },
         { "model_transform_changed", "a latch the transform controls raise, not a setting" },
         { "selected_model_index", "the model picker's selection, not a setting" },
         { "available_shadow_map_resolutions",
@@ -222,6 +223,7 @@ TEST(BuildIntegrity, EveryRendererFeedbackFieldReachesTheEditor)
         { "publishedShadowDistance", "applyRendererFeedback writes it into the Sun tab's shadow Distance slider" },
         { "publishedFov", "applyRendererFeedback writes it into the Camera tab's Field of view slider" },
         { "publishedFlySpeed", "applyRendererFeedback writes it into the Camera tab's Fly speed slider" },
+        { "publishedView", "applyRendererFeedback writes its lens, sun and mode into the editor's own controls" },
         { "notice", "noticeLine puts it on the status bar, which GUI::renderStatusBar draws" },
         { "noticeKind", "noticeLine colours the status bar's notice by it" },
     };
@@ -886,6 +888,48 @@ TEST(BuildIntegrity, TheMsaaRowOffersRustsSampleCountOnTheForwardPathAlone)
                       "RasterizationMode::Deferred);"),
       std::string::npos)
       << "the row is live where no sample is taken";
+}
+
+// Rust's VIEWS section stands between Frame the scene and CONTROLS, and says the same in every row, button and hover.
+TEST(BuildIntegrity, TheViewRowsAreTheRustEditors)
+{
+    const fs::path inspector =
+      repoRoot() / "third_party" / "OxidANT" / "crates" / "webgpu_renderer" / "src" / "ui" / "editor" / "inspector";
+    if (!sourceExists(inspector)) { GTEST_SKIP() << "the OxidANT submodule is not checked out here"; }
+    const auto rust = readFileText(inspector / "camera.rs");
+    const auto gui = readFileText(repoRoot() / "Src" / "GraphicsEngineVulkan" / "gui" / "GUI.cpp");
+    ASSERT_TRUE(rust && gui) << "could not read the editors' sources";
+    const auto section_of = [](const std::string &text, const std::string &head) {
+        const std::size_t start = text.find(head);
+        return start == std::string::npos ? std::string{} : text.substr(start, text.find("\n}", start) - start);
+    };
+    const auto in_order = [](const std::string &text, const std::vector<std::string> &parts) {
+        std::size_t from = 0;
+        for (const std::string &part : parts) {
+            const std::size_t found = text.find(part, from);
+            if (found == std::string::npos) { return part; }
+            from = found + part.size();
+        }
+        return std::string{};
+    };
+    EXPECT_EQ(in_order(*rust, { "\"Frame the scene\"", "\"VIEWS\"", "\"CONTROLS\"" }), "");
+    EXPECT_EQ(in_order(section_of(*gui, "void GUI::renderCameraInspector()"),
+                { "\"Frame the scene\"", "sectionHeader(\"VIEWS\")", "renderViewRows();", "\"CONTROLS\"" }),
+      "");
+
+    const std::string rust_rows = section_of(*rust, "fn views(");
+    const std::string cpp_rows = section_of(*gui, "void GUI::renderViewRows()");
+    ASSERT_FALSE(rust_rows.empty() || cpp_rows.empty()) << "a VIEWS section moved - the scan broke";
+    static const std::regex kText(R"re("([^"]*)")re");
+    std::set<std::string> texts;
+    for (auto it = std::sregex_iterator(rust_rows.begin(), rust_rows.end(), kText); it != std::sregex_iterator();
+      ++it) {
+        if ((*it)[1].length() == 0) { continue; }
+        texts.insert((*it)[1].str());
+        EXPECT_NE(cpp_rows.find("\"" + (*it)[1].str() + "\""), std::string::npos)
+          << "the Camera tab's VIEWS do not say '" << (*it)[1].str() << "'";
+    }
+    EXPECT_EQ(texts.size(), 8U) << "camera.rs's views() changed its texts - the scan or the C++ rows need updating";
 }
 
 // The fly speed is OxidANT's (render_core's fly_speed.rs, which both renderers' framing fits to a scene).

@@ -6,6 +6,7 @@
 #include "ScopedTempDir.hpp"
 #include "common/Globals.hpp"
 #include "common/ResultReturningCalls.hpp"
+#include "common/SavedViews.hpp"
 #include "renderer/DebugView.hpp"
 
 // Last: it imports the engine.
@@ -67,6 +68,17 @@ bool use_graded_mode(EngineHarness &harness, const std::string &mode)
         return true;
     }
     return false;
+}
+
+// KATAGLYPHIS_FRAME_VIEW=FILE#NAME, the comparison scripts' --view: its camera and sun, in the test's own mode.
+void take_frame_view(EngineHarness &harness)
+{
+    const std::string address = antfrastructure::environment::variable("KATAGLYPHIS_FRAME_VIEW").value_or("");
+    if (address.empty()) { return; }
+    Kataglyphis::LoadedView loaded = Kataglyphis::loadView(address);
+    ASSERT_TRUE(loaded.view.has_value()) << "KATAGLYPHIS_FRAME_VIEW: " << loaded.problem;
+    loaded.view->mode.reset();
+    harness.renderer->startAtView(std::move(*loaded.view));
 }
 
 // Every graded path-traced frame is the mean of this many samples, compare-renderer-pixels.sh's --samples.
@@ -203,6 +215,7 @@ TEST(GoldenRender, RendersNonBlankFrame)
         GTEST_SKIP() << "Hardware raytracing unsupported; no " << mode << " frame.";
     }
     harness.settings.scene.shadows_enabled = true;
+    ASSERT_NO_FATAL_FAILURE(take_frame_view(harness));
 
     harness.render_frames(WARMUP_FRAMES);
     ASSERT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost while warming up.";
@@ -485,6 +498,7 @@ TEST(GoldenRender, DISABLED_DumpsFrameToPng)
     harness.settings.scene.shadows_enabled = true;
     // Must match ShadowsDarkenSomePixels' configuration, or the two cannot be compared.
     harness.settings.scene.cascaded_shadow_intensity = 1.0F;
+    ASSERT_NO_FATAL_FAILURE(take_frame_view(harness));
 
     harness.render_frames(WARMUP_FRAMES);
     harness.render_frames(SETTLE_FRAMES);
@@ -1276,6 +1290,83 @@ TEST(GoldenRender, SwapchainRecreationKeepsRendering)
     EXPECT_NEAR(after_luma, before_luma, 20.0)
       << "Mean luminance changed too much across swapchain recreation (before=" << before_luma
       << ", after=" << after_luma << ") - the recreated swapchain is not rendering the same scene.";
+}
+
+// With the camera, its lens and planes, the sun and the mode all changed, the saved view brings its very picture back.
+TEST(GoldenRender, ASavedViewBringsItsPictureBackInThisRunAndTheNext)
+{
+    SKIP_WITHOUT_GPU();
+
+    const ScopedTempDir dir("golden-saved-view");
+    ASSERT_FALSE(dir.path().empty());
+    const std::filesystem::path file = dir.path() / "dinosaurs-dinosaurs.json";
+    uint32_t width = 0;
+    uint32_t height = 0;
+    std::vector<uint8_t> saved;
+    // Pixels off by more than a rounding of either frame.
+    const auto pixels_apart = [](const std::vector<uint8_t> &a, const std::vector<uint8_t> &b) {
+        size_t apart = 0;
+        for (size_t pixel = 0; pixel < a.size() / 4U; ++pixel) { apart += channel_delta(a, b, pixel) > 1 ? 1U : 0U; }
+        return apart;
+    };
+    const auto ask = [](EngineHarness &harness, Kataglyphis::ViewAction action) {
+        harness.settings.scene.view_request = { .action = action, .row = 0 };
+        harness.render_frames(SETTLE_FRAMES);
+    };
+    {
+        EngineHarness harness;
+        SKIP_WITHOUT_FRAME_CAPTURE(harness);
+        const ScopedValidationErrorCounter validation;
+        harness.renderer->keepViewsIn(dir.path());
+        auto &scene_vars = harness.settings.scene;
+        scene_vars.shadows_enabled = true;
+        harness.useForwardRaster().rasterizationMode = RasterizationMode::Deferred;
+        harness.camera->set_camera_position(glm::vec3(9.0F, 8.0F, 19.0F));
+        harness.camera->set_orientation(-115.0F, -20.0F);
+        harness.camera->set_near_plane(0.2F);
+        harness.camera->set_far_plane(120.0F);
+        scene_vars.camera_fov = 38.0F;
+        scene_vars.directional_light_direction[0] = 0.8F;
+        scene_vars.directional_light_direction[1] = 0.9F;
+        scene_vars.directional_light_direction[2] = -0.4F;
+        harness.render_frames(WARMUP_FRAMES);
+        saved = harness.capture_frame(width, height);
+        ASSERT_EQ(saved.size(), static_cast<size_t>(width) * height * 4U);
+        ASSERT_GT(luminance_stddev(saved), kFrameMinStddev) << "the view shows nothing that could come back";
+        ask(harness, Kataglyphis::ViewAction::Save);
+        ASSERT_EQ(harness.feedback.savedViews.size(), 1U);
+        ASSERT_TRUE(harness.feedback.notice.empty()) << harness.feedback.notice;
+
+        harness.useForwardRaster();
+        frame_golden_view(*harness.camera);
+        scene_vars.camera_fov = 60.0F;
+        scene_vars.directional_light_direction[0] = -1.0F;
+        scene_vars.directional_light_direction[2] = 0.5F;
+        harness.render_frames(SETTLE_FRAMES);
+        const std::vector<uint8_t> away = harness.capture_frame(width, height);
+        ASSERT_EQ(away.size(), saved.size());
+        ASSERT_GT(pixels_apart(saved, away), away.size() / 4U / 10U) << "the other view looks like the saved one";
+
+        ask(harness, Kataglyphis::ViewAction::Show);
+        const std::vector<uint8_t> shown = harness.capture_frame(width, height);
+        ASSERT_EQ(shown.size(), saved.size());
+        EXPECT_EQ(pixels_apart(saved, shown), 0U) << "the shown view draws another picture than the saved one";
+        EXPECT_EQ(harness.settings.renderer.rasterizationMode, RasterizationMode::Deferred);
+        EXPECT_EQ(validation.errorCount(), 0) << "showing a view raised validation errors";
+        ASSERT_FALSE(harness.renderer->hasDeviceLost());
+    }
+
+    // --view's way: the file read before the engine is up, the view shown once the scene is in.
+    const Kataglyphis::LoadedView loaded = Kataglyphis::loadView(std::filesystem::path(file).concat("#View"));
+    ASSERT_TRUE(loaded.view.has_value()) << loaded.problem;
+    EngineHarness next;
+    next.settings.scene.shadows_enabled = true;
+    next.renderer->startAtView(*loaded.view);
+    next.render_frames(WARMUP_FRAMES);
+    const std::vector<uint8_t> started = next.capture_frame(width, height);
+    ASSERT_FALSE(next.renderer->hasDeviceLost());
+    ASSERT_EQ(started.size(), saved.size());
+    EXPECT_EQ(pixels_apart(saved, started), 0U) << "a start at the view draws another picture than the saved one";
 }
 
 // A scene with its own camera starts at it (owner rule), and its credit reaches the About window's feedback.

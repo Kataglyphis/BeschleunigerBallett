@@ -27,6 +27,9 @@ export inline constexpr float kMaxShadowDistance = 500.0F;
 // The Camera tab's field-of-view slider, which the renderer and a framed load hold the camera to.
 export inline constexpr float kMinCameraFov = 20.0F;
 export inline constexpr float kMaxCameraFov = 110.0F;
+// What a view file may hold, OxidANT's View::check; a saved view or a flight goes past the slider's ends.
+export inline constexpr float kMinViewFov = 1.0F;
+export inline constexpr float kMaxViewFov = 170.0F;
 // The Camera tab's fly speed in world units per second: OxidANT's fly_speed::SPEED_RANGE and DEFAULT_SPEED.
 export inline constexpr float kMinCameraFlySpeed = 0.001F;
 export inline constexpr float kMaxCameraFlySpeed = 1000000.0F;
@@ -85,6 +88,16 @@ constexpr uint32_t shadowResolutionForIndex(int index)
 // The speed the camera flies at: the Camera tab's range, the default for NaN and the infinities.
 inline float cameraFlySpeed(float speed)
 { return std::isfinite(speed) ? std::clamp(speed, kMinCameraFlySpeed, kMaxCameraFlySpeed) : kDefaultCameraFlySpeed; }
+
+/// What the Camera tab's VIEWS section asks of the renderer.
+enum class ViewAction : std::uint8_t { None, Show, Remove, Save, ToggleFlight };
+
+/// One press there; `row` is the saved view's for Show and Remove.
+struct ViewRequest
+{
+    ViewAction action = ViewAction::None;
+    std::int32_t row = 0;
+};
 
 }// namespace Kataglyphis
 
@@ -185,6 +198,8 @@ export struct GUISceneSharedVars
     float camera_fly_speed = kDefaultCameraFlySpeed;
     // The Camera tab's Frame the scene: the renderer puts the camera back at the loaded scene's start view.
     bool frame_scene_requested = false;
+    // The Camera tab's VIEWS rows and buttons, for the renderer's next update.
+    Kataglyphis::ViewRequest view_request;
 
     // Model selection
     int selected_model_index = -1;

@@ -15,6 +15,7 @@
 #include <tuple>
 #include <vector>
 
+#include "common/SavedViews.hpp"
 #include "common/SceneUboMarshal.hpp"
 #include "common/Utilities.hpp"
 #include "common/host_device_shared_vars.hpp"
@@ -191,6 +192,22 @@ constexpr const char *kRepositoryUrl = "https://github.com/Kataglyphis/Beschleun
 
 constexpr std::array<const char *, 3> kRenderModeLabels = { "Raster", "Ray traced", "Path traced" };
 constexpr std::array<const char *, 2> kRasterPathLabels = { "Forward", "Deferred" };
+
+// A saved view's mode as the Renderer tab names it.
+constexpr auto viewModeLabel(Kataglyphis::ViewMode mode) -> const char *
+{
+    switch (mode) {
+    case Kataglyphis::ViewMode::Deferred:
+        return kRasterPathLabels[1];
+    case Kataglyphis::ViewMode::RayTraced:
+        return kRenderModeLabels[1];
+    case Kataglyphis::ViewMode::PathTraced:
+        return kRenderModeLabels[2];
+    case Kataglyphis::ViewMode::Forward:
+        break;
+    }
+    return kRasterPathLabels[0];
+}
 // Low, Medium, High and Ultra, OxidANT's QualityPreset::ALL.
 constexpr std::size_t kQualityPresetCount = 4;
 constexpr std::array kUiScaleSteps = { 0.85F, 1.0F, 1.15F, 1.3F, 1.5F };
@@ -264,15 +281,6 @@ constexpr auto inspectorTabFor(SceneObject object) -> InspectorTab
     return InspectorTab::Sun;
 }
 
-// Drops the shared Models/ prefix; a suffix of a std::string, so .data() stays null-terminated.
-auto modelDisplayName(std::string_view name) -> std::string_view
-{
-    for (const std::string_view prefix : { std::string_view("Models/"), std::string_view("Models\\") }) {
-        if (name.starts_with(prefix)) { return name.substr(prefix.size()); }
-    }
-    return name;
-}
-
 struct ModelPath
 {
     std::string_view folder;
@@ -300,7 +308,7 @@ auto compareIgnoringCase(std::string_view lhs, std::string_view rhs) -> int
 }
 
 auto libraryPath(std::span<const std::string> names, std::size_t index) -> ModelPath
-{ return splitModelPath(modelDisplayName(names[index])); }
+{ return splitModelPath(sceneConfig::belowModelsFolder(names[index])); }
 
 auto dockExtent(float preferred, float minimum, float maximumPixels, float scale) -> float
 {
@@ -589,19 +597,7 @@ void GUI::renderModeSwitch(const char *id, float width)
 }
 
 auto GUI::loadedModelName() const -> std::string_view
-{
-    const auto model_names = sceneConfig::getAvailableModelDisplayNames();
-    const int loaded = guiSceneSharedVars.selected_model_index;
-    if (loaded >= 0 && loaded < static_cast<int>(model_names.size())) {
-        return modelDisplayName(model_names[static_cast<std::size_t>(loaded)]);
-    }
-    // A model the library does not list, such as an absolute KATAGLYPHIS_MODEL_OVERRIDE, goes by its file's stem.
-    const std::string_view path = rendererFeedback.loadedModelPath;
-    const std::size_t slash = path.find_last_of("/\\");
-    const std::string_view file = slash == std::string_view::npos ? path : path.substr(slash + 1);
-    const std::size_t dot = file.find_last_of('.');
-    return (dot == std::string_view::npos || dot == 0) ? file : file.substr(0, dot);
-}
+{ return sceneConfig::shownModelName(guiSceneSharedVars.selected_model_index, rendererFeedback.loadedModelPath); }
 
 auto GUI::skyboxSubtitle() const -> std::string_view
 {
@@ -1108,7 +1104,7 @@ void GUI::renderModelLibrary()
             }
             rows.clear();
             for (std::size_t position = first; position < last; ++position) {
-                const std::string_view name = modelDisplayName(model_names[order[position]]);
+                const std::string_view name = sceneConfig::belowModelsFolder(model_names[order[position]]);
                 if (!filtering || studio->modelFilter.PassFilter(name.data(), name.data() + name.size())) {
                     rows.push_back(order[position]);
                 }
@@ -1330,8 +1326,52 @@ void GUI::renderCameraInspector()
     if (ImGui::Button("Frame the scene", ImVec2(-FLT_MIN, 0.0F))) { guiSceneSharedVars.frame_scene_requested = true; }
     ImGui::SetItemTooltip("Back to the scene's view, the fly speed fitted to its size");
 
+    sectionHeader("VIEWS");
+    renderViewRows();
+
     sectionHeader("CONTROLS");
     renderCommonKeyBindings();
+}
+
+// Rust's VIEWS section: a row per saved view of the scene, then the buttons that save one and fly through them.
+void GUI::renderViewRows()
+{
+    using Kataglyphis::ViewAction;
+    Kataglyphis::ViewRequest &request = guiSceneSharedVars.view_request;
+    const std::vector<Kataglyphis::SavedView> &views = rendererFeedback.savedViews;
+    for (std::size_t index = 0; index < views.size(); ++index) {
+        RowSpec spec;
+        spec.icon = StudioIcon::Camera;
+        spec.name = views[index].name;
+        if (views[index].mode.has_value()) { spec.detail = viewModeLabel(*views[index].mode); }
+        spec.action = "Remove";
+        spec.tooltip = "Show this view: its camera, sun and render mode";
+        const int row = static_cast<int>(index);
+        ImGui::PushID(row);
+        const RowResult pressed = listRow("view", spec);
+        ImGui::PopID();
+        if (pressed.action) {
+            request = { .action = ViewAction::Remove, .row = row };
+        } else if (pressed.clicked) {
+            request = { .action = ViewAction::Show, .row = row };
+        }
+    }
+
+    const float gap = ImGui::GetStyle().ItemSpacing.x;
+    const ImVec2 half(std::floor((ImGui::GetContentRegionAvail().x - gap) * 0.5F), 0.0F);
+    if (ImGui::Button("Save this view", half)) { request = { .action = ViewAction::Save }; }
+    ImGui::SetItemTooltip("The camera, the sun and the render mode as they are now");
+    ImGui::SameLine();
+    const bool can_fly = views.size() > 1U;
+    studioBeginDisabled(!can_fly);
+    if (ImGui::Button(rendererFeedback.fliesThroughViews ? "Stop" : "Fly through", ImVec2(-FLT_MIN, 0.0F))) {
+        request = { .action = ViewAction::ToggleFlight };
+    }
+    studioEndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ImGui::SetTooltip("%s",
+          can_fly ? "From view to view in their order; moving the camera ends it" : "A flight needs two saved views");
+    }
 }
 
 void GUI::renderModelInspector()

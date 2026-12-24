@@ -15,6 +15,7 @@ module;
 #include "spdlog/spdlog.h"
 
 #include "app/AppExitCode.hpp"
+#include "common/SavedViews.hpp"
 
 module kataglyphis.vulkan.app;
 
@@ -70,6 +71,9 @@ auto Kataglyphis::App::run(const AppOptions &options) -> AppOutcome
       vulkan_renderer.swapChainImageCount());
     gui->setUserSelectionForRRT(vulkan_renderer.supportsHardwareRaytracing());
     vulkan_renderer.setNotice(options.startupNotice);
+    // Below the working directory, as the screenshots and as the Rust viewer keeps them.
+    vulkan_renderer.keepViewsIn("views");
+    if (options.startupView.has_value()) { vulkan_renderer.startAtView(*options.startupView); }
     // Rust's viewer starts at the preset its adapter's class gets natively, so this one does too.
     const std::shared_ptr<Kataglyphis::VulkanDevice> device = vulkan_renderer.sharedDevice();
     std::ignore = Kataglyphis::applyStartupQualityPreset(

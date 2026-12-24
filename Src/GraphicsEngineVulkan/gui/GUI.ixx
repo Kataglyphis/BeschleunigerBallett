@@ -79,6 +79,7 @@ class GUI
     void renderProfilerDock(float height);
     void renderLightInspector();
     void renderCameraInspector();
+    void renderViewRows();
     void renderModelInspector();
     void renderAnimationRows();
     void renderSkyInspector();

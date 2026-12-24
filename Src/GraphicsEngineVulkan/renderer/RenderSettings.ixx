@@ -4,6 +4,7 @@ module;
 #include <array>
 #include <iterator>
 
+#include "common/SavedViews.hpp"
 #include "renderer/DebugView.hpp"
 
 export module kataglyphis.vulkan.render_settings;
@@ -47,6 +48,26 @@ inline RenderSettings drawnSettings(const RenderSettings &asked)
     return drawn;
 }
 
+/// The mode a view saves: the editor's pick, which draws raster until the traced scene is built.
+inline ViewMode viewModeOf(const VulkanRendererInternals::FrontendShared::GUIRendererSharedVars &renderer)
+{
+    if (renderer.pathTracing) { return ViewMode::PathTraced; }
+    if (renderer.raytracing) { return ViewMode::RayTraced; }
+    const bool deferred =
+      renderer.rasterizationMode == VulkanRendererInternals::FrontendShared::RasterizationMode::Deferred;
+    return deferred ? ViewMode::Deferred : ViewMode::Forward;
+}
+
+/// Rust's set_mode: a traced mode leaves the raster path alone, which draws until the traced scene is built.
+inline void pickViewMode(VulkanRendererInternals::FrontendShared::GUIRendererSharedVars &renderer, ViewMode mode)
+{
+    using VulkanRendererInternals::FrontendShared::RasterizationMode;
+    renderer.raytracing = mode == ViewMode::RayTraced;
+    renderer.pathTracing = mode == ViewMode::PathTraced;
+    if (mode == ViewMode::Forward) { renderer.rasterizationMode = RasterizationMode::Forward; }
+    if (mode == ViewMode::Deferred) { renderer.rasterizationMode = RasterizationMode::Deferred; }
+}
+
 /// Called after VulkanRenderer::updateStateDueToUserInput: the one-shot requests it acted on are spent, and a model
 /// that landed resets the inspector to the identity the load placed it at and the clock to its first clip's start.
 inline void applyRendererFeedback(RenderSettings &settings, const RendererFeedback &feedback)
@@ -55,6 +76,7 @@ inline void applyRendererFeedback(RenderSettings &settings, const RendererFeedba
     settings.scene.model_transform_changed = false;
     settings.scene.model_reload_requested = false;
     settings.scene.frame_scene_requested = false;
+    settings.scene.view_request = ViewRequest{};
     settings.renderer.shader_hot_reload_triggered = false;
     settings.renderer.pathTracingRestartRequested = false;
     settings.renderer.screenshot_requested = false;
@@ -83,6 +105,17 @@ inline void applyRendererFeedback(RenderSettings &settings, const RendererFeedba
         std::copy(feedback.publishedSun->color.begin(),
           feedback.publishedSun->color.end(),
           std::begin(settings.scene.directional_light_color));
+    }
+    // Last, as a view shown when its scene lands goes over what the load set.
+    if (feedback.publishedView.has_value()) {
+        // Unclamped: the slider's ends would move a view, and a flight ends where anything moved its camera.
+        settings.scene.camera_fov = feedback.publishedView->camera.fov;
+        if (const auto &sun = feedback.publishedView->towardSun; sun.has_value()) {
+            std::copy(sun->begin(), sun->end(), std::begin(settings.scene.directional_light_direction));
+        }
+        if (const auto &mode = feedback.publishedView->mode; mode.has_value()) {
+            pickViewMode(settings.renderer, *mode);
+        }
     }
 }
 

@@ -9,6 +9,7 @@ module;
 #include <string_view>
 #include <vector>
 
+#include "common/SavedViews.hpp"
 #include "renderer/DebugView.hpp"
 
 export module kataglyphis.vulkan.gui_renderer_shared_vars;
@@ -429,6 +430,12 @@ struct RendererFeedback
     std::optional<float> publishedFov;
     /// Set with publishedFov: the framing's fly speed, fitted to the scene's size, becomes the Camera tab's.
     std::optional<float> publishedFlySpeed;
+    /// Set by the update that showed a saved view or flew on: what of it the editor's settings own.
+    std::optional<Kataglyphis::SavedView> publishedView;
+    /// The scene's saved views, which the Camera tab lists.
+    std::vector<Kataglyphis::SavedView> savedViews;
+    /// A flight through them moves the camera.
+    bool fliesThroughViews = false;
     /// No skybox faces loaded, so the Skybox is OxidANT's procedural sky.
     bool skyIsAnalytic = false;
     /// A colour table is loaded, so the Grade row has something to mix in.
