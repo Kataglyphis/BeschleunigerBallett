@@ -158,7 +158,7 @@ Kataglyphis::VulkanRenderer::VulkanRenderer(Kataglyphis::Frontend::Window *in_wi
     createSynchronization();
 
     // Post's sets bind a table from their first write on, loaded or not.
-    if (!makeColorTable({ .ok = true, .size = 1, .texels = std::vector<float>(4) })) {
+    if (!makeColorTable({ .ok = true, .size = 1, .texels = std::vector<float>(4), .error = {} })) {
         vkFail("Failed to upload the colour table's stand-in!");
     }
     if (const auto requested = colorTableRequest(); requested.has_value()) {

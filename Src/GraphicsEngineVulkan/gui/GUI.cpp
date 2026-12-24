@@ -1640,11 +1640,8 @@ void GUI::renderRenderInspector()
         studioBeginDisabled(!rendererFeedback.gradesColors);
         studioPropertyLabel(
           "Grade", "How much of the colour table's grade shows; KATAGLYPHIS_COLOR_LUT names its .cube file");
-        studioSlider("##color_table_strength",
-          &guiRendererSharedVars.color_table_strength,
-          0.0F,
-          kMaxColorTableStrength,
-          "%.2f");
+        studioSlider(
+          "##color_table_strength", &guiRendererSharedVars.color_table_strength, 0.0F, kMaxColorTableStrength, "%.2f");
         studioEndDisabled();
         endStudioProperties();
     }

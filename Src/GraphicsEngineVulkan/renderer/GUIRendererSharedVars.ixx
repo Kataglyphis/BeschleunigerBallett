@@ -311,10 +311,7 @@ inline float frameBloomStrength(const GUIRendererSharedVars &vars)
 
 // The share of the colour table's grade a frame applies: the editor's range, the default for NaN.
 inline float frameTableStrength(const GUIRendererSharedVars &vars)
-{
-    return sanitizePostSetting(
-      vars.color_table_strength, 0.0F, kMaxColorTableStrength, kDefaultColorTableStrength);
-}
+{ return sanitizePostSetting(vars.color_table_strength, 0.0F, kMaxColorTableStrength, kDefaultColorTableStrength); }
 
 // The SSAO strength a frame applies: the editor's range, the default for NaN; 0 records no SSAO pass.
 inline float frameSsaoStrength(const GUIRendererSharedVars &vars)
