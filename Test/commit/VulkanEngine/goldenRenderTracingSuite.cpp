@@ -969,9 +969,10 @@ std::vector<bool> hdr_inside(const std::vector<float> &rgba, uint32_t width, uin
     for (std::size_t pixel = 0; pixel < inside.size(); ++pixel) {
         const std::size_t x = pixel % width;
         const std::size_t y = pixel / width;
-        for (std::size_t row = y - std::min<std::size_t>(y, 1U); row <= std::min<std::size_t>(y + 1U, height - 1U); ++row) {
+        for (std::size_t row = y - std::min<std::size_t>(y, 1U); row <= std::min<std::size_t>(y + 1U, height - 1U);
+          ++row) {
             for (std::size_t col = x - std::min<std::size_t>(x, 1U); col <= std::min<std::size_t>(x + 1U, width - 1U);
-                 ++col) {
+              ++col) {
                 for (std::size_t channel = 0; channel < 3U; ++channel) {
                     const float step = rgba[(((row * width) + col) * 4U) + channel] - rgba[(pixel * 4U) + channel];
                     if (std::abs(step) >= 0.08F) { inside[pixel] = false; }

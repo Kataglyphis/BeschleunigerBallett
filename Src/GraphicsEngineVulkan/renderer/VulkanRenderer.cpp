@@ -1560,8 +1560,8 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
     };
 
     // Recoverable post-acquire returns: recreateSwapChain() retires the signaled, never-waited acquire semaphore.
-    const auto abort_frame_after_acquire =
-      [&](const char *message, spdlog::level::level_enum level = spdlog::level::err) -> void {
+    const auto abort_frame_after_acquire = [&](const char *message,
+                                             spdlog::level::level_enum level = spdlog::level::err) -> void {
         spdlog::log(level, message);
         abandonUnsubmittedCaptures();
         end_imgui_frame_if_needed();
