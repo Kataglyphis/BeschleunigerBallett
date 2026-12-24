@@ -358,7 +358,8 @@ TEST(ScreenshotWriterUnit, TheScenesLightIsSavedAsARadianceFile)
     Kataglyphis::ScreenshotWriter writer;
     writer.writeHdr(dir.path() / "shots", texel, 1, 1);
     writer.wait();
-    const std::string bytes = Kataglyphis::TestSupport::readFileText(dir.path() / "shots" / "screenshot-000.hdr").value_or("");
+    const std::string bytes =
+      Kataglyphis::TestSupport::readFileText(dir.path() / "shots" / "screenshot-000.hdr").value_or("");
     EXPECT_TRUE(bytes.starts_with("#?RADIANCE")) << "no Radiance header";
     // RGBE: a shared exponent of 128 + 3 scales the bytes by 1/32.
     ASSERT_GE(bytes.size(), 4U);
