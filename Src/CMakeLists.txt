@@ -29,6 +29,7 @@ corrosion_add_cxxbridge(
   camera.rs
   cascades.rs
   cloud_ambient.rs
+  color_lut.rs
   skybox.rs
   frame_math.rs
   light_tiles.rs

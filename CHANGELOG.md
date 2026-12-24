@@ -30,7 +30,9 @@ the GitHub releases themselves.
   and in the apps. Only status dots, drawn icons and the colour picker's cursor stay round. Disabled text is brighter.
 - `KataglyphisImGuiStyle.ixx` names the brand's roles and mixes the steps between them, the same bytes as in OxidANT's
   editor. A test holds the roles to `brand.css`, so a new brand colour fails until the editor follows.
-- The website's WebGPU demo and its picture in the README keep the old look until the OxidANT pin moves.
+- The website's WebGPU demo wears it too, its page and its editor, by the OxidANT pin. The README shows a new picture.
+- The pin also brings the demo a Distance in the Sky tab, the kilometres of air before the scene. `FogParams` grew by four
+  rows for that air; the Vulkan editor sends none yet (`BACKLOG.md`).
 
 ### Added (2026-12-24, contact shadows)
 
