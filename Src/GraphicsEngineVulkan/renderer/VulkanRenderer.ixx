@@ -258,6 +258,8 @@ class VulkanRenderer
     { return screenshotOutputExtent.value_or(vulkanSwapChain.getSwapChainExtent()); }
     [[nodiscard]] vk::Format outputFormat() const
     { return screenshotOutputExtent.has_value() ? screenshotOutputFormat : vulkanSwapChain.getSwapChainFormat(); }
+    // Test instrumentation: the last forward pass resolved its depth samples, which it does only for a reader.
+    [[nodiscard]] bool forwardDepthWasResolved() const { return rasterizer.resolvedDepth(); }
     // Test and measurement instrumentation: one set of scene targets, and only the drawn raster path's.
     [[nodiscard]] SceneTargetFootprint sceneTargetFootprint();
     // Test instrumentation: the cascades the last updateUniforms fit, which the shadow pass and the scene UBO read.

@@ -86,6 +86,7 @@ class Rasterizer
     /// `depthFromPrepass` draws over SSAO's prepass depth, read-only, instead of this pass's own depth buffer:
     /// recordDepthPrepass wrote the same opaque and MASK depth, so the pass tests against it and never writes.
     /// Multisampled targets refuse it: the prepass holds one sample a pixel, and the pass needs a depth for each.
+    /// `depthIsRead` says whether a later pass reads getDepthImageView(); without a reader no samples are resolved.
     void recordCommands(vk::CommandBuffer &commandBuffer,
       Kataglyphis::Texture &sceneColor,
       Kataglyphis::Scene *scene,
@@ -93,7 +94,11 @@ class Rasterizer
       const glm::vec3 &eye,
       const std::optional<FrustumPlanes> &cameraFrustum = std::nullopt,
       const std::function<void(vk::CommandBuffer)> &drawSky = {},
-      bool depthFromPrepass = false);
+      bool depthFromPrepass = false,
+      bool depthIsRead = true);
+
+    /// Whether the last recordCommands resolved the depth samples.
+    [[nodiscard]] bool resolvedDepth() const { return depthWasResolved; }
 
     /// The opaque and MASK meshes' depth alone, for SSAO before the forward pass shades; culled as recordCommands culls.
     void recordDepthPrepass(vk::CommandBuffer &commandBuffer,
@@ -135,6 +140,7 @@ class Rasterizer
     std::unique_ptr<Kataglyphis::Texture> depthSamplesImage;
     std::unique_ptr<Kataglyphis::Texture> depthSpreadImage;
     DepthResolvePass depthResolvePass;
+    bool depthWasResolved{ false };
     // The extent the targets were made at, which both passes render at.
     vk::Extent2D targetExtent{};
     vk::SampleCountFlagBits targetSamples{ vk::SampleCountFlagBits::e1 };

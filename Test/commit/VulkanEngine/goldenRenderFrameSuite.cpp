@@ -998,7 +998,8 @@ TEST(GoldenRender, MsaaSwitchesAtRunTimeWithoutAnError)
         EXPECT_EQ(footprint.forward.pixelBytes, pixels * (depth_texel * (prepass ? 2U : 1U) + samples)) << when;
         // Temporal AA's mean of a smaller scene is a picture of its own, at one sample and at four.
         const bool upscales = renderer_vars.temporal_aa && renderer_vars.render_scale < 1.0F;
-        EXPECT_EQ(footprint.color.images, upscales ? 2U : 1U) << when << ": the samples resolve into the one HDR target";
+        EXPECT_EQ(footprint.color.images, upscales ? 2U : 1U)
+          << when << ": the samples resolve into the one HDR target";
     };
     for (const bool ssao : { true, false }) {
         renderer_vars.ssao_strength = ssao ? 0.7F : 0.0F;
@@ -1010,9 +1011,12 @@ TEST(GoldenRender, MsaaSwitchesAtRunTimeWithoutAnError)
             renderer_vars.msaaMode = MsaaMode::Four;
             harness.render_frames(SETTLE_FRAMES);
             expect_forward_targets(true, "four samples " + with);
+            EXPECT_EQ(harness.renderer->forwardDepthWasResolved(), clouds)
+              << "the clouds alone read the depth here " << with;
             renderer_vars.msaaMode = MsaaMode::Off;
             harness.render_frames(SETTLE_FRAMES);
             expect_forward_targets(false, "one sample " + with);
+            EXPECT_FALSE(harness.renderer->forwardDepthWasResolved()) << "one sample needs no resolve " << with;
         }
     }
 
@@ -1022,7 +1026,11 @@ TEST(GoldenRender, MsaaSwitchesAtRunTimeWithoutAnError)
     const std::uint64_t drains = harness.renderer->deviceIdleWaitCount();
     harness.render_frames(SETTLE_FRAMES);
     EXPECT_EQ(harness.renderer->deviceIdleWaitCount(), drains) << "a frame that switched nothing drained the device";
+    scene_vars.clouds_enabled = false;
     renderer_vars.temporal_aa = true;
+    harness.render_frames(SETTLE_FRAMES);
+    EXPECT_TRUE(harness.renderer->forwardDepthWasResolved()) << "temporal AA reads the depth without the clouds";
+    scene_vars.clouds_enabled = true;
     harness.render_frames(SETTLE_FRAMES);
     renderer_vars.render_scale = 0.5F;
     harness.render_frames(SETTLE_FRAMES);
@@ -1064,9 +1072,9 @@ TEST(GoldenRender, MsaaSwitchesAtRunTimeWithoutAnError)
     }
     ASSERT_FALSE(harness.renderer->hasDeviceLost());
 
-    EXPECT_EQ(validation_errors.errorCount(), 0)
-      << "a frame logged an error - a barrier of the samples or of their resolve (Rasterizer.cpp, DepthResolvePass.cpp), "
-         "or a set or pipeline that a switch of the samples left behind";
+    EXPECT_EQ(validation_errors.errorCount(), 0) << "a frame logged an error - a barrier of the samples or of their "
+                                                    "resolve (Rasterizer.cpp, DepthResolvePass.cpp), "
+                                                    "or a set or pipeline that a switch of the samples left behind";
 }
 
 // The fog's one volume, filled every frame from the cascades and the clouds' shadow while earlier frames still read it.

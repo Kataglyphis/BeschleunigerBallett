@@ -11,6 +11,7 @@
 #include "common/ImageBarrierHelper.hpp"
 #include "common/ImageLayoutHelper.hpp"
 #include "common/Utilities.hpp"
+#include "vulkan_base/ImageAllocation.hpp"
 
 module kataglyphis.vulkan.image;
 
@@ -95,10 +96,7 @@ void Kataglyphis::VulkanImage::create(const std::shared_ptr<VulkanDevice> &in_de
     image_create_info.sharingMode = vk::SharingMode::eExclusive;// whether image can be shared between queues
     image_create_info.flags = create_flags;
 
-    // requiredFlags enforces the requested memory properties exactly.
-    VmaAllocationCreateInfo allocation_create_info{};
-    allocation_create_info.usage = VMA_MEMORY_USAGE_AUTO;
-    allocation_create_info.requiredFlags = static_cast<VkMemoryPropertyFlags>(prop_flags);
+    const VmaAllocationCreateInfo allocation_create_info = imageAllocationInfo(use_flags, prop_flags);
 
     const VkImageCreateInfo &c_image_create_info = static_cast<const VkImageCreateInfo &>(image_create_info);
     VkImage c_image = VK_NULL_HANDLE;

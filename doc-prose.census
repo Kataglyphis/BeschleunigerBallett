@@ -55,8 +55,8 @@ docs/source/path-tracing.md | avg-sentence | 28.3
 docs/source/path-tracing.md | long-share | 36.0
 docs/source/path-tracing.md | ids-per-k | 3.9
 docs/source/path-tracing.md | bold-per-k | 2.8
-docs/source/post-processing.md | avg-sentence | 20.7
-docs/source/post-processing.md | long-share | 14.7
+docs/source/post-processing.md | avg-sentence | 20.5
+docs/source/post-processing.md | long-share | 14.5
 docs/source/post-processing.md | ids-per-k | 0.0
 docs/source/post-processing.md | bold-per-k | 4.6
 docs/source/shader-build-pipeline.md | avg-sentence | 19.3

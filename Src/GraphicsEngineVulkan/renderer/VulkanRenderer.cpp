@@ -2786,7 +2786,8 @@ void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuf
           glm::vec3(sceneUBO.cam_pos),
           camera_frustum,
           draw_sky,
-          ssao && forwardDepthIsPrepass());
+          ssao && forwardDepthIsPrepass(),
+          frameSettings.scene.clouds_enabled || temporalResolvesFrame());
         gpuTiming.writeTimestamp(commandBuffer, GpuTimedPass::Forward, false);
     } else {
         Kataglyphis::debug::ScopedCmdLabel const label(commandBuffer, "deferred", { 0.20F, 0.40F, 0.80F, 1.0F });

@@ -162,12 +162,14 @@ row is greyed there.
   while forward draws with MSAA. A switch goes through `ensureRasterPathTargets`, which waits for the device, as a
   switch of the raster path does.
 - The colour: The pass resolves into the one HDR target at its end: the plain mean of the samples' linear light, as in
-  Rust. A very bright sample can therefore outweigh its pixel. The samples themselves are not stored. The sky and the
+  Rust. A very bright sample can therefore outweigh its pixel. The samples themselves are not stored. Their image
+  is transient: a tile-based GPU need not back it with memory. The sky and the
   BLEND meshes draw into the same samples. MASK materials discard as at one sample, without alpha to coverage, as in Rust.
 - The depth: `Src/GraphicsEngineVulkan/renderer/DepthResolvePass.cpp` draws OxidANT's
   `third_party/OxidANT/shaders/depth_resolve/depth_resolve.slang` after the pass. It writes each pixel's nearest sample
   into the depth that the clouds and temporal AA read, and the spread for [the clouds](clouds.md): the farthest sample
-  and the share of samples behind the surface.
+  and the share of samples behind the surface. Only the clouds and temporal AA read them. A frame without both draws no
+  resolve.
 - SSAO keeps its prepass of one sample a pixel. At one sample the forward pass tests against that depth
   (`forwardDepthIsPrepass`); at four it draws a depth of its own, as in Rust.
 - The limits: `forwardSampleCount` (`Src/GraphicsEngineVulkan/vulkan_base/PhysicalDeviceChoices.hpp`) asks the device for four samples in colour, in
@@ -175,7 +177,8 @@ row is greyed there.
 - The tests: `GoldenRender.MsaaSoftensTheForwardStaircaseInQuarterStepsAndLeavesFlatRegionsAlone` finds only quarters of
   a card's light at its edges. `GoldenRender.MsaaKeepsTheOcclusionAndTheShadingInsideASurface` compares four samples
   with one away from edges, with SSAO. `GoldenRender.MsaaSilhouettesInFrontOfACloudAreClouded` checks the spread, and
-  `GoldenRender.MsaaSwitchesAtRunTimeWithoutAnError` every switch under synchronization validation.
+  `GoldenRender.MsaaSwitchesAtRunTimeWithoutAnError` every switch under synchronization validation. It also checks that
+  only a reader brings the resolve.
 
 ## Temporal anti-aliasing
 

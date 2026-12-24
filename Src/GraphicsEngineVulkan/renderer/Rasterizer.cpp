@@ -198,8 +198,10 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
   const glm::vec3 &eye,
   const std::optional<FrustumPlanes> &cameraFrustum,
   const std::function<void(vk::CommandBuffer)> &drawSky,
-  bool depthFromPrepass)
+  bool depthFromPrepass,
+  bool depthIsRead)
 {
+    depthWasResolved = false;
     // Every draw reads set 0, as Clouds::recordComputeCommands' dispatch does.
     if (descriptorSets.empty()) {
         spdlog::error("Rasterizer::recordCommands called with an empty shared descriptor set span");
@@ -278,6 +280,8 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
                    vk::AttachmentLoadOp::eClear,
                    vk::AttachmentStoreOp::eStore,
                    no_color);
+    // The samples leave the pass only for the depth resolve, and that runs only for a reader.
+    const bool resolves_depth = resolves && depthIsRead;
     // Stored: the clouds stop their march at it; over the prepass it stays read-only, since a store is a write.
     const vk::RenderingAttachmentInfo depth_attachment =
       depthFromPrepass
@@ -286,7 +290,7 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
         : buildRenderingAttachmentInfo(pass_depth.getImageView(),
             depth_layout,
             vk::AttachmentLoadOp::eClear,
-            vk::AttachmentStoreOp::eStore,
+            resolves && !resolves_depth ? vk::AttachmentStoreOp::eDontCare : vk::AttachmentStoreOp::eStore,
             vk::ClearValue{ vk::ClearDepthStencilValue{ FAR_DEPTH, 0 } });
     const vk::RenderingInfo rendering_info = buildRenderingInfo(
       targetExtent, std::span<const vk::RenderingAttachmentInfo>(&color_attachment, 1), &depth_attachment);
@@ -352,8 +356,9 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
     };
     recordImageBarriers(commandBuffer, to_sampled);
 
-    if (resolves) {
+    if (resolves_depth) {
         depthResolvePass.recordCommands(commandBuffer, targetExtent, *depthBufferImage, *depthSpreadImage);
+        depthWasResolved = true;
     }
 }
 
@@ -470,11 +475,12 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::createSampleTextures()
 {
     // No layout yet: the pass takes each from UNDEFINED, and nothing samples one before it has drawn.
     colorSamplesImage = std::make_unique<Texture>();
+    // Transient: these samples end with the pass, so a tile-based GPU need not back them with memory.
     createColorAttachment(*colorSamplesImage,
       device,
       targetExtent,
       OFFSCREEN_FORMAT,
-      vk::ImageUsageFlagBits::eColorAttachment,
+      vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eTransientAttachment,
       "forward colour samples",
       targetSamples);
     depthSamplesImage = std::make_unique<Texture>();
