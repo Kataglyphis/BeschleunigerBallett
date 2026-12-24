@@ -17,6 +17,7 @@ module;
 #include <glm/glm.hpp>
 
 #include "scene/MeshInstances.hpp"
+#include "scene/ModelPicker.hpp"
 #include "scene/TextureFit.hpp"
 #include "scene/animation/RigTypes.hpp"
 #include "scene/sky_box/SkyVisibility.hpp"
