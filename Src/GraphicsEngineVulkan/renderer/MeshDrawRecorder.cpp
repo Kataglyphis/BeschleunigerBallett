@@ -59,8 +59,7 @@ void Kataglyphis::VulkanRendererInternals::setMeshCulling(vk::CommandBuffer comm
     // A pose that mirrors the mesh reverses its winding once more.
     const vk::FrontFace other_face =
       modelFace == vk::FrontFace::eClockwise ? vk::FrontFace::eCounterClockwise : vk::FrontFace::eClockwise;
-    commandBuffer.setFrontFace(
-      mesh != nullptr && mesh->getWinding() == MeshWinding::Reversed ? other_face : modelFace);
+    commandBuffer.setFrontFace(mesh != nullptr && mesh->getWinding() == MeshWinding::Reversed ? other_face : modelFace);
 }
 
 Kataglyphis::VulkanRendererInternals::MeshDrawStats Kataglyphis::VulkanRendererInternals::recordSceneMeshDraws(

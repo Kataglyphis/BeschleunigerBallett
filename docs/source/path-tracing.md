@@ -278,7 +278,7 @@ The history resets whenever its premises die:
 | --- | --- |
 | Camera moved or projection changed (view and projection compare: FOV, docks, F1) | `PathTracingHistoryKey`, PT branch of `recordRaytracingOrPathTracing` |
 | Light direction, colour or radiance changed | same |
-| Quality sliders changed (different estimator = biased mean) | same |
+| Quality sliders or the firefly clamp changed (different estimator = biased mean) | same |
 | White furnace toggled, or its radiance or surface changed | same |
 | The editor's Restart accumulation | `updateStateDueToUserInput` |
 | Swapchain resize or a new render scale (extent-sized image is recreated) | `recreateSwapChain`, `applyRenderScale` |
@@ -290,6 +290,22 @@ accumulates as many samples a pixel as it holds in one of the shot's size, and h
 the frames for both renderers, 64 at most, as the editor waits for them. `GoldenRender.APathTracedShotHasTheScreensSamples`
 and `F12KeepsThePathTracedMeanOnScreen` cover both halves.
 
+### Reference pictures
+
+"Stop at" (`pathTracingTargetSamples`, 0 = never) ends a mean: `render_core::path_target`'s `frame_samples` gives the
+last frame only what is left, and later ones nothing. The plan is then one dispatch without samples. It copies the mean
+to the output and leaves the history alone. If the clouds read the traced depth, it also traces the one path that finds
+it. The target is no part of the history key, so raising it goes on with the same mean.
+
+"Firefly clamp" (`pathTracingClampSample`, 0 = off) scales a brighter sample down to the limit before it enters the
+mean. That removes light, so a reference picture leaves it off. A change starts the mean over.
+
+"Lens radius" and "Focus distance" give depth of field (`thin_lens.slang`). The lens lies in the near plane, and the focus
+is measured from there. A radius of 0 is the pinhole of before, sample for sample. The clouds' depth stays the pinhole's.
+
+"Save as .hdr" works in any mode. It writes the scene target before exposure and tonemap, beside the F12 screenshots.
+OxidANT's `assets::hdr_export` encodes it. EXR is left out: it needs a new crate, and the bridge's budget is full.
+
 The AS-rebuild trigger was found the hard way: without it, the mean kept
 blending frames of the *half-loaded* scene until the camera happened to move,
 and that healing motion mimicked convergence well enough to make a naive
@@ -297,9 +313,9 @@ golden pass with per-frame sampling disabled.
 
 ## Verification
 
-<!-- pt-goldens: PathTracingAccumulatesAndConverges, PathTracingAntiAliasesGeometricEdges, PathTracingRespondsToTheDirectionalLight, PathTracingHonorsTheQualityControls, PathTracingHonorsTheUntexturedMetallicFactor, RaytracedWorldFollowsTheModelTransform, PathTracingPassesTheWhiteFurnaceTest, PathTracingPassesTheWhiteMetalFurnaceTest, PathTracingFloorsAZeroRoughnessTexel, RaytracedLargeMeshDoesNotLoseTheDevice, RaytracedShadowsAreDarkerThanLitGround, PathTracingSplitsAFrameWithoutChangingItsMean, PathTracingRestartAndTheFurnaceFollowTheEditor, PathTracingRestartsWhenATransformUpdatesTheTlasInTheFrame, PathTracingRebuildsAMissingTlasOnAMove -->
+<!-- pt-goldens: PathTracingAccumulatesAndConverges, PathTracingAntiAliasesGeometricEdges, PathTracingRespondsToTheDirectionalLight, PathTracingHonorsTheQualityControls, PathTracingHonorsTheUntexturedMetallicFactor, RaytracedWorldFollowsTheModelTransform, PathTracingPassesTheWhiteFurnaceTest, PathTracingPassesTheWhiteMetalFurnaceTest, PathTracingFloorsAZeroRoughnessTexel, RaytracedLargeMeshDoesNotLoseTheDevice, RaytracedShadowsAreDarkerThanLitGround, PathTracingSplitsAFrameWithoutChangingItsMean, PathTracingRestartAndTheFurnaceFollowTheEditor, PathTracingStopsAtItsTargetAndSavesTheMeanAsHdr, PathTracingBlursACardOffTheLensesFocus, PathTracingRestartsWhenATransformUpdatesTheTlasInTheFrame, PathTracingRebuildsAMissingTlasOnAMove -->
 
-Fifteen PT- and RT-facing goldens in `Test/commit/VulkanEngine/goldenRenderTracingSuite.cpp`,
+Seventeen PT- and RT-facing goldens in `Test/commit/VulkanEngine/goldenRenderTracingSuite.cpp`,
 each red/green-proven against the pre-fix shader. Numbers are post-HDR: before
 the HDR unit, lit surfaces clamped at the UNORM ceiling (186 after tonemap)
 and hid most of every light response; lifting it widened several margins

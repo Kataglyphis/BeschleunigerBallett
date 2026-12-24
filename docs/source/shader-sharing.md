@@ -230,6 +230,7 @@ so a module that only its vector kernel imports still shows both targets.
 | `third_party/OxidANT/shaders/common/sun_mask.slang` | both |
 | `third_party/OxidANT/shaders/common/surface_lighting.slang` | both |
 | `third_party/OxidANT/shaders/common/temporal.slang` | both |
+| `third_party/OxidANT/shaders/common/thin_lens.slang` | both |
 | `third_party/OxidANT/shaders/common/tonemappers.slang` | both |
 | `third_party/OxidANT/shaders/common/trace_constants.slang` | both |
 | `Resources/ShadersSlang/common/traced_hit.slang` | spirv |

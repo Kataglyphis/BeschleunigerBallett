@@ -348,6 +348,25 @@ TEST(ScreenshotWriterUnit, ShotsAreOpaquePngsNumberedFromZero)
     }
 }
 
+// The .hdr twin: radiance past 1 stays, and the numbers are the .hdr files' own.
+TEST(ScreenshotWriterUnit, TheScenesLightIsSavedAsARadianceFile)
+{
+    const ScopedTempDir dir("screenshot-hdr");
+    ASSERT_FALSE(dir.path().empty());
+    // One texel as half floats, low byte first: red 4, green 1, blue 0.5, alpha 1.
+    const std::vector<std::uint8_t> texel{ 0x00, 0x44, 0x00, 0x3C, 0x00, 0x38, 0x00, 0x3C };
+    Kataglyphis::ScreenshotWriter writer;
+    writer.writeHdr(dir.path() / "shots", texel, 1, 1);
+    writer.wait();
+    const std::string bytes =
+      Kataglyphis::TestSupport::readFileText(dir.path() / "shots" / "screenshot-000.hdr").value_or("");
+    EXPECT_TRUE(bytes.starts_with("#?RADIANCE")) << "no Radiance header";
+    // RGBE: a shared exponent of 128 + 3 scales the bytes by 1/32.
+    ASSERT_GE(bytes.size(), 4U);
+    EXPECT_EQ(bytes.substr(bytes.size() - 4U), std::string("\x80\x20\x10\x83", 4));
+    EXPECT_FALSE(Kataglyphis::saveScreenshotHdr(dir.path(), texel, 2, 1).has_value()) << "one texel is no 2x1 image";
+}
+
 // A failed step leaves no file behind and says so; the writer thread finishes before wait() returns.
 TEST(ScreenshotWriterUnit, AFailedSaveWritesNothingAndTheWorkerJoins)
 {

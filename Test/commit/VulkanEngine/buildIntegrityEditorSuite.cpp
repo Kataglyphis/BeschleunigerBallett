@@ -609,10 +609,10 @@ TEST(BuildIntegrity, PathTracingTakesTheRustTracersPlanDefaultsAndRows)
     }
     EXPECT_FALSE(defaults.pathTracingFurnace) << "TraceSettings::default() starts without the furnace";
 
-    // Every row of Rust's path_tracing(), its label and its hover text, and the restart button.
+    // Every row of Rust's path_tracing() and its lens(), its label and its hover text, and the restart button.
     const std::size_t section = inspector->find("fn path_tracing(");
     ASSERT_NE(section, std::string::npos) << "renderer.rs has no path_tracing() section - the scan broke";
-    const std::string rows = inspector->substr(section, inspector->find("\nfn ", section + 1) - section);
+    const std::string rows = inspector->substr(section, inspector->find("\nfn save_hdr(", section) - section);
     const std::regex row(R"re(property_row\(\s*ui,\s*"([^"]+)",\s*Some\("([^"]+)"\))re");
     const auto literal = [](const std::string &text) {
         return std::regex_replace(text, std::regex(R"([.^$|()\[\]{}*+?\\])"), R"(\$&)");
@@ -626,7 +626,35 @@ TEST(BuildIntegrity, PathTracingTakesTheRustTracersPlanDefaultsAndRows)
         EXPECT_TRUE(std::regex_search(*gui, cpp_row)) << "the editor's PATH TRACING has no '" << label
                                                       << "' row with the Rust hover text '" << (*it)[2].str() << "'";
     }
-    EXPECT_EQ(rows_found, 4U) << "renderer.rs's path_tracing() changed its rows - the scan or this list needs updating";
+    EXPECT_EQ(rows_found, 8U) << "renderer.rs's path_tracing() changed its rows - the scan or this list needs updating";
+    ASSERT_TRUE(
+      std::regex_search(*settings, match, std::regex(R"(CLAMP_SAMPLE: RangeInclusive<f32> = ([\d.]+)\.\.=([\d.]+);)")))
+      << "settings.rs has no CLAMP_SAMPLE - the scan broke";
+    EXPECT_NE(
+      gui->find("&guiRendererSharedVars.pathTracingClampSample, " + match[1].str() + "F, " + match[2].str() + "F"),
+      std::string::npos)
+      << "the editor's Firefly clamp does not span the Rust range";
+    for (const auto &[constant, member] : { std::pair{ "LENS_RADIUS", "pathTracingLensRadius" },
+           std::pair{ "FOCUS_DISTANCE", "pathTracingFocusDistance" } }) {
+        const std::regex range(std::string(constant) + R"(: RangeInclusive<f32> = ([\d.]+)\.\.=([\d.]+);)");
+        ASSERT_TRUE(std::regex_search(*settings, match, range)) << "settings.rs has no " << constant;
+        EXPECT_NE(gui->find("&guiRendererSharedVars." + std::string(member) + ", " + match[1].str() + "F, "
+                            + match[2].str() + "F"),
+          std::string::npos)
+          << "the editor's slider for " << member << " does not span the Rust range";
+    }
+    EXPECT_FLOAT_EQ(defaults.pathTracingLensRadius, 0.0F);
+    ASSERT_TRUE(std::regex_search(*settings, match, std::regex(R"(focus_distance: ([\d.]+),)")));
+    EXPECT_FLOAT_EQ(defaults.pathTracingFocusDistance, std::stof(match[1].str()));
+    ASSERT_TRUE(std::regex_search(rows, match, std::regex(R"(target_samples,\s*(\d+)\.\.=(\d+),?\s*\))")))
+      << "the Rust Stop at row moved";
+    EXPECT_NE(gui->find("&guiRendererSharedVars.pathTracingTargetSamples, " + match[1].str() + ", " + match[2].str()),
+      std::string::npos)
+      << "the editor's Stop at does not span the Rust range";
+    EXPECT_EQ(defaults.pathTracingTargetSamples, 0);
+    EXPECT_FLOAT_EQ(defaults.pathTracingClampSample, 0.0F);
+    EXPECT_NE(inspector->find("Button::new(\"Save as .hdr\")"), std::string::npos) << "the Rust save button moved";
+    EXPECT_NE(gui->find("ImGui::Button(\"Save as .hdr\""), std::string::npos) << "the editor cannot save an .hdr file";
     ASSERT_NE(rows.find("Button::new(\"Restart accumulation\")"), std::string::npos) << "the Rust restart button moved";
     EXPECT_NE(gui->find("ImGui::Button(\"Restart accumulation\""), std::string::npos)
       << "the editor has no Restart accumulation button";

@@ -1097,6 +1097,10 @@ TEST(GoldenRender, GuiInputSweepNeverCrashesOrLosesTheDevice)
         r.frustum_culling_enabled = rng.ub();
         r.pathTracingSamplesPerPixel = rng.ui(1, 64);
         r.pathTracingMaxBounces = rng.ui(1, 16);
+        r.pathTracingTargetSamples = rng.ui(0, 32);
+        r.pathTracingClampSample = rng.uf(0.0F, 100.0F);
+        r.pathTracingLensRadius = rng.uf(0.0F, 1.0F);
+        r.pathTracingFocusDistance = rng.uf(0.1F, 100.0F);
         r.fxaaMode = static_cast<FxaaMode>(rng.ui(0, 2));
         r.temporal_aa = rng.ub();
 
