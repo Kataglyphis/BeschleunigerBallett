@@ -191,19 +191,6 @@ auto belowModelsFolder(std::string_view displayName) -> std::string_view
     return displayName;
 }
 
-auto shownModelName(int row, std::string_view path) -> std::string_view
-{
-    const std::span<const std::string> names = getAvailableModelDisplayNames();
-    if (row >= 0 && row < static_cast<int>(names.size())) {
-        return belowModelsFolder(names[static_cast<std::size_t>(row)]);
-    }
-    // A model the library does not list, such as an absolute KATAGLYPHIS_MODEL_OVERRIDE, goes by its file's stem.
-    const std::size_t slash = path.find_last_of("/\\");
-    const std::string_view file = slash == std::string_view::npos ? path : path.substr(slash + 1);
-    const std::size_t dot = file.find_last_of('.');
-    return (dot == std::string_view::npos || dot == 0) ? file : file.substr(0, dot);
-}
-
 auto modelIndexOf(std::span<const std::string> availablePaths, std::string_view relativePath) -> int
 {
     if (relativePath.empty()) { return -1; }

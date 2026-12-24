@@ -7,6 +7,7 @@
 #include "common/Globals.hpp"
 #include "common/ResultReturningCalls.hpp"
 #include "common/SavedViews.hpp"
+#include "renderer/DebugLines.hpp"
 #include "renderer/DebugView.hpp"
 
 // Last: it imports the engine.
@@ -196,6 +197,89 @@ std::string text_of(const Code &code)
 { return "(" + std::to_string(code[0]) + ", " + std::to_string(code[1]) + ", " + std::to_string(code[2]) + ")"; }
 
 const std::string &label_of(DebugView view) { return Kataglyphis::VulkanRendererInternals::debugViewRow(view).label; }
+
+using Kataglyphis::VulkanRendererInternals::DebugLineSet;
+
+// The colours of render_core's debug_lines.rs, as light.
+constexpr glm::vec3 kSceneBoxLine(1.0F);
+constexpr glm::vec3 kMeshBoxLine(0.05F, 0.6F, 1.0F);
+constexpr glm::vec3 kLightLine(1.0F, 0.45F, 0.02F);
+constexpr glm::vec3 kCullingLine(1.0F, 0.05F, 0.8F);
+// Of the cards under the lines, and what a line behind one leaves of it: debug_lines.slang's LINE_BEHIND.
+constexpr float kLineGround = 0.1F;
+constexpr float kLineBehind = 0.2F;
+// The half-float target and the encode.
+constexpr int kLineRounding = 2;
+
+glm::vec3 behind_a_card(const glm::vec3 &light)
+{ return kLineBehind * light + glm::vec3((1.0F - kLineBehind) * kLineGround); }
+
+// The display's code of `light`.
+Code code_of(const glm::vec3 &light)
+{
+    Code code{};
+    for (int c = 0; c < 3; ++c) {
+        const float encoded =
+          light[c] <= 0.0031308F ? 12.92F * light[c] : 1.055F * std::pow(light[c], 1.0F / 2.4F) - 0.055F;
+        code[static_cast<size_t>(c)] = static_cast<int>(std::lround(encoded * 255.0F));
+    }
+    return code;
+}
+
+nlohmann::json line_ground_material()
+{
+    nlohmann::json material;
+    material["pbrMetallicRoughness"]["baseColorFactor"] = { kLineGround, kLineGround, kLineGround, 1.0 };
+    material["doubleSided"] = true;
+    return material;
+}
+
+// The card of the box tests: its box stands half a card out before and behind it.
+nlohmann::json slanted_card()
+{
+    const float half = std::sqrt(0.5F);
+    return card_node(glm::vec3(0.0F), glm::vec3(half, 0.0F, -half), glm::vec3(0.0F, 1.0F, 0.0F));
+}
+constexpr float kSlantedReach = 0.35355F;
+
+// The surfaces' plain colour, so that a line has a code of its own.
+PlacedFrame line_frame(EngineHarness &harness, std::initializer_list<DebugLineSet> sets, RasterizationMode path)
+{
+    harness.settings.renderer.debug_lines = 0;
+    for (const DebugLineSet set : sets) {
+        harness.settings.renderer.debug_lines =
+          Kataglyphis::VulkanRendererInternals::withLines(harness.settings.renderer.debug_lines, set, true);
+    }
+    return placed_frame(harness, harness.settings.renderer.debug_view, path);
+}
+
+// Whether `point` lies in the picture, two pixels or more from its edge.
+bool shows_point(const PlacedFrame &frame, const glm::vec3 &point)
+{
+    const glm::vec4 clip = frame.view_projection * glm::vec4(point, 1.0F);
+    if (clip.w <= 0.0F || clip.z < 0.0F || clip.z > clip.w) { return false; }
+    const glm::vec2 at = ((glm::vec2(clip) / clip.w) * 0.5F + 0.5F) * glm::vec2(frame.width, frame.height);
+    return at.x >= 2.0F && at.y >= 2.0F && at.x < static_cast<float>(frame.width) - 2.0F
+           && at.y < static_cast<float>(frame.height) - 2.0F;
+}
+
+// The colours within a pixel of the one that shows `point`.
+std::vector<Code> codes_near(const PlacedFrame &frame, const glm::vec3 &point)
+{
+    const glm::uvec2 pixel = frame.pixel_of(point);
+    std::vector<Code> codes;
+    for (uint32_t y = pixel.y - 1U; y <= pixel.y + 1U; ++y) {
+        for (uint32_t x = pixel.x - 1U; x <= pixel.x + 1U; ++x) { codes.push_back(frame.at(x, y)); }
+    }
+    return codes;
+}
+
+bool has_line(const PlacedFrame &frame, const glm::vec3 &point, const glm::vec3 &light)
+{
+    const Code wanted = code_of(light);
+    const std::vector<Code> codes = codes_near(frame, point);
+    return std::ranges::any_of(codes, [&](const Code &shown) { return apart(shown, wanted) <= kLineRounding; });
+}
 
 }// namespace
 
@@ -1816,6 +1900,374 @@ TEST(GoldenRender, ASlantedFaceDoesNotHideItsOwnEdges)
         const Code face = frame.at(glm::vec3(-0.3F, 0.0F, 0.6F));
         EXPECT_LE(apart(face, kWireFace), kCodeRounding) << path_name(path) << ": " << text_of(face);
     }
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
+}
+
+// A slanted card, whose box stands out before it, and a wall that hides the box's left half.
+TEST(GoldenRender, ADebugBoxIsWholeBeforeTheSceneAndFaintBehindIt)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto scene = write_debug_cards("kataglyphis_debug_boxes.gltf",
+      { line_ground_material() },
+      { { 0, slanted_card() }, { 0, facing_card(glm::vec3(-0.5F, 0.0F, 1.0F), 1.0F) } });
+    ASSERT_TRUE(scene.has_value()) << "could not write the cards";
+    const std::string scene_path = scene->string();
+    const ScopedModelOverride cards(scene_path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    harness.useForwardRaster();
+    look_from_the_front(harness);
+    harness.settings.renderer.debug_view = DebugView::BaseColor;
+    harness.render_frames(WARMUP_FRAMES);
+    ASSERT_GT(harness.feedback.visibility.meshes_total, 0U) << "the cards did not load";
+    const ScopedValidationErrorCounter validation;
+
+    struct Edge
+    {
+        const char *name;
+        float x;
+        float z;
+        glm::vec3 light;
+    };
+    const std::array edges = {
+        Edge{ "the card's box before the picture's ground", kSlantedReach, kSlantedReach, kMeshBoxLine },
+        // The card's own edge, which must not flicker through the scene's box, whose edge this is too.
+        Edge{ "the scene's box on the card's edge", kSlantedReach, -kSlantedReach, kSceneBoxLine },
+        Edge{ "the card's box behind the wall", -kSlantedReach, kSlantedReach, behind_a_card(kMeshBoxLine) },
+        Edge{ "the scene's box", kSlantedReach, 1.0F, kSceneBoxLine },
+    };
+    for (const RasterizationMode path : kRasterPaths) {
+        const PlacedFrame frame = line_frame(harness, { DebugLineSet::Boxes }, path);
+        ASSERT_FALSE(frame.rgba.empty());
+        for (const Edge &edge : edges) {
+            for (int step = -9; step <= 9; ++step) {
+                const glm::vec3 point(edge.x, 0.05F * static_cast<float>(step), edge.z);
+                EXPECT_TRUE(has_line(frame, point, edge.light))
+                  << path_name(path) << ", " << edge.name << " at y " << point.y << ": " << text_of(frame.at(point))
+                  << ", not " << text_of(code_of(edge.light));
+            }
+        }
+        EXPECT_FALSE(has_line(frame, glm::vec3(-kSlantedReach, 0.1F, kSlantedReach), kMeshBoxLine))
+          << path_name(path) << ": the wall does not hide the box";
+    }
+    EXPECT_EQ(validation.errorCount(), 0) << "the lines raised a validation error";
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
+}
+
+// A ball of range 1 and a cone of range 2 that opens by 30 degrees, straight down.
+TEST(GoldenRender, ADebugLineShowsWhereALightsRangeAndConeEnd)
+{
+    SKIP_WITHOUT_GPU();
+
+    const glm::vec3 ball(-1.6F, 0.0F, 0.0F);
+    const glm::vec3 top(1.6F, 1.0F, 0.0F);
+    const float half = glm::radians(30.0F);
+    const auto scene =
+      write_gltf_variant(EMISSIVE_CARD_MODEL, "kataglyphis_debug_lights.gltf", [&](nlohmann::json &gltf) {
+          // Far below the picture, since a model needs a mesh.
+          make_card_scene(
+            gltf, { line_ground_material() }, { { 0, facing_card(glm::vec3(0.0F, -20.0F, 0.0F), 0.2F) } });
+          gltf["extensionsUsed"] = nlohmann::json::array({ "KHR_lights_punctual" });
+          gltf["extensions"]["KHR_lights_punctual"]["lights"] = { { { "type", "point" }, { "range", 1.0 } },
+              { { "type", "spot" }, { "range", 2.0 }, { "spot", { { "outerConeAngle", half } } } } };
+          const auto place = [&](int light, const glm::vec3 &at) {
+              nlohmann::json node;
+              // Its -z, the way a light shines, points down.
+              node["matrix"] = { 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 1.0, 0.0, 0.0, at.x, at.y, at.z, 1.0 };
+              node["extensions"]["KHR_lights_punctual"]["light"] = light;
+              gltf["scenes"][0]["nodes"].push_back(gltf["nodes"].size());
+              gltf["nodes"].push_back(node);
+          };
+          place(0, ball);
+          place(1, top);
+      });
+    ASSERT_TRUE(scene.has_value()) << "could not write the lights";
+    const std::string scene_path = scene->string();
+    const ScopedModelOverride lights(scene_path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    harness.useForwardRaster();
+    harness.camera->set_camera_position(glm::vec3(0.0F, 0.0F, 7.0F));
+    harness.camera->set_orientation(-90.0F, 0.0F);
+    harness.settings.renderer.debug_view = DebugView::BaseColor;
+    harness.render_frames(WARMUP_FRAMES);
+    ASSERT_GT(harness.feedback.visibility.meshes_total, 0U) << "the scene did not load";
+
+    std::vector<std::pair<const char *, glm::vec3>> points;
+    for (int part = 0; part < 32; ++part) {
+        const float angle = glm::radians(360.0F / 32.0F * static_cast<float>(part));
+        points.emplace_back("the ball", ball + glm::vec3(std::cos(angle), std::sin(angle), 0.0F));
+        const glm::vec3 rim(std::cos(angle), -2.0F * std::cos(half), std::sin(angle));
+        points.emplace_back("the cone's rim", top + rim);
+    }
+    points.emplace_back("the cone's end", top - glm::vec3(0.0F, 2.0F, 0.0F));
+    points.emplace_back("the cone's side", top + glm::vec3(0.5F, -std::cos(half), 0.0F));
+    for (const RasterizationMode path : kRasterPaths) {
+        const PlacedFrame frame = line_frame(harness, { DebugLineSet::LightRanges }, path);
+        ASSERT_FALSE(frame.rgba.empty());
+        for (const auto &[name, point] : points) {
+            EXPECT_TRUE(has_line(frame, point, kLightLine))
+              << path_name(path) << ", " << name << " at " << point.x << ", " << point.y << ", " << point.z << ": "
+              << text_of(frame.at(point));
+        }
+        EXPECT_EQ(frame.at(glm::vec3(0.0F, 2.0F, 0.0F)), (Code{ 0, 0, 0 })) << path_name(path) << ": between the two";
+    }
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
+}
+
+// Each map's box, by the matrices the shadow pass drew with.
+TEST(GoldenRender, TheCascadesShowAsBoxesInRedGreenAndBlue)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto scene = write_debug_cards("kataglyphis_debug_cascades.gltf",
+      { line_ground_material() },
+      { { 0, card_node(glm::vec3(0.0F), glm::vec3(60.0F, 0.0F, 0.0F), glm::vec3(0.0F, 0.0F, -60.0F)) } });
+    ASSERT_TRUE(scene.has_value()) << "could not write the floor";
+    const std::string scene_path = scene->string();
+    const ScopedModelOverride floor(scene_path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    harness.useForwardRaster();
+    const float pitch = glm::radians(12.0F);
+    harness.camera->set_camera_position(25.0F * glm::vec3(0.0F, std::sin(pitch), std::cos(pitch)));
+    harness.camera->set_orientation(-90.0F, -12.0F);
+    auto &scene_vars = harness.settings.scene;
+    const std::array<float, 3> towards_sun = { 0.3F, 1.0F, 0.2F };
+    std::copy(towards_sun.begin(), towards_sun.end(), std::begin(scene_vars.directional_light_direction));
+    harness.settings.renderer.debug_view = DebugView::BaseColor;
+    harness.render_frames(WARMUP_FRAMES);
+    ASSERT_GT(harness.feedback.visibility.meshes_total, 0U) << "the floor did not load";
+    scene_vars.shadow_distance = 60.0F;
+    ASSERT_EQ(scene_vars.num_shadow_cascades, 3);
+
+    for (const RasterizationMode path : kRasterPaths) {
+        const PlacedFrame frame = line_frame(harness, { DebugLineSet::ShadowCascades }, path);
+        ASSERT_FALSE(frame.rgba.empty());
+        const auto fit = harness.renderer->cascadeFit();
+        ASSERT_EQ(fit.size(), 3U);
+        for (size_t cascade = 0; cascade < fit.size(); ++cascade) {
+            const glm::mat4 to_world = glm::inverse(fit[cascade].viewProjMatrix);
+            const auto corner = [&](unsigned int index) {
+                const glm::vec4 world = to_world
+                                        * glm::vec4((index & 1U) != 0U ? 1.0F : -1.0F,
+                                          (index & 2U) != 0U ? 1.0F : -1.0F,
+                                          (index & 4U) != 0U ? 1.0F : 0.0F,
+                                          1.0F);
+                return glm::vec3(world) / world.w;
+            };
+            // The cascade's own channel over the two others.
+            const auto own = [&](const Code &shown) {
+                const int others = std::max(shown[(cascade + 1U) % 3U], shown[(cascade + 2U) % 3U]);
+                return shown[cascade] > others + 15;
+            };
+            int seen = 0;
+            int drawn = 0;
+            for (const unsigned int bit : { 1U, 2U, 4U }) {
+                for (unsigned int index = 0; index < 8U; ++index) {
+                    if ((index & bit) != 0U) { continue; }
+                    for (int part = 0; part <= 64; ++part) {
+                        const glm::vec3 point =
+                          glm::mix(corner(index), corner(index | bit), static_cast<float>(part) / 64.0F);
+                        if (!shows_point(frame, point)) { continue; }
+                        ++seen;
+                        const std::vector<Code> codes = codes_near(frame, point);
+                        drawn += std::ranges::any_of(codes, own) ? 1 : 0;
+                    }
+                }
+            }
+            GTEST_LOG_(INFO) << path_name(path) << ", cascade " << cascade << ": " << drawn << " of " << seen;
+            EXPECT_GT(seen, 40) << path_name(path) << ", cascade " << cascade << ": the camera hardly sees its box";
+            EXPECT_GE(10 * drawn, 9 * seen) << path_name(path) << ", cascade " << cascade << ": lines are missing";
+        }
+    }
+    scene_vars.shadows_enabled = false;
+    const PlacedFrame without = line_frame(harness, { DebugLineSet::ShadowCascades }, RasterizationMode::Forward);
+    EXPECT_TRUE(without.rgba == line_frame(harness, {}, RasterizationMode::Forward).rgba)
+      << "without shadow maps there is nothing to show";
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
+}
+
+// Held where the camera was: its lines stand in the scene, and what it leaves out is gone although the camera sees it.
+TEST(GoldenRender, TheCullingFrustumStaysBehindAndStillCulls)
+{
+    SKIP_WITHOUT_GPU();
+
+    const glm::vec3 aside(6.0F, 0.0F, 0.0F);
+    const auto scene = write_debug_cards("kataglyphis_debug_culling.gltf",
+      { line_ground_material() },
+      { { 0, facing_card(glm::vec3(0.0F), 1.0F) }, { 0, facing_card(aside, 1.0F) } });
+    ASSERT_TRUE(scene.has_value()) << "could not write the cards";
+    const std::string scene_path = scene->string();
+    const ScopedModelOverride cards(scene_path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    harness.useForwardRaster();
+    harness.settings.renderer.debug_view = DebugView::BaseColor;
+    const auto stand_at = [&](float z) {
+        harness.camera->set_camera_position(glm::vec3(0.0F, 0.0F, z));
+        harness.camera->set_orientation(-90.0F, 0.0F);
+    };
+    stand_at(20.0F);
+    harness.render_frames(WARMUP_FRAMES);
+    ASSERT_GT(harness.feedback.visibility.meshes_total, 0U) << "the cards did not load";
+    const ScopedValidationErrorCounter validation;
+
+    const Code ground = code_of(glm::vec3(kLineGround));
+    for (const RasterizationMode path : kRasterPaths) {
+        stand_at(20.0F);
+        const PlacedFrame free = line_frame(harness, {}, path);
+        ASSERT_FALSE(free.rgba.empty());
+        EXPECT_LE(apart(free.at(aside), ground), kLineRounding) << path_name(path) << ": " << text_of(free.at(aside));
+
+        stand_at(4.0F);
+        const PlacedFrame inside = line_frame(harness, { DebugLineSet::CullingFrustum }, path);
+        const float up = std::tan(glm::radians(harness.camera->get_fov()) * 0.5F);
+        const float right = up * static_cast<float>(inside.width) / static_cast<float>(inside.height);
+        ASSERT_LT(4.0F * right, 5.5F) << "the held view sees the second card";
+        stand_at(20.0F);
+        const PlacedFrame held = line_frame(harness, { DebugLineSet::CullingFrustum }, path);
+        EXPECT_EQ(held.at(aside), (Code{ 0, 0, 0 })) << path_name(path) << ": outside the held view, and still drawn";
+        EXPECT_LE(apart(held.at(glm::vec3(0.0F)), ground), kLineRounding) << path_name(path) << ": inside, and gone";
+        for (const float x : { right, -right }) {
+            for (const float y : { up, -up }) {
+                for (int depth = 3; depth < 12; ++depth) {
+                    const glm::vec3 point =
+                      glm::vec3(0.0F, 0.0F, 4.0F) + static_cast<float>(depth) * glm::vec3(x, y, -1.0F);
+                    ASSERT_TRUE(shows_point(held, point));
+                    EXPECT_TRUE(has_line(held, point, kCullingLine))
+                      << path_name(path) << " at " << point.x << ", " << point.y << ", " << point.z << ": "
+                      << text_of(held.at(point));
+                }
+            }
+        }
+        EXPECT_TRUE(line_frame(harness, {}, path).rgba == free.rgba) << path_name(path) << ": it did not let go";
+    }
+
+    // Another scene lets go too: from then on the view it starts at culls, which takes in both cards.
+    stand_at(4.0F);
+    std::ignore = line_frame(harness, { DebugLineSet::CullingFrustum }, RasterizationMode::Forward);
+    stand_at(20.0F);
+    harness.scene->beginModelReplaceAsync(scene_path);
+    harness.wait_for_model();
+    stand_at(20.0F);
+    const PlacedFrame next = line_frame(harness, { DebugLineSet::CullingFrustum }, RasterizationMode::Forward);
+    EXPECT_LE(apart(next.at(aside), ground), kLineRounding)
+      << "the last scene's view still culls: " << text_of(next.at(aside));
+    EXPECT_EQ(validation.errorCount(), 0) << "the lines raised a validation error";
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
+}
+
+// The lit picture: a line has one brightness at any exposure, and once off not a byte is left of it.
+TEST(GoldenRender, ADebugLineIsAsBrightAtAnyExposureAndLeavesNothingBehind)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto scene =
+      write_debug_cards("kataglyphis_debug_exposure.gltf", { line_ground_material() }, { { 0, slanted_card() } });
+    ASSERT_TRUE(scene.has_value()) << "could not write the card";
+    const std::string scene_path = scene->string();
+    const ScopedModelOverride cards(scene_path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    auto &renderer_vars = harness.useForwardRaster();
+    look_from_the_front(harness);
+    renderer_vars.bloom_strength = 0.0F;
+    renderer_vars.dither = false;
+    renderer_vars.fxaaMode = FxaaMode::Off;
+    harness.render_frames(WARMUP_FRAMES);
+    ASSERT_GT(harness.feedback.visibility.meshes_total, 0U) << "the card did not load";
+
+    // White light through the tonemapper; the sky beside the line is brighter or darker with the exposure.
+    const Code white = { displayed_byte(1.0F), displayed_byte(1.0F), displayed_byte(1.0F) };
+    const auto closest = [&white](const PlacedFrame &frame) {
+        const std::vector<Code> codes = codes_near(frame, glm::vec3(kSlantedReach, 0.1F, kSlantedReach));
+        return *std::ranges::min_element(codes, {}, [&white](const Code &shown) { return apart(shown, white); });
+    };
+    for (const RasterizationMode path : kRasterPaths) {
+        std::vector<Code> seen;
+        renderer_vars.auto_exposure = false;
+        for (const float ev : { -4.0F, 0.0F, 4.0F }) {
+            renderer_vars.exposure_ev = ev;
+            const PlacedFrame before = line_frame(harness, {}, path);
+            ASSERT_FALSE(before.rgba.empty());
+            const PlacedFrame with = line_frame(harness, { DebugLineSet::Boxes }, path);
+            EXPECT_FALSE(with.rgba == before.rgba) << path_name(path) << ", EV " << ev << ": no line";
+            seen.push_back(closest(with));
+            EXPECT_TRUE(line_frame(harness, {}, path).rgba == before.rgba)
+              << path_name(path) << ", EV " << ev << ": the picture changed for good";
+        }
+        renderer_vars.auto_exposure = true;
+        for (int frame = 0; frame < 40; ++frame) {
+            harness.settings.time_seconds += 0.5;
+            std::ignore = line_frame(harness, { DebugLineSet::Boxes }, path);
+        }
+        seen.push_back(closest(line_frame(harness, { DebugLineSet::Boxes }, path)));
+        for (const Code &shown : seen) {
+            GTEST_LOG_(INFO) << path_name(path) << ": a white line shows as " << text_of(shown);
+            EXPECT_LE(apart(shown, white), 2 * kLineRounding) << path_name(path) << ": not " << text_of(white);
+        }
+    }
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
+}
+
+// Four samples, half the size, an averaged history, a wireframe and reloaded shaders all keep the lines.
+TEST(GoldenRender, EveryRasterFrameShowsTheDebugLines)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto scene =
+      write_debug_cards("kataglyphis_debug_frames.gltf", { line_ground_material() }, { { 0, slanted_card() } });
+    ASSERT_TRUE(scene.has_value()) << "could not write the card";
+    const std::string scene_path = scene->string();
+    const ScopedModelOverride cards(scene_path.c_str());
+    ScopedSyncValidation sync_validation;
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    auto &renderer_vars = harness.useForwardRaster();
+    const ScopedValidationErrorCounter validation;
+    look_from_the_front(harness);
+    harness.render_frames(WARMUP_FRAMES);
+    ASSERT_GT(harness.feedback.visibility.meshes_total, 0U) << "the card did not load";
+
+    const Kataglyphis::RenderSettings plain = harness.settings;
+    const auto expect_lines = [&](RasterizationMode path, const char *when) {
+        std::ignore = line_frame(harness, { DebugLineSet::Boxes }, path);
+        harness.render_frames(SETTLE_FRAMES);
+        const PlacedFrame with = line_frame(harness, { DebugLineSet::Boxes }, path);
+        const PlacedFrame without = line_frame(harness, {}, path);
+        ASSERT_FALSE(with.rgba.empty());
+        const glm::vec3 edge(kSlantedReach, 0.1F, kSlantedReach);
+        const std::vector<Code> lined = codes_near(with, edge);
+        const std::vector<Code> bare = codes_near(without, edge);
+        int change = 0;
+        for (size_t pixel = 0; pixel < lined.size(); ++pixel) {
+            change = std::max(change, apart(lined[pixel], bare[pixel]));
+        }
+        EXPECT_GT(change, 40) << path_name(path) << ", " << when << ": no line";
+    };
+    for (const RasterizationMode path : kRasterPaths) {
+        harness.settings = plain;
+        expect_lines(path, "as it starts");
+        renderer_vars.temporal_aa = true;
+        expect_lines(path, "with temporal AA");
+        renderer_vars.render_scale = 0.5F;
+        expect_lines(path, "with temporal AA at half scale");
+        renderer_vars.temporal_aa = false;
+        expect_lines(path, "at half scale");
+        renderer_vars.render_scale = 1.0F;
+        renderer_vars.msaaMode = MsaaMode::Four;
+        expect_lines(path, "at four samples");
+        renderer_vars.shader_hot_reload_triggered = true;
+        harness.render_frame();
+        renderer_vars.shader_hot_reload_triggered = false;
+        expect_lines(path, "after a shader reload");
+        renderer_vars.msaaMode = MsaaMode::Off;
+        renderer_vars.debug_view = DebugView::Wireframe;
+        expect_lines(path, "over the wireframe");
+    }
+    EXPECT_EQ(validation.errorCount(), 0) << "the lines raised a validation error";
     EXPECT_FALSE(harness.renderer->hasDeviceLost());
 }
 

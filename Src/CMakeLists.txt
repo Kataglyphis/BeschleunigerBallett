@@ -35,6 +35,7 @@ corrosion_add_cxxbridge(
   light_tiles.rs
   temporal.rs
   debug_view.rs
+  debug_lines.rs
   denoise.rs
   hdr_display.rs
   occlusion.rs

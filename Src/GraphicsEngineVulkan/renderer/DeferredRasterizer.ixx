@@ -67,7 +67,7 @@ class DeferredRasterizer
     /// `drawSky` records the sky into the lit target before BLEND, inside a pass with the G-buffer depth attached.
     /// `sceneColor` is the HDR target every frame in flight shares, the lighting pass's and BLEND's.
     /// `culler`, whose beginFrame said yes, fills the G-buffer in two halves, without what nearer meshes hide.
-    /// `underWireframe` is Rasterizer::recordCommands'.
+    /// `underWireframe` and `drawOver` are Rasterizer::recordCommands'.
     void recordCommands(vk::CommandBuffer &commandBuffer,
       Kataglyphis::Texture &sceneColor,
       Kataglyphis::Scene *scene,
@@ -78,7 +78,8 @@ class DeferredRasterizer
       const std::function<void(vk::CommandBuffer)> &drawSky = {},
       const std::function<void(vk::CommandBuffer)> &beforeLighting = {},
       OcclusionCuller *culler = nullptr,
-      bool underWireframe = false);
+      bool underWireframe = false,
+      const std::function<void(vk::CommandBuffer)> &drawOver = {});
 
     /// Meshes drawn / considered by the most recent recordCommands call; the culler counts what the GPU drew.
     /// Reset at the start of each call, so a frame that records nothing
@@ -158,7 +159,8 @@ class DeferredRasterizer
       const std::vector<BlendDraw> &blend_draws,
       const vk::Extent2D &extent,
       vk::ImageAspectFlags depth_aspect,
-      const std::function<void(vk::CommandBuffer)> &drawSky);
+      const std::function<void(vk::CommandBuffer)> &drawSky,
+      const std::function<void(vk::CommandBuffer)> &drawOver);
     void createPushConstantRange();
 };
 }// namespace Kataglyphis::VulkanRendererInternals

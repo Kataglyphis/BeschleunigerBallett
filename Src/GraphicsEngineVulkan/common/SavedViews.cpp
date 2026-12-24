@@ -92,6 +92,9 @@ auto loadView(const std::filesystem::path &address) -> LoadedView
     return LoadedView{ .view = fromBridge(loaded.view), .problem = {} };
 }
 
+auto sceneName(const std::filesystem::path &modelFile) -> std::string
+{ return std::string(bridge::scene_name(slice(utf8Bytes(modelFile)))); }
+
 struct ViewBook::Impl
 { rust::Box<bridge::ViewBook> book; };
 
@@ -105,9 +108,9 @@ ViewBook::ViewBook(ViewBook &&) noexcept = default;
 ViewBook &ViewBook::operator=(ViewBook &&) noexcept = default;
 ViewBook::~ViewBook() = default;
 
-auto ViewBook::openScene(const std::filesystem::path &name) -> std::string
+auto ViewBook::openScene(std::string_view name) -> std::string
 {
-    const std::vector<std::uint8_t> bytes = utf8Bytes(name);
+    const std::vector<std::uint8_t> bytes(name.begin(), name.end());
     return std::string(impl->book->open_scene(slice(bytes)));
 }
 

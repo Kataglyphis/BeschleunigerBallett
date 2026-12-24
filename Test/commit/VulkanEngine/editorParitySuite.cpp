@@ -551,19 +551,12 @@ TEST(FlySpeedUnit, TheSpeedSetsTheCamerasTravelPerSecond)
     }
 }
 
-// The editor's title and the view file go by this one name, so a scene's views are found under what the editor shows.
-TEST(ModelNameUnit, ASceneGoesByItsLibraryNameElseItsFilesStem)
+// A row of the library leaves out the folder that all of them share.
+TEST(ModelNameUnit, ALibraryRowLeavesOutTheModelsFolder)
 {
     EXPECT_EQ(sceneConfig::belowModelsFolder("Models/Dinosaurs/dinosaurs"), "Dinosaurs/dinosaurs");
     EXPECT_EQ(sceneConfig::belowModelsFolder("Models\\Dinosaurs/dinosaurs"), "Dinosaurs/dinosaurs");
     EXPECT_EQ(sceneConfig::belowModelsFolder("Scenes/Models/a"), "Scenes/Models/a");
-    const std::string rig = "Models/ShadowTest/shadow_rig.obj";
-    const int row = sceneConfig::modelIndexOf(sceneConfig::getAvailableModelPaths(), rig);
-    ASSERT_GE(row, 0) << rig << " is not in the model library";
-    EXPECT_EQ(sceneConfig::shownModelName(row, rig), "ShadowTest/shadow_rig");
-    EXPECT_EQ(sceneConfig::shownModelName(-1, "/tmp/some folder/The Arena.v2.glb"), "The Arena.v2");
-    EXPECT_EQ(sceneConfig::shownModelName(-1, "C:\\scenes\\arena.obj"), "arena");
-    EXPECT_EQ(sceneConfig::shownModelName(-1, ""), "") << "no scene, no name";
 }
 
 // OxidANT's library tooltip, a_tooltip_names_the_path_the_credit_and_the_double_click, word for word.

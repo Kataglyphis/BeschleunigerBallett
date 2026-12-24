@@ -351,6 +351,8 @@ struct GUIRendererSharedVars
 
     // One value of the surfaces in place of the lit picture; drawnSettings says what goes off with it.
     DebugView debug_view = DebugView::Off;
+    // The kinds of lines over the scene, one DebugLineSet bit each; a traced frame has none.
+    std::uint8_t debug_lines = 0;
 };
 
 // The manual EV a frame applies: the editor's range, the default for NaN.
@@ -393,6 +395,8 @@ struct RendererFeedback
     bool tracingReady = false;
     /// The scene's model as the load named it, empty while it holds none.
     std::string loadedModelPath;
+    /// What that model and its views go by: sceneName() of the path, in UTF-8.
+    std::string loadedModelName;
     /// The loaded model's clips, which the inspector lists and the app plays; empty for a still one.
     std::vector<Kataglyphis::AnimationClip> animationClips;
 

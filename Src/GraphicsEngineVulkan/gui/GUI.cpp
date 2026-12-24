@@ -23,6 +23,7 @@
 #include "gui/DoubleClickWindow.hpp"
 #include "gui/LoadSweep.hpp"
 #include "gui/SceneTools.hpp"
+#include "renderer/DebugLines.hpp"
 #include "renderer/DebugView.hpp"
 #include "renderer/OcclusionSummary.hpp"
 #include "scene/ModelPicker.hpp"
@@ -603,8 +604,7 @@ void GUI::renderModeSwitch(const char *id, float width)
     if (studioSegmented(id, &mode, kRenderModeLabels, available, width, true)) { setRenderMode(mode); }
 }
 
-auto GUI::loadedModelName() const -> std::string_view
-{ return sceneConfig::shownModelName(guiSceneSharedVars.selected_model_index, rendererFeedback.loadedModelPath); }
+auto GUI::loadedModelName() const -> std::string_view { return rendererFeedback.loadedModelName; }
 
 auto GUI::skyboxSubtitle() const -> std::string_view
 {
@@ -1876,9 +1876,27 @@ void GUI::renderDebugRows()
         }
         endStudioProperties();
     }
-    if (shown.view == DebugView::Off) { return; }
-    mutedWrappedText((shown.hint + ".").c_str());
-    mutedWrappedText("Without light, sky, clouds, fog, bloom, exposure, tonemapper and temporal AA or FXAA.");
+    if (shown.view != DebugView::Off) {
+        mutedWrappedText((shown.hint + ".").c_str());
+        mutedWrappedText("Without light, sky, clouds, fog, bloom, exposure, tonemapper and temporal AA or FXAA.");
+    }
+    renderDebugLineRows();
+}
+
+// Lines over whatever the scene shows, each kind with its own switch.
+void GUI::renderDebugLineRows()
+{
+    using namespace VulkanRendererInternals;
+    std::uint8_t &sets = guiRendererSharedVars.debug_lines;
+    if (beginStudioProperties("##debug_lines", propertyLabelWidth())) {
+        for (const DebugLineRow &row : debugLineRows()) {
+            studioPropertyLabel(row.label.c_str(), row.hint.c_str());
+            bool on = hasLines(sets, row.set);
+            if (studioToggle(("##" + row.label).c_str(), &on)) { sets = withLines(sets, row.set, on); }
+        }
+        endStudioProperties();
+    }
+    if (sets != 0 && displayedRenderMode() != 0) { mutedWrappedText("The traced modes show no lines."); }
 }
 
 // Rust's ADAPTER section, every physical device listed: Use restarts the program on one, as Rust's viewer does.

@@ -3,6 +3,7 @@ module;
 #include "renderer/BreadcrumbTrail.hpp"
 #include "renderer/ColorTableFile.hpp"
 #include "renderer/CullUniforms.hpp"
+#include "renderer/DebugLines.hpp"
 #include "renderer/DebugView.hpp"
 #include "renderer/FrameRetireQueue.hpp"
 #include "renderer/PathTracingHistory.hpp"
@@ -56,6 +57,7 @@ import kataglyphis.vulkan.hdr_present_stage;
 import kataglyphis.vulkan.temporal_stage;
 import kataglyphis.vulkan.rasterizer;
 import kataglyphis.vulkan.wireframe_pass;
+import kataglyphis.vulkan.debug_line_pass;
 import kataglyphis.vulkan.render_settings;
 import kataglyphis.vulkan.render_stage_registry;
 import kataglyphis.vulkan.deferred_rasterizer;
@@ -490,7 +492,7 @@ class VulkanRenderer
     void recordCloudsStage(const RenderStageFrame &frame);
     void recordCloudUpsampleStage(const RenderStageFrame &frame);
     void recordTemporalStage(const RenderStageFrame &frame);
-    /// What the camera sees this frame; none while culling is off.
+    /// What this frame culls by: what the camera sees, or saw as the debug lines held it; none while culling is off.
     [[nodiscard]] std::optional<FrustumPlanes> cameraFrustum() const;
     void recordPostStage(const RenderStageFrame &frame);
     // The one rule post and the fxaa stage decide this frame's target by.
@@ -600,6 +602,12 @@ class VulkanRenderer
     // Of the newest frame the GPU is done with; none until one was culled.
     std::optional<Kataglyphis::VulkanRendererInternals::CullCounts> occlusionCounts;
     Kataglyphis::VulkanRendererInternals::WireframePass wireframePass;
+    Kataglyphis::VulkanRendererInternals::DebugLinePass debugLinePass;
+    Kataglyphis::VulkanRendererInternals::HeldCullingView heldCullingView;
+    // World to clip space of the view this frame culls with: the camera's, or the one the debug lines hold.
+    glm::mat4 cullingViewProjection{ 1.0F };
+    // Takes the culling view and lays the debug lines of the frame recorded next on this image.
+    void updateDebugLines(uint32_t image_index);
     Kataglyphis::VulkanRendererInternals::PathTracing pathTracing;
     Kataglyphis::VulkanRendererInternals::DenoiseStage denoiseStage;
     // Said once, until the size or the setting changes.

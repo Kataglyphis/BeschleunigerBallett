@@ -97,6 +97,7 @@ class Rasterizer
     /// `depthIsRead` says whether a later pass reads getDepthImageView(); without a reader no samples are resolved.
     /// `underWireframe` draws the opaque faces behind the edges `drawSky` then records, and no BLEND mesh, whose faces
     /// would hide the edges behind them.
+    /// `drawOver` records last inside the pass, over the BLEND meshes too, with its depth attached.
     void recordCommands(vk::CommandBuffer &commandBuffer,
       uint32_t imageIndex,
       Kataglyphis::Texture &sceneColor,
@@ -108,7 +109,8 @@ class Rasterizer
       bool depthFromPrepass = false,
       OcclusionCuller *culler = nullptr,
       bool depthIsRead = true,
-      bool underWireframe = false);
+      bool underWireframe = false,
+      const std::function<void(vk::CommandBuffer)> &drawOver = {});
 
     /// Whether the last recordCommands resolved the depth samples.
     [[nodiscard]] bool resolvedDepth() const { return depthWasResolved; }
