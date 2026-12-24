@@ -181,7 +181,8 @@ New in both:
   first); sampling with a constant index or one texture per draw, such as a descriptor set per draw, instead of
   a dynamic index; and at most 16 sampled images per stage on such a device. Then a run of the forward path on
   a Pi 5 under the validation layer.
-- [ ] `Shared` **HDR output** (L, plan N2; the tonemapper choice and the colour table are in).
+- [b] `Shared` **HDR output on a real display** (S, plan N2; both renderers have it since 2026-12-24). Look at it on an
+  HDR monitor under Windows and Linux: paper white, the peak and the editor's colours. HDR10 surfaces stay SDR.
 - [ ] `C++` **glTF instancing** (L, plan N4). A BLAS per instanced range, TLAS instances, instanced draws.
 - [b] `Shared` **Preferences, camera bookmarks and flythroughs** (M + L, plan N6; after the view file).
 - [ ] `Shared` **KHR_materials extensions** (XL, plan N10; N1, ior and specular are in). The specular

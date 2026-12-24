@@ -7,6 +7,7 @@
 #include "ScopedTempDir.hpp"
 
 #include "GoldenRenderHarness.hpp"
+#include "common/SrgbConversion.hpp"
 #include "renderer/ColorTableFile.hpp"
 
 import kataglyphis.vulkan.renderer;
@@ -1563,6 +1564,74 @@ TEST(GoldenRender, AColourTableGradesTheEncodedPicture)
     table.texels.pop_back();
     EXPECT_FALSE(harness.renderer->setColorTable(table)) << "a table too short for its size";
     EXPECT_FALSE(harness.renderer->hasDeviceLost());
+}
+
+// F12's frame as an HDR surface gets it: the SDR one at paper white's nits up to the knee, brighter above it.
+TEST(GoldenRender, AnHdrSurfaceShowsTheSameFrameWithRoomAboveWhite)
+{
+    SKIP_WITHOUT_GPU();
+
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    auto &renderer_vars = harness.useForwardRaster();
+    renderer_vars.exposure_ev = 1.0F;
+    renderer_vars.hdr_paper_white = 200.0F;
+    renderer_vars.hdr_peak = 1000.0F;
+    harness.render_frames(WARMUP_FRAMES);
+
+    uint32_t width = 0;
+    uint32_t height = 0;
+    for (const FxaaMode fxaa : { FxaaMode::Off, FxaaMode::Always }) {
+        renderer_vars.fxaaMode = fxaa;
+        harness.render_frames(SETTLE_FRAMES);
+        const std::vector<uint8_t> sdr = harness.capture_frame(width, height);
+        uint32_t hdr_width = 0;
+        uint32_t hdr_height = 0;
+        const std::vector<uint8_t> raw = harness.renderer->renderHdrSurfaceForTesting(hdr_width, hdr_height);
+        ASSERT_FALSE(harness.renderer->hasDeviceLost());
+        const std::vector<std::string> &stages = harness.renderer->renderStageRegistry().lastRecorded();
+        ASSERT_FALSE(stages.empty());
+        EXPECT_EQ(stages.back(), "hdr_present");
+        ASSERT_EQ(hdr_width, width);
+        ASSERT_EQ(hdr_height, height);
+        ASSERT_EQ(raw.size(), sdr.size() * 2U);
+
+        std::size_t same = 0;
+        std::size_t brighter = 0;
+        double worst = 0.0;
+        double highest = 0.0;
+        for (std::size_t pixel = 0; pixel < sdr.size() / 4U; ++pixel) {
+            std::array<double, 3> linear{};
+            std::array<double, 3> shown{};
+            for (std::size_t c = 0; c < 3U; ++c) {
+                linear[c] = static_cast<double>(Kataglyphis::srgbChannelToLinear(sdr[pixel * 4U + c]));
+                const std::size_t at = pixel * 8U + 2U * c;
+                const auto half = static_cast<uint16_t>(raw[at] | (raw[at + 1U] << 8U));
+                // scRGB's 1 is 80 nits, so paper white at 200 nits is 2.5.
+                shown[c] = static_cast<double>(glm::unpackHalf1x16(half)) / 2.5;
+            }
+            const double peak = std::max({ linear[0], linear[1], linear[2] });
+            const double hdr_peak = std::max({ shown[0], shown[1], shown[2] });
+            highest = std::max(highest, hdr_peak);
+            // FXAA blends across the knee, so only the unfiltered frame matches texel by texel.
+            if (peak < 0.49 && fxaa == FxaaMode::Off) {
+                ++same;
+                for (std::size_t c = 0; c < 3U; ++c) { worst = std::max(worst, std::abs(linear[c] - shown[c])); }
+            } else if (peak > 0.8 && hdr_peak > 1.05) {
+                ++brighter;
+            }
+        }
+        GTEST_LOG_(INFO) << same << " pixels below the knee, at most " << worst << " apart; " << brighter
+                         << " highlights above paper white, the brightest at " << highest;
+        if (fxaa == FxaaMode::Off) {
+            EXPECT_GT(same, sdr.size() / 40U);
+            EXPECT_LT(worst, 0.012) << "the picture below the knee is not the SDR one";
+        }
+        EXPECT_GT(brighter, 200U) << "nothing shows above paper white";
+        EXPECT_LE(highest, 5.01) << "past the display's peak";
+        harness.render_frames(1);
+        EXPECT_EQ(harness.renderer->sceneTargetFootprint().hdrOutput.images, 0U) << "an SDR surface keeps HDR pictures";
+    }
 }
 
 // The pick never moves the HDR target; on the sky's gradient dithered tile means track what rounding bands.

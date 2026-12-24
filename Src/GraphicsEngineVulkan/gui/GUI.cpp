@@ -158,11 +158,15 @@ using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxAutoExposureSpee
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxBloomStrength;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxColorTableStrength;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxExposureEv;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxPaperWhite;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxPeak;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxSsaoRadius;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxSsaoStrength;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMinSsaoRadius;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMinAutoExposureSpeed;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMinExposureEv;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::kMinPaperWhite;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::kMinPeak;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::GPU_TIMED_PASS_NAMES;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::NoticeLine;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::NoticeTone;
@@ -1646,6 +1650,18 @@ void GUI::renderRenderInspector()
           "Grade", "How much of the colour table's grade shows; KATAGLYPHIS_COLOR_LUT names its .cube file");
         studioSlider(
           "##color_table_strength", &guiRendererSharedVars.color_table_strength, 0.0F, kMaxColorTableStrength, "%.2f");
+        studioEndDisabled();
+        studioBeginDisabled(!rendererFeedback.offersHdr);
+        studioPropertyLabel(
+          "HDR", "Shows highlights brighter than white, where the display and the system's HDR mode offer it");
+        studioToggle("##hdr", &guiRendererSharedVars.hdr);
+        studioEndDisabled();
+        studioBeginDisabled(!rendererFeedback.offersHdr || !guiRendererSharedVars.hdr);
+        studioPropertyLabel("Paper white", "How bright white and the editor show, in nits");
+        studioSlider(
+          "##hdr_paper_white", &guiRendererSharedVars.hdr_paper_white, kMinPaperWhite, kMaxPaperWhite, "%.0f");
+        studioPropertyLabel("Peak", "The brightest the display shows, in nits");
+        studioSlider("##hdr_peak", &guiRendererSharedVars.hdr_peak, kMinPeak, kMaxPeak, "%.0f");
         studioEndDisabled();
         endStudioProperties();
     }

@@ -21,6 +21,7 @@
 #include "BuildIntegrityScan.hpp"
 #include "ObjectDescription.hpp"
 #include "renderer/FxaaUniforms.hpp"
+#include "renderer/HdrPresentUniforms.hpp"
 #include "renderer/GlobalUBO.hpp"
 #include "renderer/DenoiseUniforms.hpp"
 #include "renderer/MotionUniforms.hpp"
@@ -446,7 +447,8 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
             { "tonemapper", offsetof(PushConstantPost, tonemapper) },
             { "dither", offsetof(PushConstantPost, dither) },
             { "table_size", offsetof(PushConstantPost, table_size) },
-            { "table_strength", offsetof(PushConstantPost, table_strength) } },
+            { "table_strength", offsetof(PushConstantPost, table_strength) },
+            { "peak", offsetof(PushConstantPost, peak) } },
           sizeof(PushConstantPost),
           alignof(PushConstantPost) },
         // OxidANT's ssao.slang, which SsaoStage fills from SsaoUniforms.hpp.
@@ -490,6 +492,11 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
           { { "params", offsetof(Kataglyphis::VulkanRendererInternals::FxaaUniforms, params) } },
           sizeof(Kataglyphis::VulkanRendererInternals::FxaaUniforms),
           alignof(Kataglyphis::VulkanRendererInternals::FxaaUniforms) },
+        // OxidANT's hdr_present.slang, which HdrPresentStage fills from HdrPresentUniforms.hpp.
+        { "HdrPresentUniforms_std140",
+          { { "params", offsetof(Kataglyphis::VulkanRendererInternals::HdrPresentUniforms, params) } },
+          sizeof(Kataglyphis::VulkanRendererInternals::HdrPresentUniforms),
+          alignof(Kataglyphis::VulkanRendererInternals::HdrPresentUniforms) },
         { "PushConstantRaytracing_std430",
           { { "clear_color", offsetof(PushConstantRaytracing, clear_color) } },
           sizeof(PushConstantRaytracing),

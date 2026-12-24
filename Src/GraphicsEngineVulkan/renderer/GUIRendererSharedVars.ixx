@@ -47,6 +47,13 @@ inline constexpr float kDefaultBloomStrength = 0.6F;
 inline constexpr float kMaxBloomStrength = 2.0F;
 inline constexpr float kDefaultColorTableStrength = 1.0F;
 inline constexpr float kMaxColorTableStrength = 1.0F;
+// render_core::hdr_display's nits, which hdrShown brings within the same ranges.
+inline constexpr float kDefaultPaperWhite = 203.0F;
+inline constexpr float kMinPaperWhite = 80.0F;
+inline constexpr float kMaxPaperWhite = 500.0F;
+inline constexpr float kDefaultPeak = 1000.0F;
+inline constexpr float kMinPeak = 400.0F;
+inline constexpr float kMaxPeak = 4000.0F;
 inline constexpr float kDefaultSsaoStrength = 0.7F;
 inline constexpr float kMaxSsaoStrength = 1.0F;
 inline constexpr float kDefaultSsaoRadius = 0.6F;
@@ -295,6 +302,11 @@ struct GUIRendererSharedVars
     Tonemapper tonemapper = Tonemapper::Aces;
     // Under half a code of 8x8 Bayer noise in the encoded domain, so an 8-bit gradient shows no bands.
     bool dither = true;
+    // Highlights brighter than white on a surface that takes them; a toggle rebuilds the swapchain.
+    bool hdr = false;
+    // How bright white and the editor show, and the brightest the display shows, in nits.
+    float hdr_paper_white = kDefaultPaperWhite;
+    float hdr_peak = kDefaultPeak;
     // How much of the loaded colour table's grade post mixes in; without a table nothing reads it.
     float color_table_strength = kDefaultColorTableStrength;
     // How far SSAO darkens the ambient and IBL light, never the direct light; 0 turns it and its prepass off.
@@ -381,6 +393,8 @@ struct RendererFeedback
     bool skyIsAnalytic = false;
     /// A colour table is loaded, so the Grade row has something to mix in.
     bool gradesColors = false;
+    /// The surface takes colours above white, so the HDR rows work.
+    bool offersHdr = false;
 
     /// Samples per pixel in the path tracer's running mean after the last frame it traced.
     uint64_t pathTracingAccumulatedSamples = 0;
