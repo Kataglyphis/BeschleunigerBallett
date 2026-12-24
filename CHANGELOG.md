@@ -12,6 +12,11 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Fixed (2026-12-24, joints that mirror)
+
+- **A joint that a clip mirrors no longer turns its part of the skin inside out**, in every render mode. While only some
+  of a skin's joints mirror, raster draws both sides and the normals say which one shows.
+
 ### Changed (2026-12-23, the weekly riscv64 GPU run has room for the new tests)
 
 - Eight raster shards instead of four. The slowest had come to 5 h 02 of the job's 6 h (run 50427400883), and by its

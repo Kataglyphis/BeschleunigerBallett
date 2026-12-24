@@ -16,6 +16,7 @@ import punctual_lights;
 import scene_depth;
 import scene_fog;
 import screen_occlusion;
+import vertex_pose;
 
 // Defined by deferred_uniform_index.slang, the build for a device without non-uniform indexing.
 #if defined(KATAGLYPHIS_UNIFORM_TEXTURE_INDEX)
@@ -79,7 +80,9 @@ GBufferOut geometry_fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, b
 
     texColor.rgb *= In.fragmentColor.rgb;
 
-    // Only doubleSided materials disable culling; resolved here, since the lighting pass has no SV_IsFrontFace.
+    // Only doubleSided materials and an unsure winding disable culling; the lighting pass has no SV_IsFrontFace.
+    float3 toCamera = mul(globalUBO.inv_view, float4(0.0, 0.0, 0.0, 1.0)).xyz - In.worldPosition;
+    isFrontFace = shows_front(isFrontFace, obj.winding == WINDING_UNSURE, In.shadingNormal, toCamera);
     SurfacePoint surface;
     surface.position = In.worldPosition;
     surface.n = resolved_normal(normalize(In.shadingNormal), In.worldTangent, isFrontFace, obj, material, In.texCoords);

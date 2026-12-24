@@ -14,6 +14,7 @@ import punctual_lights;
 import scene_fog;
 import screen_occlusion;
 import surface_lighting;
+import vertex_pose;
 
 // Defined by rasterizer_uniform_index.slang, the build for a device without non-uniform indexing.
 #if defined(KATAGLYPHIS_UNIFORM_TEXTURE_INDEX)
@@ -46,9 +47,10 @@ float4 fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, bool isFrontFa
     ObjMaterial material = fetch_material(obj, primitiveID);
 
     float3 L = normalize(-sceneUBO.dirLight.direction.xyz);
-    // Only doubleSided materials disable culling (MeshDrawRecorder.cpp), so a back face means doubleSided.
-    float3 N = resolved_normal(normalize(In.shadingNormal), In.worldTangent, isFrontFace, obj, material, In.texCoords);
+    // Only doubleSided materials and an unsure winding disable culling (MeshDrawRecorder.cpp).
     float3 V = normalize(sceneUBO.cam_pos.xyz - In.worldPosition);
+    isFrontFace = shows_front(isFrontFace, obj.winding == WINDING_UNSURE, In.shadingNormal, V);
+    float3 N = resolved_normal(normalize(In.shadingNormal), In.worldTangent, isFrontFace, obj, material, In.texCoords);
 
     // map_d alpha feeds both branches' material_masked_out(), so it is sampled once up front.
     float alphaTexSample = 1.0;

@@ -320,7 +320,7 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
             { "material_index_address", offsetof(ObjectDescription, material_index_address) },
             { "material_address", offsetof(ObjectDescription, material_address) },
             { "texture_offset", offsetof(ObjectDescription, texture_offset) },
-            { "winding_reversed", offsetof(ObjectDescription, winding_reversed) } },
+            { "winding", offsetof(ObjectDescription, winding) } },
           sizeof(ObjectDescription),
           alignof(ObjectDescription) },
         { "ObjMaterial_natural",

@@ -312,6 +312,8 @@ const std::map<std::string, std::function<void(const GltfLoader &)>> &fixtureFac
                   EXPECT_LE(vertex.position.y, 2.001F) << "the joints' inverse binds did not dequantize";
               }
           } },
+        { "skinned_mirroring.gltf",
+          [](const GltfLoader &loader) { EXPECT_NE(loader.getRig(), nullptr) << "its clip moves a joint"; } },
         { "skinned_mirrored.gltf",
           [](const GltfLoader &loader) {
               // The left card's joint mirrors X, so its winding as authored would face away from its normals.

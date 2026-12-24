@@ -159,6 +159,7 @@
   {"test": "GoldenRender.TracedSecondModelResolvesItsOwnMeshAndTextures", "reason": "gap: traced second model resolves its own mesh and texture offsets"},
   {"test": "GoldenRender.AnAnimatedSceneDrawsAsTheFileStoredAtThatPoseInEveryMode", "twin": "animation.rs::an_animated_scene_draws_as_the_file_stored_at_that_pose_in_every_mode"},
   {"test": "GoldenRender.DeferredLightsAFramedSceneAsForwardDoes", "twin": "deferred.rs::deferred_matches_forward_between_the_planes_the_framing_fits"},
+  {"test": "GoldenRender.AJointAClipMirrorsKeepsItsFrontFacesInEveryMode", "twin": "animation.rs::a_joint_a_clip_mirrors_keeps_its_front_faces_in_every_mode"},
   {"test": "GoldenRender.AMeshAClipMirrorsKeepsItsFrontFacesInEveryMode", "twin": "animation.rs::a_mesh_a_clip_mirrors_keeps_its_front_faces_in_every_mode"},
   {"test": "GoldenRender.TwoAnimatedModelsEachTakeTheirOwnPose", "reason": "C++ only: two animated models in one scene (the WebGPU renderer holds one)"},
   {"test": "GoldenRender.OnlyATracedFrameUpdatesThePosedMeshsBlas", "reason": "Vulkan only: when a posed mesh's BLAS is updated (acceleration structure)"},

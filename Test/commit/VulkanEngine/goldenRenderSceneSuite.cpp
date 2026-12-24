@@ -672,9 +672,9 @@ TEST(GoldenRender, AMeshAClipMirrorsKeepsItsFrontFacesInEveryMode)
     ScopedValidationErrorCounter validation_errors;
     for (const NamedMode &drawn : drawable_modes(harness)) {
         const std::vector<float> before = capture_at(harness, drawn.mode, kUnmirrored);
-        ASSERT_EQ(harness.scene->getObjectDescriptions()[2].winding_reversed, 0U);
+        ASSERT_EQ(harness.scene->getObjectDescriptions()[2].winding, 0U);
         const std::vector<float> after = capture_at(harness, drawn.mode, kMirrored);
-        ASSERT_EQ(harness.scene->getObjectDescriptions()[2].winding_reversed, 1U) << "the clip did not mirror the cube";
+        ASSERT_EQ(harness.scene->getObjectDescriptions()[2].winding, 1U) << "the clip did not mirror the cube";
         ASSERT_FALSE(harness.renderer->hasDeviceLost());
         const double off = differing_share(before, after);
         GTEST_LOG_(INFO) << drawn.name << ": " << off << " of the pixels change when the cube is mirrored";
@@ -682,6 +682,41 @@ TEST(GoldenRender, AMeshAClipMirrorsKeepsItsFrontFacesInEveryMode)
         EXPECT_LT(off, 0.002) << drawn.name << " shows the mirrored cube from its inside";
     }
     EXPECT_EQ(validation_errors.errorCount(), 0) << "mirroring a mesh logged a validation error";
+}
+
+// The same for a skin of two cubes of which the clip mirrors one's joint: no winding holds for the whole mesh.
+TEST(GoldenRender, AJointAClipMirrorsKeepsItsFrontFacesInEveryMode)
+{
+    SKIP_WITHOUT_GPU();
+
+    const std::string single_sided = Kataglyphis::TestSupport::oxidantGltfFixture("skinned_mirroring.gltf");
+    const std::optional<GltfVariant> double_sided = GltfVariant::create(single_sided,
+      "skinned_mirroring_double_sided.gltf",
+      [](nlohmann::json &gltf) { gltf["materials"][0]["doubleSided"] = true; });
+    ASSERT_TRUE(double_sided.has_value()) << "could not write the double-sided twin of " << single_sided;
+
+    for (const std::string &path : { single_sided, double_sided->path().string() }) {
+        ScopedModelOverride scene(path.c_str());
+        EngineHarness harness;
+        SKIP_WITHOUT_FRAME_CAPTURE(harness);
+        ScopedValidationErrorCounter validation_errors;
+        harness.camera->set_camera_position(glm::vec3(0.0F, 0.6F, 4.0F));
+        harness.camera->set_orientation(-90.0F, -8.0F);
+        AnimationClock clock{ .clip = 0, .playing = false, .speed = 1.0F, .timeS = 0.25F };
+        for (const NamedMode &drawn : drawable_modes(harness)) {
+            clock.timeS = 0.25F;
+            const std::vector<float> before = capture_at(harness, drawn.mode, clock);
+            ASSERT_EQ(harness.scene->getObjectDescriptions()[0].winding, 0U);
+            clock.timeS = 0.75F;
+            const std::vector<float> after = capture_at(harness, drawn.mode, clock);
+            ASSERT_EQ(harness.scene->getObjectDescriptions()[0].winding, 2U) << "the clip did not mirror one joint";
+            ASSERT_FALSE(harness.renderer->hasDeviceLost());
+            const double off = differing_share(before, after);
+            GTEST_LOG_(INFO) << path << ", " << drawn.name << ": " << off << " of the pixels change";
+            EXPECT_LT(off, 0.002) << drawn.name << " shows the mirrored cube from its inside";
+        }
+        EXPECT_EQ(validation_errors.errorCount(), 0) << "mirroring a joint logged a validation error";
+    }
 }
 
 // Each model has its own matrices, weights and meshes after another's in the same buffers and acceleration structures.

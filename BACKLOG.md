@@ -162,9 +162,6 @@ New in both:
 - [b] `C++` **LOD chains at load time from Rust's QEM** (L, plan B11; per-level material ids first).
   Harden `qem.rs` (`remap[i]` panics on bad indices), return each level's error, pick the level by
   screen-space error at draw time; shadows and BLAS keep full detail.
-- [ ] `Shared` **A joint that mirrors in the middle of a clip shows a single-sided skin's inside** (S; both
-  renderers animate since 2026-12-22). A skin keeps the winding its file's pose gives each triangle, since a
-  triangle's corners can hang from joints of either sign. Drawing both faces while a joint is mirrored closes it.
 - [ ] `C++` **GPU occlusion culling, then multi-draw indirect** (L + L, plan C12). A Hi-Z pyramid
   (R32Float over single-mip storage views), not occlusion queries (owner 2026-11-19; the Rust roadmap's
   queries row changes with it). GPU frustum culling alone gains nothing over the exact CPU cull.
