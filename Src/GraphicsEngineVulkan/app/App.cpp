@@ -10,6 +10,8 @@ module;
 #include <string>
 #include <tuple>
 
+#include <vulkan/vulkan.hpp>
+
 #include "spdlog/spdlog.h"
 
 #include "app/AppExitCode.hpp"
