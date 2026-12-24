@@ -55,6 +55,28 @@ TEST(SkyBakerUnit, OnlyAnotherSkyIsBakedAgain)
     EXPECT_TRUE(baker.follow(dimmer));
 }
 
+// Each of the far air's vectors arrives in its place: how much it takes, whose light it sends and the glow.
+TEST(SkyBakerUnit, TheAirBeforeTheSceneIsBlueAndGrowsWithTheDistance)
+{
+    const SkyInputs inputs = low_sun();
+    SkyBaker baker;
+    baker.follow(inputs);
+    const Kataglyphis::FarAir near = baker.farAir(1.0F);
+    const Kataglyphis::FarAir far = baker.farAir(10.0F);
+    for (int c = 0; c < 3; ++c) {
+        EXPECT_NEAR(far.takes[c], 10.0F * near.takes[c], 1e-6F) << "channel " << c;
+        EXPECT_EQ(far.molecules[c], near.molecules[c]) << "channel " << c;
+        EXPECT_GT(far.haze[c], 0.0F) << "channel " << c;
+        EXPECT_GT(far.glow[c], 0.0F) << "channel " << c;
+        // Molecules and haze scatter at most what they take of the sun's light.
+        EXPECT_LT(far.molecules[c] + far.haze[c], baker.sunlight()[c]) << "channel " << c;
+    }
+    EXPECT_GT(far.takes.b, 2.0F * far.takes.r) << "the air takes the most of blue";
+    EXPECT_GT(far.haze.r / far.molecules.r, far.haze.b / far.molecules.b) << "the haze scatters every colour alike";
+    EXPECT_EQ(baker.farAir(0.0F).takes, glm::vec3(0.0F));
+    EXPECT_EQ(baker.farAir(0.0F).glow, glm::vec3(0.0F));
+}
+
 // The baker's light is the scene's sun and the clouds' ambient: each vector arrives in its place and channel order.
 TEST(SkyBakerUnit, TheAirDimsAndReddensALowSunAndLightsTheSky)
 {

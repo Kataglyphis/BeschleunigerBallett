@@ -1402,6 +1402,10 @@ void GUI::renderSkyInspector()
         studioBeginDisabled(!guiSceneSharedVars.atmosphere_enabled);
         studioPropertyLabel("Haze", "Dust and water in the air, as a multiple of a clear day's");
         studioSlider("##haze", &guiSceneSharedVars.atmosphere_haze, 0.0F, kMaxAtmosphereHaze, "%.2f");
+        studioPropertyLabel(
+          "Distance", "How many kilometres of air the scene's size stands for: it dims and blues what is far away");
+        studioSlider(
+          "##air_distance", &guiSceneSharedVars.atmosphere_distance, 0.0F, kMaxAtmosphereDistance, "%.1f km");
         studioEndDisabled();
         endStudioProperties();
     }

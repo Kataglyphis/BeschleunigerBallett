@@ -381,7 +381,8 @@ void Kataglyphis::VulkanRenderer::updateUniforms(Scene *scene_data, Camera *came
       .skyTop = glm::vec3(sceneUBO.cloudAmbientTop),
       .skyBottom = glm::vec3(sceneUBO.cloudAmbientBottom),
       .towardsSun = -sun_travel,
-      .sun = glm::vec3(sun_light) * sun_light.w });
+      .sun = glm::vec3(sun_light) * sun_light.w,
+      .farAir = computed_sky ? computedSky.farAir(sceneSettings.atmosphere_distance) : FarAir{} });
 }
 
 void Kataglyphis::VulkanRenderer::bindSsaoDepths()

@@ -2,7 +2,8 @@
 
 How both renderers draw fog that lies over the scene's bottom and shows the sun's shafts. The formulas are OxidANT's:
 `third_party/OxidANT/shaders/common/fog.slang` for every pass of both renderers, and `render_core::fog`, which makes the
-numbers those passes read from the editor's settings.
+numbers those passes read from the editor's settings. The air of the computed sky lies before the scene in the same way
+([the far air](#the-far-air)).
 
 ## What the settings mean
 
@@ -29,22 +30,40 @@ light of the sky and the sun on to the eye, scattered once:
 - `sky` is the mean of the two colours that light the clouds from above and below. The Ambient slider leaves it alone.
 - `lit` is the share of the fog on the way that the sun reaches: 1 without a shadow.
 
-Every pass that draws into the scene calls the same `fogged`: the forward and the deferred lighting, unlit surfaces, glass,
-the sky, and the ray-generation shader. Alpha blending of fogged glass over a fogged background is exact.
+Every pass draws the fog with the same `fogged`: the sky by itself, and the forward and deferred lighting, unlit
+surfaces, glass and the ray-generation shader through `seen_at`, which puts the far air behind it. Alpha blending of
+fogged glass over a fogged background is exact.
 
 ## The sun's shafts
 
-`FogStage` keeps `lit` in a volume of 160 by 96 by 64 texels over the whole view. The `fog_volume` stage fills it from the
-cascades and the clouds' shadow before the main stage, one thread a column, with four shadow lookups a slice. The volume
-is made for the first frame that needs it and then kept; until then the passes bind one texel that they never read.
+`FogStage` keeps `lit` in a volume of 160 by 96 by 64 texels over the whole view. The `fog_volume` stage fills it from
+the cascades and the clouds' shadow before the main stage, one thread a column, with four shadow lookups a slice. The
+volume is made for the first frame that needs it and then kept; until then the passes bind one texel that they never
+read.
 
 - It reaches as far as the last cascade. The sun counts as reaching all the fog past it.
 - Its frame is the camera's without temporal anti-aliasing's jitter, or the shafts would waver.
-- A ray-traced frame in fog draws the cascades too, for the volume alone. Its surfaces go on taking their shadows from rays.
+- A ray-traced frame in fog draws the cascades too, for the volume alone. Its surfaces go on taking their shadows from
+  rays.
 - The path tracer has no volume. Each path draws one point of the fog on its way from the eye and sends a shadow ray to
   the sun from there. The mean starts over when the fog changes.
 
+## The far air
+
+Under the computed sky, mountains far away are pale and blue. A scene's units say nothing of its real size, so the Sky
+tab's Distance does: how many kilometres of air the scene's size stands for, 0 to 50. 0 is the default and leaves the
+scene clear. The fog need not be on.
+
+`color * left + (sun * (molecules * phase + haze * phase) + glow) * (1 - left)`
+
+- The air is the one the computed sky's eye stands in, half a kilometre up, and alike all the way. So `left` is one
+  exponential a channel, and an endless way looks much like the horizon behind it.
+- `Atmosphere::far_air` in OxidANT's `render_core` gives the numbers, from the same tables as the sky.
+- The sky has its air in it already, so only surfaces are seen through more of it.
+
 ## Limits
+
+- The far air has no shadows in it and does not thin with height. The clouds are drawn over it.
 
 - The clouds are drawn over the fog.
 - Only the sun and the sky light the fog; point and spot lights do not.
@@ -59,6 +78,8 @@ is made for the first frame that needs it and then kept; until then the passes b
   (`Integration.SharedSlangKernelsMeetTheirVectors`).
 - `GoldenRender.UnshadowedFogHasItsClosedFormInEveryMode` sums the air along each pixel's ray in steps and compares a
   wall and the sky with it, in all four modes.
+- `GoldenRender.TheAirBeforeAWallDimsItAndSendsItsOwnLightInEveryMode` holds the far air to its closed form and sees
+  that the sky stays as it is.
 - `GoldenRender.GlassInFogShowsTheFogBeforeAndBehindIt` does the same for glass in both raster paths.
 - `GoldenRender.TheSunsShaftsStandWhereThePathTracersRaysFindThem` compares the volume's shafts with the path tracer's,
   away from the cards' edges.
