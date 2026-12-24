@@ -45,11 +45,14 @@ struct RasterPath
     const char *name;
     RasterizationMode mode;
     float ssao;
+    MsaaMode msaa;
 };
-constexpr std::array<RasterPath, 3> RASTER_PATHS = { {
-  { "forward", RasterizationMode::Forward, 0.0F },
-  { "forward over SSAO's prepass", RasterizationMode::Forward, 0.7F },
-  { "deferred", RasterizationMode::Deferred, 0.0F },
+constexpr std::array<RasterPath, 5> RASTER_PATHS = { {
+  { "forward", RasterizationMode::Forward, 0.0F, MsaaMode::Off },
+  { "forward over SSAO's prepass", RasterizationMode::Forward, 0.7F, MsaaMode::Off },
+  { "forward at four samples", RasterizationMode::Forward, 0.0F, MsaaMode::Four },
+  { "forward at four samples with SSAO", RasterizationMode::Forward, 0.7F, MsaaMode::Four },
+  { "deferred", RasterizationMode::Deferred, 0.0F, MsaaMode::Off },
 } };
 
 void draw_by(EngineHarness &harness, const RasterPath &path)
@@ -57,6 +60,7 @@ void draw_by(EngineHarness &harness, const RasterPath &path)
     auto &renderer_vars = harness.useForwardRaster();
     renderer_vars.rasterizationMode = path.mode;
     renderer_vars.ssao_strength = path.ssao;
+    renderer_vars.msaaMode = path.msaa;
 }
 
 constexpr std::size_t HIDDEN_COLUMNS = 6;
@@ -245,6 +249,74 @@ TEST(GoldenRender, OcclusionCullingDrawsTheSamePictureWithoutWhatAWallHides)
         }
         EXPECT_GT(harness.renderer->sceneTargetFootprint().cullingBytes, 0U);
     }
+    EXPECT_EQ(validation.errorCount(), 0);
+}
+
+// Cards that reach past a wall by a seventh of a pixel show in one sample of four and at no pixel's middle.
+TEST(GoldenRender, OcclusionCullingKeepsWhatOneOfFourSamplesShows)
+{
+    SKIP_WITHOUT_GPU();
+
+    // The last column of a texel on the pyramid's first four levels, so no level reads past the wall for a small card.
+    constexpr uint32_t COLUMN = 879;
+    constexpr std::size_t CARDS = 12;
+    constexpr float CARD_PIXELS = 6.0F;
+    constexpr float CARD_Z = -4.0F;
+    // Of the standard pattern's columns, at 1/8 to 7/8 of a pixel, only the last lies between the two edges.
+    constexpr float WALL_EDGE = static_cast<float>(COLUMN) + 0.8F;
+    constexpr float CARD_EDGE = static_cast<float>(COLUMN) + 0.95F;
+    const float focal = 0.5F * static_cast<float>(WINDOW_HEIGHT) / std::tan(glm::radians(45.0F) * 0.5F);
+    const auto world = [focal](float pixels, float z) { return pixels * (WALL_DISTANCE - z) / focal; };
+    const auto right_of_middle = [](float x) { return x - 0.5F * static_cast<float>(WINDOW_WIDTH); };
+    const auto card_row = [](std::size_t card) { return -220.0F + 40.0F * static_cast<float>(card); };
+    const auto scene = write_gltf_variant(EMISSIVE_CARD_MODEL, "kataglyphis_cull_edge.gltf", [&](auto &gltf) {
+        gltf["extensionsUsed"] = nlohmann::json::array({ "KHR_materials_unlit" });
+        const float half_wall = world(right_of_middle(WALL_EDGE), 0.0F);
+        std::vector<nlohmann::json> materials = { unlit_material(glm::dvec4(0.0, 0.2, 0.3, 1.0)) };
+        std::vector<std::pair<std::size_t, nlohmann::json>> nodes = { { 0U,
+          upright_card(glm::vec3(0.0F), 2.0F * half_wall) } };
+        for (std::size_t card = 0; card < CARDS; ++card) {
+            const glm::vec3 centre(world(right_of_middle(CARD_EDGE) - 0.5F * CARD_PIXELS, CARD_Z),
+              world(card_row(card), CARD_Z),
+              CARD_Z);
+            nodes.emplace_back(materials.size(), upright_card(centre, world(CARD_PIXELS, CARD_Z)));
+            materials.push_back(unlit_material(glm::dvec4(1.0)));
+        }
+        make_card_scene(gltf, materials, nodes);
+    });
+    ASSERT_TRUE(scene.has_value()) << "could not write the wall and the cards at its edge";
+    const std::string scene_path = scene->string();
+    const ScopedModelOverride model_override(scene_path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    ASSERT_EQ(harness.renderer->sceneExtent(), (vk::Extent2D{ WINDOW_WIDTH, WINDOW_HEIGHT }));
+    const ScopedValidationErrorCounter validation;
+    harness.settings.scene.skybox_enabled = false;
+    look_from(harness, 0.0F);
+    // How many cards brighten the wall's last column over the row midway to the next card.
+    const auto cards_seen = [&](const std::vector<uint8_t> &frame) {
+        const auto red = [&](float up) {
+            const auto row = static_cast<std::size_t>(0.5F * static_cast<float>(WINDOW_HEIGHT) - up);
+            return static_cast<int>(frame.at((row * WINDOW_WIDTH + COLUMN) * 4U));
+        };
+        std::size_t seen = 0;
+        for (std::size_t card = 0; card < CARDS; ++card) {
+            if (red(card_row(card)) > red(card_row(card) + 20.0F) + 20) { ++seen; }
+        }
+        return seen;
+    };
+
+    for (const RasterPath &path : RASTER_PATHS) {
+        SCOPED_TRACE(path.name);
+        draw_by(harness, path);
+        expect_the_same_picture(harness, path.name);
+        const bool sampled = path.msaa == MsaaMode::Four;
+        EXPECT_EQ(cards_seen(frame_of(harness)), sampled ? CARDS : 0U) << "the cards stand at the wrong place";
+        EXPECT_EQ(harness.feedback.visibility.occlusion_considered, CARDS + 1U);
+        EXPECT_EQ(harness.feedback.visibility.occlusion_drawn, sampled ? CARDS + 1U : 1U)
+          << "one depth a pixel hides the cards, and four do not";
+    }
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
     EXPECT_EQ(validation.errorCount(), 0);
 }
 
@@ -575,6 +647,17 @@ TEST(GoldenRender, OcclusionCullingFollowsResizesReloadsAndNewScenes)
     renderer_vars.shader_hot_reload_triggered = true;
     harness.render_frames(SETTLE_FRAMES);
     expect_the_same_picture(harness, "after a hot reload");
+    EXPECT_EQ(harness.feedback.visibility.occlusion_drawn, 3U);
+
+    // The reload drops the pipelines of both sample counts and makes those in use.
+    renderer_vars.msaaMode = MsaaMode::Four;
+    expect_the_same_picture(harness, "at four samples");
+    renderer_vars.shader_hot_reload_triggered = true;
+    harness.render_frames(SETTLE_FRAMES);
+    expect_the_same_picture(harness, "after a hot reload at four samples");
+    EXPECT_EQ(harness.feedback.visibility.occlusion_drawn, 3U);
+    renderer_vars.msaaMode = MsaaMode::Off;
+    expect_the_same_picture(harness, "back at one sample");
     EXPECT_EQ(harness.feedback.visibility.occlusion_drawn, 3U);
 
     const auto counts_before = harness.feedback.visibility;

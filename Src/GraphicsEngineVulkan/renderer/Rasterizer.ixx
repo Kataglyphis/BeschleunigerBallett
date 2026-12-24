@@ -50,13 +50,16 @@ class Rasterizer
 
     // The depth at the scene extent, which recordCommands then draws at, and SSAO's prepass depth when asked for.
     // Above one sample (forwardSampleCount's) also the samples' colour and depth, and the depth's spread.
-    void createFrameTargets(vk::Extent2D extent, bool withPrepassDepth, vk::SampleCountFlagBits samples);
+    // `inHalves` says that a culler cuts the pass in two, so the colour samples outlive a rendering scope.
+    void createFrameTargets(vk::Extent2D extent, bool withPrepassDepth, vk::SampleCountFlagBits samples, bool inHalves);
     // Destroys them, so no frame in flight may read them.
     void releaseFrameTargets() { takeFrameTextures().clear(); }
     [[nodiscard]] bool hasFrameTargets() const { return depthBufferImage != nullptr; }
     // The samples of the targets that exist, 1 while released.
     [[nodiscard]] vk::SampleCountFlagBits getSamples() const
     { return hasFrameTargets() ? targetSamples : vk::SampleCountFlagBits::e1; }
+    // Whether a culler may cut a multisampled pass in two; at one sample it always may.
+    [[nodiscard]] bool samplesOutliveAScope() const { return multisampled() && samplesInHalves; }
     // The textures createFrameTargets made, none while released.
     [[nodiscard]] std::vector<Kataglyphis::Texture *> frameTargetTextures() const;
 
@@ -78,7 +81,7 @@ class Rasterizer
 
     void setPushConstant(PushConstantRasterizer push_constant);
 
-    /// What a frame with an OcclusionCuller draws the opaque meshes with; made once, kept through a hot reload.
+    /// What a frame with an OcclusionCuller draws the opaque meshes with at the targets' samples; made on first use.
     void createIndirectPipelines();
 
     /// `cameraFrustum` culls meshes whose world-space bounds fall entirely
@@ -93,7 +96,7 @@ class Rasterizer
     /// recordDepthPrepass wrote the same opaque and MASK depth, so the pass tests against it and never writes.
     /// `culler`, whose beginFrame said yes, draws the opaque meshes in two halves, without what nearer ones hide; over
     /// the prepass depth, which it has drawn like that, the pass draws what the prepass did.
-    /// Multisampled targets refuse both: the prepass and the culler's pyramid hold one depth a pixel.
+    /// Multisampled targets refuse the prepass's one depth a pixel, and a culler unless they were made for one.
     /// `depthIsRead` says whether a later pass reads getDepthImageView(); without a reader no samples are resolved.
     /// `underWireframe` draws the opaque faces behind the edges `drawSky` then records, and no BLEND mesh, whose faces
     /// would hide the edges behind them.
@@ -164,6 +167,7 @@ class Rasterizer
     // The extent the targets were made at, which both passes render at.
     vk::Extent2D targetExtent{};
     vk::SampleCountFlagBits targetSamples{ vk::SampleCountFlagBits::e1 };
+    bool samplesInHalves{ false };
     // Resolved once by init(), before createGraphicsPipeline() and any target, so the
     // pipeline's depth format and the image it renders to cannot diverge.
     vk::Format depth_format{ vk::Format::eUndefined };
@@ -185,6 +189,8 @@ class Rasterizer
     // The forward and BLEND pipelines into multisampled targets, made with the first of those; share pipeline_layout.
     vk::Pipeline multisampled_pipeline{};
     vk::Pipeline multisampled_transparent_pipeline{};
+    // Its twin for indirect calls, null until createIndirectPipelines meets multisampled targets.
+    vk::Pipeline multisampled_pipeline_indirect{};
     vk::PipelineLayout pipeline_layout{};
 
     [[nodiscard]] bool multisampled() const { return getSamples() != vk::SampleCountFlagBits::e1; }

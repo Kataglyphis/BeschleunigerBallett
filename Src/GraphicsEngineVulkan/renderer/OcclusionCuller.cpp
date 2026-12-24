@@ -477,7 +477,8 @@ bool Kataglyphis::VulkanRendererInternals::OcclusionCuller::beginFrame(vk::Comma
 void Kataglyphis::VulkanRendererInternals::OcclusionCuller::cullAgainst(vk::CommandBuffer commandBuffer,
   vk::Image depth,
   vk::ImageView depthView,
-  vk::ImageAspectFlags depthAspect)
+  vk::ImageAspectFlags depthAspect,
+  vk::SampleCountFlagBits samples)
 {
     debug::ScopedCmdLabel const label(commandBuffer, "occlusion cull", { 0.35F, 0.55F, 0.35F, 1.0F });
     const vk::PipelineStageFlags2 depth_tests =
@@ -491,7 +492,7 @@ void Kataglyphis::VulkanRendererInternals::OcclusionCuller::cullAgainst(vk::Comm
         kCompute,
         vk::AccessFlagBits2::eShaderSampledRead,
         depthAspect));
-    pyramid.recordBuild(commandBuffer, frameImage, depthView);
+    pyramid.recordBuild(commandBuffer, frameImage, depthView, samples);
 
     // The first half of the pass drew from the early list, beside which this writes the other two.
     recordMemoryBarrier(commandBuffer, kIndirect | kCompute, kStorageWrite, kCompute, kStorageReadWrite);

@@ -12,6 +12,11 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Added (2026-12-25, occlusion culling with MSAA)
+
+- **"Occlusion" works with MSAA too.** A mesh that shows in one of a pixel's four samples is drawn, and the picture stays
+  as it is without culling. SSAO's prepass still draws everything in the frustum then.
+
 ### Added (2026-12-24, occlusion culling)
 
 - **The raster modes can skip meshes that nearer surfaces hide.** The Renderer tab's new "Occlusion" is off by default.

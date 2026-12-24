@@ -667,6 +667,10 @@ TEST(Integration, TracedSwitchesAndRenderScaleStepsNeverWaitForTheGpu)
             renderer_vars.msaaMode = MsaaMode::Four;
             run_frames(engine, kSettle, path + " with MSAA");
             expect_scale_steps(path + " with MSAA");
+            renderer_vars.occlusion_culling_enabled = true;
+            run_frames(engine, kSettle, path + " with MSAA and occlusion culling");
+            expect_scale_steps(path + " with MSAA and occlusion culling");
+            renderer_vars.occlusion_culling_enabled = false;
             renderer_vars.msaaMode = MsaaMode::Off;
         }
         // Under temporal AA the picture leaves the scene's extent below scale 1, and a path-traced frame takes it back.

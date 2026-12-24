@@ -2194,9 +2194,17 @@ TEST(GoldenRender, OcclusionCulledFramesAreFreeOfSyncHazards)
         scene_vars.model_transform_changed = false;
     };
     draw_still_and_sliding();
-    // The clouds and the resolve read the depth right after the second half drew into it.
+    // Four samples: the pyramid reads them all, and the second half draws on into them and resolves.
+    renderer_vars.msaaMode = MsaaMode::Four;
+    draw_still_and_sliding();
+    EXPECT_FALSE(harness.renderer->forwardDepthWasResolved());
+    // The clouds and the resolves read the depth right after the second half drew into it.
     harness.settings.scene.clouds_enabled = true;
     renderer_vars.temporal_aa = true;
+    draw_still_and_sliding();
+    EXPECT_TRUE(harness.renderer->forwardDepthWasResolved());
+    EXPECT_GT(harness.feedback.visibility.occlusion_considered, 0U) << "nothing was culled at four samples";
+    renderer_vars.msaaMode = MsaaMode::Off;
     draw_still_and_sliding();
     renderer_vars.ssao_strength = 0.7F;
     draw_still_and_sliding();

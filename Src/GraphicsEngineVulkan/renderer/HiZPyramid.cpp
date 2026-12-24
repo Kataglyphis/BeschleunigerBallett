@@ -7,6 +7,7 @@ module;
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -30,6 +31,7 @@ namespace {
 // hi_z_build.slang's set 0.
 constexpr uint32_t kSourceBinding = 0;
 constexpr uint32_t kLevelBinding = 1;
+constexpr uint32_t kSourceSamplesBinding = 2;
 
 constexpr vk::Format kFormat = vk::Format::eR32Sfloat;
 // Down from a side of 65536, past every device's maxImageDimension2D.
@@ -60,33 +62,46 @@ void Kataglyphis::VulkanRendererInternals::HiZPyramid::init(const std::shared_pt
     device = in_device;
     imageCount = swapchainImages;
     createSets();
-    createPipeline();
+    createPipelines();
 }
 
 void Kataglyphis::VulkanRendererInternals::HiZPyramid::createSets()
 {
     descriptors.addBinding(kSourceBinding, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eCompute)
-      .addBinding(kLevelBinding, vk::DescriptorType::eStorageImage, 1, vk::ShaderStageFlagBits::eCompute);
+      .addBinding(kLevelBinding, vk::DescriptorType::eStorageImage, 1, vk::ShaderStageFlagBits::eCompute)
+      .addBinding(kSourceSamplesBinding, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eCompute);
     if (!descriptors.create(device, "depth pyramid", imageCount * kMaxLevels)) {
         spdlog::error("Failed to create the depth pyramid's descriptor resources!");
     }
 }
 
-void Kataglyphis::VulkanRendererInternals::HiZPyramid::createPipeline()
+void Kataglyphis::VulkanRendererInternals::HiZPyramid::createPipelines()
 {
+    const std::string slang_spv_dir = "Resources/ShadersSlang/build/spirv/culling/";
     const std::array<vk::DescriptorSetLayout, 1> layouts = { descriptors.getLayout() };
     const std::array<vk::PushConstantRange, 1> ranges = { vk::PushConstantRange{
       vk::ShaderStageFlagBits::eCompute, 0, sizeof(PushConstantHiZ) } };
-    const ComputePipelineHandles handles = createComputePipeline(
-      device, "Resources/ShadersSlang/build/spirv/culling/hi_z_build.hi_z_main.spv", layouts, ranges);
-    layout = handles.layout;
-    pipeline = handles.pipeline;
+    const ComputePipelineHandles one =
+      createComputePipeline(device, slang_spv_dir + "hi_z_build.hi_z_main.spv", layouts, ranges);
+    const ComputePipelineHandles several =
+      createComputePipeline(device, slang_spv_dir + "hi_z_build.hi_z_samples_main.spv", layouts, ranges);
+    layout = one.layout;
+    pipeline = one.pipeline;
+    samplesLayout = several.layout;
+    samplesPipeline = several.pipeline;
+}
+
+void Kataglyphis::VulkanRendererInternals::HiZPyramid::destroyPipelines()
+{
+    const vk::Device logical = device->getLogicalDevice();
+    Kataglyphis::destroyPipelineAndLayout(logical, pipeline, layout);
+    Kataglyphis::destroyPipelineAndLayout(logical, samplesPipeline, samplesLayout);
 }
 
 void Kataglyphis::VulkanRendererInternals::HiZPyramid::shaderHotReload()
 {
-    Kataglyphis::destroyPipelineAndLayout(device->getLogicalDevice(), pipeline, layout);
-    createPipeline();
+    destroyPipelines();
+    createPipelines();
 }
 
 void Kataglyphis::VulkanRendererInternals::HiZPyramid::recreateFrameResources(const RetireSink &retire,
@@ -150,7 +165,8 @@ vk::DeviceSize Kataglyphis::VulkanRendererInternals::HiZPyramid::pictureBytes() 
 
 void Kataglyphis::VulkanRendererInternals::HiZPyramid::recordBuild(vk::CommandBuffer commandBuffer,
   uint32_t imageIndex,
-  vk::ImageView depth)
+  vk::ImageView depth,
+  vk::SampleCountFlagBits samples)
 {
     const uint32_t first_set = imageIndex * kMaxLevels;
     if (!picture || std::size_t{ first_set } + picture->levels.size() > descriptors.sets().size()) {
@@ -171,21 +187,24 @@ void Kataglyphis::VulkanRendererInternals::HiZPyramid::recordBuild(vk::CommandBu
         vk::ImageAspectFlagBits::eColor,
         0,
         levels));
-    commandBuffer.bindPipeline(vk::PipelineBindPoint::eCompute, pipeline);
     vk::Extent2D source = picture->depthExtent;
     for (uint32_t level = 0; level < levels; ++level) {
         const uint32_t set = first_set + level;
         const bool finest = level == 0;
+        const bool several = finest && samples != vk::SampleCountFlagBits::e1;
+        const vk::PipelineLayout level_layout = several ? samplesLayout : layout;
+        // The other binding may still name a depth that is gone, which this pipeline does not read.
         descriptors.writeImage(set,
-          kSourceBinding,
+          several ? kSourceSamplesBinding : kSourceBinding,
           finest ? depth : *picture->levels[level - 1],
           finest ? vk::ImageLayout::eShaderReadOnlyOptimal : vk::ImageLayout::eGeneral);
         descriptors.writeImage(set, kLevelBinding, *picture->levels[level], vk::ImageLayout::eGeneral);
+        commandBuffer.bindPipeline(vk::PipelineBindPoint::eCompute, several ? samplesPipeline : pipeline);
         commandBuffer.bindDescriptorSets(
-          vk::PipelineBindPoint::eCompute, layout, 0, 1, &descriptors.sets()[set], 0, nullptr);
+          vk::PipelineBindPoint::eCompute, level_layout, 0, 1, &descriptors.sets()[set], 0, nullptr);
         const vk::Extent2D size = picture->extents[level];
         const PushConstantHiZ constants{ { size.width, size.height }, { source.width, source.height } };
-        commandBuffer.pushConstants(layout, vk::ShaderStageFlagBits::eCompute, 0, sizeof(constants), &constants);
+        commandBuffer.pushConstants(level_layout, vk::ShaderStageFlagBits::eCompute, 0, sizeof(constants), &constants);
         commandBuffer.dispatch((size.width + kHiZWorkgroupEdge - 1) / kHiZWorkgroupEdge,
           (size.height + kHiZWorkgroupEdge - 1) / kHiZWorkgroupEdge,
           1);
@@ -210,7 +229,7 @@ void Kataglyphis::VulkanRendererInternals::HiZPyramid::cleanUp()
     // Idempotent: the destructor calls it again after an explicit cleanUp.
     if (!device) { return; }
 
-    Kataglyphis::destroyPipelineAndLayout(device->getLogicalDevice(), pipeline, layout);
+    destroyPipelines();
     descriptors.cleanUp();
     picture.reset();
     device.reset();

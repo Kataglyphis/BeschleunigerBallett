@@ -164,6 +164,15 @@
       ]
     },
     {
+      "_comment": "Its finest level over a multisampled depth buffer (SPIR-V only).",
+      "file": "culling/hi_z_build.slang",
+      "entry": "hi_z_samples_main",
+      "stage": "compute",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
       "_comment": "Which draws of the raster passes run, before and after the pyramid (SPIR-V only).",
       "file": "culling/occlusion_cull.slang",
       "entry": "early_main",

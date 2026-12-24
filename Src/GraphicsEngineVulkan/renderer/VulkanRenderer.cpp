@@ -541,7 +541,9 @@ bool Kataglyphis::VulkanRenderer::rasterPathTargetsMatch() const
     const bool forward = frameSettings.renderer.rasterizationMode
                          == Kataglyphis::VulkanRendererInternals::FrontendShared::RasterizationMode::Forward;
     return rasterizer.hasFrameTargets() == forward && deferredRasterizer.hasFrameTargets() == !forward
-           && (!forward || rasterizer.getSamples() == forwardSamples());
+           && (!forward
+               || (rasterizer.getSamples() == forwardSamples()
+                   && rasterizer.samplesOutliveAScope() == samplesOutliveAScope()));
 }
 
 vk::SampleCountFlagBits Kataglyphis::VulkanRenderer::forwardSamples() const
@@ -557,6 +559,9 @@ vk::SampleCountFlagBits Kataglyphis::VulkanRenderer::forwardSamples() const
       device->getLimits());
 }
 
+bool Kataglyphis::VulkanRenderer::samplesOutliveAScope() const
+{ return forwardSamples() != vk::SampleCountFlagBits::e1 && occlusionCullingRuns(); }
+
 bool Kataglyphis::VulkanRenderer::allocateRasterPathTargets()
 {
     if (rasterPathTargetsMatch()) { return false; }
@@ -564,7 +569,7 @@ bool Kataglyphis::VulkanRenderer::allocateRasterPathTargets()
     if (frameSettings.renderer.rasterizationMode
         == Kataglyphis::VulkanRendererInternals::FrontendShared::RasterizationMode::Forward) {
         deferredRasterizer.releaseFrameTargets();
-        rasterizer.createFrameTargets(sceneExtent(), ssaoDrawsFrame(), forwardSamples());
+        rasterizer.createFrameTargets(sceneExtent(), ssaoDrawsFrame(), forwardSamples(), samplesOutliveAScope());
     } else {
         rasterizer.releaseFrameTargets();
         deferredRasterizer.createFrameTargets(sceneExtent());
@@ -607,14 +612,13 @@ bool Kataglyphis::VulkanRenderer::ensureFeatureTargets()
 
 bool Kataglyphis::VulkanRenderer::occlusionCullingRuns() const
 {
-    // The depth pyramid is built from one depth a pixel.
     return frameSettings.renderer.occlusion_culling_enabled && occlusionCuller.supported() && drawnRenderMode() == 0
-           && forwardSamples() == vk::SampleCountFlagBits::e1 && scene != nullptr;
+           && scene != nullptr;
 }
 
 void Kataglyphis::VulkanRenderer::ensureOcclusionCulling()
 {
-    output.offersOcclusionCulling = occlusionCuller.supported() && forwardSamples() == vk::SampleCountFlagBits::e1;
+    output.offersOcclusionCulling = occlusionCuller.supported();
     std::shared_ptr<void> replaced;
     if (occlusionCullingRuns()) {
         using Kataglyphis::VulkanRendererInternals::FrontendShared::RasterizationMode;
@@ -2952,7 +2956,9 @@ void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuf
         Kataglyphis::debug::ScopedCmdLabel const label(passes, "ssao", { 0.50F, 0.50F, 0.55F, 1.0F });
         gpuTiming.writeTimestamp(passes, GpuTimedPass::Ssao, true);
         if (forward) {
-            rasterizer.recordDepthPrepass(passes, scene, rasterizer_descriptor_sets, camera_frustum, culler);
+            // What one sample hides another may show, so a multisampled pass culls by its own depth and this one draws all.
+            rasterizer.recordDepthPrepass(
+              passes, scene, rasterizer_descriptor_sets, camera_frustum, forwardDepthIsPrepass() ? culler : nullptr);
         }
         ssaoStage.recordCommands(passes,
           image_index,

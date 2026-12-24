@@ -69,11 +69,12 @@ class OcclusionCuller
       const std::optional<FrustumPlanes> &frustum);
 
     /// Between a pass's two halves, outside rendering: the Late and the All list from the depth the Early one left.
-    /// The depth is an attachment before and after.
+    /// The depth, of `samples` a pixel, is an attachment before and after.
     void cullAgainst(vk::CommandBuffer commandBuffer,
       vk::Image depth,
       vk::ImageView depthView,
-      vk::ImageAspectFlags depthAspect);
+      vk::ImageAspectFlags depthAspect,
+      vk::SampleCountFlagBits samples = vk::SampleCountFlagBits::e1);
 
     /// Inside rendering, the pass's sets bound. The CPU's own meshes go with Early and All, in the scene's order, and
     /// only they count as drawn here: the GPU's are in readCounts().

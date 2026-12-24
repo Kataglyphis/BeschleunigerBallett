@@ -159,9 +159,9 @@ New in both:
   a wall hides of them costs its vertices. Give `plan_draws` a record per place over one copy of the geometry, up to a
   count that measuring finds, as a record costs more than a place in an instanced draw. Done when
   `OcclusionCullingDrawsEveryPlaceOfASharedMesh` sees the hidden places skipped.
-- [ ] `C++` **Occlusion culling under MSAA** (S). The forward pass takes four depths a pixel then, and the pyramid is built
-  from one, so the switch is grey. Build its first level from the farthest sample. Done when the forward path culls at
-  four samples and draws what it does without culling.
+- [ ] `C++` **Cull SSAO's prepass under MSAA** (S). It has one sample a pixel, which hides what one of four shows, so it
+  draws everything in the frustum. Cull it by a pyramid of its own and the forward pass by a second one over the four
+  samples. Done when a hidden mesh costs neither pass a vertex and the picture stays.
 - [ ] `Assets` **A many-light showcase scene** (S, follows C13; owner 2026-12-13). An AssetANT release with
   more punctual lights than a tile lists, so the tiled lighting has a scene to show and to time on the host.
 - [ ] `C++` **A compute-BVH fallback for the ray-traced mode** (L, plan C14 step 2; a device without ray

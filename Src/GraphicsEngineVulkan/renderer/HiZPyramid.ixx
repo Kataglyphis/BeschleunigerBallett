@@ -42,7 +42,10 @@ class HiZPyramid
     [[nodiscard]] vk::DeviceSize pictureBytes() const;
 
     // From `depth`, sampleable in eShaderReadOnlyOptimal by compute. The image's last frame must be done.
-    void recordBuild(vk::CommandBuffer commandBuffer, uint32_t imageIndex, vk::ImageView depth);
+    void recordBuild(vk::CommandBuffer commandBuffer,
+      uint32_t imageIndex,
+      vk::ImageView depth,
+      vk::SampleCountFlagBits samples = vk::SampleCountFlagBits::e1);
 
     void cleanUp();
 
@@ -68,9 +71,13 @@ class HiZPyramid
 
     vk::PipelineLayout layout{};
     vk::Pipeline pipeline{};
+    // The finest level over a multisampled depth buffer.
+    vk::PipelineLayout samplesLayout{};
+    vk::Pipeline samplesPipeline{};
 
     void createSets();
-    void createPipeline();
+    void createPipelines();
+    void destroyPipelines();
 };
 
 }// namespace Kataglyphis::VulkanRendererInternals
