@@ -184,9 +184,9 @@ seeds in unit mode, as AccelerANTgine's riscv64 lane does.
 
 ## Known state (2026-10-06)
 
-<!-- format-drift-denominator: 403 -->
+<!-- format-drift-denominator: 404 -->
 
-**0 of 403** own sources under `Src/` and `Test/` differ from `.clang-format`
+**0 of 404** own sources under `Src/` and `Test/` differ from `.clang-format`
 (0 of 404 with `scripts/riscv64/fp16_helpers.c`; clang-format 23.1.5,
 2026-12-23), since the sweep in commit
 `fb246fbcdae20e0d513c3133455c180f2faecd40`. It ran clang-format **23.1.1** (LLVM
