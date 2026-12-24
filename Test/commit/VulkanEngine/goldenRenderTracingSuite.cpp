@@ -1003,14 +1003,16 @@ TEST(GoldenRender, PathTracingDenoisesAYoungMeanAndLeavesAGrownOneAlone)
         return harness.capture_hdr_frame(width, height);
     };
     const std::vector<float> grown = picture(false, 16, 32);
-    EXPECT_EQ(harness.renderer->sceneTargetFootprint().denoiserBytes, 0U) << "the denoiser keeps buffers while it is off";
+    EXPECT_EQ(harness.renderer->sceneTargetFootprint().denoiserBytes, 0U)
+      << "the denoiser keeps buffers while it is off";
     const double raw = hdr_error(picture(false, 2, 1), grown);
     const double denoised = hdr_error(picture(true, 2, 1), grown);
     EXPECT_EQ(harness.feedback.pathTracingAccumulatedSamples, 2U) << "the switch kept the mean, which has no guide";
     EXPECT_GT(harness.renderer->sceneTargetFootprint().denoiserBytes, 0U);
     const double kept = hdr_error(picture(true, 16, 32), grown);
     ASSERT_FALSE(harness.renderer->hasDeviceLost());
-    GTEST_LOG_(INFO) << "off the grown mean: 2 samples " << raw << ", denoised " << denoised << ", 512 denoised " << kept;
+    GTEST_LOG_(INFO) << "off the grown mean: 2 samples " << raw << ", denoised " << denoised << ", 512 denoised "
+                     << kept;
     ASSERT_GT(raw, 1.0e-3) << "two samples are no noisier than 512";
     EXPECT_LT(denoised, 0.6 * raw) << "the denoiser takes too little of the noise";
     EXPECT_LT(kept, 0.1 * raw) << "the denoiser changes a mean that needs none";

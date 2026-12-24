@@ -225,8 +225,8 @@ void path_tracing_main(uint3 tid : SV_DispatchThreadID)
         segment.direction = camera.direction;
         segment.tmax = camera.length;
         // One NaN or Inf sample would poison the running mean until the next reset.
-        float3 radiance = clamp_sample(
-            hdr_safe(trace_path(scene, segment, pc_ray.max_bounces, rngState, probe)), pc_ray.clamp_sample);
+        float3 radiance = clamp_sample(hdr_safe(trace_path(scene, segment, pc_ray.max_bounces, rngState, probe)),
+            pc_ray.clamp_sample);
         if (sampleIdx < pc_ray.samples)
         {
             summedColor += radiance;
