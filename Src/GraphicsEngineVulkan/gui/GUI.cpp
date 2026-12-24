@@ -1649,8 +1649,8 @@ void GUI::renderRenderInspector()
         studioPropertyLabel(
           "Stop at", "Samples per pixel after which the picture is done and the GPU rests; 0 goes on");
         studioSlider("##target_samples", &guiRendererSharedVars.pathTracingTargetSamples, 0, 4096);
-        studioPropertyLabel("Firefly clamp",
-          "The brightest a sample may be: less noise, but a darker picture; 0 turns it off");
+        studioPropertyLabel(
+          "Firefly clamp", "The brightest a sample may be: less noise, but a darker picture; 0 turns it off");
         studioSlider("##clamp_sample", &guiRendererSharedVars.pathTracingClampSample, 0.0F, 100.0F, "%.1f");
         studioPropertyLabel("Lens radius",
           "Depth of field, in scene units: a wider lens blurs more off the focus; 0 is a pinhole");

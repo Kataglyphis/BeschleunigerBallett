@@ -68,7 +68,9 @@ inline auto planPathTracingDispatches(uint32_t width,
     height = std::max(height, 1U);
     constexpr uint64_t kMaxAccumulated = std::numeric_limits<uint32_t>::max();
     // A frame whose every sample fits the budget is one dispatch; dividing keeps the test exact in integers.
-    if (samples == 0U || uint64_t{ width } * height <= budget / (uint64_t{ std::max(samples, 1U) } * std::max(segments_per_sample, 1U))) {
+    if (samples == 0U
+        || uint64_t{ width } * height
+             <= budget / (uint64_t{ samples } * std::max(segments_per_sample, 1U))) {
         return std::vector<PathTracingDispatch>{ PathTracingDispatch{ .x = 0,
           .y = 0,
           .width = width,
