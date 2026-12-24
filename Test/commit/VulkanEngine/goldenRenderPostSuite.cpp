@@ -937,7 +937,8 @@ TEST(GoldenRender, ContactShadowsDarkenTheFloorAtAWallsFootAndNoFurther)
     scene_vars.cascaded_shadow_intensity = 1.0F;
     scene_vars.shadow_distance = 5.0F;
     scene_vars.directional_light_radiance = 3.0F;
-    scene_vars.directional_light_ambient = 0.05F;
+    // The sky's light is no contact shadow's to take.
+    scene_vars.directional_light_ambient = 0.0F;
     scene_vars.directional_light_direction[0] = 0.0F;
     scene_vars.directional_light_direction[1] = 1.0F;
     scene_vars.directional_light_direction[2] = -1.0F;
@@ -985,7 +986,7 @@ TEST(GoldenRender, ContactShadowsDarkenTheFloorAtAWallsFootAndNoFurther)
                          << ", the darkest of " << far_count << " far ones " << darkest_far;
         ASSERT_GT(near_count, 300U) << name;
         ASSERT_GT(far_count, 300U) << name;
-        EXPECT_LT(lightest_near, 0.3F) << name << ": the wall's foot stays lit";
+        EXPECT_LT(lightest_near, 0.05F) << name << ": the wall's foot stays lit";
         EXPECT_GT(darkest_far, 0.995F) << name << ": the walk darkens the open floor";
     }
     EXPECT_EQ(validation_errors.errorCount(), 0) << "the contact shadows logged a validation error";
