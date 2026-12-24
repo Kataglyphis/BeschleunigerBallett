@@ -5,9 +5,9 @@
 #include <utility>
 
 #include "ScopedTempDir.hpp"
+#include "renderer/ColorTableFile.hpp"
 
 #include "GoldenRenderHarness.hpp"
-#include "renderer/ColorTableFile.hpp"
 
 import kataglyphis.vulkan.renderer;
 
