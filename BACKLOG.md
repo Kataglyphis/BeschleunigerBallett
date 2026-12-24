@@ -292,9 +292,6 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
   and ground each point sees. Both renderers would scale the two by it.
 - **[P3] Golden-image CI** with reference images per GPU vendor, to catch shader regressions the
   driver-independent structural assertions miss.
-- **[P3] The Rust editor's POST panel shows no adapted EV** (S). The C++ editor's Adapted row reads
-  `RendererFeedback::exposureEv` from a per-image readback; OxidANT's `HistogramPass` has `read_exposure`, for tests
-  only. A per-frame non-blocking map of the exposure buffer would give the Rust editor the same row.
 
 - **[P3] Kulla-Conty's reciprocal multi-scatter.** Owner 2026-11-21: Turquin's view-only diffuse share stays
   (the BRDF is not reciprocal); Kulla-Conty needs an average energy E_avg besides E_ss, worth it once a
