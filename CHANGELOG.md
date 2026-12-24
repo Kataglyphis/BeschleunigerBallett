@@ -12,6 +12,11 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Fixed (2026-12-24, the Windows build compiles its shaders again)
+
+- The Windows lane compiles Slang with the release the Linux image pins (ANTfrastructure pin). It took the Vulkan SDK's older
+  `slangc`, which refused this project's shaders (run 51454032512).
+
 ### Changed (2026-12-23, the weekly riscv64 GPU run has room for the new tests)
 
 - Eight raster shards instead of four. The slowest had come to 5 h 02 of the job's 6 h (run 50427400883), and by its
