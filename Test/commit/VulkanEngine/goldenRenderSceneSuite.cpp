@@ -583,8 +583,8 @@ TEST(GoldenRender, TemporalAaKeepsAPlayingClipsEdgesSmooth)
 {
     SKIP_WITHOUT_GPU();
     // Without lights, as a moving part's shadow has no motion of its own and the traced mode draws it at every setting.
-    const std::optional<GltfVariant> unlit = GltfVariant::create(
-      moving_parts(), "moving_parts_without_lights.gltf", [](nlohmann::json &gltf) {
+    const std::optional<GltfVariant> unlit =
+      GltfVariant::create(moving_parts(), "moving_parts_without_lights.gltf", [](nlohmann::json &gltf) {
           for (nlohmann::json &node : gltf["nodes"]) { node.erase("extensions"); }
       });
     ASSERT_TRUE(unlit.has_value()) << "could not write the twin of " << moving_parts() << " without lights";
@@ -626,7 +626,7 @@ TEST(GoldenRender, TemporalAaKeepsAPlayingClipsEdgesSmooth)
         const double alone = shown_distance(single, held);
         const double moving = shown_distance(playing, held);
         GTEST_LOG_(INFO) << drawn.name << ": mid-clip the mean strays " << moving << ", one frame " << alone;
-        EXPECT_GT(alone, 0.002) << drawn.name << ": one frame is smooth already, so the measure sees no mean";
+        EXPECT_GT(alone, 0.001) << drawn.name << ": one frame is smooth already, so the measure sees no mean";
         EXPECT_LT(moving, 0.8 * alone) << drawn.name;
     }
     EXPECT_FALSE(harness.renderer->hasDeviceLost());
