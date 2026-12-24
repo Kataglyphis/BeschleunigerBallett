@@ -42,6 +42,11 @@ struct PathTracingHistoryKey
     float sunTanRadius{ 0.0F };
     int samplesPerPixel{ 0 };
     int maxBounces{ 0 };
+    // The target of samples stays out: a mean may go on past it.
+    float clampSample{ 0.0F };
+    float lensRadius{ 0.0F };
+    // 0 for a pinhole, which has no focus.
+    float focusDistance{ 0.0F };
     // A camera miss draws it, and it lights the bounces through the IBL.
     PathTracingSky sky{};
     // Another surface and sky: a mean across the switch would blend the scene into the furnace.
@@ -61,6 +66,9 @@ inline auto makePathTracingHistoryKey(const glm::mat4 &view,
   float sunTanRadius,
   int samplesPerPixel,
   int maxBounces,
+  float clampSample,
+  float lensRadius,
+  float focusDistance,
   const PathTracingSky &sky,
   const PathTracingFurnace &furnace,
   const FogParams &fog,
@@ -74,6 +82,9 @@ inline auto makePathTracingHistoryKey(const glm::mat4 &view,
         .sunTanRadius = sunTanRadius,
         .samplesPerPixel = samplesPerPixel,
         .maxBounces = maxBounces,
+        .clampSample = clampSample,
+        .lensRadius = lensRadius,
+        .focusDistance = lensRadius > 0.0F ? focusDistance : 0.0F,
         .sky = sky,
         .furnace = furnace,
         .fog = fog,

@@ -55,13 +55,16 @@ class Mesh
     /// than culling something whose size is unknown.
     const AABB &getBounds() const { return bounds; };
 
-    /// The box a clip's pose gives the mesh, and whether the pose mirrors it, so that its front faces wind backwards.
-    void setPose(const AABB &posedBounds, bool windingReversed)
+    /// The box a clip's pose gives the mesh, and how the pose winds its front faces.
+    void setPose(const AABB &posedBounds, MeshWinding winding)
     {
         bounds = posedBounds;
-        object_description.winding_reversed = windingReversed ? 1U : 0U;
+        object_description.winding = static_cast<uint32_t>(winding);
     }
-    bool isWindingReversed() const { return object_description.winding_reversed != 0U; }
+    MeshWinding getWinding() const { return static_cast<MeshWinding>(object_description.winding); }
+
+    /// Whether the raster passes draw its back faces too: glTF asks for it, or the winding does not tell them.
+    bool drawsBothSides() const { return double_sided || getWinding() == MeshWinding::Unsure; }
 
     /// glTF `material.doubleSided`: when true this mesh must render both faces
     /// (the raster pass sets a dynamic cull mode of NONE per draw). Default
@@ -96,7 +99,7 @@ class Mesh
         .material_index_address = INVALID_ADDR,
         .material_address = INVALID_ADDR,
         .texture_offset = 0,
-        .winding_reversed = 0 };
+        .winding = static_cast<uint32_t>(MeshWinding::Kept) };
 
     VulkanBuffer vertexBuffer;
     VulkanBuffer indexBuffer;

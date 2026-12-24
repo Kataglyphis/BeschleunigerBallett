@@ -54,6 +54,10 @@ struct ObjMaterial
     float4 dielectric;
 };
 
+// MeshWinding's values in ObjectDescription.hpp, but its 0.
+static const uint WINDING_REVERSED = 1u;
+static const uint WINDING_UNSURE = 2u;
+
 // Matches ObjectDescription.hpp; the uint64_t fields are buffer device addresses.
 struct ObjectDescription
 {
@@ -62,7 +66,7 @@ struct ObjectDescription
     uint64_t material_index_address;
     uint64_t material_address;
     uint texture_offset;
-    uint winding_reversed; // nonzero while a pose mirrors the mesh
+    uint winding; // WINDING_REVERSED or WINDING_UNSURE while a pose mirrors the mesh or some of its joints
 };
 
 // Buffer-reference types: Slang T* maps to SPIR-V PhysicalStorageBuffer.

@@ -19,6 +19,24 @@ the GitHub releases themselves.
   OxidANT reads both extensions. Their textures are not read yet.
 - The G-buffer has a fourth target, RGBA8 (28 bytes a pixel with its depth). `ObjMaterial` is 224 bytes.
 
+### Fixed (2026-12-24, joints that mirror)
+
+- **A joint that a clip mirrors no longer turns its part of the skin inside out**, in every render mode. While only some
+  of a skin's joints mirror, raster draws both sides and the normals say which one shows.
+
+### Added (2026-12-24, depth of field in the path tracer)
+
+- **The path tracer has a lens.** PATH TRACING's "Lens radius" and "Focus distance" blur what lies off the focus. 0, the
+  default, is the pinhole of before.
+
+### Added (2026-12-24, reference pictures from the path tracer)
+
+- **A path-traced picture can end.** "Stop at" ends the mean at that many samples a pixel. The picture stays, and only a
+  copy of it is drawn from then on. 0, the default, goes on for ever.
+- **A firefly clamp**, off by default: a sample brighter than the limit keeps its colour and drops to it.
+- **"Save as .hdr"** writes the scene's light before exposure and tonemap, in every mode, beside F12's screenshots. The
+  encoder and the sample count are OxidANT's, over the bridge's new `reference.rs`.
+
 ### Added (2026-12-24, temporal anti-aliasing follows what moves by itself)
 
 - **A mesh that moves keeps smooth edges** under temporal anti-aliasing, whether its model's transform moves it or a clip

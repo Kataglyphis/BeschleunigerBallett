@@ -24,6 +24,7 @@ struct PathTracingFrame
 {
     // Samples per pixel the mean held before this frame; 0 starts it over.
     uint64_t accumulated = 0;
+    // 0 shows the mean as it is.
     uint32_t samples_per_pixel = 1;
     uint32_t max_bounces = 1;
     PathTracingFurnace furnace{};
@@ -33,6 +34,11 @@ struct PathTracingFrame
     float sky_mode = kSkyModeCubeMap;
     // The photo sky's yaw about up: a camera miss turns its cube map lookup by it.
     float skybox_yaw = 0.0F;
+    // The brightest a sample may be; 0 turns the firefly clamp off.
+    float clamp_sample = 0.0F;
+    // Depth of field: 0 is a pinhole, which has everything in focus.
+    float lens_radius = 0.0F;
+    float focus_distance = 5.0F;
 };
 
 // The editor's White furnace, unless KATAGLYPHIS_PT_FURNACE names a radiance; _METALLIC and _ROUGHNESS pick its surface.

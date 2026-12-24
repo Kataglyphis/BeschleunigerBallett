@@ -83,6 +83,8 @@ The Slang modules under `common/` that entry points import and never emit direct
 - `third_party/OxidANT/shaders/common/sun_disk.slang` — the same sun for shadow rays: a direction towards a point of its
   disk (`sun_disk_direction`), and a ray-traced pixel's 4 rays near the rim and one inside, with 11 more where those
   disagree (`sun_ray_point`, `sun_rays_agree`). `raytrace.rchit.slang` and both path tracers import it. Both.
+- `third_party/OxidANT/shaders/common/thin_lens.slang` — depth of field: a camera ray from a point of the lens
+  (`thin_lens_ray`). Both path tracers import it. Both.
 - `third_party/OxidANT/shaders/common/punctual_light.slang` — `KHR_lights_punctual` as both renderers
   shade it. The C++ engine reads it through `Resources/ShadersSlang/common/punctual_lights.slang`,
   which owns set 0's `PUNCTUAL_LIGHTS_BINDING` (a count row, then the four

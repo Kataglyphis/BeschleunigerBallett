@@ -112,9 +112,6 @@ Loader:
 
 New in both:
 
-- [ ] `Shared` **Path-traced reference mode, firefly clamp and .hdr export** (L, plan N7; the shared
-  integrator is in since Phase 18, 66d528d9). A target sample count with a resolve-only path in C++,
-  `clamp_sample` off by default, a Radiance `.hdr` encoder in a wgpu-free crate returning bytes, EXR natively.
 - [ ] `Shared` **Debug views, wireframe, debug lines and a GPU memory panel** (L, plan N5; the leaf modules
   are in since Phase 6). Material and G-buffer channels from a shared `debug_view.slang`, wireframe as a line
   list over an edge index buffer, `vmaGetHeapBudgets` with `VK_EXT_memory_budget`.
@@ -123,7 +120,7 @@ New in both:
   golden dump; it lets the per-pixel renderer comparison leave the golden's one view.
 - [ ] `Shared` **Better path-tracer sampling** (XL, plan N8; the shared integrator, the Sobol sampler and light picks by
   contribution are in). Emitter NEE with MIS (L), environment importance sampling (M-L), ray cones (M),
-  a thin lens (S), stochastic BLEND (S-M). One GPU-free alias-table
+  stochastic BLEND (S-M). One GPU-free alias-table
   builder in kataglyphis_assets that survives NaN and zero-sum weights.
 
 ### P3: low
@@ -162,9 +159,6 @@ New in both:
 - [b] `C++` **LOD chains at load time from Rust's QEM** (L, plan B11; per-level material ids first).
   Harden `qem.rs` (`remap[i]` panics on bad indices), return each level's error, pick the level by
   screen-space error at draw time; shadows and BLAS keep full detail.
-- [ ] `Shared` **A joint that mirrors in the middle of a clip shows a single-sided skin's inside** (S; both
-  renderers animate since 2026-12-22). A skin keeps the winding its file's pose gives each triangle, since a
-  triangle's corners can hang from joints of either sign. Drawing both faces while a joint is mirrored closes it.
 - [ ] `C++` **GPU occlusion culling, then multi-draw indirect** (L + L, plan C12). A Hi-Z pyramid
   (R32Float over single-mip storage views), not occlusion queries (owner 2026-11-19; the Rust roadmap's
   queries row changes with it). GPU frustum culling alone gains nothing over the exact CPU cull.
@@ -201,7 +195,7 @@ New in both:
 - [ ] `Shared` **Aerial perspective** (M, plan N12). The Hillaire sky is in, a third sky mode beside the photo sky and
   the navy; the photo sky stays the default (owner 2026-11-19). Height fog with the sun's shafts is in too; point and spot
   lights do not light it, and the clouds are drawn over it ([limits](docs/source/fog.md#limits)).
-- [b] `Shared` **A shared SVGF denoiser** (L, plan N13; after the shared integrator and the reference mode).
+- [ ] `Shared` **A shared SVGF denoiser** (L, plan N13; the shared integrator and the reference mode are in).
 - [b] `Shared` **Ray-traced shadows and AO in the deferred raster path** (L, plan N14; after the TLAS
   update and SVGF).
 - [ ] `Shared` **Bent normals from the GTAO; SSR with Hi-Z pyramids** (M + L, plan N15; the GTAO is in; the
@@ -295,9 +289,6 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
   and ground each point sees. Both renderers would scale the two by it.
 - **[P3] Golden-image CI** with reference images per GPU vendor, to catch shader regressions the
   driver-independent structural assertions miss.
-- **[P3] The Rust editor's POST panel shows no adapted EV** (S). The C++ editor's Adapted row reads
-  `RendererFeedback::exposureEv` from a per-image readback; OxidANT's `HistogramPass` has `read_exposure`, for tests
-  only. A per-frame non-blocking map of the exposure buffer would give the Rust editor the same row.
 
 - **[P3] Kulla-Conty's reciprocal multi-scatter.** Owner 2026-11-21: Turquin's view-only diffuse share stays
   (the BRDF is not reciprocal); Kulla-Conty needs an average energy E_avg besides E_ss, worth it once a

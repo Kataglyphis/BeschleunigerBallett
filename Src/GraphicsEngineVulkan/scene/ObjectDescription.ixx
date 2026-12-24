@@ -8,6 +8,7 @@ module;
 
 export module kataglyphis.vulkan.object_description;
 
+export using ::MeshWinding;
 export using ::ObjectDescription;
 
 export namespace Kataglyphis {
