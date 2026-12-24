@@ -943,7 +943,7 @@ TEST(GoldenRender, PathTracingBlursACardOffTheLensesFocus)
         const std::size_t row = std::size_t{ height / 2U } * width;
         for (std::size_t x = 1; x < width; ++x) {
             for (std::size_t channel = 0; channel < 3U; ++channel) {
-                const double step = rgba[((row + x) * 4U) + channel] - rgba[((row + x - 1U) * 4U) + channel];
+                const auto step = double{ rgba[((row + x) * 4U) + channel] - rgba[((row + x - 1U) * 4U) + channel] };
                 sum += step * step;
             }
         }

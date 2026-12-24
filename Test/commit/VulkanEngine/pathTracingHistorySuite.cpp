@@ -24,8 +24,18 @@ constexpr float kSunTanRadius = 0.004625F;
 // The renderer's own key for `light`, so the tests hold whatever the key keeps of it.
 auto key_for(const DirectionalLightData &light, float sunTanRadius = kSunTanRadius) -> PathTracingHistoryKey
 {
-    return makePathTracingHistoryKey(
-      glm::mat4(1.0F), glm::mat4(1.0F), light, sunTanRadius, 4, 3, 0.0F, 0.0F, 5.0F, PathTracingSky{}, PathTracingFurnace{}, FogParams{});
+    return makePathTracingHistoryKey(glm::mat4(1.0F),
+      glm::mat4(1.0F),
+      light,
+      sunTanRadius,
+      4,
+      3,
+      0.0F,
+      0.0F,
+      5.0F,
+      PathTracingSky{},
+      PathTracingFurnace{},
+      FogParams{});
 }
 
 auto make_key() -> PathTracingHistoryKey

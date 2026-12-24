@@ -1652,11 +1652,11 @@ void GUI::renderRenderInspector()
         studioPropertyLabel(
           "Firefly clamp", "The brightest a sample may be: less noise, but a darker picture; 0 turns it off");
         studioSlider("##clamp_sample", &guiRendererSharedVars.pathTracingClampSample, 0.0F, 100.0F, "%.1f");
-        studioPropertyLabel("Lens radius",
-          "Depth of field, in scene units: a wider lens blurs more off the focus; 0 is a pinhole");
+        studioPropertyLabel(
+          "Lens radius", "Depth of field, in scene units: a wider lens blurs more off the focus; 0 is a pinhole");
         studioSlider("##lens_radius", &guiRendererSharedVars.pathTracingLensRadius, 0.0F, 1.0F, "%.3f");
-        studioPropertyLabel("Focus distance",
-          "From the camera to what stays sharp, in scene units; it needs a lens radius");
+        studioPropertyLabel(
+          "Focus distance", "From the camera to what stays sharp, in scene units; it needs a lens radius");
         studioSlider("##focus_distance", &guiRendererSharedVars.pathTracingFocusDistance, 0.1F, 100.0F, "%.2f");
         studioPropertyLabel(
           "White furnace", "A white surface everywhere under a uniform sky of radiance 1, without the sun");
