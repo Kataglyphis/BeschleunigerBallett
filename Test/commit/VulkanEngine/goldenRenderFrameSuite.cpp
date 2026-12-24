@@ -1436,3 +1436,53 @@ TEST(Integration, AFencePollThatFailsReleasesNothingEarlyAndTheFramesGoOn)
     EXPECT_FALSE(harness.renderer->hasDeviceLost()) << "a failed poll alone declared the device lost";
     EXPECT_EQ(capture.errorCount(""), 0U);
 }
+
+// The frames in flight share the pyramid and the lists, and each pass has its depth read in the middle.
+TEST(GoldenRender, OcclusionCulledFramesAreFreeOfSyncHazards)
+{
+    SKIP_WITHOUT_GPU();
+
+    ScopedModelOverride rig(SHADOW_RIG_MODEL);
+    ScopedSyncValidation sync_validation;
+    EngineHarness harness;
+    auto &renderer_vars = harness.useForwardRaster();
+    renderer_vars.occlusion_culling_enabled = true;
+    const Kataglyphis::TestSupport::ScopedTempDir shots("culling-hazards");
+    ASSERT_FALSE(shots.path().empty());
+    harness.renderer->setScreenshotDirectory(shots.path());
+    // From the first frame: the layer reports one message id ten times, then goes quiet, so warmup would spend them.
+    ScopedValidationErrorCounter validation_errors;
+    const auto draw_still_and_sliding = [&] {
+        auto &scene_vars = harness.settings.scene;
+        harness.render_frames(SETTLE_FRAMES);
+        scene_vars.model_transform_changed = true;
+        for (int step = 0; step < SETTLE_FRAMES; ++step) {
+            scene_vars.model_position[0] += 0.01F;
+            harness.render_frame();
+        }
+        scene_vars.model_transform_changed = false;
+    };
+    draw_still_and_sliding();
+    // The clouds and the resolve read the depth right after the second half drew into it.
+    harness.settings.scene.clouds_enabled = true;
+    renderer_vars.temporal_aa = true;
+    draw_still_and_sliding();
+    renderer_vars.ssao_strength = 0.7F;
+    draw_still_and_sliding();
+    renderer_vars.rasterizationMode = RasterizationMode::Deferred;
+    draw_still_and_sliding();
+    // A new scene copies its geometry while the frames in flight still draw the last one's.
+    ASSERT_TRUE(harness.renderer->addModel(UV_TRANSFORM_MODEL, panel_free_card_placement()).has_value());
+    draw_still_and_sliding();
+    renderer_vars.screenshot_requested = true;
+    harness.render_frames(SETTLE_FRAMES);
+    harness.renderer->waitForScreenshots();
+    harness.renderer->recreateSwapChain();
+    draw_still_and_sliding();
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+    EXPECT_GT(harness.feedback.visibility.occlusion_considered, 0U) << "nothing was culled on the GPU";
+
+    EXPECT_EQ(validation_errors.errorCount(), 0)
+      << "synchronization validation logged an error - a barrier of OcclusionCuller.cpp or HiZPyramid.cpp, or the one "
+         "between the two halves of a raster pass, is gone";
+}

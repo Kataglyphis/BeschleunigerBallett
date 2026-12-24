@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "BuildIntegrityScan.hpp"
+#include "renderer/OcclusionSummary.hpp"
 #include "renderer/PathTracingDispatch.hpp"
 #include "renderer/PathTracingHistory.hpp"
 
@@ -669,6 +670,48 @@ TEST(BuildIntegrity, PathTracingTakesTheRustTracersPlanDefaultsAndRows)
       std::regex(
         R"re(ImGui::Button\("Restart accumulation"[^{]*\{\s*guiRendererSharedVars\.pathTracingRestartRequested = true;)re")))
       << "the editor's Restart accumulation button does not request pathTracingRestartRequested";
+}
+
+// Rust's Occlusion row and its text both ways; its GPU culling row picks between two ways Rust has and C++ has not.
+TEST(BuildIntegrity, TheOcclusionRowAndTextsAreTheRustEditors)
+{
+    const fs::path editor =
+      repoRoot() / "third_party" / "OxidANT" / "crates" / "webgpu_renderer" / "src" / "ui" / "editor";
+    if (!sourceExists(editor)) { GTEST_SKIP() << "the OxidANT submodule is not checked out here"; }
+    const auto inspector = readFileText(editor / "inspector" / "renderer.rs");
+    const auto gui = readFileText(repoRoot() / "Src" / "GraphicsEngineVulkan" / "gui" / "GUI.cpp");
+    ASSERT_TRUE(inspector && gui) << "could not read the editors' sources";
+    const std::size_t start = inspector->find("fn culling(");
+    ASSERT_NE(start, std::string::npos) << "renderer.rs has no culling() section - the scan broke";
+    const std::string rows = inspector->substr(start, inspector->find("\n}", start) - start);
+
+    std::smatch match;
+    ASSERT_TRUE(std::regex_search(rows,
+      match,
+      std::regex(
+        R"re(section_header\(ui,\s*"(OCCLUSION[^"]*)"[\s\S]*?property_row\(\s*ui,\s*"([^"]+)",\s*Some\("([^"]+)"\))re")))
+      << "culling() lost its occlusion row - the scan broke";
+    EXPECT_NE(gui->find("sectionHeader(\"" + match[1].str() + "\")"), std::string::npos);
+    EXPECT_TRUE(std::regex_search(*gui,
+      std::regex("studioPropertyLabel\\(\\s*\"" + match[2].str() + "\",\\s*\"" + match[3].str()
+                 + "\"\\);\\s*studioToggle\\(\"[^\"]*\",\\s*&guiRendererSharedVars\\.occlusion_culling_enabled\\)")))
+      << "the Renderer tab has no '" << match[2].str() << "' row with Rust's hover text and the culling switch";
+
+    ASSERT_TRUE(std::regex_search(rows, match, std::regex(R"re(format!\(\s*"([^"]+)"\))re")));
+    std::string counted = match[1].str();
+    const std::array<std::pair<std::string, std::string>, 3> values = { {
+      { "{drawn}", "3" },
+      { "{considered}", "27" },
+      { "{culled}", "24" },
+    } };
+    for (const auto &[name, value] : values) {
+        const std::size_t at = counted.find(name);
+        ASSERT_NE(at, std::string::npos) << name;
+        counted.replace(at, name.size(), value);
+    }
+    EXPECT_EQ(Kataglyphis::occlusionSummary(true, 3U, 27U), counted);
+    ASSERT_TRUE(std::regex_search(rows, match, std::regex(R"re("(Off: [^"]+)")re")));
+    EXPECT_EQ(Kataglyphis::occlusionSummary(false, 3U, 27U), match[1].str());
 }
 
 // Rust's render_scale() rows, their hover texts, bindings and disabled states, and its two texts with values filled in.

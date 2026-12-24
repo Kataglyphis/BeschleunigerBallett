@@ -198,6 +198,31 @@
       ]
     },
     {
+      "_comment": "The forward passes for the draws of an indirect call (SPIR-V only).",
+      "file": "rasterizer/rasterizer.slang",
+      "entry": "vs_indirect",
+      "stage": "vertex",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "file": "rasterizer/rasterizer.slang",
+      "entry": "fs_indirect",
+      "stage": "fragment",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "file": "rasterizer/rasterizer.slang",
+      "entry": "fs_depth_prepass_indirect",
+      "stage": "fragment",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
       "_comment": "fs_main and fs_depth_prepass without NonUniformResourceIndex, which a device lacking shaderSampledImageArrayNonUniformIndexing loads.",
       "file": "rasterizer/rasterizer_uniform_index.slang",
       "entry": "fs_main",
@@ -209,6 +234,22 @@
     {
       "file": "rasterizer/rasterizer_uniform_index.slang",
       "entry": "fs_depth_prepass",
+      "stage": "fragment",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "file": "rasterizer/rasterizer_uniform_index.slang",
+      "entry": "fs_indirect",
+      "stage": "fragment",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "file": "rasterizer/rasterizer_uniform_index.slang",
+      "entry": "fs_depth_prepass_indirect",
       "stage": "fragment",
       "targets": [
         "spirv"
@@ -248,9 +289,34 @@
       ]
     },
     {
+      "_comment": "The G-buffer pass for the draws of an indirect call (SPIR-V only).",
+      "file": "deferred/deferred.slang",
+      "entry": "geometry_vs_indirect",
+      "stage": "vertex",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "file": "deferred/deferred.slang",
+      "entry": "geometry_fs_indirect",
+      "stage": "fragment",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
       "_comment": "geometry_fs_main without NonUniformResourceIndex, which a device lacking shaderSampledImageArrayNonUniformIndexing loads.",
       "file": "deferred/deferred_uniform_index.slang",
       "entry": "geometry_fs_main",
+      "stage": "fragment",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "file": "deferred/deferred_uniform_index.slang",
+      "entry": "geometry_fs_indirect",
       "stage": "fragment",
       "targets": [
         "spirv"

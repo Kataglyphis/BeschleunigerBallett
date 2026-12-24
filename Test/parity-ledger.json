@@ -63,6 +63,14 @@
   {"test": "GoldenRender.SharedSceneTargetsAreFreeOfCrossFrameHazards", "reason": "Vulkan only: sync validation of scene targets shared by frames in flight"},
   {"test": "GoldenRender.TemporalAaKeepsAPlayingClipsEdgesSmooth", "reason": "Vulkan only: the pose pass keeps the last pose's vertices, which the Rust renderer skins in its motion pass"},
   {"test": "GoldenRender.TemporalResolvesAreFreeOfSyncHazards", "reason": "Vulkan only: sync validation of the temporal resolve's reads and copy"},
+  {"test": "GoldenRender.OcclusionCulledFramesAreFreeOfSyncHazards", "reason": "Vulkan only: sync validation of the culling's shared lists and pyramid and of a raster pass's two halves"},
+  {"test": "GoldenRender.OcclusionCullingDrawsTheSamePictureWithoutWhatAWallHides", "twin": "indirect_draws.rs::occlusion_culls_hidden_draws_but_never_changes_a_pixel"},
+  {"test": "GoldenRender.OcclusionCullingMissesNothingWhileTheCameraTurns", "reason": "gap: what a turn uncovers is drawn in its first frame; Rust draws by the last frame's test"},
+  {"test": "GoldenRender.ACardBehindAWallIsDrawnInTheFrameTheWallLeaves", "reason": "gap: what a moved wall uncovers is drawn in its first frame; Rust draws by the last frame's test"},
+  {"test": "GoldenRender.OcclusionCullingDrawsTheSameOnDevicesThatLackAFeature", "reason": "Vulkan only: devices without drawIndirectCount or without indirect draws"},
+  {"test": "GoldenRender.OcclusionCullingKeepsThePictureOfEveryKindOfMesh", "reason": "gap: masked, mirrored and posed meshes under occlusion culling"},
+  {"test": "GoldenRender.OcclusionCullingFollowsResizesReloadsAndNewScenes", "reason": "gap: occlusion culling through a resize, a render scale, a hot reload, a shot and a new scene"},
+  {"test": "GoldenRender.OcclusionCullingHoldsStillUnderTemporalAasJitter", "reason": "gap: occlusion culling under temporal AA's jitter"},
   {"test": "GoldenRender.FogVolumesAreFreeOfSyncHazards", "reason": "Vulkan only: sync validation of the fog volume's fill and of the passes that read it"},
   {"test": "GoldenRender.SwapchainRecreationKeepsRendering", "reason": "Vulkan only: swapchain recreation with its fences and framebuffers"},
   {"test": "GoldenRender.ASceneWithItsOwnCameraIsDrawnFromIt", "reason": "gap: a scene's own glTF camera is the start view (Rust tests only the camera read)"},
@@ -242,5 +250,6 @@
   {"test": "Integration.SceneTargetsAreOneSetOfTheDrawnRasterPath", "twin": "deferred.rs::each_path_holds_only_its_own_targets_and_deferred_clouds_alias_the_gbuffer"},
   {"test": "Integration.FeatureTargetsExistOnlyWhileTheirFeatureDraws", "reason": "gap: feature targets exist only while their feature draws"},
   {"test": "Integration.SceneTargetsFollowTheRenderScale", "twin": "render_scale.rs::a_half_scale_frame_fills_the_output_with_the_same_picture_from_a_quarter_of_the_pixels"},
+  {"test": "Integration.TheDepthPyramidHoldsTheFarthestDepthUnderEveryTexelAtOddSizes", "reason": "gap: the depth pyramid at odd sizes against a CPU model"},
   {"test": "Integration.SharedSlangKernelsMeetTheirVectors", "reason": "gap: one run over every shared kernel's vector file (Rust has per-kernel vector tests and a coverage check, shader_vectors.rs)"}
 ]

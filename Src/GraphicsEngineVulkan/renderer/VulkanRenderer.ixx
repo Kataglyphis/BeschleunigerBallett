@@ -1,6 +1,7 @@
 module;
 #include "renderer/BreadcrumbTrail.hpp"
 #include "renderer/ColorTableFile.hpp"
+#include "renderer/CullUniforms.hpp"
 #include "renderer/FrameRetireQueue.hpp"
 #include "renderer/PathTracingHistory.hpp"
 #include "renderer/TemporalScene.hpp"
@@ -39,6 +40,7 @@ import kataglyphis.vulkan.gui_overlay;
 import kataglyphis.vulkan.frustum;
 import kataglyphis.vulkan.instance;
 import kataglyphis.vulkan.denoise_stage;
+import kataglyphis.vulkan.occlusion_culler;
 import kataglyphis.vulkan.path_tracing;
 import kataglyphis.vulkan.pose_pass;
 import kataglyphis.vulkan.post_stage;
@@ -104,11 +106,13 @@ struct SceneTargetFootprint
     SceneTargetGroup temporal;
     // The path tracer's denoiser keeps buffers, not images.
     vk::DeviceSize denoiserBytes = 0;
+    // Occlusion culling's pyramid, and its lists and copied geometry, which the scene sizes.
+    vk::DeviceSize cullingBytes = 0;
 
     [[nodiscard]] vk::DeviceSize totalBytes() const
     {
         return color.bytes + forward.bytes + deferred.bytes + fxaa.bytes + traced.bytes + post.bytes + clouds.bytes
-               + temporal.bytes + hdrOutput.bytes + denoiserBytes;
+               + temporal.bytes + hdrOutput.bytes + denoiserBytes + cullingBytes;
     }
 };
 
@@ -263,6 +267,9 @@ class VulkanRenderer
     [[nodiscard]] SceneTargetFootprint sceneTargetFootprint();
     // Test instrumentation: the cascades the last updateUniforms fit, which the shadow pass and the scene UBO read.
     [[nodiscard]] const std::vector<CascadeData> &cascadeFit() const { return dirShadowMap.getCascadeData(); }
+    // Test instrumentation: the draws occlusion culling lists on the GPU, and its depth pyramid.
+    [[nodiscard]] const Kataglyphis::VulkanRendererInternals::OcclusionCuller &occlusionCulling() const
+    { return occlusionCuller; }
     // Test instrumentation: the last shadow pass's casters drawn through the alpha-test pipeline.
     [[nodiscard]] unsigned int cascadeCastersAlphaTested() const { return dirShadowMap.getCastersAlphaTested(); }
 
@@ -298,6 +305,9 @@ class VulkanRenderer
     [[nodiscard]] bool ensureFeatureTargets();
     [[nodiscard]] bool tracedTargetsNeeded() const;
     void ensureTracedTargets();
+    // The scene's draws and the depth pyramid while occlusion culling runs; what a change replaces is retired.
+    void ensureOcclusionCulling();
+    [[nodiscard]] bool occlusionCullingRuns() const;
     // While the path tracer draws and is denoised; without room for them the raw mean shows.
     void ensureDenoiseTargets();
     void ensureTemporalTargets();
@@ -545,6 +555,9 @@ class VulkanRenderer
     Kataglyphis::VulkanRendererInternals::Raytracing raytracingStage;
     Kataglyphis::VulkanRendererInternals::Rasterizer rasterizer;
     Kataglyphis::VulkanRendererInternals::DeferredRasterizer deferredRasterizer;
+    Kataglyphis::VulkanRendererInternals::OcclusionCuller occlusionCuller;
+    // Of the newest frame the GPU is done with; none until one was culled.
+    std::optional<Kataglyphis::VulkanRendererInternals::CullCounts> occlusionCounts;
     Kataglyphis::VulkanRendererInternals::PathTracing pathTracing;
     Kataglyphis::VulkanRendererInternals::DenoiseStage denoiseStage;
     // Said once, until the size or the setting changes.

@@ -1,0 +1,58 @@
+# Occlusion culling
+
+How the raster paths skip meshes that nearer surfaces hide. The Renderer tab's "Occlusion" turns it on; it is off by
+default. The path tracer and the ray-traced mode do not use it.
+
+## One frame
+
+1. **What the last frame showed.** `occlusion_cull.slang`'s `early_main` lists the meshes the last frame found visible and
+   the frustum still holds. The raster pass draws them.
+2. **The pyramid.** `hi_z_build.slang` halves that depth down to one texel (`HiZPyramid`). Each texel keeps the farthest
+   depth under it, which is the smallest, as the depth is reversed.
+3. **The rest.** `late_main` tests the box of every mesh against the pyramid. What is visible and was not drawn yet is
+   drawn over the first half's depth.
+
+So a mesh that comes out from behind a wall is there in the same frame. A mesh whose box is unknown or reaches behind the
+eye is always drawn. After a load, nothing counts as shown, and the second half of that frame draws everything in view.
+
+| Raster path | The two halves | Afterwards |
+| --- | --- | --- |
+| Forward | Two rendering scopes of the forward pass | The sky and the transparent meshes |
+| Forward with SSAO or contact shadows | Two scopes of the depth prepass | The forward pass draws both halves' meshes, in the scene's order |
+| Deferred | Two scopes of the G-buffer pass | SSAO and the lighting |
+
+The box test is OxidANT's `box_cull.slang`, which its own culling shares, and has
+[test vectors](shader-sharing.md). Which level to read, how large each level is and how the draws are laid out is
+`render_core::occlusion`, across the bridge.
+
+## The draws
+
+One indirect call draws neighbouring meshes that need the same cull mode and front face. They keep the scene's order,
+because the last draw wins a depth tie. A call has one vertex and one index buffer, so `OcclusionCuller` copies the
+meshes into a pair of its own. While the switch is on, the scene's geometry is in memory twice.
+
+An indirect draw has no push constants of its own. Its first instance is the number of its `CulledDraw` record, which
+holds the model matrix and the object index, and the push constants carry the records' address. The shader reads
+`SV_VulkanInstanceID`, as `SV_InstanceID` would need `shaderDrawParameters`.
+
+| Device | Draws with |
+| --- | --- |
+| `drawIndirectCount`, `multiDrawIndirect`, `drawIndirectFirstInstance` | `vkCmdDrawIndexedIndirectCount` |
+| Without `drawIndirectCount` | `vkCmdDrawIndexedIndirect` over every record; a hidden one has no instance |
+| Without one of the other two, or with a 24-bit depth buffer | The CPU's path; the switch is grey |
+
+`KATAGLYPHIS_NO_DRAW_COUNT=1` and `KATAGLYPHIS_NO_INDIRECT_DRAWS=1` make a device with all of it take the lower rows.
+
+## What the CPU still draws
+
+- **Transparent meshes**, sorted back to front after the sky.
+- **Meshes that a clip poses**, whose vertices change every frame. They are drawn in the first half and hide others.
+- **Shadow casters**, culled by the light's frusta.
+
+## Limits
+
+- Two surfaces at the same depth: the last draw wins. In the frame in which one of the two becomes visible it is drawn
+  after the other, whatever the scene's order. The next frame has the order back.
+- The numbers under the switch and in the profiler's Visibility tab are the GPU's, one swapchain cycle old. They leave
+  out what the CPU draws.
+- It has not been timed on a real GPU. A scene whose meshes hide little pays for the pyramid and gets nothing back.

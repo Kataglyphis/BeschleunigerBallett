@@ -17,6 +17,7 @@ import kataglyphis.vulkan.scene;
 import kataglyphis.vulkan.frustum;
 import kataglyphis.vulkan.rasterizer;
 import kataglyphis.vulkan.mesh_draw_recorder;
+import kataglyphis.vulkan.occlusion_culler;
 
 export namespace Kataglyphis::VulkanRendererInternals {
 class DeferredRasterizer
@@ -49,6 +50,9 @@ class DeferredRasterizer
 
     void setPushConstant(PushConstantRasterizer push_constant);
 
+    /// What a frame with an OcclusionCuller fills the G-buffer with; made once, kept through a hot reload.
+    void createIndirectPipelines();
+
     /// `eye` orders the glTF BLEND meshes, shaded forward over the lit result, back to front.
     /// `cameraFrustum` culls meshes whose world-space bounds fall entirely
     /// outside the view. Pass std::nullopt to draw everything - and note that
@@ -58,6 +62,7 @@ class DeferredRasterizer
     /// `afterGeometryPass` runs right after the G-buffer pass, `beforeLighting` once its targets are sampleable (SSAO).
     /// `drawSky` records the sky into the lit target before BLEND, inside a pass with the G-buffer depth attached.
     /// `sceneColor` is the HDR target every frame in flight shares, the lighting pass's and BLEND's.
+    /// `culler`, whose beginFrame said yes, fills the G-buffer in two halves, without what nearer meshes hide.
     void recordCommands(vk::CommandBuffer &commandBuffer,
       Kataglyphis::Texture &sceneColor,
       Kataglyphis::Scene *scene,
@@ -66,9 +71,10 @@ class DeferredRasterizer
       const std::optional<FrustumPlanes> &cameraFrustum = std::nullopt,
       const std::function<void(vk::CommandBuffer)> &afterGeometryPass = {},
       const std::function<void(vk::CommandBuffer)> &drawSky = {},
-      const std::function<void(vk::CommandBuffer)> &beforeLighting = {});
+      const std::function<void(vk::CommandBuffer)> &beforeLighting = {},
+      OcclusionCuller *culler = nullptr);
 
-    /// Meshes drawn / considered by the most recent recordCommands call.
+    /// Meshes drawn / considered by the most recent recordCommands call; the culler counts what the GPU drew.
     /// Reset at the start of each call, so a frame that records nothing
     /// reports zeros rather than stale counts from the previous frame.
     unsigned int getMeshesDrawn() const { return meshesDrawn; }
@@ -119,6 +125,8 @@ class DeferredRasterizer
     // Geometry Pass
     vk::Pipeline geometryPipeline{};
     vk::PipelineLayout geometryPipelineLayout{};
+    // For indirect calls, null until createIndirectPipelines; shares geometryPipelineLayout.
+    vk::Pipeline geometryPipelineIndirect{};
 
     // Lighting Pass
     vk::Pipeline lightingPipeline{};
@@ -130,7 +138,9 @@ class DeferredRasterizer
     void createTextures();
     void releaseFrameTextures();
     void createPipelines(std::span<const vk::DescriptorSetLayout> descriptorSetLayouts);
-    void destroyTransparentPipeline();
+    [[nodiscard]] vk::Pipeline buildGeometryPipeline(bool indirect, const char *name) const;
+    // The two that share geometryPipelineLayout with geometryPipeline.
+    void destroyDerivedPipelines();
     unsigned int recordSkyAndTransparentPass(vk::CommandBuffer &commandBuffer,
       Kataglyphis::Texture &sceneColor,
       Kataglyphis::Scene *scene,

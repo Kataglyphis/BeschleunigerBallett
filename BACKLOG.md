@@ -159,9 +159,8 @@ New in both:
 - [b] `C++` **LOD chains at load time from Rust's QEM** (L, plan B11; per-level material ids first).
   Harden `qem.rs` (`remap[i]` panics on bad indices), return each level's error, pick the level by
   screen-space error at draw time; shadows and BLAS keep full detail.
-- [ ] `C++` **GPU occlusion culling, then multi-draw indirect** (L + L, plan C12). A Hi-Z pyramid
-  (R32Float over single-mip storage views), not occlusion queries (owner 2026-11-19; the Rust roadmap's
-  queries row changes with it). GPU frustum culling alone gains nothing over the exact CPU cull.
+- [b] `C++` **Time occlusion culling on the host** (S; **waits for a host run**). Off by default until a frame of the
+  larger scenes is measured with it and without it ([the page](docs/source/occlusion-culling.md)).
 - [ ] `Assets` **A many-light showcase scene** (S, follows C13; owner 2026-12-13). An AssetANT release with
   more punctual lights than a tile lists, so the tiled lighting has a scene to show and to time on the host.
 - [ ] `C++` **A compute-BVH fallback for the ray-traced mode** (L, plan C14 step 2; a device without ray
@@ -192,7 +191,7 @@ New in both:
 - [b] `Shared` **Ray-traced shadows and AO in the deferred raster path** (L, plan N14; after the TLAS
   update; the denoiser is in).
 - [ ] `Shared` **Bent normals from the GTAO; SSR with Hi-Z pyramids** (M + L, plan N15; the GTAO is in; the
-  pyramid is C12's Hi-Z).
+  pyramid would be a second `HiZPyramid`, of the nearest depths).
 - [b] `Shared` **GPU particles** (XL, plan N16; parked behind the P2 work). The Rust half first, as the
   roadmap's compute-playground row.
 - [b] `Shared` **Coverage-preserving MASK mips** (M, plan X11; after the texture ingest).

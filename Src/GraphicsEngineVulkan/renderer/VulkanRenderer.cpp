@@ -189,6 +189,8 @@ Kataglyphis::VulkanRenderer::VulkanRenderer(Kataglyphis::Frontend::Window *in_wi
 
     rasterizer.init(device, descriptor_set_layouts_rasterizer);
     deferredRasterizer.init(device, descriptor_set_layouts_deferred);
+    occlusionCuller.init(device, vulkanSwapChain.getNumberSwapChainImages());
+    output.offersOcclusionCulling = occlusionCuller.supported();
     createSceneColor();
     createPictureTarget();
     // The drawn raster path's targets only; a switch to the other path frees them.
@@ -576,7 +578,34 @@ bool Kataglyphis::VulkanRenderer::ensureFeatureTargets()
     ensureTemporalTargets();
     ensureFogVolume();
     updateSkyVisibility();
+    ensureOcclusionCulling();
     return ensureCloudTargets() && ensurePrepassDepth() && ensurePictureTarget();
+}
+
+bool Kataglyphis::VulkanRenderer::occlusionCullingRuns() const
+{
+    return frameSettings.renderer.occlusion_culling_enabled && occlusionCuller.supported() && drawnRenderMode() == 0
+           && scene != nullptr;
+}
+
+void Kataglyphis::VulkanRenderer::ensureOcclusionCulling()
+{
+    std::shared_ptr<void> replaced;
+    if (occlusionCullingRuns()) {
+        using Kataglyphis::VulkanRendererInternals::FrontendShared::RasterizationMode;
+        if (frameSettings.renderer.rasterizationMode == RasterizationMode::Forward) {
+            rasterizer.createIndirectPipelines();
+        } else {
+            deferredRasterizer.createIndirectPipelines();
+        }
+        replaced = occlusionCuller.prepare(*scene, sceneExtent());
+    } else {
+        replaced = occlusionCuller.release();
+        occlusionCounts.reset();
+    }
+    if (replaced) {
+        retireBehindFramesInFlight([retired = std::move(replaced)]() mutable { retired.reset(); });
+    }
 }
 
 bool Kataglyphis::VulkanRenderer::tracedTargetsNeeded() const
@@ -788,6 +817,7 @@ void Kataglyphis::VulkanRenderer::refreshAfterSceneChange(bool rebuildBottomLeve
     if (rebuildBottomLevel) { exposureStage.requestReset(manualExposureEv(frameSettings.renderer)); }
     // Nor does the new scene fade in over the last one's mean.
     if (rebuildBottomLevel) { temporalStage.restart(); }
+    if (rebuildBottomLevel) { occlusionCuller.sceneChanged(); }
     // Skipping any step leaves the model invisible or traced through stale descriptors.
     rebuildObjectDescriptions();
 
@@ -1366,6 +1396,7 @@ void Kataglyphis::VulkanRenderer::registerBuiltInStages()
         createPictureTarget();
         rasterizer.recreateFrameResources(resize.sceneExtent, graphics_command_pool.get());
         deferredRasterizer.recreateFrameResources(resize.sceneExtent);
+        occlusionCuller.recreateFrameResources(resize.sceneExtent, resize.imageCount);
         // Half the new extent; updateAllDescriptorSets rebinds its occlusion in the shared sets afterwards.
         ssaoStage.recreateFrameResources(graphics_command_pool.get(), resize.sceneExtent);
         bindSsaoDepths();
@@ -1387,6 +1418,8 @@ void Kataglyphis::VulkanRenderer::registerBuiltInStages()
             sharedRenderDescriptors.getLayout(), gbufferDescriptors.getLayout()
         };
         deferredRasterizer.shaderHotReload(descriptor_set_layouts_deferred);
+        // It culls inside both raster paths.
+        occlusionCuller.shaderHotReload();
         // SSAO records inside the raster paths, before their lighting.
         ssaoStage.shaderHotReload();
         // The sky draws inside the main stage's passes.
@@ -1560,6 +1593,7 @@ bool Kataglyphis::VulkanRenderer::recordCommandsUnsubmittedForBenchmark()
     gpuTiming.clearPassRecordedMask(image_index);
     // Nor does a cloud-shadow bake recorded here, or a mean.
     clouds.shadowBakeDropped();
+    occlusionCuller.frameDropped();
     temporalStage.restart();
     return recorded && ended;
 }
@@ -1715,6 +1749,7 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
     // The fence wait above means this image's queries are complete, so the readback never stalls.
     gpuTiming.readTimings(*device, image_index, output.gpuTimings);
     if (const std::optional<float> ev = exposureStage.readDisplayedEv(image_index)) { output.exposureEv = *ev; }
+    if (const auto counts = occlusionCuller.readCounts(image_index); counts.has_value()) { occlusionCounts = counts; }
 
     frameSync.imageInFlightFence(image_index) = frameSync.inFlightFence();
 
@@ -1792,6 +1827,7 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
     }
     breadcrumbs.markSubmitted(image_index);
     clouds.shadowBakeSubmitted();
+    occlusionCuller.frameSubmitted();
     std::ignore = frameSerials.markSubmitted(frameSync.currentFrame());
     consecutive_dropped_frames = 0;
     // Submitted: the frames after this one see the moved transforms and the posed vertices in place.
@@ -2123,8 +2159,9 @@ bool Kataglyphis::VulkanRenderer::record_commands(uint32_t image_index,
     }
 
     vk::CommandBuffer &commandBuffer = command_buffers[image_index];
-    // A bake an earlier, dropped recording noted must not count when this one is submitted.
+    // A bake or a copy an earlier, dropped recording noted must not count when this one is submitted.
     clouds.shadowBakeDropped();
+    occlusionCuller.frameDropped();
     // Every caller has waited for this image's last frame, so its sets are free to rewrite.
     refreshStaleSceneDescriptors(image_index);
 
@@ -2270,6 +2307,8 @@ void Kataglyphis::VulkanRenderer::recordMainStage(const RenderStageFrame &frame)
     } else {
         output.visibility.meshes_drawn = 0;
         output.visibility.meshes_total = 0;
+        output.visibility.occlusion_drawn = 0;
+        output.visibility.occlusion_considered = 0;
     }
 
     recordRaytracingOrPathTracing(commandBuffer, image_index, sceneSettings.clouds_enabled);
@@ -2652,6 +2691,8 @@ bool Kataglyphis::VulkanRenderer::submitScreenshot(Texture &target, bool keep)
     }
     breadcrumbs.markSubmitted(image_index);
     clouds.shadowBakeSubmitted();
+    occlusionCuller.frameSubmitted();
+    occlusionCuller.forgetCounts(image_index);
     // The shot's next frame records into the same command buffer, and the kept one's copy is read right after.
     const vk::Result waited =
       device->getLogicalDevice().waitForFences(1, &fence.get(), VK_TRUE, std::numeric_limits<uint64_t>::max());
@@ -2733,6 +2774,13 @@ void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuf
     const auto draw_sky = [this, image_index](
                             vk::CommandBuffer passes) { skyBox.recordRasterDraw(passes, image_index); };
 
+    Kataglyphis::VulkanRendererInternals::OcclusionCuller *const culler =
+      occlusionCullingRuns()
+          && occlusionCuller.beginFrame(
+            commandBuffer, image_index, *scene, globalUBO.projection * globalUBO.view, camera_frustum)
+        ? &occlusionCuller
+        : nullptr;
+
     // SSAO scales the ambient light and contact shadows the sun's, so both read a depth before the pass that lights.
     const bool ssao = ssaoRuns();
     const glm::vec4 sun_in_view(
@@ -2742,7 +2790,7 @@ void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuf
         Kataglyphis::debug::ScopedCmdLabel const label(passes, "ssao", { 0.50F, 0.50F, 0.55F, 1.0F });
         gpuTiming.writeTimestamp(passes, GpuTimedPass::Ssao, true);
         if (source == Kataglyphis::VulkanRendererInternals::SsaoDepthSource::ForwardPrepass) {
-            rasterizer.recordDepthPrepass(passes, scene, rasterizer_descriptor_sets, camera_frustum);
+            rasterizer.recordDepthPrepass(passes, scene, rasterizer_descriptor_sets, camera_frustum, culler);
         }
         ssaoStage.recordCommands(
           passes, image_index, source, globalUBO.projection, frameSsaoRadius(frameSettings.renderer), sun_in_view);
@@ -2760,7 +2808,8 @@ void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuf
           glm::vec3(sceneUBO.cam_pos),
           camera_frustum,
           draw_sky,
-          ssao && forwardDepthIsPrepass());
+          ssao && forwardDepthIsPrepass(),
+          culler);
         gpuTiming.writeTimestamp(commandBuffer, GpuTimedPass::Forward, false);
     } else {
         Kataglyphis::debug::ScopedCmdLabel const label(commandBuffer, "deferred", { 0.20F, 0.40F, 0.80F, 1.0F });
@@ -2779,14 +2828,23 @@ void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuf
           [&](vk::CommandBuffer passes) {
               if (ssao) { record_ssao(passes, Kataglyphis::VulkanRendererInternals::SsaoDepthSource::Deferred); }
               gpuTiming.writeTimestamp(passes, GpuTimedPass::DeferredLighting, true);
-          });
+          },
+          culler);
         gpuTiming.writeTimestamp(commandBuffer, GpuTimedPass::DeferredLighting, false);
     }
 
     // Publish only the path that recorded: the inactive one still holds pre-switch numbers.
     const bool forward_active =
       raster_mode == Kataglyphis::VulkanRendererInternals::FrontendShared::RasterizationMode::Forward;
-    output.visibility.meshes_drawn = forward_active ? rasterizer.getMeshesDrawn() : deferredRasterizer.getMeshesDrawn();
+    const unsigned int cpu_drawn =
+      forward_active ? rasterizer.getMeshesDrawn() : deferredRasterizer.getMeshesDrawn();
+    // The GPU's own count comes a swapchain cycle late; until the first, the last numbers stand.
+    if (culler == nullptr || occlusionCounts.has_value()) {
+        const auto gpu = culler != nullptr ? *occlusionCounts : Kataglyphis::VulkanRendererInternals::CullCounts{};
+        output.visibility.meshes_drawn = cpu_drawn + gpu.drawn;
+        output.visibility.occlusion_drawn = gpu.drawn;
+        output.visibility.occlusion_considered = gpu.considered;
+    }
     output.visibility.meshes_total =
       forward_active ? rasterizer.getMeshesConsidered() : deferredRasterizer.getMeshesConsidered();
 }
@@ -2979,6 +3037,7 @@ auto Kataglyphis::VulkanRenderer::sceneTargetFootprint() -> SceneTargetFootprint
         footprint.clouds = group(std::array{ clouds.getCloudOutputTexture(), clouds.getCloudHalfTexture() });
     }
     footprint.temporal = group(temporalStage.targetTextures());
+    footprint.cullingBytes = occlusionCuller.targetBytes();
     return footprint;
 }
 

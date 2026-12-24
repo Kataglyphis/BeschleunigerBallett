@@ -37,3 +37,10 @@ RasterVsOut raster_geometry_vs(
     o.fragmentColor = color;
     return o;
 }
+
+// An indirect call's draws share their push constants, so each hands its object index to its fragments.
+struct IndirectVsOut
+{
+    RasterVsOut surface;
+    nointerpolation uint objectIndex : OBJECTINDEX;
+};

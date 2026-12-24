@@ -1048,6 +1048,7 @@ TEST(GoldenRender, GuiInputSweepNeverCrashesOrLosesTheDevice)
     r.pathTracingSamplesPerPixel = 64;
     r.pathTracingMaxBounces = 16;
     r.frustum_culling_enabled = false;
+    r.occlusion_culling_enabled = true;
     r.fxaaMode = FxaaMode::Always;
     s.skybox_enabled = true;
     s.atmosphere_enabled = true;
@@ -1105,6 +1106,7 @@ TEST(GoldenRender, GuiInputSweepNeverCrashesOrLosesTheDevice)
         r.pathTracingDenoise = rng.ub();
         r.fxaaMode = static_cast<FxaaMode>(rng.ui(0, 2));
         r.temporal_aa = rng.ub();
+        r.occlusion_culling_enabled = rng.ub();
 
         s.skybox_enabled = rng.ub();
         s.atmosphere_enabled = rng.ub();
