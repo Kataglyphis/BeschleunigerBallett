@@ -1522,7 +1522,8 @@ TEST(GoldenRender, AColourTableGradesTheEncodedPicture)
     };
     Kataglyphis::LoadedColorTable table{ .ok = true, .size = 9, .texels = {}, .error = {} };
     for (uint32_t texel = 0; texel < table.size * table.size * table.size; ++texel) {
-        const auto at = [&table](uint32_t index) { return static_cast<double>(index % table.size) / (table.size - 1U); };
+        const auto at = [&table](
+                          uint32_t index) { return static_cast<double>(index % table.size) / (table.size - 1U); };
         const std::array<double, 3> shown =
           bent({ at(texel), at(texel / table.size), at(texel / (table.size * table.size)) });
         for (const double c : shown) { table.texels.push_back(static_cast<float>(c)); }
