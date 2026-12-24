@@ -69,6 +69,7 @@ module;
 module kataglyphis.vulkan.renderer;
 
 import kataglyphis.vulkan.device;
+import kataglyphis.vulkan.motion_pass;
 import kataglyphis.vulkan.object_description;
 import kataglyphis.vulkan.queue_family_indices;
 import kataglyphis.vulkan.debug;
@@ -510,9 +511,13 @@ void Kataglyphis::VulkanRenderer::ensureTemporalTargets()
         temporalStage.createTargets(graphics_command_pool.get(), sceneExtent());
         return;
     }
-    // The frames in flight may still read both pictures.
-    retireBehindFramesInFlight(
-      [mean = std::make_shared<TemporalStage::Mean>(temporalStage.takeMean())] { mean->pictures = {}; });
+    // The frames in flight may still read the pictures.
+    retireBehindFramesInFlight([mean = std::make_shared<TemporalStage::Mean>(temporalStage.takeMean()),
+                                 motion = std::make_shared<Kataglyphis::VulkanRendererInternals::MotionPass::Targets>(
+                                   temporalStage.takeMotion())] {
+        mean->pictures = {};
+        *motion = {};
+    });
 }
 
 void Kataglyphis::VulkanRenderer::ensureFogVolume()
@@ -1261,7 +1266,10 @@ void Kataglyphis::VulkanRenderer::registerBuiltInStages()
     built_in[13].resize = [this](const RenderStageResize &resize) {
         temporalStage.recreateFrameResources(graphics_command_pool.get(), resize.sceneExtent, resize.imageCount);
     };
-    built_in[13].shaderHotReload = [this] { temporalStage.shaderHotReload(); };
+    built_in[13].shaderHotReload = [this] {
+        temporalStage.motion().shaderHotReload();
+        temporalStage.shaderHotReload();
+    };
 
     // After the clouds, as Rust's histogram row: it meters the HDR target the scene passes left.
     built_in[7].name = "histogram";
@@ -2046,6 +2054,13 @@ void Kataglyphis::VulkanRenderer::recordPunctualShadowStage(const RenderStageFra
       frameSettings.renderer.frustum_culling_enabled);
 }
 
+auto Kataglyphis::VulkanRenderer::cameraFrustum() const -> std::optional<FrustumPlanes>
+{
+    // From globalUBO, like the shaders; the shadow pass must not use it, as off-screen geometry casts into view.
+    if (!frameSettings.renderer.frustum_culling_enabled) { return std::nullopt; }
+    return extractFrustumPlanes(globalUBO.projection * globalUBO.view);
+}
+
 void Kataglyphis::VulkanRenderer::recordMainStage(const RenderStageFrame &frame)
 {
     const GUISceneSharedVars &sceneSettings = frameSettings.scene;
@@ -2053,11 +2068,7 @@ void Kataglyphis::VulkanRenderer::recordMainStage(const RenderStageFrame &frame)
     const uint32_t image_index = frame.imageIndex;
     const std::array<vk::DescriptorSet, 1> rasterizer_descriptor_sets = { sharedRenderDescriptors.sets()[image_index] };
 
-    // From globalUBO, like the shaders; the shadow pass must not use it, as off-screen geometry casts into view.
-    const std::optional<FrustumPlanes> camera_frustum =
-      frameSettings.renderer.frustum_culling_enabled
-        ? std::optional<FrustumPlanes>(extractFrustumPlanes(globalUBO.projection * globalUBO.view))
-        : std::nullopt;
+    const std::optional<FrustumPlanes> camera_frustum = cameraFrustum();
 
     if (!frame.tracingOwnsFrame) {
         recordRasterPass(commandBuffer, image_index, rasterizer_descriptor_sets, camera_frustum);
@@ -2253,6 +2264,7 @@ void Kataglyphis::VulkanRenderer::recordTemporalStage(const RenderStageFrame &fr
     }
     const auto [depth_view, depth_layout] = drawnSceneDepth();
     const auto [cloud_view, cloud_layout] = cloudBinding();
+    const std::optional<FrustumPlanes> camera_frustum = cameraFrustum();
     temporalStage.recordCommands(commandBuffer,
       frame.imageIndex,
       Kataglyphis::VulkanRendererInternals::TemporalPictures{ .scene = sceneColor.getImage(),
@@ -2263,7 +2275,11 @@ void Kataglyphis::VulkanRenderer::recordTemporalStage(const RenderStageFrame &fr
         .cloudLayout = cloud_layout,
         .clouded = frameSettings.scene.clouds_enabled,
         .exposure = exposureStage.exposureBuffer() },
-      temporalScene());
+      temporalScene(),
+      Kataglyphis::VulkanRendererInternals::TemporalMeshes{ .scene = *scene,
+        .frustum = camera_frustum,
+        .viewProjection = globalUBO.projection * globalUBO.view,
+        .posed = posePending });
 }
 
 bool Kataglyphis::VulkanRenderer::fxaaFiltersFrame(const RenderStageFrame &frame) const

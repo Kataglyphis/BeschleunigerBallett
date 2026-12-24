@@ -39,6 +39,7 @@ struct PushConstantPose
     uint64_t matrices;
     uint64_t weights;
     uint64_t vertices;
+    uint64_t last_positions;
     uint vertex_count;
     uint weight_count;
     uint first_vertex; // of this dispatch: a mesh past one dispatch's reach takes several
@@ -82,6 +83,8 @@ void pose_main(uint3 tid : SV_DispatchThreadID)
 
     float4x4 model = vertex_matrix(vertex);
     Vertices* posed = (Vertices*)pc_pose.vertices;
+    // For the motion picture, before the new pose takes its place.
+    ((float3*)pc_pose.last_positions)[index] = posed->v[index].position;
     posed->v[index].position = mul(model, float4(vertex.position, 1.0)).xyz;
     posed->v[index].normal = posed_normal((float3x3)model, vertex.normal);
     posed->v[index].tangent = posed_tangent((float3x3)model, vertex.tangent);

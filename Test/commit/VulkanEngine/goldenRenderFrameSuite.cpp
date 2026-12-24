@@ -924,9 +924,17 @@ TEST(GoldenRender, TemporalResolvesAreFreeOfSyncHazards)
     // From the first frame: the layer reports one message id ten times, then goes quiet, so warmup would spend them.
     ScopedValidationErrorCounter validation_errors;
     const auto draw_with_and_without_clouds = [&] {
+        auto &scene_vars = harness.settings.scene;
         for (const bool clouds : { false, true }) {
-            harness.settings.scene.clouds_enabled = clouds;
+            scene_vars.clouds_enabled = clouds;
             harness.render_frames(SETTLE_FRAMES);
+            // A scene that slides draws its motion picture in every frame.
+            scene_vars.model_transform_changed = true;
+            for (int step = 0; step < SETTLE_FRAMES; ++step) {
+                scene_vars.model_position[0] += 0.01F;
+                harness.render_frame();
+            }
+            scene_vars.model_transform_changed = false;
         }
     };
     draw_with_and_without_clouds();
