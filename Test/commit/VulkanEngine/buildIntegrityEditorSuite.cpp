@@ -626,13 +626,25 @@ TEST(BuildIntegrity, PathTracingTakesTheRustTracersPlanDefaultsAndRows)
         EXPECT_TRUE(std::regex_search(*gui, cpp_row)) << "the editor's PATH TRACING has no '" << label
                                                       << "' row with the Rust hover text '" << (*it)[2].str() << "'";
     }
-    EXPECT_EQ(rows_found, 6U) << "renderer.rs's path_tracing() changed its rows - the scan or this list needs updating";
+    EXPECT_EQ(rows_found, 8U) << "renderer.rs's path_tracing() changed its rows - the scan or this list needs updating";
     ASSERT_TRUE(std::regex_search(*settings, match, std::regex(R"(CLAMP_SAMPLE: RangeInclusive<f32> = ([\d.]+)\.\.=([\d.]+);)")))
       << "settings.rs has no CLAMP_SAMPLE - the scan broke";
     EXPECT_NE(
       gui->find("&guiRendererSharedVars.pathTracingClampSample, " + match[1].str() + "F, " + match[2].str() + "F"),
       std::string::npos)
       << "the editor's Firefly clamp does not span the Rust range";
+    for (const auto &[constant, member] : { std::pair{ "LENS_RADIUS", "pathTracingLensRadius" },
+           std::pair{ "FOCUS_DISTANCE", "pathTracingFocusDistance" } }) {
+        const std::regex range(std::string(constant) + R"(: RangeInclusive<f32> = ([\d.]+)\.\.=([\d.]+);)");
+        ASSERT_TRUE(std::regex_search(*settings, match, range)) << "settings.rs has no " << constant;
+        EXPECT_NE(gui->find("&guiRendererSharedVars." + std::string(member) + ", " + match[1].str() + "F, "
+                            + match[2].str() + "F"),
+          std::string::npos)
+          << "the editor's slider for " << member << " does not span the Rust range";
+    }
+    EXPECT_FLOAT_EQ(defaults.pathTracingLensRadius, 0.0F);
+    ASSERT_TRUE(std::regex_search(*settings, match, std::regex(R"(focus_distance: ([\d.]+),)")));
+    EXPECT_FLOAT_EQ(defaults.pathTracingFocusDistance, std::stof(match[1].str()));
     ASSERT_TRUE(std::regex_search(rows, match, std::regex(R"(target_samples, (\d+)\.\.=(\d+)\))")))
       << "the Rust Stop at row moved";
     EXPECT_NE(gui->find("&guiRendererSharedVars.pathTracingTargetSamples, " + match[1].str() + ", " + match[2].str()),

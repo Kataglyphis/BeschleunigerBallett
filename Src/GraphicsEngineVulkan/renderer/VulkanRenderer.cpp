@@ -2622,6 +2622,8 @@ void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffe
             rendererSettings.pathTracingSamplesPerPixel,
             rendererSettings.pathTracingMaxBounces,
             rendererSettings.pathTracingClampSample,
+            rendererSettings.pathTracingLensRadius,
+            rendererSettings.pathTracingFocusDistance,
             { .mode = skyMode, .revision = computedSky.revision() },
             furnace,
             sceneUBO.fog,
@@ -2643,6 +2645,8 @@ void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffe
             .sky_mode = skyMode,
             .skybox_yaw = skyBox.skyYaw(glm::vec3(sceneUBO.dirLight.direction)),
             .clamp_sample = std::max(rendererSettings.pathTracingClampSample, 0.0F),
+            .lens_radius = std::max(rendererSettings.pathTracingLensRadius, 0.0F),
+            .focus_distance = std::max(rendererSettings.pathTracingFocusDistance, 0.1F),
         };
         gpuTiming.writeTimestamp(commandBuffer, GpuTimedPass::PathTrace, true);
         pathTracing.recordCommands(commandBuffer,

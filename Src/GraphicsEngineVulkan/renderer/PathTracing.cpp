@@ -129,6 +129,8 @@ void Kataglyphis::VulkanRendererInternals::PathTracing::recordCommands(vk::Comma
     push_constant.sky_mode = frame.sky_mode;
     push_constant.skybox_yaw = frame.skybox_yaw;
     push_constant.clamp_sample = frame.clamp_sample;
+    push_constant.lens_radius = frame.lens_radius;
+    push_constant.focus_distance = frame.focus_distance;
 
     commandBuffer.bindPipeline(vk::PipelineBindPoint::eCompute, pipeline);
 

@@ -12,6 +12,11 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Added (2026-12-24, depth of field in the path tracer)
+
+- **The path tracer has a lens.** PATH TRACING's "Lens radius" and "Focus distance" blur what lies off the focus. 0, the
+  default, is the pinhole of before.
+
 ### Added (2026-12-24, reference pictures from the path tracer)
 
 - **A path-traced picture can end.** "Stop at" ends the mean at that many samples a pixel. The picture stays, and only a

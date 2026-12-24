@@ -120,7 +120,7 @@ New in both:
   golden dump; it lets the per-pixel renderer comparison leave the golden's one view.
 - [ ] `Shared` **Better path-tracer sampling** (XL, plan N8; the shared integrator, the Sobol sampler and light picks by
   contribution are in). Emitter NEE with MIS (L), environment importance sampling (M-L), ray cones (M),
-  a thin lens (S), stochastic BLEND (S-M). One GPU-free alias-table
+  stochastic BLEND (S-M). One GPU-free alias-table
   builder in kataglyphis_assets that survives NaN and zero-sum weights.
 
 ### P3: low
