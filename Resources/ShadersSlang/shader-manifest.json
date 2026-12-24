@@ -146,6 +146,15 @@
       ]
     },
     {
+      "_comment": "One level of the depth pyramid that OxidANT's box_cull.slang reads (SPIR-V only).",
+      "file": "culling/hi_z_build.slang",
+      "entry": "hi_z_main",
+      "stage": "compute",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
       "_comment": "Forward rasterizer (SPIR-V only).",
       "file": "rasterizer/rasterizer.slang",
       "entry": "vs_main",
