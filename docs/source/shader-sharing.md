@@ -221,6 +221,7 @@ so a module that only its vector kernel imports still shows both targets.
 | `third_party/OxidANT/shaders/common/sky_model.slang` | both |
 | `third_party/OxidANT/shaders/common/sky_view.slang` | both |
 | `third_party/OxidANT/shaders/common/soft_shadow.slang` | both |
+| `third_party/OxidANT/shaders/common/specular_aa.slang` | both |
 | `third_party/OxidANT/shaders/common/sun_disk.slang` | both |
 | `third_party/OxidANT/shaders/common/sun_mask.slang` | both |
 | `third_party/OxidANT/shaders/common/surface_lighting.slang` | both |
