@@ -22,6 +22,17 @@ the GitHub releases themselves.
 - **"Occlusion" works with MSAA too.** A mesh that shows in one of a pixel's four samples is drawn, and the picture stays
   as it is without culling. SSAO's prepass still draws everything in the frustum then.
 
+### Added (2026-12-25, the white furnace under the Sun)
+
+- A golden checks that the Sun sends no light into the path tracer's white furnace. The furnace goldens had it off, so
+  they would have passed with it.
+
+### Changed (2026-12-25, cut-out textures in the distance)
+
+- **Leaves, grass and fences no longer thin out or vanish with distance.** OxidANT scales the mips of a MASK material's
+  texture until as much of each passes the cut as of the full image. A texture that an opaque material uses as well is
+  then held twice.
+
 ### Added (2026-12-24, occlusion culling)
 
 - **The raster modes can skip meshes that nearer surfaces hide.** The Renderer tab's new "Occlusion" is off by default.
@@ -69,7 +80,8 @@ the GitHub releases themselves.
 - The docs said a stored ETC2 or ASTC KTX2 is refused. It loads since OxidANT decodes both, and a test now shows it for
   five formats.
 - **GPU-assisted validation now sees a read one past a mesh's last material.** A Debug build leaves a gap behind every
-  allocation. Before, such a read fell in the next buffer and only a golden's pixels could show it.
+  allocation. Before, such a read fell in the next buffer and only a golden's pixels could show it. The gap is 257 bytes:
+  at 256, VMA kept some free ranges apart for good and aborted at the end as if memory had leaked.
 - **The chip in the scene's corner shows a load in flight**, as OxidANT's does: the scene's name, the stage and a moving
   bar. Both it and the status bar now say `uploading` before the upload, which a load waits two frames for.
 - **A RenderDoc or Nsight capture names the editor's own objects too** (`imgui vertices`, `imgui texture`), and a mesh's

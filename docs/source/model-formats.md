@@ -102,6 +102,10 @@ and the textures take 190 MiB of device memory instead of 760 MiB. The document,
 its images must be regular files, the buffers and images inside the document's
 directory.
 
+A MASK material's base colour keeps its cover in the distance. Averaging thins out leaves and fences, so the alpha of each
+smaller level is scaled until as much of it passes the cut as of level 0. An OBJ's `map_d` gets the same. Block-compressed
+levels that a file brings along stay as they are.
+
 What a load asks beyond the file is a `GltfLoadOptions` (`mikktspaceTangents`,
 `shareMeshes` and the device's `blocks`), which `parseCpu`, `loadModel`, `AsyncModelParse::start`
 and `Scene` hand to `load_gltf_flat_with`. The bridge's zero for each field is its

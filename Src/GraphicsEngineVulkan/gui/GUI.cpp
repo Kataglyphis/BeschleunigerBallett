@@ -809,7 +809,7 @@ void GUI::lookThrough(const glm::vec3 &position, const glm::vec3 &direction)
 
 void GUI::showPicked(const std::optional<PickedPart> &part) { studio->picked = part; }
 
-std::optional<PickRay> GUI::takePick() { return std::exchange(studio->toolRequest.pick, std::nullopt); }
+std::optional<Kataglyphis::PickRay> GUI::takePick() { return std::exchange(studio->toolRequest.pick, std::nullopt); }
 
 bool GUI::holdsPointer() const { return studio->toolRequest.holdsPointer; }
 

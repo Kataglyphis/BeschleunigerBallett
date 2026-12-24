@@ -221,12 +221,13 @@ auto Kataglyphis::VulkanRendererInternals::OcclusionCuller::meshesOf(Scene &scen
             entry.model = m;
             entry.mesh = k;
             Mesh *const mesh = scene.findMesh(m, k);
-            // Drawn by nobody here: BLEND waits for the sorted pass.
-            if (mesh == nullptr || mesh->isAlphaBlended() || !mesh->getVertexBuffer()) { continue; }
+            if (mesh == nullptr) { continue; }
             const MeshInstances &instances = mesh->getInstances();
             entry.places = static_cast<uint32_t>(std::max<std::size_t>(instances.places.size(), 1));
             entry.mirrored = static_cast<uint32_t>(instances.places.size() - instances.kept);
             entry.placeRows = instances.rows;
+            // Drawn by nobody here, yet counted: BLEND waits for the sorted pass.
+            if (mesh->isAlphaBlended() || !mesh->getVertexBuffer()) { continue; }
             entry.gpuDriven = k + posed < mesh_count;
             entry.culling = meshCulling(mesh, model_face);
             entry.vertexCount = mesh->getVertexCount();

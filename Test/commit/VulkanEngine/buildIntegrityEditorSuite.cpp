@@ -299,6 +299,7 @@ std::vector<fs::path> keyHandlerPaths()
         frontend / "FrameInput.ixx",
         frontend / "CommonGuiPanels.ixx",
         engine / "gui" / "GUI.cpp",
+        engine / "gui" / "SceneTools.cpp",
         engine / "window" / "Window.cpp",
         engine / "scene" / "Camera.cpp" };
 }
@@ -975,6 +976,13 @@ TEST(BuildIntegrity, TheKeyTableIsTheRustEditors)
         }
         rust_rows.emplace_back(labels, (*it)[2].str());
     }
+    // Undo and redo are Rust's alone until the settings are one struct both share (BACKLOG.md, plan N11).
+    const auto rust_only = std::ranges::remove_if(rust_rows, [](const auto &row) {
+        return row.first == std::vector<std::string>{ "Ctrl", "Z" }
+               || row.first == std::vector<std::string>{ "Ctrl", "Y" };
+    });
+    EXPECT_EQ(rust_only.size(), 2U) << "keys.rs lost its undo rows, or C++ has them too: drop this exception";
+    rust_rows.erase(rust_only.begin(), rust_only.end());
     ASSERT_EQ(rust_rows.size(), Kataglyphis::Frontend::kKeyBindings.size()) << "keys.rs and KeyBindings.ixx list "
                                                                                "different rows";
     for (std::size_t row = 0; row < rust_rows.size(); ++row) {
@@ -1045,8 +1053,9 @@ TEST(BuildIntegrity, AdapterChoicesFollowRustsAdapterRs)
            "whole.or_else(|| best(&|entry| entry.contains(&wanted)))",
            R"x(format!("{entry} #{n}"))x",
            "if arg == FLAG_TERMINATOR {",
-           "if arg == ADAPTER_FLAG {",
-           R"x(arg.strip_prefix("--adapter="))x",
+           "let (adapter, rest) = split_value_arg(args, ADAPTER_FLAG);",
+           "} else if arg == flag {",
+           "arg.strip_prefix(flag).and_then(|v| v.strip_prefix('='))",
            "(adapter.filter(|name| !name.trim().is_empty()), rest)",
            "rest.splice(at..at, [ADAPTER_FLAG.to_owned(), entry.to_owned()]);",
            "AdapterClass::Unknown => 3,",

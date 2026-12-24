@@ -13,6 +13,7 @@
 #include <GLFW/glfw3.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -406,6 +407,47 @@ TEST(Integration, SceneTargetsAreOneSetOfTheDrawnRasterPath)
         renderer_vars.pathTracing = false;
     }
     ASSERT_FALSE(engine.renderer->hasDeviceLost());
+}
+
+// VMA keeps a free range as long as Debug's gap apart for good, and then aborts at the device's end as if one leaked.
+TEST(Integration, FreedBuffersLeaveOneWholeFreeRange)
+{
+    SKIP_WITHOUT_GPU();
+
+    const ScopedEnvVar no_model("KATAGLYPHIS_MODEL_OVERRIDE", MISSING_MODEL);
+    const EditorEngine engine;
+    VmaAllocator const allocator = engine.renderer->sharedDevice()->getVmaAllocator();
+    constexpr VkDeviceSize kAlignment = 1024;
+    constexpr VkDeviceSize kStep = 16;
+    VkBufferCreateInfo buffer_info{};
+    buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    buffer_info.size = kStep;
+    buffer_info.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+    VmaAllocationCreateInfo allocation_info{};
+    allocation_info.usage = VMA_MEMORY_USAGE_AUTO;
+    VmaPoolCreateInfo pool_info{};
+    ASSERT_EQ(
+      vmaFindMemoryTypeIndexForBufferInfo(allocator, &buffer_info, &allocation_info, &pool_info.memoryTypeIndex),
+      VK_SUCCESS);
+    pool_info.blockSize = 64U * kAlignment;
+    pool_info.maxBlockCount = 1;
+    ASSERT_EQ(vmaCreatePool(allocator, &pool_info, &allocation_info.pool), VK_SUCCESS);
+    // The second buffer's alignment leaves a hole behind the first one's gap, a different one for every size.
+    for (buffer_info.size = kStep; buffer_info.size <= kAlignment; buffer_info.size += kStep) {
+        std::array<VkBuffer, 2> buffers{};
+        std::array<VmaAllocation, 2> allocations{};
+        for (std::size_t i = 0; i < buffers.size(); ++i) {
+            ASSERT_EQ(vmaCreateBufferWithAlignment(
+                        allocator, &buffer_info, &allocation_info, kAlignment, &buffers[i], &allocations[i], nullptr),
+              VK_SUCCESS);
+        }
+        for (std::size_t i = 0; i < buffers.size(); ++i) { vmaDestroyBuffer(allocator, buffers[i], allocations[i]); }
+        VmaDetailedStatistics stats{};
+        vmaCalculatePoolStatistics(allocator, allocation_info.pool, &stats);
+        EXPECT_EQ(stats.statistics.allocationCount, 0U);
+        EXPECT_EQ(stats.unusedRangeCount, 1U) << "two buffers of " << buffer_info.size << " bytes left a split block";
+    }
+    vmaDestroyPool(allocator, allocation_info.pool);
 }
 
 // What the profiler's Memory tab shows: the allocator's own totals, and a budget only from a driver that tells one.

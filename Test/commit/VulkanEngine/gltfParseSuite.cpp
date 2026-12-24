@@ -7,12 +7,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
 #include <glm/geometric.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
-#include <iterator>
 #include <optional>
 #include <span>
 #include <string>
@@ -471,8 +469,8 @@ TEST(GltfParseUnit, AStoredEtc2OrAstcKtx2ArrivesDecodedOrAsTheBlocksTheOptionsSa
 
     // OxidANT's 8x8 BC1 file with another format and other blocks: header, level index, descriptor, level.
     const std::filesystem::path fixture = oxidantGltfFixture("cube_ktx2_bc1_one_level.gltf");
-    std::ifstream in(fixture.parent_path() / "red_bc1.ktx2", std::ios::binary);
-    const std::string bc1{ std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>() };
+    const std::string bc1 =
+      Kataglyphis::TestSupport::readFileText(fixture.parent_path() / "red_bc1.ktx2").value_or(std::string{});
     constexpr std::size_t kLevelOffset = 0x98;
     ASSERT_EQ(bc1.size(), kLevelOffset + 32U) << "the fixture changed its layout";
     const Kataglyphis::TestSupport::ScopedTempDir dir("stored-ktx2");

@@ -1283,7 +1283,8 @@ void Kataglyphis::VulkanRenderer::reportModelLoadFailure(const ModelLoadFailure 
     setNotice(loadFailedText(failure.modelPath, failure.error), NoticeKind::Error);
 }
 
-bool Kataglyphis::VulkanRenderer::holdUploadForItsNotice(const GUIRendererSharedVars &rendererSettings)
+bool Kataglyphis::VulkanRenderer::holdUploadForItsNotice(
+  const Kataglyphis::VulkanRendererInternals::FrontendShared::GUIRendererSharedVars &rendererSettings)
 {
     // One update publishes the stage; the next one's frame draws and presents it.
     constexpr int kNoticeFrames = 2;
