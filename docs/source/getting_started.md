@@ -162,6 +162,7 @@ scene only, with the Rust editor's speeds:
 | Q E | Turn left and right |
 | Right mouse | Hold to look around |
 | Left drag | Orbit around the target: a point ahead, as deep as the scene's centre |
+| Left click | Pick a part of the model: a box marks it, and its handles move and turn the whole model |
 | Wheel | Zoom in and out, a tenth of the distance per notch |
 | ESC | Leave the focused panel; pressed again, quit |
 | F1 | Show or hide the editor |

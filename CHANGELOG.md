@@ -12,6 +12,13 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Added (2026-12-24, scene tools)
+
+- **A click on the picture picks a part of the model.** A box marks it, and three arrows and three rings on it move and
+  turn the whole model, about the world's axes. A click beside the model takes them away again.
+- OxidANT finds the part and holds the handles for both renderers (`GltfModel::picker`, `scene_tools.rs`). Here
+  `ModelPicker` keeps the one, and `gui/SceneTools` draws the other in ImGui.
+
 ### Added (2026-12-24, HDR output)
 
 - **The engine shows highlights brighter than white on an HDR display.** POST has a new "HDR" switch, off by default, with

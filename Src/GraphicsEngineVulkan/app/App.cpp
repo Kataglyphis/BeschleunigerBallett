@@ -15,6 +15,7 @@ module;
 #include "spdlog/spdlog.h"
 
 #include "app/AppExitCode.hpp"
+#include "app/EditorFrame.hpp"
 
 module kataglyphis.vulkan.app;
 
@@ -89,7 +90,7 @@ auto Kataglyphis::App::run(const AppOptions &options) -> AppOutcome
         Kataglyphis::Frontend::process_camera_input(window.get(), camera.get(), delta_time);
 
         //// retrieve updates from the UI
-        gui->render();
+        Kataglyphis::renderEditor(*gui, *scene, *camera, *window);
         // After the editor, so a clip picked or a time dragged this frame is what plays on.
         settings.scene.animation =
           Kataglyphis::advancedClock(settings.scene.animation, feedback.animationClips, delta_time);

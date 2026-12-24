@@ -187,8 +187,9 @@ New in both:
 - [b] `Shared` **Preferences, camera bookmarks and flythroughs** (M + L, plan N6; after the view file).
 - [ ] `Shared` **KHR_materials extensions** (XL, plan N10; N1, ior and specular are in). The specular
   textures wait for the texture ingest.
-- [b] `Shared` **Editor scene tools: outline, GPU picking, light and material inspectors, gizmo, undo**
-  (XL, plan N11; after the settings schema and the framing).
+- [ ] `Shared` **Editor scene tools: the inspectors and the outline** (L, plan N11). Picking, the handles and Rust's undo
+  are in. Left: undo here, after the settings schema; an inspector for the picked part's material and one for the lights;
+  an outline in place of the box.
 - [b] `Shared` **Ray-traced shadows and AO in the deferred raster path** (L, plan N14; after the TLAS
   update; the denoiser is in).
 - [ ] `Shared` **Bent normals from the GTAO; SSR with Hi-Z pyramids** (M + L, plan N15; the GTAO is in; the

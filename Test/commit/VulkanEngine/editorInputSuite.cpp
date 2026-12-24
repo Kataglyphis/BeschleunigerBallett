@@ -7,6 +7,7 @@
 #include "RepoFiles.hpp"
 #include "ScopedEnvVar.hpp"
 #include "ScopedTempDir.hpp"
+#include "app/EditorFrame.hpp"
 #include "common/Globals.hpp"
 #include "common/SceneUboMarshal.hpp"
 #include "gui/DoubleClickWindow.hpp"
@@ -1253,6 +1254,78 @@ TEST(Integration, ALeftDragOrbitsTheTargetAndTheWheelZoomsTowardIt)
     consume();
     EXPECT_TRUE(camera.get_camera_position() == eye) << "input over a panel moved the camera";
     EXPECT_FLOAT_EQ(camera.get_orbit().radius, reach.radius * 0.9F);
+    ASSERT_FALSE(engine.renderer->hasDeviceLost());
+}
+
+// A click into the picture picks a part of the model; a drag on its handles moves the model and leaves the camera.
+TEST(Integration, AClickPicksAPartAndItsHandlesMoveTheModel)
+{
+    SKIP_WITHOUT_GPU();
+
+    EditorSession session(RIG_MODEL);
+    auto &engine = session.engine;
+    auto &input = session.input;
+    ASSERT_TRUE(input.wired()) << "the window installed no GLFW input callbacks";
+    ASSERT_EQ(engine.scene->getModelCount(), 1U) << "the rig did not load";
+    input.drawWith([&engine] {
+        glfwPollEvents();
+        Kataglyphis::Frontend::process_camera_input(engine.window.get(), engine.camera.get(), 0.0F);
+        Kataglyphis::renderEditor(*engine.gui, *engine.scene, *engine.camera, *engine.window);
+        engine.renderer->updateStateDueToUserInput(engine.settings, engine.feedback);
+        applyRendererFeedback(engine.settings, engine.feedback);
+        engine.renderer->updateUniforms(engine.scene.get(), engine.camera.get(), engine.settings);
+        engine.renderer->drawFrame(engine.settings, engine.feedback);
+    });
+    ASSERT_FALSE(engine.scene->pickedPart().has_value());
+
+    const ImVec2 centre = scene_view_centre(engine);
+    input.click(centre);
+    input.frames(1);
+    const std::optional<Kataglyphis::PickedPart> picked = engine.scene->pickedPart();
+    ASSERT_TRUE(picked.has_value()) << "the start view looks at the rig, yet the click met nothing";
+    EXPECT_LT(picked->part, engine.scene->getMeshCount(0));
+
+    // The handles sit on the picked box's middle; its y arrow runs up the screen from there.
+    glm::vec3 middle(0.0F);
+    for (std::size_t corner = 0; corner < 8; ++corner) {
+        middle +=
+          glm::vec3(
+            picked->corners.at(3 * corner), picked->corners.at(3 * corner + 1), picked->corners.at(3 * corner + 2))
+          / 8.0F;
+    }
+    const auto &viewport = engine.settings.renderer.scene_viewport;
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    const float height = (viewport.y1 - viewport.y0) * display.y;
+    const float focal = 0.5F * height / std::tan(glm::radians(0.5F * engine.settings.scene.camera_fov));
+    const glm::vec3 forward = engine.camera->get_camera_direction();
+    const glm::vec3 right = glm::normalize(glm::cross(forward, glm::vec3(0.0F, 1.0F, 0.0F)));
+    const glm::vec3 up = glm::cross(right, forward);
+    const auto on_screen = [&](const glm::vec3 &place) {
+        const glm::vec3 way = place - engine.camera->get_camera_position();
+        const float depth = glm::dot(way, forward);
+        return ImVec2(centre.x + focal * glm::dot(way, right) / depth, centre.y - focal * glm::dot(way, up) / depth);
+    };
+    // Half the arrow's 90 points along it, at the UI's scale.
+    float scale_x = 1.0F;
+    float scale_y = 1.0F;
+    glfwGetWindowContentScale(engine.window->get_window(), &scale_x, &scale_y);
+    const float depth = glm::dot(middle - engine.camera->get_camera_position(), forward);
+    const ImVec2 grip = on_screen(middle + glm::vec3(0.0F, 45.0F * scale_x * depth / focal, 0.0F));
+    const glm::vec3 eye = engine.camera->get_camera_position();
+    input.drag(grip, ImVec2(grip.x, grip.y - 40.0F), 4);
+    input.frames(1);
+    const float *position = engine.settings.scene.model_position;
+    EXPECT_GT(position[1], 0.05F) << "the y arrow did not lift the model";
+    EXPECT_NEAR(position[0], 0.0F, 1e-4F);
+    EXPECT_NEAR(position[2], 0.0F, 1e-4F);
+    EXPECT_TRUE(engine.camera->get_camera_position() == eye) << "the drag turned the camera as well";
+    EXPECT_NEAR(engine.scene->getModelMatrix(0)[3].y, position[1], 1e-5F) << "the renderer did not follow";
+
+    // The sky over the model holds nothing to pick, so the handles go.
+    const ImVec2 sky(viewport.x0 * display.x + 30.0F, viewport.y0 * display.y + 30.0F);
+    input.click(sky);
+    input.frames(1);
+    EXPECT_FALSE(engine.scene->pickedPart().has_value());
     ASSERT_FALSE(engine.renderer->hasDeviceLost());
 }
 

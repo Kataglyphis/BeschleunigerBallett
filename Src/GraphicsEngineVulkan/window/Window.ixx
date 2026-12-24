@@ -28,6 +28,8 @@ class Window
     float get_y_change();
     /// The orbit drag since the last call in logical points, right and down positive.
     std::pair<float, float> take_orbit_change();
+    /// The editor took the drag for itself, so the camera forgets it until the next press.
+    void end_orbit_drag() { input_state.orbit = {}; }
     /// Wheel notches over the scene since the last call, positive away from the user.
     float take_scroll_change();
     GLFWwindow *get_window() const { return main_window; }

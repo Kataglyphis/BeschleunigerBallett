@@ -8,6 +8,7 @@ module;
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
+#include "scene/ModelPicker.hpp"
 #include "scene/sky_box/SkyVisibility.hpp"
 
 export module kataglyphis.vulkan.model;
@@ -81,6 +82,12 @@ class Model
     /// The file's cameras, credit and bounds, which frame the camera when the model becomes the scene's.
     const SceneMetadata &getMetadata() const { return metadata; }
     void setMetadata(SceneMetadata newMetadata) { metadata = std::move(newMetadata); }
+    void setPicker(std::shared_ptr<const ModelPicker> newPicker) { picker = std::move(newPicker); }
+    /// What `ray` meets first in the model as it stands and is posed; none without a parse.
+    [[nodiscard]] std::optional<PickedMesh> pick(const PickRay &ray) const
+    { return picker != nullptr ? picker->pick(ray, model, poseForPicks()) : std::nullopt; }
+    [[nodiscard]] std::optional<PickedPart> locate(const PickedMesh &picked) const
+    { return picker != nullptr ? picker->locate(picked, model, poseForPicks()) : std::nullopt; }
     void setSkyOccluders(std::shared_ptr<const SkyOccluders> occluders) { skyOccluders = std::move(occluders); }
     /// The bake of how much sky each place in the model sees, which the first call starts; null without a parse.
     std::shared_ptr<SkyVisibilityBake> startSkyVisibilityBake()
@@ -101,6 +108,8 @@ class Model
     std::shared_ptr<VulkanDevice> device{ nullptr };
 
     void addSampler(const Texture &newTexture, const GltfSamplerDesc &samplerDesc);
+    [[nodiscard]] const kataglyphis::oxidant::gltf::SceneAnimator *poseForPicks() const
+    { return rig != nullptr ? &rig->getAnimator().bridged() : nullptr; }
 
     // A Model holds one or more meshes: one per glTF primitive / OBJ group.
     // Mesh is move-only (noexcept move), so vector storage is fine.
@@ -109,6 +118,7 @@ class Model
     std::vector<PunctualLight> punctualLights;
     std::optional<PunctualLight> sun;
     SceneMetadata metadata;
+    std::shared_ptr<const ModelPicker> picker;
     std::shared_ptr<const SkyOccluders> skyOccluders;
     std::shared_ptr<SkyVisibilityBake> skyVisibilityBake;
     std::unique_ptr<ModelRig> rig;

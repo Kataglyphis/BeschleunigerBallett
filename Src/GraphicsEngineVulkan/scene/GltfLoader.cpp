@@ -158,6 +158,7 @@ std::shared_ptr<Model> GltfLoader::uploadParsed()
     model->setSun(sun);
     model->setMetadata(metadata);
     model->setSkyOccluders(skyOccluders);
+    model->setPicker(picker);
     return model;
 }
 

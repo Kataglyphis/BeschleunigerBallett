@@ -1,10 +1,13 @@
 module;
 
+#include <glm/glm.hpp>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vulkan/vulkan.hpp>
+
+#include "scene/ModelPicker.hpp"
 
 export module kataglyphis.vulkan.gui;
 
@@ -31,7 +34,17 @@ class GUI
     void setOverlayVisible(bool visible) { overlayVisible = visible; }
     [[nodiscard]] bool isOverlayVisible() const { return overlayVisible; }
 
+    /// The eye the next frame is drawn from, which the scene tools aim along.
+    void lookThrough(const glm::vec3 &position, const glm::vec3 &direction);
+    /// The part of the model the last click picked, which gets a box and handles.
+    void showPicked(const std::optional<PickedPart> &part);
+
     void render();
+
+    /// The ray of a click on the scene in the last frame, once.
+    [[nodiscard]] std::optional<PickRay> takePick();
+    /// A handle of the scene tools holds the pointer, so the camera has to let go of it.
+    [[nodiscard]] bool holdsPointer() const;
 
     // What the renderer draws, per drawnRenderMode(): a ray- or path-tracing pick shows raster until a TLAS exists.
     [[nodiscard]] int displayedRenderMode() const;
@@ -86,6 +99,7 @@ class GUI
     void renderAdapterRows();
     void renderProfilerTab();
     void renderVisibilityTab();
+    void renderSceneTools(float sceneX0, float sceneY0, float sceneX1, float sceneY1);
     void renderViewportOverlay(float sceneX0, float sceneY0, float sceneX1, float sceneY1);
     void renderFloatingWindows();
 

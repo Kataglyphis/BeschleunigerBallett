@@ -11,6 +11,7 @@ module;
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
+#include "scene/ModelPicker.hpp"
 #include "scene/TextureFit.hpp"
 #include "scene/sky_box/SkyVisibility.hpp"
 
@@ -205,6 +206,18 @@ class Scene
         const ModelRig *rig = model != nullptr ? model->getRig() : nullptr;
         return rig != nullptr ? std::span<const AnimationClip>(rig->getClips()) : std::span<const AnimationClip>{};
     }
+    /// Picks what `ray` meets first in the primary model, or nothing.
+    void pick(const PickRay &ray)
+    {
+        const Model *model = findModel(0);
+        picked = model != nullptr ? model->pick(ray) : std::nullopt;
+    }
+    /// The picked part where the last pose has it; none after a load.
+    [[nodiscard]] std::optional<PickedPart> pickedPart() const
+    {
+        const Model *model = picked.has_value() ? findModel(0) : nullptr;
+        return model != nullptr ? model->locate(*picked) : std::nullopt;
+    }
     /// Boxes, windings and lights by the one clock; the pose pass moves the vertices, the device needs new windings.
     ScenePoseChange pose(const AnimationClock &clock);
     std::vector<std::shared_ptr<Model>> const &get_model_list() const { return model_list; };
@@ -289,6 +302,7 @@ class Scene
     std::optional<std::string> queuedReplacePath{};
     std::string pendingModelPath{};
     std::string loadedModelPath{};
+    std::optional<PickedMesh> picked{};
     std::optional<ModelLoadFailure> loadFailure{};
     std::vector<ObjectDescription> object_descriptions;
     std::vector<std::shared_ptr<Model>> model_list;
