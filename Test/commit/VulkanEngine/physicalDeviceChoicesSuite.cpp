@@ -207,6 +207,41 @@ TEST(PhysicalDeviceChoicesUnit, TheUniformTwinKeepsTheDirectoryAndEntryAndSuffix
     EXPECT_EQ(materialShaderPath(".spv", kUniform), ".spv");
 }
 
+TEST(PhysicalDeviceChoicesUnit, IndirectDrawsNeedEveryFeatureTheirRecordsRelyOn)
+{
+    using Kataglyphis::IndirectDraws;
+    using Kataglyphis::indirectDrawsFor;
+    vk::PhysicalDeviceFeatures core{};
+    core.multiDrawIndirect = VK_TRUE;
+    core.drawIndirectFirstInstance = VK_TRUE;
+    vk::PhysicalDeviceVulkan12Features features12{};
+    features12.bufferDeviceAddress = VK_TRUE;
+    features12.drawIndirectCount = VK_TRUE;
+    EXPECT_EQ(indirectDrawsFor(core, features12), IndirectDraws::Counted);
+    EXPECT_EQ(indirectDrawsFor(core, features12, true), IndirectDraws::Whole);
+    EXPECT_EQ(indirectDrawsFor(core, features12, false, true), IndirectDraws::None);
+
+    vk::PhysicalDeviceVulkan12Features no_count = features12;
+    no_count.drawIndirectCount = VK_FALSE;
+    EXPECT_EQ(indirectDrawsFor(core, no_count), IndirectDraws::Whole);
+
+    // A record finds its mesh by its first instance, through an address the push constants carry.
+    vk::PhysicalDeviceFeatures no_first_instance = core;
+    no_first_instance.drawIndirectFirstInstance = VK_FALSE;
+    EXPECT_EQ(indirectDrawsFor(no_first_instance, features12), IndirectDraws::None);
+    vk::PhysicalDeviceFeatures no_multi_draw = core;
+    no_multi_draw.multiDrawIndirect = VK_FALSE;
+    EXPECT_EQ(indirectDrawsFor(no_multi_draw, features12), IndirectDraws::None);
+    vk::PhysicalDeviceVulkan12Features no_address = features12;
+    no_address.bufferDeviceAddress = VK_FALSE;
+    EXPECT_EQ(indirectDrawsFor(core, no_address), IndirectDraws::None);
+
+    EXPECT_STRNE(Kataglyphis::indirectDrawsLogLine(IndirectDraws::Counted),
+      Kataglyphis::indirectDrawsLogLine(IndirectDraws::Whole));
+    EXPECT_NE(std::string_view(Kataglyphis::indirectDrawsLogLine(IndirectDraws::None)).find("lacks"),
+      std::string_view::npos);
+}
+
 TEST(PhysicalDeviceChoicesUnit, EachMaterialChoiceLogsTheFeatureItLacks)
 {
     using Kataglyphis::MaterialTextureIndexing;

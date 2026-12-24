@@ -155,6 +155,23 @@
       ]
     },
     {
+      "_comment": "Which draws of the raster passes run, before and after the pyramid (SPIR-V only).",
+      "file": "culling/occlusion_cull.slang",
+      "entry": "early_main",
+      "stage": "compute",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "file": "culling/occlusion_cull.slang",
+      "entry": "late_main",
+      "stage": "compute",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
       "_comment": "Forward rasterizer (SPIR-V only).",
       "file": "rasterizer/rasterizer.slang",
       "entry": "vs_main",

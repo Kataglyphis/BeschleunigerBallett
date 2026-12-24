@@ -32,6 +32,7 @@
 #include "renderer/pushConstants/PushConstantPathTracing.hpp"
 #include "renderer/pushConstants/PushConstantPose.hpp"
 #include "renderer/pushConstants/PushConstantPost.hpp"
+#include "renderer/CullUniforms.hpp"
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
 #include "renderer/pushConstants/PushConstantRayTracing.hpp"
 #include "scene/animation/RigTypes.hpp"
@@ -58,6 +59,9 @@ using Kataglyphis::VulkanRendererInternals::MotionUniforms;
 using Kataglyphis::VulkanRendererInternals::PushConstantMotion;
 using Kataglyphis::VulkanRendererInternals::PushConstantPose;
 using Kataglyphis::VulkanRendererInternals::PushConstantPost;
+using Kataglyphis::VulkanRendererInternals::CulledDraw;
+using Kataglyphis::VulkanRendererInternals::CullFrame;
+using Kataglyphis::VulkanRendererInternals::PushConstantHiZ;
 using Kataglyphis::VulkanRendererInternals::PushConstantRasterizer;
 using Kataglyphis::VulkanRendererInternals::PushConstantRaytracing;
 using Kataglyphis::VulkanRendererInternals::SceneUBO;
@@ -259,6 +263,15 @@ struct SpirvStructContract
 
 std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
 {
+    const std::map<std::string, std::size_t> culled_draw_offsets = { { "model", offsetof(CulledDraw, model) },
+        { "box_min", offsetof(CulledDraw, box_min) },
+        { "index_count", offsetof(CulledDraw, index_count) },
+        { "box_max", offsetof(CulledDraw, box_max) },
+        { "first_index", offsetof(CulledDraw, first_index) },
+        { "vertex_offset", offsetof(CulledDraw, vertex_offset) },
+        { "object_index", offsetof(CulledDraw, object_index) },
+        { "run", offsetof(CulledDraw, run) },
+        { "slot", offsetof(CulledDraw, slot) } };
     return {
         { "SceneUBO_std140",
           { { "dirLight", offsetof(SceneUBO, dirLight) },
@@ -376,9 +389,43 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
             { "texture_coords1", offsetof(Vertex, texture_coords1) } },
           sizeof(Vertex),
           alignof(Vertex) },
+        // The cull passes read the records as a buffer, the draws' vertex stage through their address.
+        { "CulledDraw_std430",
+          culled_draw_offsets,
+          sizeof(CulledDraw),
+          alignof(CulledDraw),
+          { { "model", sizeof(CulledDraw::model[0]) } } },
+        { "CulledDraw_natural",
+          culled_draw_offsets,
+          sizeof(CulledDraw),
+          alignof(CulledDraw),
+          { { "model", sizeof(CulledDraw::model[0]) } } },
+        { "CullFrame_std140",
+          { { "view_proj", offsetof(CullFrame, view_proj) },
+            { "planes", offsetof(CullFrame, planes) },
+            { "depth_size", offsetof(CullFrame, depth_size) },
+            { "levels", offsetof(CullFrame, levels) },
+            { "draw_count", offsetof(CullFrame, draw_count) } },
+          sizeof(CullFrame),
+          alignof(CullFrame),
+          { { "planes", sizeof(CullFrame::planes[0]) } } },
+        { "PushConstantHiZ_std430",
+          { { "size", offsetof(PushConstantHiZ, size) }, { "source_size", offsetof(PushConstantHiZ, source_size) } },
+          sizeof(PushConstantHiZ),
+          alignof(PushConstantHiZ) },
+        // The device reads what occlusion_cull.slang writes here.
+        { "DrawArguments_std430",
+          { { "index_count", offsetof(vk::DrawIndexedIndirectCommand, indexCount) },
+            { "instance_count", offsetof(vk::DrawIndexedIndirectCommand, instanceCount) },
+            { "first_index", offsetof(vk::DrawIndexedIndirectCommand, firstIndex) },
+            { "vertex_offset", offsetof(vk::DrawIndexedIndirectCommand, vertexOffset) },
+            { "first_instance", offsetof(vk::DrawIndexedIndirectCommand, firstInstance) } },
+          sizeof(vk::DrawIndexedIndirectCommand),
+          alignof(vk::DrawIndexedIndirectCommand) },
         { "PushConstantRasterizer_std430",
           { { "model", offsetof(PushConstantRasterizer, model) },
-            { "objectIndex", offsetof(PushConstantRasterizer, objectIndex) } },
+            { "objectIndex", offsetof(PushConstantRasterizer, objectIndex) },
+            { "draws", offsetof(PushConstantRasterizer, draws) } },
           sizeof(PushConstantRasterizer),
           alignof(PushConstantRasterizer) },
         { "PushConstantPathTracing_std430",

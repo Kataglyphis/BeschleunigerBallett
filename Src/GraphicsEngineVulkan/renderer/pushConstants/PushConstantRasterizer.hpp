@@ -1,5 +1,7 @@
 // Host mirror of the raster push constants; BuildIntegrity.SharedStructOffsetsMatchTheCompiledSpirv pins its layout.
 #pragma once
+#include <cstdint>
+
 #include "common/HostDeviceGlmAliases.hpp"
 namespace Kataglyphis::VulkanRendererInternals {
 
@@ -10,6 +12,8 @@ struct PushConstantRasterizer
     mat4 model;
     // This draw's object_description entry.
     uint objectIndex;
+    // The address of CullUniforms.hpp's CulledDraw records, which an indirect call's draws read instead of the above.
+    uint64_t draws = 0;
 };
 
 }// namespace Kataglyphis::VulkanRendererInternals

@@ -162,6 +162,36 @@ constexpr auto materialTextureIndexingLogLine(MaterialTextureIndexing indexing) 
     }
 }
 
+// How a scene's draws can come from the GPU: a call that reads its own count, one that reads every record, or neither.
+enum class IndirectDraws : std::uint8_t { None, Whole, Counted };
+
+// A record names its mesh by its first instance. The switches make a device that has it all draw as lesser ones do.
+constexpr auto indirectDrawsFor(const vk::PhysicalDeviceFeatures &core,
+  const vk::PhysicalDeviceVulkan12Features &features12,
+  bool withoutCount = false,
+  bool without = false) -> IndirectDraws
+{
+    if (without || core.multiDrawIndirect != VK_TRUE || core.drawIndirectFirstInstance != VK_TRUE
+        || features12.bufferDeviceAddress != VK_TRUE) {
+        return IndirectDraws::None;
+    }
+    return withoutCount || features12.drawIndirectCount != VK_TRUE ? IndirectDraws::Whole : IndirectDraws::Counted;
+}
+
+constexpr auto indirectDrawsLogLine(IndirectDraws draws) -> const char *
+{
+    switch (draws) {
+    case IndirectDraws::Counted:
+        return "Occlusion culling: indirect draws that read their count";
+    case IndirectDraws::Whole:
+        return "Occlusion culling: indirect draws of every record, without drawIndirectCount";
+    case IndirectDraws::None:
+    default:
+        return "Occlusion culling: not on this device, which lacks multiDrawIndirect, drawIndirectFirstInstance or "
+               "bufferDeviceAddress";
+    }
+}
+
 // "<stem>.<entry>.spv" becomes "<stem>_uniform_index.<entry>.spv"; None takes it too, as it needs fewer features.
 inline auto materialShaderPath(std::string_view spvPath, MaterialTextureIndexing indexing) -> std::string
 {

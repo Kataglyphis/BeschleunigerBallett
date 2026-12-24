@@ -95,7 +95,9 @@ void Mesh::createVertexBuffer(vk::CommandPool transfer_command_pool, std::span<c
     if (!uploadDeviceLocalBuffer(transfer_command_pool,
           vertexBuffer,
           "mesh vertices",
-          vk::BufferUsageFlagBits::eVertexBuffer | vk::BufferUsageFlagBits::eStorageBuffer,
+          // The occlusion culling copies it into the one buffer an indirect call draws from.
+          vk::BufferUsageFlagBits::eVertexBuffer | vk::BufferUsageFlagBits::eStorageBuffer
+            | vk::BufferUsageFlagBits::eTransferSrc,
           vertices)) {
         spdlog::error("Mesh::createVertexBuffer: upload failed; vertex buffer left unwritten.");
     }
@@ -111,7 +113,8 @@ void Mesh::createIndexBuffer(vk::CommandPool transfer_command_pool,
     if (!uploadDeviceLocalBuffer(transfer_command_pool,
           indexBuffer,
           "mesh indices",
-          vk::BufferUsageFlagBits::eIndexBuffer | vk::BufferUsageFlagBits::eStorageBuffer,
+          vk::BufferUsageFlagBits::eIndexBuffer | vk::BufferUsageFlagBits::eStorageBuffer
+            | vk::BufferUsageFlagBits::eTransferSrc,
           indices.size_bytes(),
           rebase)) {
         spdlog::error("Mesh::createIndexBuffer: upload failed; index buffer left unwritten.");

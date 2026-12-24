@@ -30,10 +30,10 @@ TEST(PushConstantRasterizerUnit, ObjectIndexFollowsTheMatrixAndIsCovered)
 {
     // model (64 bytes), then objectIndex: the shader derives the normal transform from model.
     EXPECT_EQ(offsetof(PushConstantRasterizer, objectIndex), 64U);
-    EXPECT_EQ(sizeof(PushConstantRasterizer), 68U);
+    // An indirect call's records, whose 64-bit address leaves four bytes after the index.
+    EXPECT_EQ(offsetof(PushConstantRasterizer, draws), 72U);
+    EXPECT_EQ(sizeof(PushConstantRasterizer), 80U);
 
-    // The layout pushes sizeof(PushConstantRasterizer) bytes, so objectIndex must fit inside it.
-    EXPECT_GE(sizeof(PushConstantRasterizer), offsetof(PushConstantRasterizer, objectIndex) + sizeof(unsigned int));
 }
 
 TEST(PushConstantRasterizerUnit, FitsTheGuaranteedPushConstantBudget)

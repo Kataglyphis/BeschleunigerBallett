@@ -49,17 +49,47 @@ vk::FrontFace Kataglyphis::VulkanRendererInternals::modelFrontFace(const glm::ma
                                                            : vk::FrontFace::eCounterClockwise;
 }
 
-void Kataglyphis::VulkanRendererInternals::setMeshCulling(vk::CommandBuffer commandBuffer,
-  const Mesh *mesh,
-  vk::FrontFace modelFace)
+Kataglyphis::VulkanRendererInternals::MeshCulling
+  Kataglyphis::VulkanRendererInternals::meshCulling(const Mesh *mesh, vk::FrontFace modelFace)
 {
-    // Culling is dynamic, so every draw sets it: none for a mesh of two sides, else back, on the model's winding.
-    commandBuffer.setCullMode(
-      mesh != nullptr && mesh->drawsBothSides() ? vk::CullModeFlagBits::eNone : vk::CullModeFlagBits::eBack);
     // A pose that mirrors the mesh reverses its winding once more.
     const vk::FrontFace other_face =
       modelFace == vk::FrontFace::eClockwise ? vk::FrontFace::eCounterClockwise : vk::FrontFace::eClockwise;
-    commandBuffer.setFrontFace(mesh != nullptr && mesh->getWinding() == MeshWinding::Reversed ? other_face : modelFace);
+    // None for a mesh of two sides, else back, on the model's winding.
+    return MeshCulling{
+        .mode = mesh != nullptr && mesh->drawsBothSides() ? vk::CullModeFlagBits::eNone : vk::CullModeFlagBits::eBack,
+        .frontFace = mesh != nullptr && mesh->getWinding() == MeshWinding::Reversed ? other_face : modelFace
+    };
+}
+
+void Kataglyphis::VulkanRendererInternals::setMeshCulling(vk::CommandBuffer commandBuffer, const MeshCulling &culling)
+{
+    commandBuffer.setCullMode(culling.mode);
+    commandBuffer.setFrontFace(culling.frontFace);
+}
+
+void Kataglyphis::VulkanRendererInternals::setMeshCulling(vk::CommandBuffer commandBuffer,
+  const Mesh *mesh,
+  vk::FrontFace modelFace)
+{ setMeshCulling(commandBuffer, meshCulling(mesh, modelFace)); }
+
+void Kataglyphis::VulkanRendererInternals::recordMeshDraw(vk::CommandBuffer commandBuffer,
+  vk::PipelineLayout pipelineLayout,
+  vk::ShaderStageFlags pushConstantStages,
+  Mesh &mesh,
+  const glm::mat4 &modelMatrix,
+  uint32_t objectIndex,
+  PushConstantRasterizer &pushConstant)
+{
+    const vk::FrontFace front_face = seedModelPushConstant(pushConstant, modelMatrix);
+    pushMeshConstantsAndCulling(
+      commandBuffer, pipelineLayout, pushConstantStages, pushConstant, objectIndex, &mesh, front_face);
+
+    const vk::Buffer vertex_buffer = mesh.getVertexBuffer();
+    const vk::DeviceSize offset = 0;
+    commandBuffer.bindVertexBuffers(0, 1, &vertex_buffer, &offset);
+    commandBuffer.bindIndexBuffer(mesh.getIndexBuffer(), 0, vk::IndexType::eUint32);
+    commandBuffer.drawIndexed(mesh.getIndexCount(), 1, 0, 0, 0);
 }
 
 Kataglyphis::VulkanRendererInternals::MeshDrawStats Kataglyphis::VulkanRendererInternals::recordSceneMeshDraws(
@@ -135,15 +165,13 @@ unsigned int Kataglyphis::VulkanRendererInternals::recordBlendDraws(vk::CommandB
         Mesh *mesh = scene->findMesh(draw.modelIndex, draw.meshIndex);
         if (mesh == nullptr) { continue; }
 
-        const vk::FrontFace front_face = seedModelPushConstant(pushConstant, scene->getModelMatrix(draw.modelIndex));
-        pushMeshConstantsAndCulling(
-          commandBuffer, pipelineLayout, pushConstantStages, pushConstant, draw.objectIndex, mesh, front_face);
-
-        const vk::Buffer vertex_buffer = mesh->getVertexBuffer();
-        const vk::DeviceSize offset = 0;
-        commandBuffer.bindVertexBuffers(0, 1, &vertex_buffer, &offset);
-        commandBuffer.bindIndexBuffer(mesh->getIndexBuffer(), 0, vk::IndexType::eUint32);
-        commandBuffer.drawIndexed(mesh->getIndexCount(), 1, 0, 0, 0);
+        recordMeshDraw(commandBuffer,
+          pipelineLayout,
+          pushConstantStages,
+          *mesh,
+          scene->getModelMatrix(draw.modelIndex),
+          draw.objectIndex,
+          pushConstant);
         ++drawn;
     }
     return drawn;

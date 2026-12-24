@@ -344,6 +344,7 @@ void Kataglyphis::VulkanDevice::create_logical_device()
       available_features12.shaderSampledImageArrayNonUniformIndexing;
     // Always VK_TRUE here: unusable_reason() rejected every device without it; the upload queue counts its fills on it.
     features12.timelineSemaphore = available_features12.timelineSemaphore;
+    features12.drawIndirectCount = available_features12.drawIndirectCount;
 
     vk::PhysicalDeviceVulkan11Features features11{};
     features11.pNext = &features12;
@@ -366,6 +367,9 @@ void Kataglyphis::VulkanDevice::create_logical_device()
     features2.features.depthClamp = available_features2.features.depthClamp;
     // Selection rejects a device without it: the punctual lights' cube shadow maps are one cube-array view.
     features2.features.imageCubeArray = available_features2.features.imageCubeArray;
+    // indirectDrawsFor picks what the occlusion culling draws with from these two and drawIndirectCount.
+    features2.features.multiDrawIndirect = available_features2.features.multiDrawIndirect;
+    features2.features.drawIndirectFirstInstance = available_features2.features.drawIndirectFirstInstance;
     // OxidANT's loader hands a KTX2 over as blocks only in a family blockSupport counts, which needs its feature on.
     features2.features.textureCompressionBC = available_features2.features.textureCompressionBC;
     features2.features.textureCompressionETC2 = available_features2.features.textureCompressionETC2;
@@ -400,6 +404,11 @@ void Kataglyphis::VulkanDevice::create_logical_device()
       deviceMaterialTextureIndexing == MaterialTextureIndexing::None ? spdlog::level::warn : spdlog::level::info,
       "{}",
       materialTextureIndexingLogLine(deviceMaterialTextureIndexing));
+    deviceIndirectDraws = indirectDrawsFor(available_features2.features,
+      available_features12,
+      antfrastructure::environment::flag("KATAGLYPHIS_NO_DRAW_COUNT"),
+      antfrastructure::environment::flag("KATAGLYPHIS_NO_INDIRECT_DRAWS"));
+    spdlog::info("{}", indirectDrawsLogLine(deviceIndirectDraws));
     deviceMaxSamplerAnisotropy = device_properties.limits.maxSamplerAnisotropy;
     blockSupport = blockSupportFrom(available_features2.features,
       device_properties.limits.maxImageDimension2D,
