@@ -1699,10 +1699,13 @@ TEST(Integration, NoBufferStartsWithinAMaterialOfAMaterialsBuffersEnd)
     ASSERT_EQ(pool_result, vk::Result::eSuccess);
 
     Kataglyphis::GltfLoader loader(device, pool.get());
-    const std::shared_ptr<Kataglyphis::Model> model = loader.loadModel(cubes->string());
-    ASSERT_NE(model, nullptr) << "the four-mesh cube did not load";
+    ASSERT_TRUE(loader.parseCpu(cubes->string())) << "the four-mesh cube did not parse";
+    // The upload empties the loader.
+    const std::size_t materials = loader.getMaterials().size();
+    ASSERT_GT(materials, 0U);
+    const std::shared_ptr<Kataglyphis::Model> model = loader.uploadParsed();
+    ASSERT_NE(model, nullptr) << "the four-mesh cube did not upload";
     ASSERT_EQ(model->getMeshCount(), kMeshes) << "the variant does not hold four meshes";
-    ASSERT_FALSE(loader.getMaterials().empty());
     std::vector<std::uint64_t> starts;
     for (std::size_t mesh = 0; mesh < kMeshes; ++mesh) {
         const auto &description = model->getMesh(mesh)->getObjectDescription();
@@ -1713,8 +1716,8 @@ TEST(Integration, NoBufferStartsWithinAMaterialOfAMaterialsBuffersEnd)
             description.material_address });
     }
     for (std::size_t mesh = 0; mesh < kMeshes; ++mesh) {
-        const std::uint64_t end = model->getMesh(mesh)->getObjectDescription().material_address
-                                  + loader.getMaterials().size() * sizeof(ObjMaterial);
+        const std::uint64_t end =
+          model->getMesh(mesh)->getObjectDescription().material_address + materials * sizeof(ObjMaterial);
         for (const std::uint64_t start : starts) {
             EXPECT_FALSE(start >= end && start < end + sizeof(ObjMaterial))
               << "a buffer starts " << start - end << " bytes behind mesh " << mesh << "'s materials";
