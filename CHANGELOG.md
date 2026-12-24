@@ -16,6 +16,8 @@ the GitHub releases themselves.
 
 - The Windows lane compiles Slang with the release the Linux image pins (ANTfrastructure pin). It took the Vulkan SDK's older
   `slangc`, which refused this project's shaders (run 51454032512).
+- Clang compiles `vulkan.hpp` once, as a header unit (`Src/VulkanHeaderUnit`). As text it counted anew in each of 49
+  modules, and the units that import the renderer ran out of clang-cl's 2 GB of source locations (run 51508797544).
 
 ### Added (2026-12-24, reference pictures from the path tracer)
 
