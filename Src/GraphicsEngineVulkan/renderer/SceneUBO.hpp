@@ -47,7 +47,8 @@ struct SceneUBO
     vec4 cloudAmbientBottom;
     // x: 1 when the skybox's baked maps light the scene (AmbientMaps), y: the prefiltered map's top mip, z: their yaw.
     vec4 iblParams;
-    // x: SSAO strength (0 off), y: the depth of a point infinitely far away, which gtao_nearness measures from; zw unused.
+    // x: SSAO strength (0 off), y: the depth of a point infinitely far away, which gtao_nearness measures from;
+    // z: how far off a contact shadow's caster may stand (0 off); w unused.
     vec4 screenOcclusion;
     // xy: the tile grid's tiles across and down, 0 shading every light (light_tiles.slang); zw unused.
     uvec4 lightTiles;

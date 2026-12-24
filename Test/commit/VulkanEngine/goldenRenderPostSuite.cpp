@@ -749,6 +749,22 @@ std::vector<SeenPoint> seen_points(EngineHarness &harness, uint32_t width, uint3
     return seen;
 }
 
+// CORNER_SCENE in white, rough dielectric cards.
+std::optional<GltfVariant> write_corner_scene()
+{
+    return write_gltf_variant(EMISSIVE_CARD_MODEL, "kataglyphis_corner.gltf", [](auto &gltf) {
+        const nlohmann::json white = {
+            { "pbrMetallicRoughness",
+              { { "baseColorFactor", { 1.0, 1.0, 1.0, 1.0 } },
+                { "metallicFactor", 0.0 },
+                { "roughnessFactor", 1.0 } } },
+        };
+        std::vector<std::pair<std::size_t, nlohmann::json>> nodes;
+        for (const Quad &quad : CORNER_SCENE) { nodes.emplace_back(0U, card_node(quad.centre, quad.u, quad.v)); }
+        make_card_scene(gltf, { white }, nodes);
+    });
+}
+
 // A point near the corner and the light that rays find left there.
 struct CornerPoint
 {
@@ -835,17 +851,7 @@ TEST(GoldenRender, SsaoLeavesACornerTheLightThatRaysFind)
 {
     SKIP_WITHOUT_GPU();
 
-    const auto corner = write_gltf_variant(EMISSIVE_CARD_MODEL, "kataglyphis_corner.gltf", [](auto &gltf) {
-        const nlohmann::json white = {
-            { "pbrMetallicRoughness",
-              { { "baseColorFactor", { 1.0, 1.0, 1.0, 1.0 } },
-                { "metallicFactor", 0.0 },
-                { "roughnessFactor", 1.0 } } },
-        };
-        std::vector<std::pair<std::size_t, nlohmann::json>> nodes;
-        for (const Quad &quad : CORNER_SCENE) { nodes.emplace_back(0U, card_node(quad.centre, quad.u, quad.v)); }
-        make_card_scene(gltf, { white }, nodes);
-    });
+    const auto corner = write_corner_scene();
     ASSERT_TRUE(corner.has_value()) << "could not write the corner scene";
     const std::string corner_path = corner->string();
     const ScopedModelOverride model_override(corner_path.c_str());
@@ -910,6 +916,80 @@ TEST(GoldenRender, SsaoLeavesACornerTheLightThatRaysFind)
         }
     }
     EXPECT_EQ(validation_errors.errorCount(), 0) << "the occlusion logged a validation error";
+}
+
+// The sun stands behind the wall and the maps end before it: the depth alone darkens the floor at the wall's foot, as far
+// out as the walk towards the sun meets the wall, and nothing beyond.
+TEST(GoldenRender, ContactShadowsDarkenTheFloorAtAWallsFootAndNoFurther)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto corner = write_corner_scene();
+    ASSERT_TRUE(corner.has_value()) << "could not write the corner scene";
+    const std::string corner_path = corner->string();
+    const ScopedModelOverride model_override(corner_path.c_str());
+
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    auto &renderer_vars = harness.useForwardRaster();
+    renderer_vars.ssao_strength = 0.0F;
+    auto &scene_vars = harness.settings.scene;
+    scene_vars.shadows_enabled = true;
+    scene_vars.cascaded_shadow_intensity = 1.0F;
+    scene_vars.shadow_distance = 5.0F;
+    scene_vars.directional_light_radiance = 3.0F;
+    scene_vars.directional_light_ambient = 0.05F;
+    scene_vars.directional_light_direction[0] = 0.0F;
+    scene_vars.directional_light_direction[1] = 1.0F;
+    scene_vars.directional_light_direction[2] = -1.0F;
+    scene_vars.camera_fov = 20.0F;
+    harness.camera->set_camera_position(glm::vec3(0.0F, 5.4F, 6.8F));
+    harness.camera->set_orientation(-90.0F, -35.0F);
+    harness.render_frames(WARMUP_FRAMES);
+    const ScopedValidationErrorCounter validation_errors;
+
+    constexpr float REACH = 0.6F;
+    for (const RasterizationMode path : { RasterizationMode::Forward, RasterizationMode::Deferred }) {
+        const char *name = path == RasterizationMode::Forward ? "forward" : "deferred";
+        renderer_vars.rasterizationMode = path;
+        uint32_t width = 0;
+        uint32_t height = 0;
+        const auto capture = [&](float reach) {
+            scene_vars.contact_shadow_length = reach;
+            harness.render_frames(SETTLE_FRAMES);
+            return harness.capture_hdr_frame(width, height);
+        };
+        const std::vector<float> open = capture(0.0F);
+        const std::vector<float> shadowed = capture(REACH);
+        ASSERT_FALSE(harness.renderer->hasDeviceLost());
+        ASSERT_EQ(open.size(), static_cast<std::size_t>(width) * height * 4U);
+        ASSERT_EQ(shadowed.size(), open.size());
+
+        std::size_t near_count = 0;
+        std::size_t far_count = 0;
+        float lightest_near = 0.0F;
+        float darkest_far = 1.0F;
+        for (const SeenPoint &seen : seen_points(harness, width, height)) {
+            if (seen.quad != 0U) { continue; }
+            const float kept = shadowed[seen.pixel * 4U] / open[seen.pixel * 4U];
+            // The share of the walk after which its ray crosses the wall.
+            const float crossing = (seen.point.z + 1.0F) * std::numbers::sqrt2_v<float> / REACH;
+            if (crossing > 0.1F && crossing < 0.5F) {
+                ++near_count;
+                lightest_near = std::max(lightest_near, kept);
+            } else if (crossing > 1.15F) {
+                ++far_count;
+                darkest_far = std::min(darkest_far, kept);
+            }
+        }
+        GTEST_LOG_(INFO) << name << ": the lightest of " << near_count << " near pixels keeps " << lightest_near
+                         << ", the darkest of " << far_count << " far ones " << darkest_far;
+        ASSERT_GT(near_count, 300U) << name;
+        ASSERT_GT(far_count, 300U) << name;
+        EXPECT_LT(lightest_near, 0.3F) << name << ": the wall's foot stays lit";
+        EXPECT_GT(darkest_far, 0.995F) << name << ": the walk darkens the open floor";
+    }
+    EXPECT_EQ(validation_errors.errorCount(), 0) << "the contact shadows logged a validation error";
 }
 
 namespace {

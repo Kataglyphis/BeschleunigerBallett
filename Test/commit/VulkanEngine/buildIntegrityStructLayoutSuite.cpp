@@ -435,7 +435,8 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
         { "SsaoUniforms_std140",
           { { "proj", offsetof(Kataglyphis::VulkanRendererInternals::SsaoUniforms, proj) },
             { "inv_proj", offsetof(Kataglyphis::VulkanRendererInternals::SsaoUniforms, inv_proj) },
-            { "params", offsetof(Kataglyphis::VulkanRendererInternals::SsaoUniforms, params) } },
+            { "params", offsetof(Kataglyphis::VulkanRendererInternals::SsaoUniforms, params) },
+            { "sun", offsetof(Kataglyphis::VulkanRendererInternals::SsaoUniforms, sun) } },
           sizeof(Kataglyphis::VulkanRendererInternals::SsaoUniforms),
           alignof(Kataglyphis::VulkanRendererInternals::SsaoUniforms) },
         // OxidANT's taa.slang, which TemporalStage fills from TemporalUniforms.hpp.

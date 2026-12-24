@@ -1281,6 +1281,10 @@ void GUI::renderLightInspector()
         studioPropertyLabel("Split lambda", "0 splits the cascades evenly, 1 logarithmically");
         studioSlider(
           "##split_lambda", &guiSceneSharedVars.cascade_split_lambda, kMinUnitSetting, kMaxUnitSetting, "%.2f");
+        studioPropertyLabel("Contact",
+          "Shadows where things touch, from the depth: how far off a caster may stand, in scene units; 0 draws none");
+        studioSlider(
+          "##contact", &guiSceneSharedVars.contact_shadow_length, kMinUnitSetting, kMaxUnitSetting, "%.2f");
         endStudioProperties();
     }
     studioEndDisabled();

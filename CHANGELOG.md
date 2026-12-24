@@ -12,6 +12,12 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Added (2026-12-24, contact shadows)
+
+- **Contact shadows**, off by default: SHADOWS has "Contact", how far off a caster may stand. A short walk over the depth
+  towards the sun darkens what the shadow maps' texels are too coarse for, in both raster paths. The walk is OxidANT's
+  `contact_shadow.slang`. SSAO's pass runs it and shares its blur, so its two targets are RGBA16F now.
+
 ### Added (2026-12-24, glTF's index of refraction and specular)
 
 - **`KHR_materials_ior` and `KHR_materials_specular`** in all four shading paths: glass, plastic and varnish reflect as

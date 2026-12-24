@@ -122,6 +122,8 @@ export struct GUISceneSharedVars
     // only for a camera that sits close to its subject, where it does help
     // (1.52 -> 1.01 cm/texel at 0.35). See the table in CascadedShadowMap.cpp.
     float cascade_split_lambda = 0.f;
+    // OxidANT's ShadowSettings::contact: how far off the caster of a contact shadow may stand, in scene units; 0 draws none.
+    float contact_shadow_length = 0.0F;
     // Labels of kShadowMapResolutions, in the same order; index i's label
     // must always read as the pixel count shadowResolutionForIndex(i)
     // returns (pinned by ShadowResolutionUnit.EveryComboLabelMatchesThePixelCount).

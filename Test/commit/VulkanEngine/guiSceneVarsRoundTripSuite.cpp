@@ -43,6 +43,7 @@ GUISceneSharedVars makeNonDefaultVars()
     vars.cascaded_shadow_intensity = 0.125F;
     vars.shadow_distance = 42.0F;
     vars.cascade_split_lambda = 0.75F;
+    vars.contact_shadow_length = 0.25F;
     vars.cloud_num_march_steps = 16;
     vars.cloud_num_march_steps_to_light = 5;
     vars.cloud_density_multiplier = 0.11F;
@@ -132,6 +133,7 @@ TEST(GuiSceneVarsRoundTrip, ShadowControlsArrive)
     EXPECT_FLOAT_EQ(destination.cascaded_shadow_intensity, source.cascaded_shadow_intensity);
     EXPECT_FLOAT_EQ(destination.shadow_distance, source.shadow_distance);
     EXPECT_FLOAT_EQ(destination.cascade_split_lambda, source.cascade_split_lambda);
+    EXPECT_FLOAT_EQ(destination.contact_shadow_length, source.contact_shadow_length);
     EXPECT_EQ(destination.shadow_map_res_index, source.shadow_map_res_index);
 }
 

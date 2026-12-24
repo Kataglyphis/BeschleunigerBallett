@@ -138,6 +138,7 @@
   {"test": "GoldenRender.BloomSpreadsABrightCardsEnergyAndConservesIt", "twin": "headless.rs::bloom_adds_energy_around_bright_sources"},
   {"test": "GoldenRender.SsaoDarkensTheAmbientLightAndNeverTheDirectLight", "twin": "headless.rs::ssao_darkens_the_ambient_light_and_never_the_direct_light"},
   {"test": "GoldenRender.SsaoLeavesACornerTheLightThatRaysFind", "twin": "ambient_occlusion.rs::a_corner_darkens_as_rays_find_it_and_nothing_before_it_does"},
+  {"test": "GoldenRender.ContactShadowsDarkenTheFloorAtAWallsFootAndNoFurther", "twin": "ambient_occlusion.rs::contact_shadows_darken_the_floor_at_a_walls_foot_and_no_further"},
   {"test": "GoldenRender.SsaoKeepsTheForwardPassesPickBetweenCoplanarSurfaces", "reason": "gap: a depth tie on the forward path covers the same surface with SSAO on and off"},
   {"test": "GoldenRender.DeferredAndForwardPickTheSameCoplanarSurface", "reason": "gap: a depth tie covers the same surface on the forward and deferred paths"},
   {"test": "GoldenRender.ANearerSurfaceFarAwayIsNoTie", "twin": "depth_ties.rs::a_nearer_surface_far_away_is_no_tie"},
