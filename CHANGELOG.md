@@ -14,6 +14,8 @@ the GitHub releases themselves.
 
 ### Added (2026-12-24, small engine work)
 
+- **GPU-assisted validation now sees a read one past a mesh's last material.** A Debug build leaves a gap behind every
+  allocation. Before, such a read fell in the next buffer and only a golden's pixels could show it.
 - **The chip in the scene's corner shows a load in flight**, as OxidANT's does: the scene's name, the stage and a moving
   bar. Both it and the status bar now say `uploading` before the upload, which a load waits two frames for.
 - **A RenderDoc or Nsight capture names the editor's own objects too** (`imgui vertices`, `imgui texture`), and a mesh's

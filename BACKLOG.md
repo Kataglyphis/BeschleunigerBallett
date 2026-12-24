@@ -330,10 +330,6 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
   eight took 571 s of ctest in CI, 607 s against 319 s without GPU-AV on 6 aarch64 cores. The other GPU tests read the
   same buffers through other paths (clouds, sky, picking, hot reload); a monthly dispatch over every GPU test with
   `VK_KHRONOS_VALIDATION_GPUAV_ENABLE=1` would cost about twice clang-tests' GPU run.
-- **[P3] Bound-checked material reads.** GPU-AV reports only a read outside every buffer: a planted read one past
-  each mesh's last material went unreported, and only the goldens' pixels caught it. A debug-only check of the
-  material index against a per-object material count in `fetch_material`, or a guard region after each materials
-  buffer, would catch an off-by-one read in scenes the goldens do not cover.
 
 - **[P3] The renderer pair on more devices.** The comparison's mean ratio band is 0.9-1.1 since both renderers draw
   the golden's view (116.88 against 117.06 on aarch64 llvmpipe). Measure x64 and Windows lavapipe and the host GPU,

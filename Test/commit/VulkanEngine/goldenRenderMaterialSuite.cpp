@@ -18,6 +18,7 @@ import kataglyphis.vulkan.command_buffer_manager;
 import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.gltf_loader;
 import kataglyphis.vulkan.model;
+import kataglyphis.vulkan.obj_material;
 import kataglyphis.vulkan.renderer;
 import kataglyphis.vulkan.texture;
 import kataglyphis.vulkan.upload_route;
@@ -1672,6 +1673,56 @@ TEST(Integration, AModelsMeshesUploadInTheSubmitItsTexturesTake)
     }
     model->cleanUp();
 }
+
+#ifndef NDEBUG
+// One past a mesh's last material lay in the next mesh's vertices, a read GPU-AV has nothing to say about.
+TEST(Integration, NoBufferStartsWithinAMaterialOfAMaterialsBuffersEnd)
+{
+    SKIP_WITHOUT_GPU();
+
+    constexpr std::size_t kMeshes = 4;
+    const auto cubes = write_gltf_variant(
+      "Models/GltfTest/cube_textured.gltf", "kataglyphis_four_mesh_gap_cube.gltf", [](nlohmann::json &gltf) {
+          const nlohmann::json primitive = gltf["meshes"][0]["primitives"][0];
+          for (std::size_t copy = 1; copy < kMeshes; ++copy) { gltf["meshes"][0]["primitives"].push_back(primitive); }
+      });
+    ASSERT_TRUE(cubes.has_value()) << "could not write the four-mesh cube";
+
+    ScopedModelOverride rig(SHADOW_RIG_MODEL);
+    EngineHarness harness;
+    const std::shared_ptr<Kataglyphis::VulkanDevice> device = harness.renderer->sharedDevice();
+    if (!device->supportsBufferDeviceAddress()) { GTEST_SKIP() << "the device gives buffers no address"; }
+    vk::CommandPoolCreateInfo pool_info{};
+    pool_info.flags = vk::CommandPoolCreateFlagBits::eResetCommandBuffer;
+    pool_info.queueFamilyIndex = static_cast<uint32_t>(device->getQueueFamilies().graphics_family);
+    auto [pool_result, pool] = device->getLogicalDevice().createCommandPoolUnique(pool_info);
+    ASSERT_EQ(pool_result, vk::Result::eSuccess);
+
+    Kataglyphis::GltfLoader loader(device, pool.get());
+    const std::shared_ptr<Kataglyphis::Model> model = loader.loadModel(cubes->string());
+    ASSERT_NE(model, nullptr) << "the four-mesh cube did not load";
+    ASSERT_EQ(model->getMeshCount(), kMeshes) << "the variant does not hold four meshes";
+    ASSERT_FALSE(loader.getMaterials().empty());
+    std::vector<std::uint64_t> starts;
+    for (std::size_t mesh = 0; mesh < kMeshes; ++mesh) {
+        const auto &description = model->getMesh(mesh)->getObjectDescription();
+        starts.insert(starts.end(),
+          { description.vertex_address,
+            description.index_address,
+            description.material_index_address,
+            description.material_address });
+    }
+    for (std::size_t mesh = 0; mesh < kMeshes; ++mesh) {
+        const std::uint64_t end = model->getMesh(mesh)->getObjectDescription().material_address
+                                  + loader.getMaterials().size() * sizeof(ObjMaterial);
+        for (const std::uint64_t start : starts) {
+            EXPECT_FALSE(start >= end && start < end + sizeof(ObjMaterial))
+              << "a buffer starts " << start - end << " bytes behind mesh " << mesh << "'s materials";
+        }
+    }
+    model->cleanUp();
+}
+#endif
 
 // Each fill was fence-waited on the graphics queue, so a load waited out the frames in flight ahead of it.
 TEST(Integration, AModelUploadSubmitsWithoutTheCpuWaitingForTheGpu)
