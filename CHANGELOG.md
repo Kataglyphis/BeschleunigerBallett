@@ -12,6 +12,17 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Added (2026-12-25, the white furnace under the Sun)
+
+- A golden checks that the Sun sends no light into the path tracer's white furnace. The furnace goldens had it off, so
+  they would have passed with it.
+
+### Changed (2026-12-25, cut-out textures in the distance)
+
+- **Leaves, grass and fences no longer thin out or vanish with distance.** OxidANT scales the mips of a MASK material's
+  texture until as much of each passes the cut as of the full image. A texture that an opaque material uses as well is
+  then held twice.
+
 ### Added (2026-12-24, occlusion culling)
 
 - **The raster modes can skip meshes that nearer surfaces hide.** The Renderer tab's new "Occlusion" is off by default.

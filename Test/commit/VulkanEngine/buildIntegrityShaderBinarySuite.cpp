@@ -496,7 +496,10 @@ TEST(BuildIntegrity, TheShadersARaspberryPi5LoadsKeepToItsFeaturesAndLimits)
         const std::string entry = fs::path(spv.stem()).extension().string();
         // Ray tracing is off there, and path tracing with it; the uniform-index twins need the array too.
         const bool ray_tracing_stage = info->execution_model >= 5313 && info->execution_model <= 5318;
-        if (ray_tracing_stage || relative.starts_with("path_tracing/") || stem.ends_with("_uniform_index")) {
+        // The draws of one indirect call share their textures, so indirectDrawsFor offers none there.
+        const bool indirect = entry.ends_with("_indirect");
+        if (ray_tracing_stage || indirect || relative.starts_with("path_tracing/")
+            || stem.ends_with("_uniform_index")) {
             continue;
         }
         if (sourceExists(spv.parent_path() / (stem + kTwinSuffix + entry + ".spv"))) {

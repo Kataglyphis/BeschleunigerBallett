@@ -13,6 +13,7 @@
 
 #include "oxidant_bridge/scene_tools.h"
 
+import kataglyphis.shared.frontend.key_bindings;
 import kataglyphis.shared.imgui.style;
 
 namespace Kataglyphis::Frontend {
@@ -27,11 +28,14 @@ namespace {
 
     ox::ToolPointer pointerOver(ImVec2 min, ImVec2 max, float scale)
     {
+        constexpr ImGuiMouseButton kPick = imguiButtonOf(Control::Pick);
+        constexpr ImGuiMouseButton kLook = imguiButtonOf(Control::Look);
+        static_assert(kPick >= 0 && kLook >= 0, "the table binds the pick and the look to mouse buttons");
         const ImGuiIO &io = ImGui::GetIO();
         const bool known = ImGui::IsMousePosValid();
         // Free of windows, popups and a look, whose cursor is hidden.
         const bool free = !io.WantCaptureMouse && ImGui::GetCurrentContext()->HoveredWindow == nullptr
-                          && !ImGui::IsMouseDown(ImGuiMouseButton_Right);
+                          && !ImGui::IsMouseDown(kLook);
         const float threshold = io.MouseDragThreshold;
         // The dock splitters lie on the scene's edges.
         const float edge = kSplitterThickness * scale;
@@ -39,10 +43,10 @@ namespace {
         return ox::ToolPointer{ .known = known,
             .at = { (io.MousePos.x - min.x) / scale, (io.MousePos.y - min.y) / scale },
             .over_scene = known && free && inside.Contains(io.MousePos),
-            .pressed = ImGui::IsMouseClicked(ImGuiMouseButton_Left),
-            .down = ImGui::IsMouseDown(ImGuiMouseButton_Left),
-            .clicked = ImGui::IsMouseReleased(ImGuiMouseButton_Left)
-                       && io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] < threshold * threshold };
+            .pressed = ImGui::IsMouseClicked(kPick),
+            .down = ImGui::IsMouseDown(kPick),
+            .clicked = ImGui::IsMouseReleased(kPick)
+                       && io.MouseDragMaxDistanceSqr[kPick] < threshold * threshold };
     }
 
     /// A line's colour and width at UI scale 1.

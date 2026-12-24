@@ -1233,6 +1233,19 @@ TEST(GoldenRender, PathTracingRestartAndTheFurnaceFollowTheEditor)
     const std::vector<float> scene = harness.capture_hdr_frame(width, height);
     EXPECT_EQ(harness.feedback.pathTracingAccumulatedSamples, 1U) << "leaving the furnace kept the furnace's mean";
     EXPECT_LT(hdr_difference(first, scene).largest, 1.0e-6) << "the scene did not come back after the furnace";
+
+    // After one segment a card shows only what shadow rays bring, and the furnace sends none, however bright the Sun.
+    ASSERT_GT(harness.settings.scene.directional_light_radiance, 0.0F);
+    renderer_vars.pathTracingMaxBounces = 1;
+    const auto centre = [&] {
+        return mean_hdr_in_square(first_frame_after_restart(), width, width / 2U, height / 2U, 24U);
+    };
+    const double sunlit = centre();
+    renderer_vars.pathTracingFurnace = true;
+    const double in_furnace = centre();
+    GTEST_LOG_(INFO) << "the card's sunlight after one segment: " << sunlit << ", in the furnace " << in_furnace;
+    EXPECT_GT(sunlit, 0.01) << "the Sun does not reach the card, so the furnace proves nothing";
+    EXPECT_EQ(in_furnace, 0.0) << "the Sun lights the white furnace";
     ASSERT_FALSE(harness.renderer->hasDeviceLost());
 }
 

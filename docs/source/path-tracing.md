@@ -425,7 +425,8 @@ dramatically.
   when it is off. Each break fails it: a Restart that resets nothing
   leaves 5 samples after it and a frame 0.935 away from the first; a key
   without the toggle keeps 2 samples across it both ways, its corner then
-  0.53-0.58 instead of 1.
+  0.53-0.58 instead of 1. With the Sun on,
+  one segment in the furnace leaves the card black.
 - `PathTracingRestartsWhenATransformUpdatesTheTlasInTheFrame` - a GUI move of
   the shadow rig at 1 spp must update the TLAS in the next frame's command
   buffer (one update, no build, no device drain, no validation error) and leave

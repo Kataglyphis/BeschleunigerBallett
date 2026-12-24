@@ -330,8 +330,12 @@ TEST(BuildIntegrity, MaterialShaderTwinsWrapTheirBaseAndEveryMaterialPipelinePic
         EXPECT_GE(exports, 9U) << "found only " << exports << " " << kind.constant << " export(s) under "
                                << slang_root.string();
     }
-    // materialShaderPath may answer either name for any path it is given.
-    EXPECT_EQ(kinds[0].twinned, kinds[1].twinned) << "a material entry has one kind of twin and not the other";
+    // materialShaderPath may answer either name for any path it is given, but no indirect call has a set for each draw.
+    std::set<std::string> drawn_directly = kinds[0].twinned;
+    const std::size_t indirect =
+      std::erase_if(drawn_directly, [](const std::string &name) { return name.ends_with("_indirect"); });
+    EXPECT_EQ(indirect, 3U) << "forward's two fragment entries and the G-buffer's have an indirect form";
+    EXPECT_EQ(drawn_directly, kinds[1].twinned) << "a material entry has one kind of twin and not the other";
     const std::set<std::string> &twinned = kinds[0].twinned;
 
     // A twinned literal outside materialShaderPath( loads the non-uniform module on every device.
