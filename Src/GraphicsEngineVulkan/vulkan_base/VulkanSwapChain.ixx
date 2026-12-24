@@ -4,6 +4,8 @@
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
+#include "vulkan_base/DisplayHdr.hpp"
+
 export module kataglyphis.vulkan.swapchain;
 
 import kataglyphis.vulkan.device;
@@ -34,6 +36,8 @@ class VulkanSwapChain
     // Whether the surface takes HDR colours, and whether the chain was asked for them; one without them stays SDR.
     bool offersHdr() const { return hdr_offered; };
     bool hdrRequested() const { return hdr_requested; };
+    // The window hangs on an HDR display now and did not when the chain was made, or the other way round.
+    [[nodiscard]] bool displayChanged();
     // What the chain was created for; the mode is what the surface granted (Fifo when nothing uncapped was offered).
     bool vsyncRequested() const { return vsync_requested; };
     vk::PresentModeKHR getPresentMode() const { return present_mode; };
@@ -61,6 +65,8 @@ class VulkanSwapChain
     vk::Format sdr_format{ vk::Format::eB8G8R8A8Unorm };
     bool hdr_offered{ false };
     bool hdr_requested{ false };
+    DisplayHdr display;
+    bool display_shows_hdr{ true };
     vk::PresentModeKHR present_mode{ vk::PresentModeKHR::eFifo };
 
     // Destroys the per-image views without touching the swapchain handle, so
