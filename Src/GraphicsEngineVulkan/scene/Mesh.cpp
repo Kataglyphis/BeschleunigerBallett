@@ -2,6 +2,7 @@
 #include <memory>
 
 #include "spdlog/spdlog.h"
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <glm/ext/matrix_float4x4.hpp>
@@ -41,7 +42,8 @@ Mesh::Mesh(const std::shared_ptr<VulkanDevice> &in_device,
   std::span<const unsigned int> materialIndex,
   std::span<const ObjMaterial> materials,
   uint32_t firstVertex,
-  UploadBatch *batch)
+  UploadBatch *batch,
+  std::size_t index)
   : vertex_count(static_cast<uint32_t>(vertices.size())), index_count(static_cast<uint32_t>(indices.size())),
     device(in_device), uploadBatch(batch)
 {
@@ -59,10 +61,10 @@ Mesh::Mesh(const std::shared_ptr<VulkanDevice> &in_device,
     has_masked_material = Kataglyphis::blasGeometryNeedsAnyHit(materials);
 
     object_description = ObjectDescription{};
-    createVertexBuffer(transfer_command_pool, vertices);
-    createIndexBuffer(transfer_command_pool, indices, firstVertex);
-    createMaterialIDBuffer(transfer_command_pool, materialIndex);
-    createMaterialBuffer(transfer_command_pool, materials);
+    createVertexBuffer(transfer_command_pool, vertices, index);
+    createIndexBuffer(transfer_command_pool, indices, firstVertex, index);
+    createMaterialIDBuffer(transfer_command_pool, materialIndex, index);
+    createMaterialBuffer(transfer_command_pool, materials, index);
 
     // Release the shared staging buffer now, not at mesh destruction; a moved mesh must not name the batch.
     vulkanBufferManager.cleanUp();
@@ -90,11 +92,13 @@ Mesh::Mesh(const std::shared_ptr<VulkanDevice> &in_device,
 
 Mesh::~Mesh() = default;
 
-void Mesh::createVertexBuffer(vk::CommandPool transfer_command_pool, std::span<const Vertex> vertices)
+void Mesh::createVertexBuffer(vk::CommandPool transfer_command_pool,
+  std::span<const Vertex> vertices,
+  std::size_t index)
 {
     if (!uploadDeviceLocalBuffer(transfer_command_pool,
           vertexBuffer,
-          "mesh vertices",
+          debug::ObjectName("mesh vertices", index),
           vk::BufferUsageFlagBits::eVertexBuffer | vk::BufferUsageFlagBits::eStorageBuffer,
           vertices)) {
         spdlog::error("Mesh::createVertexBuffer: upload failed; vertex buffer left unwritten.");
@@ -103,14 +107,15 @@ void Mesh::createVertexBuffer(vk::CommandPool transfer_command_pool, std::span<c
 
 void Mesh::createIndexBuffer(vk::CommandPool transfer_command_pool,
   std::span<const uint32_t> indices,
-  uint32_t firstVertex)
+  uint32_t firstVertex,
+  std::size_t index)
 {
     const auto rebase = [indices, firstVertex](void *staging) {
         rebaseIndices(indices, firstVertex, std::span(static_cast<uint32_t *>(staging), indices.size()));
     };
     if (!uploadDeviceLocalBuffer(transfer_command_pool,
           indexBuffer,
-          "mesh indices",
+          debug::ObjectName("mesh indices", index),
           vk::BufferUsageFlagBits::eIndexBuffer | vk::BufferUsageFlagBits::eStorageBuffer,
           indices.size_bytes(),
           rebase)) {
@@ -118,24 +123,28 @@ void Mesh::createIndexBuffer(vk::CommandPool transfer_command_pool,
     }
 }
 
-void Mesh::createMaterialIDBuffer(vk::CommandPool transfer_command_pool, std::span<const unsigned int> materialIndex)
+void Mesh::createMaterialIDBuffer(vk::CommandPool transfer_command_pool,
+  std::span<const unsigned int> materialIndex,
+  std::size_t index)
 {
     // Read as a storage buffer, never bound as an index buffer.
     if (!uploadDeviceLocalBuffer(transfer_command_pool,
           materialIdsBuffer,
-          "mesh material ids",
+          debug::ObjectName("mesh material ids", index),
           vk::BufferUsageFlagBits::eStorageBuffer,
           materialIndex)) {
         spdlog::error("Mesh::createMaterialIDBuffer: upload failed; material-ID buffer left unwritten.");
     }
 }
 
-void Mesh::createMaterialBuffer(vk::CommandPool transfer_command_pool, std::span<const ObjMaterial> materials)
+void Mesh::createMaterialBuffer(vk::CommandPool transfer_command_pool,
+  std::span<const ObjMaterial> materials,
+  std::size_t index)
 {
     // Read as a storage buffer, never bound as an index buffer.
     if (!uploadDeviceLocalBuffer(transfer_command_pool,
           materialsBuffer,
-          "mesh materials",
+          debug::ObjectName("mesh materials", index),
           vk::BufferUsageFlagBits::eStorageBuffer,
           materials)) {
         spdlog::error("Mesh::createMaterialBuffer: upload failed; materials buffer left unwritten.");

@@ -41,6 +41,7 @@ import kataglyphis.vulkan.adapter_choices;
 import kataglyphis.vulkan.debug;
 import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.gltf_loader;
+import kataglyphis.vulkan.imgui_functions;
 import kataglyphis.vulkan.oxidant_diagnostics;
 import kataglyphis.vulkan.quality_preset;
 import kataglyphis.vulkan.queue_family_indices;
@@ -2092,6 +2093,10 @@ void GUI::create_gui_context(Window *frontend_window,
     init_info.CheckVkResultFn = VK_NULL_HANDLE;
     init_info.PipelineInfoMain.MSAASamples = VK_SAMPLE_COUNT_1_BIT;
 
+    if (!ImGui_ImplVulkan_LoadFunctions(
+          init_info.ApiVersion, init_info.Device, &Kataglyphis::imguiVulkanFunction, init_info.Instance)) {
+        vkFail("Failed to load the Vulkan functions Dear ImGui draws with!");
+    }
     ImGui_ImplVulkan_Init(&init_info);
 }
 

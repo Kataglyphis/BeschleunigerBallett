@@ -14,6 +14,8 @@ the GitHub releases themselves.
 
 ### Added (2026-12-24, small engine work)
 
+- **A RenderDoc or Nsight capture names the editor's own objects too** (`imgui vertices`, `imgui texture`), and a mesh's
+  buffers by their mesh (`mesh vertices 3`). Before, every mesh shared four names.
 - **A new render scale no longer stalls the GPU**, nor does a switch between raster, ray tracing and path tracing. Auto
   scale took a full stop at each step. The old targets now wait for the frames that read them, so for those few frames
   both sizes hold memory. The switch between forward and deferred still waits, to never hold both.
