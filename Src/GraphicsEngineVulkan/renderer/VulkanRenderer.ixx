@@ -6,6 +6,7 @@ module;
 #include "renderer/TemporalScene.hpp"
 #include "scene/light/punctual_light/TileLightGrid.hpp"
 #include "scene/sky_box/SkyUniforms.hpp"
+#include "scene/sky_box/SkyVisibility.hpp"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -143,6 +144,8 @@ class VulkanRenderer
     bool hasDeviceLost() const { return device_lost_detected; }
     // Grades the picture with this table from the next frame on; false, and the last one stays, when it cannot.
     bool setColorTable(const LoadedColorTable &table);
+    // True once the scene's sky visibility is baked and lights the raster and ray-traced frames.
+    bool hasSkyVisibility() const { return skyVisibilityBound; }
     // No skybox faces loaded, so the sky is OxidANT's procedural gradient baked into the cubemap.
     bool skyIsAnalytic() const { return skyBox.usesAnalyticSky(); }
     // True once any frame has hit a fatal (non-recoverable) error - a failed
@@ -284,6 +287,9 @@ class VulkanRenderer
     void ensureTemporalTargets();
     // Unlike them, once made the fog's volume stays: its size follows no window.
     void ensureFogVolume();
+    // The scene's sky visibility: starts its bake, binds it once it is in and places it in this frame's SceneUBO.
+    void updateSkyVisibility();
+    bool bindSkyVisibility(const BakedSkyVisibility &baked);
     [[nodiscard]] bool ensureCloudTargets();
     [[nodiscard]] bool prepassDepthNeeded() const;
     // The forward pass draws over SSAO's prepass depth this frame, instead of its own depth buffer.
@@ -654,6 +660,11 @@ class VulkanRenderer
     std::unique_ptr<Texture> colorTable;
     uint32_t colorTableSize{ 0 };
     bool makeColorTable(const LoadedColorTable &table);
+
+    // How much sky each place in the scene sees, one texel until a bake is in, and the bake it is of.
+    std::unique_ptr<Texture> skyVisibility;
+    std::shared_ptr<SkyVisibilityBake> skyVisibilityBake;
+    bool skyVisibilityBound{ false };
 
     DescriptorSetGroup postDescriptors;
     void create_post_descriptor_resources();

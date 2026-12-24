@@ -66,6 +66,7 @@ GUISceneSharedVars makeNonDefaultVars()
     vars.shadows_enabled = false;
     vars.punctual_shadows_enabled = false;
     vars.skybox_enabled = false;
+    vars.sky_visibility_enabled = false;
     vars.atmosphere_enabled = true;
     vars.atmosphere_haze = 4.5F;
     vars.atmosphere_distance = 12.5F;

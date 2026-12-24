@@ -4,6 +4,8 @@
 #include "common/HostDeviceGlmAliases.hpp"
 #include "common/host_device_shared_vars.hpp"
 
+#include <array>
+
 #include <glm/gtc/matrix_transform.hpp>
 namespace Kataglyphis::VulkanRendererInternals {
 
@@ -58,5 +60,7 @@ struct SceneUBO
     // The sunlit ground's radiance under a photo sky, 0 where the bake holds a ground; .w is filler.
     vec4 skyGround;
     FogParams fog;
+    // sky_visibility.slang's SkyVisibilityGrid: three rows into the grid, then its edges and a cell's, 0 for no grid.
+    std::array<vec4, 4> skyVisibility;
 };
 }// namespace Kataglyphis::VulkanRendererInternals

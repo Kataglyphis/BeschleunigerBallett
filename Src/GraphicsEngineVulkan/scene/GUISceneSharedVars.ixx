@@ -160,6 +160,8 @@ export struct GUISceneSharedVars
 
     // Skybox
     bool skybox_enabled = true;
+    // The sky lights a place only as far as the scene lets it see the sky; on, as OxidANT's renderer.
+    bool sky_visibility_enabled = true;
     // OxidANT's AtmosphereSettings: the sky computed from the sun and the air in the photo's place.
     bool atmosphere_enabled = false;
     float atmosphere_haze = 1.0F;

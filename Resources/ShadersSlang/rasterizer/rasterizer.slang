@@ -111,7 +111,8 @@ float4 fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, bool isFrontFa
                      * scene_screen_occlusion(sceneUBO, int2(In.svPosition.xy), In.svPosition.z,
                                               material.alphaMode == ALPHA_BLEND)
                      * scene_cloud_ambient(sceneUBO, In.worldPosition, N)
-                     * scene_sky_ambient(sceneUBO, N, V, albedo, metallic, roughness, reflectance, energy);
+                     * scene_sky_ambient(sceneUBO, In.worldPosition, N, V, albedo, metallic, roughness,
+                                         reflectance, energy);
 
     // Emitted light is not shadowed.
     return float4(through_fog(sceneUBO, surface_lighting(sunDirect, sunVisibility, sceneUBO.cascadedShadowIntensity,

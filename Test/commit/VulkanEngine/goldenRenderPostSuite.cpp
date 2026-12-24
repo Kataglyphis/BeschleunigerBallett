@@ -994,6 +994,104 @@ TEST(GoldenRender, ContactShadowsDarkenTheFloorAtAWallsFootAndNoFurther)
 
 namespace {
 
+// A white floor of 4 by 4, alone or between walls 4 high that face it.
+std::optional<GltfVariant> write_courtyard_scene(bool walled)
+{
+    return write_gltf_variant(
+      EMISSIVE_CARD_MODEL, walled ? "kataglyphis_courtyard.gltf" : "kataglyphis_open_floor.gltf", [walled](auto &gltf) {
+          const nlohmann::json grey = {
+              { "pbrMetallicRoughness",
+                { { "baseColorFactor", { 0.5, 0.5, 0.5, 1.0 } },
+                  { "metallicFactor", 0.0 },
+                  { "roughnessFactor", 1.0 } } },
+          };
+          // The card's front is towards cross(u, v), and its corners lie half of each away.
+          const glm::vec3 up(0.0F, 4.0F, 0.0F);
+          std::vector<std::pair<std::size_t, nlohmann::json>> nodes = {
+              { 0U, card_node(glm::vec3(0.0F), glm::vec3(0.0F, 0.0F, 4.0F), glm::vec3(4.0F, 0.0F, 0.0F)) },
+          };
+          for (const glm::vec3 &inwards : { glm::vec3(1.0F, 0.0F, 0.0F),
+                 glm::vec3(-1.0F, 0.0F, 0.0F),
+                 glm::vec3(0.0F, 0.0F, 1.0F),
+                 glm::vec3(0.0F, 0.0F, -1.0F) }) {
+              if (!walled) { break; }
+              const glm::vec3 along = glm::cross(glm::vec3(0.0F, 1.0F, 0.0F), inwards) * 4.0F;
+              nodes.emplace_back(0U, card_node(glm::vec3(0.0F, 2.0F, 0.0F) - 2.0F * inwards, along, up));
+          }
+          make_card_scene(gltf, { grey }, nodes);
+      });
+}
+
+// Draws until the scene's sky visibility is baked and bound.
+bool render_until_the_sky_visibility_is_in(EngineHarness &harness)
+{
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::minutes(2);
+    while (!harness.renderer->hasSkyVisibility()) {
+        if (std::chrono::steady_clock::now() > deadline) { return false; }
+        harness.render_frames(1);
+    }
+    return true;
+}
+
+}// namespace
+
+// Straight down between the walls: the sky alone lights the floor, and only as far as the walls let it.
+TEST(GoldenRender, TheSkyLightsACourtyardOnlyAsFarAsItsWallsLetIt)
+{
+    SKIP_WITHOUT_GPU();
+
+    for (const bool walled : { true, false }) {
+        const auto file = write_courtyard_scene(walled);
+        ASSERT_TRUE(file.has_value()) << "could not write the scene";
+        const std::string path = file->string();
+        const ScopedModelOverride model_override(path.c_str());
+
+        EngineHarness harness;
+        SKIP_WITHOUT_FRAME_CAPTURE(harness);
+        auto &renderer_vars = harness.useForwardRaster();
+        auto &scene_vars = harness.settings.scene;
+        scene_vars.shadows_enabled = false;
+        scene_vars.directional_light_radiance = 0.0F;
+        scene_vars.directional_light_ambient = 1.0F;
+        scene_vars.camera_fov = 40.0F;
+        harness.camera->set_camera_position(glm::vec3(0.0F, 3.0F, 0.0F));
+        harness.camera->set_orientation(-90.0F, -89.0F);
+        harness.render_frames(WARMUP_FRAMES);
+        const ScopedValidationErrorCounter validation_errors;
+
+        for (const RasterizationMode mode : { RasterizationMode::Forward, RasterizationMode::Deferred }) {
+            const std::string name = std::string(walled ? "walled, " : "open, ")
+                                     + (mode == RasterizationMode::Forward ? "forward" : "deferred");
+            renderer_vars.rasterizationMode = mode;
+            uint32_t width = 0;
+            uint32_t height = 0;
+            const auto floor_light = [&](bool visibility) {
+                scene_vars.sky_visibility_enabled = visibility;
+                if (visibility && !render_until_the_sky_visibility_is_in(harness)) { return 0.0; }
+                harness.render_frames(SETTLE_FRAMES);
+                const std::vector<float> frame = harness.capture_hdr_frame(width, height);
+                double sum = 0.0;
+                for (std::size_t at = 1; at < frame.size(); at += 4U) { sum += frame[at]; }
+                return frame.empty() ? 0.0 : sum / (static_cast<double>(frame.size()) / 4.0);
+            };
+            const double unhidden = floor_light(false);
+            const double hidden = floor_light(true);
+            ASSERT_FALSE(harness.renderer->hasDeviceLost());
+            GTEST_LOG_(INFO) << name << ": " << unhidden << " without the grid, " << hidden << " through it";
+            ASSERT_GT(unhidden, 0.0) << name;
+            ASSERT_GT(hidden, 0.0) << name << ": the bake never came in";
+            if (walled) {
+                EXPECT_LT(hidden, 0.75 * unhidden) << name << ": the walls hide nothing";
+            } else {
+                EXPECT_NEAR(hidden, unhidden, 0.03 * unhidden) << name << ": an open floor lost light";
+            }
+        }
+        EXPECT_EQ(validation_errors.errorCount(), 0) << "the sky visibility logged a validation error";
+    }
+}
+
+namespace {
+
 constexpr float COPLANAR_DISTANCE = 3.0F;
 
 // The green quad takes the red one's vertices: one depth, drawn second, both rough dielectrics the Sun lights.

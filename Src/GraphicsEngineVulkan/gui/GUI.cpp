@@ -1418,6 +1418,9 @@ void GUI::renderSkyInspector()
     if (beginStudioProperties("##environment", propertyLabelWidth())) {
         studioPropertyLabel("Ambient", "How strongly the sky lights the scene");
         studioSlider("##ambient", &guiSceneSharedVars.directional_light_ambient, kMinUnitSetting, kMaxAmbient, "%.2f");
+        studioPropertyLabel(
+          "Occluded", "The sky lights a place only as far as the scene lets it see the sky; baked once per scene");
+        studioToggle("##sky_visibility", &guiSceneSharedVars.sky_visibility_enabled);
         endStudioProperties();
     }
 

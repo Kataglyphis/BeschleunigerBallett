@@ -24,6 +24,7 @@ module;
 #include "scene/light/punctual_light/TileLightGrid.hpp"
 #include "scene/sky_box/SkyBaker.hpp"
 #include "scene/sky_box/SkyUniforms.hpp"
+#include "scene/sky_box/SkyVisibility.hpp"
 #include "spdlog/spdlog.h"
 #include <optional>
 
@@ -71,7 +72,6 @@ module;
 module kataglyphis.vulkan.renderer;
 
 import kataglyphis.vulkan.device;
-import kataglyphis.vulkan.color_table_texture;
 import kataglyphis.vulkan.motion_pass;
 import kataglyphis.vulkan.object_description;
 import kataglyphis.vulkan.queue_family_indices;
@@ -94,6 +94,7 @@ import kataglyphis.vulkan.render_stage_registry;
 import kataglyphis.vulkan.scene_ubo;
 import kataglyphis.vulkan.global_ubo;
 import kataglyphis.vulkan.swapchain;
+import kataglyphis.vulkan.volume_texture;
 import kataglyphis.vulkan.window;
 import kataglyphis.vulkan.color_attachment;
 import kataglyphis.vulkan.model;
@@ -158,8 +159,12 @@ Kataglyphis::VulkanRenderer::VulkanRenderer(Kataglyphis::Frontend::Window *in_wi
     createSynchronization();
 
     // Post's sets bind a table from their first write on, loaded or not.
-    if (!makeColorTable({ .ok = true, .size = 1, .texels = std::vector<float>(4) })) {
+    if (!makeColorTable({ .ok = true, .size = 1, .texels = std::vector<float>(4), .error = {} })) {
         vkFail("Failed to upload the colour table's stand-in!");
+    }
+    // The lit passes' sets bind a grid from their first write on, and read it once a bake is in.
+    if (!bindSkyVisibility({ .width = 1, .height = 1, .depth = 1, .texels = std::vector<int8_t>(4) })) {
+        vkFail("Failed to upload the sky visibility's stand-in!");
     }
     if (const auto requested = colorTableRequest(); requested.has_value()) {
         const LoadedColorTable table = loadColorTableFile(*requested);
@@ -441,8 +446,13 @@ void Kataglyphis::VulkanRenderer::resizeStagesToOutput()
 
 bool Kataglyphis::VulkanRenderer::makeColorTable(const LoadedColorTable &table)
 {
-    auto made = Kataglyphis::VulkanRendererInternals::createColorTableTexture(
-      device, graphics_command_pool.get(), table.size, table.texels);
+    // Post fetches it unfiltered, so it needs no sampler.
+    auto made = Kataglyphis::VulkanRendererInternals::createVolumeTexture(device,
+      graphics_command_pool.get(),
+      "color table",
+      { table.size, table.size, table.size },
+      vk::Format::eR32G32B32A32Sfloat,
+      std::as_bytes(std::span(table.texels)));
     if (made == nullptr) { return false; }
     if (colorTable != nullptr) { colorTable->cleanUp(); }
     colorTable = std::move(made);
@@ -515,6 +525,7 @@ bool Kataglyphis::VulkanRenderer::ensureFeatureTargets()
     ensureTracedTargets();
     ensureTemporalTargets();
     ensureFogVolume();
+    updateSkyVisibility();
     return ensureCloudTargets() && ensurePrepassDepth();
 }
 
@@ -564,6 +575,45 @@ void Kataglyphis::VulkanRenderer::ensureFogVolume()
     fogStage.createVolume(graphics_command_pool.get());
     // Each image's sets take it before the next frame that binds them; those in flight go on with the placeholder.
     markSceneDescriptorsStale();
+}
+
+bool Kataglyphis::VulkanRenderer::bindSkyVisibility(const BakedSkyVisibility &baked)
+{
+    auto made = Kataglyphis::VulkanRendererInternals::createVolumeTexture(device,
+      graphics_command_pool.get(),
+      "sky visibility",
+      { baked.width, baked.height, baked.depth },
+      vk::Format::eR8G8B8A8Snorm,
+      std::as_bytes(std::span(baked.texels)));
+    if (made == nullptr) { return false; }
+    // Clamped, as a wall at the grid's edge must not see what the opposite one does.
+    made->createTextureSampler(device, 1, vk::SamplerAddressMode::eClampToEdge);
+    if (skyVisibility != nullptr) {
+        retireBehindFramesInFlight(
+          [retired = std::shared_ptr<Texture>(std::move(skyVisibility))] { retired->cleanUp(); });
+    }
+    skyVisibility = std::move(made);
+    return true;
+}
+
+void Kataglyphis::VulkanRenderer::updateSkyVisibility()
+{
+    sceneUBO.skyVisibility = {};
+    if (!frameSettings.scene.sky_visibility_enabled || scene == nullptr) { return; }
+    std::shared_ptr<SkyVisibilityBake> const bake = scene->getSkyVisibilityBake();
+    if (bake != skyVisibilityBake) {
+        // Another scene: the grid of the last one is read no more.
+        skyVisibilityBake = bake;
+        skyVisibilityBound = false;
+    }
+    if (bake == nullptr) { return; }
+    if (const std::optional<BakedSkyVisibility> baked = bake->poll(); baked.has_value() && !baked->texels.empty()) {
+        skyVisibilityBound = bindSkyVisibility(*baked);
+        spdlog::info("Sky visibility: {} x {} x {} texels", baked->width, baked->height, baked->depth);
+        // Each image's set takes it before the next frame that binds it; those in flight go on with the last one.
+        markSceneDescriptorsStale();
+    }
+    if (skyVisibilityBound) { sceneUBO.skyVisibility = bake->gridRows(scene->getModelMatrix(0)); }
 }
 
 bool Kataglyphis::VulkanRenderer::ensureCloudTargets()
@@ -3128,6 +3178,7 @@ void Kataglyphis::VulkanRenderer::createSharedRenderDescriptorResources()
       vk::ShaderStageFlagBits::eFragment | vk::ShaderStageFlagBits::eCompute;
     vk::ShaderStageFlags cloud_shadow_stages = shadow_map_stages;
     vk::ShaderStageFlags fog_volume_stages = vk::ShaderStageFlagBits::eFragment;
+    vk::ShaderStageFlags sky_visibility_stages = vk::ShaderStageFlagBits::eFragment;
 
     if (raytracing_available) {
         global_ubo_stages |= vk::ShaderStageFlagBits::eRaygenKHR;
@@ -3144,6 +3195,7 @@ void Kataglyphis::VulkanRenderer::createSharedRenderDescriptorResources()
         // The ray tracer's closest hit and the path tracer's compute kernel dim the sun by the clouds too.
         cloud_shadow_stages |= vk::ShaderStageFlagBits::eClosestHitKHR;
         fog_volume_stages |= vk::ShaderStageFlagBits::eRaygenKHR;
+        sky_visibility_stages |= vk::ShaderStageFlagBits::eClosestHitKHR;
     }
 
     sharedRenderDescriptors.addBinding(globalUBO_BINDING, vk::DescriptorType::eUniformBuffer, 1, global_ubo_stages)
@@ -3171,7 +3223,9 @@ void Kataglyphis::VulkanRenderer::createSharedRenderDescriptorResources()
       // The clouds' optical depth towards the sun, which every lit pass reads (Clouds' cloud shadow map).
       .addBinding(CLOUD_SHADOW_BINDING, vk::DescriptorType::eSampledImage, 1, cloud_shadow_stages)
       // The share of the sun's light that reaches the fog (FogStage), which every pass that draws the scene reads.
-      .addBinding(FOG_VOLUME_BINDING, vk::DescriptorType::eCombinedImageSampler, 1, fog_volume_stages);
+      .addBinding(FOG_VOLUME_BINDING, vk::DescriptorType::eCombinedImageSampler, 1, fog_volume_stages)
+      // How much sky each place sees, which every ambient term reads but the path tracer's, which finds it out itself.
+      .addBinding(SKY_VISIBILITY_BINDING, vk::DescriptorType::eCombinedImageSampler, 1, sky_visibility_stages);
 
     if (!sharedRenderDescriptors.create(device, "shared render", vulkanSwapChain.getNumberSwapChainImages())) {
         spdlog::error("Failed to create shared render descriptor resources!");
@@ -3331,6 +3385,12 @@ void Kataglyphis::VulkanRenderer::writeTexturesForImage(uint32_t image_index)
     sharedRenderDescriptors.writeImage(
       image_index, FOG_VOLUME_BINDING, fog_volume.getImageView(), vk::ImageLayout::eGeneral, fog_volume.getSampler());
     skyBox.bindFogVolume(image_index, fog_volume.getImageView());
+
+    sharedRenderDescriptors.writeImage(image_index,
+      SKY_VISIBILITY_BINDING,
+      skyVisibility->getImageView(),
+      vk::ImageLayout::eShaderReadOnlyOptimal,
+      skyVisibility->getSampler());
 
     if (ambientMaps.ready()) {
         Kataglyphis::AmbientCubes &cubes =

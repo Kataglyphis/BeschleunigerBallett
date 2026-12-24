@@ -175,7 +175,8 @@ float4 lighting_fs_main(FullscreenVsOut In) : SV_Target
     float3 ambient = sceneUBO.dirLight.direction.w * s.occlusion
                      * scene_screen_occlusion(sceneUBO, texel.xy, depth, false)
                      * scene_cloud_ambient(sceneUBO, s.position, s.n)
-                     * scene_sky_ambient(sceneUBO, s.n, V, s.albedo, s.metallic, s.roughness, reflectance, energy);
+                     * scene_sky_ambient(sceneUBO, s.position, s.n, V, s.albedo, s.metallic, s.roughness, reflectance,
+                                         energy);
 
     // Emitted light is not shadowed.
     return float4(through_fog(sceneUBO, surface_lighting(sunDirect, sunVisibility,

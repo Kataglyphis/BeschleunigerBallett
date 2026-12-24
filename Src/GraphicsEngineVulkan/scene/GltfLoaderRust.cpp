@@ -274,6 +274,7 @@ bool GltfLoader::parseWithRust(const std::string &modelFile, const GltfLoadOptio
     if (model.has_sun) { sun = toSun(model.sun); }
     metadata = toMetadata(model);
     if (!model.clips.empty()) { rig = std::make_shared<const ParsedRig>(toParsedRig(model)); }
+    skyOccluders = std::make_shared<const SkyOccluders>(parsed->model);
     bridge = std::move(parsed);
     // The engine draws no empty scene, where Rust's would show nothing.
     if (vertices.empty()) { parseError = "it holds no triangles"; }

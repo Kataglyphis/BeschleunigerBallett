@@ -12,6 +12,13 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Added (2026-12-24, sky visibility)
+
+- **Courtyards, arcades and rooms no longer glow in the raster and ray-traced modes.** The sky and the sunlit ground lit
+  every surface as if nothing stood around it. OxidANT now bakes a grid per scene, off the render thread, of how much
+  sky, ground and lit surface each place sees, and the ambient light is scaled by it. The Sky tab's "Occluded" turns it off.
+- The bake crosses the bridge (`SkyVisibility.hpp`). A scene of several models gets no grid and looks as before.
+
 ### Added (2026-12-24, colour tables)
 
 - **A `.cube` file grades the picture**: `KATAGLYPHIS_COLOR_LUT` names it, and POST's new "Grade" mixes it in. Post

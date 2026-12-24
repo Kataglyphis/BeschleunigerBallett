@@ -278,10 +278,6 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
   evicts and GPU-copies material mips since 04f7a0e; bindless is blocked on slangc's WGSL output
   (no `binding_array`, no `NonUniformResourceIndex`; OxidANT's `BACKLOG.md`, "Texture streaming
   past the mip tail").
-- **[P2] Sky visibility for the raster modes.** The baked sky and the sunlit ground light a surface as if nothing stood
-  around it. With the same shadows in both, the Colosseum's arena strays 42 levels of 255 (rms) from the path tracer;
-  four open views stray 12 to 25. Rust's BVH could bake a coarse grid per scene, off the render thread, of how much sky
-  and ground each point sees. Both renderers would scale the two by it.
 - **[P3] Golden-image CI** with reference images per GPU vendor, to catch shader regressions the
   driver-independent structural assertions miss.
 

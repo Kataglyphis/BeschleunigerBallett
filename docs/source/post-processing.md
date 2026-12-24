@@ -31,7 +31,7 @@ targets (`Integration.SharedSlangKernelsMeetTheirVectors`).
 colours a side over 0 to 1, for display-encoded (sRGB) colours. POST's "Grade" sets how much of it shows. A file that
 does not load leaves the picture as it is, and the log says why.
 
-OxidANT's `kataglyphis_assets::color_lut` reads the file (`ColorTableFile.hpp`), and `ColorTableTexture.ixx` uploads it as
+OxidANT's `kataglyphis_assets::color_lut` reads the file (`ColorTableFile.hpp`), and `VolumeTexture.ixx` uploads it as
 an RGBA32F 3D image. `post.slang` calls OxidANT's `color_lut.slang` between the tonemapper and the dither, as
 `tonemap.slang` does. Without a table, post binds one black texel and reads nothing.
 

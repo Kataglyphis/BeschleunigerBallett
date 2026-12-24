@@ -1,6 +1,6 @@
 module;
 
-#include <cstdint>
+#include <cstddef>
 #include <cstring>
 #include <memory>
 #include <span>
@@ -8,7 +8,7 @@ module;
 
 #include "common/Utilities.hpp"
 
-export module kataglyphis.vulkan.color_table_texture;
+export module kataglyphis.vulkan.volume_texture;
 
 import kataglyphis.vulkan.buffer;
 import kataglyphis.vulkan.command_buffer_manager;
@@ -17,21 +17,24 @@ import kataglyphis.vulkan.texture;
 
 export namespace Kataglyphis::VulkanRendererInternals {
 
-// `size` colours a side as a 3D image that post fetches unfiltered; null when the upload failed.
-std::unique_ptr<Kataglyphis::Texture> createColorTableTexture(const std::shared_ptr<VulkanDevice> &device,
+// `texels`, tightly packed with x running fastest, as a sampled 3D image; null when the upload failed.
+std::unique_ptr<Kataglyphis::Texture> createVolumeTexture(const std::shared_ptr<VulkanDevice> &device,
   vk::CommandPool commandPool,
-  uint32_t size,
-  std::span<const float> texels)
+  const char *name,
+  vk::Extent3D extent,
+  vk::Format format,
+  std::span<const std::byte> texels)
 {
-    constexpr vk::Format format = vk::Format::eR32G32B32A32Sfloat;
-    // A short table would leave the copy reading past its end.
-    if (texels.size() != std::size_t{ 4 } * size * size * size) { return nullptr; }
+    // A short volume would leave the copy reading past its end.
+    if (texels.size() != std::size_t{ vk::blockSize(format) } * extent.width * extent.height * extent.depth) {
+        return nullptr;
+    }
 
     auto texture = std::make_unique<Kataglyphis::Texture>();
     texture->createImage(device,
-      "color table",
-      size,
-      size,
+      name,
+      extent.width,
+      extent.height,
       1,
       format,
       vk::ImageTiling::eOptimal,
@@ -40,11 +43,11 @@ std::unique_ptr<Kataglyphis::Texture> createColorTableTexture(const std::shared_
       1,
       vk::ImageCreateFlags{},
       vk::ImageType::e3D,
-      size);
+      extent.depth);
 
     VulkanBuffer staging;
     staging.create(device,
-      "color table staging",
+      "volume staging",
       texels.size_bytes(),
       vk::BufferUsageFlagBits::eTransferSrc,
       vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
@@ -66,7 +69,7 @@ std::unique_ptr<Kataglyphis::Texture> createColorTableTexture(const std::shared_
         0,
         vk::ImageSubresourceLayers{ vk::ImageAspectFlagBits::eColor, 0, 0, 1 },
         vk::Offset3D{ 0, 0, 0 },
-        vk::Extent3D{ size, size, size } };
+        extent };
     commandBuffer.copyBufferToImage(
       staging.getBuffer(), texture->getImage(), vk::ImageLayout::eTransferDstOptimal, region);
     texture->getVulkanImage().transitionImageLayout(commandBuffer,
@@ -84,7 +87,7 @@ std::unique_ptr<Kataglyphis::Texture> createColorTableTexture(const std::shared_
     }
 
     // clang-format off: BuildIntegrity wants the call, its eColor aspect and the marker on one line.
-    texture->createImageView(device, format, vk::ImageAspectFlagBits::eColor, 1, vk::ImageViewType::e3D, 1);// COLOR_ATTACHMENT_CHAIN_OK: color-table-3d-sampled
+    texture->createImageView(device, format, vk::ImageAspectFlagBits::eColor, 1, vk::ImageViewType::e3D, 1);// COLOR_ATTACHMENT_CHAIN_OK: volume-3d-sampled
     // clang-format on
     return texture;
 }
