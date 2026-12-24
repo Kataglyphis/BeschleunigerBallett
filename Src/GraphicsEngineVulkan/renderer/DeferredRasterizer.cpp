@@ -42,22 +42,24 @@ using namespace Kataglyphis::VulkanRendererInternals;
 DeferredRasterizer::DeferredRasterizer() = default;
 
 void DeferredRasterizer::init(const std::shared_ptr<VulkanDevice> &in_device,
-  std::span<const vk::DescriptorSetLayout> descriptorSetLayouts)
+  std::span<const vk::DescriptorSetLayout> geometryLayouts,
+  std::span<const vk::DescriptorSetLayout> lightingLayouts)
 {
     device = in_device;
     depth_format = chooseDepthFormat(device->getPhysicalDevice());
 
     createPushConstantRange();
-    createPipelines(descriptorSetLayouts);
+    createPipelines(geometryLayouts, lightingLayouts);
 }
 
-void DeferredRasterizer::shaderHotReload(std::span<const vk::DescriptorSetLayout> descriptor_set_layouts)
+void DeferredRasterizer::shaderHotReload(std::span<const vk::DescriptorSetLayout> geometryLayouts,
+  std::span<const vk::DescriptorSetLayout> lightingLayouts)
 {
     const bool draws_indirect = static_cast<bool>(geometryPipelineIndirect);
     destroyDerivedPipelines();
     Kataglyphis::destroyPipelineAndLayout(device->getLogicalDevice(), geometryPipeline, geometryPipelineLayout);
     Kataglyphis::destroyPipelineAndLayout(device->getLogicalDevice(), lightingPipeline, lightingPipelineLayout);
-    createPipelines(descriptor_set_layouts);
+    createPipelines(geometryLayouts, lightingLayouts);
     if (draws_indirect) { createIndirectPipelines(); }
 }
 
@@ -168,14 +170,15 @@ void Kataglyphis::VulkanRendererInternals::DeferredRasterizer::recreateFrameReso
     createFrameTargets(extent);
 }
 
-void DeferredRasterizer::createPipelines(std::span<const vk::DescriptorSetLayout> descriptorSetLayouts)
+void DeferredRasterizer::createPipelines(std::span<const vk::DescriptorSetLayout> geometryLayouts,
+  std::span<const vk::DescriptorSetLayout> lightingLayouts)
 {
     // Relative path: the engine runs from the repo root.
     std::string const slang_spv_dir = "Resources/ShadersSlang/build/spirv/deferred/";
 
     const std::array<vk::PushConstantRange, 1> push_constant_ranges = { push_constant_range };
     vk::PipelineLayoutCreateInfo pipelineLayoutInfo =
-      buildPipelineLayoutCreateInfo(descriptorSetLayouts, push_constant_ranges);
+      buildPipelineLayoutCreateInfo(geometryLayouts, push_constant_ranges);
 
     geometryPipelineLayout = vkCheck(device->getLogicalDevice().createPipelineLayout(pipelineLayoutInfo),
       "Failed to create deferred geometry pipeline layout!");
@@ -191,7 +194,7 @@ void DeferredRasterizer::createPipelines(std::span<const vk::DescriptorSetLayout
         device, slang_spv_dir + "deferred.lighting_vs_main.spv", slang_spv_dir + "deferred.lighting_fs_main.spv"
     };
 
-    vk::PipelineLayoutCreateInfo lightPipelineLayoutInfo = buildPipelineLayoutCreateInfo(descriptorSetLayouts);
+    vk::PipelineLayoutCreateInfo lightPipelineLayoutInfo = buildPipelineLayoutCreateInfo(lightingLayouts);
 
     lightingPipelineLayout = vkCheck(device->getLogicalDevice().createPipelineLayout(lightPipelineLayoutInfo),
       "Failed to create deferred lighting pipeline layout!");

@@ -8,6 +8,7 @@
 #include <utility>
 #include <vulkan/vulkan.hpp>
 
+#include "scene/DrawTextureSlots.hpp"
 #include "scene/MeshInstances.hpp"
 
 export module kataglyphis.vulkan.mesh;
@@ -96,6 +97,12 @@ class Mesh
     /// stale the way a loader-set flag could.
     bool hasMaskedMaterial() const { return has_masked_material; };
 
+    /// The textures its material names, as slots of the model's own; filled in only where a draw brings its own set.
+    const DrawTextureSlots &getDrawTextureSlots() const { return draw_texture_slots; };
+    /// Their set, which the model owns (Model::createDrawTextureSets); null where shaders index an array.
+    vk::DescriptorSet getDrawTextureSet() const { return draw_texture_set; };
+    void setDrawTextureSet(vk::DescriptorSet set) { draw_texture_set = set; };
+
     ~Mesh();
 
   private:
@@ -129,6 +136,9 @@ class Mesh
 
     // See hasMaskedMaterial().
     bool has_masked_material{ false };
+
+    DrawTextureSlots draw_texture_slots{};
+    vk::DescriptorSet draw_texture_set{};
 
     std::shared_ptr<VulkanDevice> device{ nullptr };
     // Only during the constructor: the batch the buffers stage through, or none for a submit each.

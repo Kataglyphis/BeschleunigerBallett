@@ -33,8 +33,8 @@ TracedSurface traced_surface(uint objIndex, uint primitiveID, float2 bary, float
     ObjectDescription obj = fetch_object_description(objIndex);
     // The trace told the side by the posed vertices' winding, which a mirroring pose turns over; raster flips its state.
     frontFace = frontFace != (obj.winding == WINDING_REVERSED);
-    Vertices* vertices = (Vertices*)obj.vertex_address;
-    Indices* indices = (Indices*)obj.index_address;
+    Vertices* vertices = obj.vertex_address;
+    Indices* indices = obj.index_address;
 
     int3 tri = indices->i[primitiveID];
     Vertex v0 = vertices->v[tri.x];

@@ -23,6 +23,12 @@ export static const bool kUniformTextureIndex = true;
 #else
 export static const bool kUniformTextureIndex = false;
 #endif
+// Defined by rasterizer_draw_textures.slang, the build for a device that cannot index a texture array.
+#if defined(KATAGLYPHIS_DRAW_TEXTURE_SET)
+export static const bool kDrawTextureSet = true;
+#else
+export static const bool kDrawTextureSet = false;
+#endif
 
 [[vk::push_constant]] PushConstantRasterizer pc_raster;
 
@@ -86,8 +92,7 @@ float4 shaded(RasterVsOut In, uint objectIndex, uint primitiveID, bool isFrontFa
     float sampledAlpha = In.fragmentColor.a * alphaTexSample;
     if (material.textureID >= 0)
     {
-        int textureId = resolve_texture_slot(obj, material);
-        float4 baseSample = textures[material_texture_index(textureId)].SampleBias(textureSamplers[material_texture_index(textureId)], base_color_uv(In.texCoords, material), mipBias);
+        float4 baseSample = sample_base_color(obj, material, In.texCoords, mipBias);
         sampledAlpha *= baseSample.a;
         albedo = base_color(material, baseSample.xyz);
     }
@@ -162,10 +167,7 @@ void discard_masked_out(RasterVsOut In, uint objectIndex, uint primitiveID)
     if (material.alphaTextureID >= 0)
         sampledAlpha *= sample_alpha(obj, material, In.texCoords, mipBias);
     if (material.textureID >= 0)
-    {
-        int textureId = resolve_texture_slot(obj, material);
-        sampledAlpha *= textures[material_texture_index(textureId)].SampleBias(textureSamplers[material_texture_index(textureId)], base_color_uv(In.texCoords, material), mipBias).a;
-    }
+        sampledAlpha *= sample_base_color(obj, material, In.texCoords, mipBias).a;
     if (material_masked_out(material, sampledAlpha)) discard;
 }
 

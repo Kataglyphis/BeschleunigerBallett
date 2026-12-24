@@ -248,8 +248,25 @@
       ]
     },
     {
+      "_comment": "fs_main and fs_depth_prepass with one texture set per draw, which a device that cannot index a texture array loads.",
+      "file": "rasterizer/rasterizer_draw_textures.slang",
+      "entry": "fs_main",
+      "stage": "fragment",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
       "file": "rasterizer/rasterizer_uniform_index.slang",
       "entry": "fs_depth_prepass_indirect",
+      "stage": "fragment",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "file": "rasterizer/rasterizer_draw_textures.slang",
+      "entry": "fs_depth_prepass",
       "stage": "fragment",
       "targets": [
         "spirv"
@@ -323,6 +340,15 @@
       ]
     },
     {
+      "_comment": "geometry_fs_main with one texture set per draw, which a device that cannot index a texture array loads.",
+      "file": "deferred/deferred_draw_textures.slang",
+      "entry": "geometry_fs_main",
+      "stage": "fragment",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
       "_comment": "Cascaded shadow map (SPIR-V only).",
       "file": "rasterizer/shadows/shadow_map.slang",
       "entry": "shadow_vs_main",
@@ -351,6 +377,15 @@
     {
       "_comment": "shadow_fs_main without NonUniformResourceIndex, which a device lacking shaderSampledImageArrayNonUniformIndexing loads.",
       "file": "rasterizer/shadows/shadow_map_uniform_index.slang",
+      "entry": "shadow_fs_main",
+      "stage": "fragment",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "_comment": "shadow_fs_main with one texture set per draw, which a device that cannot index a texture array loads.",
+      "file": "rasterizer/shadows/shadow_map_draw_textures.slang",
       "entry": "shadow_fs_main",
       "stage": "fragment",
       "targets": [

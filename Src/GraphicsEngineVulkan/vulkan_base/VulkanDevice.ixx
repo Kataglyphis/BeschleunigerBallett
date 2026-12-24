@@ -49,7 +49,7 @@ class VulkanDevice
     bool supportsDepthClamp() const { return deviceSupportsDepthClamp; };
     bool supportsImageCubeArray() const { return deviceSupportsImageCubeArray; };
     bool supportsSamplerAnisotropy() const { return deviceSupportsSamplerAnisotropy; };
-    // Picked once from the two sampled-image indexing features; material pipelines load materialShaderPath's choice.
+    // Picked once from the device's features and limits; material pipelines load materialShaderPath's choice.
     MaterialTextureIndexing materialTextureIndexing() const { return deviceMaterialTextureIndexing; };
     IndirectDraws indirectDraws() const { return deviceIndirectDraws; };
     // VkPhysicalDeviceLimits::maxDrawIndirectCount: the records one indirect call may read.
@@ -62,14 +62,8 @@ class VulkanDevice
     // render pass broadcasts to one view per cascade via multiview, so a
     // cascade count above this would create a non-conformant render pass.
     uint32_t getMaxMultiviewViewCount() const { return maxMultiviewViewCount; };
-    // VkPhysicalDeviceLimits::maxPerStageDescriptorSampledImages/Samplers -
-    // the shared render descriptor set binds MAX_TEXTURE_COUNT sampled
-    // images and samplers in one stage, so a device below that limit could
-    // not actually satisfy the fixed-size shader array.
-    uint32_t getMaxPerStageDescriptorSampledImages() const
-    { return device_properties.limits.maxPerStageDescriptorSampledImages; };
-    uint32_t getMaxPerStageDescriptorSamplers() const
-    { return device_properties.limits.maxPerStageDescriptorSamplers; };
+    // The limits every pipeline layout must keep to, clamped as the features are under KATAGLYPHIS_FORCE_V3DV_LIMITS.
+    [[nodiscard]] const vk::PhysicalDeviceLimits &getLimits() const { return device_properties.limits; };
     // VkPhysicalDeviceLimits::maxImageDimension2D/Cube: a texture or skybox face past them is halved until it fits.
     uint32_t getMaxImageDimension2D() const { return device_properties.limits.maxImageDimension2D; };
     uint32_t getMaxImageDimension3D() const { return device_properties.limits.maxImageDimension3D; };

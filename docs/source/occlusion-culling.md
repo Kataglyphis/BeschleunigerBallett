@@ -44,7 +44,7 @@ culling: each run of places in the frustum is one draw.
 | --- | --- |
 | `drawIndirectCount`, `multiDrawIndirect`, `drawIndirectFirstInstance` | `vkCmdDrawIndexedIndirectCount` |
 | Without `drawIndirectCount` | `vkCmdDrawIndexedIndirect` over every record; a hidden one has no instance |
-| Without one of the other two, or with a 24-bit depth buffer | The CPU's path; the switch is grey |
+| Without one of the other two, without texture arrays a shader can index, or with a 24-bit depth buffer | The CPU's path; the switch is grey |
 
 `KATAGLYPHIS_NO_DRAW_COUNT=1` and `KATAGLYPHIS_NO_INDIRECT_DRAWS=1` make a device with all of it take the lower rows.
 `KATAGLYPHIS_CULLED_BUFFER_BYTES` and `KATAGLYPHIS_CULLED_GEOMETRY_BYTES` lower what one merged buffer and both together

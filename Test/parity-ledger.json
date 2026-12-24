@@ -134,6 +134,7 @@
   {"test": "GoldenRender.TwoChannelNormalMapShadesAsItsThreeChannelTwin", "twin": "ktx2.rs::a_bc5_normal_map_shades_like_a_flat_one"},
   {"test": "GoldenRender.MirroredModelKeepsItsWindingAndNormalMapRelief", "twin": "mirrored.rs::a_mirrored_normal_mapped_quad_tilts_its_normals_like_the_original"},
   {"test": "GoldenRender.UniformIndexTwinsDrawTheDefaultFramesWhenEachDrawHasOneMaterial", "reason": "Vulkan only: descriptor-indexed material twins (dynamic uniform indexing)"},
+  {"test": "GoldenRender.ADeviceWithARaspberryPi5sLimitsDrawsTheDefaultFrames", "reason": "Vulkan only: material twins with one texture set per draw, within v3dv's features and limits"},
   {"test": "Integration.AModelsTexturesUploadThroughOneStagingRingSubmit", "reason": "Vulkan only: a model's textures share one staging-ring submit"},
   {"test": "Integration.AModelsMeshesUploadInTheSubmitItsTexturesTake", "reason": "Vulkan only: a model's mesh buffers share the staging buffer and submit"},
   {"test": "Integration.AModelUploadSubmitsWithoutTheCpuWaitingForTheGpu", "reason": "Vulkan only: upload submits without a fence wait on the graphics queue"},

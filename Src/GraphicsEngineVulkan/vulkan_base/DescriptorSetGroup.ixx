@@ -55,6 +55,7 @@ class DescriptorSetGroup
 
     DescriptorSetGroup &
       addBinding(uint32_t binding, vk::DescriptorType type, uint32_t descriptor_count, vk::ShaderStageFlags stages);
+    DescriptorSetGroup &addBindings(std::span<const vk::DescriptorSetLayoutBinding> declared);
 
     // Creates layout + pool and allocates set_count sets. Releases any
     // layout/pool from a previous create() first, so calling create() again
@@ -66,6 +67,9 @@ class DescriptorSetGroup
     [[nodiscard]] bool create(std::shared_ptr<VulkanDevice> vulkan_device,// DEVICE_SINK_OK: moved into member
       const char *name,
       uint32_t set_count);
+
+    // The layout alone, for a pipeline layout whose set another group allocates or, without a binding, nobody does.
+    void createLayoutOnly(const std::shared_ptr<VulkanDevice> &vulkan_device, const char *name);
 
     // -- write helpers (thin wrappers around vkUpdateDescriptorSets; the
     // descriptor type / array count come from the declared binding)
@@ -104,6 +108,9 @@ class DescriptorSetGroup
     // must return early in that case.
     const vk::DescriptorSetLayoutBinding *
       beginWrite(uint32_t set_index, uint32_t binding, vk::WriteDescriptorSet &out) const;
+
+    // The layout of the declared bindings, which create() and createLayoutOnly() both start from.
+    void createLayout(const char *name);
 
     // Destroys pool + layout (guarded on device) and clears descriptor_sets,
     // leaving bindings and device alone. The GPU-resource half of cleanUp();

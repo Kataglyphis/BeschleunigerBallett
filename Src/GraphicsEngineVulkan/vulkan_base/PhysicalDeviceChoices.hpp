@@ -5,6 +5,7 @@
 #include <compare>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -131,15 +132,68 @@ constexpr const char *breadcrumbBackendName(BreadcrumbBackend backend)
     }
 }
 
-// How material shaders index textures[]; None when the device lacks the dynamic indexing both variants need.
-enum class MaterialTextureIndexing : std::uint8_t { NonUniform, Uniform, None };
+// The images and samplers a pipeline layout shows one stage, which the device's limits bound whether read or not.
+struct StageTextures
+{
+    uint32_t sampledImages = 0;
+    uint32_t samplers = 0;
+    friend constexpr auto operator==(const StageTextures &, const StageTextures &) -> bool = default;
+};
+
+constexpr auto operator+(const StageTextures &a, const StageTextures &b) -> StageTextures
+{ return { a.sampledImages + b.sampledImages, a.samplers + b.samplers }; }
+
+constexpr auto countStageTextures(std::span<const vk::DescriptorSetLayoutBinding> bindings,
+  vk::ShaderStageFlagBits stage) -> StageTextures
+{
+    StageTextures count;
+    for (const vk::DescriptorSetLayoutBinding &binding : bindings) {
+        if (!(binding.stageFlags & stage)) { continue; }
+        const bool combined = binding.descriptorType == vk::DescriptorType::eCombinedImageSampler;
+        if (combined || binding.descriptorType == vk::DescriptorType::eSampledImage) {
+            count.sampledImages += binding.descriptorCount;
+        }
+        if (combined || binding.descriptorType == vk::DescriptorType::eSampler) {
+            count.samplers += binding.descriptorCount;
+        }
+    }
+    return count;
+}
+
+constexpr auto fitsStage(const StageTextures &count, const vk::PhysicalDeviceLimits &limits) -> bool
+{
+    return count.sampledImages <= limits.maxPerStageDescriptorSampledImages
+           && count.samplers <= limits.maxPerStageDescriptorSamplers;
+}
+
+// Leaves a device what v3dv offers on a Raspberry Pi 5 (V3D 7.1.7, Mesa 26.2.7) of what the material passes ask for.
+inline void limitToV3dv(vk::PhysicalDeviceFeatures &core,
+  vk::PhysicalDeviceVulkan12Features &features12,
+  vk::PhysicalDeviceLimits &limits)
+{
+    core.shaderInt64 = VK_FALSE;
+    core.shaderSampledImageArrayDynamicIndexing = VK_FALSE;
+    features12.shaderSampledImageArrayNonUniformIndexing = VK_FALSE;
+    features12.descriptorIndexing = VK_FALSE;
+    features12.runtimeDescriptorArray = VK_FALSE;
+    features12.descriptorBindingPartiallyBound = VK_FALSE;
+    limits.maxPerStageDescriptorSampledImages = std::min(limits.maxPerStageDescriptorSampledImages, 16U);
+    limits.maxPerStageDescriptorSamplers = std::min(limits.maxPerStageDescriptorSamplers, 24U);
+}
+
+// How material shaders find their textures: by index into textures[], or in a descriptor set each draw brings.
+enum class MaterialTextureIndexing : std::uint8_t { NonUniform, Uniform, DrawSet };
 
 // forceUniform lets a device with both features draw the twins, so llvmpipe's goldens can create and compare them.
 constexpr auto materialTextureIndexingFor(const vk::PhysicalDeviceFeatures &core,
   const vk::PhysicalDeviceVulkan12Features &features12,
+  bool arraysFit,
   bool forceUniform = false) -> MaterialTextureIndexing
 {
-    if (core.shaderSampledImageArrayDynamicIndexing != VK_TRUE) { return MaterialTextureIndexing::None; }
+    // Either variant that indexes needs the feature, and the whole arrays in the pipeline layout.
+    if (core.shaderSampledImageArrayDynamicIndexing != VK_TRUE || !arraysFit) {
+        return MaterialTextureIndexing::DrawSet;
+    }
     if (forceUniform || features12.shaderSampledImageArrayNonUniformIndexing != VK_TRUE) {
         return MaterialTextureIndexing::Uniform;
     }
@@ -155,24 +209,26 @@ constexpr auto materialTextureIndexingLogLine(MaterialTextureIndexing indexing) 
     case MaterialTextureIndexing::Uniform:
         return "Material shaders: the uniform-index variant, without shaderSampledImageArrayNonUniformIndexing (a "
                "slot varying within one draw may sample the wrong texture)";
-    case MaterialTextureIndexing::None:
+    case MaterialTextureIndexing::DrawSet:
     default:
-        return "Material shaders: no valid variant, as the device lacks shaderSampledImageArrayDynamicIndexing, "
-               "which every textures[] index needs; the uniform-index variant loads outside the device's features";
+        return "Material shaders: one texture set per draw, as the device lacks shaderSampledImageArrayDynamicIndexing "
+               "or room for the texture arrays in one stage; ray and path tracing, which need the arrays, are off";
     }
 }
 
 // How a scene's draws can come from the GPU: a call that reads its own count, one that reads every record, or neither.
 enum class IndirectDraws : std::uint8_t { None, Whole, Counted };
 
-// A record names its mesh by its first instance. The switches make a device that has it all draw as lesser ones do.
+// A record names its mesh by its first instance, and a call's draws share their descriptor sets, so none may need its own
+// textures. The switches make a device that has it all draw as lesser ones do.
 constexpr auto indirectDrawsFor(const vk::PhysicalDeviceFeatures &core,
   const vk::PhysicalDeviceVulkan12Features &features12,
+  MaterialTextureIndexing textures,
   bool withoutCount = false,
   bool without = false) -> IndirectDraws
 {
     if (without || core.multiDrawIndirect != VK_TRUE || core.drawIndirectFirstInstance != VK_TRUE
-        || features12.bufferDeviceAddress != VK_TRUE) {
+        || features12.bufferDeviceAddress != VK_TRUE || textures == MaterialTextureIndexing::DrawSet) {
         return IndirectDraws::None;
     }
     return withoutCount || features12.drawIndirectCount != VK_TRUE ? IndirectDraws::Whole : IndirectDraws::Counted;
@@ -187,12 +243,12 @@ constexpr auto indirectDrawsLogLine(IndirectDraws draws) -> const char *
         return "Occlusion culling: indirect draws of every record, without drawIndirectCount";
     case IndirectDraws::None:
     default:
-        return "Occlusion culling: not on this device, which lacks multiDrawIndirect, drawIndirectFirstInstance or "
-               "bufferDeviceAddress";
+        return "Occlusion culling: not on this device, which lacks multiDrawIndirect, drawIndirectFirstInstance, "
+               "bufferDeviceAddress or an indexable texture array";
     }
 }
 
-// "<stem>.<entry>.spv" becomes "<stem>_uniform_index.<entry>.spv"; None takes it too, as it needs fewer features.
+// "<stem>.<entry>.spv" becomes "<stem>_uniform_index.<entry>.spv" or "<stem>_draw_textures.<entry>.spv".
 inline auto materialShaderPath(std::string_view spvPath, MaterialTextureIndexing indexing) -> std::string
 {
     constexpr std::string_view kExtension = ".spv";
@@ -203,7 +259,7 @@ inline auto materialShaderPath(std::string_view spvPath, MaterialTextureIndexing
     // npos + 1 wraps to 0: a bare file name starts the string.
     const std::size_t nameStart = path.find_last_of("/\\") + 1;
     if (entryDot == std::string::npos || entryDot <= nameStart) { return path; }
-    return path.insert(entryDot, "_uniform_index");
+    return path.insert(entryDot, indexing == MaterialTextureIndexing::DrawSet ? "_draw_textures" : "_uniform_index");
 }
 
 // Clamped per VUID-VkSamplerCreateInfo-anisotropyEnable-01071; a fixed 16x keeps texture quality equal across GPUs.

@@ -160,6 +160,7 @@ std::shared_ptr<Model> GltfLoader::uploadParsed()
         spdlog::info("GltfLoader: {} of {} textures uploaded as stored blocks.", block_textures, textures.size());
     }
     ensureAtLeastOneTexture(*model, device, command_pool);
+    model->createDrawTextureSets();
 
     model->setPunctualLights(punctualLights);
     model->setSun(sun);

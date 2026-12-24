@@ -173,17 +173,12 @@ New in both:
 - [b] `C++` **Runtime-sized texture descriptor arrays** (L, plan C15; **waits for a host run**).
   `PARTIALLY_BOUND` with a capacity from the device limits; the fixed 128 slots stay as the fallback (owner
   2026-11-19). That fallback does not keep the Raspberry Pi 5 a target: v3dv offers 16 sampled images per
-  stage and no `descriptorBindingPartiallyBound` (next item).
-- [ ] `C++` **Material shaders the Raspberry Pi 5 can load** (L, plan C15 step 2; the owner keeps the Pi as a
-  target, 2026-11-19). The uniform-index twins are not enough. `vulkaninfo` on the Pi 5 (V3D 7.1.7, Mesa 26.2.7)
-  reports `shaderInt64` false, and only `common/scene_types.slang` declares 64-bit integers (its `uint64_t` buffer
-  addresses) in BB's Slang tree (re-measured 2026-12-09); `shaderSampledImageArrayDynamicIndexing`
-  false, so no variable `textures[]` index is valid and the selection logs `None`; 16 sampled images and 24
-  samplers per stage against `MAX_TEXTURE_COUNT` 128; and `descriptorIndexing`, `runtimeDescriptorArray` and
-  `descriptorBindingPartiallyBound` false. Three steps: material modules without `Int64` (find what emits it
-  first); sampling with a constant index or one texture per draw, such as a descriptor set per draw, instead of
-  a dynamic index; and at most 16 sampled images per stage on such a device. Then a run of the forward path on
-  a Pi 5 under the validation layer.
+  stage and no `descriptorBindingPartiallyBound`, so it takes one texture set per draw (next item).
+- [b] `C++` **The forward path on a real Raspberry Pi 5** (S, plan C15 step 2; **waits for the host**; the owner
+  keeps the Pi as a target, 2026-11-19). The shaders it can load are in, and draw on llvmpipe under
+  `KATAGLYPHIS_FORCE_V3DV_LIMITS` ([shader-build-pipeline](docs/source/shader-build-pipeline.md)). What remains is a
+  run there with the validation layer on, forward and deferred: the log must name one texture set per draw and no
+  layer error, and the frame time decides what the Pi's defaults should be.
 - [b] `Shared` **HDR output on a real display** (S, plan N2; both renderers have it since 2026-12-24). Look at it on an
   HDR monitor under Windows and Linux: paper white, the peak and the editor's colours. HDR10 surfaces stay SDR.
 - [b] `Shared` **Preferences, camera bookmarks and flythroughs** (M + L, plan N6; after the view file).

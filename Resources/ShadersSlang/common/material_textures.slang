@@ -10,14 +10,46 @@ import gltf_material;
 [vk::binding(TEXTURES_BINDING, 0)] Texture2D<float4> textures[MAX_TEXTURE_COUNT];
 [vk::binding(SAMPLER_BINDING, 0)] SamplerState textureSamplers[MAX_TEXTURE_COUNT];
 
+// The draw's own textures, which only the *_draw_textures twins keep; a slot its material leaves empty is never read.
+[vk::binding(DRAW_BASE_COLOR_BINDING, DRAW_TEXTURE_SET)] Sampler2D drawBaseColor;
+[vk::binding(DRAW_ALPHA_BINDING, DRAW_TEXTURE_SET)] Sampler2D drawAlpha;
+[vk::binding(DRAW_NORMAL_BINDING, DRAW_TEXTURE_SET)] Sampler2D drawNormal;
+[vk::binding(DRAW_METALLIC_ROUGHNESS_BINDING, DRAW_TEXTURE_SET)] Sampler2D drawMetallicRoughness;
+[vk::binding(DRAW_EMISSIVE_BINDING, DRAW_TEXTURE_SET)] Sampler2D drawEmissive;
+[vk::binding(DRAW_OCCLUSION_BINDING, DRAW_TEXTURE_SET)] Sampler2D drawOcclusion;
+
 // Every entry module exports it; true only in a *_uniform_index twin, for a device without non-uniform indexing.
 extern static const bool kUniformTextureIndex;
+// Every entry module exports it; true only in a *_draw_textures twin, for a device that cannot index the arrays at all.
+extern static const bool kDrawTextureSet;
 
 // Linking folds it to the bare slot or NonUniformResourceIndex, whose capability not every device offers.
 [ForceInline]
 int material_texture_index(int slot)
 {
     return kUniformTextureIndex ? slot : NonUniformResourceIndex(slot);
+}
+
+// The raster paths' sample of a material texture: the draw's own, or the arrays' at `slot`; linking drops the other.
+[ForceInline]
+float4 sample_material_texture(Sampler2D own, int slot, float2 uv, float bias)
+{
+    if (kDrawTextureSet) { return own.SampleBias(uv, bias); }
+    return textures[material_texture_index(slot)].SampleBias(textureSamplers[material_texture_index(slot)], uv, bias);
+}
+
+float4 sample_base_color(ObjectDescription obj, ObjMaterial material, float4 texCoords, float bias)
+{
+    return sample_material_texture(drawBaseColor, resolve_texture_slot(obj, material), base_color_uv(texCoords, material), bias);
+}
+
+// The shadow casters' cut-out, at the level the shadow map's own derivatives give.
+float4 sample_base_color(ObjectDescription obj, ObjMaterial material, float4 texCoords)
+{
+    float2 uv = base_color_uv(texCoords, material);
+    if (kDrawTextureSet) { return drawBaseColor.Sample(uv); }
+    int textureId = resolve_texture_slot(obj, material);
+    return textures[material_texture_index(textureId)].Sample(textureSamplers[material_texture_index(textureId)], uv);
 }
 
 // map_d cut-out slot; callers guard alphaTextureID >= 0 because the miss-case default differs per call site.
@@ -31,7 +63,7 @@ float sample_alpha_lod0(ObjectDescription obj, ObjMaterial material, float4 texC
 float sample_alpha(ObjectDescription obj, ObjMaterial material, float4 texCoords, float bias)
 {
     int alphaTexId = resolve_texture_slot(obj, material.alphaTextureID);
-    return textures[material_texture_index(alphaTexId)].SampleBias(textureSamplers[material_texture_index(alphaTexId)], alpha_uv(texCoords, material), bias).r;
+    return sample_material_texture(drawAlpha, alphaTexId, alpha_uv(texCoords, material), bias).r;
 }
 
 float3 sample_normal_lod0(ObjectDescription obj, ObjMaterial material, float4 texCoords)
@@ -43,7 +75,7 @@ float3 sample_normal_lod0(ObjectDescription obj, ObjMaterial material, float4 te
 float3 sample_normal(ObjectDescription obj, ObjMaterial material, float4 texCoords, float bias)
 {
     int normalTexId = resolve_texture_slot(obj, material.normalTextureID);
-    return textures[material_texture_index(normalTexId)].SampleBias(textureSamplers[material_texture_index(normalTexId)], normal_uv(texCoords, material), bias).xyz;
+    return sample_material_texture(drawNormal, normalTexId, normal_uv(texCoords, material), bias).xyz;
 }
 
 float4 sample_metallic_roughness_lod0(ObjectDescription obj, ObjMaterial material, float4 texCoords)
@@ -55,7 +87,7 @@ float4 sample_metallic_roughness_lod0(ObjectDescription obj, ObjMaterial materia
 float4 sample_metallic_roughness(ObjectDescription obj, ObjMaterial material, float4 texCoords, float bias)
 {
     int metallicRoughnessTexId = resolve_texture_slot(obj, material.metallicRoughnessTextureID);
-    return textures[material_texture_index(metallicRoughnessTexId)].SampleBias(textureSamplers[material_texture_index(metallicRoughnessTexId)], metallic_roughness_uv(texCoords, material), bias);
+    return sample_material_texture(drawMetallicRoughness, metallicRoughnessTexId, metallic_roughness_uv(texCoords, material), bias);
 }
 
 float3 sample_emissive_lod0(ObjectDescription obj, ObjMaterial material, float4 texCoords)
@@ -67,7 +99,7 @@ float3 sample_emissive_lod0(ObjectDescription obj, ObjMaterial material, float4 
 float3 sample_emissive(ObjectDescription obj, ObjMaterial material, float4 texCoords, float bias)
 {
     int emissiveTexId = resolve_texture_slot(obj, material.emissiveTextureID);
-    return textures[material_texture_index(emissiveTexId)].SampleBias(textureSamplers[material_texture_index(emissiveTexId)], emissive_uv(texCoords, material), bias).xyz;
+    return sample_material_texture(drawEmissive, emissiveTexId, emissive_uv(texCoords, material), bias).xyz;
 }
 
 float sample_occlusion_lod0(ObjectDescription obj, ObjMaterial material, float4 texCoords)
@@ -79,7 +111,7 @@ float sample_occlusion_lod0(ObjectDescription obj, ObjMaterial material, float4 
 float sample_occlusion(ObjectDescription obj, ObjMaterial material, float4 texCoords, float bias)
 {
     int occlusionTexId = resolve_texture_slot(obj, material.occlusionTextureID);
-    return textures[material_texture_index(occlusionTexId)].SampleBias(textureSamplers[material_texture_index(occlusionTexId)], occlusion_uv(texCoords, material), bias).r;
+    return sample_material_texture(drawOcclusion, occlusionTexId, occlusion_uv(texCoords, material), bias).r;
 }
 
 // How much of the sky reaches the point; 1 without an occlusion map.

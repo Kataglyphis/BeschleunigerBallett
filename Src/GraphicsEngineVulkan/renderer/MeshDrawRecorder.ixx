@@ -172,6 +172,9 @@ void setMeshCulling(vk::CommandBuffer commandBuffer, const MeshCulling &culling)
 /// The dynamic cull mode and front face of one mesh's draw.
 void setMeshCulling(vk::CommandBuffer commandBuffer, const Mesh *mesh, vk::FrontFace modelFace);
 
+/// Binds the mesh's own textures at DRAW_TEXTURE_SET; nothing where the shaders index an array.
+void bindDrawTextures(vk::CommandBuffer commandBuffer, vk::PipelineLayout pipelineLayout, const Mesh *mesh);
+
 /// One mesh's own draws as recordSceneMeshDraws records them, none for a mesh out of sight, added to `stats`' drawn and
 /// calls. `objectIndex` is the scene's flat mesh index.
 void recordMeshDraws(vk::CommandBuffer commandBuffer,

@@ -158,7 +158,8 @@ class CascadedShadowMap
       uint32_t num_cascades,
       vk::DescriptorSetLayout sharedRenderDescriptorSetLayout,
       uint32_t swapChainImageCount,
-      vk::CommandPool commandPool);
+      vk::CommandPool commandPool,
+      vk::DescriptorSetLayout drawTextureSetLayout = {});
 
     void createGraphicsPipeline();
     void shaderHotReload();
@@ -225,6 +226,8 @@ class CascadedShadowMap
     // set 0 so the alpha-test fragment stage reaches materials + textures. Never
     // destroyed here.
     vk::DescriptorSetLayout sharedRenderDescriptorSetLayout{};
+    // VulkanRenderer's too: set 2 of the alpha test where each draw brings its own textures, else null.
+    vk::DescriptorSetLayout drawTextureSetLayout{};
     // One buffer per swapchain image, like globalUBOBuffer/sceneUBOBuffer -
     // otherwise the CPU rewrites the single buffer while an earlier frame's
     // shadow pass may still be reading it in flight.
