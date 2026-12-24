@@ -9,6 +9,7 @@ module;
 #include <cstring>
 #include <span>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -17,6 +18,7 @@ module;
 #include "common/RenderingHelper.hpp"
 #include "common/Utilities.hpp"
 #include "common/ViewportHelper.hpp"
+#include "renderer/MotionUniforms.hpp"
 #include "renderer/TemporalScene.hpp"
 #include "renderer/TemporalUniforms.hpp"
 #include "renderer/TemporalView.hpp"
@@ -30,6 +32,7 @@ import kataglyphis.vulkan.buffer;
 import kataglyphis.vulkan.color_attachment;
 import kataglyphis.vulkan.descriptor_set_group;
 import kataglyphis.vulkan.device;
+import kataglyphis.vulkan.motion_pass;
 import kataglyphis.vulkan.pipeline_builder;
 import kataglyphis.vulkan.shader_helper;
 import kataglyphis.vulkan.texture;
@@ -42,6 +45,7 @@ constexpr uint32_t kLastBinding = 2;
 constexpr uint32_t kUniformsBinding = 3;
 constexpr uint32_t kExposureBinding = 4;
 constexpr uint32_t kCloudBinding = 5;
+constexpr uint32_t kMotionBinding = 6;
 constexpr vk::DeviceSize kExposureBytes = 2 * sizeof(float);
 
 constexpr vk::PipelineStageFlags2 kFragment = vk::PipelineStageFlagBits2::eFragmentShader;
@@ -60,6 +64,7 @@ void Kataglyphis::VulkanRendererInternals::TemporalStage::init(const std::shared
 
     createSets(swapchainImages);
     createPipelines();
+    motionPass.init(device, swapchainImages);
 }
 
 void Kataglyphis::VulkanRendererInternals::TemporalStage::createSets(uint32_t swapchainImages)
@@ -78,7 +83,8 @@ void Kataglyphis::VulkanRendererInternals::TemporalStage::createSets(uint32_t sw
       .addBinding(kLastBinding, vk::DescriptorType::eSampledImage, 1, fragment)
       .addBinding(kUniformsBinding, vk::DescriptorType::eUniformBuffer, 1, fragment)
       .addBinding(kExposureBinding, vk::DescriptorType::eStorageBuffer, 1, fragment)
-      .addBinding(kCloudBinding, vk::DescriptorType::eSampledImage, 1, fragment);
+      .addBinding(kCloudBinding, vk::DescriptorType::eSampledImage, 1, fragment)
+      .addBinding(kMotionBinding, vk::DescriptorType::eSampledImage, 1, fragment);
     if (!descriptors.create(device, "temporal", swapchainImages)) {
         spdlog::error("Failed to create the temporal descriptor resources!");
     }
@@ -98,6 +104,7 @@ void Kataglyphis::VulkanRendererInternals::TemporalStage::recreateFrameResources
         releaseSets();
         createSets(swapchainImages);
     }
+    motionPass.recreateSets(swapchainImages);
     if (hasTargets()) { createTargets(commandPool, sceneExtent); }
 }
 
@@ -107,6 +114,8 @@ void Kataglyphis::VulkanRendererInternals::TemporalStage::createTargets(vk::Comm
     mean.extent = sceneExtent;
     mean.newest = 0;
     mean.scene.reset();
+    // Of the old extent, which no frame in flight reads any more.
+    std::ignore = takeMotion();
     // A frame opened before this keeps its sample, which its projection already drew by.
     mean.view.restart();
     const vk::ImageUsageFlags usage = vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled
@@ -182,13 +191,15 @@ void Kataglyphis::VulkanRendererInternals::TemporalStage::shaderHotReload()
     Kataglyphis::destroyPipelineAndLayout(device->getLogicalDevice(), scenePipeline, shared_elsewhere);
     Kataglyphis::destroyPipelineAndLayout(device->getLogicalDevice(), cloudedPipeline, pipelineLayout);
     createPipelines();
+    motionPass.shaderHotReload();
     // Every pass may draw the scene otherwise now.
     restart();
 }
 
 void Kataglyphis::VulkanRendererInternals::TemporalStage::writeSet(uint32_t imageIndex,
   const TemporalPictures &pictures,
-  vk::ImageView last)
+  vk::ImageView last,
+  vk::ImageView motion)
 {
     const vk::ImageLayout sampled = vk::ImageLayout::eShaderReadOnlyOptimal;
     descriptors.writeImage(imageIndex, kSceneBinding, pictures.sceneView, sampled);
@@ -197,12 +208,14 @@ void Kataglyphis::VulkanRendererInternals::TemporalStage::writeSet(uint32_t imag
     descriptors.writeBuffer(imageIndex, kUniformsBinding, uniforms[imageIndex].getBuffer(), sizeof(TemporalUniforms));
     descriptors.writeBuffer(imageIndex, kExposureBinding, pictures.exposure, kExposureBytes);
     descriptors.writeImage(imageIndex, kCloudBinding, pictures.cloudView, pictures.cloudLayout);
+    descriptors.writeImage(imageIndex, kMotionBinding, motion, sampled);
 }
 
 void Kataglyphis::VulkanRendererInternals::TemporalStage::recordCommands(vk::CommandBuffer commandBuffer,
   uint32_t imageIndex,
   const TemporalPictures &pictures,
-  const TemporalScene &scene)
+  const TemporalScene &scene,
+  const TemporalMeshes &meshes)
 {
     if (!ready() || imageIndex >= descriptors.sets().size() || imageIndex >= uniforms.size()) {
         spdlog::error("TemporalStage::recordCommands: no set, pipeline or pictures for image {}", imageIndex);
@@ -210,10 +223,26 @@ void Kataglyphis::VulkanRendererInternals::TemporalStage::recordCommands(vk::Com
     }
     const bool unchanged = mean.scene == scene;
     mean.scene = scene;
-    const TemporalUniforms values = mean.view.resolve(unchanged);
+    const TemporalResolve frame = mean.view.resolve(unchanged);
+    TemporalUniforms values = frame.uniforms;
+
+    // A picture without a history, or one that stands still, asks for no motion.
+    std::vector<MovedDraw> moved;
+    if (values.mean.x > 0.0F && !unchanged) {
+        moved = collectMovedDraws(meshes.scene, mean.placements, meshes.posed, meshes.frustum);
+    }
+    mean.placements = modelPlacements(meshes.scene);
+    const MotionUniforms motion_frame{ .view_proj = meshes.viewProjection,
+        .last_view_proj = frame.lastViewProjection,
+        .jitter = glm::vec4(values.view.x, values.view.y, 0.0F, 0.0F) };
+    const bool moves = motionPass.recordCommands(
+      commandBuffer, imageIndex, mean.extent, motion_frame, moved, pictures.depthView, pictures.depthLayout);
+    values.mean.z = moves ? 1.0F : 0.0F;
     std::memcpy(uniforms[imageIndex].getMappedData(), &values, sizeof(values));
 
-    writeSet(imageIndex, pictures, mean.pictures[mean.newest]->getImageView());
+    const vk::ImageView last = mean.pictures[mean.newest]->getImageView();
+    // Unread without a motion picture, but bound.
+    writeSet(imageIndex, pictures, last, moves ? motionPass.motionTexture()->getImageView() : last);
     mean.newest ^= 1U;
     Texture &resolved = *mean.pictures[mean.newest];
 
@@ -289,6 +318,7 @@ void Kataglyphis::VulkanRendererInternals::TemporalStage::cleanUp()
     // Idempotent: the destructor calls it again after an explicit cleanUp.
     if (!device) { return; }
 
+    motionPass.cleanUp();
     destroyPipelines();
     releaseSets();
     mean = Mean{};

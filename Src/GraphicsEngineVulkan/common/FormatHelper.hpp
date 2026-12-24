@@ -89,6 +89,7 @@ constexpr vk::DeviceSize texelBytes(vk::Format format)
     if (format == vk::Format::eR8G8B8A8Unorm || format == vk::Format::eR8G8B8A8Srgb
         || format == vk::Format::eB8G8R8A8Unorm || format == vk::Format::eB8G8R8A8Srgb
         || format == vk::Format::eR32Sfloat || format == vk::Format::eD32Sfloat
+        || format == vk::Format::eR16G16Sfloat
         || format == vk::Format::eD24UnormS8Uint) {
         return 4;
     }

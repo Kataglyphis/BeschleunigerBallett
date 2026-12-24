@@ -560,7 +560,72 @@ double differing_share(const std::vector<float> &a, const std::vector<float> &b)
     return static_cast<double>(differing) / static_cast<double>(a.size() / 4U);
 }
 
+// How far two pictures lie apart as the display shows them, over all pixels.
+double shown_distance(const std::vector<float> &a, const std::vector<float> &b)
+{
+    if (a.empty() || a.size() != b.size()) { return 1.0; }
+    const auto shown = [](const std::vector<float> &hdr, std::size_t i) {
+        const glm::dvec3 rgb(hdr[i], hdr[i + 1U], hdr[i + 2U]);
+        return rgb / (1.0 + glm::dot(rgb, glm::dvec3(0.2126, 0.7152, 0.0722)));
+    };
+    double squares = 0.0;
+    for (std::size_t i = 0; i + 3U < a.size(); i += 4U) {
+        const glm::dvec3 off = shown(a, i) - shown(b, i);
+        squares += glm::dot(off, off);
+    }
+    return std::sqrt(squares / static_cast<double>(a.size() / 4U));
+}
+
 }// namespace
+
+// The mean follows what a clip skins, morphs and turns: mid-clip it lies nearer the held pose's mean than one frame.
+TEST(GoldenRender, TemporalAaKeepsAPlayingClipsEdgesSmooth)
+{
+    SKIP_WITHOUT_GPU();
+    ScopedModelOverride scene(moving_parts().c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    auto &renderer_vars = harness.settings.renderer;
+    // A moving part's shadow has no motion of its own.
+    harness.settings.scene.shadows_enabled = false;
+    ScopedValidationErrorCounter validation_errors;
+    constexpr int kSteps = 40;
+    const auto at_step = [](int step) {
+        return AnimationClock{
+            .clip = 0, .playing = false, .speed = 1.0F, .timeS = kPosed.timeS - 0.01F * static_cast<float>(kSteps - step)
+        };
+    };
+    const auto capture = [&harness] {
+        uint32_t width = 0;
+        uint32_t height = 0;
+        return harness.capture_hdr_frame(width, height);
+    };
+    for (const NamedMode &drawn : drawable_modes(harness)) {
+        if (drawn.mode == DrawnMode::PathTraced) { continue; }
+        draw_in(harness, drawn.mode);
+        renderer_vars.temporal_aa = false;
+        harness.settings.scene.animation = kPosed;
+        harness.render_frames(SETTLE_FRAMES);
+        const std::vector<float> single = capture();
+        renderer_vars.temporal_aa = true;
+        harness.render_frames(70);
+        const std::vector<float> held = capture();
+        for (int step = 0; step < kSteps; ++step) {
+            harness.settings.scene.animation = at_step(step);
+            harness.render_frame();
+        }
+        harness.settings.scene.animation = kPosed;
+        const std::vector<float> playing = capture();
+        renderer_vars.temporal_aa = false;
+        const double alone = shown_distance(single, held);
+        const double moving = shown_distance(playing, held);
+        GTEST_LOG_(INFO) << drawn.name << ": mid-clip the mean strays " << moving << ", one frame " << alone;
+        EXPECT_GT(alone, 0.002) << drawn.name << ": one frame is smooth already, so the measure sees no mean";
+        EXPECT_LT(moving, 0.8 * alone) << drawn.name;
+    }
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
+    EXPECT_EQ(validation_errors.errorCount(), 0) << "the motion picture of a clip logged a validation error";
+}
 
 // The control is a still file the loader bakes; the pose pass must put each vertex, normal, light and triangle there.
 TEST(GoldenRender, AnAnimatedSceneDrawsAsTheFileStoredAtThatPoseInEveryMode)

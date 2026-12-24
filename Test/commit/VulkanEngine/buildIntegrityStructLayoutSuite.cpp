@@ -24,8 +24,10 @@
 #include "renderer/GlobalUBO.hpp"
 #include "renderer/SceneUBO.hpp"
 #include "renderer/SsaoUniforms.hpp"
+#include "renderer/MotionUniforms.hpp"
 #include "renderer/TemporalUniforms.hpp"
 #include "renderer/pushConstants/PushConstantPathTracing.hpp"
+#include "renderer/pushConstants/PushConstantMotion.hpp"
 #include "renderer/pushConstants/PushConstantPose.hpp"
 #include "renderer/pushConstants/PushConstantPost.hpp"
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
@@ -49,6 +51,8 @@ using Kataglyphis::ShadowPushConstants;
 using Kataglyphis::VulkanRendererInternals::DirectionalLightData;
 using Kataglyphis::VulkanRendererInternals::GlobalUBO;
 using Kataglyphis::VulkanRendererInternals::PushConstantPathTracing;
+using Kataglyphis::VulkanRendererInternals::MotionUniforms;
+using Kataglyphis::VulkanRendererInternals::PushConstantMotion;
 using Kataglyphis::VulkanRendererInternals::PushConstantPose;
 using Kataglyphis::VulkanRendererInternals::PushConstantPost;
 using Kataglyphis::VulkanRendererInternals::PushConstantRasterizer;
@@ -393,6 +397,7 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
             { "matrices", offsetof(PushConstantPose, matrices) },
             { "weights", offsetof(PushConstantPose, weights) },
             { "vertices", offsetof(PushConstantPose, vertices) },
+            { "last_positions", offsetof(PushConstantPose, last_positions) },
             { "vertex_count", offsetof(PushConstantPose, vertex_count) },
             { "weight_count", offsetof(PushConstantPose, weight_count) },
             { "first_vertex", offsetof(PushConstantPose, first_vertex) } },
@@ -444,6 +449,18 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
             { "mean", offsetof(Kataglyphis::VulkanRendererInternals::TemporalUniforms, mean) } },
           sizeof(Kataglyphis::VulkanRendererInternals::TemporalUniforms),
           alignof(Kataglyphis::VulkanRendererInternals::TemporalUniforms) },
+        // What moved_mesh.slang and OxidANT's motion.slang read, which MotionPass fills.
+        { "MotionFrame_std140",
+          { { "view_proj", offsetof(MotionUniforms, view_proj) },
+            { "last_view_proj", offsetof(MotionUniforms, last_view_proj) },
+            { "jitter", offsetof(MotionUniforms, jitter) } },
+          sizeof(MotionUniforms),
+          alignof(MotionUniforms) },
+        { "PushConstantMotion_std430",
+          { { "model", offsetof(PushConstantMotion, model) },
+            { "last_model", offsetof(PushConstantMotion, last_model) } },
+          sizeof(PushConstantMotion),
+          alignof(PushConstantMotion) },
         // OxidANT's fxaa.slang, which FxaaStage fills from FxaaUniforms.hpp.
         { "FxaaUniforms_std140",
           { { "params", offsetof(Kataglyphis::VulkanRendererInternals::FxaaUniforms, params) } },
@@ -747,4 +764,18 @@ TEST(BuildIntegrity, SceneUboWComponentsCarryingDataAreReadByAShader)
     EXPECT_TRUE(matchedRadianceField)
       << "expected dirLight.color's .w assignment (radiance) to be the one non-constant SceneUBO "
          ".w slot this test verifies - if that packing moved, this sanity check needs updating too";
+}
+
+// The motion pass clears to this value and the shared resolve compares with its own copy.
+TEST(BuildIntegrity, TheMotionPictureIsClearedToWhatTheTemporalResolveCallsUnmoved)
+{
+    const fs::path root = repoRoot();
+    ASSERT_FALSE(root.empty()) << "could not locate the repository root";
+    const auto slang = readFileText(root / "third_party/OxidANT/shaders/common/temporal.slang");
+    ASSERT_TRUE(slang.has_value()) << "temporal.slang is gone";
+    std::smatch match;
+    ASSERT_TRUE(
+      std::regex_search(*slang, match, std::regex(R"(static const float TEMPORAL_UNMOVED = ([\d.]+);)")))
+      << "temporal.slang has no TEMPORAL_UNMOVED - the scan broke";
+    EXPECT_FLOAT_EQ(std::stof(match[1].str()), Kataglyphis::VulkanRendererInternals::kUnmoved);
 }

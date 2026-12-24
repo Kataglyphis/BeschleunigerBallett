@@ -1753,6 +1753,65 @@ TEST(GoldenRender, TemporalAaKeepsAMovingCamerasEdgesSmooth)
     ASSERT_FALSE(harness.renderer->hasDeviceLost());
 }
 
+// A card that slides a part of a pixel a frame: the motion picture finds its last place, so its edges stay smooth.
+TEST(GoldenRender, TemporalAaKeepsASlidingCardsEdgesSmooth)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto cards = write_two_cards(STARK_SHADES);
+    ASSERT_TRUE(cards.has_value()) << "could not write the two cards";
+    const std::string cards_path = cards->string();
+    const ScopedModelOverride model_override(cards_path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    auto &renderer_vars = face_the_two_cards(harness);
+    harness.render_frames(SETTLE_FRAMES);
+    const ScopedValidationErrorCounter validation_errors;
+    const float pixel = 2.0F * NEAR_CARD_DISTANCE * std::tan(glm::radians(45.0F) * 0.5F)
+                        / static_cast<float>(harness.renderer->sceneExtent().height);
+    auto &scene_vars = harness.settings.scene;
+    const auto slide_to = [&](int step) {
+        scene_vars.model_position[0] = 0.37F * static_cast<float>(step) * pixel;
+        scene_vars.model_transform_changed = true;
+    };
+    constexpr int kRunUp = 40;
+    constexpr int kMeasured = 8;
+
+    for (const ResolvedMode &mode : RESOLVED_MODES) {
+        SCOPED_TRACE(mode.name);
+        slide_to(0);
+        if (!start_a_mean(harness, mode)) { continue; }
+        for (int step = 0; step < kRunUp; ++step) {
+            slide_to(step);
+            harness.render_frame();
+        }
+        // The same places again without it: one frame's error at each.
+        double sliding = 0.0;
+        double single = 0.0;
+        double flat = 0.0;
+        for (const bool temporal : { true, false }) {
+            renderer_vars.temporal_aa = temporal;
+            for (int step = kRunUp; step < kRunUp + kMeasured; ++step) {
+                slide_to(step);
+                uint32_t width = 0;
+                uint32_t height = 0;
+                const std::vector<float> frame = harness.capture_hdr_frame(width, height);
+                ASSERT_FALSE(frame.empty());
+                const CoverageError error = coverage_error(
+                  frame, near_card_shares(harness, width, height, scene_vars.model_position[0]), width, 2, STARK_SHADES);
+                (temporal ? sliding : single) += error.rms / kMeasured;
+                if (temporal) { flat = std::max(flat, error.flat); }
+            }
+        }
+        GTEST_LOG_(INFO) << mode.name << ": the sliding card's mean strays " << sliding << ", one frame " << single
+                         << "; three pixels off the edges at most " << flat;
+        EXPECT_LT(sliding, 0.5 * single);
+        EXPECT_LT(flat, 0.02) << "the edge smears";
+    }
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+    EXPECT_EQ(validation_errors.errorCount(), 0) << "the motion picture logged a validation error";
+}
+
 // A card that jumps aside leaves nothing behind from the first frame on, and the edge it lands on settles again.
 TEST(GoldenRender, TemporalAaLeavesNoTrailBehindAMovedCard)
 {

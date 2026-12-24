@@ -7,6 +7,8 @@ module;
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
+#include <glm/glm.hpp>
+
 #include "renderer/TemporalScene.hpp"
 #include "renderer/TemporalView.hpp"
 
@@ -16,6 +18,9 @@ import kataglyphis.vulkan.bloom_stage;
 import kataglyphis.vulkan.buffer;
 import kataglyphis.vulkan.descriptor_set_group;
 import kataglyphis.vulkan.device;
+import kataglyphis.vulkan.frustum;
+import kataglyphis.vulkan.motion_pass;
+import kataglyphis.vulkan.scene;
 import kataglyphis.vulkan.texture;
 
 export namespace Kataglyphis::VulkanRendererInternals {
@@ -36,6 +41,17 @@ struct TemporalPictures
     vk::Buffer exposure{};
 };
 
+// What moved in the scene, for the motion picture.
+struct TemporalMeshes
+{
+    const Kataglyphis::Scene &scene;
+    const std::optional<FrustumPlanes> &frustum;
+    // The frame's own, with its jitter.
+    glm::mat4 viewProjection{ 1.0F };
+    // A clip posed the meshes in this frame.
+    bool posed = false;
+};
+
 // OxidANT's taa.slang: the scene under its clouds joins the last frames' mean before the histogram, bloom and post.
 class TemporalStage
 {
@@ -51,6 +67,8 @@ class TemporalStage
         std::uint32_t newest{ 0 };
         TemporalView view{};
         std::optional<TemporalScene> scene{};
+        // Where that frame's models stood.
+        std::vector<glm::mat4> placements{};
     };
 
     TemporalStage();
@@ -68,10 +86,16 @@ class TemporalStage
     void createTargets(vk::CommandPool commandPool, vk::Extent2D sceneExtent);
     // Handed out, so the frames in flight that still read them can finish first, or a screenshot can draw meanwhile.
     [[nodiscard]] Mean takeMean();
+    // The motion picture, which a frame that moves something makes again; the frames in flight may still read it.
+    [[nodiscard]] MotionPass::Targets takeMotion() { return motionPass.takeTargets(); }
     void giveMean(Mean &&taken);
-    // Both pictures, for the scene-target footprint; null while released.
-    [[nodiscard]] std::array<Kataglyphis::Texture *, 2> targetTextures() const
-    { return { mean.pictures[0].get(), mean.pictures[1].get() }; }
+    // The means and the motion picture with its depth, for the scene-target footprint; null while released.
+    [[nodiscard]] std::array<Kataglyphis::Texture *, 4> targetTextures() const
+    {
+        return {
+            mean.pictures[0].get(), mean.pictures[1].get(), motionPass.motionTexture(), motionPass.depthTexture()
+        };
+    }
 
     // `projection` moved to the frame's sample of every pixel; unmoved where nothing is resolved and the mean restarts.
     [[nodiscard]] glm::mat4
@@ -87,7 +111,8 @@ class TemporalStage
     void recordCommands(vk::CommandBuffer commandBuffer,
       uint32_t imageIndex,
       const TemporalPictures &pictures,
-      const TemporalScene &scene);
+      const TemporalScene &scene,
+      const TemporalMeshes &meshes);
 
     void cleanUp();
 
@@ -97,6 +122,7 @@ class TemporalStage
     std::shared_ptr<VulkanDevice> device{ nullptr };
 
     Mean mean{};
+    MotionPass motionPass;
     std::vector<VulkanBuffer> uniforms{};
     DescriptorSetGroup descriptors;
 
@@ -108,7 +134,7 @@ class TemporalStage
     void releaseSets();
     void createPipelines();
     void destroyPipelines();
-    void writeSet(uint32_t imageIndex, const TemporalPictures &pictures, vk::ImageView last);
+    void writeSet(uint32_t imageIndex, const TemporalPictures &pictures, vk::ImageView last, vk::ImageView motion);
 };
 
 }// namespace Kataglyphis::VulkanRendererInternals
