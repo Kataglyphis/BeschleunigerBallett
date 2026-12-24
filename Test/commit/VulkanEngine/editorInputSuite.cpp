@@ -8,6 +8,7 @@
 #include "ScopedEnvVar.hpp"
 #include "ScopedTempDir.hpp"
 #include "common/Globals.hpp"
+#include "common/SavedViews.hpp"
 #include "common/SceneUboMarshal.hpp"
 #include "gui/DoubleClickWindow.hpp"
 #include <glm/glm.hpp>
@@ -999,6 +1000,229 @@ TEST(Integration, FrameTheSceneReturnsToTheStartViewAndRefitsTheFlySpeed)
         EXPECT_FLOAT_EQ(engine.camera->get_orbit().radiusMax, reach.radiusMax);
         EXPECT_FALSE(engine.settings.scene.frame_scene_requested) << "the press was not spent";
     }
+}
+
+namespace {
+
+// The Camera tab's VIEWS section, whose rows and buttons are found where the last frame drew them.
+struct ViewRows
+{
+    ImGuiInputDriver &input;
+
+    bool open()
+    {
+        const std::optional<ImVec2> camera_row = point_at_outliner_row(input, "Camera");
+        if (!camera_row.has_value()) { return false; }
+        input.click(*camera_row);
+        input.frames(2);
+        return true;
+    }
+
+    // A point on the row's name or, with `action`, on its Remove.
+    std::optional<ImVec2> row(int index, bool action)
+    {
+        const ImGuiWindow *body = activeChildWindow("##studio_inspector", "##inspector_body");
+        if (body == nullptr) { return std::nullopt; }
+        const ImGuiID scope = ImGui::GetIDWithSeed("view", nullptr, ImGui::GetIDWithSeed(index, body->ID));
+        const ImRect &area = body->InnerClipRect;
+        const float right = body->WorkRect.Max.x - ImGui::GetStyle().FramePadding.x * 2.0F;
+        return input.pointAtOnVertical(ImGui::GetIDWithSeed(action ? "Remove" : "##row", nullptr, scope),
+          area,
+          action ? right : area.Min.x + area.GetWidth() * 0.3F);
+    }
+
+    bool press(const char *label, float across)
+    {
+        const ImGuiWindow *body = activeChildWindow("##studio_inspector", "##inspector_body");
+        if (body == nullptr) { return false; }
+        const ImRect &area = body->InnerClipRect;
+        const std::optional<ImVec2> point = input.pointAtOnVertical(
+          ImGui::GetIDWithSeed(label, nullptr, body->ID), area, area.Min.x + area.GetWidth() * across);
+        if (!point.has_value()) { return false; }
+        input.click(*point);
+        input.frames(1);
+        return true;
+    }
+    bool save() { return press("Save this view", 0.25F); }
+    bool fly() { return press("Fly through", 0.75F); }
+    bool stop() { return press("Stop", 0.75F); }
+};
+
+}// namespace
+
+// Rust's VIEWS section, by the mouse: save two views, show the first, fly from it to the second, remove one.
+TEST(Integration, TheCameraTabSavesShowsFliesThroughAndRemovesViews)
+{
+    SKIP_WITHOUT_GPU();
+
+    const ScopedTempDir dir("camera-tab-views");
+    ASSERT_FALSE(dir.path().empty());
+    EditorSession session(RIG_MODEL);
+    auto &engine = session.engine;
+    auto &input = session.input;
+    ASSERT_TRUE(input.wired()) << "the window installed no GLFW input callbacks";
+    ASSERT_EQ(engine.scene->getLoadedModelPath(), RIG_MODEL) << "the rig did not load";
+    engine.renderer->keepViewsIn(dir.path() / "views");
+    ViewRows views{ input };
+    ASSERT_TRUE(views.open()) << "no point of the scene dock hovers the outliner's Camera row";
+    auto &vars = engine.settings.scene;
+
+    const glm::vec3 near_eye(3.0F, 4.0F, 12.0F);
+    const glm::vec3 far_eye(-8.0F, 9.0F, 30.0F);
+    engine.camera->set_camera_position(near_eye);
+    engine.camera->set_orientation(-100.0F, -15.0F);
+    // Under the slider's 20: a view takes the lens as it is.
+    vars.camera_fov = 12.0F;
+    vars.directional_light_direction[0] = 0.75F;
+    const float flown_speed = 3.5F;
+    vars.camera_fly_speed = flown_speed;
+    ASSERT_TRUE(views.save()) << "the Camera tab has no Save this view button";
+    ASSERT_EQ(engine.feedback.savedViews.size(), 1U);
+    EXPECT_FALSE(engine.feedback.fliesThroughViews);
+
+    engine.camera->set_camera_position(far_eye);
+    engine.camera->set_orientation(-60.0F, 10.0F);
+    vars.camera_fov = 71.0F;
+    vars.directional_light_direction[0] = -0.75F;
+    ASSERT_TRUE(views.save());
+    ASSERT_EQ(engine.feedback.savedViews.size(), 2U) << "one press saved another number of views";
+    // The name the editor shows for the rig, as Rust's library names it.
+    const std::filesystem::path file = dir.path() / "views" / "shadowtest-shadow-rig.json";
+    EXPECT_TRUE(std::filesystem::exists(file)) << "the views are not in " << file;
+
+    std::optional<ImVec2> point = views.row(0, false);
+    ASSERT_TRUE(point.has_value()) << "the first view has no row";
+    engine.camera->set_auto_orbit(true);
+    input.click(*point);
+    input.frames(1);
+    EXPECT_EQ(engine.camera->get_camera_position(), near_eye) << "a press on the row did not show its view";
+    EXPECT_FLOAT_EQ(engine.camera->get_yaw(), -100.0F);
+    EXPECT_FLOAT_EQ(engine.camera->get_pitch(), -15.0F);
+    EXPECT_FLOAT_EQ(vars.camera_fov, 12.0F) << "the Field of view slider did not follow";
+    EXPECT_FLOAT_EQ(engine.camera->get_fov(), 12.0F);
+    EXPECT_FLOAT_EQ(vars.directional_light_direction[0], 0.75F) << "the sun did not follow";
+    EXPECT_FALSE(engine.camera->auto_orbit()) << "a shown view spins away";
+    EXPECT_FLOAT_EQ(vars.camera_fly_speed, flown_speed) << "the fly speed is no part of a view";
+    EXPECT_FLOAT_EQ(engine.camera->get_movement_speed(), flown_speed);
+
+    // The flight's clock starts at its first frame, however long the app ran before.
+    engine.settings.time_seconds = 100.0;
+    ASSERT_TRUE(views.fly()) << "the Camera tab has no Fly through button";
+    EXPECT_TRUE(engine.feedback.fliesThroughViews);
+    EXPECT_LT(glm::distance(engine.camera->get_camera_position(), near_eye), 1e-3F);
+    engine.settings.time_seconds += 1.5;
+    engine.frame();
+    EXPECT_TRUE(engine.feedback.fliesThroughViews) << "the flight ended on its own numbers";
+    const glm::vec3 middle = engine.camera->get_camera_position();
+    EXPECT_GT(glm::distance(middle, near_eye), 1.0F);
+    EXPECT_GT(glm::distance(middle, far_eye), 1.0F);
+    EXPECT_GT(vars.camera_fov, 13.0F);
+    EXPECT_LT(vars.camera_fov, 70.0F);
+    // The docks may open and close meanwhile, and frames may share a moment.
+    engine.frame();
+    EXPECT_TRUE(engine.feedback.fliesThroughViews);
+    engine.settings.time_seconds += 60.0;
+    engine.frame();
+    EXPECT_FALSE(engine.feedback.fliesThroughViews);
+    EXPECT_LT(glm::distance(engine.camera->get_camera_position(), far_eye), 1e-3F);
+    EXPECT_NEAR(vars.camera_fov, 71.0F, 1e-2F);
+    EXPECT_FLOAT_EQ(vars.directional_light_direction[0], 0.75F) << "a flight steers the camera alone";
+
+    ASSERT_TRUE(views.fly());
+    ASSERT_TRUE(engine.feedback.fliesThroughViews);
+    ASSERT_TRUE(views.stop()) << "no Stop button during a flight";
+    EXPECT_FALSE(engine.feedback.fliesThroughViews) << "Stop did not end the flight";
+
+    // The user wins over the flight: a moved camera stays where it was put.
+    ASSERT_TRUE(views.fly());
+    ASSERT_TRUE(engine.feedback.fliesThroughViews);
+    const glm::vec3 dragged(1.0F, 2.0F, 25.0F);
+    engine.camera->set_camera_position(dragged);
+    engine.settings.time_seconds += 1.0;
+    engine.frame();
+    EXPECT_FALSE(engine.feedback.fliesThroughViews);
+    EXPECT_EQ(engine.camera->get_camera_position(), dragged);
+
+    // The look button ends it while the mouse still stands, before anything has moved.
+    ASSERT_TRUE(views.fly());
+    ASSERT_TRUE(engine.feedback.fliesThroughViews);
+    const int look = Kataglyphis::Frontend::glfwButtonOf(Kataglyphis::Frontend::Control::Look);
+    input.press(scene_view_centre(engine), look);
+    EXPECT_FALSE(engine.feedback.fliesThroughViews) << "a held look did not end the flight";
+    input.release(look);
+
+    point = views.row(0, true);
+    ASSERT_TRUE(point.has_value()) << "the first view's row has no Remove";
+    input.click(*point);
+    input.frames(1);
+    ASSERT_EQ(engine.feedback.savedViews.size(), 1U) << "Remove did not take the view out";
+    EXPECT_EQ(engine.feedback.savedViews[0].name, "View 2");
+    const Kataglyphis::LoadedView kept = Kataglyphis::loadView(file);
+    ASSERT_TRUE(kept.view.has_value()) << kept.problem;
+    EXPECT_EQ(*kept.view, engine.feedback.savedViews[0]);
+    EXPECT_FALSE(engine.renderer->hasDeviceLost());
+}
+
+// --view's: it waits for the scene it was saved in, is dropped with one that does not come, and shows once only.
+TEST(Integration, AStartViewWaitsForItsSceneAndAnUnreadableFileIsReported)
+{
+    SKIP_WITHOUT_GPU();
+
+    const ScopedTempDir dir("start-view");
+    ASSERT_FALSE(dir.path().empty());
+    const std::filesystem::path file = dir.path() / "shadowtest-shadow-rig.json";
+    std::ofstream(file) << "{}";
+    Kataglyphis::SavedView view;
+    view.camera.eye = { 9.0F, 8.0F, 7.0F };
+    view.camera.yaw = 20.0F;
+    // Straight down, where a view matrix has no up axis: both renderers stop a degree before.
+    view.camera.pitch = -90.0F;
+    view.camera.fov = 5.0F;
+    const glm::vec3 eye(9.0F, 8.0F, 7.0F);
+
+    const ScopedEnvVar startup("KATAGLYPHIS_MODEL_OVERRIDE", RIG_MODEL);
+    EditorEngine engine;
+    engine.renderer->keepViewsIn(dir.path());
+    EXPECT_TRUE(engine.feedback.savedViews.empty());
+    engine.renderer->startAtView(view);
+    // A scene that is in already would make the wait below prove nothing.
+    ASSERT_TRUE(engine.renderer->isModelLoadPending());
+    EXPECT_NE(engine.camera->get_camera_position(), eye);
+    engine.waitForModel();
+    ASSERT_EQ(engine.scene->getModelCount(), 1U) << "the rig did not load";
+    EXPECT_EQ(engine.camera->get_camera_position(), eye) << "the load's start view went over the one asked for";
+    EXPECT_FLOAT_EQ(engine.camera->get_pitch(), -89.0F);
+    EXPECT_FLOAT_EQ(engine.camera->get_fov(), 5.0F) << "a slider's end moved the view's lens";
+
+    // The rig's own file is no view file.
+    EXPECT_EQ(engine.feedback.noticeKind, NoticeKind::Error);
+    EXPECT_NE(engine.feedback.notice.find(file.filename().string()), std::string::npos) << engine.feedback.notice;
+
+    // The next load starts at its own view again.
+    engine.settings.scene.selected_model_index =
+      sceneConfig::modelIndexOf(sceneConfig::getAvailableModelPaths(), CARD_MODEL);
+    ASSERT_GE(engine.settings.scene.selected_model_index, 0) << CARD_MODEL << " is not in the model library";
+    engine.settings.scene.model_reload_requested = true;
+    engine.frame();
+    engine.waitForModel();
+    ASSERT_EQ(engine.scene->getLoadedModelPath(), CARD_MODEL);
+    EXPECT_NE(engine.camera->get_camera_position(), eye) << "the start view showed twice";
+    EXPECT_TRUE(engine.feedback.savedViews.empty());
+
+    // Its scene does not come.
+    const ScopedLibraryRow missing_row((dir.path() / "missing.gltf").string());
+    engine.settings.scene.selected_model_index = missing_row.row();
+    engine.settings.scene.model_reload_requested = true;
+    engine.frame();
+    engine.renderer->startAtView(view);
+    engine.waitForModel();
+    engine.frame();
+    EXPECT_NE(engine.camera->get_camera_position(), eye) << "a view of a scene that did not load";
+    // Nothing to wait for.
+    engine.renderer->startAtView(view);
+    engine.frame();
+    EXPECT_EQ(engine.camera->get_camera_position(), eye);
+    EXPECT_FALSE(engine.renderer->hasDeviceLost());
 }
 
 // Rust's ANIMATION section: a press on a clip starts it anew, and the switch, Time and Speed steer the scene's clock.

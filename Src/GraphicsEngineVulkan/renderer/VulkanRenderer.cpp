@@ -6,6 +6,7 @@ module;
 #include "common/ImageBarrierHelper.hpp"
 #include "common/ReferencePicture.hpp"
 #include "common/ResultReturningCalls.hpp"
+#include "common/SavedViews.hpp"
 #include "common/SceneUboMarshal.hpp"
 #include "common/Shot.hpp"
 #include "common/Utilities.hpp"
@@ -102,6 +103,7 @@ import kataglyphis.vulkan.window;
 import kataglyphis.vulkan.color_attachment;
 import kataglyphis.vulkan.model;
 import kataglyphis.vulkan.model_file_kind;
+import kataglyphis.shared.frontend.camera_controller;
 import kataglyphis.shared.util.utf8_path;
 
 namespace {
@@ -271,7 +273,7 @@ void Kataglyphis::VulkanRenderer::updateUniforms(Scene *scene_data, Camera *came
     float const aspect_ratio = viewportAspectRatio(output_extent.width, output_extent.height, viewport);
 
     // Clamped here: tests and config loads write the settings too. Readers use get_fov(), not the settings value.
-    camera_data->set_fov(std::clamp(sceneSettings.camera_fov, kMinCameraFov, kMaxCameraFov));
+    camera_data->set_fov(std::clamp(sceneSettings.camera_fov, kMinViewFov, kMaxViewFov));
     camera_data->set_movement_speed(cameraFlySpeed(sceneSettings.camera_fly_speed));
 
     globalUBO.view = camera_data->calculate_viewmatrix();
@@ -824,6 +826,7 @@ void Kataglyphis::VulkanRenderer::updateStateDueToUserInput(const RenderSettings
     output.publishedShadowDistance.reset();
     output.publishedFov.reset();
     output.publishedFlySpeed.reset();
+    output.publishedView.reset();
     const GUISceneSharedVars &sceneSettings = settings.scene;
 
     // Before the poll: a model's upload takes rings, and the fills done by now give theirs back.
@@ -842,6 +845,8 @@ void Kataglyphis::VulkanRenderer::updateStateDueToUserInput(const RenderSettings
     }
     if (const std::optional<ModelLoadFailure> failure = scene->takeModelLoadFailure(); failure.has_value()) {
         reportModelLoadFailure(*failure);
+        // The view belongs to the scene that did not come.
+        pendingView.reset();
     }
     handleDroppedFiles();
 
@@ -864,6 +869,9 @@ void Kataglyphis::VulkanRenderer::updateStateDueToUserInput(const RenderSettings
     handleModelReloadRequest(sceneSettings);
     publishLoadProgress();
     handleFrameSceneRequest(sceneSettings);
+    if (pendingView.has_value() && !scene->isModelLoadPending()) { showView(*std::exchange(pendingView, {})); }
+    handleViewRequest(settings);
+    advanceFlight(settings);
 
     // Last: the loads above decide whether a TLAS exists, and with it what this frame draws.
     output.tracingReady = device->supportsHardwareAcceleratedRRT() && asManager.hasTLAS();
@@ -900,6 +908,7 @@ void Kataglyphis::VulkanRenderer::publishLoadedModel()
     output.publishedFlySpeed = start.movementSpeed;
     camera->set_orbit(orbitReach(start, metadata.bounds));
     camera->set_auto_orbit(autoOrbit(framing));
+    openViews();
 }
 
 auto Kataglyphis::VulkanRenderer::cloudDepthSourceForThisFrame() const -> CloudDepthSource
@@ -1251,6 +1260,106 @@ void Kataglyphis::VulkanRenderer::handleFrameSceneRequest(const GUISceneSharedVa
     // Rust's apply_framing leaves the shadow distance the user's.
     output.publishedFov = start.fov;
     output.publishedFlySpeed = start.movementSpeed;
+}
+
+void Kataglyphis::VulkanRenderer::keepViewsIn(const std::filesystem::path &folder)
+{
+    viewBook = ViewBook(folder);
+    openViews();
+}
+
+void Kataglyphis::VulkanRenderer::openViews()
+{
+    const std::string &path = scene->getLoadedModelPath();
+    const int row = sceneConfig::modelIndexOf(sceneConfig::getAvailableModelPaths(), path);
+    publishViews(viewBook.openScene(std::filesystem::path(sceneConfig::shownModelName(row, path))));
+}
+
+void Kataglyphis::VulkanRenderer::publishViews(const std::string &problem)
+{
+    output.savedViews = viewBook.views();
+    if (problem.empty()) { return; }
+    spdlog::error("{}", problem);
+    setNotice(problem, NoticeKind::Error);
+}
+
+void Kataglyphis::VulkanRenderer::placeCamera(const ViewCamera &view)
+{
+    CameraPose pose = camera->fixed_pose();
+    pose.eye = glm::vec3(view.eye[0], view.eye[1], view.eye[2]);
+    pose.yaw = view.yaw;
+    pose.pitch = view.pitch;
+    pose.fov = view.fov;
+    pose.nearPlane = view.nearPlane;
+    pose.farPlane = view.farPlane;
+    // No part of a view, so it stays the user's.
+    pose.movementSpeed = camera->get_movement_speed();
+    camera->apply_pose(pose);
+    camera->set_orbit(orbitReach(pose, scene->getLoadedModelMetadata().bounds));
+}
+
+void Kataglyphis::VulkanRenderer::showView(const SavedView &view)
+{
+    viewBook.endFlight();
+    camera->set_auto_orbit(false);
+    SavedView shown = view;
+    // A file may look straight up or down, where the view matrix has no up axis; Rust stops there too.
+    shown.camera.pitch = std::clamp(shown.camera.pitch, -Frontend::kPitchLimitDegrees, Frontend::kPitchLimitDegrees);
+    placeCamera(shown.camera);
+    output.publishedView = std::move(shown);
+}
+
+namespace {
+// Where the camera stands, with the Camera tab's field of view: its slider moves before updateUniforms sets the lens.
+auto viewFrom(const Camera &camera, float fov) -> Kataglyphis::ViewCamera
+{
+    const glm::vec3 eye = camera.get_camera_position();
+    return Kataglyphis::ViewCamera{ .eye = { eye.x, eye.y, eye.z },
+        .yaw = camera.get_yaw(),
+        .pitch = camera.get_pitch(),
+        .fov = fov,
+        .nearPlane = camera.get_near_plane(),
+        .farPlane = camera.get_far_plane() };
+}
+}// namespace
+
+void Kataglyphis::VulkanRenderer::handleViewRequest(const RenderSettings &settings)
+{
+    const ViewRequest &request = settings.scene.view_request;
+    const auto row = static_cast<std::size_t>(std::max(request.row, 0));
+    const ViewCamera now = viewFrom(*camera, settings.scene.camera_fov);
+    switch (request.action) {
+    case ViewAction::None:
+        break;
+    case ViewAction::Show:
+        if (row < output.savedViews.size()) { showView(output.savedViews[row]); }
+        break;
+    case ViewAction::Remove:
+        publishViews(viewBook.remove(row));
+        break;
+    case ViewAction::Save: {
+        const auto &sun = settings.scene.directional_light_direction;
+        publishViews(viewBook.add(now, { sun[0], sun[1], sun[2] }, viewModeOf(settings.renderer)));
+        break;
+    }
+    case ViewAction::ToggleFlight:
+        viewBook.toggleFlight(now);
+        if (viewBook.isFlying()) { camera->set_auto_orbit(false); }
+        break;
+    }
+}
+
+void Kataglyphis::VulkanRenderer::advanceFlight(const RenderSettings &settings)
+{
+    // Before it moves anything: a held key that is not flying yet, or a look that stands still, ends the flight too.
+    if (window->is_steering()) { viewBook.endFlight(); }
+    const ViewCamera now = viewFrom(*camera, settings.scene.camera_fov);
+    if (const std::optional<ViewCamera> next = viewBook.fly(settings.time_seconds, now); next.has_value()) {
+        placeCamera(*next);
+        // The flight steers the camera alone; the sun and the mode stay.
+        output.publishedView = SavedView{ .name = {}, .camera = *next, .towardSun = {}, .mode = {} };
+    }
+    output.fliesThroughViews = viewBook.isFlying();
 }
 
 void Kataglyphis::VulkanRenderer::simulateMissingTlasForTesting()

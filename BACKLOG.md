@@ -115,9 +115,6 @@ New in both:
 - [ ] `Shared` **Debug views, wireframe, debug lines and a GPU memory panel** (L, plan N5; the leaf modules
   are in since Phase 6). Material and G-buffer channels from a shared `debug_view.slang`, wireframe as a line
   list over an edge index buffer, `vmaGetHeapBudgets` with `VK_EXT_memory_budget`.
-- [b] `Shared` **A view file shared by both renderers** (L, plan N6; after the settings schema and the
-  framing). serde types bridged as `view_to_json`/`view_from_json`, `--view` in both applications and the
-  golden dump; it lets the per-pixel renderer comparison leave the golden's one view.
 - [ ] `Shared` **Better path-tracer sampling** (XL, plan N8; the shared integrator, the Sobol sampler and light picks by
   contribution are in). Emitter NEE with MIS (L), environment importance sampling (M-L), ray cones (M),
   stochastic BLEND (S-M). One GPU-free alias-table
@@ -184,7 +181,7 @@ New in both:
 - [b] `Shared` **HDR output on a real display** (S, plan N2; both renderers have it since 2026-12-24). Look at it on an
   HDR monitor under Windows and Linux: paper white, the peak and the editor's colours. HDR10 surfaces stay SDR.
 - [ ] `C++` **glTF instancing** (L, plan N4). A BLAS per instanced range, TLAS instances, instanced draws.
-- [b] `Shared` **Preferences, camera bookmarks and flythroughs** (M + L, plan N6; after the view file).
+- [b] `Shared` **Preferences** (M, plan N6; saved views and flights are in).
 - [ ] `Shared` **KHR_materials extensions** (XL, plan N10; N1, ior and specular are in). The specular
   textures wait for the texture ingest.
 - [b] `Shared` **Editor scene tools: outline, GPU picking, light and material inspectors, gizmo, undo**
@@ -196,8 +193,8 @@ New in both:
 - [b] `Shared` **GPU particles** (XL, plan N16; parked behind the P2 work). The Rust half first, as the
   roadmap's compute-playground row.
 - [b] `Shared` **Coverage-preserving MASK mips** (M, plan X11; after the texture ingest).
-- [b] `Assets` **The full Rust settings schema as cxx shared structs** (L, plan B10; when the view file
-  needs it). The view file waits for this entry, so the owner orders the two.
+- [b] `Assets` **The full Rust settings schema as cxx shared structs** (L, plan B10; when the preferences
+  need it). A saved view did without: it holds the camera, the sun and the render mode.
 - [b] `C++` **`GltfLoader`'s index views back to `std::span` members** (S; **waits for ANTfrastructure
   CON281**). GCC 16.2 crashed on two `std::span<const unsigned int>` data members (f7e9c7fc keeps a pointer
   and a count). Restore the span members once the image's GCC compiles them, checked first under a 4 GB
@@ -352,7 +349,7 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
 
 - **[P3] The renderer pair on more devices.** The comparison's mean ratio band is 0.9-1.1 since both renderers draw
   the golden's view (116.88 against 117.06 on aarch64 llvmpipe). Measure x64 and Windows lavapipe and the host GPU,
-  and tighten further if they hold; a shared view file would let the comparison go per pixel.
+  and tighten further if they hold, at other views too (`--view`).
 - **[P3] Name ImGui's backend objects** (font image, sampler, buffers, pipeline). `ImGui_ImplVulkan` creates them
   itself, so a capture shows them unnamed: a walk over `ImGui_ImplVulkan_Data` after init, or a hook upstream.
 - **[P3] Name the surface and the debug messenger** once a device exists. The instance is named now. Under llvmpipe a surface's name leaks (LeakSanitizer), and naming the loader's messenger crashes llvmpipe.

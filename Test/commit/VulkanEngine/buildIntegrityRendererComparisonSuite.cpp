@@ -115,3 +115,23 @@ TEST(BuildIntegrity, RendererComparisonDrawsTheRustFrameFromTheGoldensView)
         }
     }
 }
+
+// A saved view reaches both renderers alike, and the script's mode comes after it: headless_render's last option wins.
+TEST(BuildIntegrity, RendererComparisonHandsBothRenderersOneSavedView)
+{
+    const auto golden = readFileText(repoRoot() / "Test/commit/VulkanEngine/goldenRenderFrameSuite.cpp");
+    ASSERT_TRUE(golden.has_value());
+    EXPECT_NE(golden->find(R"(variable("KATAGLYPHIS_FRAME_VIEW"))"), std::string::npos) << "no golden reads the view";
+
+    const auto shell = readFileText(repoRoot() / "scripts/linux/compare-renderer-pixels.sh");
+    ASSERT_TRUE(shell.has_value());
+    EXPECT_NE(shell->find(R"(KATAGLYPHIS_FRAME_VIEW="${VIEW}")"), std::string::npos);
+    const std::size_t view = shell->find(R"(golden_view+=(--view "${VIEW}"))");
+    ASSERT_NE(view, std::string::npos);
+    EXPECT_NE(shell->find(R"(golden_view+=(--mode "${MODE}"))", view), std::string::npos);
+
+    const auto pwsh = readFileText(repoRoot() / "scripts/windows/Compare-RendererPixels.ps1");
+    ASSERT_TRUE(pwsh.has_value());
+    EXPECT_NE(pwsh->find("$env:KATAGLYPHIS_FRAME_VIEW = $View"), std::string::npos);
+    EXPECT_NE(pwsh->find("$goldenView += @('--view', $View, '--mode', 'forward')"), std::string::npos);
+}
