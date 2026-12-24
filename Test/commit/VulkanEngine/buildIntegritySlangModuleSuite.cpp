@@ -359,7 +359,7 @@ TEST(BuildIntegrity, NoShaderCopiesASharedLeafModule)
           std::regex(kDefines + R"((surface_reflectance|surface_lighting)\s*\()"),
           "a surface lighting rule" },
         { "common/surface_lighting.slang", std::regex(R"(\bstruct\s+SurfacePoint\b)"), "the surface point" },
-        { "common/surface_lighting.slang", std::regex(R"(\blerp\(\s*float3\(\s*0\.04\s*\))"), "a dielectric f0" },
+        { "common/surface_lighting.slang", std::regex(R"(\bfloat[34]\(\s*0\.04\b)"), "a dielectric f0" },
         { "common/gbuffer.slang",
           std::regex(kDefines + R"((gbuffer_pack|gbuffer_unlit|gbuffer_unpack)\s*\()"),
           "a G-buffer packing" },
