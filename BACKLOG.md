@@ -196,8 +196,6 @@ New in both:
   picture, specular anti-aliasing, FXAA and the render scale are in).
 - [ ] `Shared` **KHR_materials extensions** (XL, plan N10; N1, ior and specular are in). The specular
   textures wait for the texture ingest.
-- [ ] `Shared` **KHR_materials extensions** (XL, plan N10; N1, ior and specular are in). The specular
-  textures wait for the texture ingest.
 - [b] `Shared` **Editor scene tools: outline, GPU picking, light and material inspectors, gizmo, undo**
   (XL, plan N11; after the settings schema and the framing).
 - [ ] `Shared` **Aerial perspective** (M, plan N12). The Hillaire sky is in, a third sky mode beside the photo sky and
