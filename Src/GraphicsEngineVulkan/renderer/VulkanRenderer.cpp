@@ -682,7 +682,7 @@ bool Kataglyphis::VulkanRenderer::bindSkyVisibility(const BakedSkyVisibility &ba
       std::as_bytes(std::span(baked.texels)));
     if (made == nullptr) { return false; }
     // Clamped, as a wall at the grid's edge must not see what the opposite one does.
-    made->createTextureSampler(device, 1, vk::SamplerAddressMode::eClampToEdge);
+    made->createTextureSampler(device, vk::Filter::eLinear, vk::SamplerAddressMode::eClampToEdge);
     if (skyVisibility != nullptr) {
         retireBehindFramesInFlight(
           [retired = std::shared_ptr<Texture>(std::move(skyVisibility))] { retired->cleanUp(); });
