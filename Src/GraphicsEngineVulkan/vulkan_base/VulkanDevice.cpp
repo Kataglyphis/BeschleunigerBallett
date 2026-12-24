@@ -562,6 +562,9 @@ void Kataglyphis::VulkanDevice::create_logical_device()
       diagnostics.deviceCoherentMemory,
       diagnostics.deviceFault);
 
+    deviceSupportsMemoryBudget = supportsExtension(availableExtensions, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
+    if (deviceSupportsMemoryBudget) { extensions.push_back(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME); }
+
     // information to create logical device (sometimes called "device")
     vk::DeviceCreateInfo device_create_info{};
     device_create_info.queueCreateInfoCount =
@@ -614,7 +617,8 @@ void Kataglyphis::VulkanDevice::create_logical_device()
       physical_device,
       instance->getVulkanInstance(),
       deviceSupportsBufferDeviceAddress,
-      diagnostics.deviceCoherentMemory);
+      diagnostics.deviceCoherentMemory,
+      deviceSupportsMemoryBudget);
 }
 
 auto Kataglyphis::VulkanDevice::getQueueFamilies(vk::PhysicalDevice selectedPhysicalDevice)

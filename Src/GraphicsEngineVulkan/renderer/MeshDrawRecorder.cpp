@@ -62,6 +62,13 @@ void Kataglyphis::VulkanRendererInternals::setMeshCulling(vk::CommandBuffer comm
     commandBuffer.setFrontFace(mesh != nullptr && mesh->getWinding() == MeshWinding::Reversed ? other_face : modelFace);
 }
 
+void Kataglyphis::VulkanRendererInternals::setFaceDepthBias(vk::CommandBuffer commandBuffer, bool underWireframe)
+{
+    commandBuffer.setDepthBiasEnable(underWireframe ? VK_TRUE : VK_FALSE);
+    // An edge lies up to half a pixel beside its face: one pixel's depth at any slant, and 16 steps for rounding.
+    commandBuffer.setDepthBias(underWireframe ? -16.0F : 0.0F, 0.0F, underWireframe ? -1.0F : 0.0F);
+}
+
 Kataglyphis::VulkanRendererInternals::MeshDrawStats Kataglyphis::VulkanRendererInternals::recordSceneMeshDraws(
   vk::CommandBuffer commandBuffer,
   vk::PipelineLayout pipelineLayout,

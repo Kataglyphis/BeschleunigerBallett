@@ -163,6 +163,15 @@
       ]
     },
     {
+      "_comment": "The wireframe view's edges on either raster path (SPIR-V only).",
+      "file": "rasterizer/rasterizer.slang",
+      "entry": "fs_wire",
+      "stage": "fragment",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
       "_comment": "SSAO's depth prepass on the forward path (SPIR-V only).",
       "file": "rasterizer/rasterizer.slang",
       "entry": "fs_depth_prepass",

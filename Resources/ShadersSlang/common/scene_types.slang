@@ -134,4 +134,5 @@ struct SceneUBO
     float4 skyGround; // rgb: the sunlit ground's radiance under a photo sky, 0 where the bake holds a ground
     FogParams fog;
     SkyVisibilityGrid skyVisibility;
+    float4 debugView; // x: debug_view.slang's DEBUG_VIEW_*, 0 for the lit picture, y: how far the depth view reaches
 };

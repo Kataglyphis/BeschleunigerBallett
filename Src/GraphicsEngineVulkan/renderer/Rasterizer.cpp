@@ -156,7 +156,8 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
   const glm::vec3 &eye,
   const std::optional<FrustumPlanes> &cameraFrustum,
   const std::function<void(vk::CommandBuffer)> &drawSky,
-  bool depthFromPrepass)
+  bool depthFromPrepass,
+  bool underWireframe)
 {
     // Every draw reads set 0, as Clouds::recordComputeCommands' dispatch does.
     if (descriptorSets.empty()) {
@@ -236,6 +237,7 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
 
     commandBuffer.bindPipeline(
       vk::PipelineBindPoint::eGraphics, depthFromPrepass ? graphics_pipeline_prepass_depth : graphics_pipeline);
+    setFaceDepthBias(commandBuffer, underWireframe);
     // The set is identical for every mesh: bind once, not per draw.
     commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pipeline_layout, 0, descriptorSets, nullptr);
 
@@ -252,7 +254,8 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
     if (drawSky) { drawSky(commandBuffer); }
 
     // glTF BLEND last, farthest first, over the opaque colour and sky and against their depth.
-    const std::vector<BlendDraw> blend_draws = collectBlendDraws(scene, cameraFrustum, eye);
+    const std::vector<BlendDraw> blend_draws =
+      underWireframe ? std::vector<BlendDraw>{} : collectBlendDraws(scene, cameraFrustum, eye);
     if (!blend_draws.empty()) {
         commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, transparent_pipeline);
         // The sky's own set 0 replaced the shared one.
@@ -447,6 +450,7 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::createGraphicsPipeline(
           .setAlphaBlending(true)
           // Dynamic, so doubleSided glTF meshes skip back-face culling and mirrored models flip their winding per draw.
           .setDynamicCulling(true)
+          .setDynamicDepthBias(true)
           .setRenderingFormats({ OFFSCREEN_FORMAT }, depth_format)
           .setDebugName(name)
           .build(device->getLogicalDevice(), pipeline_layout, device->getPipelineCache());

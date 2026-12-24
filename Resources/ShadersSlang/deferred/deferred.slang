@@ -13,6 +13,7 @@ import fullscreen;
 import gbuffer;
 import hdr_safe;
 import punctual_lights;
+import scene_debug;
 import scene_depth;
 import scene_fog;
 import screen_occlusion;
@@ -145,6 +146,12 @@ float4 lighting_fs_main(FullscreenVsOut In) : SV_Target
     GBufferTexels t;
     t.normalMetallic = inNormal.Load(texel);
     t.albedoOcclusion = inAlbedo.Load(texel);
+    if (scene_debug_view(sceneUBO) != DEBUG_VIEW_OFF)
+    {
+        t.roughnessEmissive = inMaterial.Load(texel);
+        t.dielectric = inDielectric.Load(texel);
+        return float4(hdr_safe(scene_debug_color(sceneUBO, gbuffer_unpack(t, worldPos.xyz))), 1.0);
+    }
     // KHR_materials_unlit: skip lighting, shadowing and emissive alike.
     if (gbuffer_unlit(t.normalMetallic))
         return float4(through_fog(sceneUBO, hdr_safe(t.albedoOcclusion.rgb), worldPos.xyz), 1.0);

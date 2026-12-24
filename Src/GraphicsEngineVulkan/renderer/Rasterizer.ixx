@@ -71,6 +71,8 @@ class Rasterizer
     /// `sceneColor` is the HDR target every frame in flight shares, so its barrier waits out the last frame's reads.
     /// `depthFromPrepass` draws over SSAO's prepass depth, read-only, instead of this pass's own depth buffer:
     /// recordDepthPrepass wrote the same opaque and MASK depth, so the pass tests against it and never writes.
+    /// `underWireframe` draws the opaque faces behind the edges `drawSky` then records, and no BLEND mesh, whose faces
+    /// would hide the edges behind them.
     void recordCommands(vk::CommandBuffer &commandBuffer,
       Kataglyphis::Texture &sceneColor,
       Kataglyphis::Scene *scene,
@@ -78,7 +80,8 @@ class Rasterizer
       const glm::vec3 &eye,
       const std::optional<FrustumPlanes> &cameraFrustum = std::nullopt,
       const std::function<void(vk::CommandBuffer)> &drawSky = {},
-      bool depthFromPrepass = false);
+      bool depthFromPrepass = false,
+      bool underWireframe = false);
 
     /// The opaque and MASK meshes' depth alone, for SSAO before the forward pass shades; culled as recordCommands culls.
     void recordDepthPrepass(vk::CommandBuffer &commandBuffer,

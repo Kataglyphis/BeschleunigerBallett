@@ -4,11 +4,14 @@
 
 #include <type_traits>
 
+#include "renderer/DebugView.hpp"
+
 import kataglyphis.vulkan.render_settings;
 
 namespace {
 
 using Kataglyphis::applyRendererFeedback;
+using Kataglyphis::drawnSettings;
 using Kataglyphis::RendererFeedback;
 using Kataglyphis::RenderSettings;
 
@@ -38,6 +41,53 @@ RenderSettings settingsWithEveryRequestRaised()
 }
 
 }// namespace
+
+// The passes that would light, veil or smooth a view's values are off; what it shows or keeps for later stays.
+TEST(RenderSettingsUnit, ADebugViewDrawsARasterFrameWithoutTheEffects)
+{
+    using Kataglyphis::VulkanRendererInternals::DebugView;
+    using Kataglyphis::VulkanRendererInternals::FrontendShared::FxaaMode;
+    using Kataglyphis::VulkanRendererInternals::FrontendShared::RasterizationMode;
+    RenderSettings asked = settingsWithEveryRequestRaised();
+    asked.scene.clouds_enabled = true;
+    asked.scene.cloud_shadows = true;
+    asked.scene.fog_enabled = true;
+    asked.scene.shadows_enabled = true;
+    asked.scene.punctual_shadows_enabled = true;
+    asked.scene.contact_shadow_length = 0.5F;
+    asked.renderer.pathTracing = true;
+    asked.renderer.raytracing = true;
+    asked.renderer.rasterizationMode = RasterizationMode::Deferred;
+    asked.renderer.auto_exposure = true;
+    asked.renderer.exposure_ev = 1.5F;
+    asked.renderer.temporal_aa = true;
+
+    const RenderSettings lit = drawnSettings(asked);
+    EXPECT_TRUE(lit.renderer.pathTracing && lit.renderer.auto_exposure && lit.scene.fog_enabled)
+      << "without a view a frame draws what it was asked to";
+
+    asked.renderer.debug_view = DebugView::Roughness;
+    const RenderSettings drawn = drawnSettings(asked);
+    EXPECT_EQ(drawn.renderer.debug_view, DebugView::Roughness);
+    EXPECT_FALSE(drawn.renderer.raytracing);
+    EXPECT_FALSE(drawn.renderer.pathTracing);
+    EXPECT_FALSE(drawn.scene.clouds_enabled);
+    EXPECT_FALSE(drawn.scene.cloud_shadows);
+    EXPECT_FALSE(drawn.scene.fog_enabled);
+    EXPECT_FALSE(drawn.scene.punctual_shadows_enabled);
+    EXPECT_FLOAT_EQ(drawn.scene.contact_shadow_length, 0.0F);
+    EXPECT_FLOAT_EQ(drawn.renderer.ssao_strength, 0.0F);
+    EXPECT_FLOAT_EQ(drawn.renderer.bloom_strength, 0.0F);
+    EXPECT_FALSE(drawn.renderer.auto_exposure);
+    EXPECT_FALSE(drawn.renderer.temporal_aa);
+    EXPECT_EQ(drawn.renderer.fxaaMode, FxaaMode::Off);
+    EXPECT_FALSE(drawn.renderer.dither);
+
+    EXPECT_TRUE(drawn.scene.shadows_enabled) << "the cascade view shows where the maps lie";
+    EXPECT_EQ(drawn.renderer.rasterizationMode, RasterizationMode::Deferred);
+    EXPECT_FLOAT_EQ(drawn.renderer.exposure_ev, 1.5F);
+    EXPECT_TRUE(drawn.renderer.screenshot_requested && drawn.scene.model_reload_requested) << "a request was lost";
+}
 
 // The renderer acts on a request in the update it sees it, so a request left raised would act again next frame.
 TEST(RenderSettingsUnit, ApplyingFeedbackSpendsEveryOneShotRequest)

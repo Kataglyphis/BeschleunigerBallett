@@ -10,6 +10,7 @@
 #include "common/Globals.hpp"
 #include "common/SceneUboMarshal.hpp"
 #include "gui/DoubleClickWindow.hpp"
+#include "renderer/DebugView.hpp"
 #include <glm/glm.hpp>
 #include <gtest/gtest.h>
 #include <imgui.h>
@@ -253,7 +254,7 @@ TEST(Integration, OutlinerRendererRowOpensTheTabWhoseSwitchTogglesCulling)
 
     const ImGuiWindow *body = activeChildWindow("##studio_inspector", "##inspector_body");
     ASSERT_NE(body, nullptr) << "the inspector drew no tab body";
-    // The tab outgrows the dock at 1200 x 768, and only SHADERS follows the switch, so the body's end shows it.
+    // The tab outgrows the dock at 1200 x 768, and DEBUG, ADAPTER and SHADERS are short, so the body's end shows it.
     input.wheel(body->InnerClipRect.GetCenter(), -100.0);
     // captionLine right-aligns the switch, so it ends where the body's work rect does.
     const ImGuiID culling_switch = ImGui::GetIDWithSeed("##frustum_culling", nullptr, body->ID);
@@ -270,6 +271,81 @@ TEST(Integration, OutlinerRendererRowOpensTheTabWhoseSwitchTogglesCulling)
     input.click(*switch_point);
     input.frames(1);
     EXPECT_TRUE(renderer_vars.frustum_culling_enabled) << "a second press did not turn culling back on";
+    ASSERT_FALSE(engine.renderer->hasDeviceLost());
+}
+
+// The row drops down every view without a scroll bar, and a press picks one.
+TEST(Integration, TheRendererTabPicksADebugView)
+{
+    SKIP_WITHOUT_GPU();
+
+    using Kataglyphis::VulkanRendererInternals::DebugView;
+    EditorSession session;
+    auto &engine = session.engine;
+    auto &input = session.input;
+    ASSERT_TRUE(input.wired()) << "the window installed no GLFW input callbacks";
+    ASSERT_EQ(engine.settings.renderer.debug_view, DebugView::Off) << "the editor does not start at the lit picture";
+    const std::optional<ImVec2> renderer_row = point_at_outliner_row(input, "Renderer");
+    ASSERT_TRUE(renderer_row.has_value()) << "no point of the scene dock hovers the outliner's Renderer row";
+    input.click(*renderer_row);
+    input.frames(2);
+    const ImGuiWindow *body = activeChildWindow("##studio_inspector", "##inspector_body");
+    ASSERT_NE(body, nullptr) << "the inspector drew no tab body";
+    input.wheel(body->InnerClipRect.GetCenter(), -100.0);
+
+    // beginStudioProperties' table pushes its id.
+    const ImGuiID combo =
+      ImGui::GetIDWithSeed("##debug_view", nullptr, ImGui::GetIDWithSeed("##debug", nullptr, body->ID));
+    const auto pick = [&](const char *label) -> bool {
+        const std::optional<ImVec2> row =
+          input.pointAtOnVertical(combo, body->InnerClipRect, body->WorkRect.Max.x - 40.0F);
+        if (!row.has_value()) { return false; }
+        input.click(*row);
+        input.frames(1);
+        const ImGuiWindow *list = ImGui::FindWindowByName("##Combo_00");
+        if (list == nullptr || !list->Active) { return false; }
+        EXPECT_LE(list->ScrollMax.y, 0.0F) << "the list hides some of the views";
+        const std::optional<ImVec2> entry = input.pointAtOnVertical(
+          ImGui::GetIDWithSeed(label, nullptr, list->ID), list->InnerClipRect, list->InnerClipRect.GetCenter().x);
+        if (!entry.has_value()) { return false; }
+        input.click(*entry);
+        input.frames(2);
+        return true;
+    };
+    ASSERT_TRUE(pick("Shadow cascades")) << "the DEBUG row or its list was not found";
+    EXPECT_EQ(engine.settings.renderer.debug_view, DebugView::ShadowCascades);
+    // The two lines under a shown view moved the row, so it is looked for again.
+    input.wheel(body->InnerClipRect.GetCenter(), -100.0);
+    ASSERT_TRUE(pick("Off")) << "the DEBUG row or its list was not found";
+    EXPECT_EQ(engine.settings.renderer.debug_view, DebugView::Off);
+    ASSERT_FALSE(engine.renderer->hasDeviceLost());
+}
+
+// The profiler's third tab: its rows, and the budget's only where the driver tells one.
+TEST(Integration, TheProfilersMemoryTabListsTheRenderersMemory)
+{
+    SKIP_WITHOUT_GPU();
+
+    EditorSession session;
+    auto &engine = session.engine;
+    auto &input = session.input;
+    ASSERT_TRUE(input.wired()) << "the window installed no GLFW input callbacks";
+    const ImGuiWindow *dock = ImGui::FindWindowByName("##studio_profiler");
+    ASSERT_NE(dock, nullptr) << "the editor drew no profiler";
+    const ImGuiTabBar *tabs =
+      ImGui::GetCurrentContext()->TabBars.GetByKey(ImGui::GetIDWithSeed("##profiler_tabs", nullptr, dock->ID));
+    ASSERT_NE(tabs, nullptr) << "the profiler has no tabs";
+    ASSERT_EQ(tabs->Tabs.Size, 3) << "Performance, Visibility and Memory";
+    const ImGuiTabItem &memory = tabs->Tabs[2];
+    input.click(ImVec2(tabs->BarRect.Min.x + memory.Offset + memory.Width * 0.5F, tabs->BarRect.GetCenter().y));
+    input.frames(2);
+
+    const ImGuiWindow *rows = activeChildWindow("##studio_profiler", "##memory_rows");
+    ASSERT_NE(rows, nullptr) << "the press on Memory did not show it";
+    const ImGuiTable *table = ImGui::TableFindByID(ImGui::GetIDWithSeed("##memory", nullptr, rows->ID));
+    ASSERT_NE(table, nullptr) << "the Memory tab lists nothing";
+    const bool budget = engine.feedback.memory.cardBudget > 0U;
+    EXPECT_EQ(table->CurrentRow + 1, budget ? 4 : 3);
     ASSERT_FALSE(engine.renderer->hasDeviceLost());
 }
 

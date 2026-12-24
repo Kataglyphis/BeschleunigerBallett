@@ -389,6 +389,39 @@ TEST(Integration, SceneTargetsAreOneSetOfTheDrawnRasterPath)
     ASSERT_FALSE(engine.renderer->hasDeviceLost());
 }
 
+// What the profiler's Memory tab shows: the allocator's own totals, and a budget only from a driver that tells one.
+TEST(Integration, TheMemoryReadingIsTheAllocatorsOwn)
+{
+    SKIP_WITHOUT_GPU();
+
+    const ScopedEnvVar rig("KATAGLYPHIS_MODEL_OVERRIDE", "Models/ShadowTest/shadow_rig.obj");
+    EditorEngine engine;
+    run_frames(engine, 3, "forward");
+    EXPECT_GT(engine.feedback.memory.inUse, 0U) << "the editor was told nothing";
+
+    const auto memory = engine.renderer->readMemoryUse();
+    VmaTotalStatistics stats{};
+    vmaCalculateStatistics(engine.renderer->sharedDevice()->getVmaAllocator(), &stats);
+    EXPECT_EQ(memory.inUse, stats.total.statistics.allocationBytes);
+    EXPECT_EQ(memory.reserved, stats.total.statistics.blockBytes);
+    EXPECT_EQ(memory.allocations, stats.total.statistics.allocationCount);
+    EXPECT_EQ(memory.blocks, stats.total.statistics.blockCount);
+    EXPECT_GE(memory.reserved, memory.inUse);
+    EXPECT_EQ(memory.passTargets, engine.renderer->sceneTargetFootprint().totalBytes());
+    EXPECT_GT(memory.inUse, memory.passTargets);
+
+    const bool budget = engine.renderer->sharedDevice()->supportsMemoryBudget();
+    GTEST_LOG_(INFO) << (budget ? "the driver" : "no driver") << " tells a budget: " << memory.cardUse << " of "
+                     << memory.cardBudget << " bytes";
+    EXPECT_EQ(memory.cardBudget > 0U, budget);
+    if (!budget) { EXPECT_EQ(memory.cardUse, 0U); }
+
+    // A smaller window's targets show in the next reading.
+    glfwSetWindowSize(engine.window->get_window(), 640, 480);
+    run_frames(engine, 2, "smaller");
+    EXPECT_LT(engine.renderer->readMemoryUse().passTargets, memory.passTargets);
+}
+
 // A feature's targets exist only while it draws, as Rust's pool backs what a frame declares.
 TEST(Integration, FeatureTargetsExistOnlyWhileTheirFeatureDraws)
 {

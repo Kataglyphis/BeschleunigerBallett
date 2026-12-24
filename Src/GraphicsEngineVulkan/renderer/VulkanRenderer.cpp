@@ -11,6 +11,7 @@ module;
 #include "common/Utilities.hpp"
 #include "common/host_device_shared_vars.hpp"
 #include "renderer/ColorTableFile.hpp"
+#include "renderer/DebugView.hpp"
 #include "renderer/FrameRetireQueue.hpp"
 #include "renderer/HdrDisplay.hpp"
 #include "renderer/PathTracingHistory.hpp"
@@ -31,6 +32,7 @@ module;
 #include "vulkan_base/SwapchainChoices.hpp"
 #include <optional>
 
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -141,7 +143,7 @@ Kataglyphis::VulkanRenderer::VulkanRenderer(Kataglyphis::Frontend::Window *in_wi
   Camera *in_camera,
   const RenderSettings &settings,
   RendererFeedback &feedback)
-  : window(in_window), scene(in_scene), camera(in_camera), frameSettings(settings)
+  : window(in_window), scene(in_scene), camera(in_camera), frameSettings(drawnSettings(settings))
 {
     instance = std::make_shared<VulkanInstance>();
     device = std::make_shared<VulkanDevice>(instance, create_surface());
@@ -190,6 +192,11 @@ Kataglyphis::VulkanRenderer::VulkanRenderer(Kataglyphis::Frontend::Window *in_wi
 
     rasterizer.init(device, descriptor_set_layouts_rasterizer);
     deferredRasterizer.init(device, descriptor_set_layouts_deferred);
+    // One pipeline for both paths, as the sky has.
+    wireframePass.init(device,
+      descriptor_set_layouts_rasterizer,
+      Kataglyphis::VulkanRendererInternals::Rasterizer::OFFSCREEN_FORMAT,
+      rasterizer.getDepthFormat());
     createSceneColor();
     createPictureTarget();
     // The drawn raster path's targets only; a switch to the other path frees them.
@@ -259,8 +266,9 @@ Kataglyphis::VulkanRenderer::VulkanRenderer(Kataglyphis::Frontend::Window *in_wi
     feedback = output;
 }
 
-void Kataglyphis::VulkanRenderer::updateUniforms(Scene *scene_data, Camera *camera_data, const RenderSettings &settings)
+void Kataglyphis::VulkanRenderer::updateUniforms(Scene *scene_data, Camera *camera_data, const RenderSettings &asked)
 {
+    const RenderSettings settings = drawnSettings(asked);
     const GUISceneSharedVars &sceneSettings = settings.scene;
     // The docks cover the image's edges, so aspect and centre come from the part the scene shows through.
     const auto &scene_viewport = settings.renderer.scene_viewport;
@@ -332,13 +340,19 @@ void Kataglyphis::VulkanRenderer::updateUniforms(Scene *scene_data, Camera *came
         .shadowDistance = sceneSettings.shadow_distance,
         .splitLambda = sceneSettings.cascade_split_lambda,
     };
+    float depth_reach = 1.0F;
     // The world box lets the fit's near plane reach the nearest caster; an empty scene has none to reach.
     if (scene_data != nullptr) {
         const AABB sceneBounds = sceneWorldBounds(*scene_data);
         cascadeParams.hasSceneBounds = sceneBounds.isValid();
         cascadeParams.sceneMin = sceneBounds.min;
         cascadeParams.sceneMax = sceneBounds.max;
+        depth_reach = Kataglyphis::VulkanRendererInternals::debugDepthReach(camera_data->get_camera_position(),
+          glm::normalize(camera_data->get_camera_direction()),
+          sceneBounds.min,
+          sceneBounds.max);
     }
+    fillSceneUboDebugView(sceneUBO, static_cast<std::uint8_t>(settings.renderer.debug_view), depth_reach);
     dirShadowMap.updateCascades(cascadeParams);
 
     // Inverses for the clouds compute shader (see GlobalUBO.hpp).
@@ -575,6 +589,7 @@ bool Kataglyphis::VulkanRenderer::ensureFeatureTargets()
     ensureDenoiseTargets();
     ensureTemporalTargets();
     ensureFogVolume();
+    ensureWireframe();
     updateSkyVisibility();
     return ensureCloudTargets() && ensurePrepassDepth() && ensurePictureTarget();
 }
@@ -648,6 +663,13 @@ void Kataglyphis::VulkanRenderer::ensureFogVolume()
     fogStage.createVolume(graphics_command_pool.get());
     // Each image's sets take it before the next frame that binds them; those in flight go on with the placeholder.
     markSceneDescriptorsStale();
+}
+
+void Kataglyphis::VulkanRenderer::ensureWireframe()
+{
+    using Kataglyphis::VulkanRendererInternals::DebugView;
+    if (frameSettings.renderer.debug_view != DebugView::Wireframe || wireframePass.hasEdges()) { return; }
+    wireframePass.createEdges(graphics_command_pool.get(), *scene);
 }
 
 bool Kataglyphis::VulkanRenderer::bindSkyVisibility(const BakedSkyVisibility &baked)
@@ -788,6 +810,10 @@ void Kataglyphis::VulkanRenderer::refreshAfterSceneChange(bool rebuildBottomLeve
     if (rebuildBottomLevel) { exposureStage.requestReset(manualExposureEv(frameSettings.renderer)); }
     // Nor does the new scene fade in over the last one's mean.
     if (rebuildBottomLevel) { temporalStage.restart(); }
+    // Its edges are other ones; ensureWireframe makes them while the view shows them.
+    if (rebuildBottomLevel && wireframePass.hasEdges()) {
+        retireBehindFramesInFlight([edges = wireframePass.takeEdges()]() mutable { edges.reset(); });
+    }
     // Skipping any step leaves the model invisible or traced through stale descriptors.
     rebuildObjectDescriptions();
 
@@ -814,7 +840,7 @@ void Kataglyphis::VulkanRenderer::refreshAfterSceneChange(bool rebuildBottomLeve
 
 void Kataglyphis::VulkanRenderer::updateStateDueToUserInput(const RenderSettings &settings, RendererFeedback &feedback)
 {
-    frameSettings = settings;
+    frameSettings = drawnSettings(settings);
     output.publishedModelIndex.reset();
     output.publishedSun.reset();
     output.publishedShadowDistance.reset();
@@ -864,6 +890,11 @@ void Kataglyphis::VulkanRenderer::updateStateDueToUserInput(const RenderSettings
     // Last: the loads above decide whether a TLAS exists, and with it what this frame draws.
     output.tracingReady = device->supportsHardwareAcceleratedRRT() && asManager.hasTLAS();
     output.skyIsAnalytic = skyBox.usesAnalyticSky();
+    if (const auto now = std::chrono::steady_clock::now();
+      !lastMemoryRead.has_value() || now - *lastMemoryRead >= std::chrono::seconds(1)) {
+        lastMemoryRead = now;
+        output.memory = readMemoryUse();
+    }
     if (ensureFeatureTargets()) { std::ignore = handleCloudDepthSourceChange(); }
     feedback = output;
 }
@@ -1308,9 +1339,10 @@ void Kataglyphis::VulkanRenderer::registerBuiltInStages()
     built_in[0].order = RenderStageOrder::ShadowCascades;
     built_in[0].timedPass = GpuTimedPass::ShadowCascades;
     built_in[0].labelColor = std::array{ 0.55F, 0.35F, 0.10F, 1.0F };
-    // RT and PT shadow the surfaces by rays; only the fog of a ray-traced frame reads the cascades.
+    // RT and PT shadow by rays, so only a ray-traced frame's fog reads the maps; a debug view reads where they lie.
     built_in[0].enabled = [this](const RenderStageFrame &frame) {
-        return frameSettings.scene.shadows_enabled && (!frame.tracingOwnsFrame || sceneUBO.fog.air.w > 0.0F);
+        return frameSettings.scene.shadows_enabled && !showsDebugView()
+               && (!frame.tracingOwnsFrame || sceneUBO.fog.air.w > 0.0F);
     };
     built_in[0].record = [this](const RenderStageFrame &frame) { recordShadowStage(frame); };
     built_in[0].recordSkipped = [this](const RenderStageFrame &frame) {
@@ -1387,6 +1419,7 @@ void Kataglyphis::VulkanRenderer::registerBuiltInStages()
             sharedRenderDescriptors.getLayout(), gbufferDescriptors.getLayout()
         };
         deferredRasterizer.shaderHotReload(descriptor_set_layouts_deferred);
+        wireframePass.shaderHotReload(descriptor_set_layouts);
         // SSAO records inside the raster paths, before their lighting.
         ssaoStage.shaderHotReload();
         // The sky draws inside the main stage's passes.
@@ -1461,9 +1494,13 @@ void Kataglyphis::VulkanRenderer::registerBuiltInStages()
     built_in[8].order = RenderStageOrder::ExposureReduce;
     built_in[8].timedPass = GpuTimedPass::ExposureReduce;
     built_in[8].labelColor = std::array{ 0.95F, 0.75F, 0.25F, 1.0F };
+    // But no debug view is exposed, and the exposure it left adapted is the one it comes back to.
+    built_in[8].enabled = [this](const RenderStageFrame &) { return !showsDebugView(); };
     built_in[8].record = [this](const RenderStageFrame &frame) {
         exposureStage.recordReduce(frame.commandBuffer, frame.imageIndex, exposureFrameParams());
     };
+    // Its clock goes on, or the first exposed frame would adapt over all the time the view was on.
+    built_in[8].recordSkipped = [this](const RenderStageFrame &) { lastExposureSeconds = frameSettings.time_seconds; };
 
     // After the reduce, whose EV the bright pass exposes by, and the clouds, which it composites first.
     built_in[9].name = "bloom";
@@ -1566,7 +1603,7 @@ bool Kataglyphis::VulkanRenderer::recordCommandsUnsubmittedForBenchmark()
 
 void Kataglyphis::VulkanRenderer::drawFrame(const RenderSettings &settings, RendererFeedback &feedback)
 {
-    frameSettings = settings;
+    frameSettings = drawnSettings(settings);
     drawFrameImpl();
     // After the present, so the frame F12 was pressed in is on screen before the shot holds the next one up.
     if (std::exchange(screenshotQueued, false)) { renderScreenshot(); }
@@ -2506,6 +2543,7 @@ void Kataglyphis::VulkanRenderer::recordPostStage(const RenderStageFrame &frame)
         .sceneScaled = pictureExtent() != frame.outputExtent,
         .tonemapper = static_cast<uint32_t>(frameSettings.renderer.tonemapper),
         .dither = frameSettings.renderer.dither,
+        .plain = showsDebugView(),
         .tableSize = colorTableSize,
         .tableStrength = frameTableStrength(frameSettings.renderer),
         .peak =
@@ -2729,9 +2767,17 @@ void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuf
         spdlog::error("recordRasterPass: the drawn raster path's targets are missing; drawing nothing.");
         return;
     }
+    const bool wireframe =
+      frameSettings.renderer.debug_view == Kataglyphis::VulkanRendererInternals::DebugView::Wireframe;
     // Inside either path's pass with its depth attached, so Forward and DeferredLighting time it as Rust's do.
-    const auto draw_sky = [this, image_index](
-                            vk::CommandBuffer passes) { skyBox.recordRasterDraw(passes, image_index); };
+    const auto draw_sky = [&](vk::CommandBuffer passes) {
+        // A debug view has no sky; the wireframe's edges go over the faces in its place.
+        if (wireframe) {
+            wireframePass.recordCommands(passes, *scene, rasterizer_descriptor_sets, camera_frustum);
+        } else if (!showsDebugView()) {
+            skyBox.recordRasterDraw(passes, image_index);
+        }
+    };
 
     // SSAO scales the ambient light and contact shadows the sun's, so both read a depth before the pass that lights.
     const bool ssao = ssaoRuns();
@@ -2760,7 +2806,8 @@ void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuf
           glm::vec3(sceneUBO.cam_pos),
           camera_frustum,
           draw_sky,
-          ssao && forwardDepthIsPrepass());
+          ssao && forwardDepthIsPrepass(),
+          wireframe);
         gpuTiming.writeTimestamp(commandBuffer, GpuTimedPass::Forward, false);
     } else {
         Kataglyphis::debug::ScopedCmdLabel const label(commandBuffer, "deferred", { 0.20F, 0.40F, 0.80F, 1.0F });
@@ -2779,7 +2826,8 @@ void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuf
           [&](vk::CommandBuffer passes) {
               if (ssao) { record_ssao(passes, Kataglyphis::VulkanRendererInternals::SsaoDepthSource::Deferred); }
               gpuTiming.writeTimestamp(passes, GpuTimedPass::DeferredLighting, true);
-          });
+          },
+          wireframe);
         gpuTiming.writeTimestamp(commandBuffer, GpuTimedPass::DeferredLighting, false);
     }
 
@@ -2981,6 +3029,32 @@ auto Kataglyphis::VulkanRenderer::sceneTargetFootprint() -> SceneTargetFootprint
     }
     footprint.temporal = group(temporalStage.targetTextures());
     return footprint;
+}
+
+auto Kataglyphis::VulkanRenderer::readMemoryUse() -> Kataglyphis::VulkanRendererInternals::FrontendShared::GpuMemoryUse
+{
+    const VmaAllocator allocator = device->getVmaAllocator();
+    // VMA asks the driver for the budget again once the frame index moves.
+    vmaSetCurrentFrameIndex(allocator, ++memoryReads);
+    std::array<VmaBudget, VK_MAX_MEMORY_HEAPS> heaps{};
+    vmaGetHeapBudgets(allocator, heaps.data());
+    const VkPhysicalDeviceMemoryProperties *properties = nullptr;
+    vmaGetMemoryProperties(allocator, &properties);
+    Kataglyphis::VulkanRendererInternals::FrontendShared::GpuMemoryUse use{};
+    use.passTargets = sceneTargetFootprint().totalBytes();
+    for (std::uint32_t heap = 0; heap < properties->memoryHeapCount; ++heap) {
+        const VmaBudget &budget = heaps[heap];
+        use.inUse += budget.statistics.allocationBytes;
+        use.reserved += budget.statistics.blockBytes;
+        use.allocations += budget.statistics.allocationCount;
+        use.blocks += budget.statistics.blockCount;
+        // Without the extension VMA fills in a guess, 80 % of the heap, which the editor must not show as the driver's.
+        const bool on_the_card = (properties->memoryHeaps[heap].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0U;
+        if (!device->supportsMemoryBudget() || !on_the_card) { continue; }
+        use.cardUse += budget.usage;
+        use.cardBudget += budget.budget;
+    }
+    return use;
 }
 
 auto Kataglyphis::VulkanRenderer::takeCapturedHdrFrame(uint32_t &outWidth, uint32_t &outHeight) -> std::vector<uint8_t>

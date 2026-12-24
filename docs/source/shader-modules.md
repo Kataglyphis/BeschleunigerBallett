@@ -11,6 +11,9 @@ The Slang modules under `common/` that entry points import and never emit direct
 - `third_party/OxidANT/shaders/common/sky_visibility.slang` — how much of the sky, the ground and lit surfaces a place
   sees, off the grid OxidANT bakes per scene. `ambient_maps.slang` reads it for
   the raster and ray-traced ambient term.
+- `third_party/OxidANT/shaders/common/debug_view.slang` — what a [debug view](debug-views.md) shows of a surface
+  (`debug_view_color`), and the wireframe's two colours. `Resources/ShadersSlang/common/scene_debug.slang` hands it the
+  view, the depth reach and the cascade out of the SceneUBO, for both raster paths.
 - `third_party/OxidANT/shaders/common/color_lut.slang` — a `.cube` table's grade over the tonemapped picture, for both
   post passes ([post-processing](post-processing.md#the-colour-table)).
 - `third_party/OxidANT/shaders/common/tonemappers.slang` — the tonemapper both post passes pick,

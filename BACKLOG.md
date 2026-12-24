@@ -112,9 +112,9 @@ Loader:
 
 New in both:
 
-- [ ] `Shared` **Debug views, wireframe, debug lines and a GPU memory panel** (L, plan N5; the leaf modules
-  are in since Phase 6). Material and G-buffer channels from a shared `debug_view.slang`, wireframe as a line
-  list over an edge index buffer, `vmaGetHeapBudgets` with `VK_EXT_memory_budget`.
+- [ ] `Shared` **Debug lines** (M, the rest of plan N5; [debug views](docs/source/debug-views.md), the wireframe and the
+  Memory tab are in). Boxes, light ranges, cascade frusta and the culling frustum as lines over the picture, collected
+  in Rust and drawn by one line pass in each renderer.
 - [b] `Shared` **A view file shared by both renderers** (L, plan N6; after the settings schema and the
   framing). serde types bridged as `view_to_json`/`view_from_json`, `--view` in both applications and the
   golden dump; it lets the per-pixel renderer comparison leave the golden's one view.

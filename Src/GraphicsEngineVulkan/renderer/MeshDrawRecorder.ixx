@@ -105,6 +105,10 @@ vk::FrontFace modelFrontFace(const glm::mat4 &modelMatrix);
 /// The dynamic cull mode and front face of one mesh's draw.
 void setMeshCulling(vk::CommandBuffer commandBuffer, const Mesh *mesh, vk::FrontFace modelFace);
 
+/// The dynamic depth bias of a raster path's opaque faces, after their pipeline is bound: none, or under a wireframe
+/// OxidANT's FACES_BACK, which keeps the edges drawn over them in front.
+void setFaceDepthBias(vk::CommandBuffer commandBuffer, bool underWireframe);
+
 /// Forward/deferred rasterization's use of walkSceneMeshes: seeds
 /// `pushConstant`'s model per model, culls against one camera
 /// frustum, then pushes `PushConstantRasterizer` and sets the dynamic cull

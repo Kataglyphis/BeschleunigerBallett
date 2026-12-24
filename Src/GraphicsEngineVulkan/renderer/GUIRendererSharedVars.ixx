@@ -9,6 +9,8 @@ module;
 #include <string_view>
 #include <vector>
 
+#include "renderer/DebugView.hpp"
+
 export module kataglyphis.vulkan.gui_renderer_shared_vars;
 
 // Re-exported: the feedback lists the loaded model's clips.
@@ -220,6 +222,21 @@ struct VisibilityStats
     unsigned int shadow_casters_total = 0;
 };
 
+/// The renderer's GPU memory in bytes, over every heap: VMA's allocations and the blocks it took from the driver.
+struct GpuMemoryUse
+{
+    std::uint64_t inUse = 0;
+    std::uint64_t reserved = 0;
+    std::uint32_t allocations = 0;
+    std::uint32_t blocks = 0;
+    /// The scene, post and traced targets at the size they are drawn at now.
+    std::uint64_t passTargets = 0;
+    /// What the driver counts for this program on the card, and what it lets it take before others make room; both 0
+    /// without VK_EXT_memory_budget.
+    std::uint64_t cardUse = 0;
+    std::uint64_t cardBudget = 0;
+};
+
 /// The part of the swapchain image the docked GUI leaves to the scene, in fractions (0..1) of its width and
 /// height, written by the GUI every frame. The renderer centres the projection on it; the default is the whole
 /// image, which is also what a hidden GUI reports.
@@ -313,6 +330,9 @@ struct GUIRendererSharedVars
     float ssao_strength = kDefaultSsaoStrength;
     // How far away an occluder still darkens a surface, in scene units.
     float ssao_radius = kDefaultSsaoRadius;
+
+    // One value of the surfaces in place of the lit picture; drawnSettings says what goes off with it.
+    DebugView debug_view = DebugView::Off;
 };
 
 // The manual EV a frame applies: the editor's range, the default for NaN.
@@ -369,6 +389,9 @@ struct RendererFeedback
     /// "culling dropped it", and they are also the only way to see whether
     /// culling is doing anything at all in a given scene.
     VisibilityStats visibility;
+
+    /// Read once a second.
+    GpuMemoryUse memory;
 
     /// Set by the update a load landed in: the library row now showing, -1 when the library does not list it.
     std::optional<int> publishedModelIndex;

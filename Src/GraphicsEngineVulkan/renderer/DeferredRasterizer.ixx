@@ -58,6 +58,7 @@ class DeferredRasterizer
     /// `afterGeometryPass` runs right after the G-buffer pass, `beforeLighting` once its targets are sampleable (SSAO).
     /// `drawSky` records the sky into the lit target before BLEND, inside a pass with the G-buffer depth attached.
     /// `sceneColor` is the HDR target every frame in flight shares, the lighting pass's and BLEND's.
+    /// `underWireframe` is Rasterizer::recordCommands'.
     void recordCommands(vk::CommandBuffer &commandBuffer,
       Kataglyphis::Texture &sceneColor,
       Kataglyphis::Scene *scene,
@@ -66,7 +67,8 @@ class DeferredRasterizer
       const std::optional<FrustumPlanes> &cameraFrustum = std::nullopt,
       const std::function<void(vk::CommandBuffer)> &afterGeometryPass = {},
       const std::function<void(vk::CommandBuffer)> &drawSky = {},
-      const std::function<void(vk::CommandBuffer)> &beforeLighting = {});
+      const std::function<void(vk::CommandBuffer)> &beforeLighting = {},
+      bool underWireframe = false);
 
     /// Meshes drawn / considered by the most recent recordCommands call.
     /// Reset at the start of each call, so a frame that records nothing

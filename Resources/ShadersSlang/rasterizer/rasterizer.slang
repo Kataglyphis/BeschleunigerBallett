@@ -6,11 +6,13 @@ import material_rules;
 import base_color;
 import cascaded_shadow;
 import cloud_shadow_map;
+import gbuffer;
 import push_constants;
 import raster_geometry;
 import material_textures;
 import hdr_safe;
 import punctual_lights;
+import scene_debug;
 import scene_fog;
 import screen_occlusion;
 import specular_aa;
@@ -84,6 +86,24 @@ float4 fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, bool isFrontFa
     // The transparent pass blends BLEND materials by this; every other material covers its pixel.
     float coverage = blend_coverage(material, sampledAlpha);
 
+    if (scene_debug_view(sceneUBO) != DEBUG_VIEW_OFF)
+    {
+        SurfacePoint shown;
+        shown.position = In.worldPosition;
+        shown.n = N;
+        float2 factors = resolved_metallic_roughness(obj, material, In.texCoords, mipBias);
+        shown.albedo = albedo;
+        shown.metallic = factors.x;
+        shown.roughness = roughness_over_pixel(factors.y, normalAcross, normalDown);
+        shown.dielectric = material.dielectric;
+        shown.occlusion = resolved_occlusion(obj, material, In.texCoords, mipBias);
+        shown.emissive = resolved_emission(obj, material, In.texCoords, mipBias);
+        // Through the G-buffer's packing, so an unlit surface shows as the deferred path shows it.
+        shown = gbuffer_unpack(gbuffer_pack(shown, material.unlit != 0), In.worldPosition);
+        // A BLEND surface shows whole wherever it shows at all: a mix of two values would be neither's.
+        return float4(hdr_safe(scene_debug_color(sceneUBO, shown)), coverage > 0.0 ? 1.0 : 0.0);
+    }
+
     // KHR_materials_unlit: skip lighting, shadowing and emissive alike.
     if (material.unlit != 0) return float4(through_fog(sceneUBO, hdr_safe(albedo), In.worldPosition), coverage);
 
@@ -122,6 +142,14 @@ float4 fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, bool isFrontFa
                               In.worldPosition),
                   coverage);
 }
+
+// The wireframe's edges, over the faces either raster path shows in DEBUG_WIRE_FACE.
+[shader("fragment")]
+float4 fs_wire() : SV_Target
+{
+    return float4(hdr_safe(debug_code(DEBUG_WIRE_EDGE)), 1.0);
+}
+
 // SSAO's depth on the forward path, drawn before fs_main shades: the opaque and MASK fragments it keeps.
 [shader("fragment")]
 void fs_depth_prepass(RasterVsOut In, uint primitiveID : SV_PrimitiveID)

@@ -111,7 +111,9 @@ void Mesh::createIndexBuffer(vk::CommandPool transfer_command_pool,
     if (!uploadDeviceLocalBuffer(transfer_command_pool,
           indexBuffer,
           "mesh indices",
-          vk::BufferUsageFlagBits::eIndexBuffer | vk::BufferUsageFlagBits::eStorageBuffer,
+          // The wireframe reads it back to make its edges.
+          vk::BufferUsageFlagBits::eIndexBuffer | vk::BufferUsageFlagBits::eStorageBuffer
+            | vk::BufferUsageFlagBits::eTransferSrc,
           indices.size_bytes(),
           rebase)) {
         spdlog::error("Mesh::createIndexBuffer: upload failed; index buffer left unwritten.");
