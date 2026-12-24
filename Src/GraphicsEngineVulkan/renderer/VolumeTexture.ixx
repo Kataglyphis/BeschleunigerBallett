@@ -5,6 +5,7 @@ module;
 #include <memory>
 #include <span>
 #include <vulkan/vulkan.hpp>
+#include <vulkan/vulkan_format_traits.hpp>
 
 #include "common/Utilities.hpp"
 
