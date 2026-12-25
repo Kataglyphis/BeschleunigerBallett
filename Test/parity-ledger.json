@@ -286,5 +286,6 @@
   {"test": "Integration.ALoadInFlightNamesItsStagesOnTheStatusBarAndTheViewportChip", "reason": "gap: a load's stages on the status bar and the viewport chip, driven through a whole load"},
   {"test": "Integration.TheEditorsOwnObjectsCarryNames", "reason": "Vulkan only: debug names on Dear ImGui's own Vulkan objects (VK_EXT_debug_utils)"},
   {"test": "Integration.AMeshsBuffersAreNamedByItsPlaceInTheModel", "reason": "Vulkan only: debug names on each mesh's buffers (VK_EXT_debug_utils)"},
-  {"test": "Integration.NoBufferStartsWithinAMaterialOfAMaterialsBuffersEnd", "reason": "Vulkan only: Debug's gap between VMA allocations, for GPU-AV's buffer-address checks"}
+  {"test": "Integration.NoBufferStartsWithinAMaterialOfAMaterialsBuffersEnd", "reason": "Vulkan only: Debug's gap between VMA allocations, for GPU-AV's buffer-address checks"},
+  {"test": "Integration.FreedBuffersLeaveOneWholeFreeRange", "reason": "Vulkan only: Debug's gap between VMA allocations, which no free range may be as long as"}
 ]

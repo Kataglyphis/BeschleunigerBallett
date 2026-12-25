@@ -389,16 +389,18 @@ TEST(GoldenRender, OcclusionCullingLeavesTheCpuWhatTheDeviceHasNoMemoryFor)
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
     const ScopedValidationErrorCounter validation;
     look_from(harness, 0.0F);
-    // A card is a quad, and the first ten stand behind the wall.
+    // The first ten cards stand behind the wall; how many vertices one takes is the loader's to say.
     constexpr unsigned int FIT = 10;
-    const std::string ten_quads = std::to_string(FIT * 4U * sizeof(Vertex));
+    const Mesh *const card = harness.scene->findMesh(0, 0);
+    ASSERT_NE(card, nullptr);
+    const std::string ten_cards = std::to_string(FIT * card->getVertexCount() * sizeof(Vertex));
     const auto &visibility = harness.feedback.visibility;
 
     for (const RasterPath &path : RASTER_PATHS) {
         SCOPED_TRACE(path.name);
         draw_by(harness, path);
         {
-            const ScopedEnvVar one_buffer("KATAGLYPHIS_CULLED_BUFFER_BYTES", ten_quads);
+            const ScopedEnvVar one_buffer("KATAGLYPHIS_CULLED_BUFFER_BYTES", ten_cards);
             expect_the_same_picture(harness, "with room for ten cards");
             EXPECT_EQ(visibility.occlusion_considered, FIT);
             EXPECT_EQ(visibility.occlusion_drawn, 0U) << "the wall that the CPU draws hides none of them";
@@ -498,8 +500,8 @@ TEST(GoldenRender, OcclusionCullingKeepsThePictureOfEveryKindOfMesh)
     ASSERT_TRUE(harness.renderer->addModel(MASK_CARD_MODEL, panel_free_card_placement()).has_value());
     const std::string cube = Kataglyphis::TestSupport::oxidantGltfFixture("cube.gltf");
     ASSERT_TRUE(harness.renderer->addModel(cube, glm::scale(beside(-3.0F), glm::vec3(-1.0F, 1.0F, 1.0F))).has_value());
-    const std::string morph = Kataglyphis::TestSupport::oxidantGltfFixture("cube_morph.gltf");
-    ASSERT_TRUE(harness.renderer->addModel(morph, beside(0.0F)).has_value());
+    const std::string sliding = Kataglyphis::TestSupport::oxidantGltfFixture("cube_animated.gltf");
+    ASSERT_TRUE(harness.renderer->addModel(sliding, beside(0.0F)).has_value());
 
     for (const RasterPath &path : RASTER_PATHS) {
         SCOPED_TRACE(path.name);
