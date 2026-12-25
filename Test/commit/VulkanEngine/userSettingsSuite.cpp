@@ -142,7 +142,6 @@ TEST(UserSettingsUnit, EverySharedSettingGoesIntoTheEngineAndBack)
     ASSERT_TRUE(UserPreferences(ours).save(settings, layout).done);
     ox::SceneSettings without_the_others = wanted;
     without_the_others.drawing.gpu_culling = false;
-    without_the_others.trace.sample_sky = true;
     EXPECT_TRUE(bookIn(ours)->read_defaults().settings == without_the_others);
 
     // Over the file it started from, what only the WebGPU renderer has stays too.

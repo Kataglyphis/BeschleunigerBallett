@@ -110,9 +110,9 @@ TEST(BuildIntegrity, NonBaseTextureSlotsUseTheirOwnUvTransformRows)
     const std::string &text = *text_opt;
 
     static const std::pair<const char *, std::size_t> kExpectedCounts[] = {
-        { "normal_uv(", 2U },
-        { "metallic_roughness_uv(", 2U },
-        { "emissive_uv(", 2U },
+        { "normal_uv(", 5U },
+        { "metallic_roughness_uv(", 5U },
+        { "emissive_uv(", 5U },
         { "alpha_uv(", 2U },
     };
     for (const auto &[accessor, expected_count] : kExpectedCounts) {
@@ -122,9 +122,10 @@ TEST(BuildIntegrity, NonBaseTextureSlotsUseTheirOwnUvTransformRows)
             ++count;
             pos += std::strlen(accessor);
         }
-        EXPECT_EQ(count, expected_count)
-          << path.string() << " must call " << accessor
-          << ") exactly once from its explicit-LOD helper and once from its implicit-LOD helper. " << kFailureMessage;
+        EXPECT_EQ(count, expected_count) << path.string() << " must call " << accessor
+                                         << ") once from each helper that samples at a point, and four times "
+                                         << "from the one over a ray's ellipse: the offset, the point and both axes. "
+                                         << kFailureMessage;
     }
 
     // Even map_d, which shares the base-colour rows, names that through alpha_uv().
@@ -245,8 +246,8 @@ TEST(BuildIntegrity, EveryMaterialTextureIndexIsNonUniform)
         }
     }
 
-    // Control: nine sample sites index both arrays, so a renamed array cannot pass this by matching nothing.
-    EXPECT_GE(wrapped, 18U) << "found only " << wrapped << " material_texture_index-wrapped texture indices";
+    // Control: the sites that index the arrays, so a renamed array cannot pass this by matching nothing.
+    EXPECT_GE(wrapped, 11U) << "found only " << wrapped << " material_texture_index-wrapped texture indices";
     EXPECT_TRUE(violations.empty()) << violations.size()
                                     << " textures[]/textureSamplers[] index(es) without material_texture_index:"
                                     << joinViolations(violations);

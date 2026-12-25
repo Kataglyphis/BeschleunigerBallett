@@ -217,7 +217,7 @@ void takeDrawing(const ox::DrawSettings &drawing, FrontendShared::GUIRendererSha
     renderer.vsync = drawing.vsync;
 }
 
-ox::TraceSettings tracingOf(const FrontendShared::GUIRendererSharedVars &renderer, const ox::TraceSettings &kept)
+ox::TraceSettings tracingOf(const FrontendShared::GUIRendererSharedVars &renderer)
 {
     return ox::TraceSettings{
         .samples_per_pixel = count(renderer.pathTracingSamplesPerPixel),
@@ -226,8 +226,7 @@ ox::TraceSettings tracingOf(const FrontendShared::GUIRendererSharedVars &rendere
         .clamp_sample = renderer.pathTracingClampSample,
         .lens_radius = renderer.pathTracingLensRadius,
         .focus_distance = renderer.pathTracingFocusDistance,
-        // The WebGPU renderer's alone, and handed on.
-        .sample_sky = kept.sample_sky,
+        .sample_sky = renderer.pathTracingSampleSky,
         .denoise = renderer.pathTracingDenoise,
     };
 }
@@ -240,6 +239,7 @@ void takeTracing(const ox::TraceSettings &trace, FrontendShared::GUIRendererShar
     renderer.pathTracingClampSample = trace.clamp_sample;
     renderer.pathTracingLensRadius = trace.lens_radius;
     renderer.pathTracingFocusDistance = trace.focus_distance;
+    renderer.pathTracingSampleSky = trace.sample_sky;
     renderer.pathTracingDenoise = trace.denoise;
 }
 
@@ -309,7 +309,7 @@ ox::SceneSettings sharedSettings(const Kataglyphis::RenderSettings &shown, const
         .render_scale = { .scale = renderer.render_scale,
           .auto_scale = renderer.render_scale_auto,
           .target_fps = renderer.render_scale_target_fps },
-        .trace = tracingOf(renderer, kept.trace),
+        .trace = tracingOf(renderer),
         .traced_occlusion = tracedOcclusionOf(renderer),
         .layout = kept.layout,
     };

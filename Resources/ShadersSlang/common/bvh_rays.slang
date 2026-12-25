@@ -1,9 +1,8 @@
-import scene_types;
 import alpha_test;
 import bvh_walk;
-import material_fetch;
 import path_integrator;
 import ray_traversal;
+import shared_constants;
 
 // The rays of a device without ray tracing: OxidANT's bvh_walk over the hierarchies ComputeBvh.cpp keeps on the device.
 

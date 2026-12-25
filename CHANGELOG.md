@@ -12,6 +12,11 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Fixed (2026-12-25, "Sample the sky" is kept)
+
+- PATH TRACING's "Sample the sky" is saved with the user's defaults, and undo takes it back. The file handed the WebGPU
+  editor's value on instead.
+
 ### Changed (2026-12-25, a switch that never switched)
 
 - `third_party/CMakeLists.txt` no longer asks for `myproject_DISABLE_EXCEPTIONS`, an option this project never had. Google

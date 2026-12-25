@@ -128,6 +128,7 @@ tonemap shader.
 | `third_party/OxidANT/shaders/motion/motion.slang` | both |
 | `Resources/ShadersSlang/motion/moved_mesh.slang` | spirv |
 | `third_party/OxidANT/shaders/occlusion_bbox/occlusion_bbox.slang` | wgsl |
+| `third_party/OxidANT/shaders/outline/outline.slang` | wgsl |
 | `Resources/ShadersSlang/path_tracing/denoise_show.slang` | spirv |
 | `Resources/ShadersSlang/path_tracing/path_tracing.slang` | spirv |
 | `Resources/ShadersSlang/path_tracing/path_tracing_bvh.slang` | spirv |

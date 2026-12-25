@@ -478,30 +478,33 @@ TEST(BuildIntegrity, PostSettingsTakeTheRustRenderersDefaultsAndRanges)
     namespace FrontendShared = Kataglyphis::VulkanRendererInternals::FrontendShared;
     const fs::path renderer = repoRoot() / "third_party" / "OxidANT" / "crates" / "webgpu_renderer" / "src";
     if (!sourceExists(renderer)) { GTEST_SKIP() << "the OxidANT submodule is not checked out here"; }
-    const auto host = readFileText(renderer / "ui" / "editor" / "host.rs");
+    const fs::path core = repoRoot() / "third_party" / "OxidANT" / "crates" / "render_core" / "src";
+    const auto picture = readFileText(core / "picture_settings.rs");
+    const auto preferences = readFileText(core / "preferences.rs");
     const auto inspector = readFileText(renderer / "ui" / "editor" / "inspector" / "renderer.rs");
-    ASSERT_TRUE(host.has_value() && inspector.has_value()) << "could not read OxidANT's editor sources";
+    ASSERT_TRUE(picture && preferences && inspector) << "could not read OxidANT's settings and editor sources";
 
-    // `field: value,` in RendererSettings::default(), the first rows after its impl.
-    const std::size_t default_impl = host->find("impl Default for RendererSettings");
-    ASSERT_NE(default_impl, std::string::npos) << "host.rs no longer implements Default for RendererSettings";
-    const std::string defaults_text = host->substr(default_impl);
-    const auto rust_default = [&](const std::string &field) -> std::string {
+    // `field: value,` in the type's default(), the first rows after its impl.
+    const auto rust_default = [](const std::string &source, const std::string &type, const std::string &field) {
         std::smatch match;
+        const std::string text = source.substr(std::min(source.find("impl Default for " + type), source.size()));
         const std::regex row("\\n\\s*" + field + R"(:\s*([\w.]+),)");
-        return std::regex_search(defaults_text, match, row) ? match[1].str() : std::string{};
+        return std::regex_search(text, match, row) ? match[1].str() : std::string{};
     };
-    // `FillSlider::new(&mut settings.field, lo..=hi)` in the Renderer tab.
+    // The range constant that `FillSlider::new(&mut settings.field, RANGE)` names in the Renderer tab.
     const auto rust_range = [&](const std::string &field) -> std::pair<double, double> {
+        std::smatch name;
         std::smatch match;
-        const std::regex slider("settings\\." + field + R"(,\s*(-?[\d.]+)\.\.=(-?[\d.]+)\))");
-        if (!std::regex_search(*inspector, match, slider)) { return { 0.0, -1.0 }; }
+        const std::regex slider("settings\\." + field + R"(,\s*(\w+_RANGE)\))");
+        if (!std::regex_search(*inspector, name, slider)) { return { 0.0, -1.0 }; }
+        const std::regex range(name[1].str() + R"(: RangeInclusive<f32> = (-?[\d.]+)\.\.=(-?[\d.]+);)");
+        if (!std::regex_search(*picture, match, range)) { return { 0.0, -1.0 }; }
         return { std::stod(match[1].str()), std::stod(match[2].str()) };
     };
 
     const FrontendShared::GUIRendererSharedVars defaults{};
-    EXPECT_EQ(rust_default("auto_exposure"), defaults.auto_exposure ? "true" : "false");
-    EXPECT_EQ(rust_default("temporal"), defaults.temporal_aa ? "true" : "false");
+    EXPECT_EQ(rust_default(*picture, "PictureSettings", "auto_exposure"), defaults.auto_exposure ? "true" : "false");
+    EXPECT_EQ(rust_default(*preferences, "DrawSettings", "temporal"), defaults.temporal_aa ? "true" : "false");
     // Compared as floats: the Rust literal is an f32, the C++ constant a float.
     const std::vector<std::tuple<std::string, float, float, float>> floats = {
         { "exposure_ev", defaults.exposure_ev, FrontendShared::kMinExposureEv, FrontendShared::kMaxExposureEv },
@@ -515,8 +518,8 @@ TEST(BuildIntegrity, PostSettingsTakeTheRustRenderersDefaultsAndRanges)
         { "ssao_radius", defaults.ssao_radius, FrontendShared::kMinSsaoRadius, FrontendShared::kMaxSsaoRadius },
     };
     for (const auto &[field, value, lowest, highest] : floats) {
-        const std::string rust = rust_default(field);
-        ASSERT_FALSE(rust.empty()) << "RendererSettings::default() sets no " << field << " - the scan broke";
+        const std::string rust = rust_default(*picture, "PictureSettings", field);
+        ASSERT_FALSE(rust.empty()) << "PictureSettings::default() sets no " << field << " - the scan broke";
         EXPECT_FLOAT_EQ(std::stof(rust), value) << field << "'s default";
         const auto [rust_lowest, rust_highest] = rust_range(field);
         ASSERT_LE(rust_lowest, rust_highest) << "the Renderer tab has no " << field << " slider - the scan broke";
@@ -570,16 +573,15 @@ TEST(BuildIntegrity, TracedShadowsAndAoAreOffUntilPickedAndSayWhatTheyNeed)
 TEST(BuildIntegrity, TonemappersTakeOxidantsNamesIndicesAndDefaults)
 {
     namespace FrontendShared = Kataglyphis::VulkanRendererInternals::FrontendShared;
-    const fs::path renderer = repoRoot() / "third_party" / "OxidANT" / "crates" / "webgpu_renderer" / "src";
-    if (!sourceExists(renderer)) { GTEST_SKIP() << "the OxidANT submodule is not checked out here"; }
-    const auto tonemap = readFileText(renderer / "render" / "tonemap.rs");
-    const auto host = readFileText(renderer / "ui" / "editor" / "host.rs");
+    const fs::path core = repoRoot() / "third_party" / "OxidANT" / "crates" / "render_core" / "src";
+    if (!sourceExists(core)) { GTEST_SKIP() << "the OxidANT submodule is not checked out here"; }
+    const auto tonemap = readFileText(core / "picture_settings.rs");
     const auto slang = readFileText(sharedSlangRoot() / "common" / "tonemappers.slang");
-    ASSERT_TRUE(tonemap && host && slang) << "could not read OxidANT's tonemap sources";
+    ASSERT_TRUE(tonemap && slang) << "could not read OxidANT's tonemap sources";
 
     std::smatch match;
     ASSERT_TRUE(std::regex_search(*tonemap, match, std::regex(R"(pub const ALL: \[Self; \d+\] = \[([^\]]*)\];)")))
-      << "tonemap.rs has no Tonemapper::ALL - the scan broke";
+      << "picture_settings.rs has no Tonemapper::ALL - the scan broke";
     const std::string all = match[1].str();
     std::vector<std::string> order;
     static const std::regex kVariant(R"(Self::(\w+))");
@@ -603,14 +605,14 @@ TEST(BuildIntegrity, TonemappersTakeOxidantsNamesIndicesAndDefaults)
     EXPECT_EQ(static_cast<int>(FrontendShared::Tonemapper::PbrNeutral), 1);
     EXPECT_EQ(static_cast<int>(FrontendShared::Tonemapper::Agx), 2);
 
-    const std::size_t default_impl = host->find("impl Default for RendererSettings");
-    ASSERT_NE(default_impl, std::string::npos) << "host.rs no longer implements Default for RendererSettings";
-    const std::string defaults_text = host->substr(default_impl);
+    const std::size_t default_impl = tonemap->find("impl Default for PictureSettings");
+    ASSERT_NE(default_impl, std::string::npos) << "picture_settings.rs has no default for PictureSettings";
+    const std::string defaults_text = tonemap->substr(default_impl);
     const FrontendShared::GUIRendererSharedVars defaults{};
     EXPECT_EQ(defaults.tonemapper, FrontendShared::Tonemapper::Aces);
     EXPECT_NE(defaults_text.find("tonemapper: Tonemapper::Aces,"), std::string::npos) << "Rust's default is not ACES";
     ASSERT_TRUE(std::regex_search(defaults_text, match, std::regex(R"(\n\s*dither:\s*(\w+),)")))
-      << "RendererSettings::default() sets no dither - the scan broke";
+      << "PictureSettings::default() sets no dither - the scan broke";
     EXPECT_EQ(match[1].str(), defaults.dither ? "true" : "false") << "the dither's default";
 }
 
@@ -621,7 +623,8 @@ TEST(BuildIntegrity, PathTracingTakesTheRustTracersPlanDefaultsAndRows)
     if (!sourceExists(renderer)) { GTEST_SKIP() << "the OxidANT submodule is not checked out here"; }
     const fs::path modes = renderer / "render" / "tracer" / "modes";
     const auto dispatch = readFileText(modes / "dispatch.rs");
-    const auto settings = readFileText(modes / "settings.rs");
+    const auto settings =
+      readFileText(repoRoot() / "third_party" / "OxidANT" / "crates" / "render_core" / "src" / "trace_settings.rs");
     const auto inspector = readFileText(renderer / "ui" / "editor" / "inspector" / "renderer.rs");
     const fs::path gui_path = repoRoot() / "Src" / "GraphicsEngineVulkan" / "gui" / "GUI.cpp";
     const auto gui = readFileText(gui_path);
@@ -639,7 +642,7 @@ TEST(BuildIntegrity, PathTracingTakesTheRustTracersPlanDefaultsAndRows)
 
     // The ranges in settings.rs against the C++ sliders, the defaults against GUIRendererSharedVars'.
     const std::size_t trace_impl = settings->find("impl Default for TraceSettings");
-    ASSERT_NE(trace_impl, std::string::npos) << "settings.rs no longer implements Default for TraceSettings";
+    ASSERT_NE(trace_impl, std::string::npos) << "trace_settings.rs no longer implements Default for TraceSettings";
     const std::string trace_defaults = settings->substr(trace_impl);
     const Kataglyphis::VulkanRendererInternals::FrontendShared::GUIRendererSharedVars defaults{};
     const std::vector<std::tuple<std::string, std::string, std::string, int>> quality = {
@@ -649,7 +652,7 @@ TEST(BuildIntegrity, PathTracingTakesTheRustTracersPlanDefaultsAndRows)
     for (const auto &[range, field, member, cpp_default] : quality) {
         ASSERT_TRUE(
           std::regex_search(*settings, match, std::regex(range + R"(: RangeInclusive<u32> = (\d+)\.\.=(\d+);)")))
-          << "settings.rs has no " << range << " - the scan broke";
+          << "trace_settings.rs has no " << range << " - the scan broke";
         const std::string rust_range = match[1].str() + ", " + match[2].str();
         EXPECT_TRUE(
           std::regex_search(*gui, std::regex("&guiRendererSharedVars\\." + member + ",\\s*" + rust_range + "\\)")))
@@ -675,7 +678,7 @@ TEST(BuildIntegrity, PathTracingTakesTheRustTracersPlanDefaultsAndRows)
     }
 
     const std::size_t furnace_impl = settings->find("impl Default for FurnaceSettings");
-    ASSERT_NE(furnace_impl, std::string::npos) << "settings.rs no longer implements Default for FurnaceSettings";
+    ASSERT_NE(furnace_impl, std::string::npos) << "trace_settings.rs no longer implements Default for FurnaceSettings";
     const std::string furnace_text = settings->substr(furnace_impl);
     const Kataglyphis::VulkanRendererInternals::PathTracingFurnace furnace{};
     for (const auto &[field, value] : { std::pair{ "radiance", furnace.radiance },
@@ -709,7 +712,7 @@ TEST(BuildIntegrity, PathTracingTakesTheRustTracersPlanDefaultsAndRows)
       << "renderer.rs's path_tracing() changed its rows - the scan or this list needs updating";
     ASSERT_TRUE(
       std::regex_search(*settings, match, std::regex(R"(CLAMP_SAMPLE: RangeInclusive<f32> = ([\d.]+)\.\.=([\d.]+);)")))
-      << "settings.rs has no CLAMP_SAMPLE - the scan broke";
+      << "trace_settings.rs has no CLAMP_SAMPLE - the scan broke";
     EXPECT_NE(
       gui->find("&guiRendererSharedVars.pathTracingClampSample, " + match[1].str() + "F, " + match[2].str() + "F"),
       std::string::npos)
@@ -717,7 +720,7 @@ TEST(BuildIntegrity, PathTracingTakesTheRustTracersPlanDefaultsAndRows)
     for (const auto &[constant, member] : { std::pair{ "LENS_RADIUS", "pathTracingLensRadius" },
            std::pair{ "FOCUS_DISTANCE", "pathTracingFocusDistance" } }) {
         const std::regex range(std::string(constant) + R"(: RangeInclusive<f32> = ([\d.]+)\.\.=([\d.]+);)");
-        ASSERT_TRUE(std::regex_search(*settings, match, range)) << "settings.rs has no " << constant;
+        ASSERT_TRUE(std::regex_search(*settings, match, range)) << "trace_settings.rs has no " << constant;
         EXPECT_NE(gui->find("&guiRendererSharedVars." + std::string(member) + ", " + match[1].str() + "F, "
                             + match[2].str() + "F"),
           std::string::npos)
