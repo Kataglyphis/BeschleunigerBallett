@@ -126,7 +126,7 @@ TEST(RustBridgeUnit, TheDebugLinesComeWithTheirBitsLabelsAndHints)
 TEST(RustBridgeUnit, ADebugLinesEndsArriveInClipSpaceWithTheirLight)
 {
     using namespace Kataglyphis::VulkanRendererInternals;
-    const std::array boxes = { DebugBox{ glm::vec3(1.0F), glm::vec3(2.0F, 3.0F, 4.0F) } };
+    const std::array<DebugBox, 1> boxes = { DebugBox{ glm::vec3(1.0F), glm::vec3(2.0F, 3.0F, 4.0F) } };
     // A point light of range 2, as the light buffer packs it.
     const std::array lights = {
         glm::vec4(0.0F, 0.0F, 0.0F, 1.0F), glm::vec4(1.0F, 1.0F, 1.0F, 2.0F), glm::vec4(0.0F), glm::vec4(0.0F)

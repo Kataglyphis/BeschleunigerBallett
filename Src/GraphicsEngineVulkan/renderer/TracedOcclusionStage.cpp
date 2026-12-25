@@ -17,6 +17,7 @@ module;
 #include "common/ImageBarrierHelper.hpp"
 #include "common/PipelineLayoutHelper.hpp"
 #include "renderer/DenoiseView.hpp"
+#include "renderer/FrameRetireQueue.hpp"
 #include "renderer/TracedOcclusionUniforms.hpp"
 #include <glm/glm.hpp>
 #include <spdlog/spdlog.h>
