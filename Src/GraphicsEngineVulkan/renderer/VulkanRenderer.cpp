@@ -575,7 +575,8 @@ Kataglyphis::VulkanRendererInternals::ColorSampleUses Kataglyphis::VulkanRendere
 {
     if (forwardSamples() == vk::SampleCountFlagBits::e1) { return {}; }
     // Read at every scale, so that one which auto scale moves over 1 makes no new targets.
-    return { .read = temporalResolves(frameSettings.renderer, drawnRenderMode()) && samplesCanBeRead(device->getLimits()),
+    return { .read =
+               temporalResolves(frameSettings.renderer, drawnRenderMode()) && samplesCanBeRead(device->getLimits()),
         .inHalves = occlusionCullingRuns() };
 }
 
