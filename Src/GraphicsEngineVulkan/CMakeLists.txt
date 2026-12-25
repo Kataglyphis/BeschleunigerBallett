@@ -114,6 +114,7 @@ target_link_libraries(
          stb
          glm
          vma
+         kataglyphis_native_headers
          # enable compiler warnings
          myproject_warnings
          # enable sanitizers

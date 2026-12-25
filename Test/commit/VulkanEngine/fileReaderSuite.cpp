@@ -22,7 +22,6 @@ using antfrastructure::temp_files::fresh_path;
 using antfrastructure::temp_files::TempFile;
 using Kataglyphis::Shared::fileExists;
 using Kataglyphis::Shared::getBaseDir;
-using Kataglyphis::Shared::isWindowsReservedDeviceName;
 using Kataglyphis::Shared::readBinaryFile;
 using Kataglyphis::Shared::readTextFile;
 using Kataglyphis::Shared::resolveResourceRelativePathFrom;
@@ -52,48 +51,6 @@ TEST(FileReaderUnit, AFolderReadsAsNothing)
     EXPECT_TRUE(readBinaryFile(dir.path()).empty());
 }
 
-TEST(FileReaderUnit, FileExistsFalseNotCrashForUnstattablePath)
-{
-    // An overlong name makes the OS query fail; with exceptions disabled the throwing exists() would terminate.
-    const std::string overlong_component(300, 'a');
-    const std::string unstattable = (std::filesystem::temp_directory_path() / overlong_component).string();
-
-    EXPECT_FALSE(fileExists(unstattable));
-}
-
-// Opening a DOS device name such as "con" on Windows attaches the console and blocks the reader forever.
-TEST(FileReaderUnit, WindowsDeviceNamesAreRecognisedInEveryForm)
-{
-    for (const char *device : { "con",
-           "CON",
-           "Con.TXT",
-           "shaders/con",
-           "shaders\\con.spv",
-           "con . ",
-           "nul",
-           "prn",
-           "aux",
-           "com0",
-           "com1",
-           "COM9",
-           "lpt3" }) {
-        EXPECT_TRUE(isWindowsReservedDeviceName(device)) << device << " is a Windows device name";
-    }
-
-    // Windows resolves only an exact stem, so names that merely contain a device name are ordinary files.
-    for (const char *ordinary : { "console",
-           "connect.spv",
-           "acon",
-           "my.con",
-           "com",
-           "com10",
-           "lpt",
-           "",
-           "Resources/ShadersSlang/build/spirv/rasterizer/rasterizer.fs_main.spv" }) {
-        EXPECT_FALSE(isWindowsReservedDeviceName(ordinary)) << ordinary << " is an ordinary filename";
-    }
-}
-
 // A character device opens cleanly and never finishes reading; the Windows twin would need the console to prove.
 #ifndef _WIN32
 TEST(FileReaderUnit, ReadersRefuseCharacterDevicesInsteadOfBlocking)
@@ -102,22 +59,6 @@ TEST(FileReaderUnit, ReadersRefuseCharacterDevicesInsteadOfBlocking)
     EXPECT_TRUE(readBinaryFile("/dev/zero").empty()) << "readBinaryFile must not read a character device";
 }
 #endif
-
-TEST(FileReaderUnit, ReadBinaryFileRoundTripsEmbeddedNulAndCrlfBytes)
-{
-    const std::vector<char> contents = { 'A', '\0', '\r', '\n', 'B', '\r', '\n', '\0' };
-    const TempFile file("filereader_roundtrip", ".bin", std::string_view(contents.data(), contents.size()));
-
-    const std::vector<char> read_back = readBinaryFile(file.path().string());
-    EXPECT_EQ(read_back, contents) << "binary read must not do text translation "
-                                      "(CRLF collapsing / NUL truncation)";
-}
-
-TEST(FileReaderUnit, ReadBinaryFileEmptyFileReturnsEmptyVectorNotNullRead)
-{
-    const TempFile file("filereader_empty", ".bin", "");
-    EXPECT_TRUE(readBinaryFile(file.path().string()).empty());
-}
 
 TEST(FileReaderUnit, ReadTextFileAppendsTrailingNewlineWhenSourceHasNone)
 {

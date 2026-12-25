@@ -11,11 +11,11 @@
 #include <utility>
 #include <vector>
 
+#include "environment.hpp"
+#include "file_read.hpp"
 #include "shared/util/CacheFile.hpp"
-#include "shared/util/environment.hpp"
-#include "shared/util/file_read.hpp"
 // The header, not the utf8_path module: GCC 16 mangled its vector-iterator == twice beside textual includes.
-#include "shared/util/utf8_path.hpp"
+#include "utf8_path.hpp"
 
 namespace Kataglyphis {
 

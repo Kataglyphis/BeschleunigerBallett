@@ -153,7 +153,7 @@ unflagged macro redefinitions, 7 `-Wuseless-cast`, 7 `-Wdouble-promotion`), coun
 were six suites re-defining `GLM_FORCE_*`, which `VulkanEngineCore` already passes; the missing fields were the
 Vulkan structs of `sharedShaderVectorsSuite`'s compute harness, which now name every member. With the project's
 warnings the fuzz targets added `example_fuzz_test.cpp`'s `int` indices. The CRT deprecates `getenv` under
-clang-cl, so the suites' 24 reads go through the hub's `Src/shared/util/environment.hpp`, as the engine's do; with that, the
+clang-cl, so the suites' 24 reads go through the hub's `environment.hpp`, as the engine's do; with that, the
 Windows x64 lane's three clang-cl builds read none (run 45775919309, before the errors).
 
 **Every Linux build and both Windows lanes hold their own warnings in a census.** Each build step of
@@ -176,7 +176,7 @@ own warnings over six flags in both GCC builds (25 `-Wshadow`, 5 `-Wuseless-cast
 macro redefinitions, `-Wclass-memaccess`, `-Wmissing-field-initializers`), 11 in the four clang Debug builds and 13
 in clang's Profile and Release, where `_FORTIFY_SOURCE` made the `snprintf` of `CommonGuiPanels.ixx`'s inline
 functions a TU-local entity they exposed (`-WTU-local-entity-exposure`). clang-cl added the CRT's deprecation of
-`getenv` at eight sites, which the hub's `Src/shared/util/environment.hpp` now reads through `getenv_s`.
+`getenv` at eight sites, which the hub's `environment.hpp` now reads through `getenv_s`.
 
 **riscv64 has the errors, not the census.** The lane cross-builds the same CMake, so its product, suites and fuzz suite
 build with `-Werror` too. Its Debug tree has no sanitizer, so the fuzz suite builds there too and runs its
@@ -184,11 +184,11 @@ seeds in unit mode, as AccelerANTgine's riscv64 lane does.
 
 ## Known state (2026-10-06)
 
-<!-- format-drift-denominator: 404 -->
+<!-- format-drift-denominator: 397 -->
 
-**0 of 404** own sources under `Src/` and `Test/` differ from `.clang-format`
-(0 of 404 with `scripts/riscv64/fp16_helpers.c`; clang-format 23.1.5,
-2026-12-23), since the sweep in commit
+**0 of 397** own sources under `Src/` and `Test/` differ from `.clang-format`
+(0 of 398 with `scripts/riscv64/fp16_helpers.c`; clang-format 23.1.8,
+2026-12-25), since the sweep in commit
 `fb246fbcdae20e0d513c3133455c180f2faecd40`. It ran clang-format **23.1.1** (LLVM
 commit `6dfe1677ab8dffbc6ec13d53a1e0215d75147689`, `/usr/local/llvm-target/bin`
 in `:latest`, the version `:winamd64` ships as `C:\llvm-patched`) over the 217

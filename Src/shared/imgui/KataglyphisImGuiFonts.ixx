@@ -5,7 +5,7 @@ module;
 #include <imgui.h>
 
 #include "../util/InstallPaths.hpp"
-#include "../util/utf8_path.hpp"
+#include "utf8_path.hpp"
 
 export module kataglyphis.shared.imgui.fonts;
 

@@ -19,6 +19,14 @@ the GitHub releases themselves.
 - Clang compiles `vulkan.hpp` once, as a header module (`Src/VulkanHeaderModule`). As text it counted anew in each of 49
   modules, and the units that import the renderer ran out of clang-cl's 2 GB of source locations (run 51508797544).
 
+### Changed (2026-12-25, one source for the shared headers and the gates' switches)
+
+- The six C++ headers this project copied from ANTfrastructure are gone. The engine, its suites and the fuzz suite include
+  them from the submodule (`kataglyphis_native_headers`). Seven tests of those headers went with them: the hub now runs
+  its own on Linux and Windows.
+- A restart on another adapter and a dropped file use the same headers for the program's path and for UTF-8 names.
+- The lint gates' switches stand once, in `quality-report.toml`. CI, the hooks and a run by hand read them there.
+
 ### Fixed (2026-12-25, folders with any name on Windows)
 
 - **The program starts for an account whose folder name the system's code page cannot hold.** The log file opened by its

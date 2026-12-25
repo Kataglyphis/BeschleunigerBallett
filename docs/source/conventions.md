@@ -123,11 +123,13 @@ VSync is on by default (Fifo); the golden harness turns it off.
 
 ## C++ engine code
 
+- The hub's C++ headers (`third_party/ANTfrastructure/shared/native/`) are included by their bare names. The CMake target
+  `kataglyphis_native_headers` brings the folder, and nothing is copied. Change such a header in ANTfrastructure.
 - Exceptions are disabled (`-fno-exceptions`, `/EHs-`, `VULKAN_HPP_NO_EXCEPTIONS`). On creation and
   allocation calls, `x = vkCheck(device.createX(info), "msg")` unwraps a `ResultValue`, and
   `vkCheck(result, "msg")` checks a bare result (`Src/GraphicsEngineVulkan/common/Utilities.hpp`). Both log
   and abort. `ASSERT_VULKAN` is retired.
-- A path becomes text through `Src/shared/util/utf8_path.hpp` or its module (`Shared::utf8PathText`), because
+- A path becomes text through the hub's `utf8_path.hpp` or this project's module (`Shared::utf8PathText`), because
   the log, Dear ImGui and OxidANT read UTF-8. Never call `path::string()`: on Windows it is the ANSI code
   page, and a name that page cannot hold ends the program. `quality-report.toml` refuses the call. Open a
   file by the path itself. A model's path is a narrow name (`narrowPath`), since its loaders take one.

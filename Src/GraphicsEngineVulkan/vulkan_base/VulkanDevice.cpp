@@ -5,10 +5,10 @@ module;
 
 #include "common/ExtensionSupport.hpp"
 #include "common/Utilities.hpp"
+#include "environment.hpp"
+#include "file_read.hpp"
 #include "scene/TextureFit.hpp"
 #include "shared/util/CacheFile.hpp"
-#include "shared/util/environment.hpp"
-#include "shared/util/file_read.hpp"
 #include "spdlog/spdlog.h"
 #include "vulkan_base/PhysicalDeviceChoices.hpp"
 #include <algorithm>

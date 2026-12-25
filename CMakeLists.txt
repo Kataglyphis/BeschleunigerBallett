@@ -49,6 +49,7 @@ endif()
 
 include(ProjectOptions)
 include(MsvcRuntime)
+include(NativeHeaders)
 
 myproject_setup_options()
 
@@ -84,7 +85,6 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     -fno-lto
     DROP_INCLUDE_PREFIXES
     "${CMAKE_BINARY_DIR}/_deps/googletest-src"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Test/shared"
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party/GOOGLE_BENCHMARK/include"
     CANONICAL_FLAGS
     -fPIE=-fPIC

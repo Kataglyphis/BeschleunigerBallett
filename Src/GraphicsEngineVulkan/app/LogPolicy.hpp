@@ -6,7 +6,7 @@
 #include <optional>
 #include <string_view>
 
-#include "shared/util/log_level.hpp"
+#include "log_level.hpp"
 #include "spdlog/common.h"
 #include "spdlog/sinks/basic_file_sink.h"
 

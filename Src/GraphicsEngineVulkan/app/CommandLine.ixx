@@ -10,7 +10,7 @@ module;
 #include <utility>
 #include <vector>
 
-#include "shared/util/environment.hpp"
+#include "environment.hpp"
 
 export module kataglyphis.vulkan.command_line;
 
