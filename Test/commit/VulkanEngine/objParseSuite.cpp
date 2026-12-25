@@ -20,6 +20,9 @@
 #include "ScopedTempDir.hpp"
 
 import kataglyphis.vulkan.gltf_loader;
+import kataglyphis.vulkan.mesh;
+import kataglyphis.vulkan.mesh_range;
+import kataglyphis.vulkan.model_assembly;
 import kataglyphis.vulkan.obj_material;
 import kataglyphis.vulkan.scene_config;
 import kataglyphis.vulkan.scene;
@@ -223,6 +226,69 @@ TEST(ObjParseUnit, EachUsemtlRunIsOneMeshRange)
     EXPECT_EQ(vsum, loader.getVertices().size()) << "ranges must cover every vertex";
     EXPECT_EQ(isum, loader.getIndices().size()) << "ranges must cover every index";
     EXPECT_EQ(tsum, loader.getMaterialIndices().size()) << "ranges must cover every face material";
+}
+
+// Each run of a material is a mesh of its own, with its own levels beside the whole one, and only when asked for.
+TEST(ObjParseUnit, ALoadThatAsksForLevelsOfDetailGetsThemForEachMesh)
+{
+    constexpr int SIDE = 12;
+    const ScopedTempDir dir("obj_levels");
+    write_file(dir.path() / "model.mtl", "newmtl left\nnewmtl right\n");
+    std::string obj = "mtllib model.mtl\nvt 0 0\nvn 0 0 1\n";
+    for (int row = 0; row <= SIDE; ++row) {
+        for (int column = 0; column <= SIDE; ++column) {
+            const float height = 0.3F * std::sin(0.5F * static_cast<float>(row + column));
+            obj += "v " + std::to_string(column) + " " + std::to_string(row) + " " + std::to_string(height) + "\n";
+        }
+    }
+    const auto corner = [](
+                          int row, int column) { return " " + std::to_string(row * (SIDE + 1) + column + 1) + "/1/1"; };
+    for (int cell = 0; cell < SIDE * SIDE; ++cell) {
+        const int row = cell / SIDE;
+        const int column = cell % SIDE;
+        if (cell == 0) { obj += "usemtl left\n"; }
+        if (cell == SIDE * SIDE / 2) { obj += "usemtl right\n"; }
+        obj += "f" + corner(row, column) + corner(row, column + 1) + corner(row + 1, column + 1) + "\n";
+        obj += "f" + corner(row, column) + corner(row + 1, column + 1) + corner(row + 1, column) + "\n";
+    }
+    write_file(dir.path() / "model.obj", obj);
+    const std::string path = (dir.path() / "model.obj").string();
+
+    Kataglyphis::GltfLoader whole;
+    ASSERT_TRUE(whole.parseCpu(path));
+    EXPECT_TRUE(whole.getMeshLevels().ranges.empty()) << "levels nobody asked for";
+    Kataglyphis::GltfLoader loader;
+    ASSERT_TRUE(loader.parseCpu(path, Kataglyphis::GltfLoadOptions{ .levelChains = true }));
+    ASSERT_EQ(loader.getMeshRanges().size(), 2U);
+    EXPECT_EQ(loader.getIndices().size(), whole.getIndices().size()) << "the levels went into the whole mesh's arrays";
+    std::size_t next = 0;
+    for (const Kataglyphis::MeshRange &range : loader.getMeshRanges()) {
+        EXPECT_EQ(range.firstLevel, next);
+        ASSERT_GE(range.levelCount, 1U);
+        next += range.levelCount;
+        const auto levels = Kataglyphis::meshLevelsOf(range, loader.getMeshLevels());
+        ASSERT_EQ(levels.size(), range.levelCount) << "a level does not fit its arrays";
+        std::size_t finer = range.triCount;
+        for (const Kataglyphis::MeshLevel &level : levels) {
+            EXPECT_LT(level.materialIndex.size, finer);
+            finer = level.materialIndex.size;
+            EXPECT_EQ(level.indices.size, level.materialIndex.size * 3U);
+            EXPECT_GT(level.error, 0.0F);
+            const auto indices = level.indices.span();
+            EXPECT_LT(*std::max_element(indices.begin(), indices.end()), level.vertices.size());
+            for (const unsigned int material : level.materialIndex.span()) {
+                EXPECT_EQ(material, loader.getMaterialIndices()[range.triStart]) << "a level of another material";
+            }
+        }
+    }
+    EXPECT_EQ(next, loader.getMeshLevels().ranges.size());
+
+    // The views stay good in the loader a parse moves to, and a next parse without the option drops them.
+    Kataglyphis::GltfLoader adopted;
+    adopted.adoptParsed(std::move(loader));
+    EXPECT_EQ(adopted.getMeshLevels().ranges.size(), next);
+    ASSERT_TRUE(adopted.parseCpu(path));
+    EXPECT_TRUE(adopted.getMeshLevels().ranges.empty());
 }
 
 TEST(ObjParseUnit, SingleMaterialObjIsOneMeshRangeSpanningEverything)

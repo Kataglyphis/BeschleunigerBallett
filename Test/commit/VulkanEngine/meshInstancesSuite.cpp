@@ -3,8 +3,11 @@
 #include <gtest/gtest.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include <optional>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -25,8 +28,8 @@ Runs visibleRuns(const std::vector<bool> &seen, std::size_t kept)
     forEachVisibleRun(
       seen.size(),
       kept,
-      [&](std::size_t place) { return seen[place]; },
-      [&](std::size_t first, std::size_t count) { runs.emplace_back(first, count); });
+      [&](std::size_t place) { return seen[place] ? std::optional<std::uint32_t>(0U) : std::nullopt; },
+      [&](std::size_t first, std::size_t count, std::uint32_t /*level*/) { runs.emplace_back(first, count); });
     return runs;
 }
 
@@ -72,6 +75,25 @@ TEST(MeshInstancesUnit, AHiddenPlaceBreaksARunAndIsInNone)
     EXPECT_EQ(visibleRuns({ false, true, false, true }, 1), (Runs{ { 1, 1 }, { 3, 1 } }));
     EXPECT_TRUE(visibleRuns({ false, false }, 1).empty());
     EXPECT_TRUE(visibleRuns({}, 0).empty());
+}
+
+// One draw has one range of indices, so places at another level of detail need a draw of their own.
+TEST(MeshInstancesUnit, AnotherLevelOfDetailBreaksARun)
+{
+    using Level = std::optional<std::uint32_t>;
+    using Run = std::tuple<std::size_t, std::size_t, std::uint32_t>;
+    const auto runs_of = [](const std::vector<Level> &levels, std::size_t kept) {
+        std::vector<Run> runs;
+        forEachVisibleRun(
+          levels.size(),
+          kept,
+          [&](std::size_t place) { return levels[place]; },
+          [&](std::size_t first, std::size_t count, std::uint32_t level) { runs.emplace_back(first, count, level); });
+        return runs;
+    };
+    EXPECT_EQ(runs_of({ 0U, 0U, 2U, 2U, 2U, 1U }, 6), (std::vector<Run>{ { 0, 2, 0U }, { 2, 3, 2U }, { 5, 1, 1U } }));
+    EXPECT_EQ(runs_of({ 3U, std::nullopt, 3U, 3U }, 3), (std::vector<Run>{ { 0, 1, 3U }, { 2, 1, 3U }, { 3, 1, 3U } }));
+    EXPECT_EQ(runs_of({ 1U, 1U, 0U }, 1), (std::vector<Run>{ { 0, 1, 1U }, { 1, 1, 1U }, { 2, 1, 0U } }));
 }
 
 // The shader indexes from the pushed address, so an address off by a place draws the neighbours'.
