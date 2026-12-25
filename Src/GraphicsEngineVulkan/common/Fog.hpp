@@ -19,6 +19,11 @@ struct FogParams
     vec4 down;
     vec4 to_sun;
     vec4 sun;
+    // The computed sky's air before a distant scene; all 0 without any.
+    vec4 far_takes;
+    vec4 far_molecules;
+    vec4 far_haze;
+    vec4 far_glow;
 
     friend auto operator==(const FogParams &, const FogParams &) -> bool = default;
 };
