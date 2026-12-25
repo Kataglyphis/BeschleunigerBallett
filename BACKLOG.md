@@ -152,9 +152,6 @@ New in both:
 - [b] `C++` **Time occlusion culling on the host** (S; **waits for a host run**). Off by default until a frame of the
   larger scenes is measured with it and without it ([the page](docs/source/occlusion-culling.md)). The limit of 1024
   places a mesh is a guess for a real GPU too: `DISABLED_PlacesSweepTimesRecordsAgainstAnInstancedDraw` times it.
-- [ ] `C++` **Cull SSAO's prepass under MSAA** (S). It has one sample a pixel, which hides what one of four shows, so it
-  draws everything in the frustum. Cull it by a pyramid of its own and the forward pass by a second one over the four
-  samples. Done when a hidden mesh costs neither pass a vertex and the picture stays.
 - [ ] `Assets` **A many-light showcase scene** (S, follows C13; owner 2026-12-13). An AssetANT release with
   more punctual lights than a tile lists, so the tiled lighting has a scene to show and to time on the host.
 - [b] `C++` **The compute BVH on a device without ray tracing** (S, rest of plan C14 step 2). Both traced modes run over

@@ -217,6 +217,15 @@
       ]
     },
     {
+      "_comment": "And after the pyramid of a second pass that has more samples a pixel (SPIR-V only).",
+      "file": "culling/occlusion_cull.slang",
+      "entry": "rest_main",
+      "stage": "compute",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
       "_comment": "Forward rasterizer (SPIR-V only).",
       "file": "rasterizer/rasterizer.slang",
       "entry": "vs_main",

@@ -41,7 +41,7 @@ class HiZPyramid
     [[nodiscard]] const std::vector<vk::Extent2D> &levelExtents() const;
     [[nodiscard]] vk::DeviceSize pictureBytes() const;
 
-    // From `depth`, sampleable in eShaderReadOnlyOptimal by compute. The image's last frame must be done.
+    // `depth` is sampleable in eShaderReadOnlyOptimal. A frame builds once from each kind, the image's last being done.
     void recordBuild(vk::CommandBuffer commandBuffer,
       uint32_t imageIndex,
       vk::ImageView depth,
@@ -65,7 +65,7 @@ class HiZPyramid
 
     std::shared_ptr<VulkanDevice> device{ nullptr };
     std::unique_ptr<Picture> picture;
-    // One for each level of each swapchain image, written as it records.
+    // For each swapchain image and kind of depth, one sample a pixel or several: a set a level, written as it records.
     DescriptorSetGroup descriptors;
     uint32_t imageCount{ 0 };
 

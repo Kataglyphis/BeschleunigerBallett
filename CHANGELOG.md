@@ -42,7 +42,8 @@ the GitHub releases themselves.
 ### Added (2026-12-25, occlusion culling with MSAA)
 
 - **"Occlusion" works with MSAA too.** A mesh that shows in one of a pixel's four samples is drawn, and the picture stays
-  as it is without culling. SSAO's prepass still draws everything in the frustum then.
+  as it is without culling. SSAO's prepass skips what is hidden as well: it culls by its one sample a pixel, and the
+  forward pass by its four.
 
 ### Added (2026-12-24, traced modes without ray-tracing hardware)
 
