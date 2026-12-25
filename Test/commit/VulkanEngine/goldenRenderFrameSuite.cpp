@@ -2129,7 +2129,9 @@ TEST(GoldenRender, TheCullingFrustumStaysBehindAndStillCulls)
         stand_at(20.0F);
         const PlacedFrame held = line_frame(harness, { DebugLineSet::CullingFrustum }, path);
         EXPECT_EQ(held.at(aside), (Code{ 0, 0, 0 })) << path_name(path) << ": outside the held view, and still drawn";
-        EXPECT_LE(apart(held.at(glm::vec3(0.0F)), ground), kLineRounding) << path_name(path) << ": inside, and gone";
+        // Above the held view's near side, whose own lines lie over the card's middle.
+        const Code above = held.at(glm::vec3(0.0F, 0.3F, 0.0F));
+        EXPECT_LE(apart(above, ground), kLineRounding) << path_name(path) << ": inside, and gone";
         for (const float x : { right, -right }) {
             for (const float y : { up, -up }) {
                 for (int depth = 3; depth < 12; ++depth) {
@@ -2227,6 +2229,8 @@ TEST(GoldenRender, EveryRasterFrameShowsTheDebugLines)
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
     auto &renderer_vars = harness.useForwardRaster();
     const ScopedValidationErrorCounter validation;
+    // The sky is nearly as bright as the white line before it.
+    harness.settings.scene.skybox_enabled = false;
     look_from_the_front(harness);
     harness.render_frames(WARMUP_FRAMES);
     ASSERT_GT(harness.feedback.visibility.meshes_total, 0U) << "the card did not load";
