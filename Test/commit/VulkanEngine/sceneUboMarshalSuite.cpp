@@ -80,6 +80,13 @@ TEST(SceneUboMarshalUnit, TheCloudShadowGateOpensOnlyWhileTheCloudsDrawAndShadow
 }
 
 // The shaders multiply a blocker's distance by it, so 0 is a hard sun and the slider's end is the widest one.
+TEST(SceneUboMarshalUnit, TheDebugViewPacksItsValueAndTheDepthViewsReach)
+{
+    SceneUBO ubo{};
+    Kataglyphis::fillSceneUboDebugView(ubo, 8U, 12.5F);
+    EXPECT_EQ(ubo.debugView, glm::vec4(8.0F, 12.5F, 0.0F, 0.0F));
+}
+
 TEST(SceneUboMarshalUnit, TheSunDiskHoldsTheTangentOfTheSunsAngularRadius)
 {
     const auto packed = [](float degrees) {

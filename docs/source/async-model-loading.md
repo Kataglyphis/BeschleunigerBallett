@@ -14,8 +14,8 @@ the bundled 27 MB `dinosaurs.obj`), so it runs off the render thread:
    calls `uploadParsed`, the only ~15 ms the frame loop pays.
 
 Every texture is decoded by then, PSD and PIC included, so the device thread only copies.
-`uploadParsed` records the model's textures and every mesh's vertex, index, material-id and
-material buffers into one command buffer through an `UploadBatch` (`Src/GraphicsEngineVulkan/scene/Texture.ixx`): a
+`uploadParsed` records the model's textures, its materials and every mesh's vertex, index and
+material-id buffers into one command buffer through an `UploadBatch` (`Src/GraphicsEngineVulkan/scene/Texture.ixx`): a
 staging ring, one host-visible buffer of the upload's size up to 64 MiB, filled front to back.
 A model pays one submit per fill instead of one per texture and four per mesh (`Colosseum-gltf`'s
 760 MB about 12 instead of 69 for the textures alone;
@@ -94,12 +94,15 @@ load starts. That is Rust's `Notice::Hint`, built by `startupNotice`. It names a
 An override that names no file is still tried, with no fallback. A missing default scene gets Rust's fetch hint.
 
 The status bar shows a load in flight, then a failed one. While a parse runs, the line reads
-`Loading <file stem>  ·  parsing`, muted, ahead of any notice (`Scene::pendingModelLoadPath`). A
+`Loading <file stem>  ·  parsing`, muted, ahead of any notice (`Scene::pendingModelLoadPath`). The
+viewport chip shows the same line on an amber dot, over a sweeping bar. Before the upload both read
+`uploading`. The upload holds up the frame it runs in, so a parsed model waits two frames for that text
+to reach the screen (`holdUploadForItsNotice`). With the editor hidden it does not wait. A
 load that fails leaves `Could not load <file stem>: <reason>` in red until the next load starts
 (`Scene::takeModelLoadFailure`). The reason is OxidANT's parse error, else `it holds no triangles`
 or `the upload failed`. A dropped file that is no model fails the same way. A failed startup load keeps
 the startup notes when it has them, since Rust never opens a model they call missing. Both texts are
-OxidANT's `render_core::load_notice`, through the bridge. C++ has no fetch or upload stage to show.
+OxidANT's `render_core::load_notice`, through the bridge. C++ has no fetch stage to show.
 
 **A dropped file replaces the scene through the same split.** `Window`'s drop callback queues the
 paths. The renderer takes the last model of a drop and `Scene::beginModelReplaceAsync` parses it on
@@ -172,10 +175,10 @@ Three owners hold the device: the renderer, the scene's models and the editor's 
 the settings and the editor's own state belong to `App::run`, so they stay.
 
 1. `VulkanDevice::createOn` makes the new device and its surface, on the instance both share. The old renderer draws on.
-2. `Scene::prepareRestore` parses the models' files on workers, for the block formats of the new device. The scene keeps
-   no copy of what it uploaded.
+2. `Scene::prepareRestore` parses the models' files on workers, for what the new device needs (`LoadTarget`: its block
+   formats, and the BVH where a compute pass traces). The scene keeps no copy of what it uploaded.
 3. The old renderer goes. `GUI::detachRenderer` and `Scene::releaseDevice` let go of the old device. The scene notes each
-   model's place and its baked sky visibility.
+   model's place and its baked sky visibility. The host keeps the saved views and the flight for the next renderer.
 4. The new swapchain and the new renderer are made. The first frame uploads the models (`Scene::pollRestore`). No load
    has landed then, so the camera, the clip and the inspector are not reset.
 5. The old device goes last. Until step 4 is through it is the way back.

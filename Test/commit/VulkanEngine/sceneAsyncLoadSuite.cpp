@@ -5,6 +5,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <system_error>
 #include <thread>
 
 #include <glm/glm.hpp>
@@ -18,6 +19,7 @@
 import kataglyphis.vulkan.scene;
 import kataglyphis.vulkan.model;
 
+using Kataglyphis::LoadTarget;
 using Kataglyphis::Model;
 using Kataglyphis::RestoreState;
 using Kataglyphis::Scene;
@@ -33,11 +35,11 @@ std::shared_ptr<Model> modelFrom(const std::string &path)
 }
 
 // Polled as RendererHost::update polls it, between frames, until the workers are done.
-RestoreState preparedRestore(Scene &scene)
+RestoreState preparedRestore(Scene &scene, const LoadTarget &target = {})
 {
     RestoreState state = RestoreState::Parsing;
     for (int poll = 0; poll < 2000 && state == RestoreState::Parsing; ++poll) {
-        state = scene.prepareRestore(Kataglyphis::BlockSupport{});
+        state = scene.prepareRestore(target);
         if (state == RestoreState::Parsing) { std::this_thread::sleep_for(std::chrono::milliseconds(5)); }
     }
     return state;
@@ -87,6 +89,26 @@ TEST(SceneRestore, ASceneLetsGoOfItsDeviceAndStaysPendingUntilItsModelsAreBack)
     EXPECT_EQ(scene.pendingModelLoadPath(), cube);
     scene.cancelRestore();
     EXPECT_FALSE(scene.isModelLoadPending());
+}
+
+// A device that traces in compute needs more of the file, so what was read for another one does not serve it.
+TEST(SceneRestore, ADeviceThatNeedsAnotherParseReadsTheFileAgain)
+{
+    const ScopedTempDir dir("restore-target");
+    ASSERT_FALSE(dir.path().empty());
+    const std::filesystem::path copy = dir.path() / "cube.gltf";
+    std::error_code error;
+    std::filesystem::copy_file(Kataglyphis::TestSupport::oxidantGltfFixture("cube_on_plane.gltf"), copy, error);
+    ASSERT_FALSE(error) << error.message();
+    Scene scene;
+    ASSERT_TRUE(scene.add_model(modelFrom(copy.string())).has_value());
+    ASSERT_EQ(preparedRestore(scene), RestoreState::Ready);
+
+    // Gone, so only what was read before can still answer.
+    ASSERT_TRUE(std::filesystem::remove(copy, error)) << error.message();
+    EXPECT_EQ(preparedRestore(scene), RestoreState::Ready) << "the same device had the file read twice";
+    EXPECT_EQ(preparedRestore(scene, LoadTarget{ .traceBvh = true }), RestoreState::Failed)
+      << "a parse without the BVH counts for a device that traces it";
 }
 
 TEST(SceneRestore, AFileThatIsGoneIsNamedWhileTheSceneStillDraws)

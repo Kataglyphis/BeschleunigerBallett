@@ -53,7 +53,7 @@ void RendererHost::attachEditor()
 {
     gui->initializeVulkanContext(
       current->sharedDevice(), current->vulkanInstance(), current->editorFormat(), current->swapChainImageCount());
-    gui->setUserSelectionForRRT(current->supportsHardwareRaytracing());
+    gui->setUserSelectionForRRT(current->tracesRays());
 }
 
 int RendererHost::exitCode() const
@@ -61,13 +61,14 @@ int RendererHost::exitCode() const
 
 void RendererHost::letGoOfTheDevice()
 {
+    views = current->takeViews();
     current.reset();
     gui->detachRenderer();
     scene->releaseDevice();
 }
 
 NamedDevice RendererHost::makeDevice(const std::shared_ptr<VulkanInstance> &instance,
-  const std::string &entryLabel) const
+  const std::string &relaunchName) const
 {
     VkSurfaceKHR surface = VK_NULL_HANDLE;
     if (const VkResult result =
@@ -75,7 +76,7 @@ NamedDevice RendererHost::makeDevice(const std::shared_ptr<VulkanInstance> &inst
       result != VK_SUCCESS) {
         return { .device = nullptr, .refusal = "the window gave it no surface: " + vk::to_string(vk::Result(result)) };
     }
-    return VulkanDevice::createOn(instance, vk::SurfaceKHR(surface), entryLabel);
+    return VulkanDevice::createOn(instance, vk::SurfaceKHR(surface), relaunchName);
 }
 
 void RendererHost::release(std::shared_ptr<VulkanDevice> device)
@@ -86,37 +87,37 @@ void RendererHost::release(std::shared_ptr<VulkanDevice> device)
     if (current) { current->sharedDevice()->makeCurrent(); }
 }
 
-ScopedFatalHandler RendererHost::restartOnFatal(const std::string &entryLabel) const
+ScopedFatalHandler RendererHost::restartOnFatal(const std::string &relaunchName) const
 {
-    return ScopedFatalHandler([this, entryLabel] {
-        if (restart) { restart(entryLabel); }
+    return ScopedFatalHandler([this, relaunchName] {
+        if (restart) { restart(relaunchName); }
     });
 }
 
-void RendererHost::refuse(std::string_view entryLabel, std::string_view reason)
+void RendererHost::refuse(std::string_view adapter, std::string_view reason)
 {
-    const std::string text = adapterRefusedText(entryLabel, reason);
+    const std::string text = adapterRefusedText(adapter, reason);
     spdlog::error(text);
     if (current) { current->setNotice(text, NoticeKind::Error); }
 }
 
-void RendererHost::useAdapter(const std::string &entryLabel)
+void RendererHost::useAdapter(const std::string &relaunchName)
 {
     if (!current) { return; }
     release(std::move(next));
 
     const std::shared_ptr<VulkanDevice> in_use = current->sharedDevice();
-    const ScopedFatalHandler fatal = restartOnFatal(in_use->adapterEntry());
-    NamedDevice made = makeDevice(in_use->getInstance(), entryLabel);
+    const ScopedFatalHandler fatal = restartOnFatal(in_use->adapter().relaunchName);
+    NamedDevice made = makeDevice(in_use->getInstance(), relaunchName);
     // The renderer in use draws until the scene's files are read for the new device.
     in_use->makeCurrent();
     if (!made.device) {
-        refuse(entryLabel, made.refusal);
+        refuse(relaunchName, made.refusal);
         return;
     }
     next = std::move(made.device);
-    spdlog::info("Moving from {} to {}", in_use->adapterEntry(), next->adapterEntry());
-    current->setNotice("Switching to " + next->adapterEntry(), NoticeKind::Hint);
+    spdlog::info("Moving from {} to {}", in_use->adapter().entryLabel, next->adapter().entryLabel);
+    current->setNotice("Switching to " + next->adapter().entryLabel, NoticeKind::Hint);
 }
 
 void RendererHost::update()
@@ -131,13 +132,13 @@ void RendererHost::update()
     // A load lands on the device it was started on before the scene leaves it.
     if (!next || current->hasFatalFrameError() || scene->isModelLoadPending()) { return; }
 
-    switch (scene->prepareRestore(next->getBlockSupport())) {
+    switch (scene->prepareRestore(loadTargetOf(*next))) {
     case RestoreState::Parsing:
         return;
     case RestoreState::Failed: {
         const ModelLoadFailure failure = scene->restoreFailure();
         scene->cancelRestore();
-        refuse(next->adapterEntry(), failure.modelPath + " could not be read again: " + failure.error);
+        refuse(next->adapter().entryLabel, failure.modelPath + " could not be read again: " + failure.error);
         release(std::move(next));
         return;
     }
@@ -166,6 +167,7 @@ std::string RendererHost::buildOn(const std::shared_ptr<VulkanDevice> &device)
         return "the window gave it no swapchain: " + vk::to_string(result);
     }
     current = std::make_unique<VulkanRenderer>(window, scene, camera, settings, feedback, std::move(target));
+    current->adoptViews(std::move(views));
     attachEditor();
     return {};
 }
@@ -174,9 +176,9 @@ void RendererHost::move()
 {
     std::shared_ptr<VulkanDevice> old_device = current->sharedDevice();
     std::shared_ptr<VulkanDevice> new_device = std::move(next);
-    const std::string old_entry = old_device->adapterEntry();
-    const std::string new_entry = new_device->adapterEntry();
-    const ScopedFatalHandler fatal = restartOnFatal(old_entry);
+    const std::string old_name = old_device->adapter().relaunchName;
+    const std::string new_entry = new_device->adapter().entryLabel;
+    const ScopedFatalHandler fatal = restartOnFatal(old_name);
 
     // A window holds one swapchain at a time, so the old renderer goes first; its device stays as the way back.
     letGoOfTheDevice();
@@ -190,8 +192,8 @@ void RendererHost::move()
     }
     release(std::move(new_device));
     if (const std::string lost = buildOn(old_device); !lost.empty()) {
-        spdlog::error("Could not return to {}: {}", old_entry, lost);
-        restartEntry = old_entry;
+        spdlog::error("Could not return to {}: {}", old_name, lost);
+        restartEntry = old_name;
         glfwSetWindowShouldClose(window->get_window(), GLFW_TRUE);
     }
     refuse(new_entry, refusal);
@@ -206,7 +208,7 @@ void RendererHost::recoverFromDeviceLoss()
     if (window->get_should_close()) { return; }
     framesSinceLoss = 0;
     release(std::move(next));
-    const std::string entry = current->sharedDevice()->adapterEntry();
+    const std::string entry = current->sharedDevice()->adapter().relaunchName;
     const std::shared_ptr<VulkanInstance> instance = current->sharedDevice()->getInstance();
     letGoOfTheDevice();
 

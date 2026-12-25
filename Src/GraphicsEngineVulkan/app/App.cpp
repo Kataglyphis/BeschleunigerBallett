@@ -14,6 +14,9 @@ module;
 
 #include "spdlog/spdlog.h"
 
+#include "app/EditorFrame.hpp"
+#include "common/SavedViews.hpp"
+
 module kataglyphis.vulkan.app;
 
 import kataglyphis.shared.frontend.frame_input;
@@ -66,6 +69,9 @@ auto Kataglyphis::App::run(const AppOptions &options) -> AppOutcome
         window.get(), scene.get(), camera.get(), gui.get(), settings, feedback, options.restart
     };
     renderer_host.renderer().setNotice(options.startupNotice);
+    // Below the working directory, as the screenshots and as the Rust viewer keeps them; a move takes them along.
+    renderer_host.renderer().keepViewsIn("views");
+    if (options.startupView.has_value()) { renderer_host.renderer().startAtView(*options.startupView); }
     // Rust's viewer starts at the preset its adapter's class gets natively, so this one does too; a move keeps it.
     {
         // Its own scope: a reference held past it would keep the device alive through a move.
@@ -91,7 +97,7 @@ auto Kataglyphis::App::run(const AppOptions &options) -> AppOutcome
         Kataglyphis::Frontend::process_camera_input(window.get(), camera.get(), delta_time);
 
         //// retrieve updates from the UI
-        gui->render();
+        Kataglyphis::renderEditor(*gui, *scene, *camera, *window);
         // After the editor, so a clip picked or a time dragged this frame is what plays on.
         settings.scene.animation =
           Kataglyphis::advancedClock(settings.scene.animation, feedback.animationClips, delta_time);

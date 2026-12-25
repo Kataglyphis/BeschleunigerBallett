@@ -57,6 +57,27 @@ void Kataglyphis::VulkanBuffer::create(const std::shared_ptr<VulkanDevice> &vulk
   vk::MemoryAllocateFlags buffer_allocate_flags,
   vk::MemoryPropertyFlags buffer_preferred_flags)
 {
+    // VMA adds the device-address allocate flag itself; the parameter stays for source compatibility.
+    std::ignore = buffer_allocate_flags;
+    vkCheck(
+      allocate(vulkan_device, name, buffer_size, buffer_usage_flags, buffer_propertiy_flags, buffer_preferred_flags),
+      "Failed to create buffer via VMA!");
+}
+
+bool Kataglyphis::VulkanBuffer::tryCreate(const std::shared_ptr<VulkanDevice> &vulkan_device,
+  const debug::ObjectName &name,
+  vk::DeviceSize buffer_size,
+  vk::BufferUsageFlags buffer_usage_flags,
+  vk::MemoryPropertyFlags buffer_propertiy_flags)
+{ return allocate(vulkan_device, name, buffer_size, buffer_usage_flags, buffer_propertiy_flags, {}) == VK_SUCCESS; }
+
+VkResult Kataglyphis::VulkanBuffer::allocate(const std::shared_ptr<VulkanDevice> &vulkan_device,
+  const debug::ObjectName &name,
+  vk::DeviceSize buffer_size,
+  vk::BufferUsageFlags buffer_usage_flags,
+  vk::MemoryPropertyFlags buffer_propertiy_flags,
+  vk::MemoryPropertyFlags buffer_preferred_flags)
+{
     cleanUp();
 
     device = vulkan_device;
@@ -83,37 +104,32 @@ void Kataglyphis::VulkanBuffer::create(const std::shared_ptr<VulkanDevice> &vulk
           VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
     }
 
-    // VMA adds the device-address allocate flag itself; the parameter stays for source compatibility.
-    std::ignore = buffer_allocate_flags;
-
     const VkBufferCreateInfo &c_buffer_info = static_cast<const VkBufferCreateInfo &>(buffer_info);
     VkBuffer c_buffer = VK_NULL_HANDLE;
     VmaAllocationInfo allocation_info{};
-    if (buffer_usage_flags & vk::BufferUsageFlagBits::eShaderDeviceAddress) {
-        // SBT regions and AS scratch consume these addresses directly, so enforce the required alignment.
-        vkCheck(vmaCreateBufferWithAlignment(device->getVmaAllocator(),
-                  &c_buffer_info,
-                  &allocation_create_info,
-                  device->getMinDeviceAddressAlignment(),
-                  &c_buffer,
-                  &allocation,
-                  &allocation_info),
-          "Failed to create device-address buffer via VMA!");
-    } else {
-        vkCheck(vmaCreateBuffer(device->getVmaAllocator(),
-                  &c_buffer_info,
-                  &allocation_create_info,
-                  &c_buffer,
-                  &allocation,
-                  &allocation_info),
-          "Failed to create buffer via VMA!");
-    }
+    // SBT regions and AS scratch consume their addresses directly, so enforce the required alignment.
+    const VkResult result = buffer_usage_flags & vk::BufferUsageFlagBits::eShaderDeviceAddress
+                              ? vmaCreateBufferWithAlignment(device->getVmaAllocator(),
+                                  &c_buffer_info,
+                                  &allocation_create_info,
+                                  device->getMinDeviceAddressAlignment(),
+                                  &c_buffer,
+                                  &allocation,
+                                  &allocation_info)
+                              : vmaCreateBuffer(device->getVmaAllocator(),
+                                  &c_buffer_info,
+                                  &allocation_create_info,
+                                  &c_buffer,
+                                  &allocation,
+                                  &allocation_info);
+    if (result != VK_SUCCESS) { return result; }
 
     buffer = c_buffer;
     mappedData = allocation_info.pMappedData;
     debug::nameAllocated(device->getLogicalDevice(), device->getVmaAllocator(), allocation, buffer, name);
 
     created = true;
+    return VK_SUCCESS;
 }
 
 void Kataglyphis::VulkanBuffer::cleanUp()

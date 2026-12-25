@@ -14,6 +14,7 @@ module;
 #include <vulkan/vulkan.hpp>
 
 #include "scene/TextureFit.hpp"
+#include "vulkan_base/PhysicalDeviceChoices.hpp"
 
 #include "spdlog/spdlog.h"
 
@@ -114,6 +115,12 @@ void Scene::startModelParse(std::string modelPath, bool replacesScene)
 
 bool Scene::isModelLoadPending() const { return modelLoadPending || restorePending; }
 
+bool Scene::isModelParsed() const
+{
+    return modelLoadPending && !queuedReplacePath.has_value() && pendingModelParse.isFinished()
+           && pendingModelParse.wasSuccessful();
+}
+
 std::string_view Scene::pendingModelLoadPath() const
 {
     if (!modelLoadPending) { return restorePending ? std::string_view(restore.front().path) : std::string_view{}; }
@@ -164,6 +171,7 @@ bool Scene::pollModelLoad(const std::shared_ptr<VulkanDevice> &device, vk::Comma
         model_list.clear();
         object_descriptions.clear();
         loadedModelPath.clear();
+        picked.reset();
         // What was on its way back is replaced with the rest of the scene.
         cancelRestore();
     }
@@ -177,9 +185,27 @@ bool Scene::pollModelLoad(const std::shared_ptr<VulkanDevice> &device, vk::Comma
     return true;
 }
 
-RestoreState Scene::prepareRestore(const BlockSupport &blocks)
+LoadTarget loadTargetOf(const VulkanDevice &device)
 {
-    // A scene that changed since the parses began is parsed again, and so is one for a device with other blocks.
+    return LoadTarget{ .blocks = device.getBlockSupport(),
+        .traceBvh = device.rayTraversal() == RayTraversal::ComputeBvh,
+        .readsPlaces = device.supportsBufferDeviceAddress() };
+}
+
+GltfLoadOptions Scene::loadOptionsFor(const LoadTarget &target) const
+{
+    GltfLoadOptions options = gltfLoadOptions;
+    options.blocks = target.blocks;
+    options.traceBvh = target.traceBvh;
+    options.shareMeshes = options.shareMeshes && target.readsPlaces;
+    return options;
+}
+
+RestoreState Scene::parseAgain(const GltfLoadOptions &options)
+{
+    // A scene that changed since the parses began is parsed again, and so is one for a device that needs another parse.
+    const bool same_options = restoreOptions.blocks == options.blocks && restoreOptions.traceBvh == options.traceBvh
+                              && restoreOptions.shareMeshes == options.shareMeshes;
     const bool same_files = restorePending
                             || std::ranges::equal(
                               model_list,
@@ -188,7 +214,7 @@ RestoreState Scene::prepareRestore(const BlockSupport &blocks)
                               [](const std::shared_ptr<Model> &model) { return model->getSourcePath(); },
                               &RestoredModel::path);
     const bool parsed = std::ranges::all_of(restore, [](const RestoredModel &model) { return model.parse != nullptr; });
-    if (!same_files || !parsed || restoreBlocks != blocks) {
+    if (!same_files || !parsed || !same_options) {
         // Dropping a running parse joins its worker, which would hold the window up for the rest of it.
         if (std::ranges::any_of(
               restore, [](const RestoredModel &model) { return model.parse != nullptr && model.parse->isRunning(); })) {
@@ -200,9 +226,7 @@ RestoreState Scene::prepareRestore(const BlockSupport &blocks)
                 restore.push_back(RestoredModel{ .path = model->getSourcePath() });
             }
         }
-        restoreBlocks = blocks;
-        GltfLoadOptions options = gltfLoadOptions;
-        options.blocks = blocks;
+        restoreOptions = options;
         for (RestoredModel &model : restore) {
             const std::string file = sceneConfig::resolveModelPath(model.path);
             spdlog::info("Parsing {} again, for another device", file);
@@ -259,7 +283,7 @@ void Scene::releaseDevice()
 bool Scene::pollRestore(const std::shared_ptr<VulkanDevice> &device, vk::CommandPool commandPool)
 {
     if (!restorePending) { return false; }
-    const RestoreState state = prepareRestore(gltfLoadOptions.blocks);
+    const RestoreState state = parseAgain(gltfLoadOptions);
     if (state == RestoreState::Parsing) { return false; }
     std::vector<RestoredModel> models = std::exchange(restore, {});
     restorePending = false;
@@ -267,6 +291,7 @@ bool Scene::pollRestore(const std::shared_ptr<VulkanDevice> &device, vk::Command
         spdlog::error("Could not read {} again; the scene stays empty.", restoreError.modelPath);
         loadFailure = restoreError;
         loadedModelPath.clear();
+        picked.reset();
         return false;
     }
 
@@ -280,6 +305,8 @@ bool Scene::pollRestore(const std::shared_ptr<VulkanDevice> &device, vk::Command
             spdlog::error("Uploading {} again failed.", restored.path);
             loadFailure =
               ModelLoadFailure{ .modelPath = restored.path, .error = "the upload failed", .replacesScene = true };
+            // Another model may be the first one now, whose parts these are not.
+            picked.reset();
             continue;
         }
         model->setSourcePath(restored.path);

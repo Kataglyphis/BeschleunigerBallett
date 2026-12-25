@@ -1,9 +1,12 @@
 module;
 
+#include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <memory>
 #include <span>
+#include <spdlog/spdlog.h>
 #include <vulkan/vulkan.hpp>
 #include <vulkan/vulkan_format_traits.hpp>
 
@@ -18,7 +21,7 @@ import kataglyphis.vulkan.texture;
 
 export namespace Kataglyphis::VulkanRendererInternals {
 
-// `texels`, tightly packed with x running fastest, as a sampled 3D image; null when the upload failed.
+// `texels`, tightly packed with x running fastest, as a sampled 3D image; null when it is too large or the upload failed.
 std::unique_ptr<Kataglyphis::Texture> createVolumeTexture(const std::shared_ptr<VulkanDevice> &device,
   vk::CommandPool commandPool,
   const char *name,
@@ -28,6 +31,15 @@ std::unique_ptr<Kataglyphis::Texture> createVolumeTexture(const std::shared_ptr<
 {
     // A short volume would leave the copy reading past its end.
     if (texels.size() != std::size_t{ vk::blockSize(format) } * extent.width * extent.height * extent.depth) {
+        return nullptr;
+    }
+    // Past the limit the image's creation would end the program.
+    const uint32_t longest = std::max({ extent.width, extent.height, extent.depth });
+    if (longest > device->getMaxImageDimension3D()) {
+        spdlog::warn("The {} volume is {} texels long, and this device stops at {}.",
+          name,
+          longest,
+          device->getMaxImageDimension3D());
         return nullptr;
     }
 

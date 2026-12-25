@@ -21,6 +21,7 @@ enum class Control : std::uint8_t {
     TurnRight,
     Look,
     Orbit,
+    Pick,
     Zoom,
     Quit,
     ToggleEditor,
@@ -69,6 +70,8 @@ inline constexpr std::array kKeyBindings = {
       .action = "Hold to look around" },
     KeyBinding{ .inputs = { boundButton("Left drag", GLFW_MOUSE_BUTTON_LEFT, Control::Orbit) },
       .action = "Orbit around the target" },
+    KeyBinding{ .inputs = { boundButton("Left click", GLFW_MOUSE_BUTTON_LEFT, Control::Pick) },
+      .action = "Pick a part of the model; its handles move and turn the model" },
     KeyBinding{
       .inputs = { BoundInput{ .label = "Wheel", .kind = InputKind::Wheel, .code = -1, .control = Control::Zoom } },
       .action = "Zoom in and out" },

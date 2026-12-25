@@ -521,3 +521,55 @@ TEST(BuildIntegrity, NoTranslationUnitIncludesAHeaderAfterAnImport)
       << "move these #includes above the file's first import or importing header, or the gcc job fails:"
       << joinViolations(late_includes);
 }
+
+// A range summed by hand kept its size when the struct grew: every draw then pushed past it, seen only by a GPU run.
+TEST(BuildIntegrity, EveryPushConstantRangeIsSizedByTheStructItPushes)
+{
+    const fs::path repo_root = repoRoot();
+    ASSERT_FALSE(repo_root.empty()) << "could not locate the repository root";
+
+    // A range a stage names, one built in place, and the size either may have.
+    static const std::regex kNamed(R"(vk::PushConstantRange\s+(\w+)\s*[{;=])");
+    static const std::regex kInPlace(R"(vk::PushConstantRange\s*\{([^{}]*)\})");
+    static const std::regex kStructSize(R"(sizeof\(\w*PushConstant\w*\)\s*$)");
+
+    std::map<fs::path, std::string> sources;
+    std::set<std::string> names;
+    std::error_code error;
+    for (fs::recursive_directory_iterator it(repo_root / "Src", error), end; it != end; it.increment(error)) {
+        if (error) { break; }
+        const auto extension = it->path().extension();
+        if (!it->is_regular_file(error) || (extension != ".cpp" && extension != ".ixx" && extension != ".hpp")) {
+            continue;
+        }
+        const std::string text = readFileText(it->path()).value_or(std::string{});
+        for (std::sregex_iterator match(text.begin(), text.end(), kNamed), none; match != none; ++match) {
+            names.insert((*match)[1].str());
+        }
+        sources.emplace(it->path(), text);
+    }
+
+    std::size_t ranges = 0;
+    std::vector<std::string> violations;
+    const auto check = [&](const fs::path &path, const std::string &size) {
+        ++ranges;
+        if (std::regex_search(size, kStructSize)) { return; }
+        violations.push_back(fs::relative(path, repo_root).generic_string() + ": " + size);
+    };
+    for (const auto &[path, text] : sources) {
+        for (const std::string &name : names) {
+            const std::regex assigned("\\b" + name + R"(\.size\s*=\s*([^;]*);)");
+            for (std::sregex_iterator match(text.begin(), text.end(), assigned), none; match != none; ++match) {
+                check(path, (*match)[1].str());
+            }
+        }
+        for (std::sregex_iterator match(text.begin(), text.end(), kInPlace), none; match != none; ++match) {
+            check(path, (*match)[1].str());
+        }
+    }
+
+    // The two shadow maps, forward, deferred, motion, pose, post and both tracers.
+    EXPECT_GE(ranges, 9U) << "found only " << ranges << " push constant range(s) - the scan broke";
+    EXPECT_TRUE(violations.empty()) << "size a push constant range with sizeof of the struct it pushes:"
+                                    << joinViolations(violations);
+}

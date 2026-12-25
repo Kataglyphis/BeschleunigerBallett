@@ -8,6 +8,7 @@ module;
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
+#include "renderer/FrameRetireQueue.hpp"
 #include "scene/atmospheric_effects/clouds/CloudShadowKey.hpp"
 
 export module kataglyphis.vulkan.clouds;
@@ -28,23 +29,29 @@ class Clouds
     void init(const std::shared_ptr<VulkanDevice> &in_device,
       vk::CommandPool commandPool,
       vk::DescriptorSetLayout sharedLayout,
-      uint32_t in_width,
-      uint32_t in_height);
+      vk::Extent2D sceneExtent,
+      uint32_t in_imageCount);
 
-    // The depth a stage stops at. Each variant has its own sets: a frame binds the set of the depth it reads.
-    // DrawnPath: what the drawn path wrote. ForwardPrepass: SSAO's prepass depth, which the forward pass draws over.
-    enum class DepthVariant : uint32_t { DrawnPath, ForwardPrepass };
+    // The depth the drawn scene left, as NDC depth in `layout` at dispatch time: where the march stops.
+    struct SceneDepth
+    {
+        vk::ImageView view;
+        vk::ImageLayout layout;
+        // How far a multisampled path's samples lie apart (DepthResolvePass); none when a pixel has one depth.
+        vk::ImageView spread{};
+    };
 
-    // Marches into the half-resolution target when halfResolution is set, else into the full-size output.
+    // Marches into the half-resolution target while it exists, else into the full-size output.
     void recordComputeCommands(vk::CommandBuffer &commandBuffer,
       std::span<const vk::DescriptorSet> descriptorSets,
-      bool halfResolution,
-      DepthVariant variant);
+      uint32_t imageIndex,
+      const SceneDepth &depth);
 
     // Fills the full-size output from the half-resolution march, by depth.
     void recordUpsampleCommands(vk::CommandBuffer &commandBuffer,
       std::span<const vk::DescriptorSet> descriptorSets,
-      DepthVariant variant);
+      uint32_t imageIndex,
+      const SceneDepth &depth);
 
     // Bakes the clouds' optical depth towards the sun into the shadow map, in eGeneral, and notes what it recorded.
     void recordShadowBakeCommands(vk::CommandBuffer &commandBuffer,
@@ -57,26 +64,21 @@ class Clouds
     // A command buffer that never reaches the queue leaves the map as it was.
     void shadowBakeDropped() { shadowBakes.dropped(); }
 
-    // The depth a variant's sets read, as NDC depth in `layout` at dispatch time.
-    void setSceneDepth(vk::ImageView sceneDepthView, vk::ImageLayout layout, DepthVariant variant);
-
     void shaderHotReload(vk::DescriptorSetLayout sharedLayout);
 
-    // At a new scene extent; released targets stay released.
-    void recreateFrameResources(vk::CommandPool commandPool, uint32_t new_width, uint32_t new_height);
+    // At a new scene extent or image count; released targets stay released.
+    void recreateFrameResources(const RetireSink &retire,
+      vk::CommandBuffer commandBuffer,
+      vk::Extent2D sceneExtent,
+      uint32_t new_imageCount);
 
-    // The full and half-resolution targets exist only while the clouds draw, as Rust's graph declares them only then.
-    struct FrameTargets
-    {
-        std::unique_ptr<Kataglyphis::Texture> output;
-        std::unique_ptr<Kataglyphis::Texture> half;
-    };
-    [[nodiscard]] bool hasFrameTargets() const { return cloudOutputTexture != nullptr; }
-    // Rewrites the march's and the upsample's sets, so no frame in flight may still use them.
-    void createFrameTargets(vk::CommandPool commandPool);
+    // The output exists while the clouds draw, the half-resolution target while they march at half, as Rust's graph.
+    // `commandBuffer` takes their first layout.
+    void createOutput(vk::CommandBuffer commandBuffer);
+    void createHalfTarget(vk::CommandBuffer commandBuffer);
     // Handed out, so the frames in flight that still read them can finish first.
-    [[nodiscard]] FrameTargets takeFrameTargets()
-    { return FrameTargets{ std::move(cloudOutputTexture), std::move(cloudHalfTexture) }; }
+    [[nodiscard]] std::unique_ptr<Kataglyphis::Texture> takeOutput() { return std::move(cloudOutputTexture); }
+    [[nodiscard]] std::unique_ptr<Kataglyphis::Texture> takeHalfTarget() { return std::move(cloudHalfTexture); }
 
     void cleanUp();
 
@@ -113,12 +115,14 @@ class Clouds
     vk::Pipeline shadowComputePipeline;
     vk::PipelineLayout shadowPipelineLayout;
 
-    uint32_t width{ 1920 };
-    uint32_t height{ 1080 };
+    vk::Extent2D extent{};
+    uint32_t imageCount{ 0 };
 
     void createTextures(vk::CommandPool commandPool);
-    void createFrameTextures(vk::CommandPool commandPool);
-    void writeFrameTextureDescriptors();
+    // The image's own set, written for this frame: its last frame is done, so nothing in flight binds it.
+    [[nodiscard]] vk::DescriptorSet
+      writeFrameSet(uint32_t imageIndex, uint32_t stage, const SceneDepth &depth, vk::ImageView target);
+    void createFrameSets();
     void createDescriptorSets();
     void createComputePipelines(vk::DescriptorSetLayout sharedLayout);
     void dispatchNoiseGeneration(vk::CommandPool commandPool);// Run once during init

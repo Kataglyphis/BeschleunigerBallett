@@ -89,7 +89,8 @@ void Kataglyphis::VulkanRendererInternals::PostStage::recordCommands(vk::Command
     pc_post.bloom_strength = settings.bloomStrength;
     pc_post.scene_scaled = settings.sceneScaled ? 1u : 0u;
     pc_post.tonemapper = settings.tonemapper;
-    pc_post.dither = settings.dither ? 1u : 0u;
+    // post.slang's DISPLAY_PLAIN is 2.
+    pc_post.dither = settings.plain ? 2u : (settings.dither ? 1u : 0u);
     pc_post.table_size = settings.tableSize;
     pc_post.table_strength = settings.tableStrength;
     pc_post.peak = settings.peak;

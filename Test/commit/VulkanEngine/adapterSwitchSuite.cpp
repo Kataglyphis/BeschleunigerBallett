@@ -1,12 +1,14 @@
 // RendererHost moves the program between adapters in-process. A host that lists one adapter moves to that same one.
 
 #include "ScopedDispatchFault.hpp"
+#include "ScopedTempDir.hpp"
 
 #include "GoldenRenderHarness.hpp"
 
 import kataglyphis.vulkan.animation_clock;
 import kataglyphis.vulkan.debug;
 import kataglyphis.vulkan.device;
+import kataglyphis.vulkan.gui_scene_shared_vars;
 import kataglyphis.vulkan.renderer;
 import kataglyphis.vulkan.renderer_host;
 
@@ -16,6 +18,7 @@ using namespace Kataglyphis::TestSupport::GoldenRender;
 using Kataglyphis::RendererHost;
 using Kataglyphis::TestSupport::DispatchFault;
 using Kataglyphis::TestSupport::ScopedDispatchFault;
+using Kataglyphis::TestSupport::ScopedTempDir;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::NoticeKind;
 
 // Enough for a big scene's parse on a slow host; a move that hangs fails instead of running into the suite's limit.
@@ -61,7 +64,7 @@ struct HostedApp
     }
 
     [[nodiscard]] Kataglyphis::VulkanRenderer &renderer() { return host->renderer(); }
-    [[nodiscard]] std::string entry() { return renderer().sharedDevice()->adapterEntry(); }
+    [[nodiscard]] std::string entry() { return renderer().sharedDevice()->adapter().relaunchName; }
 
     void frame()
     {
@@ -273,6 +276,33 @@ TEST(Integration, AMoveKeepsTheEditor)
     app->moveTo(app->entry());
     EXPECT_EQ(dock(app->picture()), before) << "the editor lost its text or its state";
     EXPECT_EQ(errors.errorCount(), 0);
+}
+
+// The renderer that goes held them, and only the first one was told their folder.
+TEST(Integration, AMoveKeepsTheSavedViewsAndTheFlight)
+{
+    SKIP_WITHOUT_GPU();
+
+    const ScopedTempDir dir("adapter-switch-views");
+    ASSERT_FALSE(dir.path().empty());
+    auto app = std::make_unique<HostedApp>(movingParts());
+    app->renderer().keepViewsIn(dir.path());
+    const auto ask = [&app](Kataglyphis::ViewAction action) {
+        app->settings.scene.view_request = { .action = action, .row = 0 };
+        app->frame();
+    };
+    ask(Kataglyphis::ViewAction::Save);
+    app->camera->set_camera_position(app->camera->get_camera_position() + glm::vec3(1.0F, 0.5F, 0.0F));
+    ask(Kataglyphis::ViewAction::Save);
+    ask(Kataglyphis::ViewAction::ToggleFlight);
+    ASSERT_EQ(app->feedback.savedViews.size(), 2U);
+    ASSERT_TRUE(app->feedback.fliesThroughViews);
+
+    app->moveTo(app->entry());
+    ASSERT_TRUE(app->host->hasRenderer());
+    EXPECT_TRUE(app->feedback.fliesThroughViews) << "the move ended the flight";
+    ask(Kataglyphis::ViewAction::Save);
+    EXPECT_EQ(app->feedback.savedViews.size(), 3U) << "the new renderer does not hold the views saved before";
 }
 
 TEST(Integration, ARefusedAdapterLeavesTheRendererAsItWas)

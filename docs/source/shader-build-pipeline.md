@@ -195,18 +195,21 @@ material shader has a twin without the decoration:
   `geometry_fs_main`, the shadow casters' `shadow_fs_main`) emit
   `<stem>_uniform_index.<entry>.spv` like any other row. The vertex entries and
   `lighting_fs_main` never index the arrays and need no twin.
-- `raytrace.rchit`, `raytrace.rahit` and `path_tracing` export `false` and have
-  no twin: without the feature `VulkanDevice.cpp` turns hardware ray tracing off,
-  and both traced modes with it.
+  The [indirect](occlusion-culling.md#the-draws) forms of the first three have
+  twins too.
+- `raytrace.rchit`, `raytrace.rahit`, `ray_traced_bvh` and `path_tracing` export `false` and have
+  no such twin. Without the feature, `rayTraversalFor` in `PhysicalDeviceChoices.hpp` turns
+  both traced modes off.
+- `path_tracing_bvh.slang` is a twin of another kind: `#define KATAGLYPHIS_COMPUTE_BVH` over
+  `path_tracing.slang`. Its rays walk OxidANT's BVH, for a device without ray tracing.
 - `VulkanDevice` calls `materialTextureIndexingFor` once at device creation and
   logs the choice in one line. Each material pipeline loads
   `materialShaderPath(path, device->materialTextureIndexing())`
   (`Src/GraphicsEngineVulkan/vulkan_base/PhysicalDeviceChoices.hpp`), which names the twin on such a
   device and the base everywhere else.
 - A variable index into `textures[]` needs `shaderSampledImageArrayDynamicIndexing`,
-  uniform or not. Without it neither variant is valid. The choice is then
-  `None`, logged as a warning that names the missing feature, and the twin
-  loads as the variant that needs fewer features.
+  uniform or not. Without it neither variant is valid, and the device takes the
+  third one below.
 - `KATAGLYPHIS_FORCE_UNIFORM_TEXTURE_INDEX` picks the twin on a device that has
   both features, so a golden on llvmpipe can create and draw it.
 
@@ -216,29 +219,65 @@ triangles use different materials, such as an OBJ shape with several, may
 sample the wrong texture there. That is the cost of keeping such a device as
 a target.
 
-### What v3dv on the Raspberry Pi 5 offers
+## One texture set per draw, for the Raspberry Pi 5
 
-The twins alone do not make the Pi 5 a target. `vulkaninfo` there (V3D 7.1.7,
-Mesa 26.2.7) reports four limits the material shaders exceed:
+The uniform-index twins do not make the Pi 5 a target. `vulkaninfo` there (V3D 7.1.7,
+Mesa 26.2.7) reports four limits that shaders indexing the arrays exceed:
 
-| What the material shaders need | What v3dv reports |
+| What they need | What v3dv reports |
 | --- | --- |
-| `shaderInt64`, as every twin declares `Int64` | false |
 | `shaderSampledImageArrayDynamicIndexing`, for any variable `textures[]` index | false |
-| 128 sampled images and 128 samplers per stage (`MAX_TEXTURE_COUNT`) | 16 and 24 (`maxPerStageDescriptorSampledImages`, `maxPerStageDescriptorSamplers`) |
+| 128 sampled images and 128 samplers per stage (`MAX_TEXTURE_COUNT`), and the other maps beside them | 16 and 24 (`maxPerStageDescriptorSampledImages`, `maxPerStageDescriptorSamplers`) |
 | `descriptorIndexing`, `runtimeDescriptorArray`, `descriptorBindingPartiallyBound` | all false |
+| `shaderInt64`, until 2026-12-24 | false |
 
-So the selection reports `None` on the Pi. `BACKLOG.md` holds the rest: modules
-without `Int64`, sampling without a dynamic index, and at most 16 sampled
-images per stage. The twins also keep `Geometry` and
-`PhysicalStorageBufferAddresses`, which v3dv offers as `geometryShader` and
-`bufferDeviceAddress`.
+**No module needs `Int64` any more, on any device.** `ObjectDescription` and the pose kernel's
+push constants held buffer addresses as `uint64_t` and cast them to pointers. They are typed
+pointers now, with the same eight bytes, so slangc declares only
+`PhysicalStorageBufferAddresses`, and the engine no longer enables `shaderInt64`.
+
+`MaterialTextureIndexing::DrawSet` is the third choice of `materialTextureIndexingFor`. A device
+gets it when it lacks dynamic indexing, or when the arrays and the maps beside them do not fit
+one stage (142 images and 135 samplers). It loads a second kind of twin:
+
+- `<stem>_draw_textures.slang` defines `KATAGLYPHIS_DRAW_TEXTURE_SET` and includes its base, which
+  then exports `kDrawTextureSet` as `true`. The same four entries have one. Linking keeps six
+  `Sampler2D` at set `DRAW_TEXTURE_SET` (2) and drops the arrays.
+- A mesh is one draw of one material: glTF primitives and an OBJ's `usemtl` runs each become a mesh. Its model
+  writes one set per mesh when it loads (`Model::createDrawTextureSets`), and
+  `bindDrawTextures` binds it before the draw in the forward pass, the depth prepass, the G-buffer
+  pass and the alpha-tested shadow casters. A mesh with several materials would sample the first one's
+  textures, and the log warns.
+- Set 0 has no texture arrays there, so `MAX_TEXTURE_COUNT` does not limit such a device.
+- Ray and path tracing pick textures per hit and need the arrays, so both are off, and the log says so.
+
+The limits count what the pipeline layout shows a stage, used or not. The fragment stage sees:
+
+| Pass | Sampled images | Samplers |
+| --- | --- | --- |
+| Forward, depth prepass, G-buffer | 9 shared + 6 material = 15 of 16 | 7 + 6 = 13 of 24 |
+| Deferred lighting | 9 shared + 5 G-buffer = 14 of 16 | 7 of 24 |
+
+The nine shared images are the sun's cascades, the punctual lights' cubes, the three image-based
+lighting maps (irradiance, prefiltered, BRDF), SSAO, the clouds' shadow, the fog volume and the sky
+visibility. SSAO and the clouds' shadow are texel-fetched and take no sampler. So nothing is dropped,
+and the startup log says that with the counts. **One image is left**: a second new map needs two of
+them combined. The G-buffer pass leaves the G-buffer's own set out of its layout, since with it 20
+images would show. `Src/GraphicsEngineVulkan/renderer/MaterialPassBindings.hpp` declares the sets
+and counts them, for the choice, the log and the test.
+
+`KATAGLYPHIS_FORCE_V3DV_LIMITS=1` gives any device v3dv's features and limits right after they are
+queried. The features stay off at device creation, so the validation layer reports a shader
+that uses one. The layer checks descriptor counts against the real driver, which is why the engine
+counts them itself. The twins also keep `Geometry` and `PhysicalStorageBufferAddresses`, which v3dv
+offers as `geometryShader` and `bufferDeviceAddress`. No run on a real Pi 5 has been made yet.
 
 ### Tests
 
 `PhysicalDeviceChoicesUnit.*` covers the selection, v3dv's feature shape and
-the file name. `BuildIntegrity.UniformIndexTwinsWrapTheirBaseAndEveryMaterialPipelinePicksOne`
-checks the twin's two lines and the base's export. It also checks that `= true`
+the file name, and `MaterialPassBindingsUnit.*` the counts above.
+`BuildIntegrity.MaterialShaderTwinsWrapTheirBaseAndEveryMaterialPipelinePicksOne`
+checks both kinds of twin: the two lines, the base's export, that `= true`
 appears only under the define, and every `.spv` literal of a twinned shader
 under `Src/`. `BuildIntegrity.UniformIndexTwinsDeclareNoNonUniformIndexing`
 reads the compiled SPIR-V. A twin must declare neither capability nor
@@ -249,6 +288,14 @@ without a twin fails, so a new material fragment entry needs its twin row.
 forces the twins on llvmpipe. Their six pipelines must be created and draw
 without a validation error. A rig with a MASK and a BLEND card, forward and
 deferred, must draw byte-identical to the default shaders.
+
+`BuildIntegrity.NoCompiledShaderDeclaresInt64` reads every compiled module.
+`BuildIntegrity.TheShadersARaspberryPi5LoadsKeepToItsFeaturesAndLimits` reads those such a device
+loads: no array of textures, no indexing capability, at most 16 sampled images and 24 samplers.
+`GoldenRender.ADeviceWithARaspberryPi5sLimitsDrawsTheDefaultFrames` draws under
+`KATAGLYPHIS_FORCE_V3DV_LIMITS` without a validation error, and byte-identical to the default
+shaders. Its cards cover all six texture slots, a cut-out in the sun's and in a point light's
+shadow maps, blending, SSAO's prepass and the deferred path.
 
 ## Fast shader iteration
 

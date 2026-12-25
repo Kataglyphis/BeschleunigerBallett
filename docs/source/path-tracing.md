@@ -9,7 +9,8 @@ One compute kernel, `Resources/ShadersSlang/path_tracing/path_tracing.slang`,
 over OxidANT's `third_party/OxidANT/shaders/common/path_integrator.slang`, the path tracer both renderers
 run: `trace_path` walks a path over an `ITracedScene`, which this kernel
 implements with ray queries (`EnginePathScene`) and OxidANT's tracer over its
-compute BVH. It is dispatched by `PathTracing::recordCommands` between two image barriers that
+compute BVH. A device without ray tracing walks that BVH here too
+([below](#without-ray-tracing-hardware)). It is dispatched by `PathTracing::recordCommands` between two image barriers that
 move the scene's HDR target (`rgba16f` since the HDR unit, `OUT_IMAGE_BINDING`), the one every mode
 and every frame in flight draws into, to `eGeneral` for the compute write and on to
 `eShaderReadOnlyOptimal` for the post pass; the first waits out the previous frame's post, bloom and
@@ -69,12 +70,41 @@ A playing clip restarts the mean on every frame ([Animation](animation.md)).
 Neither the bounce ray nor the NEE shadow ray traces `RAY_FLAG_FORCE_OPAQUE`.
 A ray query has no any-hit stage, so glTF MASK cut-outs are alpha-tested in
 the queries' one candidate loop, `commit_unmasked_candidates`
-(`Resources/ShadersSlang/common/traced_hit.slang`), via the `ray_hit_masked_out`
+(`Resources/ShadersSlang/common/ray_queries.slang`), via the `ray_hit_masked_out`
 helper shared with `Resources/ShadersSlang/raytracing/raytrace.rahit.slang` (`Resources/ShadersSlang/common/alpha_test.slang`).
 A candidate triangle is committed with `CommitNonOpaqueTriangleHit()` only when
 the test passes; not committing is the discard. The shadow ray keeps
 `RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH`: it ends the search at the first
 *committed* hit, so a masked-out candidate does not end it early.
+
+## Without ray-tracing hardware
+
+A device without ray queries and the ray-tracing pipeline draws both traced modes in compute, over a hierarchy built on
+the CPU (`RayTraversal::ComputeBvh`). It needs non-uniform indexing into the texture array and buffer device addresses;
+without those both modes stay off, as on a Raspberry Pi 5. The log names the choice in one line. A device with the hardware
+keeps it. `KATAGLYPHIS_FORCE_COMPUTE_BVH=1` makes such a device take the compute way, for tests and for an A/B.
+
+- One interface. Shaders ask `IRayTraversal` (`ray_traversal.slang`) for the closest hit or for any hit.
+  `ray_queries.slang` answers from the TLAS, `bvh_rays.slang` with OxidANT's `bvh_walk.slang`, which the WebGPU tracer runs
+  too. The hit fetch, the BRDF, the lights and the integrator exist once.
+- The path tracer is the same source, compiled a second time as `path_tracing_bvh.slang`.
+- The ray-traced mode is a compute pass, `ray_traced_bvh.slang`, recorded by `RaytracingCompute`. Its light is
+  `ray_traced.slang`, which the closest-hit shader calls as well. A frame splits into tiles like the path tracer's.
+- A mesh's hierarchy is built once, on the loader's thread, by `kataglyphis_assets::trace_bvh` behind the bridge. A
+  model has one for its still meshes and one for those a clip moves. A triangle takes 48 bytes and about one 32-byte node.
+- The scene's hierarchy (`ComputeBvh`) is rebuilt over the instances for every traced frame, in mapped buffers of that
+  frame's swapchain image. So a moved model needs no other work.
+- A pose moves the vertices on the CPU and refits the moving meshes' hierarchy, only for frames that trace. The
+  tree keeps the shape of the file's pose, so a clip that moves parts far apart traces slower.
+
+Limits: a buffer holds at most 1 GiB, about 22 million triangles of one model. A larger model logs an error and no ray hits
+it. Moving meshes keep a second copy on the CPU and one per swapchain image. Where two triangles lie in one plane,
+the two ways may show different ones.
+
+`GoldenRender.BothTraversalsTraceTheDefaultScene`, `...TraceCutOutsOnMovedInstances` and `...TraceAPosedModel` draw one scene
+both ways in both modes. At most 0.1 % of the ray-traced pixels and 0.5 % of the path-traced ones may lie more than 1 %
+apart: a ray through the very edge of a triangle may hit it one way and miss it the other. Every other traced golden runs over
+the BVH when the variable is set.
 
 ## The estimator
 
@@ -267,8 +297,8 @@ a pixel held, `(previous * accumulated + sum) / (accumulated + samples)`, and
 (`RendererFeedback::pathTracingAccumulatedSamples`), and **Restart
 accumulation** (`pathTracingRestartRequested`, spent by
 `applyRendererFeedback`) sets it to 0. There is exactly **one** history image,
-deliberately not per swapchain image. It exists only while a traced mode draws.
-A new one starts the mean over. A compute→compute barrier orders each
+deliberately not per swapchain image. It exists only while path tracing draws.
+A new one starts the mean over. So does a look at another mode. A compute→compute barrier orders each
 frame's read-modify-write against the previous frame's dispatch across command
 buffers.
 
@@ -322,7 +352,7 @@ golden pass with per-frame sampling disabled.
 
 ## Verification
 
-<!-- pt-goldens: PathTracingAccumulatesAndConverges, PathTracingAntiAliasesGeometricEdges, PathTracingRespondsToTheDirectionalLight, PathTracingHonorsTheQualityControls, PathTracingHonorsTheUntexturedMetallicFactor, RaytracedWorldFollowsTheModelTransform, PathTracingPassesTheWhiteFurnaceTest, PathTracingPassesTheWhiteMetalFurnaceTest, PathTracingFloorsAZeroRoughnessTexel, RaytracedLargeMeshDoesNotLoseTheDevice, RaytracedShadowsAreDarkerThanLitGround, PathTracingSplitsAFrameWithoutChangingItsMean, PathTracingRestartAndTheFurnaceFollowTheEditor, PathTracingStopsAtItsTargetAndSavesTheMeanAsHdr, PathTracingBlursACardOffTheLensesFocus, PathTracingDenoisesAYoungMeanAndLeavesAGrownOneAlone, PathTracingKeepsTheLastViewsLightWhileTheCameraMoves, PathTracingRestartsWhenATransformUpdatesTheTlasInTheFrame, PathTracingRebuildsAMissingTlasOnAMove -->
+<!-- pt-goldens: PathTracingAccumulatesAndConverges, PathTracingAntiAliasesGeometricEdges, PathTracingRespondsToTheDirectionalLight, PathTracingHonorsTheQualityControls, PathTracingHonorsTheUntexturedMetallicFactor, RaytracedWorldFollowsTheModelTransform, PathTracingPassesTheWhiteFurnaceTest, PathTracingPassesTheWhiteMetalFurnaceTest, PathTracingFloorsAZeroRoughnessTexel, RaytracedLargeMeshDoesNotLoseTheDevice, RaytracedShadowsAreDarkerThanLitGround, PathTracingSplitsAFrameWithoutChangingItsMean, PathTracingRestartAndTheFurnaceFollowTheEditor, PathTracingStopsAtItsTargetAndSavesTheMeanAsHdr, PathTracingBlursACardOffTheLensesFocus, PathTracingDenoisesAYoungMeanAndLeavesAGrownOneAlone, PathTracingKeepsTheLastViewsLightWhileTheCameraMoves, PathTracingRestartsWhenATransformUpdatesTheTlasInTheFrame, PathTracingRebuildsAMissingTlasOnAMove, PathTracingStartsAgainWithTheDenoiserAfterTheRayTracer -->
 
 Nineteen PT- and RT-facing goldens in `Test/commit/VulkanEngine/goldenRenderTracingSuite.cpp`,
 each red/green-proven against the pre-fix shader. Numbers are post-HDR: before
@@ -425,7 +455,8 @@ dramatically.
   when it is off. Each break fails it: a Restart that resets nothing
   leaves 5 samples after it and a frame 0.935 away from the first; a key
   without the toggle keeps 2 samples across it both ways, its corner then
-  0.53-0.58 instead of 1.
+  0.53-0.58 instead of 1. With the Sun on,
+  one segment in the furnace leaves the card black.
 - `PathTracingRestartsWhenATransformUpdatesTheTlasInTheFrame` - a GUI move of
   the shadow rig at 1 spp must update the TLAS in the next frame's command
   buffer (one update, no build, no device drain, no validation error) and leave

@@ -19,13 +19,12 @@
 
 namespace {
 
+using Microsoft::WRL::ComPtr;
+
 // DXGI's answer, not the driver's: DWM shows scRGB above 1 only on an output that it drives as HDR10.
-bool monitorIsHdr(HMONITOR monitor)
+bool monitorIsHdr(IDXGIFactory1 *factory, HMONITOR monitor)
 {
-    using Microsoft::WRL::ComPtr;
-    // A new factory each time: one made before the display changed keeps the old answer.
-    ComPtr<IDXGIFactory1> factory;
-    if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) { return true; }
+    if (factory == nullptr) { return true; }
     ComPtr<IDXGIAdapter1> adapter;
     for (UINT a = 0; SUCCEEDED(factory->EnumAdapters1(a, adapter.ReleaseAndGetAddressOf())); ++a) {
         ComPtr<IDXGIOutput> output;
@@ -47,7 +46,18 @@ bool Kataglyphis::DisplayHdr::shows(GLFWwindow *window)
     if (handle == nullptr) { return hdr; }
     const HMONITOR now = MonitorFromWindow(handle, MONITOR_DEFAULTTONEAREST);
     const bool has_focus = GetForegroundWindow() == handle;
-    if (now != monitor || (has_focus && !focused)) { hdr = monitorIsHdr(now); }
+    // A factory made before the displays changed, the HDR mode's shortcut included, keeps the old answer and says so.
+    const bool outdated = factory == nullptr || static_cast<IDXGIFactory1 *>(factory.get())->IsCurrent() == FALSE;
+    if (outdated) {
+        ComPtr<IDXGIFactory1> made;
+        const bool works = SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&made)));
+        factory = std::shared_ptr<void>(works ? made.Detach() : nullptr, [](void *old) {
+            if (old != nullptr) { static_cast<IDXGIFactory1 *>(old)->Release(); }
+        });
+    }
+    if (outdated || now != monitor || (has_focus && !focused)) {
+        hdr = monitorIsHdr(static_cast<IDXGIFactory1 *>(factory.get()), now);
+    }
     monitor = now;
     focused = has_focus;
     return hdr;

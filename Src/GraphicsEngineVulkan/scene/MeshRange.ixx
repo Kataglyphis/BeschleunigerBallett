@@ -23,6 +23,9 @@ struct MeshRange
     bool doubleSided = false;
     // alphaMode BLEND (OBJ: d below 1 or Tr above 0) for this range's material, forwarded like doubleSided.
     bool alphaBlended = false;
+    // The loader's instances the mesh is drawn at; a count of 0 is one draw of vertices that lie in the model's space.
+    std::size_t firstInstance = 0;
+    std::size_t instanceCount = 0;
 };
 
 /// Whether `range` lies within flat arrays of these lengths; the upload gives one that does not an empty mesh.

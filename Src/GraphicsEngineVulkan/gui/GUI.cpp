@@ -16,10 +16,17 @@
 #include <utility>
 #include <vector>
 
+#include "common/SavedViews.hpp"
 #include "common/SceneUboMarshal.hpp"
 #include "common/Utilities.hpp"
 #include "common/host_device_shared_vars.hpp"
 #include "gui/DoubleClickWindow.hpp"
+#include "gui/LoadSweep.hpp"
+#include "gui/SceneTools.hpp"
+#include "renderer/DebugLines.hpp"
+#include "renderer/DebugView.hpp"
+#include "renderer/OcclusionSummary.hpp"
+#include "scene/ModelPicker.hpp"
 #include "scene/atmospheric_effects/clouds/CloudDispatch.hpp"
 
 #include <GLFW/glfw3.h>
@@ -42,6 +49,7 @@ import kataglyphis.vulkan.adapter_choices;
 import kataglyphis.vulkan.debug;
 import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.gltf_loader;
+import kataglyphis.vulkan.imgui_functions;
 import kataglyphis.vulkan.oxidant_diagnostics;
 import kataglyphis.vulkan.quality_preset;
 import kataglyphis.vulkan.queue_family_indices;
@@ -66,7 +74,6 @@ inline constexpr float kMinProfilerDockHeight = 116.0F;
 inline constexpr float kMaxSceneDockShare = 0.3F;
 inline constexpr float kMaxInspectorDockShare = 0.4F;
 inline constexpr float kMaxProfilerDockShare = 0.45F;
-inline constexpr float kSplitterThickness = 6.0F;
 // The least of the scene a dock may leave; a smaller window drops docks instead of overlapping them.
 inline constexpr float kMinSceneViewWidth = 320.0F;
 inline constexpr float kMinSceneViewHeight = 180.0F;
@@ -86,6 +93,8 @@ struct GUI::StudioState
     // The status bar's notice as the last frame drew it, for the tests.
     std::string drawnNotice;
     std::optional<VulkanRendererInternals::FrontendShared::NoticeTone> drawnNoticeTone;
+    // The viewport chip's text alike.
+    std::string drawnChip;
 
     bool showScene = true;
     bool showInspector = true;
@@ -101,6 +110,11 @@ struct GUI::StudioState
     StudioSplitterDrag sceneDrag;
     StudioSplitterDrag inspectorDrag;
     StudioSplitterDrag profilerDrag;
+
+    SceneTools tools;
+    ToolCamera toolCamera;
+    std::optional<PickedPart> picked;
+    ToolRequest toolRequest;
 
     gui_detail::SceneObject selection = gui_detail::SceneObject::Model;
     // Set when the selection changed outside the tab bar, and at start (a new bar opens tab one), so the bar follows.
@@ -125,7 +139,7 @@ struct GUI::StudioState
     std::string oxidantVersion;
     std::uint32_t apiVersion = 0;
     bool cpuDevice = false;
-    // Set by the Renderer tab's Use until RendererHost takes it.
+    // The relaunch name set by the Renderer tab's Use, until RendererHost takes it.
     std::string adapterRequest;
     ImGuiTextFilter modelFilter;
 
@@ -153,6 +167,8 @@ namespace {
 using namespace Kataglyphis::Frontend::gui_detail;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::FXAA_MODE_LABELS;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::FxaaMode;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::MSAA_MODE_LABELS;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::MsaaMode;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::TONEMAPPER_LABELS;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::Tonemapper;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxAutoExposureSpeed;
@@ -184,6 +200,22 @@ constexpr const char *kRepositoryUrl = "https://github.com/Kataglyphis/Beschleun
 
 constexpr std::array<const char *, 3> kRenderModeLabels = { "Raster", "Ray traced", "Path traced" };
 constexpr std::array<const char *, 2> kRasterPathLabels = { "Forward", "Deferred" };
+
+// A saved view's mode as the Renderer tab names it.
+constexpr auto viewModeLabel(Kataglyphis::ViewMode mode) -> const char *
+{
+    switch (mode) {
+    case Kataglyphis::ViewMode::Deferred:
+        return kRasterPathLabels[1];
+    case Kataglyphis::ViewMode::RayTraced:
+        return kRenderModeLabels[1];
+    case Kataglyphis::ViewMode::PathTraced:
+        return kRenderModeLabels[2];
+    case Kataglyphis::ViewMode::Forward:
+        break;
+    }
+    return kRasterPathLabels[0];
+}
 // Low, Medium, High and Ultra, OxidANT's QualityPreset::ALL.
 constexpr std::size_t kQualityPresetCount = 4;
 constexpr std::array kUiScaleSteps = { 0.85F, 1.0F, 1.15F, 1.3F, 1.5F };
@@ -257,15 +289,6 @@ constexpr auto inspectorTabFor(SceneObject object) -> InspectorTab
     return InspectorTab::Sun;
 }
 
-// Drops the shared Models/ prefix; a suffix of a std::string, so .data() stays null-terminated.
-auto modelDisplayName(std::string_view name) -> std::string_view
-{
-    for (const std::string_view prefix : { std::string_view("Models/"), std::string_view("Models\\") }) {
-        if (name.starts_with(prefix)) { return name.substr(prefix.size()); }
-    }
-    return name;
-}
-
 struct ModelPath
 {
     std::string_view folder;
@@ -293,7 +316,7 @@ auto compareIgnoringCase(std::string_view lhs, std::string_view rhs) -> int
 }
 
 auto libraryPath(std::span<const std::string> names, std::size_t index) -> ModelPath
-{ return splitModelPath(modelDisplayName(names[index])); }
+{ return splitModelPath(sceneConfig::belowModelsFolder(names[index])); }
 
 auto dockExtent(float preferred, float minimum, float maximumPixels, float scale) -> float
 {
@@ -523,6 +546,16 @@ void countRow(const char *name, unsigned int drawn, unsigned int total)
     studioMetricRow(name, fraction, value.data(), total > 0U);
 }
 
+auto mebibytes(std::uint64_t bytes) -> double { return static_cast<double>(bytes) / (1024.0 * 1024.0); }
+
+void memoryRow(const char *name, std::uint64_t bytes, std::uint64_t whole)
+{
+    std::array<char, 48> value{};
+    std::snprintf(value.data(), value.size(), "%.1f MiB", mebibytes(bytes));
+    const float fraction = (whole > 0U) ? static_cast<float>(bytes) / static_cast<float>(whole) : 0.0F;
+    studioMetricRow(name, fraction, value.data(), bytes > 0U);
+}
+
 auto culledPercent(unsigned int drawn, unsigned int total) -> double
 { return (total > 0U) ? 100.0 * static_cast<double>(total - drawn) / static_cast<double>(total) : 0.0; }
 }// namespace
@@ -559,6 +592,7 @@ bool GUI::tracingAvailable() const { return renderUserSelectionForRRT && rendere
 
 int GUI::displayedRenderMode() const
 {
+    if (guiRendererSharedVars.debug_view != VulkanRendererInternals::DebugView::Off) { return 0; }
     return Kataglyphis::VulkanRendererInternals::FrontendShared::drawnRenderMode(
       guiRendererSharedVars.raytracing, guiRendererSharedVars.pathTracing, tracingAvailable());
 }
@@ -571,20 +605,7 @@ void GUI::renderModeSwitch(const char *id, float width)
     if (studioSegmented(id, &mode, kRenderModeLabels, available, width, true)) { setRenderMode(mode); }
 }
 
-auto GUI::loadedModelName() const -> std::string_view
-{
-    const auto model_names = sceneConfig::getAvailableModelDisplayNames();
-    const int loaded = guiSceneSharedVars.selected_model_index;
-    if (loaded >= 0 && loaded < static_cast<int>(model_names.size())) {
-        return modelDisplayName(model_names[static_cast<std::size_t>(loaded)]);
-    }
-    // A model the library does not list, such as an absolute KATAGLYPHIS_MODEL_OVERRIDE, goes by its file's stem.
-    const std::string_view path = rendererFeedback.loadedModelPath;
-    const std::size_t slash = path.find_last_of("/\\");
-    const std::string_view file = slash == std::string_view::npos ? path : path.substr(slash + 1);
-    const std::size_t dot = file.find_last_of('.');
-    return (dot == std::string_view::npos || dot == 0) ? file : file.substr(0, dot);
-}
+auto GUI::loadedModelName() const -> std::string_view { return rendererFeedback.loadedModelName; }
 
 auto GUI::skyboxSubtitle() const -> std::string_view
 {
@@ -658,8 +679,11 @@ void GUI::render()
         studio->sceneDrag.active = false;
         studio->inspectorDrag.active = false;
         studio->profilerDrag.active = false;
+        studio->tools.letGo();
+        studio->toolRequest = {};
         studio->drawnNotice.clear();
         studio->drawnNoticeTone.reset();
+        studio->drawnChip.clear();
         return;
     }
 
@@ -758,8 +782,37 @@ void GUI::renderDocks(float uiScale)
           .y0 = (scene.Min.y - main_viewport->Pos.y) / main_viewport->Size.y,
           .x1 = (scene.Max.x - main_viewport->Pos.x) / main_viewport->Size.x,
           .y1 = (scene.Max.y - main_viewport->Pos.y) / main_viewport->Size.y };
+    renderSceneTools(scene.Min.x, scene.Min.y, scene.Max.x, scene.Max.y);
     renderViewportOverlay(scene.Min.x, scene.Min.y, scene.Max.x, scene.Max.y);
 }
+
+void GUI::renderSceneTools(float sceneX0, float sceneY0, float sceneX1, float sceneY1)
+{
+    studio->toolCamera.fovDegrees = guiSceneSharedVars.camera_fov;
+    studio->toolRequest = studio->tools.frame(ImVec2(sceneX0, sceneY0),
+      ImVec2(sceneX1, sceneY1),
+      studio->appliedScale,
+      studio->toolCamera,
+      studio->picked,
+      { guiSceneSharedVars.model_position, guiSceneSharedVars.model_rotation });
+    if (studio->toolRequest.moved) { guiSceneSharedVars.model_transform_changed = true; }
+    if (studio->toolRequest.pick.has_value()) {
+        studio->selection = gui_detail::SceneObject::Model;
+        studio->selectionChanged = true;
+    }
+}
+
+void GUI::lookThrough(const glm::vec3 &position, const glm::vec3 &direction)
+{
+    studio->toolCamera.position = position;
+    studio->toolCamera.direction = direction;
+}
+
+void GUI::showPicked(const std::optional<PickedPart> &part) { studio->picked = part; }
+
+std::optional<Kataglyphis::PickRay> GUI::takePick() { return std::exchange(studio->toolRequest.pick, std::nullopt); }
+
+bool GUI::holdsPointer() const { return studio->toolRequest.holdsPointer; }
 
 void GUI::renderMenuBar()
 {
@@ -1090,7 +1143,7 @@ void GUI::renderModelLibrary()
             }
             rows.clear();
             for (std::size_t position = first; position < last; ++position) {
-                const std::string_view name = modelDisplayName(model_names[order[position]]);
+                const std::string_view name = sceneConfig::belowModelsFolder(model_names[order[position]]);
                 if (!filtering || studio->modelFilter.PassFilter(name.data(), name.data() + name.size())) {
                     rows.push_back(order[position]);
                 }
@@ -1312,8 +1365,52 @@ void GUI::renderCameraInspector()
     if (ImGui::Button("Frame the scene", ImVec2(-FLT_MIN, 0.0F))) { guiSceneSharedVars.frame_scene_requested = true; }
     ImGui::SetItemTooltip("Back to the scene's view, the fly speed fitted to its size");
 
+    sectionHeader("VIEWS");
+    renderViewRows();
+
     sectionHeader("CONTROLS");
     renderCommonKeyBindings();
+}
+
+// Rust's VIEWS section: a row per saved view of the scene, then the buttons that save one and fly through them.
+void GUI::renderViewRows()
+{
+    using Kataglyphis::ViewAction;
+    Kataglyphis::ViewRequest &request = guiSceneSharedVars.view_request;
+    const std::vector<Kataglyphis::SavedView> &views = rendererFeedback.savedViews;
+    for (std::size_t index = 0; index < views.size(); ++index) {
+        RowSpec spec;
+        spec.icon = StudioIcon::Camera;
+        spec.name = views[index].name;
+        if (views[index].mode.has_value()) { spec.detail = viewModeLabel(*views[index].mode); }
+        spec.action = "Remove";
+        spec.tooltip = "Show this view: its camera, sun and render mode";
+        const int row = static_cast<int>(index);
+        ImGui::PushID(row);
+        const RowResult pressed = listRow("view", spec);
+        ImGui::PopID();
+        if (pressed.action) {
+            request = { .action = ViewAction::Remove, .row = row };
+        } else if (pressed.clicked) {
+            request = { .action = ViewAction::Show, .row = row };
+        }
+    }
+
+    const float gap = ImGui::GetStyle().ItemSpacing.x;
+    const ImVec2 half(std::floor((ImGui::GetContentRegionAvail().x - gap) * 0.5F), 0.0F);
+    if (ImGui::Button("Save this view", half)) { request = { .action = ViewAction::Save }; }
+    ImGui::SetItemTooltip("The camera, the sun and the render mode as they are now");
+    ImGui::SameLine();
+    const bool can_fly = views.size() > 1U;
+    studioBeginDisabled(!can_fly);
+    if (ImGui::Button(rendererFeedback.fliesThroughViews ? "Stop" : "Fly through", ImVec2(-FLT_MIN, 0.0F))) {
+        request = { .action = ViewAction::ToggleFlight };
+    }
+    studioEndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ImGui::SetTooltip("%s",
+          can_fly ? "From view to view in their order; moving the camera ends it" : "A flight needs two saved views");
+    }
 }
 
 void GUI::renderModelInspector()
@@ -1571,7 +1668,11 @@ void GUI::renderRenderInspector()
     const int mode = displayedRenderMode();
     renderModeSwitch("##render_mode", -1.0F);
     if (!renderUserSelectionForRRT) {
-        mutedWrappedText("Ray and path tracing need hardware ray tracing.");
+        mutedWrappedText("This device lacks what ray and path tracing need.");
+    } else if (renderMode() != 0 && guiRendererSharedVars.debug_view != VulkanRendererInternals::DebugView::Off) {
+        mutedWrappedText((std::string(kRenderModeLabels[static_cast<std::size_t>(renderMode())])
+                          + " rasters: a debug view is drawn by the rasteriser.")
+            .c_str());
     } else if (!rendererFeedback.tracingReady) {
         mutedWrappedText(renderMode() != 0 ? "Your pick starts once a model has loaded; Raster cancels it."
                                            : "Ray and path tracing start once a model has loaded.");
@@ -1594,6 +1695,14 @@ void GUI::renderRenderInspector()
 
     sectionHeader("ANTI-ALIASING");
     if (beginStudioProperties("##anti_aliasing", propertyLabelWidth())) {
+        // Rust has no such row, as its forward pass always takes four samples.
+        studioBeginDisabled(mode != 0 || guiRendererSharedVars.rasterizationMode == RasterizationMode::Deferred);
+        studioPropertyLabel("MSAA", "Four samples a pixel smooth the edges the forward path draws");
+        int msaa_mode = static_cast<int>(guiRendererSharedVars.msaaMode);
+        if (studioSegmented("##msaa_mode", &msaa_mode, MSAA_MODE_LABELS, {}, -1.0F)) {
+            guiRendererSharedVars.msaaMode = static_cast<MsaaMode>(msaa_mode);
+        }
+        studioEndDisabled();
         // The path tracer averages its own samples.
         studioBeginDisabled(mode == 2);
         studioPropertyLabel(
@@ -1722,6 +1831,22 @@ void GUI::renderRenderInspector()
     sectionHeader("FRUSTUM CULLING", "##frustum_culling", &guiRendererSharedVars.frustum_culling_enabled);
     mutedWrappedText("Off draws every mesh and shadow caster. The profiler's Visibility tab counts both.");
 
+    sectionHeader("OCCLUSION CULLING");
+    if (beginStudioProperties("##occlusion_culling", propertyLabelWidth())) {
+        studioBeginDisabled(!rendererFeedback.offersOcclusionCulling);
+        studioPropertyLabel("Occlusion", "Skips what nearer surfaces hide");
+        studioToggle("##occlusion", &guiRendererSharedVars.occlusion_culling_enabled);
+        studioEndDisabled();
+        endStudioProperties();
+    }
+    const auto &visibility = rendererFeedback.visibility;
+    mutedWrappedText(Kataglyphis::occlusionSummary(
+      rendererFeedback.offersOcclusionCulling && guiRendererSharedVars.occlusion_culling_enabled,
+      visibility.occlusion_drawn,
+      visibility.occlusion_considered)
+        .c_str());
+
+    renderDebugRows();
     renderAdapterRows();
 
     sectionHeader("SHADERS");
@@ -1729,6 +1854,50 @@ void GUI::renderRenderInspector()
         guiRendererSharedVars.shader_hot_reload_triggered = true;
     }
     ImGui::SetItemTooltip("F5");
+}
+
+// Rust's DEBUG section; too many views to stand beside each other, so they drop down.
+void GUI::renderDebugRows()
+{
+    using namespace VulkanRendererInternals;
+    sectionHeader("DEBUG");
+    const DebugViewRow &shown = debugViewRow(guiRendererSharedVars.debug_view);
+    if (beginStudioProperties("##debug", propertyLabelWidth())) {
+        studioPropertyLabel("Debug view",
+          "One value of the surfaces, as stored, in place of the lit picture; the traced modes raster meanwhile");
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        if (ImGui::BeginCombo("##debug_view", shown.label.c_str(), ImGuiComboFlags_HeightLargest)) {
+            for (const DebugViewRow &row : debugViewRows()) {
+                const bool picked = row.view == guiRendererSharedVars.debug_view;
+                if (ImGui::Selectable(row.label.c_str(), picked)) { guiRendererSharedVars.debug_view = row.view; }
+                ImGui::SetItemTooltip("%s", row.hint.c_str());
+                if (picked) { ImGui::SetItemDefaultFocus(); }
+            }
+            ImGui::EndCombo();
+        }
+        endStudioProperties();
+    }
+    if (shown.view != DebugView::Off) {
+        mutedWrappedText((shown.hint + ".").c_str());
+        mutedWrappedText("Without light, sky, clouds, fog, bloom, exposure, tonemapper and temporal AA or FXAA.");
+    }
+    renderDebugLineRows();
+}
+
+// Lines over whatever the scene shows, each kind with its own switch.
+void GUI::renderDebugLineRows()
+{
+    using namespace VulkanRendererInternals;
+    std::uint8_t &sets = guiRendererSharedVars.debug_lines;
+    if (beginStudioProperties("##debug_lines", propertyLabelWidth())) {
+        for (const DebugLineRow &row : debugLineRows()) {
+            studioPropertyLabel(row.label.c_str(), row.hint.c_str());
+            bool on = hasLines(sets, row.set);
+            if (studioToggle(("##" + row.label).c_str(), &on)) { sets = withLines(sets, row.set, on); }
+        }
+        endStudioProperties();
+    }
+    if (sets != 0 && displayedRenderMode() != 0) { mutedWrappedText("The traced modes show no lines."); }
 }
 
 // Rust's ADAPTER section, every physical device listed; Use moves the renderer to one, where Rust's viewer restarts.
@@ -1753,7 +1922,7 @@ void GUI::renderAdapterRows()
             mutedText("In use");
         } else {
             studioBeginDisabled(!entry.usable());
-            if (ImGui::Button("Use")) { studio->adapterRequest = entry.entryLabel; }
+            if (ImGui::Button("Use")) { studio->adapterRequest = entry.relaunchName; }
             studioEndDisabled();
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled)) {
                 ImGui::SetTooltip(
@@ -1778,6 +1947,8 @@ auto GUI::drawnNotice() const -> std::string_view { return studio->drawnNotice; 
 
 auto GUI::drawnNoticeTone() const -> std::optional<NoticeTone> { return studio->drawnNoticeTone; }
 
+auto GUI::drawnChip() const -> std::string_view { return studio->drawnChip; }
+
 void GUI::renderProfilerDock(float height)
 {
     if (beginStudioDock("##studio_profiler", ImGuiDir_Down, height)) {
@@ -1788,6 +1959,10 @@ void GUI::renderProfilerDock(float height)
             }
             if (studioTabItem("Visibility")) {
                 renderVisibilityTab();
+                ImGui::EndTabItem();
+            }
+            if (studioTabItem("Memory")) {
+                renderMemoryTab();
                 ImGui::EndTabItem();
             }
             ImGui::EndTabBar();
@@ -1875,12 +2050,51 @@ void GUI::renderVisibilityTab()
     }
     ImGui::PopStyleVar();
     ImGui::PushStyleColor(ImGuiCol_Text, studio_palette::kTextMuted);
-    ImGui::Text("Culled: %u meshes (%.1f %%), %u shadow casters (%.1f %%)",
+    ImGui::Text("Culled: %u meshes (%.1f %%), %u shadow casters (%.1f %%). Draws: %u",
       visibility.meshes_total - visibility.meshes_drawn,
       culledPercent(visibility.meshes_drawn, visibility.meshes_total),
       visibility.shadow_casters_total - visibility.shadow_casters_drawn,
-      culledPercent(visibility.shadow_casters_drawn, visibility.shadow_casters_total));
+      culledPercent(visibility.shadow_casters_drawn, visibility.shadow_casters_total),
+      visibility.mesh_draw_calls);
     ImGui::PopStyleColor();
+}
+
+void GUI::renderMemoryTab()
+{
+    const auto &memory = rendererFeedback.memory;
+    // The dock's default height is short of the rows and the text under them.
+    if (ImGui::BeginChild("##memory_rows", ImVec2(0.0F, 0.0F), ImGuiChildFlags_NavFlattened)) {
+        ImGui::PushStyleVarY(ImGuiStyleVar_CellPadding, std::round(ImGui::GetStyle().CellPadding.y * 0.5F));
+        if (ImGui::BeginTable("##memory", 3, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoSavedSettings)) {
+            ImGui::TableSetupColumn("what", ImGuiTableColumnFlags_WidthFixed);
+            ImGui::TableSetupColumn("bar", ImGuiTableColumnFlags_WidthStretch);
+            ImGui::TableSetupColumn("size", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("00000.0 MiB").x);
+            memoryRow("In use", memory.inUse, memory.reserved);
+            memoryRow("Reserved from the driver", memory.reserved, memory.reserved);
+            memoryRow("Pass targets", memory.passTargets, memory.reserved);
+            if (memory.cardBudget > 0U) { memoryRow("Of the card's budget", memory.cardUse, memory.cardBudget); }
+            ImGui::EndTable();
+        }
+        ImGui::PopStyleVar();
+        std::array<char, 192> text{};
+        std::snprintf(text.data(),
+          text.size(),
+          "%u allocations in %u blocks, this renderer's alone.",
+          memory.allocations,
+          memory.blocks);
+        mutedWrappedText(text.data());
+        if (memory.cardBudget > 0U) {
+            std::snprintf(text.data(),
+              text.size(),
+              "The driver counts %.1f MiB for this program on the card and leaves it %.1f MiB in all.",
+              mebibytes(memory.cardUse),
+              mebibytes(memory.cardBudget));
+            mutedWrappedText(text.data());
+        } else {
+            mutedWrappedText("The driver tells no budget of the card (VK_EXT_memory_budget).");
+        }
+    }
+    ImGui::EndChild();
 }
 
 void GUI::renderViewportOverlay(float sceneX0, float sceneY0, float sceneX1, float sceneY1)
@@ -1888,28 +2102,36 @@ void GUI::renderViewportOverlay(float sceneX0, float sceneY0, float sceneX1, flo
     const ImGuiStyle &style = ImGui::GetStyle();
     const ImGuiIO &io = ImGui::GetIO();
     const int mode = displayedRenderMode();
+    studio->drawnChip.clear();
 
-    std::array<char, 96> label{};
+    std::array<char, 96> mode_text{};
     if (mode == 2) {
-        std::snprintf(label.data(),
-          label.size(),
+        std::snprintf(mode_text.data(),
+          mode_text.size(),
           "Path traced  \xC2\xB7  %d spp  \xC2\xB7  %d bounces",
           guiRendererSharedVars.pathTracingSamplesPerPixel,
           guiRendererSharedVars.pathTracingMaxBounces);
     } else if (mode == 1) {
-        std::snprintf(label.data(), label.size(), "Ray traced");
+        std::snprintf(mode_text.data(), mode_text.size(), "Ray traced");
     } else {
-        std::snprintf(label.data(),
-          label.size(),
-          "Raster  \xC2\xB7  %s",
-          (guiRendererSharedVars.rasterizationMode == RasterizationMode::Deferred) ? "Deferred" : "Forward");
+        const VulkanRendererInternals::DebugView view = guiRendererSharedVars.debug_view;
+        const bool shows_view = view != VulkanRendererInternals::DebugView::Off;
+        std::snprintf(mode_text.data(),
+          mode_text.size(),
+          "Raster  \xC2\xB7  %s%s%s",
+          (guiRendererSharedVars.rasterizationMode == RasterizationMode::Deferred) ? "Deferred" : "Forward",
+          shows_view ? "  \xC2\xB7  " : "",
+          shows_view ? VulkanRendererInternals::debugViewRow(view).label.c_str() : "");
     }
+    // A load in flight takes the chip, amber, as in Rust's.
+    const bool loading = !rendererFeedback.loadProgress.empty();
+    const std::string label = loading ? rendererFeedback.loadProgress : std::string(mode_text.data());
     // Rust's chip: the scene's own size and its percentage under a render scale.
     const auto viewport_width = static_cast<uint32_t>((sceneX1 - sceneX0) * io.DisplayFramebufferScale.x);
     const auto viewport_height = static_cast<uint32_t>((sceneY1 - sceneY0) * io.DisplayFramebufferScale.y);
     const std::string extent = Kataglyphis::renderScaleChipText(guiRendererSharedVars, viewport_width, viewport_height);
 
-    const ImVec2 label_size = ImGui::CalcTextSize(label.data());
+    const ImVec2 label_size = ImGui::CalcTextSize(label.c_str());
     const float extent_width = ImGui::CalcTextSize(extent.c_str()).x;
     const float dot = ImGui::GetFontSize() * 0.5F;
     const float chip_height = ImGui::GetFrameHeight();
@@ -1922,19 +2144,29 @@ void GUI::renderViewportOverlay(float sceneX0, float sceneY0, float sceneX1, flo
 
     // The background list draws above the scene and below every window, and takes no input.
     ImDrawList *drawList = ImGui::GetBackgroundDrawList();
-    const float rounding = chip_height * 0.5F;
-    drawList->AddRectFilled(
-      chip_min, chip_max, ImGui::GetColorU32(studioWithAlpha(studio_palette::kPanel, 0.86F)), rounding);
-    drawList->AddRect(chip_min, chip_max, ImGui::GetColorU32(studio_palette::kBorder), rounding);
+    drawList->AddRectFilled(chip_min, chip_max, ImGui::GetColorU32(studioWithAlpha(studio_palette::kPanel, 0.86F)));
+    drawList->AddRect(chip_min, chip_max, ImGui::GetColorU32(studio_palette::kBorder));
     float x = chip_min.x + style.FramePadding.x;
     const float text_y = chip_min.y + (chip_height - label_size.y) * 0.5F;
     drawList->AddCircleFilled(ImVec2(x + dot * 0.5F, chip_min.y + chip_height * 0.5F),
       dot * 0.36F,
-      ImGui::GetColorU32(studio_palette::kAccent));
+      ImGui::GetColorU32(loading ? studio_palette::kWarning : studio_palette::kAccent));
     x += dot + style.ItemInnerSpacing.x;
-    drawList->AddText(ImVec2(x, text_y), ImGui::GetColorU32(studio_palette::kText), label.data());
+    drawList->AddText(ImVec2(x, text_y), ImGui::GetColorU32(studio_palette::kText), label.c_str());
+    studio->drawnChip = label;
     x += label_size.x + style.ItemSpacing.x * 1.5F;
     drawList->AddText(ImVec2(x, text_y), ImGui::GetColorU32(studio_palette::kTextMuted), extent.c_str());
+    if (!loading) { return; }
+
+    // No C++ stage counts what it has done, so Rust's bar along the chip's foot only ever sweeps.
+    const LoadSweep sweep = loadSweep(ImGui::GetTime());
+    const float bar_width = chip_max.x - chip_min.x;
+    const float bar_y = chip_max.y - 2.0F * studio->appliedScale;
+    drawList->AddRectFilled(
+      ImVec2(chip_min.x, bar_y), chip_max, ImGui::GetColorU32(studioWithAlpha(studio_palette::kAccent, 0.2F)));
+    drawList->AddRectFilled(ImVec2(chip_min.x + bar_width * sweep.from, bar_y),
+      ImVec2(chip_min.x + bar_width * sweep.to, chip_max.y),
+      ImGui::GetColorU32(studio_palette::kAccent));
 }
 
 void GUI::renderFloatingWindows()
@@ -2096,6 +2328,10 @@ void GUI::create_vulkan_backend(const vk::Instance &instance, vk::Format post_co
     init_info.CheckVkResultFn = VK_NULL_HANDLE;
     init_info.PipelineInfoMain.MSAASamples = VK_SAMPLE_COUNT_1_BIT;
 
+    if (!ImGui_ImplVulkan_LoadFunctions(
+          init_info.ApiVersion, init_info.Device, &Kataglyphis::imguiVulkanFunction, init_info.Instance)) {
+        vkFail("Failed to load the Vulkan functions Dear ImGui draws with!");
+    }
     ImGui_ImplVulkan_Init(&init_info);
 }
 

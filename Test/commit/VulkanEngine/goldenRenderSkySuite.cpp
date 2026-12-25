@@ -67,9 +67,7 @@ TEST(GoldenRender, TheSkyLightsShadowedGroundInEveryRasterAndRayTracedFrame)
     };
     std::vector<Mode> modes = { Mode{ "forward", RasterizationMode::Forward, false },
         Mode{ "deferred", RasterizationMode::Deferred, false } };
-    if (harness.renderer->supportsHardwareRaytracing()) {
-        modes.push_back(Mode{ "ray traced", RasterizationMode::Forward, true });
-    }
+    if (harness.renderer->tracesRays()) { modes.push_back(Mode{ "ray traced", RasterizationMode::Forward, true }); }
     const float default_ambient = GUISceneSharedVars{}.directional_light_ambient;
     const std::array<float, 3> ambients{ 0.0F, default_ambient, kMaxAmbient };
     std::vector<glm::dvec3> at_default;
@@ -187,9 +185,7 @@ TEST(GoldenRender, AMirrorInTheSunsShadowReflectsTheSkyAndNoSun)
     };
     std::vector<Mode> modes = { Mode{ "forward", RasterizationMode::Forward, false },
         Mode{ "deferred", RasterizationMode::Deferred, false } };
-    if (harness.renderer->supportsHardwareRaytracing()) {
-        modes.push_back(Mode{ "ray traced", RasterizationMode::Forward, true });
-    }
+    if (harness.renderer->tracesRays()) { modes.push_back(Mode{ "ray traced", RasterizationMode::Forward, true }); }
     const float brightest_sky = std::max(
       { Kataglyphis::kAnalyticSkyHorizon.r, Kataglyphis::kAnalyticSkyHorizon.g, Kataglyphis::kAnalyticSkyHorizon.b });
     for (const Mode &mode : modes) {
@@ -337,9 +333,7 @@ std::vector<LitMode> raster_and_ray_traced_modes(EngineHarness &harness)
 {
     std::vector<LitMode> modes = { LitMode{ "forward", RasterizationMode::Forward, false },
         LitMode{ "deferred", RasterizationMode::Deferred, false } };
-    if (harness.renderer->supportsHardwareRaytracing()) {
-        modes.push_back(LitMode{ "ray traced", RasterizationMode::Forward, true });
-    }
+    if (harness.renderer->tracesRays()) { modes.push_back(LitMode{ "ray traced", RasterizationMode::Forward, true }); }
     return modes;
 }
 
@@ -494,7 +488,7 @@ TEST(GoldenRender, AMirrorFacingThePhotoSunReflectsTheSkyAroundIt)
     look_along(glm::normalize(centre - eye));
 
     std::vector<LitMode> modes = raster_and_ray_traced_modes(harness);
-    if (harness.renderer->supportsHardwareRaytracing()) {
+    if (harness.renderer->tracesRays()) {
         modes.push_back(LitMode{ "path traced", RasterizationMode::Forward, false });
     }
     for (const LitMode &mode : modes) {
@@ -579,7 +573,7 @@ TEST(GoldenRender, ThePhotoSunIsDrawnWhereTheLightIs)
     const auto min_channel = [](const glm::dvec3 &c) { return std::min({ c.r, c.g, c.b }); };
 
     std::vector<LitMode> modes = { LitMode{ "forward", RasterizationMode::Forward, false } };
-    if (harness.renderer->supportsHardwareRaytracing()) {
+    if (harness.renderer->tracesRays()) {
         modes.push_back(LitMode{ "path traced", RasterizationMode::Forward, false });
     }
     for (const LitMode &mode : modes) {
@@ -642,7 +636,7 @@ std::vector<SkyLitMode> every_mode(EngineHarness &harness)
 {
     std::vector<SkyLitMode> modes = { SkyLitMode{ "forward", RasterizationMode::Forward, false, false },
         SkyLitMode{ "deferred", RasterizationMode::Deferred, false, false } };
-    if (harness.renderer->supportsHardwareRaytracing()) {
+    if (harness.renderer->tracesRays()) {
         modes.push_back(SkyLitMode{ "ray traced", RasterizationMode::Forward, true, false });
         modes.push_back(SkyLitMode{ "path traced", RasterizationMode::Forward, false, true });
     }
@@ -1464,7 +1458,7 @@ TEST(GoldenRender, FxaaSmoothsTheRasterStaircaseAndLeavesFlatRegionsAlone)
       << "FXAA did not soften the staircase";
     EXPECT_EQ(flat_moved, 0U) << "FXAA moved pixels away from every edge";
 
-    if (harness.renderer->supportsHardwareRaytracing()) {
+    if (harness.renderer->tracesRays()) {
         // A traced frame is no raster frame: Raster leaves it as Off does.
         renderer_vars.raytracing = true;
         const std::vector<uint8_t> traced_off = capture(FxaaMode::Off);
@@ -1573,7 +1567,7 @@ TEST(GoldenRender, SkyFillsTheHdrTargetInEveryMode)
     };
     std::vector<Mode> modes = { Mode{ "forward", RasterizationMode::Forward, false, false },
         Mode{ "deferred", RasterizationMode::Deferred, false, false } };
-    if (harness.renderer->supportsHardwareRaytracing()) {
+    if (harness.renderer->tracesRays()) {
         modes.push_back(Mode{ "ray traced", RasterizationMode::Forward, true, false });
         modes.push_back(Mode{ "path traced", RasterizationMode::Forward, false, true });
     }
@@ -1642,7 +1636,7 @@ TEST(GoldenRender, HdrTargetStaysBelowTheHalfFloatMaximum)
     };
     std::vector<Mode> modes = { Mode{ "forward", RasterizationMode::Forward, false, false },
         Mode{ "deferred", RasterizationMode::Deferred, false, false } };
-    if (harness.renderer->supportsHardwareRaytracing()) {
+    if (harness.renderer->tracesRays()) {
         modes.push_back(Mode{ "ray traced", RasterizationMode::Forward, true, false });
         modes.push_back(Mode{ "path traced", RasterizationMode::Forward, false, true });
     }
@@ -2125,7 +2119,7 @@ TEST(GoldenRender, TheSunsShaftsStandWhereThePathTracersRaysFindThem)
     const ScopedModelOverride use_slats(slats->string().c_str());
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
+    if (!harness.renderer->tracesRays()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
     auto &scene_vars = look_into_the_fog(harness, 0.8F, 1.0F, 0.3F);
     scene_vars.directional_light_direction[0] = 0.4F;
     scene_vars.directional_light_direction[1] = 1.0F;

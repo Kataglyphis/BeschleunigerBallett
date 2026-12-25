@@ -2,6 +2,7 @@ module;
 #include <functional>
 #include <optional>
 
+#include "renderer/FrameRetireQueue.hpp"
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
 #include <glm/glm.hpp>
 #include <memory>
@@ -17,6 +18,7 @@ import kataglyphis.vulkan.scene;
 import kataglyphis.vulkan.frustum;
 import kataglyphis.vulkan.rasterizer;
 import kataglyphis.vulkan.mesh_draw_recorder;
+import kataglyphis.vulkan.occlusion_culler;
 
 export namespace Kataglyphis::VulkanRendererInternals {
 class DeferredRasterizer
@@ -29,13 +31,16 @@ class DeferredRasterizer
 
     // Builds the pipelines only; the G-buffer waits for createFrameTargets, as a forward frame needs none.
     void init(const std::shared_ptr<VulkanDevice> &in_device,
-      std::span<const vk::DescriptorSetLayout> descriptorSetLayouts);
+      std::span<const vk::DescriptorSetLayout> geometryLayouts,
+      std::span<const vk::DescriptorSetLayout> lightingLayouts);
 
-    void shaderHotReload(std::span<const vk::DescriptorSetLayout> descriptor_set_layouts);
+    void shaderHotReload(std::span<const vk::DescriptorSetLayout> geometryLayouts,
+      std::span<const vk::DescriptorSetLayout> lightingLayouts);
 
     // The G-buffer and its depth at the scene extent, which recordCommands then draws at.
     void createFrameTargets(vk::Extent2D extent);
-    void releaseFrameTargets() { releaseFrameTextures(); }
+    // Destroys them, so no frame in flight may read them.
+    void releaseFrameTargets() { takeFrameTextures().clear(); }
     [[nodiscard]] bool hasFrameTargets() const { return depthBufferImage != nullptr; }
     // The textures createFrameTargets made, none while released.
     [[nodiscard]] std::vector<Kataglyphis::Texture *> frameTargetTextures() const;
@@ -49,6 +54,9 @@ class DeferredRasterizer
 
     void setPushConstant(PushConstantRasterizer push_constant);
 
+    /// What a frame with an OcclusionCuller fills the G-buffer with; made once, kept through a hot reload.
+    void createIndirectPipelines();
+
     /// `eye` orders the glTF BLEND meshes, shaded forward over the lit result, back to front.
     /// `cameraFrustum` culls meshes whose world-space bounds fall entirely
     /// outside the view. Pass std::nullopt to draw everything - and note that
@@ -58,6 +66,8 @@ class DeferredRasterizer
     /// `afterGeometryPass` runs right after the G-buffer pass, `beforeLighting` once its targets are sampleable (SSAO).
     /// `drawSky` records the sky into the lit target before BLEND, inside a pass with the G-buffer depth attached.
     /// `sceneColor` is the HDR target every frame in flight shares, the lighting pass's and BLEND's.
+    /// `culler`, whose beginFrame said yes, fills the G-buffer in two halves, without what nearer meshes hide.
+    /// `underWireframe` and `drawOver` are Rasterizer::recordCommands'.
     void recordCommands(vk::CommandBuffer &commandBuffer,
       Kataglyphis::Texture &sceneColor,
       Kataglyphis::Scene *scene,
@@ -66,16 +76,21 @@ class DeferredRasterizer
       const std::optional<FrustumPlanes> &cameraFrustum = std::nullopt,
       const std::function<void(vk::CommandBuffer)> &afterGeometryPass = {},
       const std::function<void(vk::CommandBuffer)> &drawSky = {},
-      const std::function<void(vk::CommandBuffer)> &beforeLighting = {});
+      const std::function<void(vk::CommandBuffer)> &beforeLighting = {},
+      OcclusionCuller *culler = nullptr,
+      bool underWireframe = false,
+      const std::function<void(vk::CommandBuffer)> &drawOver = {});
 
-    /// Meshes drawn / considered by the most recent recordCommands call.
+    /// Meshes drawn / considered by the most recent recordCommands call; the culler counts what the GPU drew.
     /// Reset at the start of each call, so a frame that records nothing
     /// reports zeros rather than stale counts from the previous frame.
     unsigned int getMeshesDrawn() const { return meshesDrawn; }
     unsigned int getMeshesConsidered() const { return meshesConsidered; }
+    /// The draws that took: a shared mesh's visible instances in a row are one.
+    unsigned int getDrawCalls() const { return drawCalls; }
 
     // At a new scene extent; a released path stays released.
-    void recreateFrameResources(vk::Extent2D extent);
+    void recreateFrameResources(const RetireSink &retire, vk::Extent2D extent);
 
     void cleanUp();
 
@@ -98,6 +113,7 @@ class DeferredRasterizer
   private:
     unsigned int meshesDrawn{ 0 };
     unsigned int meshesConsidered{ 0 };
+    unsigned int drawCalls{ 0 };
     std::shared_ptr<VulkanDevice> device{ nullptr };
 
     // GBuffer attachments: written by the geometry pass, sampled by the lighting pass; one for every frame in flight.
@@ -119,6 +135,8 @@ class DeferredRasterizer
     // Geometry Pass
     vk::Pipeline geometryPipeline{};
     vk::PipelineLayout geometryPipelineLayout{};
+    // For indirect calls, null until createIndirectPipelines; shares geometryPipelineLayout.
+    vk::Pipeline geometryPipelineIndirect{};
 
     // Lighting Pass
     vk::Pipeline lightingPipeline{};
@@ -128,9 +146,12 @@ class DeferredRasterizer
     vk::Pipeline transparentPipeline{};
 
     void createTextures();
-    void releaseFrameTextures();
-    void createPipelines(std::span<const vk::DescriptorSetLayout> descriptorSetLayouts);
-    void destroyTransparentPipeline();
+    [[nodiscard]] std::vector<std::unique_ptr<Kataglyphis::Texture>> takeFrameTextures();
+    void createPipelines(std::span<const vk::DescriptorSetLayout> geometryLayouts,
+      std::span<const vk::DescriptorSetLayout> lightingLayouts);
+    [[nodiscard]] vk::Pipeline buildGeometryPipeline(bool indirect, const char *name) const;
+    // The two that share geometryPipelineLayout with geometryPipeline.
+    void destroyDerivedPipelines();
     unsigned int recordSkyAndTransparentPass(vk::CommandBuffer &commandBuffer,
       Kataglyphis::Texture &sceneColor,
       Kataglyphis::Scene *scene,
@@ -138,7 +159,8 @@ class DeferredRasterizer
       const std::vector<BlendDraw> &blend_draws,
       const vk::Extent2D &extent,
       vk::ImageAspectFlags depth_aspect,
-      const std::function<void(vk::CommandBuffer)> &drawSky);
+      const std::function<void(vk::CommandBuffer)> &drawSky,
+      const std::function<void(vk::CommandBuffer)> &drawOver);
     void createPushConstantRange();
 };
 }// namespace Kataglyphis::VulkanRendererInternals

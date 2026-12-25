@@ -12,6 +12,7 @@ module;
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
+#include "scene/ModelPicker.hpp"
 #include "scene/TextureFit.hpp"
 #include "scene/sky_box/SkyVisibility.hpp"
 
@@ -41,6 +42,18 @@ struct ScenePoseChange
     bool windings = false;
 };
 
+/// What a parse has to know of the device its result goes to.
+struct LoadTarget
+{
+    /// The block families it samples, in which a KTX2 may arrive.
+    BlockSupport blocks{};
+    /// A compute pass traces there, so a load brings what it walks.
+    bool traceBvh = false;
+    /// The vertex stage reads a shared mesh's places by address; without one each place is a copy.
+    bool readsPlaces = true;
+};
+[[nodiscard]] LoadTarget loadTargetOf(const VulkanDevice &device);
+
 /// How far Scene::prepareRestore is.
 enum class RestoreState : std::uint8_t { Parsing, Ready, Failed };
 
@@ -62,8 +75,13 @@ class Scene
     /// `startupModel`, absolute or below Resources/, is what beginModelLoadAsync() loads; empty for the configured one.
     Scene(GltfLoadOptions gltfLoadOptions, std::string startupModel);
 
-    /// The block families every later load may hand a KTX2 over in; the renderer sets its device's before the first.
+    /// Every later load parses for this device; the renderer sets its own before the first.
+    void setLoadTarget(const LoadTarget &target) { gltfLoadOptions = loadOptionsFor(target); }
+    /// The block families alone, which a test takes from a device that has more.
     void setBlockSupport(const BlockSupport &blocks) { gltfLoadOptions.blocks = blocks; }
+
+    /// Whether later loads store a mesh that several nodes use once; a test copies it instead, to compare the two.
+    void setMeshSharing(bool share) { gltfLoadOptions.shareMeshes = share; }
 
     void update_model_matrix(glm::mat4 model_matrix, uint32_t model_id);
 
@@ -154,6 +172,14 @@ class Scene
         for (const std::shared_ptr<Model> &model : model_list) { counts.push_back(model->getPosedMeshCount()); }
         return counts;
     };
+    /// Model::getStillMeshRuns() of each model; index-parallel with getMeshCountPerModel().
+    std::vector<std::vector<uint32_t>> getStillMeshRunsPerModel() const
+    {
+        std::vector<std::vector<uint32_t>> runs;
+        runs.reserve(model_list.size());
+        for (const std::shared_ptr<Model> &model : model_list) { runs.push_back(model->getStillMeshRuns()); }
+        return runs;
+    };
     vk::Buffer getVertexBuffer(uint32_t model_index, uint32_t mesh_index) const
     {
         Mesh *mesh = findMesh(model_index, mesh_index);
@@ -209,6 +235,18 @@ class Scene
         const ModelRig *rig = model != nullptr ? model->getRig() : nullptr;
         return rig != nullptr ? std::span<const AnimationClip>(rig->getClips()) : std::span<const AnimationClip>{};
     }
+    /// Picks what `ray` meets first in the primary model, or nothing.
+    void pick(const PickRay &ray)
+    {
+        const Model *model = findModel(0);
+        picked = model != nullptr ? model->pick(ray) : std::nullopt;
+    }
+    /// The picked part where the last pose has it; none after a load.
+    [[nodiscard]] std::optional<PickedPart> pickedPart() const
+    {
+        const Model *model = picked.has_value() ? findModel(0) : nullptr;
+        return model != nullptr ? model->locate(*picked) : std::nullopt;
+    }
     /// Boxes, windings and lights by the one clock; the pose pass moves the vertices, the device needs new windings.
     ScenePoseChange pose(const AnimationClock &clock);
     std::vector<std::shared_ptr<Model>> const &get_model_list() const { return model_list; };
@@ -247,6 +285,9 @@ class Scene
     /// True between beginModelLoadAsync() and the model being installed, and from releaseDevice() to its return.
     [[nodiscard]] bool isModelLoadPending() const;
 
+    /// True while the pending load waits only for pollModelLoad() to upload what the worker parsed.
+    [[nodiscard]] bool isModelParsed() const;
+
     /// The model the pending load installs: the queued replace, else the one parsing; empty while none is pending.
     [[nodiscard]] std::string_view pendingModelLoadPath() const;
 
@@ -260,8 +301,8 @@ class Scene
     /// models it replaced wait in takeReplacedModels() for the frames in flight.
     bool pollModelLoad(const std::shared_ptr<VulkanDevice> &device, vk::CommandPool commandPool);
 
-    /// Parses every model's file again for a device that samples `blocks`, while the scene draws on; call until Ready.
-    [[nodiscard]] RestoreState prepareRestore(const BlockSupport &blocks);
+    /// Parses every model's file again for another device, while the scene draws on; call until Ready.
+    [[nodiscard]] RestoreState prepareRestore(const LoadTarget &target) { return parseAgain(loadOptionsFor(target)); }
     /// The file prepareRestore could not read again, and why.
     [[nodiscard]] const ModelLoadFailure &restoreFailure() const { return restoreError; }
     void cancelRestore();
@@ -303,6 +344,7 @@ class Scene
     std::optional<std::string> queuedReplacePath{};
     std::string pendingModelPath{};
     std::string loadedModelPath{};
+    std::optional<PickedMesh> picked{};
     std::optional<ModelLoadFailure> loadFailure{};
     std::vector<ObjectDescription> object_descriptions;
     std::vector<std::shared_ptr<Model>> model_list;
@@ -318,10 +360,12 @@ class Scene
         std::unique_ptr<AsyncModelParse> parse{};
     };
     std::vector<RestoredModel> restore;
-    BlockSupport restoreBlocks{};
+    GltfLoadOptions restoreOptions{};
     bool restorePending{ false };
     ModelLoadFailure restoreError{};
 
+    [[nodiscard]] GltfLoadOptions loadOptionsFor(const LoadTarget &target) const;
+    [[nodiscard]] RestoreState parseAgain(const GltfLoadOptions &options);
     void startModelParse(std::string modelPath, bool replacesScene);
 };
 }// namespace Kataglyphis

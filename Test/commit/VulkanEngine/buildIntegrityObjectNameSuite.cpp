@@ -89,11 +89,11 @@ struct BufferCreation
     std::string nameArgument;
 };
 
-// Calls of VulkanBuffer::create (recognised by a buffer-usage argument) and of the helpers that forward to it.
+// Calls of VulkanBuffer::create and tryCreate (told by a buffer-usage argument) and of the helpers that forward to it.
 std::vector<BufferCreation> bufferCreations(const std::string &source)
 {
     static const std::regex kCall(
-      R"((\.|->|[^A-Za-z0-9_:])(create|createBufferAndUploadOnDevice|createBufferAndUploadVectorOnDevice|uploadDeviceLocalBuffer)\()");
+      R"((\.|->|[^A-Za-z0-9_:])(create|tryCreate|createBufferAndUploadOnDevice|createBufferAndUploadVectorOnDevice|uploadDeviceLocalBuffer)\()");
     const std::string text = withoutLineComments(source);
     std::vector<BufferCreation> found;
     for (std::sregex_iterator it(text.begin(), text.end(), kCall), end; it != end; ++it) {
@@ -110,7 +110,7 @@ std::vector<BufferCreation> bufferCreations(const std::string &source)
         if (!arguments) { continue; }
         // The name's position: VulkanBuffer::create's second argument, Mesh's third, the manager's fourth.
         std::size_t name_index = 3;
-        if (function == "create") {
+        if (function == "create" || function == "tryCreate") {
             if (prefix != "." && prefix != "->") { continue; }
             std::string lowered;
             for (const std::string &argument : *arguments) { lowered += argument; }
@@ -134,13 +134,15 @@ TEST(BuildIntegrity, EveryBufferCreationPassesAName)
     const auto probe = bufferCreations(
       "buffer.create(device, \"probe\", 4, vk::BufferUsageFlagBits::eUniformBuffer);\n"
       "staging.create(device, {}, 4, bufferUsageFlags, props);\n"
+      "if (!spare.tryCreate(device, {}, 4, bufferUsageFlags, props)) {}\n"
       "image.create(device, \"probe\", 4, 4, vk::ImageUsageFlagBits::eSampled);\n"
       "if (!m.createBufferAndUploadVectorOnDevice(device, pool, buf, "
       "debug::ObjectName(\"probe\", i), usage, props, data)) {}\n");
-    ASSERT_EQ(probe.size(), 3U) << "the scanner missed a buffer creation or took an image's for one";
+    ASSERT_EQ(probe.size(), 4U) << "the scanner missed a buffer creation or took an image's for one";
     EXPECT_TRUE(namesTheObject(probe[0].nameArgument));
     EXPECT_FALSE(namesTheObject(probe[1].nameArgument)) << "an empty ObjectName passed for a name";
-    EXPECT_TRUE(namesTheObject(probe[2].nameArgument)) << probe[2].nameArgument;
+    EXPECT_FALSE(namesTheObject(probe[2].nameArgument)) << "tryCreate may leave a buffer without a name";
+    EXPECT_TRUE(namesTheObject(probe[3].nameArgument)) << probe[3].nameArgument;
     EXPECT_FALSE(namesTheObject("\"\"")) << "an empty literal passed for a name";
 
     const fs::path repo_root = repoRoot();

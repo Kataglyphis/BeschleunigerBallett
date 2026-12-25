@@ -18,31 +18,47 @@ constexpr auto studioRgb(int red, int green, int blue, float alpha = 1.0F) -> Im
 
 constexpr auto studioWithAlpha(ImVec4 color, float alpha) -> ImVec4 { return { color.x, color.y, color.z, alpha }; }
 
-// Studio Pro: graphite neutrals; the accent (brand.tokens.json colors.accent) marks selection and live values only.
+// `percent` of the way from one colour to the other, in whole bytes like OxidANT's `palette::mix`.
+constexpr auto studioMix(ImVec4 from, ImVec4 to, int percent) -> ImVec4
+{
+    const auto step = [percent](float low, float high) {
+        const int a = static_cast<int>(low * 255.0F + 0.5F);
+        const int b = static_cast<int>(high * 255.0F + 0.5F);
+        return (a * (100 - percent) + b * percent + 50) / 100;
+    };
+    return studioRgb(step(from.x, to.x), step(from.y, to.y), step(from.z, to.z));
+}
+
+// Studio Pro in the Kataglyphis brand's dark colours; the accent marks selection and live values only.
 namespace studio_palette {
-    inline constexpr ImVec4 kBase = studioRgb(14, 16, 19);
-    inline constexpr ImVec4 kPanel = studioRgb(21, 24, 29);
-    inline constexpr ImVec4 kPopup = studioRgb(26, 30, 36);
-    inline constexpr ImVec4 kFrame = studioRgb(28, 32, 39);
-    inline constexpr ImVec4 kFrameHover = studioRgb(35, 40, 51);
-    inline constexpr ImVec4 kFrameActive = studioRgb(42, 48, 59);
-    inline constexpr ImVec4 kRaised = studioRgb(37, 42, 50);
-    inline constexpr ImVec4 kRaisedHover = studioRgb(44, 50, 60);
-    inline constexpr ImVec4 kRaisedActive = studioRgb(51, 58, 70);
-    inline constexpr ImVec4 kBorder = studioRgb(42, 47, 56);
-    inline constexpr ImVec4 kBorderLight = studioRgb(34, 38, 45);
-    inline constexpr ImVec4 kGrab = studioRgb(96, 104, 118);
-    inline constexpr ImVec4 kText = studioRgb(230, 232, 235);
-    inline constexpr ImVec4 kTextMuted = studioRgb(155, 163, 174);
-    inline constexpr ImVec4 kTextDisabled = studioRgb(107, 116, 128);
+    // The brand's roles (DocumANTation's style/brand.json); a test holds them to OxidANT's copy of brand.css.
+    inline constexpr ImVec4 kBase = studioRgb(13, 20, 16);
+    inline constexpr ImVec4 kPanel = studioRgb(21, 29, 24);
+    inline constexpr ImVec4 kFrame = studioRgb(29, 45, 37);
+    inline constexpr ImVec4 kBorder = studioRgb(43, 59, 51);
+    inline constexpr ImVec4 kText = studioRgb(231, 239, 233);
+    inline constexpr ImVec4 kTextMuted = studioRgb(184, 203, 192);
     inline constexpr ImVec4 kAccent = studioRgb(106, 240, 173);
-    inline constexpr ImVec4 kAccentHover = studioRgb(138, 245, 193);
+    inline constexpr ImVec4 kAccentHover = studioRgb(154, 246, 200);
     inline constexpr ImVec4 kAccentActive = studioRgb(42, 212, 136);
-    inline constexpr ImVec4 kWarning = studioRgb(245, 180, 85);
-    inline constexpr ImVec4 kDanger = studioRgb(242, 119, 122);
-    inline constexpr ImVec4 kInfo = studioRgb(122, 167, 255);
+    inline constexpr ImVec4 kWarning = studioRgb(251, 191, 36);
+    inline constexpr ImVec4 kDanger = studioRgb(248, 113, 113);
     inline constexpr ImVec4 kLink = studioRgb(34, 211, 238);
-    // X, Y and Z markers on vector fields: the usual red, green and blue, toned to sit with the graphite.
+    // The steps an editor needs between the roles, mixed from them so they move with the brand.
+    inline constexpr ImVec4 kPopup = studioMix(kPanel, kFrame, 50);
+    inline constexpr ImVec4 kBorderLight = studioMix(kFrame, kBorder, 40);
+    inline constexpr ImVec4 kFrameHover = studioMix(kFrame, kBorder, 50);
+    inline constexpr ImVec4 kRaised = studioMix(kFrame, kBorder, 65);
+    inline constexpr ImVec4 kFrameActive = kBorder;
+    inline constexpr ImVec4 kScrollbar = studioMix(kBorder, kTextMuted, 5);
+    inline constexpr ImVec4 kRaisedHover = studioMix(kBorder, kTextMuted, 6);
+    inline constexpr ImVec4 kRaisedActive = studioMix(kBorder, kTextMuted, 12);
+    inline constexpr ImVec4 kScrollbarHover = studioMix(kBorder, kTextMuted, 15);
+    inline constexpr ImVec4 kSwitchHover = studioMix(kBorder, kTextMuted, 20);
+    inline constexpr ImVec4 kScrollbarActive = studioMix(kBorder, kTextMuted, 25);
+    inline constexpr ImVec4 kGrab = studioMix(kBorder, kTextMuted, 35);
+    inline constexpr ImVec4 kTextDisabled = studioMix(kBorder, kTextMuted, 65);
+    // X, Y and Z markers on vector fields: the usual red, green and blue, toned to sit with the greens.
     inline constexpr ImVec4 kAxisX = studioRgb(232, 92, 100);
     inline constexpr ImVec4 kAxisY = studioRgb(138, 196, 88);
     inline constexpr ImVec4 kAxisZ = studioRgb(90, 148, 236);
@@ -78,9 +94,9 @@ inline void applyKataglyphisImGuiDarkTheme(float scale = 1.0F)
     colors[ImGuiCol_TitleBgCollapsed] = pal::kBase;
     colors[ImGuiCol_MenuBarBg] = pal::kPanel;
     colors[ImGuiCol_ScrollbarBg] = ImVec4(0.0F, 0.0F, 0.0F, 0.0F);
-    colors[ImGuiCol_ScrollbarGrab] = studioRgb(46, 52, 64);
-    colors[ImGuiCol_ScrollbarGrabHovered] = studioRgb(58, 65, 80);
-    colors[ImGuiCol_ScrollbarGrabActive] = studioRgb(74, 82, 98);
+    colors[ImGuiCol_ScrollbarGrab] = pal::kScrollbar;
+    colors[ImGuiCol_ScrollbarGrabHovered] = pal::kScrollbarHover;
+    colors[ImGuiCol_ScrollbarGrabActive] = pal::kScrollbarActive;
     colors[ImGuiCol_CheckMark] = pal::kAccent;
     colors[ImGuiCol_CheckboxSelectedBg] = pal::kRaised;
     // Neutral at rest so the value text over it stays legible; mint only marks the value being edited.
@@ -139,13 +155,9 @@ inline void applyKataglyphisImGuiDarkTheme(float scale = 1.0F)
     style.TabBorderSize = 0.0F;
     style.TabBarBorderSize = 1.0F;
     style.TabBarOverlineSize = 2.0F;
-    style.WindowRounding = 6.0F;
-    style.ChildRounding = 6.0F;
-    style.FrameRounding = 5.0F;
-    style.PopupRounding = 6.0F;
-    style.ScrollbarRounding = 6.0F;
-    style.GrabRounding = 5.0F;
-    style.TabRounding = 4.0F;
+    // Square like every Kataglyphis surface; ImGui rounds the scrollbar and the tabs on its own.
+    style.ScrollbarRounding = 0.0F;
+    style.TabRounding = 0.0F;
     style.SeparatorTextBorderSize = 1.0F;
     style.SeparatorTextPadding = ImVec2(0.0F, 6.0F);
     style.WindowTitleAlign = ImVec2(0.0F, 0.5F);

@@ -90,6 +90,11 @@ class PipelineBuilder
     // keeps its static state. Used by the forward and deferred geometry passes:
     // doubleSided glTF meshes skip culling, mirrored models wind clockwise.
     PipelineBuilder &setDynamicCulling(bool enable);
+    // The samples a pixel of the pass's attachments holds; one draw covers a share of them and shades once.
+    PipelineBuilder &setSampleCount(vk::SampleCountFlagBits samples);
+    // Every pass then sets the bias and its switch after it binds the pipeline (setFaceDepthBias).
+    PipelineBuilder &setDynamicDepthBias(bool enable);
+    PipelineBuilder &setTopology(vk::PrimitiveTopology in_topology);
     // What captures and validation messages call the pipeline; build() names it when debug_utils is on.
     PipelineBuilder &setDebugName(const char *name);
 
@@ -127,6 +132,9 @@ class PipelineBuilder
     vk::CompareOp depth_compare_op = vk::CompareOp::eLess;
     bool depth_clamp = false;
     bool dynamic_culling = false;
+    vk::SampleCountFlagBits sample_count = vk::SampleCountFlagBits::e1;
+    bool dynamic_depth_bias = false;
+    vk::PrimitiveTopology topology = vk::PrimitiveTopology::eTriangleList;
     const char *debug_name = nullptr;
 };
 }// namespace Kataglyphis

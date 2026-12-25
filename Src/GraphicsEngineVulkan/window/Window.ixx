@@ -28,11 +28,15 @@ class Window
     float get_y_change();
     /// The orbit drag since the last call in logical points, right and down positive.
     std::pair<float, float> take_orbit_change();
+    /// The editor took the drag for itself, so the camera forgets it until the next press.
+    void end_orbit_drag() { input_state.orbit = {}; }
     /// Wheel notches over the scene since the last call, positive away from the user.
     float take_scroll_change();
     GLFWwindow *get_window() const { return main_window; }
 
     std::span<const bool> get_keys() const { return input_state.keys; }
+    /// A fly key or the look button is held, Rust's FlyController::is_engaged: the user steers.
+    [[nodiscard]] bool is_steering() const;
     bool framebuffer_size_has_changed() const;
     void reset_framebuffer_has_changed();
     [[nodiscard]] bool is_valid() const { return initialized && main_window != nullptr; }

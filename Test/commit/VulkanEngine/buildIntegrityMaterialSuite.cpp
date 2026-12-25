@@ -96,35 +96,37 @@ TEST(BuildIntegrity, EveryShadingPathAlphaTestsMaskMaterials)
     std::vector<std::string> violations;
 
     {
-        const fs::path path = repo_root / "Resources/ShadersSlang/path_tracing/path_tracing.slang";
+        const fs::path path = repo_root / "Resources/ShadersSlang/common/ray_queries.slang";
         const auto textOpt = readFileText(path);
         ASSERT_TRUE(textOpt.has_value()) << "missing " << path.string();
         const std::string &text = *textOpt;
 
         if (text.find("RAY_FLAG_FORCE_OPAQUE") != std::string::npos) {
             violations.push_back(
-              "path_tracing.slang: still contains RAY_FLAG_FORCE_OPAQUE - ray queries have no any-hit stage, "
+              "ray_queries.slang: still contains RAY_FLAG_FORCE_OPAQUE - ray queries have no any-hit stage, "
               "so this forces MASK cut-outs to be solid again");
         }
         if (text.find("commit_unmasked_candidates(query)") == std::string::npos) {
+            violations.push_back("ray_queries.slang: its queries no longer run commit_unmasked_candidates()");
+        }
+        if (text.find("ray_hit_masked_out(") == std::string::npos) {
+            violations.push_back("ray_queries.slang: does not call the shared ray_hit_masked_out() alpha test");
+        }
+        if (text.find("CommitNonOpaqueTriangleHit()") == std::string::npos) {
             violations.push_back(
-              "path_tracing.slang: its ray queries no longer run traced_hit.slang's commit_unmasked_candidates()");
+              "ray_queries.slang: does not call CommitNonOpaqueTriangleHit() - without it, no candidate "
+              "triangle is ever committed and every ray reports a miss");
         }
     }
 
     {
-        const fs::path path = repo_root / "Resources/ShadersSlang/common/traced_hit.slang";
+        const fs::path path = repo_root / "Resources/ShadersSlang/common/bvh_rays.slang";
         const auto textOpt = readFileText(path);
         ASSERT_TRUE(textOpt.has_value()) << "missing " << path.string();
-        const std::string &text = *textOpt;
 
-        if (text.find("ray_hit_masked_out(") == std::string::npos) {
-            violations.push_back("traced_hit.slang: does not call the shared ray_hit_masked_out() alpha test");
-        }
-        if (text.find("CommitNonOpaqueTriangleHit()") == std::string::npos) {
-            violations.push_back(
-              "traced_hit.slang: does not call CommitNonOpaqueTriangleHit() - without it, no candidate "
-              "triangle is ever committed and every ray reports a miss");
+        // OxidANT's walk asks cut_out() for every triangle its corners() call masked.
+        if (textOpt->find("return ray_hit_masked_out(obj, found.primitive, barycentrics);") == std::string::npos) {
+            violations.push_back("bvh_rays.slang: does not call the shared ray_hit_masked_out() alpha test");
         }
     }
 
@@ -168,7 +170,9 @@ TEST(BuildIntegrity, EveryBaseColourSampleIsScaledByTheMaterialFactor)
     };
     static const std::string kGuard = "material.textureID >= 0)";
     static const std::string kSample = ".Sample";// covers both .Sample( and .SampleLevel(
-    static const std::string kHelper = "base_color(";
+    static const std::string kRasterSample = "= sample_base_color(";
+    // With its first argument, or sample_base_color( would count as the scaling too.
+    static const std::string kHelper = "base_color(material,";
 
     std::vector<std::string> violations;
     for (const char *relative_path : kShaders) {
@@ -195,7 +199,10 @@ TEST(BuildIntegrity, EveryBaseColourSampleIsScaledByTheMaterialFactor)
             brace_depth += static_cast<int>(std::count(lines[index].begin(), lines[index].end(), '{'));
             brace_depth -= static_cast<int>(std::count(lines[index].begin(), lines[index].end(), '}'));
             if (brace_depth > 0) { body_started = true; }
-            if (lines[index].find(kSample) != std::string::npos) { sawSample = true; }
+            if (lines[index].find(kSample) != std::string::npos
+                || lines[index].find(kRasterSample) != std::string::npos) {
+                sawSample = true;
+            }
             if (lines[index].find(kHelper) != std::string::npos) { sawHelper = true; }
             if (body_started && brace_depth <= 0) { break; }
         }
@@ -254,15 +261,35 @@ TEST(BuildIntegrity, EveryBaseColourSampleAppliesTheUvTransform)
     const fs::path repo_root = repoRoot();
     ASSERT_FALSE(repo_root.empty()) << "could not locate the repository root";
 
-    static const std::array<const char *, 5> kShaders = {
-        "Resources/ShadersSlang/rasterizer/rasterizer.slang",
-        "Resources/ShadersSlang/deferred/deferred.slang",
-        "Resources/ShadersSlang/rasterizer/shadows/shadow_map.slang",
+    static const std::array<const char *, 2> kShaders = {
         "Resources/ShadersSlang/common/traced_hit.slang",
         "Resources/ShadersSlang/common/alpha_test.slang",
     };
     static const std::string kTextures = "textures[";
     static const std::string kSamplers = "textureSamplers[";
+    // The raster paths sample through this one, which applies the transform for either way of binding the texture.
+    const fs::path owner_path = repo_root / "Resources/ShadersSlang/common/material_textures.slang";
+    const auto owner = readFileText(owner_path);
+    ASSERT_TRUE(owner.has_value()) << "could not open " << owner_path.string();
+    static const std::regex kSampleBaseColor(R"(float4 sample_base_color\([^)]*\)\s*\{([^}]*)\})");
+    std::size_t samplers = 0;
+    for (auto it = std::sregex_iterator(owner->begin(), owner->end(), kSampleBaseColor); it != std::sregex_iterator();
+      ++it) {
+        ++samplers;
+        EXPECT_NE((*it)[1].str().find("base_color_uv(texCoords, material)"), std::string::npos)
+          << "a sample_base_color overload samples without base_color_uv(";
+    }
+    EXPECT_EQ(samplers, 2U) << "sample_base_color has the biased overload and the shadow casters' one";
+    for (const char *relative_path : { "Resources/ShadersSlang/rasterizer/rasterizer.slang",
+           "Resources/ShadersSlang/deferred/deferred.slang",
+           "Resources/ShadersSlang/rasterizer/shadows/shadow_map.slang" }) {
+        const auto text = readFileText(repo_root / relative_path);
+        ASSERT_TRUE(text.has_value()) << "could not open " << relative_path;
+        EXPECT_NE(text->find("sample_base_color(obj, material, "), std::string::npos)
+          << relative_path << ": no base-colour sample site found - did it move?";
+        EXPECT_EQ(text->find(kTextures), std::string::npos)
+          << relative_path << " indexes the texture array itself, which its *_draw_textures twin does not have";
+    }
     static const std::array<const char *, 5> kTransformCalls = {
         "transform_uv(",
         "base_color_uv(",
@@ -346,16 +373,17 @@ TEST(BuildIntegrity, EmissiveIsConsumedByEveryShadingPath)
       traced_hit_text_opt->find("s.emissive = resolved_emission_lod0(obj, material, texCoords)"), std::string::npos)
       << "traced_hit.slang no longer reads resolved_emission_lod0() into the surface. " << kFailureMessage;
 
-    const fs::path rchit_path = repo_root / "Resources/ShadersSlang/raytracing/raytrace.rchit.slang";
-    const auto rchit_text_opt = readFileText(rchit_path);
-    ASSERT_TRUE(rchit_text_opt.has_value()) << "could not open " << rchit_path.string();
-    EXPECT_NE(rchit_text_opt->find("payload.hit_value += s.emissive"), std::string::npos)
-      << "raytrace.rchit.slang no longer adds the hit's emission. " << kFailureMessage;
+    const fs::path ray_traced_path = repo_root / "Resources/ShadersSlang/raytracing/ray_traced.slang";
+    const auto ray_traced_text_opt = readFileText(ray_traced_path);
+    ASSERT_TRUE(ray_traced_text_opt.has_value()) << "could not open " << ray_traced_path.string();
+    EXPECT_NE(ray_traced_text_opt->find("return light + s.emissive;"), std::string::npos)
+      << "ray_traced.slang no longer adds the hit's emission. " << kFailureMessage;
 
     const fs::path integrator_path = sharedSlangRoot() / "common" / "path_integrator.slang";
     const auto integrator_text_opt = readFileText(integrator_path);
     ASSERT_TRUE(integrator_text_opt.has_value()) << "could not open " << integrator_path.string();
-    for (const char *step : { "float3 own = s.unlit ? s.albedo : s.emissive;", "radiance += throughput * own + " }) {
+    for (const char *step : { "float3 own = s.unlit ? s.albedo : s.emissive * coat_transmission(layers);",
+           "radiance += throughput * own + " }) {
         EXPECT_NE(integrator_text_opt->find(step), std::string::npos)
           << "path_integrator.slang no longer adds throughput * the hit's emission. " << kFailureMessage;
     }
@@ -641,10 +669,11 @@ TEST(BuildIntegrity, DoubleSidedBackFacesFlipTheShadingNormal)
           << relative << " no longer passes its face-forward side into resolved_normal_lod0(). " << kFailureMessage;
     }
     // Like SV_IsFrontFace, the traced side comes from the winding; the interpolated normal can disagree near silhouettes.
-    const std::array<std::pair<const char *, const char *>, 2> traced_sides = {
+    const std::array<std::pair<const char *, const char *>, 3> traced_sides = {
         std::pair{
           "Resources/ShadersSlang/raytracing/raytrace.rchit.slang", "HitKind() == HIT_KIND_TRIANGLE_FRONT_FACE" },
-        std::pair{ "Resources/ShadersSlang/path_tracing/path_tracing.slang", "query.CommittedTriangleFrontFace()" }
+        std::pair{ "Resources/ShadersSlang/common/ray_queries.slang", "query.CommittedTriangleFrontFace()" },
+        std::pair{ "Resources/ShadersSlang/common/bvh_rays.slang", "hit.front_face = dot(normal, " }
     };
     for (const auto &[relative, needle] : traced_sides) {
         const auto text_opt = readFileText(repo_root / relative);
