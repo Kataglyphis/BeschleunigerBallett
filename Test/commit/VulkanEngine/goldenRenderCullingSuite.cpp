@@ -26,6 +26,7 @@ import kataglyphis.vulkan.buffer;
 import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.hi_z_pyramid;
 import kataglyphis.vulkan.image;
+import kataglyphis.vulkan.mesh;
 import kataglyphis.vulkan.occlusion_culler;
 import kataglyphis.vulkan.renderer;
 import kataglyphis.vulkan.vertex;

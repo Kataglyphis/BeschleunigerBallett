@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <optional>
+#include <utility>
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -46,6 +47,23 @@ TEST(ModelPickerUnit, ARayFromAbovePicksThePartWhereTheModelStands)
         EXPECT_NEAR(there->pivot.at(i % 3), middle, 1e-4F) << i;
     }
     EXPECT_FALSE(picker.locate(PickedMesh{ .part = 999 }, root, nullptr).has_value());
+}
+
+// The program parses on a worker and uploads from another loader, so a click finds only what the hand-over brings.
+TEST(ModelPickerUnit, AParseHandsItsPickerOverAndForgetsIt)
+{
+    Kataglyphis::GltfLoader worker;
+    ASSERT_TRUE(worker.parseCpu(oxidantGltfFixture("cube_on_plane.gltf"))) << worker.getParseError();
+    const Kataglyphis::ModelPicker *const parsed = worker.getPicker().get();
+    ASSERT_NE(parsed, nullptr);
+
+    Kataglyphis::GltfLoader uploader;
+    uploader.adoptParsed(std::move(worker));
+    EXPECT_EQ(uploader.getPicker().get(), parsed);
+    EXPECT_EQ(worker.getPicker(), nullptr) << "the worker still holds the picker it gave away";
+
+    EXPECT_FALSE(uploader.parseCpu("missing.gltf"));
+    EXPECT_EQ(uploader.getPicker(), nullptr) << "a failed parse left the last file's picker";
 }
 
 // Without a renderer: the frames only read input and fill the background draw list.
