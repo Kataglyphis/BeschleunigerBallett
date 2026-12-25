@@ -47,8 +47,8 @@ docs/source/literature.md | avg-sentence | 4.7
 docs/source/literature.md | long-share | 0.0
 docs/source/literature.md | ids-per-k | 0.0
 docs/source/literature.md | bold-per-k | 0.0
-docs/source/model-loading.md | avg-sentence | 19.9
-docs/source/model-loading.md | long-share | 21.0
+docs/source/model-loading.md | avg-sentence | 19.8
+docs/source/model-loading.md | long-share | 20.8
 docs/source/model-loading.md | ids-per-k | 0.5
 docs/source/model-loading.md | bold-per-k | 4.0
 docs/source/path-tracing.md | avg-sentence | 24.0

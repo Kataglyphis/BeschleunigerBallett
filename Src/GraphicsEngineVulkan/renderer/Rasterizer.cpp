@@ -15,6 +15,7 @@
 
 #include "renderer/CullUniforms.hpp"
 #include "renderer/FrameRetireQueue.hpp"
+#include "renderer/LevelOfDetail.hpp"
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
 
 #include "common/FormatHelper.hpp"
@@ -156,6 +157,7 @@ auto Kataglyphis::VulkanRendererInternals::Rasterizer::recordOpaque(vk::CommandB
   Scene *scene,
   std::span<const vk::DescriptorSet> descriptorSets,
   const std::optional<FrustumPlanes> &cameraFrustum,
+  const std::optional<LodView> &lod,
   const OcclusionCuller *culler) -> MeshDrawStats
 {
     CulledPass drawn_with{ .layout = pipeline_layout,
@@ -176,16 +178,17 @@ auto Kataglyphis::VulkanRendererInternals::Rasterizer::recordOpaque(vk::CommandB
     // The set is identical for every mesh: bind once, not per draw.
     commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pipeline_layout, 0, descriptorSets, nullptr);
     if (culler != nullptr) {
-        return culler->recordDraws(commandBuffer, list, drawn_with, *scene, cameraFrustum, pushConstant);
+        return culler->recordDraws(commandBuffer, list, drawn_with, *scene, cameraFrustum, lod, pushConstant);
     }
     return recordSceneMeshDraws(
-      commandBuffer, pipeline_layout, drawn_with.pushConstantStages, scene, cameraFrustum, pushConstant);
+      commandBuffer, pipeline_layout, drawn_with.pushConstantStages, scene, cameraFrustum, lod, pushConstant);
 }
 
 void Kataglyphis::VulkanRendererInternals::Rasterizer::recordDepthPrepass(vk::CommandBuffer &commandBuffer,
   Scene *scene,
   std::span<const vk::DescriptorSet> descriptorSets,
   const std::optional<FrustumPlanes> &cameraFrustum,
+  const std::optional<LodView> &lod,
   OcclusionCuller *culler)
 {
     prepassMeshesDrawn = 0;
@@ -223,7 +226,7 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordDepthPrepass(vk::Co
         commandBuffer.beginRendering(buildRenderingInfo(extent, {}, &depth_attachment));
         setFullExtentViewportAndScissor(commandBuffer, extent);
         prepassMeshesDrawn +=
-          recordOpaque(commandBuffer, OpaquePass::DepthPrepass, list, scene, descriptorSets, cameraFrustum, culler)
+          recordOpaque(commandBuffer, OpaquePass::DepthPrepass, list, scene, descriptorSets, cameraFrustum, lod, culler)
             .drawn;
         commandBuffer.endRendering();
     };
@@ -256,6 +259,7 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
   std::span<const vk::DescriptorSet> descriptorSets,
   const glm::vec3 &eye,
   const std::optional<FrustumPlanes> &cameraFrustum,
+  const std::optional<LodView> &lod,
   const std::function<void(vk::CommandBuffer)> &drawSky,
   bool depthFromPrepass,
   OcclusionCuller *culler,
@@ -385,7 +389,7 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
     // The Early list, or after SSAO's prepass, which culled by its own depth, all that it drew.
     const DrawList first_list = culler != nullptr ? culler->firstList() : DrawList::All;
     MeshDrawStats draw_stats =
-      recordOpaque(commandBuffer, pass, first_list, scene, descriptorSets, cameraFrustum, culler);
+      recordOpaque(commandBuffer, pass, first_list, scene, descriptorSets, cameraFrustum, lod, culler);
     if (in_halves) {
         commandBuffer.endRendering();
         const DrawList second_list =
@@ -405,31 +409,33 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
         commandBuffer.beginRendering(
           buildRenderingInfo(targetExtent, std::span<const vk::RenderingAttachmentInfo>(&color_kept, 1), &depth_kept));
         draw_stats.calls +=
-          recordOpaque(commandBuffer, pass, second_list, scene, descriptorSets, cameraFrustum, culler).calls;
+          recordOpaque(commandBuffer, pass, second_list, scene, descriptorSets, cameraFrustum, lod, culler).calls;
     }
     meshesDrawn = draw_stats.drawn;
     meshesConsidered = draw_stats.considered;
     drawCalls = draw_stats.calls;
+    trianglesDrawn = draw_stats.triangles;
 
     // After the opaque draws, so it fills only what they left cleared; before BLEND, which shows it through.
     if (drawSky) { drawSky(commandBuffer); }
 
     // glTF BLEND last, farthest first, over the opaque colour and sky and against their depth.
     const std::vector<BlendDraw> blend_draws =
-      underWireframe ? std::vector<BlendDraw>{} : collectBlendDraws(scene, cameraFrustum, eye);
+      underWireframe ? std::vector<BlendDraw>{} : collectBlendDraws(scene, cameraFrustum, lod, eye);
     if (!blend_draws.empty()) {
         commandBuffer.bindPipeline(
           vk::PipelineBindPoint::eGraphics, resolves ? multisampled_transparent_pipeline : transparent_pipeline);
         // The sky's own set 0 replaced the shared one.
         commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pipeline_layout, 0, descriptorSets, nullptr);
-        const unsigned int blended = recordBlendDraws(commandBuffer,
+        const MeshDrawStats blended = recordBlendDraws(commandBuffer,
           pipeline_layout,
           vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment,
           scene,
           blend_draws,
           pushConstant);
-        meshesDrawn += blended;
-        drawCalls += blended;
+        meshesDrawn += blended.drawn;
+        drawCalls += blended.calls;
+        trianglesDrawn += blended.triangles;
     }
     if (drawOver) { drawOver(commandBuffer); }
 

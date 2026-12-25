@@ -19,4 +19,6 @@ struct CulledDraw
     // The place's rows, which only a mesh with places has: then `placed` is 1.
     InstanceRows* place;
     uint placed;
+    // As push_constants.slang's firstTriangle, for the level of detail that index_count and first_index name.
+    uint first_triangle;
 };

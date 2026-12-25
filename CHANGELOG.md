@@ -27,6 +27,15 @@ the GitHub releases themselves.
 - PATH TRACING's "Sample the sky" is saved with the user's defaults, and undo takes it back. The file handed the WebGPU
   editor's value on instead.
 
+### Added (2026-12-25, levels of detail)
+
+- **The Renderer tab's new switch "LEVELS OF DETAIL" draws far meshes with fewer triangles**, down to a sixteenth, where
+  that changes less than a pixel. It works with shared meshes, occlusion culling, MSAA and the wireframe view. Shadows
+  and ray tracing keep every triangle. It is off by default until it is measured.
+- A scene gets its levels as it loads, so load it again after switching this on. The load then takes longer, and the
+  meshes take about twice the memory.
+- OxidANT makes the levels and picks them, for both renderers ([Levels of detail](docs/source/levels-of-detail.md)).
+
 ### Changed (2026-12-25, a switch that never switched)
 
 - `third_party/CMakeLists.txt` no longer asks for `myproject_DISABLE_EXCEPTIONS`, an option this project never had. Google

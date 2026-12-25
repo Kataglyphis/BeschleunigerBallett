@@ -9,6 +9,7 @@ module;
 
 #include "renderer/CullUniforms.hpp"
 #include "renderer/FrameRetireQueue.hpp"
+#include "renderer/LevelOfDetail.hpp"
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
 
 export module kataglyphis.vulkan.occlusion_culler;
@@ -60,13 +61,15 @@ class OcclusionCuller
     /// Something for the GPU to draw, since the last prepare().
     [[nodiscard]] bool active() const { return draws && !draws->records.empty() && pyramid.depthExtent().width > 0; }
 
-    /// Before the passes, outside rendering: lists what the last frame showed. No `frustum` culls by none. False when
+    /// Before the passes, outside rendering: lists what the last frame showed. No `frustum` culls by none, and no `lod`
+    /// draws every mesh whole; the passes get the same. False when
     /// nothing was recorded and the passes must draw without the culler. The image's last frame must be done.
     [[nodiscard]] bool beginFrame(vk::CommandBuffer commandBuffer,
       uint32_t imageIndex,
       Scene &scene,
       const glm::mat4 &viewProjection,
-      const std::optional<FrustumPlanes> &frustum);
+      const std::optional<FrustumPlanes> &frustum,
+      const std::optional<LodView> &lod);
 
     /// What the next pass draws first: Early, or All after another pass of this frame, which has drawn just that.
     [[nodiscard]] DrawList firstList() const { return passCulled ? DrawList::All : DrawList::Early; }
@@ -86,6 +89,7 @@ class OcclusionCuller
       const CulledPass &pass,
       Scene &scene,
       const std::optional<FrustumPlanes> &frustum,
+      const std::optional<LodView> &lod,
       PushConstantRasterizer &pushConstant) const;
 
     /// The last recording reached the queue, or never will: only then has the GPU what it filled.
@@ -122,6 +126,7 @@ class OcclusionCuller
         uint32_t mirrored = 0;
         /// Its places' rows on the device; 0 for a mesh drawn once.
         vk::DeviceAddress placeRows = 0;
+        /// With its levels of detail, as its buffers hold them.
         uint32_t vertexCount = 0;
         uint32_t indexCount = 0;
         vk::Buffer vertices;
@@ -136,6 +141,12 @@ class OcclusionCuller
         uint32_t count = 0;
         uint32_t run = 0;
     };
+    /// Which of its mesh's places a record draws, and where that mesh's indices start in the merged buffer.
+    struct RecordSource
+    {
+        uint32_t place = 0;
+        uint32_t firstIndex = 0;
+    };
     /// One scene's draws. The geometry is every GPU-driven mesh's, copied, as one call has one vertex buffer.
     struct SceneDraws
     {
@@ -144,9 +155,8 @@ class OcclusionCuller
         uint32_t runs = 0;
         /// Their object index is the mesh's place in `meshes`.
         std::vector<CulledDraw> records;
-        /// Which of its mesh's places each record draws.
-        std::vector<uint32_t> places;
-        /// Goes up with every record a moved model changed.
+        std::vector<RecordSource> sources;
+        /// Goes up when a moved model, or another level of detail, changed a record.
         std::uint64_t revision = 0;
 
         VulkanBuffer vertices;
@@ -204,7 +214,7 @@ class OcclusionCuller
     [[nodiscard]] bool createGeometry(SceneDraws &made, vk::DeviceSize vertexBytes, vk::DeviceSize indexBytes) const;
     [[nodiscard]] std::unique_ptr<SceneDraws> planDraws(std::vector<SceneMesh> &&meshes) const;
     void createRecordBuffers(SceneDraws &made) const;
-    void updateRecords(Scene &scene) const;
+    void updateRecords(Scene &scene, const std::optional<LodView> &lod) const;
     void writeSet(uint32_t imageIndex);
     void recordFill(vk::CommandBuffer commandBuffer) const;
     void recordDispatch(vk::CommandBuffer commandBuffer, vk::Pipeline pipeline, vk::PipelineLayout layout) const;

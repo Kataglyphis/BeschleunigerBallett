@@ -42,7 +42,7 @@ class Model
     void cleanUp();
 
     /// `firstVertex` is the vertex of the caller's array that `indices` count from (Mesh's constructor); with a `batch`
-    /// the mesh's buffers are written once the batch is finished.
+    /// the mesh's buffers are written once the batch is finished. `levels` are its levels of detail, fine to coarse.
     void add_new_mesh(const std::shared_ptr<VulkanDevice> &vulkan_device,
       vk::CommandPool command_pool,
       std::span<const Vertex> vertices,
@@ -52,7 +52,8 @@ class Model
       bool double_sided = false,
       bool alpha_blended = false,
       unsigned int firstVertex = 0,
-      UploadBatch *batch = nullptr);
+      UploadBatch *batch = nullptr,
+      std::span<const MeshLevel> levels = {});
 
     /// The materials every mesh reads by the file's numbers, written once `batch` is finished; before the first mesh.
     void setMaterials(std::span<const ObjMaterial> materials, UploadBatch &batch);

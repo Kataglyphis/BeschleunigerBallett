@@ -60,6 +60,8 @@ class UserPreferences
 
     /// Reads the file, and with `takeUp` puts what it holds on screen. Returns why it does not read, else nothing.
     std::string open(bool takeUp, RenderSettings &settings, EditorLayout &layout);
+    /// Whether the file asks for levels of detail, which a scene's load builds; false without a readable one.
+    [[nodiscard]] bool wantLevelsOfDetail() const;
     PreferencesAnswer save(const RenderSettings &settings, const EditorLayout &layout);
     /// What is on screen stays; the next start is the program's own.
     PreferencesAnswer forget();

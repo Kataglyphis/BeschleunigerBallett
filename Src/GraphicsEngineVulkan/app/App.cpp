@@ -65,6 +65,11 @@ auto Kataglyphis::App::run(const AppOptions &options) -> AppOutcome
       std::make_unique<Kataglyphis::Frontend::GUI>(window.get(), settings, feedback);
     std::unique_ptr<Camera> const camera = std::make_unique<Camera>();
 
+    // The file the Rust viewer keeps them in too.
+    Kataglyphis::UserPreferences preferences{ Kataglyphis::userSettingsFolder() };
+    // The renderer's constructor begins the start-up scene's load, before the kept settings go on screen.
+    scene->setLevelChains(options.takeUserDefaults && preferences.wantLevelsOfDetail());
+
     // Declared last, so destroyed first: it drains the GPU, and the scene and GUI keep the device alive past it.
     Kataglyphis::RendererHost renderer_host{
         window.get(), scene.get(), camera.get(), gui.get(), settings, feedback, options.restart
@@ -80,8 +85,7 @@ auto Kataglyphis::App::run(const AppOptions &options) -> AppOutcome
         std::ignore = Kataglyphis::applyStartupQualityPreset(
           device->adapters(), device->adapterInUse(), settings.renderer, settings.scene);
     }
-    // The file the Rust viewer keeps them in too; they go over the preset.
-    Kataglyphis::UserPreferences preferences{ Kataglyphis::userSettingsFolder() };
+    // The kept settings go over the preset.
     Kataglyphis::startWithPreferences(preferences, options.takeUserDefaults, settings, *gui, renderer_host.renderer());
     // The app steers the scale, as Rust's does; the renderer only reads it.
     Kataglyphis::AutoRenderScale auto_render_scale;

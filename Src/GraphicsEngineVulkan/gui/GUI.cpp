@@ -25,6 +25,7 @@
 #include "gui/SceneTools.hpp"
 #include "renderer/DebugLines.hpp"
 #include "renderer/DebugView.hpp"
+#include "renderer/LevelOfDetail.hpp"
 #include "renderer/OcclusionSummary.hpp"
 #include "scene/ModelPicker.hpp"
 #include "scene/atmospheric_effects/clouds/CloudDispatch.hpp"
@@ -1890,6 +1891,10 @@ void GUI::renderRenderInspector()
       visibility.occlusion_drawn,
       visibility.occlusion_considered)
         .c_str());
+
+    const VulkanRendererInternals::LodRow &levels = VulkanRendererInternals::lodRow();
+    sectionHeader(levels.label.c_str(), "##lod", &guiRendererSharedVars.lod_enabled);
+    mutedWrappedText(levels.hint.c_str());
 
     renderDebugRows();
     renderAdapterRows();

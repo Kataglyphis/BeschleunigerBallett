@@ -111,6 +111,27 @@ TEST(SceneRestore, ADeviceThatNeedsAnotherParseReadsTheFileAgain)
       << "a parse without the BVH counts for a device that traces it";
 }
 
+// The restored scene is a load too: with the switch flipped since the first read, its meshes need their levels.
+TEST(SceneRestore, AFlippedLevelsOfDetailSwitchReadsTheFileAgain)
+{
+    const ScopedTempDir dir("restore-levels");
+    ASSERT_FALSE(dir.path().empty());
+    const std::filesystem::path copy = dir.path() / "cube.gltf";
+    std::error_code error;
+    std::filesystem::copy_file(Kataglyphis::TestSupport::oxidantGltfFixture("cube_on_plane.gltf"), copy, error);
+    ASSERT_FALSE(error) << error.message();
+    Scene scene;
+    ASSERT_TRUE(scene.add_model(modelFrom(copy.string())).has_value());
+    ASSERT_EQ(preparedRestore(scene), RestoreState::Ready);
+
+    // Gone, so a second read fails.
+    ASSERT_TRUE(std::filesystem::remove(copy, error)) << error.message();
+    scene.setLevelChains(false);
+    EXPECT_EQ(preparedRestore(scene), RestoreState::Ready) << "the switch as it was had the file read twice";
+    scene.setLevelChains(true);
+    EXPECT_EQ(preparedRestore(scene), RestoreState::Failed) << "a parse without levels counts for one with them";
+}
+
 TEST(SceneRestore, AFileThatIsGoneIsNamedWhileTheSceneStillDraws)
 {
     const ScopedTempDir dir("restore-fails");

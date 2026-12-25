@@ -229,6 +229,8 @@ struct VisibilityStats
     unsigned int meshes_total = 0;
     /// The draws the raster path recorded for the drawn ones; instances of one mesh in a row share one.
     unsigned int mesh_draw_calls = 0;
+    /// Their triangles; those that the GPU chose to draw arrive with occlusion_drawn.
+    std::uint64_t mesh_triangles = 0;
     /// Shadow casters actually drawn by the cascade pass last frame. Culled
     /// against the UNION of the cascade frusta, not the camera frustum - a
     /// caster visible to any cascade counts as drawn.
@@ -295,6 +297,8 @@ struct GUIRendererSharedVars
     bool frustum_culling_enabled = true;
     // The raster paths skip what nearer surfaces hide, drawing from the GPU's own lists; off, as in OxidANT.
     bool occlusion_culling_enabled = false;
+    // Draws far meshes with fewer triangles, from levels a scene gets if this is on as it loads; off, as in OxidANT.
+    bool lod_enabled = false;
 
     // Off by default, unlike the Rust renderer, whose forward pass always takes four.
     MsaaMode msaaMode = MsaaMode::Off;

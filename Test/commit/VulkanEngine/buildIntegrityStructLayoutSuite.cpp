@@ -277,7 +277,8 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
         { "run", offsetof(CulledDraw, run) },
         { "slot", offsetof(CulledDraw, slot) },
         { "place", offsetof(CulledDraw, place) },
-        { "placed", offsetof(CulledDraw, placed) } };
+        { "placed", offsetof(CulledDraw, placed) },
+        { "first_triangle", offsetof(CulledDraw, first_triangle) } };
     return {
         { "SceneUBO_std140",
           { { "dirLight", offsetof(SceneUBO, dirLight) },
@@ -438,7 +439,8 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
             { "objectIndex", offsetof(PushConstantRasterizer, objectIndex) },
             { "instanced", offsetof(PushConstantRasterizer, instanced) },
             { "instances", offsetof(PushConstantRasterizer, instances) },
-            { "draws", offsetof(PushConstantRasterizer, draws) } },
+            { "draws", offsetof(PushConstantRasterizer, draws) },
+            { "firstTriangle", offsetof(PushConstantRasterizer, firstTriangle) } },
           sizeof(PushConstantRasterizer),
           alignof(PushConstantRasterizer) },
         { "PushConstantPathTracing_std430",

@@ -92,6 +92,7 @@ ox::SceneSettings everySettingChanged()
           .frustum_culling = false,
           .occlusion_queries = true,
           .gpu_culling = true,
+          .levels_of_detail = true,
           .msaa = true,
           .vsync = false },
         .render_scale = { .scale = 0.5F, .auto_scale = true, .target_fps = 30.0F },
@@ -129,6 +130,8 @@ TEST(UserSettingsUnit, EverySharedSettingGoesIntoTheEngineAndBack)
     RenderSettings settings;
     EditorLayout layout = Kataglyphis::defaultEditorLayout();
     UserPreferences preferences(theirs);
+    EXPECT_TRUE(preferences.wantLevelsOfDetail()) << "the start-up scene would load without them";
+    EXPECT_FALSE(UserPreferences(ours).wantLevelsOfDetail()) << "no file asks for nothing";
     EXPECT_EQ(preferences.open(true, settings, layout), "");
     EXPECT_EQ(settings.renderer.rasterizationMode, RasterizationMode::Deferred);
     EXPECT_EQ(settings.renderer.tonemapper, Tonemapper::PbrNeutral);

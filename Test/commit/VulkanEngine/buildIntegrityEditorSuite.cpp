@@ -799,6 +799,27 @@ TEST(BuildIntegrity, TheOcclusionRowAndTextsAreTheRustEditors)
     EXPECT_EQ(Kataglyphis::occlusionSummary(false, 3U, 27U), match[1].str());
 }
 
+// Rust's switch for the levels of detail, at the same place and with the shared texts; both editors start with it off.
+TEST(BuildIntegrity, TheLevelsOfDetailSwitchIsTheRustEditors)
+{
+    const fs::path crates = repoRoot() / "third_party" / "OxidANT" / "crates";
+    if (!sourceExists(crates)) { GTEST_SKIP() << "the OxidANT submodule is not checked out here"; }
+    const auto inspector =
+      readFileText(crates / "webgpu_renderer" / "src" / "ui" / "editor" / "inspector" / "renderer.rs");
+    const auto gui = readFileText(repoRoot() / "Src" / "GraphicsEngineVulkan" / "gui" / "GUI.cpp");
+    ASSERT_TRUE(inspector && gui) << "could not read the editors' sources";
+    EXPECT_TRUE(std::regex_search(*inspector,
+      std::regex(R"re(section_header\(ui, lod::LABEL, Some\(&mut settings\.lod_enabled\)\);\s*)re"
+                 R"re(muted_wrapped\(ui, lod::HINT\);)re")))
+      << "the Rust editor's switch moved - the scan broke";
+    EXPECT_TRUE(std::regex_search(*gui,
+      std::regex(R"re(sectionHeader\(levels\.label\.c_str\(\), "##lod", &guiRendererSharedVars\.lod_enabled\);\s*)re"
+                 R"re(mutedWrappedText\(levels\.hint\.c_str\(\)\);)re")))
+      << "the Renderer tab has no switch with the shared title and hint";
+    EXPECT_LT(gui->find("sectionHeader(\"OCCLUSION CULLING\")"), gui->find("&guiRendererSharedVars.lod_enabled"));
+    EXPECT_FALSE(Kataglyphis::VulkanRendererInternals::FrontendShared::GUIRendererSharedVars{}.lod_enabled);
+}
+
 // Rust's render_scale() rows, their hover texts, bindings and disabled states, and its two texts with values filled in.
 TEST(BuildIntegrity, TheRenderScaleRowsAndTextsAreTheRustEditors)
 {

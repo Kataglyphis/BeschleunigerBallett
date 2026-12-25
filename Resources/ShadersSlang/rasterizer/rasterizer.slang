@@ -65,13 +65,14 @@ IndirectVsOut vs_indirect(
     IndirectVsOut o;
     o.surface = raster_geometry_vs(globalUBO, own, 0u, positions, normal, color, tex_coords, tangent, tex_coords1);
     o.objectIndex = own.objectIndex;
+    o.firstTriangle = own.firstTriangle;
     return o;
 }
 
-float4 shaded(RasterVsOut In, uint objectIndex, uint primitiveID, bool isFrontFace)
+float4 shaded(RasterVsOut In, uint objectIndex, uint triangleIndex, bool isFrontFace)
 {
     ObjectDescription obj = fetch_object_description(objectIndex);
-    ObjMaterial material = fetch_material(obj, primitiveID);
+    ObjMaterial material = fetch_material(obj, triangleIndex);
 
     float3 L = normalize(-sceneUBO.dirLight.direction.xyz);
     // Only doubleSided materials and an unsure winding disable culling (MeshDrawRecorder.cpp).
@@ -184,19 +185,19 @@ float4 fs_wire() : SV_Target
 [shader("fragment")]
 float4 fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, bool isFrontFace : SV_IsFrontFace) : SV_Target
 {
-    return shaded(In, pc_raster.objectIndex, primitiveID, isFrontFace);
+    return shaded(In, pc_raster.objectIndex, pc_raster.firstTriangle + primitiveID, isFrontFace);
 }
 
 [shader("fragment")]
 float4 fs_indirect(IndirectVsOut In, uint primitiveID : SV_PrimitiveID, bool isFrontFace : SV_IsFrontFace) : SV_Target
 {
-    return shaded(In.surface, In.objectIndex, primitiveID, isFrontFace);
+    return shaded(In.surface, In.objectIndex, In.firstTriangle + primitiveID, isFrontFace);
 }
 
-void discard_masked_out(RasterVsOut In, uint objectIndex, uint primitiveID)
+void discard_masked_out(RasterVsOut In, uint objectIndex, uint triangleIndex)
 {
     ObjectDescription obj = fetch_object_description(objectIndex);
-    ObjMaterial material = fetch_material(obj, primitiveID);
+    ObjMaterial material = fetch_material(obj, triangleIndex);
     float mipBias = sceneUBO.screenOcclusion.w;
     float sampledAlpha = In.fragmentColor.a;
     if (material.alphaTextureID >= 0)
@@ -210,11 +211,11 @@ void discard_masked_out(RasterVsOut In, uint objectIndex, uint primitiveID)
 [shader("fragment")]
 void fs_depth_prepass(RasterVsOut In, uint primitiveID : SV_PrimitiveID)
 {
-    discard_masked_out(In, pc_raster.objectIndex, primitiveID);
+    discard_masked_out(In, pc_raster.objectIndex, pc_raster.firstTriangle + primitiveID);
 }
 
 [shader("fragment")]
 void fs_depth_prepass_indirect(IndirectVsOut In, uint primitiveID : SV_PrimitiveID)
 {
-    discard_masked_out(In.surface, In.objectIndex, primitiveID);
+    discard_masked_out(In.surface, In.objectIndex, In.firstTriangle + primitiveID);
 }

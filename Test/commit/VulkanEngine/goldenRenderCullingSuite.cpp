@@ -41,32 +41,6 @@ using Kataglyphis::VulkanRendererInternals::OcclusionCuller;
 
 namespace {
 
-// More than the swapchain's images, whose newest finished frame the counts come from.
-constexpr int COUNTED_FRAMES = 8;
-
-struct RasterPath
-{
-    const char *name;
-    RasterizationMode mode;
-    float ssao;
-    MsaaMode msaa;
-};
-constexpr std::array<RasterPath, 5> RASTER_PATHS = { {
-  { "forward", RasterizationMode::Forward, 0.0F, MsaaMode::Off },
-  { "forward over SSAO's prepass", RasterizationMode::Forward, 0.7F, MsaaMode::Off },
-  { "forward at four samples", RasterizationMode::Forward, 0.0F, MsaaMode::Four },
-  { "forward at four samples with SSAO", RasterizationMode::Forward, 0.7F, MsaaMode::Four },
-  { "deferred", RasterizationMode::Deferred, 0.0F, MsaaMode::Off },
-} };
-
-void draw_by(EngineHarness &harness, const RasterPath &path)
-{
-    auto &renderer_vars = harness.useForwardRaster();
-    renderer_vars.rasterizationMode = path.mode;
-    renderer_vars.ssao_strength = path.ssao;
-    renderer_vars.msaaMode = path.msaa;
-}
-
 bool draws_a_prepass(const RasterPath &path) { return path.mode == RasterizationMode::Forward && path.ssao > 0.0F; }
 
 constexpr std::size_t HIDDEN_COLUMNS = 6;
@@ -74,9 +48,6 @@ constexpr std::size_t HIDDEN_ROWS = 4;
 constexpr std::size_t HIDDEN_CARDS = HIDDEN_COLUMNS * HIDDEN_ROWS;
 constexpr unsigned int OPAQUE_CARDS = HIDDEN_CARDS + 3U;
 constexpr float WALL_DISTANCE = 10.0F;
-
-nlohmann::json upright_card(const glm::vec3 &centre, float side)
-{ return card_node(centre, glm::vec3(side, 0.0F, 0.0F), glm::vec3(0.0F, side, 0.0F)); }
 
 // A wall with a card on either side, 24 cards behind it and glass before it; every other hidden card has one side.
 std::optional<GltfVariant> write_wall_scene(bool with_wall = true, bool lit = false)
@@ -121,42 +92,6 @@ void look_from(EngineHarness &harness, float degrees)
     harness.camera->set_orientation(-90.0F - degrees, 0.0F);
 }
 
-std::size_t pixels_apart(const std::vector<uint8_t> &a, const std::vector<uint8_t> &b)
-{
-    if (a.empty() || a.size() != b.size()) { return std::max<std::size_t>(a.size(), 1U); }
-    std::size_t apart = 0;
-    for (std::size_t pixel = 0; pixel < a.size() / 4U; ++pixel) {
-        if (channel_delta(a, b, pixel) != 0) { ++apart; }
-    }
-    return apart;
-}
-
-std::vector<uint8_t> frame_of(EngineHarness &harness)
-{
-    uint32_t width = 0;
-    uint32_t height = 0;
-    return harness.capture_frame(width, height);
-}
-
-std::string base64(std::span<const float> values)
-{
-    constexpr std::string_view DIGITS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    const std::span<const std::byte> bytes = std::as_bytes(values);
-    std::string text;
-    for (std::size_t first = 0; first < bytes.size(); first += 3U) {
-        uint32_t three = 0;
-        for (std::size_t i = 0; i < 3U; ++i) {
-            const std::byte next = first + i < bytes.size() ? bytes[first + i] : std::byte{ 0 };
-            three = (three << 8U) | std::to_integer<uint32_t>(next);
-        }
-        for (std::size_t digit = 0; digit < 4U; ++digit) {
-            const bool written = first + digit <= bytes.size();
-            text += written ? DIGITS[(three >> (18U - 6U * digit)) & 63U] : '=';
-        }
-    }
-    return text;
-}
-
 // A sheet of `quads` squared quads at `side` squared places that fill the view, 4 units from a wall on one side.
 std::optional<GltfVariant> write_sheets(std::size_t quads, std::size_t side)
 {
@@ -184,8 +119,9 @@ std::optional<GltfVariant> write_sheets(std::size_t quads, std::size_t side)
             }
         }
         const std::size_t bytes = corners.size() * sizeof(float);
+        const std::string encoded = base64(std::as_bytes(std::span(corners)));
         gltf["buffers"].push_back(
-          { { "byteLength", bytes }, { "uri", "data:application/octet-stream;base64," + base64(corners) } });
+          { { "byteLength", bytes }, { "uri", "data:application/octet-stream;base64," + encoded } });
         gltf["bufferViews"].push_back({ { "buffer", gltf["buffers"].size() - 1U }, { "byteLength", bytes } });
         gltf["accessors"].push_back({ { "bufferView", gltf["bufferViews"].size() - 1U },
           { "componentType", 5126 },

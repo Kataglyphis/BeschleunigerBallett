@@ -209,7 +209,8 @@ RestoreState Scene::parseAgain(const GltfLoadOptions &options)
 {
     // A scene that changed since the parses began is parsed again, and so is one for a device that needs another parse.
     const bool same_options = restoreOptions.blocks == options.blocks && restoreOptions.traceBvh == options.traceBvh
-                              && restoreOptions.shareMeshes == options.shareMeshes;
+                              && restoreOptions.shareMeshes == options.shareMeshes
+                              && restoreOptions.levelChains == options.levelChains;
     const bool same_files = restorePending
                             || std::ranges::equal(
                               model_list,

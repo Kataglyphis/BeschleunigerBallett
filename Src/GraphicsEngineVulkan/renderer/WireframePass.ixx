@@ -6,6 +6,7 @@ module;
 #include <span>
 #include <vector>
 
+#include "renderer/LevelOfDetail.hpp"
 #include <vulkan/vulkan.hpp>
 
 export module kataglyphis.vulkan.wireframe_pass;
@@ -32,17 +33,17 @@ class WireframePass
       vk::Format depthFormat);
     void shaderHotReload(std::span<const vk::DescriptorSetLayout> descriptorSetLayouts);
 
-    // One mesh's lines in the shared index buffer.
+    // The lines of a mesh or of one of its levels of detail in the shared index buffer.
     struct EdgeRange
     {
         uint32_t firstIndex = 0;
         uint32_t indexCount = 0;
     };
-    // Every mesh's lines, by the flat index the object descriptions have.
+    // Every mesh's lines, by the flat index the object descriptions have, then by its level of detail.
     struct Edges
     {
         VulkanBuffer indices;
-        std::vector<EdgeRange> ranges;
+        std::vector<std::vector<EdgeRange>> ranges;
     };
 
     [[nodiscard]] bool hasEdges() const { return edges != nullptr; }
@@ -51,11 +52,12 @@ class WireframePass
     // Handed out, so the frames in flight that still draw them can finish first.
     [[nodiscard]] std::shared_ptr<Edges> takeEdges();
 
-    // Inside a pass of init()'s formats at `samples` with the scene's depth attached, which the lines test and never write.
+    // Inside a pass of init()'s formats at `samples` with the depth attached; `lod` is what the faces were drawn with.
     void recordCommands(vk::CommandBuffer commandBuffer,
       Kataglyphis::Scene &scene,
       std::span<const vk::DescriptorSet> descriptorSets,
       const std::optional<FrustumPlanes> &cameraFrustum,
+      const std::optional<LodView> &lod,
       vk::SampleCountFlagBits samples);
 
     void cleanUp();

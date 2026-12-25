@@ -17,6 +17,8 @@ struct PushConstantRasterizer
     uint64_t instances = 0;
     // The address of CullUniforms.hpp's CulledDraw records, which an indirect call's draws read instead of the above.
     uint64_t draws = 0;
+    // Where the draw's triangles start in its mesh's material ids: a level of detail's lie behind the whole mesh's.
+    uint firstTriangle = 0;
 };
 
 }// namespace Kataglyphis::VulkanRendererInternals

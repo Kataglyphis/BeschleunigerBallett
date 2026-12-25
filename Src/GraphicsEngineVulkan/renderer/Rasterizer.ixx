@@ -1,9 +1,11 @@
 module;
+#include <cstdint>
 #include <functional>
 #include <optional>
 
 #include "renderer/CullUniforms.hpp"
 #include "renderer/FrameRetireQueue.hpp"
+#include "renderer/LevelOfDetail.hpp"
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
 #include <glm/glm.hpp>
 #include <memory>
@@ -111,6 +113,7 @@ class Rasterizer
     /// the SHADOW pass must do exactly that: geometry behind or beside the
     /// camera still casts into view, so culling casters by the camera frustum
     /// deletes shadows rather than saving work.
+    /// `lod` picks each mesh's level of detail; without it every mesh is drawn whole.
     /// `eye` orders the glTF BLEND meshes, drawn after the opaque ones, back to front.
     /// `drawSky` records the sky between the two, inside the pass, with its depth attached.
     /// `sceneColor` is the HDR target every frame in flight shares, so its barrier waits out the last frame's reads.
@@ -131,6 +134,7 @@ class Rasterizer
       std::span<const vk::DescriptorSet> descriptorSets,
       const glm::vec3 &eye,
       const std::optional<FrustumPlanes> &cameraFrustum = std::nullopt,
+      const std::optional<LodView> &lod = std::nullopt,
       const std::function<void(vk::CommandBuffer)> &drawSky = {},
       bool depthFromPrepass = false,
       OcclusionCuller *culler = nullptr,
@@ -147,6 +151,7 @@ class Rasterizer
       Kataglyphis::Scene *scene,
       std::span<const vk::DescriptorSet> descriptorSets,
       const std::optional<FrustumPlanes> &cameraFrustum = std::nullopt,
+      const std::optional<LodView> &lod = std::nullopt,
       OcclusionCuller *culler = nullptr);
 
     /// Meshes drawn / considered by the most recent recordCommands call; the culler counts what the GPU drew.
@@ -156,6 +161,7 @@ class Rasterizer
     unsigned int getMeshesConsidered() const { return meshesConsidered; }
     /// The draws that took: a shared mesh's visible instances in a row are one.
     unsigned int getDrawCalls() const { return drawCalls; }
+    std::uint64_t getTrianglesDrawn() const { return trianglesDrawn; }
     /// Meshes drawn by the most recent recordDepthPrepass call, counted like getMeshesDrawn().
     unsigned int getPrepassMeshesDrawn() const { return prepassMeshesDrawn; }
 
@@ -182,6 +188,7 @@ class Rasterizer
     unsigned int meshesDrawn{ 0 };
     unsigned int meshesConsidered{ 0 };
     unsigned int drawCalls{ 0 };
+    std::uint64_t trianglesDrawn{ 0 };
     unsigned int prepassMeshesDrawn{ 0 };
     std::shared_ptr<VulkanDevice> device{ nullptr };
 
@@ -242,6 +249,7 @@ class Rasterizer
       Kataglyphis::Scene *scene,
       std::span<const vk::DescriptorSet> descriptorSets,
       const std::optional<FrustumPlanes> &cameraFrustum,
+      const std::optional<LodView> &lod,
       const OcclusionCuller *culler);
     void createPushConstantRange();
 };

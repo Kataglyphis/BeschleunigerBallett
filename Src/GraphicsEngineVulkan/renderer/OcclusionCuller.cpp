@@ -24,6 +24,7 @@ module;
 #include "oxidant_bridge/occlusion.h"
 #include "renderer/CullUniforms.hpp"
 #include "renderer/FrameRetireQueue.hpp"
+#include "renderer/LevelOfDetail.hpp"
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
 #include "scene/MeshInstances.hpp"
 #include "vulkan_base/PhysicalDeviceChoices.hpp"
@@ -111,12 +112,11 @@ void recordListsReused(vk::CommandBuffer commandBuffer)
 uint32_t clampedToU32(vk::DeviceSize number)
 { return static_cast<uint32_t>(std::min<vk::DeviceSize>(number, std::numeric_limits<uint32_t>::max())); }
 
-// The box the CPU's path culls a place by; unknown for a mesh that is gone.
-Kataglyphis::AABB placeBounds(const Kataglyphis::Mesh *mesh, const glm::mat4 &model, uint32_t place)
+// Where a mesh of a model stands at one of its places.
+glm::mat4 placedAt(const Kataglyphis::Mesh &mesh, const glm::mat4 &model, uint32_t place)
 {
-    if (mesh == nullptr) { return Kataglyphis::AABB{ glm::vec3(1.0F), glm::vec3(-1.0F) }; }
-    const std::span<const glm::mat4> places = mesh->getInstances().places;
-    return Kataglyphis::transformAABB(places.empty() ? model : model * places[place], mesh->getOwnBounds());
+    const std::span<const glm::mat4> places = mesh.getInstances().places;
+    return places.empty() ? model : model * places[place];
 }
 
 // `largest` bytes of each merged buffer at most; what does not fit the CPU draws.
@@ -245,8 +245,8 @@ auto Kataglyphis::VulkanRendererInternals::OcclusionCuller::meshesOf(Scene &scen
             if (mesh->isAlphaBlended() || !mesh->getVertexBuffer()) { continue; }
             entry.gpuDriven = k + posed < mesh_count;
             entry.culling = meshCulling(mesh, model_face);
-            entry.vertexCount = mesh->getVertexCount();
-            entry.indexCount = mesh->getIndexCount();
+            entry.vertexCount = mesh->getStoredVertexCount();
+            entry.indexCount = mesh->getStoredIndexCount();
             entry.vertices = mesh->getVertexBuffer();
             entry.indices = mesh->getIndexBuffer();
         }
@@ -323,8 +323,6 @@ auto Kataglyphis::VulkanRendererInternals::OcclusionCuller::planDraws(std::vecto
             const bridge::PlannedDraw &draw = plan.draws[std::size_t{ step.first } + slot];
             const SceneMesh &mesh = made->meshes[draw.mesh];
             CulledDraw record{};
-            record.index_count = mesh.indexCount;
-            record.first_index = draw.first_index;
             record.vertex_offset = draw.vertex_offset;
             record.object_index = draw.mesh;
             record.run = step.run;
@@ -334,7 +332,7 @@ auto Kataglyphis::VulkanRendererInternals::OcclusionCuller::planDraws(std::vecto
                 record.placed = 1;
             }
             made->records.push_back(record);
-            made->places.push_back(draw.place);
+            made->sources.push_back(RecordSource{ .place = draw.place, .firstIndex = draw.first_index });
         }
     }
 
@@ -421,21 +419,38 @@ std::shared_ptr<void> Kataglyphis::VulkanRendererInternals::OcclusionCuller::rel
     return std::make_shared<Replaced>(Replaced{ std::shared_ptr<void>(std::move(draws)), pyramid.takePicture() });
 }
 
-void Kataglyphis::VulkanRendererInternals::OcclusionCuller::updateRecords(Scene &scene) const
+void Kataglyphis::VulkanRendererInternals::OcclusionCuller::updateRecords(Scene &scene,
+  const std::optional<LodView> &lod) const
 {
-    bool moved = false;
+    bool changed = false;
     for (std::size_t i = 0; i < draws->records.size(); ++i) {
         CulledDraw &record = draws->records[i];
+        const RecordSource &source = draws->sources[i];
         const SceneMesh &drawn = draws->meshes[record.object_index];
+        const Mesh *const mesh = scene.findMesh(drawn.model, drawn.mesh);
         const glm::mat4 model = scene.getModelMatrix(drawn.model);
-        if (draws->revision > 0 && record.model == model) { continue; }
-        record.model = model;
-        const AABB box = placeBounds(scene.findMesh(drawn.model, drawn.mesh), model, draws->places[i]);
-        record.box_min = box.min;
-        record.box_max = box.max;
-        moved = true;
+        if (draws->revision == 0 || record.model != model) {
+            // The box the CPU's path culls a place by; unknown for a mesh that is gone.
+            const AABB box = mesh != nullptr ? transformAABB(placedAt(*mesh, model, source.place), mesh->getOwnBounds())
+                                             : AABB{ glm::vec3(1.0F), glm::vec3(-1.0F) };
+            record.model = model;
+            record.box_min = box.min;
+            record.box_max = box.max;
+            changed = true;
+        }
+        if (mesh == nullptr) { continue; }
+        const AABB box{ record.box_min, record.box_max };
+        const uint32_t level = lod.has_value() ? levelOf(lod, *mesh, placedAt(*mesh, model, source.place), box) : 0;
+        const MeshSlice slice = mesh->getSlice(level);
+        // No two levels start at one index, and the first frame finds no count.
+        if (record.index_count != slice.indexCount || record.first_index != source.firstIndex + slice.firstIndex) {
+            record.index_count = slice.indexCount;
+            record.first_index = source.firstIndex + slice.firstIndex;
+            record.first_triangle = slice.firstTriangle;
+            changed = true;
+        }
     }
-    if (moved) { ++draws->revision; }
+    if (changed) { ++draws->revision; }
 }
 
 void Kataglyphis::VulkanRendererInternals::OcclusionCuller::writeSet(uint32_t imageIndex)
@@ -458,7 +473,8 @@ void Kataglyphis::VulkanRendererInternals::OcclusionCuller::recordFill(vk::Comma
       kTransfer,
       vk::AccessFlagBits2::eTransferRead | vk::AccessFlagBits2::eTransferWrite);
     std::optional<uint32_t> copied;
-    for (const CulledDraw &record : draws->records) {
+    for (std::size_t i = 0; i < draws->records.size(); ++i) {
+        const CulledDraw &record = draws->records[i];
         // The records of one mesh follow each other and share its geometry.
         if (copied == record.object_index) { continue; }
         copied = record.object_index;
@@ -468,7 +484,7 @@ void Kataglyphis::VulkanRendererInternals::OcclusionCuller::recordFill(vk::Comma
             vk::DeviceSize{ mesh.vertexCount } * sizeof(Vertex) };
         commandBuffer.copyBuffer(mesh.vertices, draws->vertices.getBuffer(), 1, &vertices);
         const vk::BufferCopy indices{ 0,
-            vk::DeviceSize{ record.first_index } * sizeof(uint32_t),
+            vk::DeviceSize{ draws->sources[i].firstIndex } * sizeof(uint32_t),
             vk::DeviceSize{ mesh.indexCount } * sizeof(uint32_t) };
         commandBuffer.copyBuffer(mesh.indices, draws->indices.getBuffer(), 1, &indices);
     }
@@ -495,14 +511,15 @@ bool Kataglyphis::VulkanRendererInternals::OcclusionCuller::beginFrame(vk::Comma
   uint32_t imageIndex,
   Scene &scene,
   const glm::mat4 &viewProjection,
-  const std::optional<FrustumPlanes> &frustum)
+  const std::optional<FrustumPlanes> &frustum,
+  const std::optional<LodView> &lod)
 {
     if (!active() || imageIndex >= imageCount() || imageIndex >= descriptors.sets().size()) { return false; }
     frameImage = imageIndex;
     passCulled = false;
     debug::ScopedCmdLabel const label(commandBuffer, "occlusion cull", { 0.35F, 0.55F, 0.35F, 1.0F });
 
-    updateRecords(scene);
+    updateRecords(scene, lod);
     if (draws->recordRevisions[imageIndex] != draws->revision) {
         std::memcpy(draws->recordBuffers[imageIndex].getMappedData(),
           draws->records.data(),
@@ -605,9 +622,10 @@ auto Kataglyphis::VulkanRendererInternals::OcclusionCuller::recordDraws(vk::Comm
   const CulledPass &pass,
   Scene &scene,
   const std::optional<FrustumPlanes> &frustum,
+  const std::optional<LodView> &lod,
   PushConstantRasterizer &pushConstant) const -> MeshDrawStats
 {
-    MeshDrawStats stats{ 0, 0, 0 };
+    MeshDrawStats stats{ 0, 0, 0, 0 };
     for (const SceneMesh &mesh : draws->meshes) { stats.considered += mesh.places; }
     PushConstantRasterizer shared = pushConstant;
     shared.draws =
@@ -641,6 +659,7 @@ auto Kataglyphis::VulkanRendererInternals::OcclusionCuller::recordDraws(vk::Comm
           scene.getModelMatrix(place.model),
           step.first,
           frustum,
+          lod,
           pushConstant,
           stats);
         indirect_bound = false;

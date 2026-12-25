@@ -6,6 +6,7 @@ module;
 #include "renderer/DebugLines.hpp"
 #include "renderer/DebugView.hpp"
 #include "renderer/FrameRetireQueue.hpp"
+#include "renderer/LevelOfDetail.hpp"
 #include "renderer/PathTracingHistory.hpp"
 #include "renderer/TemporalScene.hpp"
 #include "scene/light/punctual_light/TileLightGrid.hpp"
@@ -538,6 +539,8 @@ class VulkanRenderer
     void recordTemporalStage(const RenderStageFrame &frame);
     /// What this frame culls by: what the camera sees, or saw as the debug lines held it; none while culling is off.
     [[nodiscard]] std::optional<FrustumPlanes> cameraFrustum() const;
+    /// What this frame picks the levels of detail by; none while the switch is off.
+    [[nodiscard]] std::optional<Kataglyphis::VulkanRendererInternals::LodView> levelView() const;
     void recordPostStage(const RenderStageFrame &frame);
     // The one rule post and the fxaa stage decide this frame's target by.
     [[nodiscard]] bool fxaaFiltersFrame(const RenderStageFrame &frame) const;

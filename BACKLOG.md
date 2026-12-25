@@ -144,9 +144,8 @@ New in both:
 - [b] `Shared` **Keep punctual shadow cubes whose light and casters did not change** (L, plan X10;
   **measure first**). A fingerprint per slot; C++ tracks the layout per slot instead of discarding the
   whole cube array every frame.
-- [b] `C++` **LOD chains at load time from Rust's QEM** (L, plan B11; per-level material ids first).
-  Harden `qem.rs` (`remap[i]` panics on bad indices), return each level's error, pick the level by
-  screen-space error at draw time; shadows and BLAS keep full detail.
+- [b] `Shared` **Time the levels of detail on the host** (S; **waits for a host run**). Off by default in both renderers
+  until a larger scene is measured with them and without them ([the page](docs/source/levels-of-detail.md)).
 - [b] `C++` **Time occlusion culling on the host** (S; **waits for a host run**). Off by default until a frame of the
   larger scenes is measured with it and without it ([the page](docs/source/occlusion-culling.md)). The limit of 1024
   places a mesh is a guess for a real GPU too: `DISABLED_PlacesSweepTimesRecordsAgainstAnInstancedDraw` times it.

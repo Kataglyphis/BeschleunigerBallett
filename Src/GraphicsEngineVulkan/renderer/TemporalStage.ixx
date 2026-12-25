@@ -10,6 +10,7 @@ module;
 #include <glm/glm.hpp>
 
 #include "renderer/FrameRetireQueue.hpp"
+#include "renderer/LevelOfDetail.hpp"
 #include "renderer/TemporalScene.hpp"
 #include "renderer/TemporalView.hpp"
 
@@ -51,6 +52,7 @@ struct TemporalMeshes
 {
     const Kataglyphis::Scene &scene;
     const std::optional<FrustumPlanes> &frustum;
+    const std::optional<LodView> &lod;
     // The frame's own, with its jitter.
     glm::mat4 viewProjection{ 1.0F };
     // A clip posed the meshes in this frame.

@@ -50,7 +50,8 @@ holds the model matrix and the object index, and the push constants carry the re
 
 A record is a mesh at one place. A mesh with several ([instancing](model-loading.md)) has one copy of its geometry and a
 record a place, which names the place's matrix, so a wall hides some of them and not the others. Mirrored places turn the
-front face over and are calls of their own.
+front face over and are calls of their own. A record also says which [level of detail](levels-of-detail.md) it draws.
+The CPU writes it again when the camera's distance asks for another.
 
 | Device | Draws with |
 | --- | --- |

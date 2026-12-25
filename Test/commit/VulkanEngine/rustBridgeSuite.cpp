@@ -23,6 +23,7 @@
 #include "oxidant_bridge/diagnostics.h"
 #include "renderer/DebugLines.hpp"
 #include "renderer/DebugView.hpp"
+#include "renderer/LevelOfDetail.hpp"
 #include "temp_files.hpp"
 
 import kataglyphis.vulkan.gltf_loader;
@@ -120,6 +121,40 @@ TEST(RustBridgeUnit, TheDebugLinesComeWithTheirBitsLabelsAndHints)
         EXPECT_TRUE(hasLines(sets, rows[index].set));
     }
     EXPECT_EQ(withLines(sets, DebugLineSet::Boxes, false), 14U) << "one switch leaves the others alone";
+}
+
+TEST(RustBridgeUnit, TheLevelsOfDetailHaveATitleAndSayThatASceneNeedsALoad)
+{
+    const auto &row = Kataglyphis::VulkanRendererInternals::lodRow();
+    EXPECT_EQ(row.label, "LEVELS OF DETAIL");
+    EXPECT_NE(row.hint.find("load it again"), std::string::npos) << row.hint;
+}
+
+// OxidANT's rule with the renderer's own matrices: Vulkan's y points down, and a place may enlarge its mesh.
+TEST(RustBridgeUnit, ALevelOfDetailIsPickedByThePixelsItsErrorCovers)
+{
+    using namespace Kataglyphis::VulkanRendererInternals;
+    glm::mat4 projection = glm::perspective(glm::radians(90.0F), 1.5F, 0.1F, 100.0F);
+    projection[1][1] *= -1.0F;
+    const LodView view = lodView(glm::vec3(1.0F, 2.0F, 3.0F), projection, 1000U);
+    EXPECT_EQ(view.eye, glm::vec3(1.0F, 2.0F, 3.0F));
+    EXPECT_NEAR(view.focalPx, 500.0F, 1e-3F) << "half the height, at 90 degrees";
+
+    const std::array errors = { 0.01F, 0.02F, 0.04F };
+    const auto at = [&](float distance, const glm::mat4 &placed) {
+        const glm::vec3 nearest = view.eye - glm::vec3(0.0F, 0.0F, distance);
+        return pickLevel(
+          view, nearest - glm::vec3(1.0F, 1.0F, 2.0F), nearest + glm::vec3(1.0F, 1.0F, 0.0F), placed, errors);
+    };
+    const glm::mat4 as_it_is(1.0F);
+    EXPECT_EQ(at(4.9F, as_it_is), 0U);
+    EXPECT_EQ(at(5.1F, as_it_is), 1U);
+    EXPECT_EQ(at(10.1F, as_it_is), 2U);
+    EXPECT_EQ(at(20.1F, as_it_is), 3U);
+    // The columns cross as columns: a move is no scale.
+    EXPECT_EQ(at(10.1F, glm::translate(as_it_is, glm::vec3(50.0F, 0.0F, 0.0F))), 2U);
+    EXPECT_EQ(at(10.1F, glm::scale(as_it_is, glm::vec3(1.0F, 2.0F, 1.0F))), 1U);
+    EXPECT_EQ(pickLevel(view, glm::vec3(200.0F), glm::vec3(201.0F), as_it_is, {}), 0U) << "a mesh without levels";
 }
 
 // What each kind takes from its frame, and that a matrix crosses column by column.

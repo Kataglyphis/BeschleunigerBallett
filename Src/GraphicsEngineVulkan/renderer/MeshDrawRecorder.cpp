@@ -10,6 +10,7 @@ module;
 
 #include "ObjectDescription.hpp"
 #include "common/host_device_shared_vars.hpp"
+#include "renderer/LevelOfDetail.hpp"
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
 #include "scene/MeshInstances.hpp"
 
@@ -54,12 +55,23 @@ namespace {
 }// namespace
 }// namespace Kataglyphis::VulkanRendererInternals
 
+uint32_t Kataglyphis::VulkanRendererInternals::levelOf(const std::optional<LodView> &lod,
+  const Mesh &mesh,
+  const glm::mat4 &placed,
+  const AABB &worldBounds)
+{
+    // A box that is none has no distance.
+    if (!lod.has_value() || !worldBounds.isValid()) { return 0; }
+    return pickLevel(*lod, worldBounds.min, worldBounds.max, placed, mesh.getLevelErrors());
+}
+
 void Kataglyphis::VulkanRendererInternals::setDrawConstants(PushConstantRasterizer &pushConstant, const MeshDraw &draw)
 {
     pushConstant.model = draw.model;
     pushConstant.objectIndex = draw.objectIndex;
     pushConstant.instanced = draw.instances != 0 ? 1U : 0U;
     pushConstant.instances = draw.instances;
+    pushConstant.firstTriangle = draw.slice.firstTriangle;
 }
 
 vk::FrontFace Kataglyphis::VulkanRendererInternals::modelFrontFace(const glm::mat4 &modelMatrix)
@@ -96,6 +108,7 @@ void Kataglyphis::VulkanRendererInternals::recordMeshDraws(vk::CommandBuffer com
   const glm::mat4 &modelMatrix,
   uint32_t objectIndex,
   const std::optional<FrustumPlanes> &cameraFrustum,
+  const std::optional<LodView> &lod,
   PushConstantRasterizer &pushConstant,
   MeshDrawStats &stats)
 {
@@ -114,6 +127,7 @@ void Kataglyphis::VulkanRendererInternals::recordMeshDraws(vk::CommandBuffer com
           pushMeshConstantsAndCulling(
             commandBuffer, pipelineLayout, pushConstantStages, pushConstant, draw, front_face);
       },
+      lod,
       stats);
 }
 
@@ -146,6 +160,7 @@ Kataglyphis::VulkanRendererInternals::MeshDrawStats Kataglyphis::VulkanRendererI
   vk::ShaderStageFlags pushConstantStages,
   Kataglyphis::Scene *scene,
   const std::optional<FrustumPlanes> &cameraFrustum,
+  const std::optional<LodView> &lod,
   PushConstantRasterizer &pushConstant,
   MeshChoice choice)
 {
@@ -164,7 +179,8 @@ Kataglyphis::VulkanRendererInternals::MeshDrawStats Kataglyphis::VulkanRendererI
       [&](const MeshDraw &draw) {
           pushMeshConstantsAndCulling(
             commandBuffer, pipelineLayout, pushConstantStages, pushConstant, draw, front_face);
-      });
+      },
+      lod);
 }
 
 bool Kataglyphis::VulkanRendererInternals::sceneHasLayeredMesh(Kataglyphis::Scene *scene)
@@ -187,6 +203,7 @@ void Kataglyphis::VulkanRendererInternals::sortBackToFront(std::vector<BlendDraw
 std::vector<Kataglyphis::VulkanRendererInternals::BlendDraw> Kataglyphis::VulkanRendererInternals::collectBlendDraws(
   Kataglyphis::Scene *scene,
   const std::optional<FrustumPlanes> &cameraFrustum,
+  const std::optional<LodView> &lod,
   const glm::vec3 &eye)
 {
     std::vector<BlendDraw> draws;
@@ -209,8 +226,12 @@ std::vector<Kataglyphis::VulkanRendererInternals::BlendDraw> Kataglyphis::Vulkan
                 const glm::vec3 centre =
                   worldBounds.isValid() ? (worldBounds.min + worldBounds.max) * 0.5F : glm::vec3(placed[3]);
                 const glm::vec3 toCentre = centre - eye;
-                draws.push_back(
-                  BlendDraw{ m, k, object_index, glm::dot(toCentre, toCentre), static_cast<uint32_t>(place) });
+                draws.push_back(BlendDraw{ .modelIndex = m,
+                  .meshIndex = k,
+                  .objectIndex = object_index,
+                  .distanceSquared = glm::dot(toCentre, toCentre),
+                  .place = static_cast<uint32_t>(place),
+                  .slice = mesh->getSlice(levelOf(lod, *mesh, placed, worldBounds)) });
             }
         }
     }
@@ -218,14 +239,14 @@ std::vector<Kataglyphis::VulkanRendererInternals::BlendDraw> Kataglyphis::Vulkan
     return draws;
 }
 
-unsigned int Kataglyphis::VulkanRendererInternals::recordBlendDraws(vk::CommandBuffer commandBuffer,
+auto Kataglyphis::VulkanRendererInternals::recordBlendDraws(vk::CommandBuffer commandBuffer,
   vk::PipelineLayout pipelineLayout,
   vk::ShaderStageFlags pushConstantStages,
   Kataglyphis::Scene *scene,
   const std::vector<BlendDraw> &draws,
-  PushConstantRasterizer &pushConstant)
+  PushConstantRasterizer &pushConstant) -> MeshDrawStats
 {
-    unsigned int drawn = 0;
+    MeshDrawStats stats{ 0, 0, 0, 0 };
     for (const BlendDraw &draw : draws) {
         Mesh *mesh = scene->findMesh(draw.modelIndex, draw.meshIndex);
         if (mesh == nullptr) { continue; }
@@ -241,15 +262,18 @@ unsigned int Kataglyphis::VulkanRendererInternals::recordBlendDraws(vk::CommandB
             .objectIndex = draw.objectIndex,
             .mesh = mesh,
             .instances = shared ? instances.rowsFrom(draw.place) : 0,
-            .mirrored = shared && draw.place >= instances.kept },
+            .mirrored = shared && draw.place >= instances.kept,
+            .slice = draw.slice },
           modelFrontFace(model_matrix));
 
         const vk::Buffer vertex_buffer = mesh->getVertexBuffer();
         const vk::DeviceSize offset = 0;
         commandBuffer.bindVertexBuffers(0, 1, &vertex_buffer, &offset);
         commandBuffer.bindIndexBuffer(mesh->getIndexBuffer(), 0, vk::IndexType::eUint32);
-        commandBuffer.drawIndexed(mesh->getIndexCount(), 1, 0, 0, 0);
-        ++drawn;
+        commandBuffer.drawIndexed(draw.slice.indexCount, 1, draw.slice.firstIndex, 0, 0);
+        ++stats.drawn;
+        ++stats.calls;
+        stats.triangles += draw.slice.indexCount / 3U;
     }
-    return drawn;
+    return stats;
 }

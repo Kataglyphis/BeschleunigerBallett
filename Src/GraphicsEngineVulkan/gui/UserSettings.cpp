@@ -201,6 +201,7 @@ ox::DrawSettings drawingOf(const FrontendShared::GUIRendererSharedVars &renderer
         .occlusion_queries = renderer.occlusion_culling_enabled,
         // The WebGPU renderer's alone, and handed on.
         .gpu_culling = kept.gpu_culling,
+        .levels_of_detail = renderer.lod_enabled,
         .msaa = renderer.msaaMode == FrontendShared::MsaaMode::Four,
         .vsync = renderer.vsync,
     };
@@ -213,6 +214,7 @@ void takeDrawing(const ox::DrawSettings &drawing, FrontendShared::GUIRendererSha
     renderer.fxaaMode = fromBridge(kFxaaModes, drawing.fxaa);
     renderer.frustum_culling_enabled = drawing.frustum_culling;
     renderer.occlusion_culling_enabled = drawing.occlusion_queries;
+    renderer.lod_enabled = drawing.levels_of_detail;
     renderer.msaaMode = drawing.msaa ? FrontendShared::MsaaMode::Four : FrontendShared::MsaaMode::Off;
     renderer.vsync = drawing.vsync;
 }
@@ -406,6 +408,12 @@ Kataglyphis::UserPreferences::UserPreferences(const std::filesystem::path &folde
 Kataglyphis::UserPreferences::UserPreferences(UserPreferences &&) noexcept = default;
 auto Kataglyphis::UserPreferences::operator=(UserPreferences &&) noexcept -> UserPreferences & = default;
 Kataglyphis::UserPreferences::~UserPreferences() = default;
+
+bool Kataglyphis::UserPreferences::wantLevelsOfDetail() const
+{
+    const ox::KeptSettings kept = impl->book->read_defaults();
+    return kept.saved && kept.settings.drawing.levels_of_detail;
+}
 
 auto Kataglyphis::UserPreferences::open(bool takeUp, RenderSettings &settings, EditorLayout &layout) -> std::string
 {

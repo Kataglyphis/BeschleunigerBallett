@@ -3,7 +3,7 @@
 How to change `Src/GraphicsEngineVulkan` safely. What changed and when stands in
 [`CHANGELOG.md`](../../CHANGELOG.md) and the git history.
 
-<!-- commit-suite-test-count: 1447 -->
+<!-- commit-suite-test-count: 1459 -->
 
 The marker above is the number of tests in `Test/commit/VulkanEngine/`. `BuildIntegrity` fails until it is right, so change it
 together with a new test.

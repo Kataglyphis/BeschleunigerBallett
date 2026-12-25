@@ -94,6 +94,8 @@ std::shared_ptr<Model> GltfLoader::uploadParsed()
     const std::size_t mesh_count = std::max<std::size_t>(meshRanges.size(), 1);
     upload_bytes += vertices.size_bytes() + mesh_indices.size_bytes() + mesh_material_indices.size_bytes()
                     + materials.size() * sizeof(ObjMaterial);
+    upload_bytes +=
+      levels.vertices.size_bytes() + levels.indices.span().size_bytes() + levels.materialIndex.span().size_bytes();
     // Every upload's start is aligned in the ring: three per mesh, the materials, one per texture, and the rig's.
     std::size_t uploads = textures.size() + 3 * mesh_count + 1;
     if (!instances.empty()) {
@@ -130,8 +132,16 @@ std::shared_ptr<Model> GltfLoader::uploadParsed()
         // Before the meshes, which view the model's places.
         if (!instances.empty()) { model->setInstances(instances, batch); }
         // One mesh per glTF primitive; all read the model's one material buffer by its original indices.
-        addMeshesForRangesInPlace(
-          *model, device, command_pool, vertices, mesh_indices, mesh_material_indices, materials, meshRanges, batch);
+        addMeshesForRangesInPlace(*model,
+          device,
+          command_pool,
+          vertices,
+          mesh_indices,
+          mesh_material_indices,
+          materials,
+          meshRanges,
+          levels,
+          batch);
         if (rig != nullptr) { model->setRig(ModelRig::upload(device, *rig, batch)); }
         if (traceMeshes != nullptr) { model->setTraceMeshes(TraceMeshes::upload(device, *traceMeshes, batch)); }
         std::ignore = batch.finish();

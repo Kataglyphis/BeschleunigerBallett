@@ -28,6 +28,16 @@ import kataglyphis.vulkan.texture;
 
 using namespace Kataglyphis;
 
+namespace {
+// Copies `part` to `out` and returns where the next one goes.
+std::byte *append(std::byte *out, std::span<const std::byte> part)
+{
+    // memcpy takes no null, not even for no bytes.
+    if (!part.empty()) { std::memcpy(out, part.data(), part.size()); }
+    return out + part.size();
+}
+}// namespace
+
 Mesh::Mesh() = default;
 
 void Mesh::cleanUp()
@@ -47,10 +57,22 @@ Mesh::Mesh(const std::shared_ptr<VulkanDevice> &in_device,
   vk::DeviceAddress materialsStart,
   uint32_t firstVertex,
   UploadBatch *batch,
-  std::size_t index)
+  std::size_t index,
+  std::span<const MeshLevel> levels)
   : vertex_count(static_cast<uint32_t>(vertices.size())), index_count(static_cast<uint32_t>(indices.size())),
-    device(in_device), uploadBatch(batch)
+    stored_vertex_count(vertex_count), stored_index_count(index_count), device(in_device), uploadBatch(batch)
 {
+    auto first_triangle = static_cast<uint32_t>(materialIndex.size());
+    for (const MeshLevel &level : levels) {
+        level_slices.push_back(MeshSlice{ .firstIndex = stored_index_count,
+          .indexCount = static_cast<uint32_t>(level.indices.size),
+          .firstTriangle = first_triangle });
+        level_errors.push_back(level.error);
+        stored_vertex_count += static_cast<uint32_t>(level.vertices.size());
+        stored_index_count += static_cast<uint32_t>(level.indices.size);
+        first_triangle += static_cast<uint32_t>(level.materialIndex.size);
+    }
+
     // Computed here, the last point the positions are on the CPU; an empty mesh keeps invalid bounds (visible).
     if (!vertices.empty()) {
         glm::vec3 minimum = vertices.front().get_position();
@@ -72,9 +94,9 @@ Mesh::Mesh(const std::shared_ptr<VulkanDevice> &in_device,
     }
 
     object_description = ObjectDescription{};
-    createVertexBuffer(transfer_command_pool, vertices, index);
-    createIndexBuffer(transfer_command_pool, indices, firstVertex, index);
-    createMaterialIDBuffer(transfer_command_pool, materialIndex, index);
+    createVertexBuffer(transfer_command_pool, vertices, levels, index);
+    createIndexBuffer(transfer_command_pool, indices, firstVertex, levels, index);
+    createMaterialIDBuffer(transfer_command_pool, materialIndex, levels, index);
 
     // Release the shared staging buffer now, not at mesh destruction; a moved mesh must not name the batch.
     vulkanBufferManager.cleanUp();
@@ -114,15 +136,21 @@ void Mesh::setInstances(const MeshInstances &places)
 
 void Mesh::createVertexBuffer(vk::CommandPool transfer_command_pool,
   std::span<const Vertex> vertices,
+  std::span<const MeshLevel> levels,
   std::size_t index)
 {
+    const auto fill = [&](void *staging) {
+        std::byte *out = append(static_cast<std::byte *>(staging), std::as_bytes(vertices));
+        for (const MeshLevel &level : levels) { out = append(out, std::as_bytes(level.vertices)); }
+    };
     if (!uploadDeviceLocalBuffer(transfer_command_pool,
           vertexBuffer,
           debug::ObjectName("mesh vertices", index),
           // The occlusion culling copies it into the one buffer an indirect call draws from.
           vk::BufferUsageFlagBits::eVertexBuffer | vk::BufferUsageFlagBits::eStorageBuffer
             | vk::BufferUsageFlagBits::eTransferSrc,
-          vertices)) {
+          vk::DeviceSize{ stored_vertex_count } * sizeof(Vertex),
+          fill)) {
         spdlog::error("Mesh::createVertexBuffer: upload failed; vertex buffer left unwritten.");
     }
 }
@@ -130,10 +158,21 @@ void Mesh::createVertexBuffer(vk::CommandPool transfer_command_pool,
 void Mesh::createIndexBuffer(vk::CommandPool transfer_command_pool,
   std::span<const uint32_t> indices,
   uint32_t firstVertex,
+  std::span<const MeshLevel> levels,
   std::size_t index)
 {
-    const auto rebase = [indices, firstVertex](void *staging) {
-        rebaseIndices(indices, firstVertex, std::span(static_cast<uint32_t *>(staging), indices.size()));
+    const auto rebase = [&](void *staging) {
+        std::span<uint32_t> out(static_cast<uint32_t *>(staging), stored_index_count);
+        rebaseIndices(indices, firstVertex, out);
+        // Each level's count from its own first vertex, which lies behind the ones before.
+        uint32_t behind_vertices = vertex_count;
+        out = out.subspan(indices.size());
+        for (const MeshLevel &level : levels) {
+            const std::span<const uint32_t> own = level.indices.span();
+            for (std::size_t i = 0; i < own.size(); ++i) { out[i] = own[i] + behind_vertices; }
+            out = out.subspan(own.size());
+            behind_vertices += static_cast<uint32_t>(level.vertices.size());
+        }
     };
     if (!uploadDeviceLocalBuffer(transfer_command_pool,
           indexBuffer,
@@ -141,7 +180,7 @@ void Mesh::createIndexBuffer(vk::CommandPool transfer_command_pool,
           // The wireframe reads it back to make its edges.
           vk::BufferUsageFlagBits::eIndexBuffer | vk::BufferUsageFlagBits::eStorageBuffer
             | vk::BufferUsageFlagBits::eTransferSrc,
-          indices.size_bytes(),
+          vk::DeviceSize{ stored_index_count } * sizeof(uint32_t),
           rebase)) {
         spdlog::error("Mesh::createIndexBuffer: upload failed; index buffer left unwritten.");
     }
@@ -149,14 +188,22 @@ void Mesh::createIndexBuffer(vk::CommandPool transfer_command_pool,
 
 void Mesh::createMaterialIDBuffer(vk::CommandPool transfer_command_pool,
   std::span<const unsigned int> materialIndex,
+  std::span<const MeshLevel> levels,
   std::size_t index)
 {
+    vk::DeviceSize bytes = materialIndex.size_bytes();
+    for (const MeshLevel &level : levels) { bytes += level.materialIndex.span().size_bytes(); }
+    const auto fill = [&](void *staging) {
+        std::byte *out = append(static_cast<std::byte *>(staging), std::as_bytes(materialIndex));
+        for (const MeshLevel &level : levels) { out = append(out, std::as_bytes(level.materialIndex.span())); }
+    };
     // Read as a storage buffer, never bound as an index buffer.
     if (!uploadDeviceLocalBuffer(transfer_command_pool,
           materialIdsBuffer,
           debug::ObjectName("mesh material ids", index),
           vk::BufferUsageFlagBits::eStorageBuffer,
-          materialIndex)) {
+          bytes,
+          fill)) {
         spdlog::error("Mesh::createMaterialIDBuffer: upload failed; material-ID buffer left unwritten.");
     }
 }

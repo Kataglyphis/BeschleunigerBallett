@@ -82,6 +82,7 @@ Prerequisites, both platforms, the scenes, packaging and troubleshooting:
 | Volumetric clouds | [docs/source/clouds.md](docs/source/clouds.md) |
 | Height fog and the sun's shafts in it | [docs/source/fog.md](docs/source/fog.md) |
 | Occlusion culling and indirect draws | [docs/source/occlusion-culling.md](docs/source/occlusion-culling.md) |
+| Levels of detail: far meshes with fewer triangles | [docs/source/levels-of-detail.md](docs/source/levels-of-detail.md) |
 | Running the GPU golden tests | [docs/source/gpu-golden-testing.md](docs/source/gpu-golden-testing.md) |
 | Writing a golden test | [docs/source/golden-tests-writing.md](docs/source/golden-tests-writing.md) |
 | Synchronization validation, device loss | [docs/source/gpu-validation.md](docs/source/gpu-validation.md) |

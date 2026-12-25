@@ -34,7 +34,9 @@ TEST(PushConstantRasterizerUnit, ObjectIndexFollowsTheMatrixAndIsCovered)
     EXPECT_EQ(offsetof(PushConstantRasterizer, instanced), 68U);
     EXPECT_EQ(offsetof(PushConstantRasterizer, instances), 72U);
     EXPECT_EQ(offsetof(PushConstantRasterizer, draws), 80U);
-    EXPECT_EQ(sizeof(PushConstantRasterizer), 88U);
+    EXPECT_EQ(offsetof(PushConstantRasterizer, firstTriangle), 88U);
+    // The matrix's alignment rounds it up from 92.
+    EXPECT_EQ(sizeof(PushConstantRasterizer), 96U);
 }
 
 TEST(PushConstantRasterizerUnit, FitsTheGuaranteedPushConstantBudget)
@@ -51,6 +53,7 @@ TEST(PushConstantRasterizerUnit, CarriesTheValuesItIsGiven)
 
     EXPECT_EQ(push.objectIndex, 7U);
     EXPECT_EQ(push.instanced, 0U) << "a mesh is drawn once unless a draw names its places";
+    EXPECT_EQ(push.firstTriangle, 0U) << "a mesh is drawn whole unless a draw names a level of detail";
     EXPECT_FLOAT_EQ(push.model[0][0], 3.0F);
     EXPECT_NE(push.model, glm::mat4(1.0F));
 }

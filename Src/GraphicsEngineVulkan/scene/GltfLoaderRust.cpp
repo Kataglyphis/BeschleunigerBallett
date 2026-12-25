@@ -190,7 +190,20 @@ namespace {
             range.double_sided,
             range.alpha_blended,
             range.first_instance,
-            range.instance_count };
+            range.instance_count,
+            range.first_level,
+            range.level_count };
+    }
+
+    MeshLevelRange toMeshLevelRange(const ox::GltfMeshLevel &level)
+    {
+        return MeshLevelRange{ .vertexBase = level.vertex_base,
+            .vertexCount = level.vertex_count,
+            .indexStart = level.index_start,
+            .indexCount = level.index_count,
+            .triStart = level.tri_start,
+            .triCount = level.tri_count,
+            .error = level.error };
     }
 
     glm::mat4 toPlace(const ox::GltfInstance &instance)
@@ -270,7 +283,8 @@ bool GltfLoader::parseWithRust(const std::string &modelFile, const GltfLoadOptio
         .blocks =
           ox::GltfBlockSupport{ .bc = blocks.bc, .etc2 = blocks.etc2, .astc = blocks.astc, .max_side = blocks.maxSide },
         .share_meshes = options.shareMeshes,
-        .trace_bvh = options.traceBvh };
+        .trace_bvh = options.traceBvh,
+        .level_chains = options.levelChains };
     auto parsed = std::make_shared<BridgeModel>(
       BridgeModel{ ox::load_gltf_flat_with(rust::Slice<const std::uint8_t>(path.data(), path.size()), bridgeOptions) });
     logOxidantRecords();
@@ -298,6 +312,10 @@ bool GltfLoader::parseWithRust(const std::string &modelFile, const GltfLoadOptio
         textureSrgb.push_back(texture.srgb ? 1 : 0);
     }
     for (const ox::GltfMeshRange &range : model.mesh_ranges) { meshRanges.push_back(toMeshRange(range)); }
+    levels.vertices = { reinterpret_cast<const Vertex *>(model.level_vertices.data()), model.level_vertices.size() };
+    levels.indices = { model.level_indices.data(), model.level_indices.size() };
+    levels.materialIndex = { model.level_material_index.data(), model.level_material_index.size() };
+    for (const ox::GltfMeshLevel &level : model.levels) { levels.ranges.push_back(toMeshLevelRange(level)); }
     for (const ox::GltfInstance &instance : model.instances) { instances.push_back(toPlace(instance)); }
     // A mesh's primitives name one run, which a second sort leaves as it is.
     for (const MeshRange &range : meshRanges) {

@@ -83,6 +83,9 @@ class Scene
     /// Whether later loads store a mesh that several nodes use once; a test copies it instead, to compare the two.
     void setMeshSharing(bool share) { gltfLoadOptions.shareMeshes = share; }
 
+    /// Whether every later load builds the meshes' levels of detail; the renderer sets it to the switch each frame.
+    void setLevelChains(bool wanted) { gltfLoadOptions.levelChains = wanted; }
+
     void update_model_matrix(glm::mat4 model_matrix, uint32_t model_id);
 
     // The same `model_index >= model_list.size()` rule was spelled out by

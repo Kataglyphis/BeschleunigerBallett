@@ -80,13 +80,14 @@ IndirectVsOut geometry_vs_indirect(
     IndirectVsOut o;
     o.surface = raster_geometry_vs(globalUBO, own, 0u, positions, normal, color, tex_coords, tangent, tex_coords1);
     o.objectIndex = own.objectIndex;
+    o.firstTriangle = own.firstTriangle;
     return o;
 }
 
-GBufferOut packed_surface(RasterVsOut In, uint objectIndex, uint primitiveID, bool isFrontFace)
+GBufferOut packed_surface(RasterVsOut In, uint objectIndex, uint triangleIndex, bool isFrontFace)
 {
     ObjectDescription obj = fetch_object_description(objectIndex);
-    ObjMaterial material = fetch_material(obj, primitiveID);
+    ObjMaterial material = fetch_material(obj, triangleIndex);
 
     // Only doubleSided materials and an unsure winding disable culling; the lighting pass has no SV_IsFrontFace.
     float3 toCamera = sceneUBO.cam_pos.xyz - In.worldPosition;
@@ -144,13 +145,13 @@ GBufferOut packed_surface(RasterVsOut In, uint objectIndex, uint primitiveID, bo
 [shader("fragment")]
 GBufferOut geometry_fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, bool isFrontFace : SV_IsFrontFace)
 {
-    return packed_surface(In, pc_raster.objectIndex, primitiveID, isFrontFace);
+    return packed_surface(In, pc_raster.objectIndex, pc_raster.firstTriangle + primitiveID, isFrontFace);
 }
 
 [shader("fragment")]
 GBufferOut geometry_fs_indirect(IndirectVsOut In, uint primitiveID : SV_PrimitiveID, bool isFrontFace : SV_IsFrontFace)
 {
-    return packed_surface(In.surface, In.objectIndex, primitiveID, isFrontFace);
+    return packed_surface(In.surface, In.objectIndex, In.firstTriangle + primitiveID, isFrontFace);
 }
 
 // --- Deferred lighting pass ---
