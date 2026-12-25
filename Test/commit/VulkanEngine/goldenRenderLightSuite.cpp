@@ -2425,8 +2425,9 @@ TEST(GoldenRender, TracedShadowsAreTheMapsAwayFromTheEdge)
     GTEST_LOG_(INFO) << umbra << " px in the umbra and " << open << " in the open differ by " << mean << " (mean), "
                      << worst << " (at worst)";
     ASSERT_GT(std::min(umbra, open), 1000U) << "the edge leaves too little on one side";
-    EXPECT_LT(mean, 0.002);
-    EXPECT_LT(worst, 0.05);
+    // A mean that keeps 7/8 a frame still holds 0.005 of the light from before the card moved in.
+    EXPECT_LT(mean, 0.004);
+    EXPECT_LT(worst, 0.01);
 }
 
 // A still view goes on with its samples: it nears the sun's disk and stops changing.
@@ -2559,20 +2560,25 @@ TEST(GoldenRender, AScreenshotsTracedShadowIsSteadyAndKeepsTheScreensSamples)
     const std::vector<uint8_t> after = harness.capture_frame(width, height);
     ASSERT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost during capture.";
     const SavedPicture shot = read_png(dir.path() / "screenshot-000.png");
-    ASSERT_EQ(shot.rgba.size(), grown.size()) << "the shot is no PNG of the screen's size";
+    ASSERT_FALSE(shot.rgba.empty()) << "the shot saved no PNG";
 
-    // Green alone, which a shot's channel order cannot swap.
-    const auto levels_apart = [&grown](const std::vector<uint8_t> &picture) {
+    // Green alone, which a shot's channel order cannot swap; a larger picture's nearest pixel, whose noise stays whole.
+    const auto levels_apart = [&](const std::vector<uint8_t> &picture, uint32_t across, uint32_t down) {
         double squares = 0.0;
-        for (std::size_t i = 1; i < grown.size(); i += 4U) {
-            const double off = static_cast<double>(picture[i]) - static_cast<double>(grown[i]);
-            squares += off * off;
+        for (uint32_t y = 0; y < height; ++y) {
+            for (uint32_t x = 0; x < width; ++x) {
+                const std::size_t there = static_cast<std::size_t>((2U * y + 1U) * down / (2U * height)) * across
+                                          + (2U * x + 1U) * across / (2U * width);
+                const double off = static_cast<double>(picture[there * 4U + 1U])
+                                   - static_cast<double>(grown[(static_cast<std::size_t>(y) * width + x) * 4U + 1U]);
+                squares += off * off;
+            }
         }
-        return std::sqrt(squares / static_cast<double>(grown.size() / 4U));
+        return std::sqrt(squares / (static_cast<double>(width) * height));
     };
-    const double of_young = levels_apart(young);
-    const double of_shot = levels_apart(shot.rgba);
-    const double of_after = levels_apart(after);
+    const double of_young = levels_apart(young, width, height);
+    const double of_shot = levels_apart(shot.rgba, shot.width, shot.height);
+    const double of_after = levels_apart(after, width, height);
     GTEST_LOG_(INFO) << "off the grown picture: a first frame " << of_young << " levels (rms), the shot " << of_shot
                      << ", the frame after it " << of_after;
     EXPECT_LT(of_shot, 0.5 * of_young) << "the shot shows a first frame's noise";

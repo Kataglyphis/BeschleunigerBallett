@@ -778,7 +778,7 @@ std::vector<CornerPoint> corner_points(const std::vector<SeenPoint> &seen, float
 {
     std::vector<CornerPoint> corner;
     for (const SeenPoint &at : seen) {
-        if (at.quad >= kFirstCard || at.apart() >= 0.9F * radius || at.pixel % 83U != 0U) { continue; }
+        if (at.quad >= kFirstCard || at.apart() >= 0.9F * radius || at.pixel % 47U != 0U) { continue; }
         corner.push_back({ at.pixel, light_left(at.point, CORNER_SCENE[at.quad].normal(), radius) });
     }
     return corner;
