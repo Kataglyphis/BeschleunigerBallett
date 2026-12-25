@@ -314,11 +314,6 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
 
 - **[P3] Per-cascade culling** would need one pass per cascade instead of multiview; every Dinosaurs mesh lies in
   every cascade, so measure it only on a scene whose meshes miss the near cascades (Sponza).
-- **[P3] The whole GPU suite under GPU-AV, monthly.** The weekly `gpu-av` job (X6) runs nine goldens. The first
-  eight took 571 s of ctest in CI, 607 s against 319 s without GPU-AV on 6 aarch64 cores. The other GPU tests read the
-  same buffers through other paths (clouds, sky, picking, hot reload); a monthly dispatch over every GPU test with
-  `VK_KHRONOS_VALIDATION_GPUAV_ENABLE=1` would cost about twice clang-tests' GPU run.
-
 - **[P3] The renderer pair on more devices.** The comparison's mean ratio band is 0.9-1.1 since both renderers draw
   the golden's view (116.88 against 117.06 on aarch64 llvmpipe). Measure x64 and Windows lavapipe and the host GPU,
   and tighten further if they hold, at other views too (`--view`).

@@ -12,6 +12,11 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Added (2026-12-25, every GPU test under GPU-assisted validation)
+
+- `linux-x64.yml` runs every GPU test with GPU-assisted validation on the second of each month, or by hand with
+  `gpu-av-all`. The weekly run covers only a short list.
+
 ### Added (2026-12-25, the white furnace under the Sun)
 
 - A golden checks that the Sun sends no light into the path tracer's white furnace. The furnace goldens had it off, so

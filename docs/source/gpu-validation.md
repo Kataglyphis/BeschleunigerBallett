@@ -33,7 +33,8 @@ A read one past a mesh's last material falls in there and is reported. Release b
 The gap is an odd number of bytes on purpose. VMA takes a free range as long as the gap for a gap and never merges it.
 With 256 bytes the memory of a device that freed everything still looked used, and VMA aborted the program at its end.
 
-The `gpu-av` job runs it on Sundays and on request over the tests in `scripts/linux/gpu-av-goldens.txt`. It doubles their time.
+The `gpu-av` job runs it on Sundays over the tests in `scripts/linux/gpu-av-goldens.txt`, and on the second of each month
+over every GPU test. It doubles their time. By hand: `gpu-av` or `gpu-av-all` when you start `linux-x64.yml`.
 Locally:
 
 ```bash
