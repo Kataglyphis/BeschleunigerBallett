@@ -1988,10 +1988,8 @@ TEST(GoldenRender, LayersInAUniformSkyReturnTheirAlbedoInEveryMode)
     // The Ambient lifts the photo's radiance to 1.
     const float photo = radiance_of_photo(225);
     scene_vars.directional_light_ambient = 1.0F / photo;
-    // Straight above, the sun grazes the cards and makes the ground, of albedo 0.3, as bright as the sky.
-    set_sun(scene_vars, glm::vec3(0.0F, 1.0F, 0.0F));
-    scene_vars.directional_light_radiance = photo * glm::pi<float>() / 0.3F;
-    for (float &channel : scene_vars.directional_light_color) { channel = 1.0F; }
+    // No sun: the ground it lights would come on top of the photo's own lower half.
+    scene_vars.directional_light_radiance = 0.0F;
     harness.settings.renderer.pathTracingSamplesPerPixel = 4;
 
     for (const SkyLitMode &mode : every_mode(harness)) {
