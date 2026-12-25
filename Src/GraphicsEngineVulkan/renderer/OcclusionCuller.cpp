@@ -20,12 +20,12 @@ module;
 #include "common/FormatHelper.hpp"
 #include "common/ImageBarrierHelper.hpp"
 #include "common/PipelineLayoutHelper.hpp"
+#include "environment.hpp"
 #include "oxidant_bridge/occlusion.h"
 #include "renderer/CullUniforms.hpp"
 #include "renderer/FrameRetireQueue.hpp"
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
 #include "scene/MeshInstances.hpp"
-#include "shared/util/environment.hpp"
 #include "vulkan_base/PhysicalDeviceChoices.hpp"
 #include <glm/glm.hpp>
 #include <spdlog/spdlog.h>
