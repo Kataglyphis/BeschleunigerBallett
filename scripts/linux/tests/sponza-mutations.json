@@ -248,6 +248,14 @@
     "why": "The playground has no compile database entry, so IWYU cannot read it and the report would be red."
   },
   {
+    "id": "static.iwyu-no-modules",
+    "target": "scripts/linux/run-static-analysis-format.sh",
+    "find": "CODE_QUALITY_IWYU_ARGS+=(-Xclang -fno-cxx-modules)",
+    "replace": "CODE_QUALITY_IWYU_ARGS+=()",
+    "test": "bash scripts/linux/tests/test-static-analysis-format.sh",
+    "why": "The build's flags name vulkan.hpp's module file, which IWYU's older clang cannot read, so those units would go ungraded."
+  },
+  {
     "id": "static.scan-own-tree",
     "target": "scripts/linux/run-static-analysis-format.sh",
     "find": "\"${BUILD_DIR}-scan-build\" \"${SCAN_BUILD_OUT}\"",

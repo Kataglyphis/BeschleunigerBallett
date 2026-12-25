@@ -118,7 +118,9 @@ that fixed them is in `.git-blame-ignore-revs`.
 `code_quality_gate_iwyu` over the units of `Src` and `Test` that neither declare
 nor import a module (the image's include-what-you-use is built on clang 19 and
 reads no clang 23 module file), and writes `logs/code-quality/iwyu.txt`. The
-`static-analysis` job runs it after the debug build.
+`static-analysis` job runs it after the debug build. The build's flags name the
+`vulkan.hpp` module file for every unit, so the script turns modules off for
+IWYU (`-Xclang -fno-cxx-modules`). It then reads that header as text.
 
 scan-build is advisory (`continue-on-error`): `--only-scan-build` builds the
 program under the analyzer, in a fresh tree beside the build. The step is red on a

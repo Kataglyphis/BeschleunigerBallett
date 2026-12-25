@@ -12,6 +12,11 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Fixed (2026-12-25, IWYU reads every file again)
+
+- The nightly's IWYU report reads the units that include `vulkan.hpp`. Since the header is a Clang module, its older clang
+  stopped at the module file, and 20 of 82 units went ungraded (run 51704710091). It reads the header as text now.
+
 ### Fixed (2026-12-24, the Windows build compiles its shaders again)
 
 - The Windows lane compiles Slang with the release the Linux image pins (ANTfrastructure pin). It took the Vulkan SDK's older
