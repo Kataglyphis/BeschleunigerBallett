@@ -12,6 +12,12 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Changed (2026-12-25, MSAA below a render scale of 1)
+
+- **With MSAA and temporal anti-aliasing a smaller scene gets smooth edges at the output's size.** Where an edge runs
+  between a pixel's four samples, the mean reads each at its own place. Before, it read their average, which spreads an
+  edge over a larger pixel. OxidANT's `temporal.slang` does it for both renderers.
+
 ### Added (2026-12-25, the white furnace under the Sun)
 
 - A golden checks that the Sun sends no light into the path tracer's white furnace. The furnace goldens had it off, so

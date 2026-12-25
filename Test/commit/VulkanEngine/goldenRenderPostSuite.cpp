@@ -1801,12 +1801,15 @@ struct ResolvedMode
     const char *name;
     RasterizationMode path;
     bool traced;
+    MsaaMode msaa = MsaaMode::Off;
 };
 constexpr std::array<ResolvedMode, 3> RESOLVED_MODES = {
     ResolvedMode{ "forward", RasterizationMode::Forward, false },
     ResolvedMode{ "deferred", RasterizationMode::Deferred, false },
     ResolvedMode{ "ray traced", RasterizationMode::Forward, true },
 };
+// Its samples lie beside a pixel's middle, which only the mean of a smaller scene takes into account.
+constexpr ResolvedMode MULTISAMPLED_MODE{ "forward with MSAA", RasterizationMode::Forward, false, MsaaMode::Four };
 
 // Settles in `mode` without temporal AA, then turns it on, so the next frame starts a mean. False where the device cannot.
 bool start_a_mean(EngineHarness &harness, const ResolvedMode &mode)
@@ -1816,6 +1819,7 @@ bool start_a_mean(EngineHarness &harness, const ResolvedMode &mode)
     renderer_vars.temporal_aa = false;
     renderer_vars.rasterizationMode = mode.path;
     renderer_vars.raytracing = mode.traced;
+    renderer_vars.msaaMode = mode.msaa;
     harness.render_frames(SETTLE_FRAMES);
     renderer_vars.temporal_aa = true;
     return true;
@@ -2024,7 +2028,7 @@ TEST(GoldenRender, TemporalAaFillsAHalfScaleScenesPictureInEveryMode)
     renderer_vars.bloom_strength = 0.6F;
     const ScopedValidationErrorCounter validation_errors;
 
-    for (const ResolvedMode &mode : RESOLVED_MODES) {
+    for (const ResolvedMode &mode : { RESOLVED_MODES[0], RESOLVED_MODES[1], RESOLVED_MODES[2], MULTISAMPLED_MODE }) {
         SCOPED_TRACE(mode.name);
         renderer_vars.render_scale = 1.0F;
         if (!start_a_mean(harness, mode)) { continue; }
@@ -2051,7 +2055,8 @@ TEST(GoldenRender, TemporalAaFillsAHalfScaleScenesPictureInEveryMode)
         const CoverageError settled = coverage_error(filled, shares, width, 2);
         GTEST_LOG_(INFO) << mode.name << ", one frame at full scale: " << one;
         GTEST_LOG_(INFO) << mode.name << ", 250 at half scale: " << settled;
-        EXPECT_LT(settled.rms, 0.5 * one.rms);
+        // One frame with MSAA is smooth already; its samples averaged over the larger pixels would leave twice this.
+        EXPECT_LT(settled.rms, std::max(0.5 * one.rms, 0.09));
         EXPECT_LT(settled.flat, 0.01) << "the picture is wrong away from the edges";
     }
     EXPECT_EQ(validation_errors.errorCount(), 0) << "the upscaled frames logged a validation error";
@@ -2096,7 +2101,7 @@ TEST(GoldenRender, TemporalAaKeepsAHalfScaleScenesTextureDetail)
     auto &renderer_vars = face_the_two_cards(harness);
 
     // Ray tracing reads the finest level at every scale.
-    for (const ResolvedMode &mode : { RESOLVED_MODES[0], RESOLVED_MODES[1] }) {
+    for (const ResolvedMode &mode : { RESOLVED_MODES[0], RESOLVED_MODES[1], MULTISAMPLED_MODE }) {
         SCOPED_TRACE(mode.name);
         const auto contrast_at = [&](float scale) {
             renderer_vars.render_scale = scale;

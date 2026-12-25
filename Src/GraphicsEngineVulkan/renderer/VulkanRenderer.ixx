@@ -316,6 +316,9 @@ class VulkanRenderer
     [[nodiscard]] bool rasterPathTargetsMatch() const;
     // What the forward pass takes of the MSAA setting on this device; 1 while another path or a traced mode draws.
     [[nodiscard]] vk::SampleCountFlagBits forwardSamples() const;
+    // Whether this frame's targets let the temporal mean read those samples, and whether it does: of a smaller scene.
+    [[nodiscard]] bool keepsReadableSamples() const;
+    [[nodiscard]] bool temporalReadsSamples() const;
     // Each feature's targets while it draws; a switch off retires them behind the frames in flight.
     // False when the first layouts of new ones were not submitted, which ends the run; so for each step below.
     [[nodiscard]] bool ensureFeatureTargets();

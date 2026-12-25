@@ -322,6 +322,20 @@ TEST(PhysicalDeviceChoicesUnit, ForwardSamplesFallBackToOneWhereALimitLacksThem)
     }
 }
 
+// The temporal mean reads single samples only where they lie at the standard places its weights assume.
+TEST(PhysicalDeviceChoicesUnit, SamplesAreReadOnlyAtTheStandardPlaces)
+{
+    vk::PhysicalDeviceLimits limits{};
+    limits.sampledImageColorSampleCounts = vk::SampleCountFlagBits::e1 | vk::SampleCountFlagBits::e4;
+    limits.standardSampleLocations = VK_TRUE;
+    EXPECT_TRUE(Kataglyphis::samplesCanBeRead(limits));
+    limits.standardSampleLocations = VK_FALSE;
+    EXPECT_FALSE(Kataglyphis::samplesCanBeRead(limits));
+    limits.standardSampleLocations = VK_TRUE;
+    limits.sampledImageColorSampleCounts = vk::SampleCountFlagBits::e1;
+    EXPECT_FALSE(Kataglyphis::samplesCanBeRead(limits));
+}
+
 TEST(QueueFamilyIndicesUnit, CreatesNoQueueOnTheComputeFamily)
 {
     using Kataglyphis::VulkanRendererInternals::QueueFamilyIndices;

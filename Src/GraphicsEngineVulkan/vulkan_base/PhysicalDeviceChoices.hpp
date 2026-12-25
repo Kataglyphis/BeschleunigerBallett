@@ -275,6 +275,13 @@ constexpr auto forwardSampleCount(uint32_t wanted, const vk::PhysicalDeviceLimit
     return (offered & kMultisampled) ? kMultisampled : vk::SampleCountFlagBits::e1;
 }
 
+// Whether a shader may read four colour samples, each at the place temporal.slang takes it to lie.
+constexpr auto samplesCanBeRead(const vk::PhysicalDeviceLimits &limits) -> bool
+{
+    return limits.standardSampleLocations == VK_TRUE
+           && static_cast<bool>(limits.sampledImageColorSampleCounts & vk::SampleCountFlagBits::e4);
+}
+
 inline auto scorePhysicalDevice(const vk::PhysicalDeviceProperties &properties) -> PhysicalDeviceScore
 {
     int type_rank = 0;

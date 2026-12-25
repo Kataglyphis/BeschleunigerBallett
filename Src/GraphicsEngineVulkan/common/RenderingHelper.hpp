@@ -23,14 +23,16 @@ inline vk::RenderingAttachmentInfo buildRenderingAttachmentInfo(vk::ImageView im
     return attachment;
 }
 
-// Cleared samples whose mean ends in resolve_view, both in eColorAttachmentOptimal; nothing reads the samples after it.
-inline vk::RenderingAttachmentInfo
-  buildResolvingAttachmentInfo(vk::ImageView samples_view, vk::ImageView resolve_view, vk::ClearValue clear_value)
+// Cleared samples whose mean ends in resolve_view, both in eColorAttachmentOptimal; stored only for a later reader.
+inline vk::RenderingAttachmentInfo buildResolvingAttachmentInfo(vk::ImageView samples_view,
+  vk::ImageView resolve_view,
+  vk::ClearValue clear_value,
+  vk::AttachmentStoreOp samples_store_op = vk::AttachmentStoreOp::eDontCare)
 {
     vk::RenderingAttachmentInfo attachment = buildRenderingAttachmentInfo(samples_view,
       vk::ImageLayout::eColorAttachmentOptimal,
       vk::AttachmentLoadOp::eClear,
-      vk::AttachmentStoreOp::eDontCare,
+      samples_store_op,
       clear_value);
     attachment.resolveMode = vk::ResolveModeFlagBits::eAverage;
     attachment.resolveImageView = resolve_view;

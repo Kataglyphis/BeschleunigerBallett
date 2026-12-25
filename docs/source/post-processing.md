@@ -169,10 +169,12 @@ row is greyed there.
 - The targets: `Rasterizer::createFrameTargets` adds the samples' colour and depth and the depth's spread. They exist only
   while forward draws with MSAA. A switch goes through `ensureRasterPathTargets`, which waits for the device, as a
   switch of the raster path does.
-- The colour: The pass resolves into the one HDR target at its end: the plain mean of the samples' linear light, as in
-  Rust. A very bright sample can therefore outweigh its pixel. The samples themselves are not stored. Their image
-  is transient: a tile-based GPU need not back it with memory. The sky and the
-  BLEND meshes draw into the same samples. MASK materials discard as at one sample, without alpha to coverage, as in Rust.
+- The colour: The pass resolves into the one HDR target at its end. That is the plain mean of the samples' linear light,
+  as in Rust. A very bright sample can therefore outweigh its pixel. The sky and the BLEND meshes draw into the same
+  samples. MASK materials discard as at one sample, without alpha to coverage, as in Rust.
+- The samples: Only temporal AA below a render scale of 1 reads them, each at its own place (`temporalReadsSamples`).
+  Only then are they stored. Without temporal AA their image is transient: a tile-based GPU need not back it with
+  memory.
 - The depth: `Src/GraphicsEngineVulkan/renderer/DepthResolvePass.cpp` draws OxidANT's
   `third_party/OxidANT/shaders/depth_resolve/depth_resolve.slang` after the pass. It writes each pixel's nearest sample
   into the depth that the clouds and temporal AA read, and the spread for [the clouds](clouds.md): the farthest sample

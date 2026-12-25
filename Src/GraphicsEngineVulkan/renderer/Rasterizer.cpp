@@ -215,7 +215,8 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
   bool depthFromPrepass,
   OcclusionCuller *culler,
   bool depthIsRead,
-  bool underWireframe)
+  bool underWireframe,
+  bool samplesAreRead)
 {
     depthWasResolved = false;
     // Every draw reads set 0, as Clouds::recordComputeCommands' dispatch does.
@@ -268,6 +269,7 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
             depth_tests,
             depth_read_write,
             depth_aspect);
+    const bool stores_samples = resolves && samplesAreRead && static_cast<bool>(getColorSamplesImageView());
     // UNDEFINED: each cleared or resolved into; frames in flight share them, so this waits out the last one's use.
     std::vector<vk::ImageMemoryBarrier2> to_attachment = {
         buildImageMemoryBarrier(offscreen_image,
@@ -284,7 +286,7 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
         to_attachment.push_back(buildImageMemoryBarrier(colorSamplesImage->getImage(),
           vk::ImageLayout::eUndefined,
           vk::ImageLayout::eColorAttachmentOptimal,
-          vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+          vk::PipelineStageFlagBits2::eColorAttachmentOutput | vk::PipelineStageFlagBits2::eFragmentShader,
           vk::AccessFlagBits2::eColorAttachmentWrite,
           vk::PipelineStageFlagBits2::eColorAttachmentOutput,
           vk::AccessFlagBits2::eColorAttachmentRead | vk::AccessFlagBits2::eColorAttachmentWrite));
@@ -294,7 +296,10 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
     const vk::ClearValue no_color{ vk::ClearColorValue{ std::array<float, 4>{ 0.0F, 0.0F, 0.0F, 0.0F } } };
     // The plain mean of the HDR samples, as the Rust renderer resolves them.
     const vk::RenderingAttachmentInfo color_attachment =
-      resolves ? buildResolvingAttachmentInfo(colorSamplesImage->getImageView(), sceneColor.getImageView(), no_color)
+      resolves ? buildResolvingAttachmentInfo(colorSamplesImage->getImageView(),
+                   sceneColor.getImageView(),
+                   no_color,
+                   stores_samples ? vk::AttachmentStoreOp::eStore : vk::AttachmentStoreOp::eDontCare)
                : buildRenderingAttachmentInfo(sceneColor.getImageView(),
                    vk::ImageLayout::eColorAttachmentOptimal,
                    vk::AttachmentLoadOp::eClear,
@@ -373,7 +378,7 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
     commandBuffer.endRendering();
 
     // Both leave for sampling: post reads the colour, the clouds, the temporal stage or the depth resolve the depth.
-    const std::array<vk::ImageMemoryBarrier2, 2> to_sampled = {
+    std::vector<vk::ImageMemoryBarrier2> to_sampled = {
         buildImageMemoryBarrier(offscreen_image,
           vk::ImageLayout::eColorAttachmentOptimal,
           vk::ImageLayout::eShaderReadOnlyOptimal,
@@ -391,6 +396,15 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
           vk::AccessFlagBits2::eShaderSampledRead,
           depth_aspect),
     };
+    if (stores_samples) {
+        to_sampled.push_back(buildImageMemoryBarrier(colorSamplesImage->getImage(),
+          vk::ImageLayout::eColorAttachmentOptimal,
+          vk::ImageLayout::eShaderReadOnlyOptimal,
+          vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+          vk::AccessFlagBits2::eColorAttachmentWrite,
+          vk::PipelineStageFlagBits2::eFragmentShader,
+          vk::AccessFlagBits2::eShaderSampledRead));
+    }
     recordImageBarriers(commandBuffer, to_sampled);
 
     if (resolves_depth) {
@@ -455,16 +469,18 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recreateFrameResources(co
     const bool with_prepass_depth = hasPrepassDepth();
     retireInto(retire, takeFrameTextures());
 
-    createFrameTargets(extent, with_prepass_depth, targetSamples);
+    createFrameTargets(extent, with_prepass_depth, targetSamples, targetSamplesSampled);
 }
 
 void Kataglyphis::VulkanRendererInternals::Rasterizer::createFrameTargets(vk::Extent2D extent,
   bool withPrepassDepth,
-  vk::SampleCountFlagBits samples)
+  vk::SampleCountFlagBits samples,
+  bool sampledSamples)
 {
     releaseFrameTargets();
     targetExtent = extent;
     targetSamples = samples;
+    targetSamplesSampled = sampledSamples && samples != vk::SampleCountFlagBits::e1;
     createTextures();
     if (multisampled()) {
         createSampleTextures();
@@ -510,12 +526,13 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::createSampleTextures()
 {
     // No layout yet: the pass takes each from UNDEFINED, and nothing samples one before it has drawn.
     colorSamplesImage = std::make_unique<Texture>();
-    // Transient: these samples end with the pass, so a tile-based GPU need not back them with memory.
+    // Transient unless read: samples that end with the pass need no memory on a tile-based GPU.
     createColorAttachment(*colorSamplesImage,
       device,
       targetExtent,
       OFFSCREEN_FORMAT,
-      vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eTransientAttachment,
+      vk::ImageUsageFlagBits::eColorAttachment
+        | (targetSamplesSampled ? vk::ImageUsageFlagBits::eSampled : vk::ImageUsageFlagBits::eTransientAttachment),
       "forward colour samples",
       targetSamples);
     depthSamplesImage = std::make_unique<Texture>();

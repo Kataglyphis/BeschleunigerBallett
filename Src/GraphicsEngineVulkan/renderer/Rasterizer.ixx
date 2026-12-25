@@ -49,14 +49,21 @@ class Rasterizer
     void shaderHotReload(std::span<const vk::DescriptorSetLayout> descriptor_set_layouts);
 
     // The depth at the scene extent, which recordCommands then draws at, and SSAO's prepass depth when asked for.
-    // Above one sample (forwardSampleCount's) also the samples' colour and depth, and the depth's spread.
-    void createFrameTargets(vk::Extent2D extent, bool withPrepassDepth, vk::SampleCountFlagBits samples);
+    // Above one sample (forwardSampleCount's) also the samples' colour and depth, and the depth's spread; a later pass
+    // can sample that colour only with `sampledSamples`, which costs a tile-based GPU its memory.
+    void createFrameTargets(vk::Extent2D extent,
+      bool withPrepassDepth,
+      vk::SampleCountFlagBits samples,
+      bool sampledSamples = false);
     // Destroys them, so no frame in flight may read them.
     void releaseFrameTargets() { takeFrameTextures().clear(); }
     [[nodiscard]] bool hasFrameTargets() const { return depthBufferImage != nullptr; }
     // The samples of the targets that exist, 1 while released.
     [[nodiscard]] vk::SampleCountFlagBits getSamples() const
     { return hasFrameTargets() ? targetSamples : vk::SampleCountFlagBits::e1; }
+    // The colour of every sample, which a recordCommands with `samplesAreRead` leaves readable; null where none can be.
+    [[nodiscard]] vk::ImageView getColorSamplesImageView() const
+    { return colorSamplesImage && targetSamplesSampled ? colorSamplesImage->getImageView() : vk::ImageView{}; }
     // The textures createFrameTargets made, none while released.
     [[nodiscard]] std::vector<Kataglyphis::Texture *> frameTargetTextures() const;
 
@@ -95,6 +102,7 @@ class Rasterizer
     /// the prepass depth, which it has drawn like that, the pass draws what the prepass did.
     /// Multisampled targets refuse both: the prepass and the culler's pyramid hold one depth a pixel.
     /// `depthIsRead` says whether a later pass reads getDepthImageView(); without a reader no samples are resolved.
+    /// `samplesAreRead` says the same of getColorSamplesImageView(), whose samples are else dropped after their mean.
     /// `underWireframe` draws the opaque faces behind the edges `drawSky` then records, and no BLEND mesh, whose faces
     /// would hide the edges behind them.
     void recordCommands(vk::CommandBuffer &commandBuffer,
@@ -108,7 +116,8 @@ class Rasterizer
       bool depthFromPrepass = false,
       OcclusionCuller *culler = nullptr,
       bool depthIsRead = true,
-      bool underWireframe = false);
+      bool underWireframe = false,
+      bool samplesAreRead = false);
 
     /// Whether the last recordCommands resolved the depth samples.
     [[nodiscard]] bool resolvedDepth() const { return depthWasResolved; }
@@ -164,6 +173,7 @@ class Rasterizer
     // The extent the targets were made at, which both passes render at.
     vk::Extent2D targetExtent{};
     vk::SampleCountFlagBits targetSamples{ vk::SampleCountFlagBits::e1 };
+    bool targetSamplesSampled{ false };
     // Resolved once by init(), before createGraphicsPipeline() and any target, so the
     // pipeline's depth format and the image it renders to cannot diverge.
     vk::Format depth_format{ vk::Format::eUndefined };

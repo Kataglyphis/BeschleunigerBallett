@@ -541,7 +541,9 @@ bool Kataglyphis::VulkanRenderer::rasterPathTargetsMatch() const
     const bool forward = frameSettings.renderer.rasterizationMode
                          == Kataglyphis::VulkanRendererInternals::FrontendShared::RasterizationMode::Forward;
     return rasterizer.hasFrameTargets() == forward && deferredRasterizer.hasFrameTargets() == !forward
-           && (!forward || rasterizer.getSamples() == forwardSamples());
+           && (!forward
+               || (rasterizer.getSamples() == forwardSamples()
+                   && static_cast<bool>(rasterizer.getColorSamplesImageView()) == keepsReadableSamples()));
 }
 
 vk::SampleCountFlagBits Kataglyphis::VulkanRenderer::forwardSamples() const
@@ -557,6 +559,19 @@ vk::SampleCountFlagBits Kataglyphis::VulkanRenderer::forwardSamples() const
       device->getLimits());
 }
 
+bool Kataglyphis::VulkanRenderer::keepsReadableSamples() const
+{
+    // At every scale, so that one which auto scale moves over 1 makes no new targets.
+    return forwardSamples() != vk::SampleCountFlagBits::e1
+           && temporalResolves(frameSettings.renderer, drawnRenderMode()) && samplesCanBeRead(device->getLimits());
+}
+
+bool Kataglyphis::VulkanRenderer::temporalReadsSamples() const
+{
+    return temporalResolvesFrame() && sceneExtent() != outputExtent()
+           && static_cast<bool>(rasterizer.getColorSamplesImageView());
+}
+
 bool Kataglyphis::VulkanRenderer::allocateRasterPathTargets()
 {
     if (rasterPathTargetsMatch()) { return false; }
@@ -564,7 +579,7 @@ bool Kataglyphis::VulkanRenderer::allocateRasterPathTargets()
     if (frameSettings.renderer.rasterizationMode
         == Kataglyphis::VulkanRendererInternals::FrontendShared::RasterizationMode::Forward) {
         deferredRasterizer.releaseFrameTargets();
-        rasterizer.createFrameTargets(sceneExtent(), ssaoDrawsFrame(), forwardSamples());
+        rasterizer.createFrameTargets(sceneExtent(), ssaoDrawsFrame(), forwardSamples(), keepsReadableSamples());
     } else {
         rasterizer.releaseFrameTargets();
         deferredRasterizer.createFrameTargets(sceneExtent());
@@ -2656,6 +2671,7 @@ void Kataglyphis::VulkanRenderer::recordTemporalStage(const RenderStageFrame &fr
       frame.imageIndex,
       Kataglyphis::VulkanRendererInternals::TemporalPictures{ .sceneView = sceneColor.getImageView(),
         .sceneExtent = sceneExtent(),
+        .samplesView = temporalReadsSamples() ? rasterizer.getColorSamplesImageView() : vk::ImageView{},
         .resolved = picture().getImage(),
         .depthView = depth.view,
         .depthLayout = depth.layout,
@@ -2979,7 +2995,8 @@ void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuf
           ssao && forwardDepthIsPrepass(),
           culler,
           frameSettings.scene.clouds_enabled || temporalResolvesFrame(),
-          wireframe);
+          wireframe,
+          temporalReadsSamples());
         gpuTiming.writeTimestamp(commandBuffer, GpuTimedPass::Forward, false);
     } else {
         Kataglyphis::debug::ScopedCmdLabel const label(commandBuffer, "deferred", { 0.20F, 0.40F, 0.80F, 1.0F });
