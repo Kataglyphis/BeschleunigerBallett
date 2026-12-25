@@ -11,6 +11,7 @@ module;
 #include <spdlog/spdlog.h>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
@@ -110,6 +111,7 @@ glm::vec3 SkyBox::groundLight(glm::vec3 lightTravelDirection, glm::vec3 sunlight
 
 void SkyBox::loadCubeMap(vk::CommandPool commandPool)
 {
+    photoLight = {};
     photoSun.reset();
     std::filesystem::path skybox_base_dir;
     if (const auto overridden = skyboxDirectoryOverride(); overridden.has_value()) {
@@ -134,7 +136,7 @@ void SkyBox::loadCubeMap(vk::CommandPool commandPool)
     }
 
     // OxidANT decodes the six square faces, the same way the webgpu renderer reads them.
-    const LoadedSkybox skybox = loadSkyboxFaces(skybox_base_dir);
+    LoadedSkybox skybox = loadSkyboxFaces(skybox_base_dir);
     if (!skybox.ok) {
         spdlog::error(
           "Skybox faces did not load from {}: {}; drawing the analytic sky.", skybox_base_dir.string(), skybox.error);
@@ -173,7 +175,8 @@ void SkyBox::loadCubeMap(vk::CommandPool commandPool)
         return;
     }
 
-    photoSun = skybox.photoSun;
+    photoLight = std::move(skybox.light);
+    photoSun = photoLight.sun();
     analyticSky = false;
     writeCubeMapDescriptors();
 }

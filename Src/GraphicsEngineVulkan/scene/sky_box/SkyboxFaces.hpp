@@ -3,9 +3,10 @@
 #include <cstdint>
 #include <filesystem>
 #include <glm/glm.hpp>
-#include <optional>
 #include <string>
 #include <vector>
+
+#include "scene/sky_box/PhotoLight.hpp"
 
 namespace Kataglyphis {
 
@@ -16,8 +17,7 @@ struct LoadedSkybox
     uint32_t size = 0;
     std::vector<unsigned char> rgba8;
     std::string error;
-    // The photo's sun as a unit direction in the cube's frame, when the faces show one.
-    std::optional<glm::vec3> photoSun;
+    PhotoLight light;
 };
 
 // Decodes the six faces in `dir` through OxidANT's skybox bridge; defined in SkyboxFaces.cpp.

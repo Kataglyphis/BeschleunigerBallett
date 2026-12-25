@@ -57,6 +57,8 @@ static const int DENOISE_TRACED_BINDING = 6;
 // Where the device has no ray tracing, the top level of the BVH a compute pass walks (OxidANT's bvh_walk.slang).
 static const int TRACE_NODES_BINDING = 7;
 static const int TRACE_INSTANCES_BINDING = 8;
+// The cells the path tracer draws the sky by (OxidANT's sky_table.slang), black until a sky with a bright part shows.
+static const int SKY_CELLS_BINDING = 9;
 
 // G-buffer textures (set 1), sampled by the deferred lighting pass.
 static const int GBUFFER_NORMAL_BINDING = 0;

@@ -37,6 +37,8 @@ struct PushConstantPathTracing
     float focus_distance;
     // 0 without the denoiser, else 1 + the samples of the views before: a kept view's numbers go on from theirs.
     uint denoise;
+    // sky_table.slang's cells a side of a cube face; 0 leaves the sky to the bounces.
+    uint sky_table_edge;
 };
 
 }// namespace Kataglyphis::VulkanRendererInternals
