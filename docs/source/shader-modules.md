@@ -28,7 +28,7 @@ The Slang modules under `common/` that entry points import and never emit direct
   and must stay in its shadow). `sky_ambient<M : IAmbientMaps>` takes the split sum from a renderer's baked maps when it has them, else
   `analytic_ambient`. Here `rasterizer`, `deferred` and `raytrace.rchit` add it
   after the sun's shadow through `Resources/ShadersSlang/common/ambient_maps.slang`'s
-  `scene_sky_ambient` over `AmbientMaps`'s bake of the drawn skybox, scaled by `dirLight.direction.w` (the Sky tab's Ambient slider) and the
+  `scene_sky_ambient`, which calls `layered_ambient`, over `AmbientMaps`'s bake of the drawn skybox, scaled by `dirLight.direction.w` (the Sky tab's Ambient slider) and the
   occlusion map. The bake is OxidANT's `ibl.slang`: `fs_skybox_to_cube` untonemaps
   the faces as `sky.slang` draws them, without the sun `fs_find_sun` finds in them.
   OxidANT's `third_party/OxidANT/shaders/common/sun_mask.slang` caps 10 degrees around
@@ -72,6 +72,12 @@ The Slang modules under `common/` that entry points import and never emit direct
   shading point evaluates it once, `ggx_energy(dot(n, v), roughness)`, and hands
   it to `brdf_direct`, `brdf_sampled`, `brdf_smith_k` and `sample_bounce` as
   `energy`, so a light costs no fit of its own.
+- `third_party/OxidANT/shaders/common/layered_brdf.slang` — a coat over a sheen over the base (`KHR_materials_clearcoat`,
+  `_sheen`, `_anisotropy`). `surface_lighting.slang`'s `material_layers()` reads a material's two rows into a
+  `SurfaceLayers`, or `no_layers()` stands in. `layers_toward` fits what depends on the viewer once per shading point and
+  returns the base's `energy`; then `layered_direct`, `layered_ambient` and `coat_transmission` (for what the base emits)
+  take both. The fibres' lobe is `sheen.slang`'s, the stretched highlight `anisotropy.slang`'s. Without layers each is a
+  branch on the material's row round the plain function. Both.
 - `third_party/OxidANT/shaders/common/path_estimator.slang` — both path tracers' estimator: the
   Owen-scrambled Sobol sampler and its per-pixel seed (`rng_next`, `rng_next_pair`, `path_rng_seed`), Russian roulette
   (`russian_roulette_survives`) and `sample_bounce`, the one-sample MIS over
@@ -190,15 +196,12 @@ The Slang modules under `common/` that entry points import and never emit direct
   with `base_color.slang` below. Spirv only, every C++ shading path (raster,
   deferred, shadow map, ray tracing, path tracing).
 - `Resources/ShadersSlang/common/material_textures.slang` — the one declaration of the
-  `textures[]`/`textureSamplers[]` arrays (`TEXTURES_BINDING`/
-  `SAMPLER_BINDING`), plus explicit-LOD (`SampleLevel`) and implicit-LOD
-  (`Sample`) helpers for the alpha (map_d), normal, metallic-roughness and
-  emissive slots. Both LOD shapes share one module because an implicit-LOD
-  helper an entry point does not call is dead-code-eliminated before Slang's capability checking. So a compute/ray-tracing importer that calls only the
-  explicit-LOD half never picks up a fragment-only capability. The base-colour
-  slot is not here: its sampling stays inline at each call site, next to the
-  per-shader control flow (albedo assembly, discard, G-buffer packing). Spirv
-  only: `rasterizer.slang`, `deferred.slang`,
+  `textures[]`/`textureSamplers[]` arrays (`TEXTURES_BINDING`/`SAMPLER_BINDING`) and the readers of every material slot,
+  in up to three forms. The plain ones take a fragment's derivatives. The `_over` ones take the gradients of a ray's
+  `UvFootprint` (`SampleGrad`), so a traced hit reads the level and the anisotropy that raster would.
+  `sample_alpha_lod0` reads the finest level for an any-hit test, which has no cone. The forms share one module: Slang
+  drops the readers an entry point does not call before it checks capabilities, so a compute or ray-tracing importer
+  never picks up a fragment-only one. Spirv only: `rasterizer.slang`, `deferred.slang`,
   `Resources/ShadersSlang/rasterizer/shadows/shadow_map.slang`, `Resources/ShadersSlang/common/traced_hit.slang` and
   `alpha_test.slang`; `raytrace.rchit.slang` and `path_tracing.slang` get it
   through `traced_hit.slang`, the traced modes' one hit fetch.
@@ -230,12 +233,15 @@ The Slang modules under `common/` that entry points import and never emit direct
 - `Resources/ShadersSlang/common/ray_traversal.slang` — what the traced shaders ask of a scene's rays: `IRayTraversal`'s
   `closest_hit` and `any_hit`, and the `RayHit` they return. Shading code calls the interface, so it is written once for
   both of the next two. Spirv only.
+- `third_party/OxidANT/shaders/common/ray_cone.slang` — how wide a traced ray is: `camera_cone` from the next pixel's ray,
+  `bounced_cone` past a surface, and `cone_footprint`, the ellipse it cuts from a triangle in UV. Both renderers; its
+  vectors come from OxidANT's `shader_vectors_ray_cone.py`.
 - `Resources/ShadersSlang/common/ray_queries.slang` — `IRayTraversal` over the device's acceleration structures.
   Its MASK test is `alpha_test.slang`'s `commit_unmasked_candidates`. Spirv only.
 - `Resources/ShadersSlang/common/bvh_rays.slang` — `IRayTraversal` over `bvh_walk`, for a device without ray tracing
   ([Path Tracing](path-tracing.md#without-ray-tracing-hardware)). Spirv only.
 - `Resources/ShadersSlang/common/traced_hit.slang` — this engine's ray-traced hit. `traced_surface` fetches a hit triangle's
-  vertices and material at level 0 for `raytrace.rchit.slang`, `ray_traced_bvh.slang` and `path_tracing.slang`. Spirv
+  vertices and material, its textures as wide as the ray's cone, for `raytrace.rchit.slang`, `ray_traced_bvh.slang` and `path_tracing.slang`. Spirv
   only; `BuildIntegrity.TracedModesShareOneHitFetchAndOneIntegrator` keeps the callers on it.
 - `Resources/ShadersSlang/common/cascaded_shadow.slang` — this engine's map binding and
   `calc_cascaded_shadow` over OxidANT's `cascade_visibility.slang`. Spirv only:

@@ -1720,9 +1720,10 @@ TEST(Integration, AClickPicksAPartAndItsHandlesMoveTheModel)
     EXPECT_TRUE(engine.camera->get_camera_position() == eye) << "the drag turned the camera as well";
     EXPECT_NEAR(engine.scene->getModelMatrix(0)[3].y, position[1], 1e-5F) << "the renderer did not follow";
 
-    // The sky over the model holds nothing to pick, so the handles go.
-    const ImVec2 sky(viewport.x0 * display.x + 30.0F, viewport.y0 * display.y + 30.0F);
-    input.click(sky);
+    // The sky holds nothing to pick, so the handles go; straight ahead the lifted slab fills the view up to its top.
+    engine.camera->set_orientation(-90.0F, 60.0F);
+    input.frames(1);
+    input.click(centre);
     input.frames(1);
     EXPECT_FALSE(engine.scene->pickedPart().has_value());
     ASSERT_FALSE(engine.renderer->hasDeviceLost());

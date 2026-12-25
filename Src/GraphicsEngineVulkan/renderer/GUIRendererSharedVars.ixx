@@ -238,6 +238,8 @@ struct VisibilityStats
     /// What occlusion culling drew of the meshes it found in the frustum, counted by the GPU a swapchain cycle ago.
     unsigned int occlusion_drawn = 0;
     unsigned int occlusion_considered = 0;
+    /// Meshes SSAO's depth prepass drew ahead of the forward pass, which meshes_drawn leaves out; 0 without one.
+    unsigned int prepass_drawn = 0;
 };
 
 /// The renderer's GPU memory in bytes, over every heap: VMA's allocations and the blocks it took from the driver.

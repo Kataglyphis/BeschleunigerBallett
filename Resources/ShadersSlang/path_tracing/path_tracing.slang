@@ -13,6 +13,7 @@ import path_integrator;
 import photo_sky;
 import punctual_light;
 import punctual_lights;
+import ray_cone;
 import scene_depth;
 import sky_model;
 import sky_view;
@@ -97,7 +98,7 @@ struct EnginePathScene : ITracedScene
     {
         RayHit hit;
         bool found = rays.closest_hit(segment, hit);
-        s = found ? traced_surface(hit, segment.direction) : no_surface();
+        s = found ? traced_surface(hit, segment.direction, segment.cone) : no_surface();
         return found;
     }
     bool visible(TracedSurface s, float3 l, float distance)
@@ -212,6 +213,8 @@ void path_tracing_main(uint3 tid : SV_DispatchThreadID)
     probe.ray.tmin = 0.0;
     probe.ray.direction = centre.direction;
     probe.ray.tmax = centre.length;
+    probe.ray.cone = camera_cone(centre,
+        camera_ray_through_pixel(clipToWorld, float2(pixel) + float2(0.5, 1.5), float2(resolution)), PATH_PIXEL_SHARE);
     if (denoises && !depthWanted)
     {
         // A frame's later dispatches take the pixel's middle from what its first one found.
@@ -234,6 +237,9 @@ void path_tracing_main(uint3 tid : SV_DispatchThreadID)
         float2 pixelCenter = float2(pixel) + rng_next_pair(rngState);
         // The camera segment runs from the near plane to the far plane, as raster sees; later ones leave a surface.
         CameraRay camera = camera_ray_through_pixel(clipToWorld, pixelCenter, float2(resolution));
+        // Its textures' width is the pinhole's, a part of the pixel that the samples share.
+        RayCone cone = camera_cone(camera,
+            camera_ray_through_pixel(clipToWorld, pixelCenter + float2(0.0, 1.0), float2(resolution)), PATH_PIXEL_SHARE);
         // A pinhole draws no numbers for its lens, so its picture is the one without this branch.
         if (pc_ray.lens_radius > 0.0)
             camera = thin_lens_ray(clipToWorld, camera, pc_ray.lens_radius, pc_ray.focus_distance, rng_next_pair(rngState));
@@ -242,6 +248,7 @@ void path_tracing_main(uint3 tid : SV_DispatchThreadID)
         segment.tmin = 0.0;
         segment.direction = camera.direction;
         segment.tmax = camera.length;
+        segment.cone = cone;
         // One NaN or Inf sample would poison the running mean until the next reset.
         float3 radiance = clamp_sample(hdr_safe(trace_path(scene, segment, pc_ray.max_bounces, rngState, probe)),
             pc_ray.clamp_sample);

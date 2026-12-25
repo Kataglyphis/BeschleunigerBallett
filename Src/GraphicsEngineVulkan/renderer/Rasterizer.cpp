@@ -56,38 +56,69 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::init(const std::shared_pt
     depthResolvePass.init(device, depth_format, imageCount);
 }
 
+namespace {
+// What draws a mesh with rasterizer.slang's forward shading over a picture that is there, never writing its depth.
+struct ForwardOverPicture
+{
+    const char *name;
+    vk::CompareOp depth_compare;
+    bool blends;
+    vk::SampleCountFlagBits samples;
+};
+
+vk::Pipeline buildForwardOverPicture(const std::shared_ptr<Kataglyphis::VulkanDevice> &device,
+  vk::PipelineLayout layout,
+  vk::Format color_format,
+  vk::Format depth_format,
+  const ForwardOverPicture &how)
+{
+    // Relative path: the engine runs from the repo root.
+    std::string const slang_spv_dir = "Resources/ShadersSlang/build/spirv/rasterizer/";
+    Kataglyphis::ShaderStagePair stages{ device,
+        slang_spv_dir + "rasterizer.vs_main.spv",
+        Kataglyphis::materialShaderPath(slang_spv_dir + "rasterizer.fs_main.spv", device->materialTextureIndexing()) };
+
+    vk::VertexInputBindingDescription binding_description;
+    binding_description.binding = 0;
+    binding_description.stride = sizeof(Kataglyphis::Vertex);
+    binding_description.inputRate = vk::VertexInputRate::eVertex;
+    const auto attribute_descriptions = Kataglyphis::vertex::getVertexInputAttributeDesc();
+
+    Kataglyphis::PipelineBuilder pipeline_builder;
+    return pipeline_builder.setShaderStages({ stages.stages().begin(), stages.stages().end() })
+      .setVertexInput({ binding_description }, { attribute_descriptions.begin(), attribute_descriptions.end() })
+      .setAlphaBlending(how.blends)
+      // Over the opaque pixels and the sky alike the result stays opaque.
+      .setCoverageAccumulation(how.blends)
+      .setDepthCompareOp(how.depth_compare)
+      .setDepthWrite(false)
+      .setDynamicCulling(true)
+      .setSampleCount(how.samples)
+      .setRenderingFormats({ color_format }, depth_format)
+      .setDebugName(how.name)
+      .build(device->getLogicalDevice(), layout, device->getPipelineCache());
+}
+}// namespace
+
 auto Kataglyphis::VulkanRendererInternals::buildTransparentScenePipeline(const std::shared_ptr<VulkanDevice> &device,
   vk::PipelineLayout layout,
   vk::Format color_format,
   vk::Format depth_format,
   vk::SampleCountFlagBits samples) -> vk::Pipeline
 {
-    // Relative path: the engine runs from the repo root.
-    std::string const slang_spv_dir = "Resources/ShadersSlang/build/spirv/rasterizer/";
-    ShaderStagePair stages{ device,
-        slang_spv_dir + "rasterizer.vs_main.spv",
-        materialShaderPath(slang_spv_dir + "rasterizer.fs_main.spv", device->materialTextureIndexing()) };
+    // Tested against the opaque depth, never written: a nearer translucent layer must not hide a farther one.
+    return buildForwardOverPicture(
+      device, layout, color_format, depth_format, { "transparent", kNearer, true, samples });
+}
 
-    vk::VertexInputBindingDescription binding_description;
-    binding_description.binding = 0;
-    binding_description.stride = sizeof(Vertex);
-    binding_description.inputRate = vk::VertexInputRate::eVertex;
-    const auto attribute_descriptions = vertex::getVertexInputAttributeDesc();
-
-    PipelineBuilder pipeline_builder;
-    return pipeline_builder.setShaderStages({ stages.stages().begin(), stages.stages().end() })
-      .setVertexInput({ binding_description }, { attribute_descriptions.begin(), attribute_descriptions.end() })
-      .setAlphaBlending(true)
-      // Over the opaque pixels and the sky alike the result stays opaque.
-      .setCoverageAccumulation(true)
-      // Tested against the opaque depth, never written: a nearer translucent layer must not hide a farther one.
-      .setDepthCompareOp(kNearer)
-      .setDepthWrite(false)
-      .setDynamicCulling(true)
-      .setSampleCount(samples)
-      .setRenderingFormats({ color_format }, depth_format)
-      .setDebugName("transparent")
-      .build(device->getLogicalDevice(), layout, device->getPipelineCache());
+auto Kataglyphis::VulkanRendererInternals::buildLayeredScenePipeline(const std::shared_ptr<VulkanDevice> &device,
+  vk::PipelineLayout layout,
+  vk::Format color_format,
+  vk::Format depth_format) -> vk::Pipeline
+{
+    // Level with the depth its own G-buffer draw left: every vertex Position is Invariant (shader-manifest.json).
+    return buildForwardOverPicture(
+      device, layout, color_format, depth_format, { "layered", kNearerOrLevel, false, vk::SampleCountFlagBits::e1 });
 }
 
 void Kataglyphis::VulkanRendererInternals::Rasterizer::shaderHotReload(
@@ -102,7 +133,10 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::shaderHotReload(
 
 void Kataglyphis::VulkanRendererInternals::Rasterizer::createIndirectPipelines()
 {
-    // SSAO's prepass has one sample, so above that the culler draws the forward pass alone.
+    // SSAO's prepass has one sample a pixel whatever the forward pass has.
+    if (!prepass_pipeline_indirect) {
+        prepass_pipeline_indirect = buildOpaquePipeline(OpaquePass::DepthPrepass, true, "depth prepass, indirect");
+    }
     if (multisampled()) {
         if (!multisampled_pipeline_indirect) {
             multisampled_pipeline_indirect =
@@ -114,7 +148,6 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::createIndirectPipelines()
     graphics_pipeline_indirect = buildOpaquePipeline(OpaquePass::Forward, true, "forward, indirect");
     graphics_pipeline_prepass_depth_indirect =
       buildOpaquePipeline(OpaquePass::ForwardOverPrepass, true, "forward over the prepass depth, indirect");
-    prepass_pipeline_indirect = buildOpaquePipeline(OpaquePass::DepthPrepass, true, "depth prepass, indirect");
 }
 
 auto Kataglyphis::VulkanRendererInternals::Rasterizer::recordOpaque(vk::CommandBuffer commandBuffer,
@@ -155,6 +188,7 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordDepthPrepass(vk::Co
   const std::optional<FrustumPlanes> &cameraFrustum,
   OcclusionCuller *culler)
 {
+    prepassMeshesDrawn = 0;
     if (descriptorSets.empty()) {
         spdlog::error("Rasterizer::recordDepthPrepass called with an empty shared descriptor set span");
         return;
@@ -188,14 +222,16 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordDepthPrepass(vk::Co
             vk::ClearValue{ vk::ClearDepthStencilValue{ FAR_DEPTH, 0 } });
         commandBuffer.beginRendering(buildRenderingInfo(extent, {}, &depth_attachment));
         setFullExtentViewportAndScissor(commandBuffer, extent);
-        std::ignore =
-          recordOpaque(commandBuffer, OpaquePass::DepthPrepass, list, scene, descriptorSets, cameraFrustum, culler);
+        prepassMeshesDrawn +=
+          recordOpaque(commandBuffer, OpaquePass::DepthPrepass, list, scene, descriptorSets, cameraFrustum, culler)
+            .drawn;
         commandBuffer.endRendering();
     };
-    draw(vk::AttachmentLoadOp::eClear, DrawList::Early);
+    draw(vk::AttachmentLoadOp::eClear, culler != nullptr ? culler->firstList() : DrawList::All);
     if (culler != nullptr) {
-        culler->cullAgainst(commandBuffer, depth_image, prepassDepthImage->getImageView(), depth_aspect);
-        draw(vk::AttachmentLoadOp::eLoad, DrawList::Late);
+        const DrawList second_list =
+          culler->cullAgainst(commandBuffer, depth_image, prepassDepthImage->getImageView(), depth_aspect);
+        draw(vk::AttachmentLoadOp::eLoad, second_list);
     }
 
     // SSAO's occlusion pass reads it in its fragment shader.
@@ -346,11 +382,14 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
     // Kept over both halves and their pipelines, which all take it dynamically.
     setFaceDepthBias(commandBuffer, underWireframe);
     const OpaquePass pass = depthFromPrepass ? OpaquePass::ForwardOverPrepass : OpaquePass::Forward;
-    MeshDrawStats draw_stats = recordOpaque(
-      commandBuffer, pass, in_halves ? DrawList::Early : DrawList::All, scene, descriptorSets, cameraFrustum, culler);
+    // The Early list, or after SSAO's prepass, which culled by its own depth, all that it drew.
+    const DrawList first_list = culler != nullptr ? culler->firstList() : DrawList::All;
+    MeshDrawStats draw_stats =
+      recordOpaque(commandBuffer, pass, first_list, scene, descriptorSets, cameraFrustum, culler);
     if (in_halves) {
         commandBuffer.endRendering();
-        culler->cullAgainst(commandBuffer, depth_image, pass_depth.getImageView(), depth_aspect, getSamples());
+        const DrawList second_list =
+          culler->cullAgainst(commandBuffer, depth_image, pass_depth.getImageView(), depth_aspect, getSamples());
         recordImageBarrier(commandBuffer,
           buildImageMemoryBarrier(resolves ? colorSamplesImage->getImage() : offscreen_image,
             vk::ImageLayout::eColorAttachmentOptimal,
@@ -366,7 +405,7 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
         commandBuffer.beginRendering(
           buildRenderingInfo(targetExtent, std::span<const vk::RenderingAttachmentInfo>(&color_kept, 1), &depth_kept));
         draw_stats.calls +=
-          recordOpaque(commandBuffer, pass, DrawList::Late, scene, descriptorSets, cameraFrustum, culler).calls;
+          recordOpaque(commandBuffer, pass, second_list, scene, descriptorSets, cameraFrustum, culler).calls;
     }
     meshesDrawn = draw_stats.drawn;
     meshesConsidered = draw_stats.considered;

@@ -36,6 +36,8 @@ constexpr uint32_t kSourceSamplesBinding = 2;
 constexpr vk::Format kFormat = vk::Format::eR32Sfloat;
 // Down from a side of 65536, past every device's maxImageDimension2D.
 constexpr uint32_t kMaxLevels = 16;
+// For a depth of one sample a pixel, and for one of several.
+constexpr uint32_t kDepthKinds = 2;
 
 constexpr vk::PipelineStageFlags2 kCompute = vk::PipelineStageFlagBits2::eComputeShader;
 
@@ -70,7 +72,7 @@ void Kataglyphis::VulkanRendererInternals::HiZPyramid::createSets()
     descriptors.addBinding(kSourceBinding, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eCompute)
       .addBinding(kLevelBinding, vk::DescriptorType::eStorageImage, 1, vk::ShaderStageFlagBits::eCompute)
       .addBinding(kSourceSamplesBinding, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eCompute);
-    if (!descriptors.create(device, "depth pyramid", imageCount * kMaxLevels)) {
+    if (!descriptors.create(device, "depth pyramid", imageCount * kDepthKinds * kMaxLevels)) {
         spdlog::error("Failed to create the depth pyramid's descriptor resources!");
     }
 }
@@ -168,14 +170,15 @@ void Kataglyphis::VulkanRendererInternals::HiZPyramid::recordBuild(vk::CommandBu
   vk::ImageView depth,
   vk::SampleCountFlagBits samples)
 {
-    const uint32_t first_set = imageIndex * kMaxLevels;
+    const bool multisampled = samples != vk::SampleCountFlagBits::e1;
+    const uint32_t first_set = (imageIndex * kDepthKinds + (multisampled ? 1U : 0U)) * kMaxLevels;
     if (!picture || std::size_t{ first_set } + picture->levels.size() > descriptors.sets().size()) {
         spdlog::error("HiZPyramid::recordBuild: no picture or set for image {}", imageIndex);
         return;
     }
     const auto levels = static_cast<uint32_t>(picture->levels.size());
     const vk::Image image = picture->image.getImage();
-    // UNDEFINED: every texel is written. The frames in flight share it, so the last one's culling is waited out.
+    // UNDEFINED: every texel is written. Passes and frames in flight share it, so the last one's culling is waited out.
     recordImageBarrier(commandBuffer,
       buildImageMemoryBarrier(image,
         vk::ImageLayout::eUndefined,
@@ -191,9 +194,9 @@ void Kataglyphis::VulkanRendererInternals::HiZPyramid::recordBuild(vk::CommandBu
     for (uint32_t level = 0; level < levels; ++level) {
         const uint32_t set = first_set + level;
         const bool finest = level == 0;
-        const bool several = finest && samples != vk::SampleCountFlagBits::e1;
+        const bool several = finest && multisampled;
         const vk::PipelineLayout level_layout = several ? samplesLayout : layout;
-        // The other binding may still name a depth that is gone, which this pipeline does not read.
+        // The finest level's other binding stays empty, as no pipeline of this kind of depth reads it.
         descriptors.writeImage(set,
           several ? kSourceSamplesBinding : kSourceBinding,
           finest ? depth : *picture->levels[level - 1],

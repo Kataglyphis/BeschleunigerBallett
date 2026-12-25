@@ -10,6 +10,9 @@ query, so it keeps the maps and SSAO.
 | Traced shadows | the cascades and the contact shadows on opaque and MASK surfaces | the cascades for BLEND surfaces and the fog, and every point and spot light's own map |
 | Traced AO | SSAO's horizons | "SSAO" as its strength and "SSAO radius" as its reach |
 
+Materials with a clear coat, a sheen or a stretched highlight keep both: deferred draws them a second time with forward's
+shader, which reads the cascades and SSAO. So SSAO runs beside the rays while the scene has one.
+
 ## What a frame does
 
 `TracedOcclusionStage` records between the G-buffer and the lighting, in eight compute steps:

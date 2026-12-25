@@ -17,6 +17,19 @@ class VulkanSwapChain
 {
   public:
     VulkanSwapChain();
+    // Moved into the renderer built on it, before anything takes its address.
+    VulkanSwapChain(VulkanSwapChain &&) noexcept = default;
+    VulkanSwapChain &operator=(VulkanSwapChain &&) = delete;
+    VulkanSwapChain(const VulkanSwapChain &) = delete;
+    VulkanSwapChain &operator=(const VulkanSwapChain &) = delete;
+
+    // As initVulkanContext, but a surface that refuses the swapchain leaves this one empty and says so.
+    [[nodiscard]] vk::Result create(const std::shared_ptr<VulkanDevice> &in_device,
+      Kataglyphis::Frontend::Window *frontend_window,
+      const vk::SurfaceKHR &surface,
+      bool vsync,
+      bool hdr,
+      const vk::SwapchainKHR &oldSwapchain = nullptr);
 
     void initVulkanContext(const std::shared_ptr<VulkanDevice> &in_device,
       Kataglyphis::Frontend::Window *window,

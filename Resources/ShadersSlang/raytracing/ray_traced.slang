@@ -1,12 +1,14 @@
 import scene_types;
 import ambient_maps;
-import brdf;
+import camera_ray;
 import cloud_shadow_map;
 import hdr_safe;
+import layered_brdf;
 import noise;
 import path_integrator;
 import punctual_light;
 import punctual_lights;
+import ray_cone;
 import ray_traversal;
 import scene_depth;
 import scene_fog;
@@ -50,10 +52,11 @@ float3 ray_traced_light<R : IShadowRays>(R rays, SceneUBO ubo, TracedSurface s, 
     float3 L = normalize(-ubo.dirLight.direction.xyz);
     float4 reflectance = hit_reflectance(s);
     // The fit once per hit, not once per light: the sun, every punctual light and the ambient share it.
-    float2 energy = ggx_energy(dot(N, V), s.roughness);
+    SurfaceLayers layers = s.layers;
+    float2 energy = layers_toward(layers, N, V, s.roughness);
 
     float3 light = float3(0.0);
-    if (dot(N, L) > 0.0)
+    if (layers_face(layers, N, L))
     {
         // The clouds dim the sun at full strength, as the path tracer's sun_transmittance does.
         float3 sun = ubo.dirLight.color.rgb * ubo.dirLight.color.w * scene_cloud_transmittance(ubo, s.position);
@@ -61,7 +64,7 @@ float3 ray_traced_light<R : IShadowRays>(R rays, SceneUBO ubo, TracedSurface s, 
         if (any(sun > 0.0))
         {
             light += sun_share(rays, ubo.sunDisk.x, pixel, shadowOrigin, L)
-              * brdf_direct(N, V, L, s.albedo, s.metallic, s.roughness, reflectance, sun, energy);
+              * layered_direct(N, V, L, s.albedo, s.metallic, s.roughness, reflectance, sun, energy, layers);
         }
     }
 
@@ -71,22 +74,28 @@ float3 ray_traced_light<R : IShadowRays>(R rays, SceneUBO ubo, TracedSurface s, 
     {
         PunctualLight punctual = fetch_punctual_light(i);
         PunctualIncidence incidence = punctual_incidence(punctual, s.position);
-        if (incidence.attenuation <= 0.0 || dot(N, incidence.l) <= 0.0)
+        if (incidence.attenuation <= 0.0 || !layers_face(layers, N, incidence.l))
             continue;
         TracedSegment towards = { shadowOrigin, TRACE_TMIN, incidence.l, incidence.distance * TRACE_LIGHT_SPAN };
         if (rays.any_hit(towards))
             continue;
-        light += brdf_direct(N, V, incidence.l, s.albedo, s.metallic, s.roughness, reflectance,
-            punctual.radiance * incidence.attenuation, energy);
+        light += layered_direct(N, V, incidence.l, s.albedo, s.metallic, s.roughness, reflectance,
+            punctual.radiance * incidence.attenuation, energy, layers);
     }
 
     // As the raster passes add it: the sky lights what the sun cannot reach, as far as occlusion and the clouds let it.
     float skyAmbient = ubo.dirLight.direction.w * s.occlusion * scene_cloud_ambient(ubo, s.position, N);
     light += skyAmbient * scene_sky_ambient(ubo, s.position, N, V, s.albedo, s.metallic,
-        s.roughness, reflectance, energy);
+        s.roughness, reflectance, energy, layers);
 
-    // Emissive is added after shadowing: emitted light is not shadowed.
-    return light + s.emissive;
+    // Emissive is added after shadowing: emitted light is not shadowed, but the coat lies over it.
+    return light + s.emissive * coat_transmission(layers);
+}
+
+// The cone of `ray`, the camera's through `at` in a frame of `size` pixels: a pixel, or less where a larger picture comes of it.
+RayCone ray_traced_cone(GlobalUBO camera, SceneUBO ubo, CameraRay ray, float2 at, float2 size)
+{
+    return camera_cone(ray, camera_ray_through_pixel(clip_to_world(camera), at + float2(0.0, 1.0), size), exp2(ubo.screenOcclusion.w));
 }
 
 // One pixel of the traced picture, its alpha 1 where a ray hit, and its NDC depth for the clouds.

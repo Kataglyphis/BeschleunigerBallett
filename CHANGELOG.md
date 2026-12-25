@@ -12,6 +12,13 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Changed (2026-12-25, traced textures as sharp as their rays)
+
+- **The ray tracer and the path tracer read a texture at the level its ray is wide, not always at the finest one.** A far
+  floor no longer sparkles, a path-traced picture settles sooner, and near textures stay as sharp as raster shows them.
+- At a render scale below 1 with temporal AA the ray tracer now keeps the textures' detail as raster does.
+- The width comes from OxidANT's `ray_cone.slang`, which both renderers share ([Path tracing](docs/source/path-tracing.md)).
+
 ### Added (2026-12-25, debug lines over the scene)
 
 - **The Renderer tab's DEBUG section has four new switches that draw lines over the picture**: the boxes of the scene and
@@ -35,7 +42,8 @@ the GitHub releases themselves.
 ### Added (2026-12-25, occlusion culling with MSAA)
 
 - **"Occlusion" works with MSAA too.** A mesh that shows in one of a pixel's four samples is drawn, and the picture stays
-  as it is without culling. SSAO's prepass still draws everything in the frustum then.
+  as it is without culling. SSAO's prepass skips what is hidden as well: it culls by its one sample a pixel, and the
+  forward pass by its four.
 
 ### Added (2026-12-24, traced modes without ray-tracing hardware)
 
@@ -52,8 +60,8 @@ the GitHub releases themselves.
 
 ### Fixed (2026-12-25, a restart on one of two identical cards)
 
-- **"Use" in the adapter list starts the program on the card you picked, also when the driver has changed its order.** Two
-  identical cards are still `#1` and `#2` in the list. The restart now names the card by its PCI bus id, as in
+- **"Use" in the adapter list finds the card you picked, also when the driver has changed its order.** Two
+  identical cards are still `#1` and `#2` in the list. Use, and a restart, now name the card by its PCI bus id, as in
   `--adapter "NVIDIA GeForce RTX 4090 (Vulkan) [0000:41:00.0]"`. Old names with `#2` still work, and so does the bus id alone.
 - If the named card is gone, an identical one takes its place, with a warning in the log. Before, the choice was automatic.
 - The rows and the choice are OxidANT's `kataglyphis_render_core::adapter_list` now, through the bridge's `adapters`.
@@ -175,6 +183,24 @@ the GitHub releases themselves.
   turn the whole model, about the world's axes. A click beside the model takes them away again.
 - OxidANT finds the part and holds the handles for both renderers (`GltfModel::picker`, `scene_tools.rs`). Here
   `ModelPicker` keeps the one, and `gui/SceneTools` draws the other in ImGui.
+
+### Added (2026-12-24, clearcoat, sheen and anisotropy)
+
+- **Car paint, cloth and brushed metal look as their glTF files say**, in all four modes: `KHR_materials_clearcoat`,
+  `KHR_materials_sheen` and `KHR_materials_anisotropy`. The numbers of the extensions are read, their textures are not.
+  OxidANT's `layered_brdf.slang` shades them for both renderers. A material without them looks as before.
+- The G-buffer has no room for the layers, so deferred draws a mesh that has them a second time after the lighting pass.
+  Other meshes cost nothing more there.
+
+### Added (2026-12-24, moving to another adapter without a restart)
+
+- **The Renderer tab's Use moves the picture to another adapter while the program runs.** The scene, the camera, the
+  clip's time and every setting stay. An adapter that refuses leaves the old one drawing, and the status bar says why.
+  Only when neither adapter draws does the program restart, as every Use did before. The Rust viewer still restarts.
+- `RendererHost` owns the renderer and replaces it as a whole. The scene's files are read once more for the new device.
+  The move is tested on one adapter only; a host with two is still to be tried (BACKLOG).
+- **A lost device no longer ends the program at once.** The renderer is built again on the same adapter, and the scene comes
+  back. A second loss within 600 frames, or a device that cannot be built, ends the run as a failure, as before.
 
 ### Added (2026-12-24, HDR output)
 

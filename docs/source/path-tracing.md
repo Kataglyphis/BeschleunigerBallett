@@ -128,11 +128,15 @@ first sample's index and let the chunk continue that stream.
   pixel's unit square (a box filter) instead of always through the exact centre,
   so `samples_per_pixel` and the temporal running mean anti-alias geometric edges
   rather than just denoise a point-sampled image.
+- Texture levels: a ray carries a `RayCone`. The camera's is a quarter of its pixel (`PATH_PIXEL_SHARE`), because
+  the paths of a pixel average the rest themselves. A bounce widens it by an eighth of the lobe it was drawn from
+  (`PATH_LOBE_SHARE`). The ray tracer, with one ray a pixel, takes the whole pixel and raster's mip bias.
+  `GoldenRender.TracedModesReadATextureAsWideAsTheirRays` holds both to raster's far and near checks.
 - **Hit**: `traced_surface` (`Resources/ShadersSlang/common/traced_hit.slang`), the one fetch
   `raytrace.rchit.slang` reads too: the albedo (texture, or `material.diffuse` when `textureID` is
   -1, times the vertex colour), metallic and roughness as every raster path
   reads them: the factors times the metallic-roughness texture's B and G
-  channels (`resolved_metallic_roughness_lod0`), the roughness product
+  channels (`resolved_metallic_roughness_over`), the roughness product
   floored at 0.045 like the factor. Until 2026-11 a texel with G = 0 made
   GGX alpha 0, the visible-normal density 0/0 and the sample's weight NaN or
   1e6 times too large. Until 2026-11 only the
@@ -171,11 +175,13 @@ first sample's index and let the chunk continue that stream.
   0.901 now. Until 2026-11 the kernel had no specular lobe, so a metal only
   lost its diffuse share and a glTF material at the default `metallicFactor`
   1 rendered black.
+- Clearcoat, sheen and anisotropy lie over that BRDF: `layered_direct` is `brdf_direct` for a material without them.
+  `traced_surface` fills the layers in, and the shared integrator picks a bounce among the coat, the fibres and the base.
 - **Next-event estimation**: two shadow rays per bounce, one toward a random point of the GUI directional
   light's disk (`drawn_sun_direction`; its middle, without a random number, at Size 0) and one toward a punctual light picked by what each would
   add unshadowed (resampled importance sampling over at most 16 candidates; past
   16 lights each stands for a stretch of them), weighted so the estimate stays
-  unbiased; an unoccluded light adds `throughput * brdf_direct(n, v, l, ..., radiance)`,
+  unbiased; an unoccluded light adds `throughput * layered_direct(n, v, l, ..., radiance)`,
   what forward shades for that hit before its shadows. NEE is the only
   connection to the GUI light; before it, the mode's sole light source was an
   accidental radiance-1 "white furnace" on miss.
