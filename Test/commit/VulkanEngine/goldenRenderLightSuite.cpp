@@ -2425,7 +2425,7 @@ TEST(GoldenRender, TracedShadowsAreTheMapsAwayFromTheEdge)
     GTEST_LOG_(INFO) << umbra << " px in the umbra and " << open << " in the open differ by " << mean << " (mean), "
                      << worst << " (at worst)";
     ASSERT_GT(std::min(umbra, open), 1000U) << "the edge leaves too little on one side";
-    // A mean that keeps 7/8 a frame still holds 0.005 of the light from before the card moved in.
+    // The running mean still holds up to 0.005 of the light from before the card moved in.
     EXPECT_LT(mean, 0.004);
     EXPECT_LT(worst, 0.01);
 }

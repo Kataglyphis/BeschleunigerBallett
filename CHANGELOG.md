@@ -12,6 +12,11 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Fixed (2026-12-25, relief that was upside down)
+
+- **A normal map on a model without tangents of its own no longer has its relief upside down**, glTF and OBJ alike: OxidANT's
+  loader now takes the bitangent up the picture, as glTF has it. A stretched highlight's turn goes the right way round too.
+
 ### Added (2026-12-25, a scene with many lights)
 
 - **LanternMarket**, a night market under 193 short-range lights, comes from AssetANT with every configure. It shows the
