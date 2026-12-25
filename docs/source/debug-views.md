@@ -53,8 +53,10 @@ Four switches below the view, all off at the start (`debug_lines`, one bit each)
   behind the scene, then the whole colour before it. It tests the depth and writes none.
 - A line is divided by the frame's exposure, so it is as bright at any EV. Bloom, the tonemapper and temporal AA treat
   it as part of the scene.
-- Without a switch nothing is collected, uploaded or drawn, and the pipelines are not made. The traced modes draw no
-  lines, and the editor says so.
+- A traced frame has no depth buffer. There the lines get a pass of their own over the finished trace, and `fs_traced`
+  compares them with `tracedDepth`. So the path tracer's mean holds no line. The rays cull nothing, so the held view
+  leaves nothing out, and the editor says so.
+- Without a switch nothing is collected, uploaded or drawn, and the pipelines are not made.
 
 ## The Memory tab
 

@@ -126,7 +126,7 @@ void Kataglyphis::VulkanRendererInternals::PathTracing::recordCommands(vk::Comma
     push_constant.furnace_roughness = furnace.roughness;
     const uint32_t max_bounces = std::max(frame.max_bounces, 1U);
     push_constant.max_bounces = max_bounces;
-    push_constant.trace_cloud_depth = frame.trace_cloud_depth ? 1U : 0U;
+    push_constant.keeps_depth = frame.keeps_depth ? 1U : 0U;
     push_constant.sky_mode = frame.sky_mode;
     push_constant.skybox_yaw = frame.skybox_yaw;
     push_constant.clamp_sample = frame.clamp_sample;

@@ -233,8 +233,10 @@ Kataglyphis::VulkanRenderer::VulkanRenderer(Kataglyphis::Frontend::Window *in_wi
       materialPassLayouts(),
       Kataglyphis::VulkanRendererInternals::Rasterizer::OFFSCREEN_FORMAT,
       rasterizer.getDepthFormat());
-    debugLinePass.init(
-      device, Kataglyphis::VulkanRendererInternals::Rasterizer::OFFSCREEN_FORMAT, rasterizer.getDepthFormat());
+    debugLinePass.init(device,
+      Kataglyphis::VulkanRendererInternals::Rasterizer::OFFSCREEN_FORMAT,
+      rasterizer.getDepthFormat(),
+      vulkanSwapChain.getNumberSwapChainImages());
     createSceneColor();
     // The drawn raster path's targets only; a switch to the other path frees them.
     std::ignore = allocateRasterPathTargets();
@@ -1676,6 +1678,7 @@ void Kataglyphis::VulkanRenderer::registerBuiltInStages()
             }
             createTracedDepthResources(resize.commands);
         }
+        debugLinePass.recreateFrameResources(resize.imageCount);
         tracedOcclusionStage.recreateFrameResources(resize.retire, resize.sceneExtent, resize.imageCount);
         if (tracesRays()) { denoiseStage.recreateFrameResources(resize.retire, resize.sceneExtent, resize.imageCount); }
     };
@@ -2264,7 +2267,7 @@ void Kataglyphis::VulkanRenderer::updateDebugLines(uint32_t image_index)
     const std::uint8_t sets = frameSettings.renderer.debug_lines;
     const glm::mat4 view_projection = globalUBO.projection * globalUBO.view;
     cullingViewProjection = heldCullingView.ofFrame(sets, view_projection);
-    if (sets == 0 || drawnRenderMode() != 0 || scene == nullptr) {
+    if (sets == 0 || scene == nullptr) {
         debugLinePass.setLines(image_index, {});
         return;
     }
@@ -3366,7 +3369,7 @@ void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffe
               static_cast<uint32_t>(std::max(rendererSettings.pathTracingTargetSamples, 0))),
             .max_bounces = static_cast<uint32_t>(std::max(rendererSettings.pathTracingMaxBounces, 1)),
             .furnace = furnace,
-            .trace_cloud_depth = clouds_enabled,
+            .keeps_depth = clouds_enabled || debugLinePass.lineCount(image_index) > 0,
             .sky_mode = skyMode,
             .skybox_yaw = skyBox.skyYaw(glm::vec3(sceneUBO.dirLight.direction)),
             .clamp_sample = std::max(rendererSettings.pathTracingClampSample, 0.0F),
@@ -3392,6 +3395,25 @@ void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffe
         pathTracingAccumulatedSamples += frame.samples_per_pixel;
         output.pathTracingAccumulatedSamples = pathTracingAccumulatedSamples;
     }
+    recordTracedDebugLines(commandBuffer, image_index);
+}
+
+void Kataglyphis::VulkanRenderer::recordTracedDebugLines(vk::CommandBuffer commandBuffer, uint32_t image_index)
+{
+    if (debugLinePass.lineCount(image_index) == 0) { return; }
+    Kataglyphis::debug::ScopedCmdLabel const label(commandBuffer, "debug lines", { 0.95F, 0.80F, 0.20F, 1.0F });
+    recordGeneralImageBarrier(commandBuffer,
+      tracedDepth.getImage(),
+      device->tracingStages(),
+      vk::PipelineStageFlagBits2::eFragmentShader,
+      vk::AccessFlagBits2::eShaderStorageWrite,
+      vk::AccessFlagBits2::eShaderSampledRead);
+    debugLinePass.recordOverTrace(commandBuffer,
+      image_index,
+      sceneColor.getImage(),
+      sceneColor.getImageView(),
+      tracedDepth.getImageView(),
+      sceneExtent());
 }
 
 auto Kataglyphis::VulkanRenderer::supportsFrameCapture() const -> bool

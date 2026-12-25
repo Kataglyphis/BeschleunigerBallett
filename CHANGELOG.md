@@ -41,7 +41,7 @@ the GitHub releases themselves.
 
 - **The Renderer tab's DEBUG section has four new switches that draw lines over the picture**: the boxes of the scene and
   its meshes, the ranges of the point and spot lights, the shadow cascades' boxes and the culling frustum. A line behind
-  the scene is fainter. All are off by default, and then cost nothing.
+  the scene is fainter. All are off by default, and then cost nothing. The ray-traced and path-traced modes show them too.
 - The culling frustum stays where the camera was when its switch went on, and it still culls. So one can fly out and look
   at what it leaves out.
 - OxidANT's `debug_lines.rs` collects the lines for both renderers ([Debug views](docs/source/debug-views.md)).

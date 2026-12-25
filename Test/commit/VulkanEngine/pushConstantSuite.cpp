@@ -71,7 +71,7 @@ TEST(PushConstantPathTracingUnit, MatchesTheSlangTwinLayout)
     EXPECT_EQ(offsetof(PushConstantPathTracing, max_bounces), 52U);
     EXPECT_EQ(offsetof(PushConstantPathTracing, furnace_metallic), 56U);
     EXPECT_EQ(offsetof(PushConstantPathTracing, furnace_roughness), 60U);
-    EXPECT_EQ(offsetof(PushConstantPathTracing, trace_cloud_depth), 64U);
+    EXPECT_EQ(offsetof(PushConstantPathTracing, keeps_depth), 64U);
     EXPECT_EQ(offsetof(PushConstantPathTracing, sky_mode), 68U);
     EXPECT_EQ(offsetof(PushConstantPathTracing, skybox_yaw), 72U);
     EXPECT_EQ(offsetof(PushConstantPathTracing, clamp_sample), 76U);

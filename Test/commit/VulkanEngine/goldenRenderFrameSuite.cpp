@@ -2387,6 +2387,73 @@ TEST(GoldenRender, EveryRasterFrameShowsTheDebugLines)
     EXPECT_FALSE(harness.renderer->hasDeviceLost());
 }
 
+// The lines lie over the traced picture by the depth its rays found, and the path tracer's mean never holds one.
+TEST(GoldenRender, ATracedFrameShowsTheDebugLinesWholeBeforeItsSurfacesAndFaintBehind)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto scene = write_debug_cards("kataglyphis_debug_traced.gltf",
+      { line_ground_material() },
+      { { 0, slanted_card() }, { 0, facing_card(glm::vec3(-0.5F, 0.0F, 1.0F), 1.0F) } });
+    ASSERT_TRUE(scene.has_value()) << "could not write the cards";
+    const std::string scene_path = scene->string();
+    const ScopedModelOverride cards(scene_path.c_str());
+    ScopedSyncValidation sync_validation;
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    if (!harness.renderer->tracesRays()) { GTEST_SKIP() << "No ray tracing on this device."; }
+    auto &renderer_vars = harness.useForwardRaster();
+    look_from_the_front(harness);
+    renderer_vars.bloom_strength = 0.0F;
+    renderer_vars.dither = false;
+    renderer_vars.fxaaMode = FxaaMode::Off;
+    renderer_vars.pathTracingSamplesPerPixel = 2;
+    // A mean that stands still, so that two frames differ by their lines alone.
+    renderer_vars.pathTracingTargetSamples = 4;
+    harness.render_frames(WARMUP_FRAMES);
+    ASSERT_GT(harness.feedback.visibility.meshes_total, 0U) << "the cards did not load";
+    const ScopedValidationErrorCounter validation;
+
+    const auto distance_to = [](const PlacedFrame &frame, const glm::vec3 &point, const glm::vec3 &light) {
+        const Code wanted = { displayed_byte(light.x), displayed_byte(light.y), displayed_byte(light.z) };
+        int least = 255;
+        for (const Code &shown : codes_near(frame, point)) { least = std::min(least, apart(shown, wanted)); }
+        return least;
+    };
+    for (const int mode : { 1, 2 }) {
+        renderer_vars.raytracing = mode == 1;
+        renderer_vars.pathTracing = mode == 2;
+        harness.render_frames(SETTLE_FRAMES);
+        const PlacedFrame plain = line_frame(harness, {}, RasterizationMode::Forward);
+        ASSERT_FALSE(plain.rgba.empty());
+        ASSERT_EQ(harness.gui->displayedRenderMode(), mode);
+        ASSERT_TRUE(line_frame(harness, {}, RasterizationMode::Forward).rgba == plain.rgba) << mode << ": unsettled";
+        const PlacedFrame with = line_frame(harness, { DebugLineSet::Boxes }, RasterizationMode::Forward);
+        for (int step = -8; step <= 8; ++step) {
+            const float y = 0.05F * static_cast<float>(step);
+            const glm::vec3 before(kSlantedReach, y, kSlantedReach);
+            const glm::vec3 on_card(kSlantedReach, y, -kSlantedReach);
+            EXPECT_LE(distance_to(with, before, kMeshBoxLine), 2 * kLineRounding)
+              << mode << ", before the ground at y " << y << ": " << text_of(with.at(before));
+            EXPECT_LE(distance_to(with, on_card, kSceneBoxLine), 2 * kLineRounding)
+              << mode << ", on the card's edge at y " << y << ": " << text_of(with.at(on_card));
+            const glm::vec3 hidden(-kSlantedReach, y, kSlantedReach);
+            EXPECT_GT(distance_to(with, hidden, kMeshBoxLine), 40) << mode << ": the wall does not hide y " << y;
+            const std::vector<Code> lined = codes_near(with, hidden);
+            const std::vector<Code> bare = codes_near(plain, hidden);
+            int change = 0;
+            for (size_t pixel = 0; pixel < lined.size(); ++pixel) {
+                change = std::max(change, apart(lined[pixel], bare[pixel]));
+            }
+            EXPECT_GT(change, 4) << mode << ": nothing shows through the wall at y " << y;
+        }
+        EXPECT_TRUE(line_frame(harness, {}, RasterizationMode::Forward).rgba == plain.rgba)
+          << mode << ": a line is left in the picture";
+    }
+    EXPECT_EQ(validation.errorCount(), 0) << "the lines over a trace raised a validation error";
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
+}
+
 // Rust's F12: 1920x1080 offscreen, full-frame camera, through FXAA or post alone, once a press; the window keeps its frame.
 TEST(GoldenRender, F12RendersTheSceneOffscreenAtRustsSize)
 {

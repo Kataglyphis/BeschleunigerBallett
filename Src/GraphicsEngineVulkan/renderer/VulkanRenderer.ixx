@@ -592,6 +592,8 @@ class VulkanRenderer
     // path-tracing accumulation-reset bookkeeping. Extracted verbatim from
     // record_commands.
     void recordRaytracingOrPathTracing(vk::CommandBuffer &commandBuffer, uint32_t image_index, bool clouds_enabled);
+    // Over the finished trace, so the path tracer's mean never holds a line.
+    void recordTracedDebugLines(vk::CommandBuffer commandBuffer, uint32_t image_index);
     void create_command_pool();
     // Destroyed after every member below it, all of which allocate or record from it.
     vk::UniqueCommandPool graphics_command_pool;

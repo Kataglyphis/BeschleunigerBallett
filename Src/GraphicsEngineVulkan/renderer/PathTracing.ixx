@@ -28,8 +28,8 @@ struct PathTracingFrame
     uint32_t samples_per_pixel = 1;
     uint32_t max_bounces = 1;
     PathTracingFurnace furnace{};
-    // The clouds read this frame's traced depth.
-    bool trace_cloud_depth = false;
+    // The clouds or the debug lines read this frame's traced depth.
+    bool keeps_depth = false;
     // drawn_sky.slang's mode: the sky a camera ray that misses sees.
     float sky_mode = kSkyModeCubeMap;
     // The photo sky's yaw about up: a camera miss turns its cube map lookup by it.

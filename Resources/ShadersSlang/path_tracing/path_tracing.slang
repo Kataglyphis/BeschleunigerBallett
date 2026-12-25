@@ -54,8 +54,8 @@ struct PushConstantPathTracing
     // Furnace mode's white surface: its metallic and roughness, for the dielectric and the metal furnace alike.
     float furnace_metallic;
     float furnace_roughness;
-    // Nonzero when the clouds read this frame's traced depth.
-    uint trace_cloud_depth;
+    // Nonzero when the clouds or the debug lines read this frame's traced depth.
+    uint keeps_depth;
     // drawn_sky's mode: a camera ray that misses sees the cube map, the disabled sky's navy or the computed sky.
     float sky_mode;
     // The photo sky's yaw about up: a camera miss turns its cube map lookup by it.
@@ -202,7 +202,7 @@ void path_tracing_main(uint3 tid : SV_DispatchThreadID)
 
     // The clouds' and the denoiser's depth: the unjittered centre ray, through the frame's first sample's pass.
     bool denoises = pc_ray.denoise != 0u && pc_ray.samples > 0u;
-    bool depthWanted = (pc_ray.trace_cloud_depth != 0u || denoises) && pc_ray.first_sample == 0u;
+    bool depthWanted = (pc_ray.keeps_depth != 0u || denoises) && pc_ray.first_sample == 0u;
     CameraRay centre = camera_ray_through_pixel(clipToWorld, float2(pixel) + 0.5, float2(resolution));
     PathDepth probe = no_depth();
     probe.wanted = depthWanted;
@@ -224,7 +224,7 @@ void path_tracing_main(uint3 tid : SV_DispatchThreadID)
     float3 summedColor = float3(0.0);
     DenoiseGuide seen = denoise_no_guide();
     uint stream = max(pc_ray.denoise, 1u) - 1u + pc_ray.accumulated;
-    // A done picture adds no sample, but the clouds still read its depth: one probe path, whose light is dropped.
+    // A done picture adds no sample, but its depth may still be read: one probe path, whose light is dropped.
     uint paths = max(pc_ray.samples, depthWanted ? 1u : 0u);
     for (uint sampleIdx = 0u; sampleIdx < paths; sampleIdx++)
     {
@@ -266,7 +266,7 @@ void path_tracing_main(uint3 tid : SV_DispatchThreadID)
         float4 clip = mul(globalUBO.projection, mul(globalUBO.view, float4(probe.position, 1.0)));
         depth = clip.z / clip.w;
     }
-    if (depthWanted && pc_ray.trace_cloud_depth != 0u)
+    if (depthWanted && pc_ray.keeps_depth != 0u)
         tracedDepth[pixel] = depth;
 
     // The running mean weighs every sample alike, however the frames and their dispatches split them.
