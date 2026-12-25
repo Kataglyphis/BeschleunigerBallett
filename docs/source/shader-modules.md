@@ -220,6 +220,10 @@ The Slang modules under `common/` that entry points import and never emit direct
   texel by its azimuth from the sun and its height over the horizon, `sky_view_radiance` blends the four about it and
   `sky_view_sun` adds the disk to what a camera sees. The sky pass, the path tracer's camera misses and
   `ibl.slang`'s `fs_sky_view_to_cube`, `AmbientMaps`'s bake of it, implement its `ISkyViewTexels`. Both.
+- `third_party/OxidANT/shaders/common/sky_table.slang` — a direction drawn by the sky's light. `ISkyTable` hands out the cells
+  of an alias table over a cube map, `draw_sky` picks one and `sky_table_pdf` gives the density of any direction. The path
+  tracers' scenes implement it, `EnginePathScene` over the texture `SkyCells` fills. `cube_direction` and `cube_place` are a
+  cube map's two mappings, which `ibl.slang`'s bake shares. Both.
 - `third_party/OxidANT/shaders/common/photo_sky.slang` — `turn_about_up`, the photo sky's turn about up. It
   puts the photo's sun under the light's azimuth. `sky.slang` turns by `mode.y`, the path tracer's camera
   miss by the `skybox_yaw` push constant, and `ambient.slang` and the path tracer's bounce misses turn what they

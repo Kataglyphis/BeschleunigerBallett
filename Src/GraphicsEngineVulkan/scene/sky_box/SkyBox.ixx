@@ -9,6 +9,7 @@ module;
 #include <vulkan/vulkan.hpp>
 
 #include "scene/sky_box/CloudAmbient.hpp"
+#include "scene/sky_box/PhotoLight.hpp"
 #include "scene/sky_box/SkyUniforms.hpp"
 
 export module kataglyphis.vulkan.sky_box;
@@ -79,6 +80,9 @@ class SkyBox
     // The sunlit ground under a loaded photo, whose own is dark; none under the analytic sky, which holds one.
     [[nodiscard]] glm::vec3 groundLight(glm::vec3 lightTravelDirection, glm::vec3 sunlight) const;
 
+    // The path tracer's cells of a loaded photo over ground of this radiance; none under the analytic sky, which is even.
+    [[nodiscard]] std::vector<float> skyCells(glm::vec3 ground) const { return photoLight.skyCells(ground); }
+
     ~SkyBox();
 
   private:
@@ -90,6 +94,7 @@ class SkyBox
     bool analyticSky{ false };
     uint32_t cubeFaceSize{ 0 };
     std::optional<std::uint64_t> cubeFacesHash{};
+    PhotoLight photoLight;
     // The loaded photo's sun, when it shows one: the sky turns the photo so this sits under the light.
     std::optional<glm::vec3> photoSun{};
 

@@ -1480,6 +1480,7 @@ TEST(GoldenRender, GuiInputSweepNeverCrashesOrLosesTheDevice)
         r.pathTracingLensRadius = rng.uf(0.0F, 1.0F);
         r.pathTracingFocusDistance = rng.uf(0.1F, 100.0F);
         r.pathTracingDenoise = rng.ub();
+        r.pathTracingSampleSky = rng.ub();
         r.fxaaMode = static_cast<FxaaMode>(rng.ui(0, 2));
         r.temporal_aa = rng.ub();
         r.traced_shadows = rng.ub();

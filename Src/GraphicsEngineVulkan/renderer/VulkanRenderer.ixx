@@ -9,6 +9,7 @@ module;
 #include "renderer/PathTracingHistory.hpp"
 #include "renderer/TemporalScene.hpp"
 #include "scene/light/punctual_light/TileLightGrid.hpp"
+#include "scene/sky_box/SkyCells.hpp"
 #include "scene/sky_box/SkyUniforms.hpp"
 #include "scene/sky_box/SkyVisibility.hpp"
 #include <algorithm>
@@ -70,6 +71,7 @@ import kataglyphis.vulkan.punctual_shadow_map;
 import kataglyphis.vulkan.sky_box;
 import kataglyphis.vulkan.ambient_maps;
 import kataglyphis.vulkan.computed_sky;
+import kataglyphis.vulkan.uploaded_table;
 import kataglyphis.vulkan.clouds;
 import kataglyphis.vulkan.scene_ubo;
 import kataglyphis.vulkan.screenshot_writer;
@@ -522,7 +524,9 @@ class VulkanRenderer
 
     // The built-in passes, in RenderStageOrder; each hook below is one stage's record step.
     void registerBuiltInStages();
-    // The computed sky's table and the light maps baked from it.
+    // The frame shows a computed sky that no submitted frame baked.
+    [[nodiscard]] bool skyBakeDue() const { return skyBakePending && skyMode == kSkyModeComputed; }
+    // The computed sky's table with the light maps baked from it, and the path tracer's cells of the sky, each when due.
     void recordSkyBakeStage(const RenderStageFrame &frame);
     void recordShadowStage(const RenderStageFrame &frame);
     void recordPunctualShadowStage(const RenderStageFrame &frame);
@@ -712,6 +716,11 @@ class VulkanRenderer
 
     // Declared before the sky pass, whose sets name its table.
     Kataglyphis::ComputedSky computedSky;
+    // The cells the path tracer draws the frame's sky by, and the table it loads them from.
+    Kataglyphis::SkyCells skyCells;
+    Kataglyphis::UploadedTable skyCellsTable;
+    // After the frame's sky, sun and ambient light are in sceneUBO.
+    void followSkyCells(bool samplesSky);
     // Drawn inside the main stage, into the HDR target post reads.
     Kataglyphis::SkyBox skyBox;
     // Baked from skyBox's cube after its init and again on a shader reload, and from computedSky's table as it changes.

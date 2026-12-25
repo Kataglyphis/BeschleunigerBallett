@@ -109,8 +109,7 @@ Loader:
 New in both:
 
 - [ ] `Shared` **Better path-tracer sampling** (XL, plan N8; the shared integrator, the Sobol sampler and light picks by
-  contribution are in). Emitter NEE with MIS (L), environment importance sampling (M-L). One GPU-free alias-table
-  builder in kataglyphis_assets that survives NaN and zero-sum weights.
+  contribution are in, and so is environment importance sampling). Emitter NEE with MIS (L).
 
 ### P3: low
 

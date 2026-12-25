@@ -67,6 +67,8 @@ struct PushConstantPathTracing
     float focus_distance;
     // 0 without the denoiser, else 1 + the samples of the views before: a kept view's numbers go on from theirs.
     uint denoise;
+    // sky_table.slang's cells a side of a cube face; 0 leaves the sky to the bounces.
+    uint sky_table_edge;
 };
 
 [vk::binding(globalUBO_BINDING, 0)] ConstantBuffer<GlobalUBO> globalUBO;
@@ -77,6 +79,7 @@ struct PushConstantPathTracing
 [vk::binding(TRACED_DEPTH_IMAGE_BINDING, 1)] RWTexture2D<float> tracedDepth;
 [vk::binding(SKYBOX_CUBEMAP_BINDING, 1)] SamplerCube skyboxCubemap;
 [vk::binding(SKY_VIEW_BINDING, 1)] Texture2D<float4> skyView;
+[vk::binding(SKY_CELLS_BINDING, 1)] Texture2D<float4> skyCells;
 // The mean with the depth, then denoise.slang's guide in two pictures behind it.
 [vk::binding(DENOISE_TRACED_BINDING, 1)] RWStructuredBuffer<float4> denoiseTraced;
 
@@ -171,18 +174,19 @@ struct EnginePathScene : ITracedScene
     {
         return float2(pc_ray.furnace_metallic, pc_ray.furnace_roughness);
     }
-    // No sky table here yet, so only a bounce finds what stands out in the sky.
+    // The cells SkyCells.hpp keeps, turned as the maps bounce_sky() reads.
     uint sky_table_edge()
     {
-        return 0u;
+        return pc_ray.sky_table_edge;
     }
     float4 sky_table_cell(uint index)
     {
-        return float4(0.0);
+        uint edge = pc_ray.sky_table_edge;
+        return skyCells.Load(int3(int(index % edge), int(index / edge), 0));
     }
     float sky_table_yaw()
     {
-        return 0.0;
+        return sceneUBO.iblParams.z;
     }
 }
 

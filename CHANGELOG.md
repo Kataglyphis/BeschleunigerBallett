@@ -12,6 +12,15 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Added (2026-12-25, light from the bright parts of the sky in the path tracer)
+
+- **A window of light in a photo sky and the glow around a low sun no longer make the path-traced picture noisy.** Every
+  surface asks the bright parts of the sky for light now, as in the Rust renderer. The mean stays the same.
+- "Sample the sky" in the Renderer tab's PATH TRACING section switches it, on by default. An even sky, the white furnace and
+  paths of one segment look exactly as before.
+- OxidANT builds the table (`sky_table.rs`) and shares its shader. It works with ray-tracing hardware and without
+  ([Path tracing](docs/source/path-tracing.md#light-from-the-bright-parts-of-the-sky)).
+
 ### Added (2026-12-25, glass in the traced modes)
 
 - **The ray tracer and the path tracer show what lies behind a transparent surface.** Until now both drew glTF `BLEND`

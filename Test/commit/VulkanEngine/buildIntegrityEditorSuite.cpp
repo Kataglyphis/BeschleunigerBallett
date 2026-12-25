@@ -705,7 +705,8 @@ TEST(BuildIntegrity, PathTracingTakesTheRustTracersPlanDefaultsAndRows)
         EXPECT_TRUE(std::regex_search(*gui, cpp_row)) << "the editor's PATH TRACING has no '" << label
                                                       << "' row with the Rust hover text '" << (*it)[2].str() << "'";
     }
-    EXPECT_EQ(rows_found, 9U) << "renderer.rs's path_tracing() changed its rows - the scan or this list needs updating";
+    EXPECT_EQ(rows_found, 10U)
+      << "renderer.rs's path_tracing() changed its rows - the scan or this list needs updating";
     ASSERT_TRUE(
       std::regex_search(*settings, match, std::regex(R"(CLAMP_SAMPLE: RangeInclusive<f32> = ([\d.]+)\.\.=([\d.]+);)")))
       << "settings.rs has no CLAMP_SAMPLE - the scan broke";
@@ -733,6 +734,10 @@ TEST(BuildIntegrity, PathTracingTakesTheRustTracersPlanDefaultsAndRows)
     EXPECT_EQ(defaults.pathTracingTargetSamples, 0);
     EXPECT_FLOAT_EQ(defaults.pathTracingClampSample, 0.0F);
     EXPECT_FALSE(defaults.pathTracingDenoise) << "TraceSettings::default() starts without the denoiser";
+    ASSERT_TRUE(std::regex_search(
+      *settings, match, std::regex(R"(impl Default for TraceSettings[\s\S]*?\n\s*sample_sky: (true|false),)")))
+      << "TraceSettings::default() sets no sample_sky - the scan broke";
+    EXPECT_EQ(defaults.pathTracingSampleSky, match[1].str() == "true") << "the Sample the sky switch's start";
     EXPECT_NE(inspector->find("Button::new(\"Save as .hdr\")"), std::string::npos) << "the Rust save button moved";
     EXPECT_NE(gui->find("ImGui::Button(\"Save as .hdr\""), std::string::npos) << "the editor cannot save an .hdr file";
     ASSERT_NE(rows.find("Button::new(\"Restart accumulation\")"), std::string::npos) << "the Rust restart button moved";

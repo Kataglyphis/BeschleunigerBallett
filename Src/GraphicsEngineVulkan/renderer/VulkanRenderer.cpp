@@ -31,6 +31,7 @@ module;
 #include "scene/atmospheric_effects/clouds/CloudShadowKey.hpp"
 #include "scene/light/punctual_light/TileLightGrid.hpp"
 #include "scene/sky_box/SkyBaker.hpp"
+#include "scene/sky_box/SkyCells.hpp"
 #include "scene/sky_box/SkyUniforms.hpp"
 #include "scene/sky_box/SkyVisibility.hpp"
 #include "spdlog/spdlog.h"
@@ -287,6 +288,8 @@ Kataglyphis::VulkanRenderer::VulkanRenderer(Kataglyphis::Frontend::Window *in_wi
 
     const uint32_t image_count = vulkanSwapChain.getNumberSwapChainImages();
     computedSky.init(device, graphics_command_pool.get(), image_count);
+    skyCellsTable.init(
+      device, graphics_command_pool.get(), "sky cells", vk::Extent2D{ kSkyCellsEdge, kSkyCellsHeight }, image_count);
     skyBox.init(device, graphics_command_pool.get(), image_count, computedSky.getTableView());
     // One raster sky pipeline serves both paths, so their depth buffers must share a format.
     if (rasterizer.getDepthFormat() != deferredRasterizer.getDepthFormat()) {
@@ -451,6 +454,9 @@ void Kataglyphis::VulkanRenderer::updateUniforms(Scene *scene_data, Camera *came
       ambientMaps.prefilteredTopMip(),
       computed_sky ? ComputedSky::bakedYaw(sun_travel) : skyBox.skyYaw(sun_travel),
       computed_sky ? glm::vec3(0.0F) : skyBox.groundLight(sun_travel, glm::vec3(sun_light) * sun_light.w));
+    followSkyCells(
+      drawn_mode == 2 && settings.renderer.pathTracingSampleSky
+      && !Kataglyphis::VulkanRendererInternals::resolvePathTracingFurnace(settings.renderer.pathTracingFurnace).on);
     // By how far a depth lies above infinity's, 1 / distance, the lit fragments tell their surface's SSAO from another's.
     sceneUBO.screenOcclusion =
       glm::vec4(frameSsaoStrength(settings.renderer), -globalUBO.projection[2][2], contactReach(), mip_bias);
@@ -477,6 +483,22 @@ void Kataglyphis::VulkanRenderer::updateUniforms(Scene *scene_data, Camera *came
       .towardsSun = -sun_travel,
       .sun = glm::vec3(sun_light) * sun_light.w,
       .farAir = computed_sky ? computedSky.farAir(sceneSettings.atmosphere_distance) : FarAir{} });
+}
+
+// Only a frame whose paths can find light there reads the sky: none without ambient light or baked maps.
+void Kataglyphis::VulkanRenderer::followSkyCells(bool samplesSky)
+{
+    if (!samplesSky || sceneUBO.dirLight.direction.w <= 0.0F || sceneUBO.iblParams.x <= 0.5F) {
+        skyCells.rest();
+        return;
+    }
+    if (skyMode == kSkyModeComputed) {
+        skyCells.follow(
+          { .computed = true, .revision = computedSky.revision() }, [this] { return computedSky.skyCells(); });
+        return;
+    }
+    const glm::vec3 ground(sceneUBO.skyGround);
+    skyCells.follow({ .ground = ground }, [this, &ground] { return skyBox.skyCells(ground); });
 }
 
 void Kataglyphis::VulkanRenderer::updateSceneExtent()
@@ -1601,7 +1623,7 @@ void Kataglyphis::VulkanRenderer::registerBuiltInStages()
     built_in[12].name = "sky_bake";
     built_in[12].order = RenderStageOrder::SkyBake;
     built_in[12].labelColor = std::array{ 0.35F, 0.60F, 0.95F, 1.0F };
-    built_in[12].enabled = [this](const RenderStageFrame &) { return skyBakePending && skyMode == kSkyModeComputed; };
+    built_in[12].enabled = [this](const RenderStageFrame &) { return skyBakeDue() || skyCells.uploadDue(); };
     built_in[12].record = [this](const RenderStageFrame &frame) { recordSkyBakeStage(frame); };
 
     built_in[0].name = "shadow_cascades";
@@ -2116,7 +2138,8 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
     posedBlasStale = (posedBlasStale || posePending) && !tracesScene(raytracingOwnsFrame(image_index));
     posePending = false;
     // A frame that showed another sky left the computed one as it was.
-    skyBakePending = skyBakePending && skyMode != kSkyModeComputed;
+    skyBakePending = skyBakePending && !skyBakeDue();
+    skyCells.frameSubmitted();
 
     // takeCapturedFrame() waits on this frame's in-flight fence.
     frameCapture.bindSubmitFence(frameSync.inFlightFence());
@@ -2176,6 +2199,7 @@ void Kataglyphis::VulkanRenderer::reprovisionPerImageResources()
     }
 
     computedSky.createFrameResources(vulkanSwapChain.getNumberSwapChainImages());
+    skyCellsTable.createFrameResources(vulkanSwapChain.getNumberSwapChainImages());
     skyBox.createFrameResources(vulkanSwapChain.getNumberSwapChainImages());
 }
 
@@ -2471,6 +2495,10 @@ void Kataglyphis::VulkanRenderer::writeRaytracingDescriptorsForImage(uint32_t im
         raytracingDescriptors.writeImage(
           image_index, SKY_VIEW_BINDING, sky_table, vk::ImageLayout::eShaderReadOnlyOptimal);
     }
+    if (const vk::ImageView cells = skyCellsTable.getView()) {
+        raytracingDescriptors.writeImage(
+          image_index, SKY_CELLS_BINDING, cells, vk::ImageLayout::eShaderReadOnlyOptimal);
+    }
 }
 
 bool Kataglyphis::VulkanRenderer::bindTraceTopLevel(uint32_t image_index)
@@ -2658,8 +2686,11 @@ void Kataglyphis::VulkanRenderer::recordMainStage(const RenderStageFrame &frame)
 
 void Kataglyphis::VulkanRenderer::recordSkyBakeStage(const RenderStageFrame &frame)
 {
-    computedSky.recordUpload(frame.commandBuffer, frame.imageIndex);
-    ambientMaps.recordComputedSkyBake(frame.commandBuffer, computedSky.getTableView());
+    if (skyBakeDue()) {
+        computedSky.recordUpload(frame.commandBuffer, frame.imageIndex);
+        ambientMaps.recordComputedSkyBake(frame.commandBuffer, computedSky.getTableView());
+    }
+    if (skyCells.uploadDue()) { skyCellsTable.recordUpload(frame.commandBuffer, frame.imageIndex, skyCells.cells()); }
 }
 
 // Before the main stage, whose lit passes read the map; both barriers name every pass that samples it.
@@ -3343,6 +3374,7 @@ void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffe
             rendererSettings.pathTracingClampSample,
             rendererSettings.pathTracingLensRadius,
             rendererSettings.pathTracingFocusDistance,
+            rendererSettings.pathTracingSampleSky,
             { .mode = skyMode, .revision = computedSky.revision() },
             furnace,
             denoiseStage.hasTargets(),
@@ -3376,6 +3408,7 @@ void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffe
             .lens_radius = std::max(rendererSettings.pathTracingLensRadius, 0.0F),
             .focus_distance = std::max(rendererSettings.pathTracingFocusDistance, 0.1F),
             .denoise = denoiseStage.stream(),
+            .sky_table_edge = skyCells.edge(),
         };
         gpuTiming.writeTimestamp(commandBuffer, GpuTimedPass::PathTrace, true);
         pathTracing.recordCommands(commandBuffer,
@@ -3626,6 +3659,7 @@ void Kataglyphis::VulkanRenderer::createRaytracingDescriptorResources()
       .addBinding(
         SKYBOX_CUBEMAP_BINDING, vk::DescriptorType::eCombinedImageSampler, 1, vk::ShaderStageFlagBits::eCompute)
       .addBinding(SKY_VIEW_BINDING, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eCompute)
+      .addBinding(SKY_CELLS_BINDING, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eCompute)
       .addBinding(DENOISE_TRACED_BINDING, vk::DescriptorType::eStorageBuffer, 1, vk::ShaderStageFlagBits::eCompute);
 
     if (!raytracingDescriptors.create(device, "raytracing", vulkanSwapChain.getNumberSwapChainImages())) {

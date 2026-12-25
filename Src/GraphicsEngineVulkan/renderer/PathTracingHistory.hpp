@@ -47,6 +47,8 @@ struct PathTracingHistoryKey
     float lensRadius{ 0.0F };
     // 0 for a pinhole, which has no focus.
     float focusDistance{ 0.0F };
+    // The same mean either way, but the switch shows its noise from the first sample, as OxidANT's does.
+    bool sampleSky{ true };
     // A camera miss draws it, and it lights the bounces through the IBL.
     PathTracingSky sky{};
     // Another surface and sky: a mean across the switch would blend the scene into the furnace.
@@ -71,6 +73,7 @@ inline auto makePathTracingHistoryKey(const glm::mat4 &view,
   float clampSample,
   float lensRadius,
   float focusDistance,
+  bool sampleSky,
   const PathTracingSky &sky,
   const PathTracingFurnace &furnace,
   bool denoise,
@@ -88,6 +91,7 @@ inline auto makePathTracingHistoryKey(const glm::mat4 &view,
         .clampSample = clampSample,
         .lensRadius = lensRadius,
         .focusDistance = lensRadius > 0.0F ? focusDistance : 0.0F,
+        .sampleSky = sampleSky,
         .sky = sky,
         .furnace = furnace,
         .denoise = denoise,

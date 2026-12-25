@@ -41,6 +41,8 @@ struct PathTracingFrame
     float focus_distance = 5.0F;
     // DenoiseView::stream when the denoiser follows and reads the frame's buffer, else 0.
     uint32_t denoise = 0;
+    // SkyCells::edge(): 0 leaves the sky to the bounces.
+    uint32_t sky_table_edge = 0;
 };
 
 // The editor's White furnace, unless KATAGLYPHIS_PT_FURNACE names a radiance; _METALLIC and _ROUGHNESS pick its surface.

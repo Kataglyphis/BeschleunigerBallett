@@ -213,7 +213,8 @@ first sample's index and let the chunk continue that stream.
   add unshadowed (resampled importance sampling over at most 16 candidates; past
   16 lights each stands for a stretch of them), weighted so the estimate stays
   unbiased; an unoccluded light adds `throughput * layered_direct(n, v, l, ..., radiance)`,
-  what forward shades for that hit before its shadows. NEE is the only
+  what forward shades for that hit before its shadows. A third ray goes to a bright part of the sky
+  ([below](#light-from-the-bright-parts-of-the-sky)). NEE is the only
   connection to the GUI light; before it, the mode's sole light source was an
   accidental radiance-1 "white furnace" on miss.
 - **Bounce**: the sampler (an Owen-scrambled Sobol sequence per pixel), its seed, Russian roulette and the bounce
@@ -345,6 +346,7 @@ The history resets whenever its premises die:
 | Camera moved or projection changed (view and projection compare: FOV, docks, F1) | `PathTracingHistoryKey`, PT branch of `recordRaytracingOrPathTracing` |
 | Light direction, colour or radiance changed | same |
 | Quality sliders or the firefly clamp changed (different estimator = biased mean) | same |
+| "Sample the sky" switched (the mean is the same, but its noise is not) | same |
 | White furnace toggled, or its radiance or surface changed | same |
 | The editor's Restart accumulation | `updateStateDueToUserInput` |
 | Swapchain resize or a new render scale (extent-sized image is recreated) | `recreateSwapChain`, `applyRenderScale` |
@@ -377,6 +379,23 @@ the pixels at edges back to their own mean, and the result goes to the HDR targe
 A camera move alone keeps the last view (`onlyTheCameraMoved`), whose random numbers the new one goes on with. The
 stage's buffers take 96 bytes a pixel and exist only while it runs. Where the device cannot bind them whole
 (`maxStorageBufferRange`), the raw mean shows and the log says so.
+
+### Light from the bright parts of the sky
+
+"Sample the sky" (`pathTracingSampleSky`, on by default) lets each surface ask the bright parts of the sky for light, which
+a bounce finds only by chance. The picture stays the same, with less noise. OxidANT's
+`third_party/OxidANT/shaders/common/sky_table.slang` does it for both renderers, over a cube map of 64 by 64 cells a face.
+A cell counts as far as it outshines three times the sky's mean, so an even sky has none and draws no numbers.
+
+- The cells come from OxidANT's CPU code (`kataglyphis_assets::sky_table`), over the bridge. `ComputedSky` gives those
+  of its last sky, `SkyBox` those of the loaded photo without its sun, over the sunlit ground. The analytic sky has none.
+- `SkyCells` keeps them until the sky is another: another computed sky, or another light on the ground under a photo.
+  Only a path-traced frame asks for them, and none in the furnace or without ambient light or baked maps.
+- The `sky_bake` stage copies new cells into a texture before the frame's rays (`UploadedTable`, which holds the computed
+  sky's table too). Nothing waits for the device. The shader reads them at `SKY_CELLS_BINDING` and turns them by
+  `iblParams.z`, as `bounce_sky` turns the maps.
+- The push constants' `sky_table_edge` is 0 for a frame without cells. Its paths are then those without the switch, number for
+  number. Hardware rays and the compute BVH share all of this.
 
 "Save as .hdr" works in any mode. It writes the scene target before exposure and tonemap, beside the F12 screenshots.
 OxidANT's `assets::hdr_export` encodes it. EXR is left out: it needs a new crate, and the bridge's budget is full.
@@ -531,6 +550,15 @@ instance's bitangent follows the determinant's sign), and
 `cube_textured.gltf` and finds its green and magenta checker: the metal card
 it reloaded before went black without a lobe, and the frame still changed,
 because the shadow rig vanished.
+
+Five goldens in `goldenRenderSkySuite.cpp` cover the sky's table, each picture with the switch against one without it:
+
+- `TheSkyTableQuietsASmallBrightPatchAndKeepsTheMean`: ten times less noise on plastic and four times less on rough metal
+  under a patch of 3 degrees, and one mean under a wider one, within four standard errors.
+- `TheSkyTableTurnsWithTheSky`: the same where the photo's sun turns the sky by a quarter.
+- `TheSkyTableKeepsTheMeanOverSeveralBounces`: past the shadow rig's box, over a sunlit ground.
+- `NothingChangesWhereTheSkyTableHasNoPart`: one segment, the furnace, no ambient light and a hidden skybox, equal to the bit.
+- `TheSkyTableFollowsTheSkyThatShows`: a low sun's glow, and each sky's own cells in the first frame after a switch.
 
 The instrument cautions these goldens were built on are in
 [`golden-tests-writing.md`](golden-tests-writing.md).

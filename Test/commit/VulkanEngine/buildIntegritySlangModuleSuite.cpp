@@ -423,6 +423,9 @@ TEST(BuildIntegrity, NoShaderCopiesASharedLeafModule)
         { "common/sky_view.slang",
           std::regex(R"(\bstatic\s+const\s+\w+\s+(SKY_VIEW_SIZE|HORIZON_DIP|SUN_DISK_GAIN)\s*=)"),
           "a computed sky constant" },
+        { "common/sky_table.slang",
+          std::regex(kDefines + R"((cube_direction|cube_place|sky_cell_density|sky_table_pdf|draw_sky))" + kGeneric),
+          "a cube map's direction or a draw from the sky's table" },
         { "common/cloud_shadow.slang",
           std::regex(kDefines
                      + R"((cloud_shadow_space|cloud_shadow_texel_position|cloud_shadow_bake|cloud_shadow_bilinear)"
