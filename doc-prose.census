@@ -71,8 +71,8 @@ docs/source/webgpu-srgb-audit.md | avg-sentence | 23.1
 docs/source/webgpu-srgb-audit.md | long-share | 33.3
 docs/source/webgpu-srgb-audit.md | ids-per-k | 3.0
 docs/source/webgpu-srgb-audit.md | bold-per-k | 3.0
-docs/source/webgpu_demo.md | avg-sentence | 18.5
-docs/source/webgpu_demo.md | long-share | 11.1
+docs/source/webgpu_demo.md | avg-sentence | 16.5
+docs/source/webgpu_demo.md | long-share | 3.4
 docs/source/webgpu_demo.md | ids-per-k | 0.0
 docs/source/webgpu_demo.md | bold-per-k | 7.0
 docs/source/wsl2_vulkan.rst | avg-sentence | 12.1
