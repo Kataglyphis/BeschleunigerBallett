@@ -47,8 +47,8 @@ Four switches below the view, all off at the start (`debug_lines`, one bit each)
 
 - The culling frustum's switch holds the culling view where the camera is when it goes on. The scene is still culled by
   that view, so what it leaves out is missing when the camera moves away. Off, or another scene, lets go of it.
-- OxidANT's `debug_lines.rs` collects the ends in clip space (`renderer/DebugLines.hpp`). `DebugLinePass` only copies
-  them into a buffer of the frame's image, so `debug_lines.slang` binds nothing.
+- OxidANT's `debug_lines.rs` collects the ends in clip space (`Src/GraphicsEngineVulkan/renderer/DebugLines.hpp`).
+  `DebugLinePass` only copies them into a buffer of the frame's image, so `debug_lines.slang` binds nothing.
 - The pass draws last in the raster scene pass, after the `BLEND` surfaces: first a fifth of the colour for what lies
   behind the scene, then the whole colour before it. It tests the depth and writes none.
 - A line is divided by the frame's exposure, so it is as bright at any EV. Bloom, the tonemapper and temporal AA treat
