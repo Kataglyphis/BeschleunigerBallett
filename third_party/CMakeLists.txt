@@ -1,4 +1,4 @@
-# The pins of Abseil, googletest, GSL and Corrosion are the hub's.
+# The pins of Abseil, googletest and Corrosion are the hub's.
 include(FamilyDependencies)
 
 function(_myproject_add_system_interface_library target)
@@ -121,9 +121,6 @@ kataglyphis_fuzztest_enabled(_myproject_fuzz)
 if(_myproject_fuzz)
   kataglyphis_add_fuzztest("${CMAKE_CURRENT_SOURCE_DIR}/FUZZTEST")
 endif()
-
-kataglyphis_declare_dependencies(GSL)
-FetchContent_MakeAvailable(GSL)
 
 # set all glfw dependencies
 _myproject_force_cache_bool(GLFW_BUILD_DOCS OFF "")

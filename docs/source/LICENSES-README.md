@@ -6,7 +6,7 @@ This page names no commit and no version, because each is pinned in one other pl
 | What | Where its pin is |
 |---|---|
 | The submodules under `third_party/` | the gitlink, which `git submodule status` prints |
-| abseil-cpp, googletest, Microsoft GSL, Corrosion | `third_party/ANTfrastructure/cmake/FamilyDependencies.cmake` |
+| abseil-cpp, googletest, Corrosion | `third_party/ANTfrastructure/cmake/FamilyDependencies.cmake` |
 | ANTLR4's C++ runtime, RE2 | `third_party/FUZZTEST/cmake/BuildDependencies.cmake` |
 | The Rust crates | `third_party/OxidANT/Cargo.lock` |
 
@@ -28,7 +28,7 @@ Every package (DEB, TGZ, AppImage, ZIP, MSI, NSIS, MSIX) installs these under
 - `third_party/<component>/`: the original license file of each library the engine
   links and of Dear ImGui's fonts, as `licenses/third-party-licenses.txt` maps them;
   `cmake/ThirdPartyLicenses.cmake` installs that list and fails the configure on a
-  missing or empty source. GSL and abseil come from their FetchContent checkouts.
+  missing or empty source. Abseil's comes from its FetchContent checkout.
 - `cargo/`: the original texts of every crate in `kataglyphis_cxx_bridge`'s normal graph
   for the Rust target Corrosion builds, plus any text OxidANT's policy adds to a crate for
   code it follows (meshoptimizer's with `kataglyphis_assets`), with a `manifest.json` of
@@ -76,7 +76,6 @@ They are not checked in. Each checkout lies in the build tree under `_deps/<name
 | Project | Licence (per licence file) | File | In the packages |
 |---|---|---|---|
 | [abseil-cpp](https://github.com/abseil/abseil-cpp) | Apache-2.0 | `LICENSE` | yes |
-| [Microsoft GSL](https://github.com/microsoft/GSL) | MIT | `LICENSE` | yes |
 | [googletest](https://github.com/google/googletest) | BSD-3-Clause licence text (Copyright Google Inc.) | `LICENSE` | no, only with `BUILD_TESTING` |
 | [Corrosion](https://github.com/corrosion-rs/corrosion) | MIT | `LICENSE` | no, a build tool |
 | [ANTLR4's C++ runtime](https://github.com/antlr/antlr4) | BSD-3-Clause licence text (The ANTLR Project) | `LICENSE.txt` | no, FuzzTest fetches it |

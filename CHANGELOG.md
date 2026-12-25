@@ -12,6 +12,10 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Removed (2026-12-25, a library without a user)
+
+- Microsoft GSL is no longer fetched, linked or shipped with its licence. No source here includes one of its headers.
+
 ### Fixed (2026-12-25, IWYU reads every file again)
 
 - The nightly's IWYU report reads the units that include `vulkan.hpp`. Since the header is a Clang module, its older clang

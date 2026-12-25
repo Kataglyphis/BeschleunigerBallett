@@ -26,19 +26,17 @@ t_assert_ok cpack_first "${root}/CMakeLists.txt"
 grep -v '^include(CPackCommon)' "${root}/CMakeLists.txt" > "${work}/CMakeLists.mutant"
 t_assert_fails cpack_first "${work}/CMakeLists.mutant"
 
-# BeschleunigerBallett with GSL and abseil taken from local directories instead of their repositories.
+# BeschleunigerBallett with abseil taken from a local directory instead of its repository.
 fixture() {
   local dir="$1" module="$2"
-  mkdir -p "${dir}/gsl" "${dir}/abseil"
-  printf 'GSL license\n' > "${dir}/gsl/LICENSE"
+  mkdir -p "${dir}/abseil"
   printf 'abseil license\n' > "${dir}/abseil/LICENSE"
   cat > "${dir}/CMakeLists.txt" <<CMAKE
 cmake_minimum_required(VERSION 3.24)
 project(BeschleunigerBallett NONE)
 include(FetchContent)
-FetchContent_Declare(GSL GIT_REPOSITORY https://invalid.example/gsl.git)
 FetchContent_Declare(abseil-cpp GIT_REPOSITORY https://invalid.example/abseil.git)
-FetchContent_MakeAvailable(GSL abseil-cpp)
+FetchContent_MakeAvailable(abseil-cpp)
 include("$(native "${module}")")
 set(CPACK_PACKAGE_FILE_NAME third-party)
 set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY OFF)
@@ -46,15 +44,14 @@ include(CPack)
 CMAKE
 }
 configure() {
-  cmake -S "$1" -B "$1/build" "-DFETCHCONTENT_SOURCE_DIR_GSL=$1/gsl" "-DFETCHCONTENT_SOURCE_DIR_ABSEIL-CPP=$1/abseil" "${@:2}"
+  cmake -S "$1" -B "$1/build" "-DFETCHCONTENT_SOURCE_DIR_ABSEIL-CPP=$1/abseil" "${@:2}"
 }
 
-t_case 'every mapped text, GSL and abseil reach a real package unchanged'
+t_case 'every mapped text and abseil reach a real package unchanged'
 fixture "${work}/tp" "${root}/cmake/ThirdPartyLicenses.cmake"
 t_assert_ok configure "${work}/tp"
 t_assert_ok cpack --config "${work}/tp/build/CPackConfig.cmake" -G ZIP -B "${work}/tp/dist"
-rules=(--require "${licenses}/third_party/gsl/LICENSE=${work}/tp/gsl/LICENSE"
-  --require "${licenses}/third_party/abseil/LICENSE=${work}/tp/abseil/LICENSE")
+rules=(--require "${licenses}/third_party/abseil/LICENSE=${work}/tp/abseil/LICENSE")
 while IFS='=' read -r installed source; do
   rules+=(--require "${licenses}/third_party/${installed}=${root}/${source}")
 done < "${root}/licenses/third-party-licenses.txt"
