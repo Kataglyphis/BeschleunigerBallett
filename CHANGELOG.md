@@ -48,6 +48,8 @@ the GitHub releases themselves.
 - Windows targets no longer all get `NOMINMAX`. Only FuzzTest needed it, and the hub sets it there. A source that includes
   `windows.h` defines it itself.
 - The ClangCL presets no longer name coverage: it is off unless a preset turns it on.
+- `.github/actionlint.yaml` and `.github/FUNDING.yml` are gone. The hub's linter brings the runner labels, and GitHub takes
+  the funding links from the account's `.github` repository.
 
 ### Added (2026-12-24, specular anti-aliasing)
 
