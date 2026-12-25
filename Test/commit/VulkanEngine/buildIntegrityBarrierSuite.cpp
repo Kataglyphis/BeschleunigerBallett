@@ -90,11 +90,18 @@ TEST(BuildIntegrity, PostKeepsItsSkyAndCloudBarriers)
       << "the bake-to-lighting barrier must make the compute shader's storage write available";
     EXPECT_NE(after_bake.find("vk::AccessFlagBits2::eShaderSampledRead"), std::string::npos)
       << "the bake-to-lighting barrier must make the bake visible to sampled reads";
-    for (const char *reader : { "eFragmentShader", "eComputeShader", "eRayTracingShaderKHR" }) {
+    for (const char *reader : { "eFragmentShader", "eComputeShader", "device->tracingStages()" }) {
         EXPECT_NE(renderer->substr(shadow_stage->first, shadow_stage->second - shadow_stage->first).find(reader),
           std::string::npos)
           << "recordCloudShadowStage's barriers must name " << reader << ", a stage that lights by the map";
     }
+    // The ray-tracing stage exists only with the extension, so a compute-traced frame's barriers may not name it.
+    const auto device = readFileText(repo_root / "Src/GraphicsEngineVulkan/vulkan_base/VulkanDevice.ixx");
+    ASSERT_TRUE(device.has_value()) << "could not open VulkanDevice.ixx";
+    EXPECT_NE(device->find("compute | vk::PipelineStageFlagBits2::eRayTracingShaderKHR"), std::string::npos)
+      << "VulkanDevice::tracingStages no longer names the ray-tracing stage on a device that has it";
+    EXPECT_EQ(renderer->find("PipelineStageFlagBits2::eRayTracingShaderKHR"), std::string::npos)
+      << "VulkanRenderer.cpp names the ray-tracing stage itself; ask VulkanDevice::tracingStages()";
 }
 
 // The acquire wait and the output's first barrier share one constant, and the signal covers the present transition.

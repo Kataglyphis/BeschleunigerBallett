@@ -221,7 +221,7 @@ TEST(GoldenRender, AddedModelAppearsInPathTracing)
     ScopedModelOverride rig(SHADOW_RIG_MODEL);
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) {
+    if (!harness.renderer->tracesRays()) {
         GTEST_SKIP() << "Hardware raytracing unsupported; path tracing unavailable.";
     }
 
@@ -310,7 +310,7 @@ TEST(GoldenRender, ReloadedModelIsVisibleInPathTracing)
     ScopedModelOverride rig(SHADOW_RIG_MODEL);
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) {
+    if (!harness.renderer->tracesRays()) {
         GTEST_SKIP() << "Hardware raytracing unsupported; path tracing unavailable.";
     }
 
@@ -430,7 +430,7 @@ TEST(GoldenRender, TracedSecondModelResolvesItsOwnMeshAndTextures)
     ScopedModelOverride first_model(first->string().c_str());
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
+    if (!harness.renderer->tracesRays()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
 
     auto &renderer_vars = harness.useForwardRaster();
     renderer_vars.pathTracingSamplesPerPixel = 2;
@@ -518,7 +518,7 @@ struct NamedMode
 std::vector<NamedMode> drawable_modes(const EngineHarness &harness)
 {
     std::vector<NamedMode> modes{ { DrawnMode::Forward, "forward" }, { DrawnMode::Deferred, "deferred" } };
-    if (harness.renderer->supportsHardwareRaytracing()) {
+    if (harness.renderer->tracesRays()) {
         modes.push_back({ DrawnMode::RayTraced, "ray traced" });
         modes.push_back({ DrawnMode::PathTraced, "path traced" });
     }
@@ -1213,8 +1213,7 @@ TEST(GoldenRender, OnlyATracedFrameUpdatesThePosedMeshsBlas)
     EXPECT_EQ(harness.renderer->deviceIdleWaitCount(), drains) << "a raster frame's pose drained the device";
     draw_at(DrawnMode::RayTraced, 0.3F);
     EXPECT_EQ(structures.getBlasUpdateCount(), updates + 1U) << "the first traced frame kept the BLAS of an older pose";
-    // The switch of mode itself drains once, for the clouds' depth.
-    const std::uint64_t switched = harness.renderer->deviceIdleWaitCount();
+    EXPECT_EQ(harness.renderer->deviceIdleWaitCount(), drains) << "the switch to ray tracing drained the device";
     draw_at(DrawnMode::RayTraced, 0.3F);
     EXPECT_EQ(structures.getBlasUpdateCount(), updates + 1U) << "a held pose updated the BLAS again";
     draw_at(DrawnMode::RayTraced, 0.4F);
@@ -1222,7 +1221,7 @@ TEST(GoldenRender, OnlyATracedFrameUpdatesThePosedMeshsBlas)
 
     EXPECT_EQ(harness.renderer->bottomLevelBuildCount(), builds) << "a pose built a BLAS instead of updating it";
     EXPECT_EQ(harness.renderer->topLevelBuildCount(), top_builds) << "a pose built the TLAS anew";
-    EXPECT_EQ(harness.renderer->deviceIdleWaitCount(), switched) << "a traced frame's pose drained the device";
+    EXPECT_EQ(harness.renderer->deviceIdleWaitCount(), drains) << "a traced frame's pose drained the device";
     // F5's kernel may write other vertices, so it poses what stands still too.
     harness.settings.renderer.shader_hot_reload_triggered = true;
     draw_at(DrawnMode::RayTraced, 0.4F);
@@ -1249,7 +1248,7 @@ TEST(GoldenRender, APoseRestartsThePathTracedMeanAndAHeldOneConverges)
 
     ScopedModelOverride scene(moving_parts().c_str());
     EngineHarness harness;
-    if (!harness.renderer->supportsHardwareRaytracing()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
+    if (!harness.renderer->tracesRays()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
     draw_in(harness, DrawnMode::PathTraced);
     harness.settings.renderer.pathTracingSamplesPerPixel = 1;
     harness.settings.scene.animation = AnimationClock{ .playing = false, .timeS = 0.5F };
@@ -1282,7 +1281,7 @@ TEST(GoldenRender, EditorMarksTheModelTheSceneLoaded)
         EXPECT_EQ(harness.settings.scene.selected_model_index, rig_row)
           << "KATAGLYPHIS_MODEL_OVERRIDE loaded the shadow rig, but the library marks another row";
         EXPECT_EQ(harness.gui->loadedModelName(), std::string_view("ShadowTest/shadow_rig"))
-          << "the library row's name";
+          << "the folder and the stem of its file";
     }
     {
         // A failed load leaves the scene empty, so no row may claim to be loaded.
@@ -1318,7 +1317,7 @@ TEST(GoldenRender, EditorTransformsAModelTheLibraryDoesNotList)
     auto &scene_vars = harness.settings.scene;
     EXPECT_EQ(scene_vars.selected_model_index, -1) << "no library row holds an absolute path";
     // The inspector enables Position, Rotation and Reset exactly when the editor names a model.
-    EXPECT_EQ(harness.gui->loadedModelName(), std::string_view("shadow_rig"))
+    EXPECT_EQ(harness.gui->loadedModelName(), std::string_view("ShadowTest/shadow_rig"))
       << "the editor names no model for the scene's unlisted one, so its transform controls stay disabled";
 
     // What those controls write; the renderer must move the unlisted model with it.
@@ -1393,7 +1392,7 @@ TEST(GoldenRender, GuiInputSweepNeverCrashesOrLosesTheDevice)
 
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    const bool rt_supported = harness.renderer->supportsHardwareRaytracing();
+    const bool rt_supported = harness.renderer->tracesRays();
 
     harness.render_frames(WARMUP_FRAMES);
     ASSERT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost while warming up.";
@@ -1410,6 +1409,7 @@ TEST(GoldenRender, GuiInputSweepNeverCrashesOrLosesTheDevice)
     r.pathTracingSamplesPerPixel = 64;
     r.pathTracingMaxBounces = 16;
     r.frustum_culling_enabled = false;
+    r.occlusion_culling_enabled = true;
     r.fxaaMode = FxaaMode::Always;
     s.skybox_enabled = true;
     s.atmosphere_enabled = true;
@@ -1471,6 +1471,8 @@ TEST(GoldenRender, GuiInputSweepNeverCrashesOrLosesTheDevice)
         r.traced_ao = rng.ub();
         r.traced_rays_per_pixel = rng.ui(1, 8);
         r.ssao_strength = rng.uf(0.0F, 1.0F);
+        r.occlusion_culling_enabled = rng.ub();
+        r.msaaMode = rng.ub() ? MsaaMode::Four : MsaaMode::Off;
 
         s.skybox_enabled = rng.ub();
         s.atmosphere_enabled = rng.ub();

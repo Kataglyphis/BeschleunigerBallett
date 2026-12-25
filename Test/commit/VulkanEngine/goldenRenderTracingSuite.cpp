@@ -3,6 +3,7 @@
 #include "ScopedLogCapture.hpp"
 #include "ScopedTempDir.hpp"
 #include "common/Globals.hpp"
+#include "renderer/DebugView.hpp"
 #include "renderer/PathTracingDispatch.hpp"
 
 #include <algorithm>
@@ -117,7 +118,7 @@ TEST(GoldenRender, PathTracingAccumulatesAndConverges)
 
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) {
+    if (!harness.renderer->tracesRays()) {
         GTEST_SKIP() << "Hardware raytracing unsupported; path tracing unavailable.";
     }
 
@@ -224,7 +225,7 @@ TEST(GoldenRender, PathTracingAntiAliasesGeometricEdges)
     ScopedModelOverride rig(SHADOW_RIG_MODEL);
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) {
+    if (!harness.renderer->tracesRays()) {
         GTEST_SKIP() << "Hardware raytracing unsupported; path tracing unavailable.";
     }
 
@@ -280,7 +281,7 @@ TEST(GoldenRender, PathTracingRespondsToTheDirectionalLight)
     ScopedModelOverride rig(SHADOW_RIG_MODEL);
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) {
+    if (!harness.renderer->tracesRays()) {
         GTEST_SKIP() << "Hardware raytracing unsupported; path tracing unavailable.";
     }
 
@@ -338,7 +339,7 @@ TEST(GoldenRender, PathTracingHonorsTheQualityControls)
     ScopedModelOverride rig(SHADOW_RIG_MODEL);
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) {
+    if (!harness.renderer->tracesRays()) {
         GTEST_SKIP() << "Hardware raytracing unsupported; path tracing unavailable.";
     }
 
@@ -381,7 +382,7 @@ TEST(GoldenRender, PathTracingHonorsTheUntexturedMetallicFactor)
     ScopedModelOverride rig(SHADOW_RIG_MODEL);
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) {
+    if (!harness.renderer->tracesRays()) {
         GTEST_SKIP() << "Hardware raytracing unsupported; path tracing unavailable.";
     }
 
@@ -432,7 +433,7 @@ TEST(GoldenRender, RaytracedWorldFollowsTheModelTransform)
     ScopedModelOverride rig(SHADOW_RIG_MODEL);
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
+    if (!harness.renderer->tracesRays()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
 
     auto &renderer_vars = harness.settings.renderer;
     auto &scene_vars = harness.settings.scene;
@@ -554,7 +555,7 @@ TEST(GoldenRender, RaytracedShadowsAreDarkerThanLitGround)
     ScopedModelOverride rig(SHADOW_RIG_MODEL);
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
+    if (!harness.renderer->tracesRays()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
 
     auto &renderer_vars = harness.settings.renderer;
     renderer_vars.raytracing = true;
@@ -602,7 +603,7 @@ TEST(GoldenRender, RaytracingFrameSkipsTheRasterPass)
     SKIP_WITHOUT_GPU();
 
     EngineHarness harness;
-    if (!harness.renderer->supportsHardwareRaytracing()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
+    if (!harness.renderer->tracesRays()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
 
     auto &renderer_vars = harness.useForwardRaster();
     renderer_vars.frustum_culling_enabled = true;
@@ -640,6 +641,73 @@ TEST(GoldenRender, RaytracingFrameSkipsTheRasterPass)
     }
 }
 
+// The traced modes have no debug view of their own: the rasteriser draws it, and the trace comes back with Off.
+TEST(GoldenRender, ATracedModeRastersADebugView)
+{
+    SKIP_WITHOUT_GPU();
+
+    using Kataglyphis::VulkanRendererInternals::DebugView;
+    const ScopedModelOverride rig(SHADOW_RIG_MODEL);
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    if (!harness.renderer->tracesRays()) { GTEST_SKIP() << "No ray tracing on this device."; }
+    auto &renderer_vars = harness.useForwardRaster();
+    renderer_vars.pathTracingSamplesPerPixel = 1;
+    renderer_vars.pathTracingMaxBounces = 1;
+    renderer_vars.debug_view = DebugView::Normal;
+    harness.render_frames(WARMUP_FRAMES);
+    uint32_t width = 0;
+    uint32_t height = 0;
+    const std::vector<uint8_t> raster = harness.capture_frame(width, height);
+    ASSERT_FALSE(raster.empty());
+    const ScopedValidationErrorCounter validation;
+    for (const int mode : { 1, 2 }) {
+        renderer_vars.raytracing = mode == 1;
+        renderer_vars.pathTracing = mode == 2;
+        renderer_vars.debug_view = DebugView::Normal;
+        EXPECT_TRUE(harness.capture_frame(width, height) == raster) << "mode " << mode << ": another picture";
+        EXPECT_GT(harness.feedback.visibility.meshes_drawn, 0U) << "mode " << mode << ": nothing rastered";
+        EXPECT_EQ(harness.gui->displayedRenderMode(), 0) << "mode " << mode << ": the editor claims a traced frame";
+        renderer_vars.debug_view = DebugView::Off;
+        EXPECT_FALSE(harness.capture_frame(width, height) == raster);
+        EXPECT_EQ(harness.feedback.visibility.meshes_drawn, 0U)
+          << "mode " << mode << ": Off did not bring the trace back";
+        EXPECT_EQ(harness.gui->displayedRenderMode(), mode);
+    }
+    EXPECT_EQ(validation.errorCount(), 0) << "the switch between a trace and a debug view raised a validation error";
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
+}
+
+// The lines go into the rasteriser's pass, so a traced picture stays as it is and the editor says why.
+TEST(GoldenRender, ATracedFrameHasNoDebugLines)
+{
+    SKIP_WITHOUT_GPU();
+
+    const ScopedModelOverride rig(SHADOW_RIG_MODEL);
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    if (!harness.renderer->supportsHardwareRaytracing()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
+    auto &renderer_vars = harness.useForwardRaster();
+    renderer_vars.raytracing = true;
+    harness.render_frames(WARMUP_FRAMES);
+    uint32_t width = 0;
+    uint32_t height = 0;
+    const std::vector<uint8_t> traced = harness.capture_frame(width, height);
+    ASSERT_FALSE(traced.empty());
+    ASSERT_EQ(harness.gui->displayedRenderMode(), 1);
+    ASSERT_TRUE(harness.capture_frame(width, height) == traced) << "the trace is not settled";
+    const ScopedValidationErrorCounter validation;
+    // Every bit, also those of no switch.
+    renderer_vars.debug_lines = 0xFF;
+    EXPECT_TRUE(harness.capture_frame(width, height) == traced) << "the lines changed a traced picture";
+    renderer_vars.raytracing = false;
+    const std::vector<uint8_t> lined = harness.capture_frame(width, height);
+    renderer_vars.debug_lines = 0;
+    EXPECT_FALSE(harness.capture_frame(width, height) == lined) << "the raster frame had no line either";
+    EXPECT_EQ(validation.errorCount(), 0) << "the lines behind a trace raised a validation error";
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
+}
+
 // F5 swaps the path-tracing kernel for another estimator, so its samples must not average into the old mean.
 TEST(GoldenRender, ShaderHotReloadRestartsThePathTracedMean)
 {
@@ -648,7 +716,7 @@ TEST(GoldenRender, ShaderHotReloadRestartsThePathTracedMean)
     // A lone card at 1 spp keeps the traced frames cheap; nothing here reads a pixel.
     ScopedModelOverride card(EMISSIVE_CARD_MODEL);
     EngineHarness harness;
-    if (!harness.renderer->supportsHardwareRaytracing()) {
+    if (!harness.renderer->tracesRays()) {
         GTEST_SKIP() << "Hardware raytracing unsupported; path tracing unavailable.";
     }
     auto &renderer_vars = harness.settings.renderer;
@@ -681,7 +749,7 @@ TEST(GoldenRender, F12KeepsThePathTracedMeanOnScreen)
     ScopedModelOverride card(EMISSIVE_CARD_MODEL);
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) {
+    if (!harness.renderer->tracesRays()) {
         GTEST_SKIP() << "Hardware raytracing unsupported; path tracing unavailable.";
     }
     const Kataglyphis::TestSupport::ScopedTempDir dir("f12-path-traced");
@@ -727,7 +795,7 @@ TEST(GoldenRender, APathTracedShotHasTheScreensSamples)
     ASSERT_FALSE(dir.path().empty());
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) {
+    if (!harness.renderer->tracesRays()) {
         GTEST_SKIP() << "Hardware raytracing unsupported; path tracing unavailable.";
     }
     harness.renderer->setScreenshotDirectory(dir.path());
@@ -787,7 +855,7 @@ TEST(GoldenRender, PathTracingSplitsAFrameWithoutChangingItsMean)
     ScopedModelOverride card(METALLIC_CARD_MODEL);
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) {
+    if (!harness.renderer->tracesRays()) {
         GTEST_SKIP() << "Hardware raytracing unsupported; path tracing unavailable.";
     }
     auto &renderer_vars = harness.settings.renderer;
@@ -856,7 +924,7 @@ TEST(GoldenRender, PathTracingStopsAtItsTargetAndSavesTheMeanAsHdr)
     ASSERT_FALSE(dir.path().empty());
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) {
+    if (!harness.renderer->tracesRays()) {
         GTEST_SKIP() << "Hardware raytracing unsupported; path tracing unavailable.";
     }
     harness.renderer->setScreenshotDirectory(dir.path());
@@ -918,7 +986,7 @@ TEST(GoldenRender, PathTracingBlursACardOffTheLensesFocus)
     ScopedModelOverride card(METALLIC_CARD_MODEL);
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) {
+    if (!harness.renderer->tracesRays()) {
         GTEST_SKIP() << "Hardware raytracing unsupported; path tracing unavailable.";
     }
     auto &renderer_vars = harness.settings.renderer;
@@ -1005,7 +1073,7 @@ TEST(GoldenRender, PathTracingDenoisesAYoungMeanAndLeavesAGrownOneAlone)
     ScopedModelOverride rig(SHADOW_RIG_MODEL);
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) {
+    if (!harness.renderer->tracesRays()) {
         GTEST_SKIP() << "Hardware raytracing unsupported; path tracing unavailable.";
     }
     auto &renderer_vars = harness.settings.renderer;
@@ -1039,6 +1107,44 @@ TEST(GoldenRender, PathTracingDenoisesAYoungMeanAndLeavesAGrownOneAlone)
     EXPECT_LT(kept, 0.1 * raw) << "the denoiser changes a mean that needs none";
 }
 
+// The ray tracer keeps the path tracer's mean and drops the denoiser's pictures: the mean's guides do not come back.
+TEST(GoldenRender, PathTracingStartsAgainWithTheDenoiserAfterTheRayTracer)
+{
+    SKIP_WITHOUT_GPU();
+
+    ScopedModelOverride rig(SHADOW_RIG_MODEL);
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    if (!harness.renderer->tracesRays()) {
+        GTEST_SKIP() << "Hardware raytracing unsupported; path tracing unavailable.";
+    }
+    auto &renderer_vars = harness.settings.renderer;
+    renderer_vars.pathTracing = true;
+    renderer_vars.pathTracingMaxBounces = 2;
+    renderer_vars.pathTracingSamplesPerPixel = 2;
+    renderer_vars.pathTracingDenoise = true;
+    harness.render_frames(WARMUP_FRAMES);
+    ASSERT_TRUE(harness.feedback.tracingReady) << "no TLAS after the warm-up, so nothing was path traced";
+
+    uint32_t width = 0;
+    uint32_t height = 0;
+    renderer_vars.pathTracingRestartRequested = true;
+    const std::vector<float> first = harness.capture_hdr_frame(width, height);
+    ASSERT_EQ(harness.feedback.pathTracingAccumulatedSamples, 2U);
+    harness.render_frames(3);
+    renderer_vars.pathTracing = false;
+    renderer_vars.raytracing = true;
+    harness.render_frames(2);
+    renderer_vars.raytracing = false;
+    renderer_vars.pathTracing = true;
+    const std::vector<float> again = harness.capture_hdr_frame(width, height);
+    EXPECT_EQ(harness.feedback.pathTracingAccumulatedSamples, 2U) << "the mean went on without its guides";
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+    ASSERT_FALSE(first.empty());
+    ASSERT_EQ(again.size(), first.size());
+    EXPECT_LT(hdr_difference(first, again).largest, 1.0e-6) << "it is not the first denoised frame after a reset";
+}
+
 // Under a moving camera each view starts from what the last one found on the same surfaces; an edge's pixels are no surface.
 TEST(GoldenRender, PathTracingKeepsTheLastViewsLightWhileTheCameraMoves)
 {
@@ -1047,7 +1153,7 @@ TEST(GoldenRender, PathTracingKeepsTheLastViewsLightWhileTheCameraMoves)
     ScopedModelOverride rig(SHADOW_RIG_MODEL);
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) {
+    if (!harness.renderer->tracesRays()) {
         GTEST_SKIP() << "Hardware raytracing unsupported; path tracing unavailable.";
     }
     auto &renderer_vars = harness.settings.renderer;
@@ -1090,7 +1196,7 @@ TEST(GoldenRender, PathTracingRestartAndTheFurnaceFollowTheEditor)
     ScopedModelOverride card(METALLIC_CARD_MODEL);
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) {
+    if (!harness.renderer->tracesRays()) {
         GTEST_SKIP() << "Hardware raytracing unsupported; path tracing unavailable.";
     }
     auto &renderer_vars = harness.settings.renderer;
@@ -1157,10 +1263,23 @@ TEST(GoldenRender, PathTracingRestartAndTheFurnaceFollowTheEditor)
     const std::vector<float> scene = harness.capture_hdr_frame(width, height);
     EXPECT_EQ(harness.feedback.pathTracingAccumulatedSamples, 1U) << "leaving the furnace kept the furnace's mean";
     EXPECT_LT(hdr_difference(first, scene).largest, 1.0e-6) << "the scene did not come back after the furnace";
+
+    // After one segment a card shows only what shadow rays bring, and the furnace sends none, however bright the Sun.
+    ASSERT_GT(harness.settings.scene.directional_light_radiance, 0.0F);
+    renderer_vars.pathTracingMaxBounces = 1;
+    const auto centre = [&] {
+        return mean_hdr_in_square(first_frame_after_restart(), width, width / 2U, height / 2U, 24U);
+    };
+    const double sunlit = centre();
+    renderer_vars.pathTracingFurnace = true;
+    const double in_furnace = centre();
+    GTEST_LOG_(INFO) << "the card's sunlight after one segment: " << sunlit << ", in the furnace " << in_furnace;
+    EXPECT_GT(sunlit, 0.01) << "the Sun does not reach the card, so the furnace proves nothing";
+    EXPECT_EQ(in_furnace, 0.0) << "the Sun lights the white furnace";
     ASSERT_FALSE(harness.renderer->hasDeviceLost());
 }
 
-// Nothing rewrites the traced sets per frame, so each change they depend on must reach updateAllDescriptorSets.
+// Nothing rewrites the traced sets per frame, so each change they depend on must rewrite them or mark them stale.
 TEST(GoldenRender, TracedFramesFollowTheRasterModeAndTheSwapchain)
 {
     SKIP_WITHOUT_GPU();
@@ -1168,7 +1287,7 @@ TEST(GoldenRender, TracedFramesFollowTheRasterModeAndTheSwapchain)
     ScopedModelOverride rig(SHADOW_RIG_MODEL);
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
+    if (!harness.renderer->tracesRays()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
 
     auto &renderer_vars = harness.settings.renderer;
     renderer_vars.raytracing = true;
@@ -1224,7 +1343,7 @@ TEST(GoldenRender, TracedFramesSkipTheShadowPass)
 
     ScopedModelOverride rig(SHADOW_RIG_MODEL);
     EngineHarness harness;
-    if (!harness.renderer->supportsHardwareRaytracing()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
+    if (!harness.renderer->tracesRays()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
 
     auto &renderer_vars = harness.useForwardRaster();
     harness.settings.scene.shadows_enabled = true;
@@ -1298,7 +1417,7 @@ TEST(GoldenRender, PathTracingPassesTheWhiteFurnaceTest)
         ScopedModelOverride card(METALLIC_CARD_MODEL);
         EngineHarness harness;
         SKIP_WITHOUT_FRAME_CAPTURE(harness);
-        if (!harness.renderer->supportsHardwareRaytracing()) {
+        if (!harness.renderer->tracesRays()) {
             GTEST_SKIP() << "Hardware raytracing unsupported; path tracing unavailable.";
         }
 
@@ -1443,7 +1562,7 @@ TEST(GoldenRender, PathTracingPassesTheWhiteMetalFurnaceTest)
     ScopedModelOverride card(METALLIC_CARD_MODEL);
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) {
+    if (!harness.renderer->tracesRays()) {
         GTEST_SKIP() << "Hardware raytracing unsupported; path tracing unavailable.";
     }
 
@@ -1513,7 +1632,7 @@ TEST(GoldenRender, PathTracedMetalCardReflectsTheSkyAndTheSun)
     ScopedModelOverride rig(SHADOW_RIG_MODEL);
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) {
+    if (!harness.renderer->tracesRays()) {
         GTEST_SKIP() << "Hardware raytracing unsupported; path tracing unavailable.";
     }
 
@@ -1597,7 +1716,7 @@ TEST(GoldenRender, PathTracedMirrorReflectsTheSkyboxItDraws)
     ScopedModelOverride card(mirror->string().c_str());
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) {
+    if (!harness.renderer->tracesRays()) {
         GTEST_SKIP() << "Hardware raytracing unsupported; path tracing unavailable.";
     }
 
@@ -1682,7 +1801,7 @@ TEST(GoldenRender, PathTracedCameraMissShowsTheDrawnSky)
     ScopedModelOverride card(METALLIC_CARD_MODEL);
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) {
+    if (!harness.renderer->tracesRays()) {
         GTEST_SKIP() << "Hardware raytracing unsupported; path tracing unavailable.";
     }
 
@@ -1744,7 +1863,7 @@ TEST(GoldenRender, PathTracedUnlitCardKeepsItsAlbedo)
     ScopedModelOverride rig(SHADOW_RIG_MODEL);
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) {
+    if (!harness.renderer->tracesRays()) {
         GTEST_SKIP() << "Hardware raytracing unsupported; path tracing unavailable.";
     }
 
@@ -1802,7 +1921,7 @@ TEST(GoldenRender, TracedCameraRaysStartAtTheNearPlane)
     ScopedModelOverride rig(SHADOW_RIG_MODEL);
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) {
+    if (!harness.renderer->tracesRays()) {
         GTEST_SKIP() << "Hardware raytracing unsupported; no traced camera ray to check.";
     }
 
@@ -1897,7 +2016,7 @@ TEST(GoldenRender, PathTracingFloorsAZeroRoughnessTexel)
     ScopedModelOverride rig(SHADOW_RIG_MODEL);
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) {
+    if (!harness.renderer->tracesRays()) {
         GTEST_SKIP() << "Hardware raytracing unsupported; path tracing unavailable.";
     }
 
@@ -1977,7 +2096,7 @@ TEST(GoldenRender, TracedHitsTakeTheirSideFromTheTriangleWinding)
     ScopedModelOverride card(leaning->string().c_str());
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) {
+    if (!harness.renderer->tracesRays()) {
         GTEST_SKIP() << "Hardware raytracing unsupported; ray tracing unavailable.";
     }
 
@@ -2055,7 +2174,7 @@ TEST(GoldenRender, RaytracedLargeMeshDoesNotLoseTheDevice)
     // No override: the debug scene is the large dinosaur mesh this diagnoses.
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
+    if (!harness.renderer->tracesRays()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
 
     auto &renderer_vars = harness.settings.renderer;
     renderer_vars.raytracing = true;
@@ -2247,7 +2366,7 @@ TEST(GoldenRender, ATintedDielectricReflectsItsTintInEveryMode)
     renderer_vars.rasterizationMode = RasterizationMode::Deferred;
     harness.render_frames(SETTLE_FRAMES);
     expect_as_forward("deferred");
-    if (harness.renderer->supportsHardwareRaytracing()) {
+    if (harness.renderer->tracesRays()) {
         renderer_vars.raytracing = true;
         harness.render_frames(SETTLE_FRAMES);
         expect_as_forward("ray traced");

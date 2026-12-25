@@ -71,7 +71,8 @@ class PunctualShadowMaps
 
     void init(const std::shared_ptr<VulkanDevice> &device,
       vk::DescriptorSetLayout sharedRenderDescriptorSetLayout,
-      uint32_t swapChainImageCount);
+      uint32_t swapChainImageCount,
+      vk::DescriptorSetLayout drawTextureSetLayout = {});
     void createGraphicsPipeline();
     void shaderHotReload();
 
@@ -132,6 +133,8 @@ class PunctualShadowMaps
     DescriptorSetGroup faceMatrixDescriptors;
     // Owned by VulkanRenderer's sharedRenderDescriptors; bound at set 0 for the alpha test, never destroyed here.
     vk::DescriptorSetLayout sharedRenderDescriptorSetLayout{};
+    // VulkanRenderer's too: set 2 of the alpha test where each draw brings its own textures, else null.
+    vk::DescriptorSetLayout drawTextureSetLayout{};
     std::vector<VulkanBuffer> faceMatrixBuffers;
 
     void createCubeArray(uint32_t cubes, uint32_t size);

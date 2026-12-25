@@ -2,7 +2,9 @@
 #include <memory>
 
 #include "common/Utilities.hpp"
+#include "renderer/MaterialPassBindings.hpp"
 #include "renderer/accelerationStructures/TlasInstance.hpp"
+#include "scene/DrawTextureSlots.hpp"
 #include "scene/MeshInstances.hpp"
 #include "vulkan_base/PhysicalDeviceChoices.hpp"
 #include <algorithm>
@@ -17,6 +19,7 @@
 
 module kataglyphis.vulkan.model;
 
+import kataglyphis.vulkan.descriptor_set_group;
 import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.obj_material;
 import kataglyphis.vulkan.texture;
@@ -24,6 +27,7 @@ import kataglyphis.vulkan.mesh;
 import kataglyphis.vulkan.model_rig;
 import kataglyphis.vulkan.vertex;
 import kataglyphis.vulkan.sampler_builder;
+import kataglyphis.vulkan.trace_meshes;
 import kataglyphis.vulkan.upload_queue;
 
 using namespace Kataglyphis;
@@ -37,6 +41,7 @@ void Model::cleanUp()
     if (device == nullptr) return;
     // A model released before its upload landed would free buffers and images a copy still writes.
     std::exchange(uploadTicket, {}).wait();
+    drawTextureSets.cleanUp();
     for (Texture &texture : modelTextures) { texture.cleanUp(); }
     modelTextures.clear();
 
@@ -51,6 +56,7 @@ void Model::cleanUp()
     materialsBuffer.cleanUp();
     instances.clear();
     rig.reset();
+    traceMeshes.reset();
 }
 
 void Model::add_new_mesh(const std::shared_ptr<VulkanDevice> &vulkan_device,
@@ -65,14 +71,22 @@ void Model::add_new_mesh(const std::shared_ptr<VulkanDevice> &vulkan_device,
   UploadBatch *batch)
 {
     // One mesh per glTF primitive or OBJ group.
-    meshes.emplace_back(
-      vulkan_device, command_pool, vertices, indices, materialIndex, materials, materialsStart, firstVertex, batch);
+    meshes.emplace_back(vulkan_device,
+      command_pool,
+      vertices,
+      indices,
+      materialIndex,
+      materials,
+      materialsStart,
+      firstVertex,
+      batch,
+      meshes.size());
     meshes.back().setDoubleSided(double_sided);
     meshes.back().setAlphaBlended(alpha_blended);
 }
 
 void Model::setMaterials(std::span<const ObjMaterial> materials, UploadBatch &batch)
-{ materialsStart = batch.stageStorage(materialsBuffer, "model materials", std::as_bytes(materials)); }
+{ materialsStart = batch.stageStorage(materialsBuffer, "model materials", std::as_bytes(materials)).address; }
 
 void Model::setInstances(std::vector<glm::mat4> places, UploadBatch &batch)
 {
@@ -80,7 +94,7 @@ void Model::setInstances(std::vector<glm::mat4> places, UploadBatch &batch)
     std::vector<vk::TransformMatrixKHR> rows;
     rows.reserve(instances.size());
     for (const glm::mat4 &place : instances) { rows.push_back(tlasInstanceTransform(place)); }
-    instanceRowsStart = batch.stageStorage(instanceRows, "mesh instances", std::as_bytes(std::span(rows)));
+    instanceRowsStart = batch.stageStorage(instanceRows, "mesh instances", std::as_bytes(std::span(rows))).address;
 }
 
 void Model::placeLastMesh(std::size_t first, std::size_t count)
@@ -122,6 +136,7 @@ PoseChange Model::pose(const AnimationClock &clock)
                 mesh->setPose(poses[i].bounds, poses[i].winding);
             }
         }
+        if (traceMeshes != nullptr) { traceMeshes->poseChanged(); }
     }
     if (change.lights) { punctualLights = rig->getAnimator().lights(); }
     return change;
@@ -131,6 +146,28 @@ void Model::addTexture(Texture &&newTexture, GltfSamplerDesc samplerDesc)
 {
     modelTextures.emplace_back(std::move(newTexture));
     addSampler(modelTextures.back(), samplerDesc);
+}
+
+void Model::createDrawTextureSets()
+{
+    if (device == nullptr || device->materialTextureIndexing() != MaterialTextureIndexing::DrawSet) { return; }
+    if (meshes.empty() || modelTextures.empty()) { return; }
+
+    drawTextureSets.cleanUp();
+    drawTextureSets.addBindings(VulkanRendererInternals::drawTextureBindings());
+    if (!drawTextureSets.create(device, "draw textures", getMeshCount())) { return; }
+    for (uint32_t mesh = 0; mesh < getMeshCount(); ++mesh) {
+        const DrawTextureSlots &slots = meshes[mesh].getDrawTextureSlots();
+        for (uint32_t binding = 0; binding < static_cast<uint32_t>(slots.size()); ++binding) {
+            const std::size_t texture = boundDrawTexture(slots[binding], modelTextures.size());
+            drawTextureSets.writeImage(mesh,
+              binding,
+              modelTextures[texture].getImageView(),
+              vk::ImageLayout::eShaderReadOnlyOptimal,
+              modelTextureSamplers[texture]);
+        }
+        meshes[mesh].setDrawTextureSet(drawTextureSets.sets()[mesh]);
+    }
 }
 
 Model::~Model() { cleanUp(); }

@@ -80,8 +80,10 @@ Otherwise the payload's own levels are transcoded straight to RGBA8 or decoded (
 halving its last level, as glTF asks of a texture a mipmapping sampler reads. A
 decoded BC5 reads linear in a colour slot too, as its blocks do (`levels::reads_srgb`
 labels the slot). The WebGPU renderer builds the same chain in the same colour space
-for its adapter (a unit test compares the two for every KTX2 fixture). A stored ETC2 or ASTC KTX2 is still
-refused. The core `source` is the fallback whenever the KTX2 fails. An animated WebP,
+for its adapter (a unit test compares the two for every KTX2 fixture). A stored ETC2 or ASTC KTX2
+loads too. ETC2 RGBA8 and ASTC 4x4 keep their blocks where the device samples them.
+Elsewhere they decode to RGBA8, as ETC2 RGB8, RGB8A1 and the other ASTC footprints
+always do. The core `source` is the fallback whenever the KTX2 fails. An animated WebP,
 which `EXT_texture_webp` asks not to be, decodes to its first frame on a transparent
 canvas, as a browser's `createImageBitmap` takes it, and logs a warning. PSD and PIC arrive
 as the file's bytes, which `parseCpu` decodes with stb on its own thread into the same RGBA8
@@ -99,6 +101,10 @@ instead of 760 MB of RGBA8. `load_flat` peaks at 706-714 MiB instead of 1349-137
 and the textures take 190 MiB of device memory instead of 760 MiB. The document, its buffers and
 its images must be regular files, the buffers and images inside the document's
 directory.
+
+A MASK material's base colour keeps its cover in the distance. Averaging thins out leaves and fences, so the alpha of each
+smaller level is scaled until as much of it passes the cut as of level 0. An OBJ's `map_d` gets the same. Block-compressed
+levels that a file brings along stay as they are.
 
 What a load asks beyond the file is a `GltfLoadOptions` (`mikktspaceTangents`,
 `shareMeshes` and the device's `blocks`), which `parseCpu`, `loadModel`, `AsyncModelParse::start`

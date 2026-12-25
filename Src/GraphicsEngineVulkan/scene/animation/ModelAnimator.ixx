@@ -62,11 +62,16 @@ class ModelAnimator
     [[nodiscard]] bool writeMatrices(std::span<PoseMatrix> matrices) const;
     /// Writes the pose's morph weights, mesh by mesh; false, with `weights` untouched, when it is too short.
     [[nodiscard]] bool writeWeights(std::span<PoseWeight> weights) const;
+    /// Moves the triangles a compute pass traces to the pose; nothing before the first one.
+    void movePosed(kataglyphis::oxidant::gltf::TraceMesh &mesh) const;
 
     /// Every moved mesh at the pose, in the order the file's parse lists them; empty before the first pose.
     [[nodiscard]] std::vector<MeshPose> meshPoses() const;
     /// Every punctual light but the Sun at the pose, in the parse's order.
     [[nodiscard]] std::vector<PunctualLight> lights() const;
+
+    /// The bridge's own, at the last pose, for the calls that take one.
+    [[nodiscard]] const kataglyphis::oxidant::gltf::SceneAnimator &bridged() const;
 
   private:
     struct Animator;

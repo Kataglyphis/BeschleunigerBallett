@@ -15,6 +15,7 @@ module;
 
 #include <glm/glm.hpp>
 
+#include "scene/ModelPicker.hpp"
 #include "scene/TextureFit.hpp"
 #include "scene/sky_box/SkyVisibility.hpp"
 
@@ -26,6 +27,7 @@ import kataglyphis.vulkan.obj_material;
 import kataglyphis.vulkan.vertex;
 // Re-exported: getRig() returns a ParsedRig.
 export import kataglyphis.vulkan.model_rig;
+import kataglyphis.vulkan.trace_meshes;
 // Re-exported: setUploadQueue takes an UploadQueue.
 export import kataglyphis.vulkan.upload_queue;
 // Re-exported: MeshRange appears in getMeshRanges()'s return type, so consumers
@@ -44,6 +46,8 @@ struct GltfLoadOptions
     bool mikktspaceTangents = false;
     /// The block families the device samples: a KTX2 arrives as their blocks, transcoded once, else as RGBA8.
     BlockSupport blocks{};
+    /// Also builds what a compute pass traces, for a device without ray tracing.
+    bool traceBvh = false;
     /// Stores a still mesh that several nodes, or EXT_mesh_gpu_instancing, use once with its places; false copies it.
     bool shareMeshes = true;
 };
@@ -72,16 +76,55 @@ std::string modelCredit(const std::filesystem::path &file);
 
 /// OxidANT's status-bar line while the model at `modelPath` parses: `Loading <file stem>`, then `parsing`.
 std::string loadParsingText(const std::filesystem::path &modelPath);
+/// The same line for the parsed model's last stage: `Loading <file stem>`, then `uploading`.
+std::string loadUploadingText(const std::filesystem::path &modelPath);
 
 /// OxidANT's error notice for a load of `modelPath` that failed with `error`: `Could not load <file stem>: <error>`.
 std::string loadFailedText(const std::filesystem::path &modelPath, std::string_view error);
+
+/// All that a parse leaves, in one piece: handed over or dropped as a whole, so no field can be left behind.
+struct ParsedGltf
+{
+    // OxidANT's result, which the views below point into; untyped, as no module interface may include a bridge header.
+    std::shared_ptr<const void> bridge;
+
+    // A pointer and a count: a std::span<const unsigned int> member crashed GCC 16.2 in GltfLoader.cpp (an ICE).
+    struct IndexView
+    {
+        const unsigned int *data = nullptr;
+        std::size_t size = 0;
+    };
+
+    std::span<const Vertex> vertices;
+    IndexView indices;
+    std::vector<ObjMaterial> materials;
+    // Per-face (per-triangle) material id.
+    IndexView materialIndex;
+    // One decoded texture per slot (see getTextures).
+    std::vector<ParsedTexture> textures;
+    // Index-parallel with textures; see getTextureSamplerDescs.
+    std::vector<GltfSamplerDesc> textureSamplerDescs;
+    // Index-parallel with textures; see getTextureSrgbFlags.
+    std::vector<unsigned char> textureSrgb;
+    // One slice per glTF primitive; see MeshRange / getMeshRanges.
+    std::vector<MeshRange> meshRanges;
+    std::vector<glm::mat4> instances;
+    std::vector<PunctualLight> punctualLights;
+    std::optional<PunctualLight> sun;
+    SceneMetadata metadata;
+    std::shared_ptr<const ParsedRig> rig;
+    std::shared_ptr<const SkyOccluders> skyOccluders;
+    std::shared_ptr<const ParsedTraceMeshes> traceMeshes;
+    std::shared_ptr<const ModelPicker> picker;
+    std::thread::id textureDecodeThread;
+};
 
 /// Loads `.gltf`, `.glb` and `.obj` geometry into flat CPU-side arrays that plug
 /// into `Model`/`Mesh` and the `AsyncModelParse` worker. Touches no Vulkan - that
 /// is the point, the parse is the expensive part worth moving off the render
 /// thread. The parse is OxidANT's Rust readers over the cxx bridge, the WebGPU
 /// renderer's own; the bridge picks one by the file's extension.
-class GltfLoader
+class GltfLoader : private ParsedGltf
 {
   public:
     /// Device-owning: `loadModel` can upload. `parseCpu` alone needs no device,
@@ -172,6 +215,7 @@ class GltfLoader
 
     /// What hides the sky from places in the model; null before a parse.
     const std::shared_ptr<const SkyOccluders> &getSkyOccluders() const { return skyOccluders; }
+    const std::shared_ptr<const ModelPicker> &getPicker() const { return picker; }
 
     /// The thread whose parseCpu decoded the textures, so a test sees the device thread decodes none.
     std::thread::id getTextureDecodeThread() const { return textureDecodeThread; }
@@ -192,36 +236,6 @@ class GltfLoader
     vk::CommandPool command_pool;
     UploadQueue *upload_queue = nullptr;
 
-    // OxidANT's result, which the views below point into; untyped, as no module interface may include a bridge header.
-    std::shared_ptr<const void> bridge;
-
-    // A pointer and a count: a std::span<const unsigned int> member crashed GCC 16.2 in GltfLoader.cpp (an ICE).
-    struct IndexView
-    {
-        const unsigned int *data = nullptr;
-        std::size_t size = 0;
-    };
-
-    std::span<const Vertex> vertices;
-    IndexView indices;
-    std::vector<ObjMaterial> materials;
-    // Per-face (per-triangle) material id.
-    IndexView materialIndex;
-    // One decoded texture per slot (see getTextures).
-    std::vector<ParsedTexture> textures;
-    // Index-parallel with textures; see getTextureSamplerDescs.
-    std::vector<GltfSamplerDesc> textureSamplerDescs;
-    // Index-parallel with textures; see getTextureSrgbFlags.
-    std::vector<unsigned char> textureSrgb;
-    // One slice per glTF primitive; see MeshRange / getMeshRanges.
-    std::vector<MeshRange> meshRanges;
-    std::vector<glm::mat4> instances;
-    std::vector<PunctualLight> punctualLights;
-    std::optional<PunctualLight> sun;
-    SceneMetadata metadata;
-    std::shared_ptr<const ParsedRig> rig;
-    std::shared_ptr<const SkyOccluders> skyOccluders;
-    std::thread::id textureDecodeThread;
     std::size_t uploadSubmits = 0;
     std::string parseError;
 };

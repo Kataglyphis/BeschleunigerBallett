@@ -97,7 +97,8 @@ void Kataglyphis::VulkanRendererInternals::TracedOcclusionStage::createSets(uint
     }
 }
 
-void Kataglyphis::VulkanRendererInternals::TracedOcclusionStage::recreateFrameResources(vk::Extent2D extent,
+void Kataglyphis::VulkanRendererInternals::TracedOcclusionStage::recreateFrameResources(const RetireSink &retire,
+  vk::Extent2D extent,
   uint32_t swapchainImages)
 {
     if (uniforms.empty()) { return; }
@@ -106,7 +107,9 @@ void Kataglyphis::VulkanRendererInternals::TracedOcclusionStage::recreateFrameRe
         uniforms.clear();
         createSets(swapchainImages);
     }
-    if (hasTargets() && pictures.extent != extent) { createTargets(extent); }
+    if (!hasTargets() || pictures.extent == extent) { return; }
+    retireInto(retire, takePictures());
+    createTargets(extent);
 }
 
 bool Kataglyphis::VulkanRendererInternals::TracedOcclusionStage::fits(vk::Extent2D extent) const

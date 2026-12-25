@@ -57,6 +57,8 @@ endif()
 target_include_directories(VmaImplementation SYSTEM PRIVATE ${Vulkan_INCLUDE_DIRS})
 # The VMA headers the engine's units see, in their order: the SDK's first, then the pinned submodule's.
 target_link_libraries(VmaImplementation PRIVATE vma)
+# A Debug build's gap behind every buffer, for GPU-AV. Odd: VMA never merges a free range as long as the gap.
+target_compile_definitions(VmaImplementation PRIVATE $<$<CONFIG:Debug>:VMA_DEBUG_MARGIN=257>)
 target_link_libraries(VulkanEngineCore PRIVATE VmaImplementation)
 
 # PUBLIC: every translation unit doing projection math needs Vulkan's clip conventions.

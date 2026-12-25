@@ -17,9 +17,11 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <vulkan/vulkan.hpp>
 
 #include "BuildIntegrityScan.hpp"
 #include "ObjectDescription.hpp"
+#include "renderer/CullUniforms.hpp"
 #include "renderer/DenoiseUniforms.hpp"
 #include "renderer/FxaaUniforms.hpp"
 #include "renderer/GlobalUBO.hpp"
@@ -59,8 +61,12 @@ using Kataglyphis::VulkanRendererInternals::MotionUniforms;
 using Kataglyphis::VulkanRendererInternals::PushConstantMotion;
 using Kataglyphis::VulkanRendererInternals::PushConstantPose;
 using Kataglyphis::VulkanRendererInternals::PushConstantPost;
+using Kataglyphis::VulkanRendererInternals::CulledDraw;
+using Kataglyphis::VulkanRendererInternals::CullFrame;
+using Kataglyphis::VulkanRendererInternals::PushConstantHiZ;
 using Kataglyphis::VulkanRendererInternals::PushConstantRasterizer;
 using Kataglyphis::VulkanRendererInternals::PushConstantRaytracing;
+using Kataglyphis::VulkanRendererInternals::PushConstantRaytracingBvh;
 using Kataglyphis::VulkanRendererInternals::SceneUBO;
 using Kataglyphis::VulkanRendererInternals::TracedOcclusionUniforms;
 
@@ -261,6 +267,17 @@ struct SpirvStructContract
 
 std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
 {
+    const std::map<std::string, std::size_t> culled_draw_offsets = { { "model", offsetof(CulledDraw, model) },
+        { "box_min", offsetof(CulledDraw, box_min) },
+        { "index_count", offsetof(CulledDraw, index_count) },
+        { "box_max", offsetof(CulledDraw, box_max) },
+        { "first_index", offsetof(CulledDraw, first_index) },
+        { "vertex_offset", offsetof(CulledDraw, vertex_offset) },
+        { "object_index", offsetof(CulledDraw, object_index) },
+        { "run", offsetof(CulledDraw, run) },
+        { "slot", offsetof(CulledDraw, slot) },
+        { "place", offsetof(CulledDraw, place) },
+        { "placed", offsetof(CulledDraw, placed) } };
     return {
         { "SceneUBO_std140",
           { { "dirLight", offsetof(SceneUBO, dirLight) },
@@ -286,7 +303,8 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
             { "sunDisk", offsetof(SceneUBO, sunDisk) },
             { "skyGround", offsetof(SceneUBO, skyGround) },
             { "fog", offsetof(SceneUBO, fog) },
-            { "skyVisibility", offsetof(SceneUBO, skyVisibility) } },
+            { "skyVisibility", offsetof(SceneUBO, skyVisibility) },
+            { "debugView", offsetof(SceneUBO, debugView) } },
           sizeof(SceneUBO),
           alignof(SceneUBO),
           { { "cascadeLightSpaceMatrices", sizeof(SceneUBO::cascadeLightSpaceMatrices[0]) } } },
@@ -378,11 +396,45 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
             { "texture_coords1", offsetof(Vertex, texture_coords1) } },
           sizeof(Vertex),
           alignof(Vertex) },
+        // The cull passes read the records as a buffer, the draws' vertex stage through their address.
+        { "CulledDraw_std430",
+          culled_draw_offsets,
+          sizeof(CulledDraw),
+          alignof(CulledDraw),
+          { { "model", sizeof(CulledDraw::model[0]) } } },
+        { "CulledDraw_natural",
+          culled_draw_offsets,
+          sizeof(CulledDraw),
+          alignof(CulledDraw),
+          { { "model", sizeof(CulledDraw::model[0]) } } },
+        { "CullFrame_std140",
+          { { "view_proj", offsetof(CullFrame, view_proj) },
+            { "planes", offsetof(CullFrame, planes) },
+            { "depth_size", offsetof(CullFrame, depth_size) },
+            { "levels", offsetof(CullFrame, levels) },
+            { "draw_count", offsetof(CullFrame, draw_count) } },
+          sizeof(CullFrame),
+          alignof(CullFrame),
+          { { "planes", sizeof(CullFrame::planes[0]) } } },
+        { "PushConstantHiZ_std430",
+          { { "size", offsetof(PushConstantHiZ, size) }, { "source_size", offsetof(PushConstantHiZ, source_size) } },
+          sizeof(PushConstantHiZ),
+          alignof(PushConstantHiZ) },
+        // The device reads what occlusion_cull.slang writes here.
+        { "DrawArguments_std430",
+          { { "index_count", offsetof(vk::DrawIndexedIndirectCommand, indexCount) },
+            { "instance_count", offsetof(vk::DrawIndexedIndirectCommand, instanceCount) },
+            { "first_index", offsetof(vk::DrawIndexedIndirectCommand, firstIndex) },
+            { "vertex_offset", offsetof(vk::DrawIndexedIndirectCommand, vertexOffset) },
+            { "first_instance", offsetof(vk::DrawIndexedIndirectCommand, firstInstance) } },
+          sizeof(vk::DrawIndexedIndirectCommand),
+          alignof(vk::DrawIndexedIndirectCommand) },
         { "PushConstantRasterizer_std430",
           { { "model", offsetof(PushConstantRasterizer, model) },
             { "objectIndex", offsetof(PushConstantRasterizer, objectIndex) },
             { "instanced", offsetof(PushConstantRasterizer, instanced) },
-            { "instances", offsetof(PushConstantRasterizer, instances) } },
+            { "instances", offsetof(PushConstantRasterizer, instances) },
+            { "draws", offsetof(PushConstantRasterizer, draws) } },
           sizeof(PushConstantRasterizer),
           alignof(PushConstantRasterizer) },
         { "PushConstantPathTracing_std430",
@@ -513,6 +565,32 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
           { { "clear_color", offsetof(PushConstantRaytracing, clear_color) } },
           sizeof(PushConstantRaytracing),
           alignof(PushConstantRaytracing) },
+        { "PushConstantRaytracingBvh_std430",
+          { { "width", offsetof(PushConstantRaytracingBvh, width) },
+            { "height", offsetof(PushConstantRaytracingBvh, height) },
+            { "tile_x", offsetof(PushConstantRaytracingBvh, tile_x) },
+            { "tile_y", offsetof(PushConstantRaytracingBvh, tile_y) },
+            { "tile_width", offsetof(PushConstantRaytracingBvh, tile_width) },
+            { "tile_height", offsetof(PushConstantRaytracingBvh, tile_height) } },
+          sizeof(PushConstantRaytracingBvh),
+          alignof(PushConstantRaytracingBvh) },
+        // Rust writes bvh_rays.slang's three records, so these are kataglyphis_assets's sizes, which its tests pin.
+        { "BvhNode_std430", { { "lo", 0 }, { "first", 12 }, { "hi", 16 }, { "count", 28 } }, 32, 4 },
+        { "BvhNode_natural", { { "lo", 0 }, { "first", 12 }, { "hi", 16 }, { "count", 28 } }, 32, 4 },
+        { "TraceTriangle_natural",
+          { { "p0", 0 }, { "primitive", 12 }, { "p1", 16 }, { "range", 28 }, { "p2", 32 }, { "unused", 44 } },
+          48,
+          4 },
+        { "TraceInstance_std430",
+          { { "world_to_object", 0 },
+            { "object_to_world", 48 },
+            { "nodes", 96 },
+            { "triangles", 104 },
+            { "first_object", 112 },
+            { "unused", 116 } },
+          128,
+          8,
+          { { "world_to_object", 16 }, { "object_to_world", 16 }, { "unused", 4 } } },
         { "ShadowPushConstants_std430",
           // The host's cascadeIndex carries the shader's objectIndex (makeShadowPush); what must agree is the offset.
           { { "model", offsetof(ShadowPushConstants, model) },

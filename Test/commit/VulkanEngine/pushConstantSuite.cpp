@@ -33,7 +33,8 @@ TEST(PushConstantRasterizerUnit, ObjectIndexFollowsTheMatrixAndIsCovered)
     // The places' address is eight bytes wide, so it starts at a multiple of eight.
     EXPECT_EQ(offsetof(PushConstantRasterizer, instanced), 68U);
     EXPECT_EQ(offsetof(PushConstantRasterizer, instances), 72U);
-    EXPECT_EQ(sizeof(PushConstantRasterizer), 80U);
+    EXPECT_EQ(offsetof(PushConstantRasterizer, draws), 80U);
+    EXPECT_EQ(sizeof(PushConstantRasterizer), 88U);
 }
 
 TEST(PushConstantRasterizerUnit, FitsTheGuaranteedPushConstantBudget)

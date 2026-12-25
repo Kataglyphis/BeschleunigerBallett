@@ -11,6 +11,7 @@ module;
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
+#include "scene/ModelPicker.hpp"
 #include "scene/TextureFit.hpp"
 #include "scene/sky_box/SkyVisibility.hpp"
 
@@ -60,6 +61,8 @@ class Scene
 
     /// The block families every later load may hand a KTX2 over in; the renderer sets its device's before the first.
     void setBlockSupport(const BlockSupport &blocks) { gltfLoadOptions.blocks = blocks; }
+    /// Whether every later load brings what a compute pass traces; the renderer sets it with the block support.
+    void setTraceBvh(bool wanted) { gltfLoadOptions.traceBvh = wanted; }
 
     /// Whether later loads store a mesh that several nodes use once; a test copies it instead, to compare the two.
     void setMeshSharing(bool share) { gltfLoadOptions.shareMeshes = share; }
@@ -216,6 +219,18 @@ class Scene
         const ModelRig *rig = model != nullptr ? model->getRig() : nullptr;
         return rig != nullptr ? std::span<const AnimationClip>(rig->getClips()) : std::span<const AnimationClip>{};
     }
+    /// Picks what `ray` meets first in the primary model, or nothing.
+    void pick(const PickRay &ray)
+    {
+        const Model *model = findModel(0);
+        picked = model != nullptr ? model->pick(ray) : std::nullopt;
+    }
+    /// The picked part where the last pose has it; none after a load.
+    [[nodiscard]] std::optional<PickedPart> pickedPart() const
+    {
+        const Model *model = picked.has_value() ? findModel(0) : nullptr;
+        return model != nullptr ? model->locate(*picked) : std::nullopt;
+    }
     /// Boxes, windings and lights by the one clock; the pose pass moves the vertices, the device needs new windings.
     ScenePoseChange pose(const AnimationClock &clock);
     std::vector<std::shared_ptr<Model>> const &get_model_list() const { return model_list; };
@@ -253,6 +268,9 @@ class Scene
 
     /// True between beginModelLoadAsync() and the model being installed.
     [[nodiscard]] bool isModelLoadPending() const;
+
+    /// True while the pending load waits only for pollModelLoad() to upload what the worker parsed.
+    [[nodiscard]] bool isModelParsed() const;
 
     /// The model the pending load installs: the queued replace, else the one parsing; empty while none is pending.
     [[nodiscard]] std::string_view pendingModelLoadPath() const;
@@ -300,6 +318,7 @@ class Scene
     std::optional<std::string> queuedReplacePath{};
     std::string pendingModelPath{};
     std::string loadedModelPath{};
+    std::optional<PickedMesh> picked{};
     std::optional<ModelLoadFailure> loadFailure{};
     std::vector<ObjectDescription> object_descriptions;
     std::vector<std::shared_ptr<Model>> model_list;

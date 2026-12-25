@@ -9,6 +9,7 @@ module;
 #include <vulkan/vulkan.hpp>
 
 #include "ObjectDescription.hpp"
+#include "common/host_device_shared_vars.hpp"
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
 #include "scene/MeshInstances.hpp"
 
@@ -32,17 +33,23 @@ namespace {
       const MeshDraw &draw,
       vk::FrontFace model_face)
     {
-        pushConstant.model = draw.model;
-        pushConstant.objectIndex = draw.objectIndex;
-        pushConstant.instanced = draw.instances != 0 ? 1U : 0U;
-        pushConstant.instances = draw.instances;
+        setDrawConstants(pushConstant, draw);
         commandBuffer.pushConstants(
           pipelineLayout, pushConstantStages, 0, sizeof(PushConstantRasterizer), &pushConstant);
         setMeshCulling(commandBuffer, draw.mesh, draw.mirrored ? turnedOver(model_face) : model_face);
+        bindDrawTextures(commandBuffer, pipelineLayout, draw.mesh);
     }
 
 }// namespace
 }// namespace Kataglyphis::VulkanRendererInternals
+
+void Kataglyphis::VulkanRendererInternals::setDrawConstants(PushConstantRasterizer &pushConstant, const MeshDraw &draw)
+{
+    pushConstant.model = draw.model;
+    pushConstant.objectIndex = draw.objectIndex;
+    pushConstant.instanced = draw.instances != 0 ? 1U : 0U;
+    pushConstant.instances = draw.instances;
+}
 
 vk::FrontFace Kataglyphis::VulkanRendererInternals::modelFrontFace(const glm::mat4 &modelMatrix)
 {
@@ -50,16 +57,76 @@ vk::FrontFace Kataglyphis::VulkanRendererInternals::modelFrontFace(const glm::ma
     return mirrorsWinding(modelMatrix) ? vk::FrontFace::eClockwise : vk::FrontFace::eCounterClockwise;
 }
 
+Kataglyphis::VulkanRendererInternals::MeshCulling Kataglyphis::VulkanRendererInternals::meshCulling(const Mesh *mesh,
+  vk::FrontFace modelFace)
+{
+    // A pose that mirrors the mesh reverses its winding once more.
+    return MeshCulling{
+        .mode = mesh != nullptr && mesh->drawsBothSides() ? vk::CullModeFlagBits::eNone : vk::CullModeFlagBits::eBack,
+        .frontFace = mesh != nullptr && mesh->getWinding() == MeshWinding::Reversed ? turnedOver(modelFace) : modelFace
+    };
+}
+
+void Kataglyphis::VulkanRendererInternals::setMeshCulling(vk::CommandBuffer commandBuffer, const MeshCulling &culling)
+{
+    commandBuffer.setCullMode(culling.mode);
+    commandBuffer.setFrontFace(culling.frontFace);
+}
+
 void Kataglyphis::VulkanRendererInternals::setMeshCulling(vk::CommandBuffer commandBuffer,
   const Mesh *mesh,
   vk::FrontFace modelFace)
+{ setMeshCulling(commandBuffer, meshCulling(mesh, modelFace)); }
+
+void Kataglyphis::VulkanRendererInternals::recordMeshDraws(vk::CommandBuffer commandBuffer,
+  vk::PipelineLayout pipelineLayout,
+  vk::ShaderStageFlags pushConstantStages,
+  Mesh &mesh,
+  const glm::mat4 &modelMatrix,
+  uint32_t objectIndex,
+  const std::optional<FrustumPlanes> &cameraFrustum,
+  PushConstantRasterizer &pushConstant,
+  MeshDrawStats &stats)
 {
-    // Culling is dynamic, so every draw sets it: none for a mesh of two sides, else back, on the model's winding.
-    commandBuffer.setCullMode(
-      mesh != nullptr && mesh->drawsBothSides() ? vk::CullModeFlagBits::eNone : vk::CullModeFlagBits::eBack);
-    // A pose that mirrors the mesh reverses its winding once more.
-    commandBuffer.setFrontFace(
-      mesh != nullptr && mesh->getWinding() == MeshWinding::Reversed ? turnedOver(modelFace) : modelFace);
+    const auto hidden = [&](const AABB &worldBounds, const Mesh * /*mesh*/) {
+        return cameraFrustum.has_value() && !isVisible(*cameraFrustum, worldBounds);
+    };
+    if (hidden(transformAABB(modelMatrix, mesh.getBounds()), &mesh)) { return; }
+    const vk::FrontFace front_face = modelFrontFace(modelMatrix);
+    recordMeshPlaces(
+      commandBuffer,
+      &mesh,
+      modelMatrix,
+      objectIndex,
+      hidden,
+      [&](const MeshDraw &draw) {
+          pushMeshConstantsAndCulling(
+            commandBuffer, pipelineLayout, pushConstantStages, pushConstant, draw, front_face);
+      },
+      stats);
+}
+
+void Kataglyphis::VulkanRendererInternals::bindDrawTextures(vk::CommandBuffer commandBuffer,
+  vk::PipelineLayout pipelineLayout,
+  const Mesh *mesh)
+{
+    if (mesh == nullptr) { return; }
+    const vk::DescriptorSet textures = mesh->getDrawTextureSet();
+    if (!textures) { return; }
+    commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eGraphics,
+      pipelineLayout,
+      static_cast<uint32_t>(DRAW_TEXTURE_SET),
+      1,
+      &textures,
+      0,
+      nullptr);
+}
+
+void Kataglyphis::VulkanRendererInternals::setFaceDepthBias(vk::CommandBuffer commandBuffer, bool underWireframe)
+{
+    commandBuffer.setDepthBiasEnable(underWireframe ? VK_TRUE : VK_FALSE);
+    // An edge lies up to half a pixel beside its face: one pixel's depth at any slant, and 16 steps for rounding.
+    commandBuffer.setDepthBias(underWireframe ? -16.0F : 0.0F, 0.0F, underWireframe ? -1.0F : 0.0F);
 }
 
 Kataglyphis::VulkanRendererInternals::MeshDrawStats Kataglyphis::VulkanRendererInternals::recordSceneMeshDraws(

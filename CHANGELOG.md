@@ -12,6 +12,79 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Added (2026-12-25, debug lines over the scene)
+
+- **The Renderer tab's DEBUG section has four new switches that draw lines over the picture**: the boxes of the scene and
+  its meshes, the ranges of the point and spot lights, the shadow cascades' boxes and the culling frustum. A line behind
+  the scene is fainter. All are off by default, and then cost nothing.
+- The culling frustum stays where the camera was when its switch went on, and it still culls. So one can fly out and look
+  at what it leaves out.
+- OxidANT's `debug_lines.rs` collects the lines for both renderers ([Debug views](docs/source/debug-views.md)).
+
+### Changed (2026-12-25, one name for a scene)
+
+- **Both renderers name a scene by its folder and its file**, for example `Sponza/Sponza`, in the editor's title and for
+  the file of its saved views. Before, they differed for a model directly in `Models/`, one nested deeper and one outside
+  the library. The views of such a scene need their file renamed: `views/plane.json` is now `views/models-plane.json`.
+
+### Added (2026-12-25, occlusion culling for each place of a mesh)
+
+- **A wall hides the places of a shared mesh one by one.** Until now the CPU drew such a mesh, with all its places in view.
+  Each place is a draw of its own now, over one copy of the geometry. A mesh with more than 1024 places stays with the CPU.
+
+### Added (2026-12-25, occlusion culling with MSAA)
+
+- **"Occlusion" works with MSAA too.** A mesh that shows in one of a pixel's four samples is drawn, and the picture stays
+  as it is without culling. SSAO's prepass still draws everything in the frustum then.
+
+### Added (2026-12-24, traced modes without ray-tracing hardware)
+
+- **Ray tracing and path tracing now also run on a GPU without ray tracing.** The rays then walk a hierarchy built on the
+  CPU, in compute shaders. OxidANT builds and walks it, as for the WebGPU renderer. A GPU with ray tracing keeps its hardware.
+- Cut-outs, moved models and playing clips work the same way. The GPU needs non-uniform texture indexing and buffer
+  device addresses; the Raspberry Pi 5 has neither the first nor the texture slots, so it stays on raster.
+- `KATAGLYPHIS_FORCE_COMPUTE_BVH=1` takes the compute way on any GPU that can. Three goldens draw one scene
+  both ways.
+
+### Fixed (2026-12-24, animated models)
+
+- An animated model whose upload finds no staging memory now stands still. Before, it could read a buffer nobody wrote.
+
+### Fixed (2026-12-25, a restart on one of two identical cards)
+
+- **"Use" in the adapter list starts the program on the card you picked, also when the driver has changed its order.** Two
+  identical cards are still `#1` and `#2` in the list. The restart now names the card by its PCI bus id, as in
+  `--adapter "NVIDIA GeForce RTX 4090 (Vulkan) [0000:41:00.0]"`. Old names with `#2` still work, and so does the bus id alone.
+- If the named card is gone, an identical one takes its place, with a warning in the log. Before, the choice was automatic.
+- The rows and the choice are OxidANT's `kataglyphis_render_core::adapter_list` now, through the bridge's `adapters`.
+  `AdapterChoices.ixx` no longer holds a copy of the rule.
+
+### Changed (2026-12-25, MSAA below a render scale of 1)
+
+- **With MSAA and temporal anti-aliasing a smaller scene gets smooth edges at the output's size.** Where an edge runs
+  between a pixel's four samples, the mean reads each at its own place. Before, it read their average, which spreads an
+  edge over a larger pixel. OxidANT's `temporal.slang` does it for both renderers.
+
+### Added (2026-12-25, the white furnace under the Sun)
+
+- A golden checks that the Sun sends no light into the path tracer's white furnace. The furnace goldens had it off, so
+  they would have passed with it.
+
+### Changed (2026-12-25, cut-out textures in the distance)
+
+- **Leaves, grass and fences no longer thin out or vanish with distance.** OxidANT scales the mips of a MASK material's
+  texture until as much of each passes the cut as of the full image. A texture that an opaque material uses as well is
+  then held twice.
+
+### Added (2026-12-24, occlusion culling)
+
+- **The raster modes can skip meshes that nearer surfaces hide.** The Renderer tab's new "Occlusion" is off by default.
+  The GPU draws what the last frame showed, makes a depth pyramid of it, and then draws what the pyramid does not hide.
+  Nothing is missing for a frame when the camera turns ([Occlusion culling](docs/source/occlusion-culling.md)).
+- The meshes are drawn by indirect calls, one for neighbours of the same cull mode. A device without indirect draws keeps
+  the CPU's path. Transparent meshes and those a clip poses stay there too. The scene's geometry is in memory twice while
+  the switch is on. What the device has no memory for the CPU draws.
+
 ### Added (2026-12-24, traced shadows and AO in the deferred path)
 
 - **The deferred path can find the sun's shadow and the ambient occlusion by rays.** SHADOWS has a new row "Shadows" (Maps
@@ -35,6 +108,73 @@ the GitHub releases themselves.
 - The editor's Visibility tab shows the number of draws. It still counts each place as a mesh.
 - **Fixed: a mesh stretched along one axis shades right between its vertices.** Its normals are normalized at each
   vertex now, in all four modes.
+
+### Added (2026-12-24, material shaders for the Raspberry Pi 5)
+
+- **The forward and deferred paths can run on a device that cannot index a texture array**, or has no room for 128
+  textures in one stage, as the Raspberry Pi 5. Each draw then binds its own six textures
+  (`*_draw_textures.slang`). No map is dropped: 15 of 16 images are in use, and the log says so. Ray and path tracing
+  are off there. A run on a real Pi 5 is still to come.
+- `KATAGLYPHIS_FORCE_V3DV_LIMITS=1` makes any device count as one with the Pi's features and limits. On llvmpipe the
+  frames equal the default ones byte for byte.
+- No shader needs `shaderInt64` any more: buffer addresses are typed pointers. The engine no longer enables it.
+
+### Added (2026-12-24, MSAA on the forward path)
+
+- **The forward path can take four samples a pixel.** ANTI-ALIASING's new "MSAA" row turns it on; it is off by default, so
+  every picture stays as it was. Edges of opaque, masked and glass surfaces against each other and the sky come out
+  smooth, and a pixel that a surface half covers still shows the cloud behind it. The Rust renderer always takes four.
+- The samples' light and depth, and OxidANT's `depth_resolve.slang` over them, exist only while forward draws with MSAA. A
+  frame without clouds and temporal anti-aliasing skips that shader. A device without four samples stays at one and says
+  so in the log.
+
+### Added (2026-12-24, small engine work)
+
+- The docs said a stored ETC2 or ASTC KTX2 is refused. It loads since OxidANT decodes both, and a test now shows it for
+  five formats.
+- **GPU-assisted validation now sees a read one past a mesh's last material.** A Debug build leaves a gap behind every
+  allocation. Before, such a read fell in the next buffer and only a golden's pixels could show it. The gap is 257 bytes:
+  at 256, VMA kept some free ranges apart for good and aborted at the end as if memory had leaked.
+- **The chip in the scene's corner shows a load in flight**, as OxidANT's does: the scene's name, the stage and a moving
+  bar. Both it and the status bar now say `uploading` before the upload, which a load waits two frames for.
+- **A RenderDoc or Nsight capture names the editor's own objects too** (`imgui vertices`, `imgui texture`), and a mesh's
+  buffers by their mesh (`mesh vertices 3`). Before, every mesh shared four names.
+- **A new render scale no longer stalls the GPU**, nor does a switch between raster, ray tracing and path tracing. Auto
+  scale took a full stop at each step. The old targets now wait for the frames that read them, so for those few frames
+  both sizes hold memory. The switch between forward and deferred still waits, to never hold both.
+- **Ray tracing holds 16 bytes a pixel less**: the path tracer's history exists only while path tracing draws. A look at
+  the ray-traced mode and back starts the mean over, as one at the raster mode did.
+- **Clouds at full resolution hold 2 bytes a pixel less**: the half-resolution target exists only while they march at half.
+- **Without SSAO and contact shadows, and in the traced modes, 4 bytes a pixel less**: SSAO's two pictures go with it.
+
+### Added (2026-12-24, debug views, the wireframe and GPU memory)
+
+- **The Renderer tab's new DEBUG section shows one value of the surfaces in place of the lit picture**: base colour,
+  normal, roughness, metallic, emission, occlusion, dielectric reflectance, depth or shadow cascades. The values are as
+  stored, so a pixel can be read off: 128 is a roughness of 0.5. Both raster paths show the same codes.
+- **"Wireframe" draws every edge over grey faces.** Blended surfaces such as glass keep their edges and lose their faces, so
+  what lies behind them shows. The edges are made when the view is first picked.
+- A traced mode rasters while a view is on, and the editor says so. Off brings back the picture and its adapted exposure.
+- **The profiler's new Memory tab shows what the renderer holds on the GPU**, and the card's budget where the driver has
+  `VK_EXT_memory_budget`.
+- OxidANT's `debug_view.slang` and `debug_view.rs` hold the views, their texts and the edges for both renderers. The
+  frame uniform grew by one `float4` (`debugView`).
+
+### Added (2026-12-24, saved views and flights)
+
+- **The Camera tab saves views of a scene and flies through them.** A view holds the camera, the sun's direction and the
+  render mode. "Fly through" moves smoothly from view to view until the last one, "Stop" or a hand on the camera.
+- Each scene's views are in `views/<scene>.json` below the working directory. The Rust viewer reads the same files:
+  OxidANT's `view_book.rs` and `flight.rs` do the work for both.
+- `--view FILE#NAME` starts the engine at a saved view. A view that cannot be read ends the start with the reason.
+- `compare-renderer-pixels.sh --view` and `Compare-RendererPixels.ps1 -View` compare the two renderers from a saved view.
+
+### Added (2026-12-24, scene tools)
+
+- **A click on the picture picks a part of the model.** A box marks it, and three arrows and three rings on it move and
+  turn the whole model, about the world's axes. A click beside the model takes them away again.
+- OxidANT finds the part and holds the handles for both renderers (`GltfModel::picker`, `scene_tools.rs`). Here
+  `ModelPicker` keeps the one, and `gui/SceneTools` draws the other in ImGui.
 
 ### Added (2026-12-24, HDR output)
 
@@ -91,6 +231,15 @@ the GitHub releases themselves.
 
 - **Highlights no longer sparkle on small or distant round and bumpy surfaces** in the forward and the deferred path. The
   roughness rises with the normals a pixel spans, by OxidANT's `specular_aa.slang`. Flat surfaces look as before.
+
+### Changed (2026-12-24, one look with the family)
+
+- **The editor wears the kataglyphis-theme**: the brand's dark greens and square corners, as on the slides, the websites
+  and in the apps. Only status dots, drawn icons and the colour picker's cursor stay round. Disabled text is brighter.
+- `KataglyphisImGuiStyle.ixx` names the brand's roles and mixes the steps between them, the same bytes as in OxidANT's
+  editor. A test holds the roles to `brand.css`, so a new brand colour fails until the editor follows.
+- The website's WebGPU demo wears it too, its page and its editor, by the OxidANT pin. The README shows a new picture.
+- The pin also brings the demo a Distance in the Sky tab, the kilometres of air before the scene.
 
 ### Added (2026-12-24, contact shadows)
 

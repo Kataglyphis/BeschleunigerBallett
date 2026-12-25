@@ -2,7 +2,8 @@
 
 The deferred path can find the sun's shadow and the ambient occlusion by rays. Both are off by default and need hardware
 ray tracing (ray query). SHADOWS has the row "Shadows" (Maps or Traced), POST the rows "AO" (GTAO or Traced) and "Rays".
-Where the picks cannot work the editor greys them and says why.
+Where the picks cannot work the editor greys them and says why. A device whose traced modes walk a compute BVH has no ray
+query, so it keeps the maps and SSAO.
 
 | Pick | Replaces | Keeps |
 | --- | --- | --- |

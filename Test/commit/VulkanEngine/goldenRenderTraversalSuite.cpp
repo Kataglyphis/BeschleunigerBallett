@@ -1,0 +1,162 @@
+// Goldens: the compute BVH and the device's acceleration structures trace the same hits, so they draw the same frames.
+
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <vector>
+
+#include "vulkan_base/PhysicalDeviceChoices.hpp"
+
+#include "GoldenRenderHarness.hpp"
+
+import kataglyphis.vulkan.device;
+import kataglyphis.vulkan.renderer;
+
+using namespace Kataglyphis::TestSupport::GoldenRender;
+
+namespace {
+
+using Kataglyphis::RayTraversal;
+
+constexpr const char *kForceComputeBvh = "KATAGLYPHIS_FORCE_COMPUTE_BVH";
+
+// One frame of each traced mode, linear radiance, and what traced them.
+struct TracedFrames
+{
+    RayTraversal traversal = RayTraversal::None;
+    std::vector<float> ray_traced;
+    std::vector<float> path_traced;
+    std::size_t structures = 0;
+    int errors = 0;
+};
+
+// Both modes over `model` as `arrange` leaves the scene; the path tracer starts over, so equal rays give equal pixels.
+TracedFrames trace_scene(const std::string &model, const std::function<void(EngineHarness &)> &arrange, bool compute)
+{
+    // Empty removes the variable, so a run that forces the compute pass everywhere still compares two traversals.
+    const ScopedEnvVar traversal(kForceComputeBvh, compute ? "1" : "");
+    const ScopedModelOverride scene(model.c_str());
+    ScopedValidationErrorCounter validation_errors;
+    EngineHarness harness;
+    TracedFrames frames;
+    frames.traversal = harness.renderer->sharedDevice()->rayTraversal();
+    if (!harness.supportsFrameCapture() || !harness.renderer->tracesRays()) { return frames; }
+
+    auto &vars = harness.useForwardRaster();
+    vars.pathTracingSamplesPerPixel = 4;
+    vars.pathTracingMaxBounces = 3;
+    vars.raytracing = true;
+    harness.render_frames(WARMUP_FRAMES);
+    arrange(harness);
+    harness.render_frames(SETTLE_FRAMES);
+    EXPECT_TRUE(harness.feedback.tracingReady) << "the scene cannot be traced, so raster frames would be compared";
+    uint32_t width = 0;
+    uint32_t height = 0;
+    frames.ray_traced = harness.capture_hdr_frame(width, height);
+
+    vars.raytracing = false;
+    vars.pathTracing = true;
+    harness.render_frames(SETTLE_FRAMES);
+    vars.pathTracingRestartRequested = true;
+    frames.path_traced = harness.capture_hdr_frame(width, height);
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
+    frames.structures = harness.renderer->bottomLevelHandles().size();
+    frames.errors = validation_errors.errorCount();
+    return frames;
+}
+
+// The share of pixels with a channel more than 1 % apart, which a ray through a triangle's very edge may be.
+double share_apart(const std::vector<float> &a, const std::vector<float> &b)
+{
+    if (a.empty() || a.size() != b.size()) { return 1.0; }
+    std::size_t apart = 0;
+    for (std::size_t i = 0; i + 3U < a.size(); i += 4U) {
+        bool differs = false;
+        for (std::size_t c = 0; c < 3U; ++c) {
+            const float x = a[i + c];
+            const float y = b[i + c];
+            differs = differs || !(std::abs(x - y) <= 0.01F * std::max({ std::abs(x), std::abs(y), 0.01F }));
+        }
+        apart += differs ? 1U : 0U;
+    }
+    return static_cast<double>(apart) / static_cast<double>(a.size() / 4U);
+}
+
+// `scene` through both traversals: the same picture but for grazed edges, which more rays a pixel graze more often.
+void expect_the_same_frames(const char *scene,
+  const std::string &model,
+  const std::function<void(EngineHarness &)> &arrange)
+{
+    SCOPED_TRACE(scene);
+    const TracedFrames hardware = trace_scene(model, arrange, false);
+    if (hardware.traversal != RayTraversal::Hardware) {
+        GTEST_SKIP() << "Hardware raytracing unsupported; the compute BVH has nothing to be compared with.";
+    }
+    if (hardware.ray_traced.empty()) { GTEST_SKIP() << "Frame capture unsupported."; }
+    const TracedFrames compute = trace_scene(model, arrange, true);
+    ASSERT_EQ(compute.traversal, RayTraversal::ComputeBvh) << kForceComputeBvh << " did not force the compute pass";
+    EXPECT_GT(hardware.structures, 0U);
+    EXPECT_EQ(compute.structures, 0U) << "the compute pass's engine still built an acceleration structure";
+    EXPECT_EQ(compute.errors, 0) << "the compute pass logged a validation error";
+
+    const double ray_traced = share_apart(hardware.ray_traced, compute.ray_traced);
+    const double path_traced = share_apart(hardware.path_traced, compute.path_traced);
+    GTEST_LOG_(INFO) << scene << ": pixels apart, ray traced " << ray_traced << ", path traced " << path_traced;
+    EXPECT_LE(ray_traced, 1.0e-3) << "the ray-traced mode hits something else through the compute BVH";
+    EXPECT_LE(path_traced, 5.0e-3) << "the path tracer hits something else through the compute BVH";
+    // Two modes that drew the same picture were one raster frame twice.
+    EXPECT_GT(share_apart(compute.ray_traced, compute.path_traced), 0.05) << "the two modes drew one picture";
+}
+
+}// namespace
+
+// Many triangles in one hierarchy, and the sky above them that every ray missing the scene shows.
+TEST(GoldenRender, BothTraversalsTraceTheDefaultScene)
+{
+    SKIP_WITHOUT_GPU();
+
+    expect_the_same_frames("default scene", GOLDEN_SCENE_MODEL, [](EngineHarness &) {});
+}
+
+// Cut-outs seen and shadowing through a sun with a disk, on instances that are turned, mirrored, stretched and moved.
+TEST(GoldenRender, BothTraversalsTraceCutOutsOnMovedInstances)
+{
+    SKIP_WITHOUT_GPU();
+
+    expect_the_same_frames("cut-out cards", SHADOW_RIG_MODEL, [](EngineHarness &harness) {
+        harness.settings.scene.directional_light_angular_size = 2.0F;
+        const glm::mat4 lying = glm::rotate(glm::translate(glm::mat4(1.0F), glm::vec3(-3.0F, 3.0F, 10.0F)),
+          glm::radians(-80.0F),
+          glm::vec3(1.0F, 0.2F, 0.0F));
+        const glm::mat4 mirrored = glm::scale(lying, glm::vec3(-3.0F, 5.0F, 1.0F));
+        for (const glm::mat4 &placement : { panel_free_card_placement(), mirrored }) {
+            ASSERT_TRUE(harness.renderer->addModel(MASK_CARD_MODEL, placement).has_value()) << "adding a card failed";
+        }
+        harness.render_frames(SETTLE_FRAMES);
+        harness.settings.scene.selected_model_index = 0;
+        harness.settings.scene.model_position[1] += 1.5F;
+        harness.settings.scene.model_transform_changed = true;
+    });
+}
+
+// A clip's skinned, morphed and mirrored meshes, which the compute pass poses on the CPU, lit by the clip's own lamp.
+TEST(GoldenRender, BothTraversalsTraceAPosedModel)
+{
+    SKIP_WITHOUT_GPU();
+
+    const std::string moving_parts = Kataglyphis::TestSupport::oxidantGltfFixture("moving_parts.gltf");
+    const std::array<Kataglyphis::AnimationClock, 2> clocks{
+        Kataglyphis::AnimationClock{ .clip = 0, .playing = false, .speed = 1.0F, .timeS = 1.0F },
+        Kataglyphis::AnimationClock{ .clip = 1, .playing = false, .speed = 1.0F, .timeS = 0.75F }
+    };
+    for (const Kataglyphis::AnimationClock &clock : clocks) {
+        // Traced at another pose first, so a hierarchy that is not refit shows it.
+        expect_the_same_frames(clock.clip == 0 ? "first clip" : "mirroring clip",
+          moving_parts,
+          [&clock](EngineHarness &harness) { harness.settings.scene.animation = clock; });
+        if (IsSkipped() || HasFatalFailure()) { return; }
+    }
+}

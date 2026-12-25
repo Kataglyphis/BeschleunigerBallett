@@ -1,11 +1,12 @@
 import scene_types;
+import alpha_test;
 import fullscreen;
 import trace_constants;
-import traced_hit;
 import traced_occlusion;
 
-// No uniform twin: a device without non-uniform indexing gets no ray tracing (VulkanDevice.cpp).
+// No twins: a device without non-uniform indexing gets no ray tracing (VulkanDevice.cpp).
 export static const bool kUniformTextureIndex = false;
+export static const bool kDrawTextureSet = false;
 
 // The rays of OxidANT's traced_occlusion.slang over the G-buffer's depth, SPIR-V only; its occlusion_passes.slang follows.
 

@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <glm/glm.hpp>
 #include <span>
 #include <utility>
@@ -113,6 +114,24 @@ TEST(CameraControllerUnit, QAndEChangeYawInOppositeDirections)
     keys[GLFW_KEY_E] = true;
     Kataglyphis::Frontend::apply_keyboard_input(state(rig), keys, kDeltaTime);
     EXPECT_GT(rig.yaw, start_yaw);
+}
+
+// A flight through saved views ends on any of them, also where two held keys cancel out and nothing moves.
+TEST(CameraControllerUnit, AFlyKeyIsHeldForEachOfTheSixAndNoOther)
+{
+    std::array<bool, GLFW_KEY_LAST + 1> keys{};
+    EXPECT_FALSE(Kataglyphis::Frontend::is_fly_key_held(keys));
+    for (const int key : { GLFW_KEY_W, GLFW_KEY_A, GLFW_KEY_S, GLFW_KEY_D, GLFW_KEY_Q, GLFW_KEY_E }) {
+        keys.at(static_cast<std::size_t>(key)) = true;
+        EXPECT_TRUE(Kataglyphis::Frontend::is_fly_key_held(keys)) << "key " << key;
+        keys.at(static_cast<std::size_t>(key)) = false;
+    }
+    keys[GLFW_KEY_F1] = true;
+    EXPECT_FALSE(Kataglyphis::Frontend::is_fly_key_held(keys)) << "F1 shows the editor";
+    keys[GLFW_KEY_W] = true;
+    keys[GLFW_KEY_S] = true;
+    EXPECT_TRUE(Kataglyphis::Frontend::is_fly_key_held(keys));
+    EXPECT_FALSE(Kataglyphis::Frontend::is_fly_key_held(std::span<const bool>{})) << "no key array";
 }
 
 TEST(CameraControllerUnit, KeyboardYawRateIsIndependentOfMovementSpeed)

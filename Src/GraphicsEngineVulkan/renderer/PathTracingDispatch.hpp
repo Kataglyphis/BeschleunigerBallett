@@ -31,6 +31,13 @@ inline auto pathTracingDispatchBudget(std::string_view requested) -> uint64_t
     return std::min(segments, kPathTracingDispatchSegments);
 }
 
+// sun_disk.slang's SUN_RAYS, the most a hit sends towards a sun with a disk.
+inline constexpr uint32_t kRayTracedSunRays = 16;
+
+// The rays ray_traced_bvh.slang traces for a pixel at most: the camera's, the sun's and one for each punctual light.
+constexpr auto rayTracedRaysPerPixel(bool sun_has_disk, uint32_t punctual_lights) -> uint32_t
+{ return 1U + (sun_has_disk ? kRayTracedSunRays : 1U) + punctual_lights; }
+
 // One dispatch: a tile and the samples it adds to each of its pixels.
 struct PathTracingDispatch
 {

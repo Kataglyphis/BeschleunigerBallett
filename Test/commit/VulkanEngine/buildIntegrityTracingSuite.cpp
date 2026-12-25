@@ -2,6 +2,8 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -11,9 +13,11 @@
 #include <regex>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "BuildIntegrityScan.hpp"
+#include "renderer/CullUniforms.hpp"
 #include "renderer/PathTracingDispatch.hpp"
 #include "renderer/PoseDispatch.hpp"
 
@@ -47,6 +51,23 @@ std::optional<std::map<uint32_t, std::size_t>> parse_spirv_opcode_counts(const f
         pos += word_count;
     }
     return counts;
+}
+
+// The capabilities a module declares, which come first in it.
+std::optional<std::set<uint32_t>> parse_spirv_capabilities(const fs::path &spv_path)
+{
+    constexpr uint32_t kOpCapability = 17;
+    const auto text = readFileText(spv_path);
+    if (!text || text->size() < kSpirvHeaderWordCount * sizeof(uint32_t)) { return std::nullopt; }
+    std::vector<uint32_t> words(text->size() / sizeof(uint32_t));
+    std::memcpy(words.data(), text->data(), words.size() * sizeof(uint32_t));
+    if (words[0] != kSpirvMagicNumber) { return std::nullopt; }
+    std::set<uint32_t> capabilities;
+    for (std::size_t pos = kSpirvHeaderWordCount; pos + 1U < words.size(); pos += 2U) {
+        if (words[pos] != ((2U << 16U) | kOpCapability)) { break; }
+        capabilities.insert(words[pos + 1U]);
+    }
+    return capabilities;
 }
 
 constexpr uint32_t kDecorationBuiltIn = 11;
@@ -121,8 +142,8 @@ struct TracedObjectIndexFile
 
 // Update these counts when a traced object-index site is added, removed or moved.
 const std::vector<TracedObjectIndexFile> kTracedObjectIndexFiles = {
-    { "path_tracing/path_tracing.slang", 1 },
-    { "common/traced_hit.slang", 1 },
+    { "common/ray_queries.slang", 1 },
+    { "common/alpha_test.slang", 1 },
     { "raytracing/raytrace.rchit.slang", 1 },
     { "raytracing/raytrace.rahit.slang", 1 },
 };
@@ -175,7 +196,7 @@ TEST(BuildIntegrity, TracedObjectIndexAddsTheGeometryIndex)
       << joinViolations(violations);
 
     constexpr uint32_t kOpRayQueryGetIntersectionGeometryIndexKHR = 6022;
-    // traced_hit.slang's one candidate loop, which both queries run, and the committed-hit block.
+    // alpha_test.slang's one candidate loop, which both queries run, and the committed-hit block of ray_queries.slang.
     constexpr std::size_t kMinGeometryIndexOpcodeCount = 2;
 
     const fs::path spv_path = spirvRoot() / "path_tracing" / "path_tracing.path_tracing_main.spv";
@@ -192,11 +213,11 @@ TEST(BuildIntegrity, TracedObjectIndexAddsTheGeometryIndex)
       << spv_path.string() << ": expected OpRayQueryGetIntersectionGeometryIndexKHR at least "
       << kMinGeometryIndexOpcodeCount << " times (one per RayQuery candidate/committed-hit site), found "
       << actual_count
-      << " - path_tracing.slang may have regressed to a bare instance index, or the compiled .spv is "
+      << " - ray_queries.slang may have regressed to a bare instance index, or the compiled .spv is "
          "stale (recompile with Build-SlangShaders.ps1)";
 }
 
-// One hit fetch for the closest-hit shader and the path tracer, and one integrator for both renderers' path tracers.
+// One hit fetch, one lighting and one integrator, whether the RT pipeline, ray queries or OxidANT's BVH walk the scene.
 TEST(BuildIntegrity, TracedModesShareOneHitFetchAndOneIntegrator)
 {
     const fs::path slang_root = slangRoot();
@@ -209,10 +230,12 @@ TEST(BuildIntegrity, TracedModesShareOneHitFetchAndOneIntegrator)
     const std::string traced_hit = read(slang_root / "common" / "traced_hit.slang");
     EXPECT_NE(traced_hit.find("TracedSurface traced_surface("), std::string::npos)
       << "traced_hit.slang no longer defines the one hit fetch, traced_surface()";
-    EXPECT_NE(traced_hit.find("void commit_unmasked_candidates(inout RayQuery<0> query)"), std::string::npos)
-      << "traced_hit.slang no longer owns the ray queries' one MASK candidate loop";
+    const std::string alpha_test = read(slang_root / "common" / "alpha_test.slang");
+    EXPECT_NE(alpha_test.find("void commit_unmasked_candidates(inout RayQuery<0> query)"), std::string::npos)
+      << "alpha_test.slang no longer owns the ray queries' one MASK candidate loop";
 
-    for (const char *relative : { "raytracing/raytrace.rchit.slang", "path_tracing/path_tracing.slang" }) {
+    for (const char *relative :
+      { "raytracing/raytrace.rchit.slang", "raytracing/ray_traced_bvh.slang", "path_tracing/path_tracing.slang" }) {
         const std::string text = read(slang_root / relative);
         EXPECT_NE(text.find("import traced_hit;"), std::string::npos) << relative << " no longer imports traced_hit";
         EXPECT_NE(text.find("traced_surface("), std::string::npos)
@@ -220,6 +243,18 @@ TEST(BuildIntegrity, TracedModesShareOneHitFetchAndOneIntegrator)
         // A second copy of the fetch is what this module replaced: rchit and the path tracer drifted apart twice.
         EXPECT_EQ(text.find("vertices->v["), std::string::npos) << relative << " reads hit vertices itself again";
         EXPECT_EQ(text.find("Proceed()"), std::string::npos) << relative << " runs a candidate loop of its own again";
+    }
+
+    // The pipeline's closest hit and the compute pass differ in who traces their shadow rays, not in the light.
+    for (const char *relative : { "raytracing/raytrace.rchit.slang", "raytracing/ray_traced_bvh.slang" }) {
+        const std::string text = read(slang_root / relative);
+        EXPECT_NE(text.find("ray_traced_light(rays, sceneUBO, s, "), std::string::npos)
+          << relative << " no longer lights its hit through ray_traced.slang";
+        EXPECT_EQ(text.find("brdf_direct("), std::string::npos) << relative << " lights a hit itself again";
+    }
+    for (const char *relative : { "raytracing/raytrace.rgen.slang", "raytracing/ray_traced_bvh.slang" }) {
+        EXPECT_NE(read(slang_root / relative).find("ray_traced_pixel(globalUBO, sceneUBO, "), std::string::npos)
+          << relative << " no longer writes its pixel through ray_traced.slang";
     }
 
     const std::string path_tracing = read(slang_root / "path_tracing" / "path_tracing.slang");
@@ -293,29 +328,54 @@ TEST(BuildIntegrity, TracedObjectIndexReadsTheInstanceCustomIndex)
 }
 
 // The dispatch constants have no compiler link to [numthreads]; a mismatch under-covers the image every frame.
-TEST(BuildIntegrity, PathTracingDispatchMatchesTheShaderWorkgroupSize)
+TEST(BuildIntegrity, TracingDispatchesMatchTheirShadersWorkgroupSize)
 {
-    const fs::path repo_root = repoRoot();
-    ASSERT_FALSE(repo_root.empty()) << "could not locate the repository root";
+    ASSERT_FALSE(repoRoot().empty()) << "could not locate the repository root";
+    for (const char *relative : { "path_tracing/path_tracing.slang", "raytracing/ray_traced_bvh.slang" }) {
+        const fs::path path = slangRoot() / relative;
+        const auto threads = parse_numthreads(path);
+        ASSERT_TRUE(threads.has_value()) << "no [numthreads(...)] attribute found in " << path.string();
+        EXPECT_EQ((*threads)[0], static_cast<int>(Kataglyphis::kPathTracingWorkgroupSizeX))
+          << path.string() << "'s X does not match PathTracingDispatch.hpp's kPathTracingWorkgroupSizeX";
+        EXPECT_EQ((*threads)[1], static_cast<int>(Kataglyphis::kPathTracingWorkgroupSizeY))
+          << path.string() << "'s Y does not match PathTracingDispatch.hpp's kPathTracingWorkgroupSizeY";
+        EXPECT_EQ((*threads)[2], 1) << path.string() << "'s Z is not 1";
+    }
+}
 
-    const fs::path path_tracing_path = slangRoot() / "path_tracing" / "path_tracing.slang";
+// The dispatch budget counts a hit's sun rays, which the shared kernel sends without a word to C++.
+TEST(BuildIntegrity, RayTracedDispatchCountsTheSunRaysTheShaderSends)
+{
+    const fs::path path = sharedSlangRoot() / "common" / "sun_disk.slang";
+    const auto text = readFileText(path);
+    ASSERT_TRUE(text.has_value()) << "missing " << path.string();
+    EXPECT_NE(text->find("static const uint SUN_RAYS = " + std::to_string(Kataglyphis::kRayTracedSunRays) + "u;"),
+      std::string::npos)
+      << "PathTracingDispatch.hpp's kRayTracedSunRays is no longer sun_disk.slang's SUN_RAYS";
+}
 
-    const auto path_tracing_threads = parse_numthreads(path_tracing_path);
-    ASSERT_TRUE(path_tracing_threads.has_value())
-      << "no [numthreads(...)] attribute found in " << path_tracing_path.string();
-    EXPECT_EQ((*path_tracing_threads)[0], static_cast<int>(Kataglyphis::kPathTracingWorkgroupSizeX))
-      << path_tracing_path.string() << "'s [numthreads(" << (*path_tracing_threads)[0] << ", "
-      << (*path_tracing_threads)[1] << ", " << (*path_tracing_threads)[2]
-      << ")] X does not match PathTracingDispatch.hpp's kPathTracingWorkgroupSizeX ("
-      << Kataglyphis::kPathTracingWorkgroupSizeX << ')';
-    EXPECT_EQ((*path_tracing_threads)[1], static_cast<int>(Kataglyphis::kPathTracingWorkgroupSizeY))
-      << path_tracing_path.string() << "'s [numthreads(" << (*path_tracing_threads)[0] << ", "
-      << (*path_tracing_threads)[1] << ", " << (*path_tracing_threads)[2]
-      << ")] Y does not match PathTracingDispatch.hpp's kPathTracingWorkgroupSizeY ("
-      << Kataglyphis::kPathTracingWorkgroupSizeY << ')';
-    EXPECT_EQ((*path_tracing_threads)[2], 1)
-      << path_tracing_path.string() << "'s [numthreads(" << (*path_tracing_threads)[0] << ", "
-      << (*path_tracing_threads)[1] << ", " << (*path_tracing_threads)[2] << ")] Z is not 1";
+// These modules are for devices without either extension, whose drivers refuse a module that declares one.
+TEST(BuildIntegrity, ComputeBvhShadersNeedNoRayTracingExtension)
+{
+    // SPIR-V numbers of RayQueryKHR, RayTracingKHR and RayTraversalPrimitiveCullingKHR.
+    constexpr std::array<uint32_t, 3> kRayCapabilities{ 4472, 4479, 4478 };
+    const auto declares_ray_capability = [&](const fs::path &spv) -> std::optional<bool> {
+        const auto capabilities = parse_spirv_capabilities(spv);
+        if (!capabilities) { return std::nullopt; }
+        return std::any_of(kRayCapabilities.begin(), kRayCapabilities.end(), [&](uint32_t capability) {
+            return capabilities->contains(capability);
+        });
+    };
+    // Control: the ray-query module declares one, or the parser finds none anywhere.
+    const fs::path hardware = spirvRoot() / "path_tracing" / "path_tracing.path_tracing_main.spv";
+    if (!sourceExists(hardware)) {
+        GTEST_SKIP() << "missing " << hardware.string() << " - shaders have not been compiled";
+    }
+    EXPECT_EQ(declares_ray_capability(hardware), std::optional<bool>(true));
+    for (const char *relative :
+      { "path_tracing/path_tracing_bvh.path_tracing_main.spv", "raytracing/ray_traced_bvh.ray_traced_bvh_main.spv" }) {
+        EXPECT_EQ(declares_ray_capability(spirvRoot() / relative), std::optional<bool>(false)) << relative;
+    }
 }
 
 // A larger group than the shader's would leave vertices at the file's pose, in the drawn and the traced mesh alike.
@@ -329,6 +389,23 @@ TEST(BuildIntegrity, PoseDispatchMatchesTheShaderWorkgroupSize)
       << pose_path.string() << "'s X does not match PoseDispatch.hpp's kPoseWorkgroupSize";
     EXPECT_EQ((*threads)[1], 1) << pose_path.string() << " poses a line of vertices, so Y must be 1";
     EXPECT_EQ((*threads)[2], 1) << pose_path.string() << " poses a line of vertices, so Z must be 1";
+}
+
+// The culling passes' own: a larger one would leave draws untested and texels of the pyramid unwritten.
+TEST(BuildIntegrity, CullingDispatchesMatchTheShadersWorkgroupSizes)
+{
+    ASSERT_FALSE(repoRoot().empty()) << "could not locate the repository root";
+    using Kataglyphis::VulkanRendererInternals::kCullWorkgroupSize;
+    using Kataglyphis::VulkanRendererInternals::kHiZWorkgroupEdge;
+    const std::array<std::pair<const char *, std::array<int, 3>>, 2> passes = { {
+      { "hi_z_build.slang", { static_cast<int>(kHiZWorkgroupEdge), static_cast<int>(kHiZWorkgroupEdge), 1 } },
+      { "occlusion_cull.slang", { static_cast<int>(kCullWorkgroupSize), 1, 1 } },
+    } };
+    for (const auto &[file, expected] : passes) {
+        const auto threads = parse_numthreads(slangRoot() / "culling" / file);
+        ASSERT_TRUE(threads.has_value()) << "no [numthreads(...)] attribute found in " << file;
+        EXPECT_EQ(*threads, expected) << file << " and CullUniforms.hpp name different workgroup sizes";
+    }
 }
 
 // TMin and TMax assume a unit bounce direction (see docs/source/path-tracing.md's Bounce bullet).

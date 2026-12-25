@@ -10,6 +10,7 @@ module;
 #include <glm/glm.hpp>
 
 #include "renderer/DenoiseView.hpp"
+#include "renderer/FrameRetireQueue.hpp"
 
 export module kataglyphis.vulkan.traced_occlusion_stage;
 
@@ -73,8 +74,8 @@ class TracedOcclusionStage
     void init(const std::shared_ptr<VulkanDevice> &in_device,
       vk::DescriptorSetLayout sceneLayout,
       uint32_t swapchainImages);
-    // Sets and uniforms per swapchain image, and pictures of the new extent where there are any.
-    void recreateFrameResources(vk::Extent2D extent, uint32_t swapchainImages);
+    // Sets and uniforms per swapchain image, and pictures of the new extent where there are any; the old go to `retire`.
+    void recreateFrameResources(const RetireSink &retire, vk::Extent2D extent, uint32_t swapchainImages);
     void shaderHotReload(vk::DescriptorSetLayout sceneLayout);
 
     // Whether the device traces rays and binds a picture's buffers whole; without either the maps and SSAO stay.

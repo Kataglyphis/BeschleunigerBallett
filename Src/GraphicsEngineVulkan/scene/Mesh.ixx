@@ -8,6 +8,7 @@
 #include <utility>
 #include <vulkan/vulkan.hpp>
 
+#include "scene/DrawTextureSlots.hpp"
 #include "scene/MeshInstances.hpp"
 
 export module kataglyphis.vulkan.mesh;
@@ -28,6 +29,7 @@ class Mesh
   public:
     /// `indices` count from vertex `firstVertex` of the array `vertices` was cut from; the upload re-bases them. A
     /// `batch` only records the copies until it is finished. `materialsStart` is where the model holds `materials`.
+    /// The buffers' names carry `index`, the mesh's place in its model.
     Mesh(const std::shared_ptr<VulkanDevice> &device,
       vk::CommandPool transfer_command_pool,
       std::span<const Vertex> vertices,
@@ -36,7 +38,8 @@ class Mesh
       std::span<const ObjMaterial> materials,
       vk::DeviceAddress materialsStart,
       uint32_t firstVertex = 0,
-      UploadBatch *batch = nullptr);
+      UploadBatch *batch = nullptr,
+      std::size_t index = 0);
 
     Mesh();
     Mesh(const Mesh &) = delete;
@@ -96,6 +99,12 @@ class Mesh
     /// stale the way a loader-set flag could.
     bool hasMaskedMaterial() const { return has_masked_material; };
 
+    /// The textures its material names, as slots of the model's own; filled in only where a draw brings its own set.
+    const DrawTextureSlots &getDrawTextureSlots() const { return draw_texture_slots; };
+    /// Their set, which the model owns (Model::createDrawTextureSets); null where shaders index an array.
+    vk::DescriptorSet getDrawTextureSet() const { return draw_texture_set; };
+    void setDrawTextureSet(vk::DescriptorSet set) { draw_texture_set = set; };
+
     ~Mesh();
 
   private:
@@ -130,16 +139,23 @@ class Mesh
     // See hasMaskedMaterial().
     bool has_masked_material{ false };
 
+    DrawTextureSlots draw_texture_slots{};
+    vk::DescriptorSet draw_texture_set{};
+
     std::shared_ptr<VulkanDevice> device{ nullptr };
     // Only during the constructor: the batch the buffers stage through, or none for a submit each.
     UploadBatch *uploadBatch{ nullptr };
 
-    void createVertexBuffer(vk::CommandPool transfer_command_pool, std::span<const Vertex> vertices);
+    void createVertexBuffer(vk::CommandPool transfer_command_pool, std::span<const Vertex> vertices, std::size_t index);
 
-    void
-      createIndexBuffer(vk::CommandPool transfer_command_pool, std::span<const uint32_t> indices, uint32_t firstVertex);
+    void createIndexBuffer(vk::CommandPool transfer_command_pool,
+      std::span<const uint32_t> indices,
+      uint32_t firstVertex,
+      std::size_t index);
 
-    void createMaterialIDBuffer(vk::CommandPool transfer_command_pool, std::span<const unsigned int> materialIndex);
+    void createMaterialIDBuffer(vk::CommandPool transfer_command_pool,
+      std::span<const unsigned int> materialIndex,
+      std::size_t index);
 
     // Shared body of the three create*Buffer uploads: a device-local buffer,
     // eTransferDst plus the caller's `baseUsage` bit(s), and - when the device
@@ -149,7 +165,7 @@ class Mesh
     template<typename Fill>
     bool uploadDeviceLocalBuffer(vk::CommandPool transfer_command_pool,
       VulkanBuffer &targetBuffer,
-      const char *name,
+      const debug::ObjectName &name,
       vk::BufferUsageFlags baseUsage,
       vk::DeviceSize byteCount,
       Fill &&fill);
@@ -157,7 +173,7 @@ class Mesh
     template<typename T>
     bool uploadDeviceLocalBuffer(vk::CommandPool transfer_command_pool,
       VulkanBuffer &targetBuffer,
-      const char *name,
+      const debug::ObjectName &name,
       vk::BufferUsageFlags baseUsage,
       std::span<const T> data)
     {
@@ -171,7 +187,7 @@ class Mesh
 template<typename Fill>
 inline bool Mesh::uploadDeviceLocalBuffer(vk::CommandPool transfer_command_pool,
   VulkanBuffer &targetBuffer,
-  const char *name,
+  const debug::ObjectName &name,
   vk::BufferUsageFlags baseUsage,
   vk::DeviceSize byteCount,
   Fill &&fill)

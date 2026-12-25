@@ -84,7 +84,7 @@ keeps such a mesh once, with a list of *places*, one matrix each. `GltfLoadOptio
 | Places | `Model::instances`, and on the GPU one buffer of three rows (48 bytes) a place. `MeshRange::firstInstance` and `instanceCount` name a mesh's run. Its primitives share the run |
 | Object description | One, so one flat mesh index |
 | BLAS | One for the meshes of a run (`BlasParts.hpp`). The TLAS names it once per place, with `model * place` |
-| Raster and shadow draws | One instanced draw per run of visible places. The push constant holds the address of the run's first place, and `mesh_instances.slang` reads the rows by `SV_VulkanInstanceID` |
+| Raster and shadow draws | One instanced draw per run of visible places. The push constant holds the address of the run's first place, and `mesh_instances.slang` reads the rows by `SV_VulkanInstanceID`. With [occlusion culling](occlusion-culling.md#the-draws) each place is a draw |
 
 - Mirrored places come last in their run (`sortByWinding`, `Src/GraphicsEngineVulkan/scene/MeshInstances.hpp`), since a
   draw has one front face. A mesh with places of both kinds takes two draws. The traced modes need no split: Vulkan
@@ -199,6 +199,9 @@ budget:
   `clamp(int(obj.texture_offset) + material.textureID, 0, MAX_TEXTURE_COUNT - 1)`,
   so a model that pushes the total past budget samples a wrong (but in-bounds)
   slot instead of reading out of the descriptor array.
+- The Raspberry Pi 5 cannot index such an array and has none. Each mesh brings
+  its own textures there. The budget does not apply. See
+  [its section](shader-build-pipeline.md#one-texture-set-per-draw-for-the-raspberry-pi-5).
 
 Both readers fill `Vertex::texture_coords1`, the second UV set (vertex
 attribute location 5): the glTF loader reads `TEXCOORD_1` and copies

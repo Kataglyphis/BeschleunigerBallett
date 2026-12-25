@@ -33,6 +33,7 @@ import kataglyphis.vulkan.mesh_range;
 import kataglyphis.vulkan.model_assembly;
 import kataglyphis.vulkan.sampler_builder;
 import kataglyphis.vulkan.texture_decode;
+import kataglyphis.vulkan.trace_meshes;
 import kataglyphis.vulkan.upload_queue;
 
 namespace Kataglyphis {
@@ -75,24 +76,8 @@ std::shared_ptr<Model> GltfLoader::loadModel(const std::string &modelFile, const
 
 void GltfLoader::adoptParsed(GltfLoader &&other)
 {
-    bridge = std::move(other.bridge);
-    vertices = other.vertices;
-    indices = other.indices;
-    materials = std::move(other.materials);
-    materialIndex = other.materialIndex;
-    textures = std::move(other.textures);
-    textureSamplerDescs = std::move(other.textureSamplerDescs);
-    textureSrgb = std::move(other.textureSrgb);
-    meshRanges = std::move(other.meshRanges);
-    instances = std::move(other.instances);
-    punctualLights = std::move(other.punctualLights);
-    sun = other.sun;
-    metadata = std::move(other.metadata);
-    rig = std::move(other.rig);
-    skyOccluders = std::move(other.skyOccluders);
-    textureDecodeThread = other.textureDecodeThread;
     // The moved-from loader reads as unparsed, not as a second view of these arrays.
-    other.clearParsed();
+    static_cast<ParsedGltf &>(*this) = std::exchange(static_cast<ParsedGltf &>(other), ParsedGltf{});
 }
 
 std::shared_ptr<Model> GltfLoader::uploadParsed()
@@ -119,6 +104,10 @@ std::shared_ptr<Model> GltfLoader::uploadParsed()
         upload_bytes += ModelRig::uploadBytes(*rig);
         uploads += ModelRig::kUploads;
     }
+    if (traceMeshes != nullptr) {
+        upload_bytes += traceMeshes->uploadBytes();
+        uploads += TraceMeshes::kUploads;
+    }
     upload_bytes += static_cast<std::size_t>(UploadBatch::kOffsetAlignment) * uploads;
     std::vector<Texture> staged(textures.size());
     std::vector<unsigned char> recorded(textures.size(), 0);
@@ -144,6 +133,7 @@ std::shared_ptr<Model> GltfLoader::uploadParsed()
         addMeshesForRangesInPlace(
           *model, device, command_pool, vertices, mesh_indices, mesh_material_indices, materials, meshRanges, batch);
         if (rig != nullptr) { model->setRig(ModelRig::upload(device, *rig, batch)); }
+        if (traceMeshes != nullptr) { model->setTraceMeshes(TraceMeshes::upload(device, *traceMeshes, batch)); }
         std::ignore = batch.finish();
         uploadSubmits = batch.submitCount();
         model->setUploadTicket(batch.ticket());
@@ -160,34 +150,17 @@ std::shared_ptr<Model> GltfLoader::uploadParsed()
         spdlog::info("GltfLoader: {} of {} textures uploaded as stored blocks.", block_textures, textures.size());
     }
     ensureAtLeastOneTexture(*model, device, command_pool);
+    model->createDrawTextureSets();
 
     model->setPunctualLights(punctualLights);
     model->setSun(sun);
     model->setMetadata(metadata);
     model->setSkyOccluders(skyOccluders);
+    model->setPicker(picker);
     return model;
 }
 
-void GltfLoader::clearParsed()
-{
-    vertices = {};
-    indices = {};
-    materials.clear();
-    materialIndex = {};
-    textures.clear();
-    textureSamplerDescs.clear();
-    textureSrgb.clear();
-    meshRanges.clear();
-    instances.clear();
-    punctualLights.clear();
-    sun.reset();
-    metadata = {};
-    // Its arrays view the bridge's.
-    rig.reset();
-    skyOccluders.reset();
-    textureDecodeThread = {};
-    bridge.reset();
-}
+void GltfLoader::clearParsed() { static_cast<ParsedGltf &>(*this) = ParsedGltf{}; }
 
 void GltfLoader::decodeStbTextures()
 {

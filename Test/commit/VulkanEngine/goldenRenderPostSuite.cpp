@@ -562,7 +562,7 @@ TEST(GoldenRender, BloomSpreadsABrightCardsEnergyAndConservesIt)
     // The clouds composite before the threshold, and a traced frame blooms too; sync validation watches both.
     scene_vars.clouds_enabled = true;
     harness.render_frames(SETTLE_FRAMES);
-    if (harness.renderer->supportsHardwareRaytracing()) {
+    if (harness.renderer->tracesRays()) {
         renderer_vars.pathTracing = true;
         renderer_vars.pathTracingSamplesPerPixel = 1;
         renderer_vars.pathTracingMaxBounces = 1;
@@ -1351,9 +1351,7 @@ TEST(GoldenRender, HalfRenderScaleDrawsTheFullScalePictureInEveryMode)
     constexpr uint32_t kBlock = 24U;
     std::vector<Mode> modes = { { "forward", RasterizationMode::Forward, false },
         { "deferred", RasterizationMode::Deferred, false } };
-    if (harness.renderer->supportsHardwareRaytracing()) {
-        modes.push_back({ "ray traced", RasterizationMode::Forward, true });
-    }
+    if (harness.renderer->tracesRays()) { modes.push_back({ "ray traced", RasterizationMode::Forward, true }); }
     for (const Mode &mode : modes) {
         renderer_vars.rasterizationMode = mode.path;
         renderer_vars.raytracing = mode.traced;
@@ -1851,21 +1849,25 @@ struct ResolvedMode
     const char *name;
     RasterizationMode path;
     bool traced;
+    MsaaMode msaa = MsaaMode::Off;
 };
 constexpr std::array<ResolvedMode, 3> RESOLVED_MODES = {
     ResolvedMode{ "forward", RasterizationMode::Forward, false },
     ResolvedMode{ "deferred", RasterizationMode::Deferred, false },
     ResolvedMode{ "ray traced", RasterizationMode::Forward, true },
 };
+// Its samples lie beside a pixel's middle, which only the mean of a smaller scene takes into account.
+constexpr ResolvedMode MULTISAMPLED_MODE{ "forward with MSAA", RasterizationMode::Forward, false, MsaaMode::Four };
 
 // Settles in `mode` without temporal AA, then turns it on, so the next frame starts a mean. False where the device cannot.
 bool start_a_mean(EngineHarness &harness, const ResolvedMode &mode)
 {
-    if (mode.traced && !harness.renderer->supportsHardwareRaytracing()) { return false; }
+    if (mode.traced && !harness.renderer->tracesRays()) { return false; }
     auto &renderer_vars = harness.settings.renderer;
     renderer_vars.temporal_aa = false;
     renderer_vars.rasterizationMode = mode.path;
     renderer_vars.raytracing = mode.traced;
+    renderer_vars.msaaMode = mode.msaa;
     harness.render_frames(SETTLE_FRAMES);
     renderer_vars.temporal_aa = true;
     return true;
@@ -2074,7 +2076,7 @@ TEST(GoldenRender, TemporalAaFillsAHalfScaleScenesPictureInEveryMode)
     renderer_vars.bloom_strength = 0.6F;
     const ScopedValidationErrorCounter validation_errors;
 
-    for (const ResolvedMode &mode : RESOLVED_MODES) {
+    for (const ResolvedMode &mode : { RESOLVED_MODES[0], RESOLVED_MODES[1], RESOLVED_MODES[2], MULTISAMPLED_MODE }) {
         SCOPED_TRACE(mode.name);
         renderer_vars.render_scale = 1.0F;
         if (!start_a_mean(harness, mode)) { continue; }
@@ -2101,7 +2103,8 @@ TEST(GoldenRender, TemporalAaFillsAHalfScaleScenesPictureInEveryMode)
         const CoverageError settled = coverage_error(filled, shares, width, 2);
         GTEST_LOG_(INFO) << mode.name << ", one frame at full scale: " << one;
         GTEST_LOG_(INFO) << mode.name << ", 250 at half scale: " << settled;
-        EXPECT_LT(settled.rms, 0.5 * one.rms);
+        // One frame with MSAA is smooth already; its samples averaged over the larger pixels would leave twice this.
+        EXPECT_LT(settled.rms, std::max(0.5 * one.rms, 0.09));
         EXPECT_LT(settled.flat, 0.01) << "the picture is wrong away from the edges";
     }
     EXPECT_EQ(validation_errors.errorCount(), 0) << "the upscaled frames logged a validation error";
@@ -2146,7 +2149,7 @@ TEST(GoldenRender, TemporalAaKeepsAHalfScaleScenesTextureDetail)
     auto &renderer_vars = face_the_two_cards(harness);
 
     // Ray tracing reads the finest level at every scale.
-    for (const ResolvedMode &mode : { RESOLVED_MODES[0], RESOLVED_MODES[1] }) {
+    for (const ResolvedMode &mode : { RESOLVED_MODES[0], RESOLVED_MODES[1], MULTISAMPLED_MODE }) {
         SCOPED_TRACE(mode.name);
         const auto contrast_at = [&](float scale) {
             renderer_vars.render_scale = scale;
@@ -2428,7 +2431,7 @@ TEST(GoldenRender, TheTemporalMeanStartsOverWithAnotherSceneSizeOrMode)
     EXPECT_LE(mean_after(2).second, 2.0F) << "another size kept the mean";
     EXPECT_GE(mean_after(4).second, 4.0F) << "the resized picture's mean does not grow";
 
-    if (!harness.renderer->supportsHardwareRaytracing()) { return; }
+    if (!harness.renderer->tracesRays()) { return; }
     renderer_vars.pathTracingSamplesPerPixel = 1;
     renderer_vars.pathTracingMaxBounces = 1;
     const auto path_traced = [&](bool temporal) {
