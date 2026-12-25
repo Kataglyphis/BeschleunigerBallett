@@ -51,6 +51,13 @@ the GitHub releases themselves.
 - `.github/actionlint.yaml` and `.github/FUNDING.yml` are gone. The hub's linter brings the runner labels, and GitHub takes
   the funding links from the account's `.github` repository.
 
+### Changed (2026-12-25, the licence page names no commits)
+
+- `docs/source/LICENSES-README.md` named old commits of eight submodules and old versions of nine crates. It names the place
+  that holds each pin now. Its log of pin moves is in git.
+- Every licence was read again at the pinned commits. New on the page are FuzzTest's BSD-3-Clause notice for its generated
+  parser, the parts of other projects in nlohmann/json, and all direct crates of the bridge and the renderer.
+
 ### Added (2026-12-24, specular anti-aliasing)
 
 - **Highlights no longer sparkle on small or distant round and bumpy surfaces** in the forward and the deferred path. The
