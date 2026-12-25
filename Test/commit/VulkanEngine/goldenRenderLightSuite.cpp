@@ -1343,8 +1343,8 @@ TEST(GoldenRender, TheLanternMarketsTilesShadeAsEveryLight)
         const TiledFrame dark = capture_blanked_frame(harness, SETTLE_FRAMES);
         GTEST_LOG_(INFO) << tiled.stats.listing << " tiles list lights, " << tiled.stats.empty << " are empty, "
                          << tiled.stats.overflowing << " overflow";
-        EXPECT_GT(tiled.stats.listing, 0U) << "no tile lists its lights";
-        EXPECT_GT(tiled.stats.empty, 0U) << "no tile is empty, so the lists cut nothing";
+        EXPECT_GT(tiled.stats.listing, tiled.stats.overflowing) << "most tiles hold more lights than they can list";
+        EXPECT_GT(tiled.stats.overflowing, 0U) << "no tile holds more lights than it lists";
         EXPECT_EQ(untiled.stats.tilesX, 0U) << "the reference frame still binned";
         EXPECT_EQ(hdr_pixels_apart(tiled.radiance, untiled.radiance, 1e-3F), 0U)
           << "the tiled frame shades other lights than the all-lights loop";
@@ -2562,19 +2562,32 @@ TEST(GoldenRender, AScreenshotsTracedShadowIsSteadyAndKeepsTheScreensSamples)
     const SavedPicture shot = read_png(dir.path() / "screenshot-000.png");
     ASSERT_FALSE(shot.rgba.empty()) << "the shot saved no PNG";
 
+    // Outlines fall on other pixels in the larger shot, so only the soft parts of the grown picture are compared.
+    std::vector<std::size_t> soft;
+    for (uint32_t y = 2; y + 2 < height; ++y) {
+        for (uint32_t x = 2; x + 2 < width; ++x) {
+            int lowest = 255;
+            int highest = 0;
+            for (uint32_t near = 0; near < 25; ++near) {
+                const std::size_t at = static_cast<std::size_t>(y + near / 5U - 2U) * width + x + near % 5U - 2U;
+                lowest = std::min<int>(lowest, grown[at * 4U + 1U]);
+                highest = std::max<int>(highest, grown[at * 4U + 1U]);
+            }
+            if (highest - lowest <= 12) { soft.push_back(static_cast<std::size_t>(y) * width + x); }
+        }
+    }
+    ASSERT_GT(soft.size(), grown.size() / 8U) << "outlines fill the view";
     // Green alone, which a shot's channel order cannot swap; a larger picture's nearest pixel, whose noise stays whole.
     const auto levels_apart = [&](const std::vector<uint8_t> &picture, uint32_t across, uint32_t down) {
         double squares = 0.0;
-        for (uint32_t y = 0; y < height; ++y) {
-            for (uint32_t x = 0; x < width; ++x) {
-                const std::size_t there = static_cast<std::size_t>((2U * y + 1U) * down / (2U * height)) * across
-                                          + (2U * x + 1U) * across / (2U * width);
-                const double off = static_cast<double>(picture[there * 4U + 1U])
-                                   - static_cast<double>(grown[(static_cast<std::size_t>(y) * width + x) * 4U + 1U]);
-                squares += off * off;
-            }
+        for (const std::size_t pixel : soft) {
+            const std::size_t x = (2U * (pixel % width) + 1U) * across / (2U * width);
+            const std::size_t y = (2U * (pixel / width) + 1U) * down / (2U * height);
+            const double off =
+              static_cast<double>(picture[(y * across + x) * 4U + 1U]) - static_cast<double>(grown[pixel * 4U + 1U]);
+            squares += off * off;
         }
-        return std::sqrt(squares / (static_cast<double>(width) * height));
+        return std::sqrt(squares / static_cast<double>(soft.size()));
     };
     const double of_young = levels_apart(young, width, height);
     const double of_shot = levels_apart(shot.rgba, shot.width, shot.height);

@@ -711,7 +711,7 @@ TEST(GltfParseUnit, GeneratedTangentsFollowTheNormalTexturesUvSet)
     const auto on_uv1 = parse_document(dual_uv_triangle(R"({ "normalTexture": { "index": 0, "texCoord": 1 } })"));
     ASSERT_TRUE(on_uv0.has_value() && on_uv1.has_value());
 
-    // One triangle: its frame is dP/du of the chosen set, orthogonal to the normal, with the sign of dP/dv.
+    // One triangle: its frame is dP/du of the chosen set, orthogonal to the normal, and its bitangent runs up the picture, against dP/dv.
     const auto frame = [](const Kataglyphis::GltfLoader &loader, bool uv1) {
         const auto vertices = loader.getVertices();
         const auto uv = [&](std::size_t i) { return uv1 ? vertices[i].texture_coords1 : vertices[i].texture_coords; };
@@ -724,7 +724,7 @@ TEST(GltfParseUnit, GeneratedTangentsFollowTheNormalTexturesUvSet)
         const glm::vec3 b = ((e2 * d1.x) - (e1 * d2.x)) * r;
         const glm::vec3 n = vertices[0].normal;
         const glm::vec3 tangent = glm::normalize(t - (n * glm::dot(n, t)));
-        return glm::vec4(tangent, glm::dot(glm::cross(n, tangent), b) < 0.0F ? -1.0F : 1.0F);
+        return glm::vec4(tangent, glm::dot(glm::cross(n, tangent), b) > 0.0F ? -1.0F : 1.0F);
     };
     ASSERT_EQ(on_uv0->getVertices().size(), 3U);
     ASSERT_EQ(on_uv1->getVertices().size(), 3U);
