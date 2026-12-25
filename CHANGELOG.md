@@ -41,6 +41,11 @@ the GitHub releases themselves.
   and never read the option. Only the hub's sanitizer module sets the flag now, and a row in `quality-report.toml` refuses
   one in the build files.
 
+### Changed (2026-12-25, less build code of our own)
+
+- The top `CMakeLists.txt` alone pins the Windows runtime of every target. `third_party/CMakeLists.txt` pinned Abseil's a
+  second time, to the same value.
+
 ### Added (2026-12-24, specular anti-aliasing)
 
 - **Highlights no longer sparkle on small or distant round and bumpy surfaces** in the forward and the deferred path. The
