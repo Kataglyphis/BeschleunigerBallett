@@ -30,6 +30,8 @@ struct TemporalScene
     std::uint32_t skyRevision{ 0 };
     // The debug lines' switches, of which one holds the culling view.
     std::uint8_t debugLines{ 0 };
+    // Whether far meshes are drawn with fewer triangles.
+    bool levels{ false };
     // Counts what changes in place: another model, a pose, a transform, a skybox.
     std::uint64_t changes{ 0 };
 

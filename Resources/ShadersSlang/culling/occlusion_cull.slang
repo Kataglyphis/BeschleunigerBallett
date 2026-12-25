@@ -32,7 +32,7 @@ struct DrawArguments
 [vk::binding(3, 0)] RWStructuredBuffer<DrawArguments> arguments;
 // For each run, how far each list's part of it has to be read; zeroed before.
 [vk::binding(4, 0)] RWStructuredBuffer<uint> counts;
-// The draws in the frustum, and those of them that run; zeroed before.
+// The draws in the frustum, those of them that run and the triangles of these; zeroed before.
 [vk::binding(5, 0)] RWStructuredBuffer<uint> tally;
 [vk::binding(6, 0)] Texture2D<float> pyramid;
 
@@ -101,5 +101,9 @@ void late_main(uint3 id : SV_DispatchThreadID)
     // An early draw that turned out hidden has left its depth behind, so a pass over that depth draws it too.
     list_draw(LIST_ALL, index, draw, now || early);
     if (considered) InterlockedAdd(tally[0], 1u);
-    if (now || early) InterlockedAdd(tally[1], 1u);
+    if (now || early)
+    {
+        InterlockedAdd(tally[1], 1u);
+        InterlockedAdd(tally[2], draw.index_count / 3u);
+    }
 }

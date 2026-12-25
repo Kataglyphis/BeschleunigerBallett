@@ -13,6 +13,7 @@ export module kataglyphis.vulkan.model_assembly;
 
 import kataglyphis.vulkan.model;
 import kataglyphis.vulkan.device;
+import kataglyphis.vulkan.mesh;
 import kataglyphis.vulkan.mesh_range;
 import kataglyphis.vulkan.obj_material;
 import kataglyphis.vulkan.vertex;
@@ -82,6 +83,21 @@ void ensureAtLeastOneTexture(Model &model, const std::shared_ptr<VulkanDevice> &
     model.addTexture(std::move(defaultTexture));
 }
 
+/// The levels of `range` as views of `levels`, fine to coarse; from the first that does not fit on, none.
+std::vector<MeshLevel> meshLevelsOf(const MeshRange &range, const MeshLevelArrays &levels)
+{
+    std::vector<MeshLevel> own;
+    for (std::size_t i = range.firstLevel; i < levels.ranges.size() && i - range.firstLevel < range.levelCount; ++i) {
+        const MeshLevelRange &level = levels.ranges[i];
+        if (!meshRangeFits(level, levels.vertices.size(), levels.indices.size, levels.materialIndex.size)) { break; }
+        own.push_back(MeshLevel{ .vertices = levels.vertices.subspan(level.vertexBase, level.vertexCount),
+          .indices = { levels.indices.data + level.indexStart, level.indexCount },
+          .materialIndex = { levels.materialIndex.data + level.triStart, level.triCount },
+          .error = level.error });
+    }
+    return own;
+}
+
 /// The upload of every format: each range staged from views of the flat arrays, without a copy, through `batch`.
 void addMeshesForRangesInPlace(Model &model,
   const std::shared_ptr<VulkanDevice> &device,
@@ -91,6 +107,7 @@ void addMeshesForRangesInPlace(Model &model,
   std::span<const unsigned int> materialIndex,
   std::span<const ObjMaterial> materials,
   std::span<const MeshRange> ranges,
+  const MeshLevelArrays &levels,
   UploadBatch &batch)
 {
     model.setMaterials(materials, batch);
@@ -112,7 +129,8 @@ void addMeshesForRangesInPlace(Model &model,
           range.doubleSided,
           range.alphaBlended,
           static_cast<unsigned int>(range.vertexBase),
-          &batch);
+          &batch,
+          meshLevelsOf(range, levels));
         if (range.instanceCount > 0) { model.placeLastMesh(range.firstInstance, range.instanceCount); }
     }
 }

@@ -50,6 +50,8 @@ struct GltfLoadOptions
     bool traceBvh = false;
     /// Stores a still mesh that several nodes, or EXT_mesh_gpu_instancing, use once with its places; false copies it.
     bool shareMeshes = true;
+    /// Also builds the levels of detail of each mesh that stands still, which takes seconds for a million triangles.
+    bool levelChains = false;
 };
 
 /// One texture slot as parseCpu leaves it: a mip chain, level 0 first and packed back to back, of RGBA8 texels halving
@@ -88,13 +90,6 @@ struct ParsedGltf
     // OxidANT's result, which the views below point into; untyped, as no module interface may include a bridge header.
     std::shared_ptr<const void> bridge;
 
-    // A pointer and a count: a std::span<const unsigned int> member crashed GCC 16.2 in GltfLoader.cpp (an ICE).
-    struct IndexView
-    {
-        const unsigned int *data = nullptr;
-        std::size_t size = 0;
-    };
-
     std::span<const Vertex> vertices;
     IndexView indices;
     std::vector<ObjMaterial> materials;
@@ -108,6 +103,8 @@ struct ParsedGltf
     std::vector<unsigned char> textureSrgb;
     // One slice per glTF primitive; see MeshRange / getMeshRanges.
     std::vector<MeshRange> meshRanges;
+    // The ranges' levels of detail and the arrays they slice; empty unless GltfLoadOptions::levelChains asked for them.
+    MeshLevelArrays levels;
     std::vector<glm::mat4> instances;
     std::vector<PunctualLight> punctualLights;
     std::optional<PunctualLight> sun;
@@ -168,9 +165,9 @@ class GltfLoader : private ParsedGltf
 
     /// The bridge's own arrays, valid while this loader holds the parse; nothing copies them before the upload.
     std::span<const Vertex> getVertices() const { return vertices; }
-    std::span<const unsigned int> getIndices() const { return { indices.data, indices.size }; }
+    std::span<const unsigned int> getIndices() const { return indices.span(); }
     const std::vector<ObjMaterial> &getMaterials() const { return materials; }
-    std::span<const unsigned int> getMaterialIndices() const { return { materialIndex.data, materialIndex.size }; }
+    std::span<const unsigned int> getMaterialIndices() const { return materialIndex.span(); }
     /// One entry per *distinct* texture slot, decoded by OxidANT or, for a format only stb reads, by parseCpu;
     /// materials sharing an image share a slot, indexed by that material's textureID. uploadParsed uploads each with
     /// Texture::createFromLevels and decodes nothing; a test can assert the CPU extraction without a device.
@@ -197,6 +194,8 @@ class GltfLoader : private ParsedGltf
     // multi-mesh Model (backlog #10) while parseCpu still produces the flat arrays
     // the tests assert on.
     const std::vector<MeshRange> &getMeshRanges() const { return meshRanges; }
+    /// What MeshRange::firstLevel counts in.
+    const MeshLevelArrays &getMeshLevels() const { return levels; }
 
     /// The places MeshRange::firstInstance counts in, in the model's space; a mesh's mirrored ones come last.
     const std::vector<glm::mat4> &getInstances() const { return instances; }

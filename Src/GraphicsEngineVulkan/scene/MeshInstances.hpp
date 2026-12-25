@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <glm/glm.hpp>
+#include <optional>
 #include <span>
 #include <vulkan/vulkan.hpp>
 
@@ -35,20 +37,24 @@ struct MeshInstances
     { return rows + (place * kInstanceRowsBytes); }
 };
 
-// Calls draw(first, count) for each run of places `sees` keeps, broken where the winding turns over at `kept`.
-template<typename Sees, typename Draw>
-void forEachVisibleRun(std::size_t places, std::size_t kept, Sees &&sees, Draw &&draw)
+// draw(first, count, level) for each run of places of one level (none: out of sight), broken at `kept` by the winding.
+template<typename LevelOf, typename Draw>
+void forEachVisibleRun(std::size_t places, std::size_t kept, LevelOf &&levelOf, Draw &&draw)
 {
     std::size_t first = 0;
+    std::optional<std::uint32_t> drawn;
     for (std::size_t place = 0; place < places; ++place) {
-        const bool seen = sees(place);
-        if (first < place && (!seen || place == kept)) {
-            draw(first, place - first);
-            first = place;
+        const std::optional<std::uint32_t> level = levelOf(place);
+        if (drawn.has_value() && (level != drawn || place == kept)) {
+            draw(first, place - first, *drawn);
+            drawn.reset();
         }
-        if (!seen) { first = place + 1; }
+        if (!drawn.has_value()) {
+            first = place;
+            drawn = level;
+        }
     }
-    if (first < places) { draw(first, places - first); }
+    if (drawn.has_value()) { draw(first, places - first, *drawn); }
 }
 
 }// namespace Kataglyphis

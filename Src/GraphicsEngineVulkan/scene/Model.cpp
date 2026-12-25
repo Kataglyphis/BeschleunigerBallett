@@ -68,7 +68,8 @@ void Model::add_new_mesh(const std::shared_ptr<VulkanDevice> &vulkan_device,
   bool double_sided,
   bool alpha_blended,
   unsigned int firstVertex,
-  UploadBatch *batch)
+  UploadBatch *batch,
+  std::span<const MeshLevel> levels)
 {
     // One mesh per glTF primitive or OBJ group.
     meshes.emplace_back(vulkan_device,
@@ -80,7 +81,8 @@ void Model::add_new_mesh(const std::shared_ptr<VulkanDevice> &vulkan_device,
       materialsStart,
       firstVertex,
       batch,
-      meshes.size());
+      meshes.size(),
+      levels);
     meshes.back().setDoubleSided(double_sided);
     meshes.back().setAlphaBlended(alpha_blended);
 }

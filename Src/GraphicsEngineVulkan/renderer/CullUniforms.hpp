@@ -35,6 +35,8 @@ struct CulledDraw
     // The device address of its place's rows (MeshInstances.hpp), and whether it has one.
     uint64_t place;
     uint placed;
+    // PushConstantRasterizer's firstTriangle, for the level of detail index_count and first_index name.
+    uint first_triangle;
 };
 
 // occlusion_cull.slang's view of one frame.
@@ -57,6 +59,8 @@ struct CullCounts
     // The GPU-driven draws in the frustum, and those of them that ran.
     uint32_t considered = 0;
     uint32_t drawn = 0;
+    // Of the draws that ran.
+    uint32_t triangles = 0;
 };
 
 }// namespace Kataglyphis::VulkanRendererInternals

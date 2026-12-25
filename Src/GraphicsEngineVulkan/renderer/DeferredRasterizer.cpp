@@ -22,6 +22,7 @@
 #include "common/ViewportHelper.hpp"
 #include "renderer/CullUniforms.hpp"
 #include "renderer/FrameRetireQueue.hpp"
+#include "renderer/LevelOfDetail.hpp"
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
 #include "vulkan_base/PhysicalDeviceChoices.hpp"
 
@@ -250,7 +251,7 @@ auto DeferredRasterizer::buildGeometryPipeline(bool indirect, const char *name) 
       .build(device->getLogicalDevice(), geometryPipelineLayout, device->getPipelineCache());
 }
 
-unsigned int DeferredRasterizer::recordSkyAndTransparentPass(vk::CommandBuffer &commandBuffer,
+MeshDrawStats DeferredRasterizer::recordSkyAndTransparentPass(vk::CommandBuffer &commandBuffer,
   Kataglyphis::Texture &sceneColor,
   Kataglyphis::Scene *scene,
   std::span<const vk::DescriptorSet> descriptorSets,
@@ -300,7 +301,7 @@ unsigned int DeferredRasterizer::recordSkyAndTransparentPass(vk::CommandBuffer &
     setFullExtentViewportAndScissor(commandBuffer, extent);
     // Where the lighting pass discarded, depth is still 1: there the sky fills in, under BLEND.
     if (drawSky) { drawSky(commandBuffer); }
-    unsigned int drawn = 0;
+    MeshDrawStats drawn{ 0, 0, 0, 0 };
     if (!blend_draws.empty()) {
         commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, transparentPipeline);
         commandBuffer.bindDescriptorSets(
@@ -331,6 +332,7 @@ void DeferredRasterizer::recordCommands(vk::CommandBuffer &commandBuffer,
   std::span<const vk::DescriptorSet> descriptorSets,
   const glm::vec3 &eye,
   const std::optional<FrustumPlanes> &cameraFrustum,
+  const std::optional<LodView> &lod,
   const std::function<void(vk::CommandBuffer)> &afterGeometryPass,
   const std::function<void(vk::CommandBuffer)> &drawSky,
   const std::function<void(vk::CommandBuffer)> &beforeLighting,
@@ -425,15 +427,20 @@ void DeferredRasterizer::recordCommands(vk::CommandBuffer &commandBuffer,
     MeshDrawStats draw_stats{};
     if (culler == nullptr) {
         // objectIndex advances for every mesh, culled ones included, to stay the flat object-description index.
-        draw_stats = recordSceneMeshDraws(
-          commandBuffer, geometryPipelineLayout, vk::ShaderStageFlagBits::eAll, scene, cameraFrustum, pushConstant);
+        draw_stats = recordSceneMeshDraws(commandBuffer,
+          geometryPipelineLayout,
+          vk::ShaderStageFlagBits::eAll,
+          scene,
+          cameraFrustum,
+          lod,
+          pushConstant);
     } else {
         const CulledPass drawn_with{ .layout = geometryPipelineLayout,
             .pushConstantStages = vk::ShaderStageFlagBits::eAll,
             .direct = geometryPipeline,
             .indirect = geometryPipelineIndirect };
         draw_stats =
-          culler->recordDraws(commandBuffer, DrawList::Early, drawn_with, *scene, cameraFrustum, pushConstant);
+          culler->recordDraws(commandBuffer, DrawList::Early, drawn_with, *scene, cameraFrustum, lod, pushConstant);
         commandBuffer.endRendering();
         culler->cullAgainst(commandBuffer, depth_image, depthBufferImage->getImageView(), depth_aspect);
 
@@ -454,11 +461,13 @@ void DeferredRasterizer::recordCommands(vk::CommandBuffer &commandBuffer,
         depth_kept.loadOp = vk::AttachmentLoadOp::eLoad;
         commandBuffer.beginRendering(buildRenderingInfo(targetExtent, gbuffer_kept, &depth_kept));
         draw_stats.calls +=
-          culler->recordDraws(commandBuffer, DrawList::Late, drawn_with, *scene, cameraFrustum, pushConstant).calls;
+          culler->recordDraws(commandBuffer, DrawList::Late, drawn_with, *scene, cameraFrustum, lod, pushConstant)
+            .calls;
     }
     meshesDrawn = draw_stats.drawn;
     meshesConsidered = draw_stats.considered;
     drawCalls = draw_stats.calls;
+    trianglesDrawn = draw_stats.triangles;
 
     commandBuffer.endRendering();
     if (afterGeometryPass) { afterGeometryPass(commandBuffer); }
@@ -515,11 +524,12 @@ void DeferredRasterizer::recordCommands(vk::CommandBuffer &commandBuffer,
     commandBuffer.endRendering();
 
     const std::vector<BlendDraw> blend_draws =
-      underWireframe ? std::vector<BlendDraw>{} : collectBlendDraws(scene, cameraFrustum, eye);
-    const unsigned int blended = recordSkyAndTransparentPass(
+      underWireframe ? std::vector<BlendDraw>{} : collectBlendDraws(scene, cameraFrustum, lod, eye);
+    const MeshDrawStats blended = recordSkyAndTransparentPass(
       commandBuffer, sceneColor, scene, descriptorSets, blend_draws, targetExtent, depth_aspect, drawSky, drawOver);
-    meshesDrawn += blended;
-    drawCalls += blended;
+    meshesDrawn += blended.drawn;
+    drawCalls += blended.calls;
+    trianglesDrawn += blended.triangles;
 
     // Post samples the lit result.
     recordImageBarrier(commandBuffer,

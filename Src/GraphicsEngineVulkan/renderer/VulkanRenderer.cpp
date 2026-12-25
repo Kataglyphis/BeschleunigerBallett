@@ -17,6 +17,7 @@ module;
 #include "renderer/DebugView.hpp"
 #include "renderer/FrameRetireQueue.hpp"
 #include "renderer/HdrDisplay.hpp"
+#include "renderer/LevelOfDetail.hpp"
 #include "renderer/MaterialPassBindings.hpp"
 #include "renderer/PathTracingDispatch.hpp"
 #include "renderer/PathTracingHistory.hpp"
@@ -912,6 +913,7 @@ void Kataglyphis::VulkanRenderer::refreshAfterSceneChange(bool rebuildBottomLeve
 void Kataglyphis::VulkanRenderer::updateStateDueToUserInput(const RenderSettings &settings, RendererFeedback &feedback)
 {
     frameSettings = drawnSettings(settings);
+    scene->setLevelChains(frameSettings.renderer.lod_enabled);
     output.publishedModelIndex.reset();
     output.publishedSun.reset();
     output.publishedShadowDistance.reset();
@@ -2536,6 +2538,13 @@ auto Kataglyphis::VulkanRenderer::cameraFrustum() const -> std::optional<Frustum
     return extractFrustumPlanes(cullingViewProjection);
 }
 
+auto Kataglyphis::VulkanRenderer::levelView() const -> std::optional<Kataglyphis::VulkanRendererInternals::LodView>
+{
+    if (!frameSettings.renderer.lod_enabled) { return std::nullopt; }
+    return Kataglyphis::VulkanRendererInternals::lodView(
+      glm::vec3(sceneUBO.cam_pos), globalUBO.projection, sceneExtent().height);
+}
+
 void Kataglyphis::VulkanRenderer::recordMainStage(const RenderStageFrame &frame)
 {
     const GUISceneSharedVars &sceneSettings = frameSettings.scene;
@@ -2553,6 +2562,7 @@ void Kataglyphis::VulkanRenderer::recordMainStage(const RenderStageFrame &frame)
         output.visibility.occlusion_drawn = 0;
         output.visibility.occlusion_considered = 0;
         output.visibility.mesh_draw_calls = 0;
+        output.visibility.mesh_triangles = 0;
     }
 
     recordRaytracingOrPathTracing(commandBuffer, image_index, sceneSettings.clouds_enabled);
@@ -2713,6 +2723,7 @@ auto Kataglyphis::VulkanRenderer::temporalScene() const -> Kataglyphis::VulkanRe
         .skyMode = skyMode,
         .skyRevision = computedSky.revision(),
         .debugLines = frameSettings.renderer.debug_lines,
+        .levels = frameSettings.renderer.lod_enabled,
         .changes = sceneChanges,
     };
 }
@@ -2749,6 +2760,7 @@ void Kataglyphis::VulkanRenderer::recordTemporalStage(const RenderStageFrame &fr
     const Kataglyphis::Clouds::SceneDepth depth = drawnSceneDepth();
     const auto [cloud_view, cloud_layout] = cloudBinding();
     const std::optional<FrustumPlanes> camera_frustum = cameraFrustum();
+    const auto lod = levelView();
     temporalStage.recordCommands(commandBuffer,
       frame.imageIndex,
       Kataglyphis::VulkanRendererInternals::TemporalPictures{ .sceneView = sceneColor.getImageView(),
@@ -2764,6 +2776,7 @@ void Kataglyphis::VulkanRenderer::recordTemporalStage(const RenderStageFrame &fr
       temporalScene(),
       Kataglyphis::VulkanRendererInternals::TemporalMeshes{ .scene = *scene,
         .frustum = camera_frustum,
+        .lod = lod,
         .viewProjection = globalUBO.projection * globalUBO.view,
         .posed = posePending });
 }
@@ -3023,12 +3036,14 @@ void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuf
     }
     const bool wireframe =
       frameSettings.renderer.debug_view == Kataglyphis::VulkanRendererInternals::DebugView::Wireframe;
+    // One for every pass below: the prepass, the faces and the edges over them must be of the same triangles.
+    const auto lod = levelView();
     // Inside either path's pass with its depth attached, so Forward and DeferredLighting time it as Rust's do.
     const auto draw_sky = [&](vk::CommandBuffer passes) {
         // A debug view has no sky; the wireframe's edges go over the faces in its place.
         if (wireframe) {
             wireframePass.recordCommands(
-              passes, *scene, rasterizer_descriptor_sets, camera_frustum, rasterizer.getSamples());
+              passes, *scene, rasterizer_descriptor_sets, camera_frustum, lod, rasterizer.getSamples());
         } else if (!showsDebugView()) {
             skyBox.recordRasterDraw(passes, image_index, rasterizer.getSamples());
         }
@@ -3040,7 +3055,7 @@ void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuf
     Kataglyphis::VulkanRendererInternals::OcclusionCuller *const culler =
       occlusionCullingRuns()
           && occlusionCuller.beginFrame(
-            commandBuffer, image_index, *scene, globalUBO.projection * globalUBO.view, camera_frustum)
+            commandBuffer, image_index, *scene, globalUBO.projection * globalUBO.view, camera_frustum, lod)
         ? &occlusionCuller
         : nullptr;
 
@@ -3055,8 +3070,12 @@ void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuf
         gpuTiming.writeTimestamp(passes, GpuTimedPass::Ssao, true);
         if (forward) {
             // What one sample hides another may show, so a multisampled pass culls by its own depth and this one draws all.
-            rasterizer.recordDepthPrepass(
-              passes, scene, rasterizer_descriptor_sets, camera_frustum, forwardDepthIsPrepass() ? culler : nullptr);
+            rasterizer.recordDepthPrepass(passes,
+              scene,
+              rasterizer_descriptor_sets,
+              camera_frustum,
+              lod,
+              forwardDepthIsPrepass() ? culler : nullptr);
         }
         ssaoStage.recordCommands(passes,
           image_index,
@@ -3078,6 +3097,7 @@ void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuf
           rasterizer_descriptor_sets,
           glm::vec3(sceneUBO.cam_pos),
           camera_frustum,
+          lod,
           draw_sky,
           ssao && forwardDepthIsPrepass(),
           culler,
@@ -3098,6 +3118,7 @@ void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuf
           deferred_sets,
           glm::vec3(sceneUBO.cam_pos),
           camera_frustum,
+          lod,
           [this](vk::CommandBuffer passes) { gpuTiming.writeTimestamp(passes, GpuTimedPass::GBuffer, false); },
           draw_sky,
           [&](vk::CommandBuffer passes) {
@@ -3112,10 +3133,13 @@ void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuf
 
     // Publish only the path that recorded: the inactive one still holds pre-switch numbers.
     const unsigned int cpu_drawn = forward ? rasterizer.getMeshesDrawn() : deferredRasterizer.getMeshesDrawn();
+    const std::uint64_t cpu_triangles =
+      forward ? rasterizer.getTrianglesDrawn() : deferredRasterizer.getTrianglesDrawn();
     // The GPU's own count comes a swapchain cycle late; until the first, the last numbers stand.
     if (culler == nullptr || occlusionCounts.has_value()) {
         const auto gpu = culler != nullptr ? *occlusionCounts : Kataglyphis::VulkanRendererInternals::CullCounts{};
         output.visibility.meshes_drawn = cpu_drawn + gpu.drawn;
+        output.visibility.mesh_triangles = cpu_triangles + gpu.triangles;
         output.visibility.occlusion_drawn = gpu.drawn;
         output.visibility.occlusion_considered = gpu.considered;
     }

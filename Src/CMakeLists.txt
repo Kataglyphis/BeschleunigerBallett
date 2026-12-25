@@ -40,6 +40,7 @@ corrosion_add_cxxbridge(
   debug_lines.rs
   denoise.rs
   hdr_display.rs
+  lod.rs
   occlusion.rs
   reference.rs
   scene_tools.rs

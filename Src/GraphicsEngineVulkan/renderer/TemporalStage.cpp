@@ -239,7 +239,7 @@ void Kataglyphis::VulkanRendererInternals::TemporalStage::recordCommands(vk::Com
     // A picture without a history, or one that stands still, asks for no motion.
     std::vector<MovedDraw> moved;
     if (values.mean.x > 0.0F && !unchanged) {
-        moved = collectMovedDraws(meshes.scene, mean.placements, meshes.posed, meshes.frustum);
+        moved = collectMovedDraws(meshes.scene, mean.placements, meshes.posed, meshes.frustum, meshes.lod);
     }
     mean.placements = modelPlacements(meshes.scene);
     const MotionUniforms motion_frame{ .view_proj = meshes.viewProjection,

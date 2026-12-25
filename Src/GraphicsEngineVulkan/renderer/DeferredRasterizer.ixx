@@ -1,8 +1,10 @@
 module;
+#include <cstdint>
 #include <functional>
 #include <optional>
 
 #include "renderer/FrameRetireQueue.hpp"
+#include "renderer/LevelOfDetail.hpp"
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
 #include <glm/glm.hpp>
 #include <memory>
@@ -57,6 +59,7 @@ class DeferredRasterizer
     /// What a frame with an OcclusionCuller fills the G-buffer with; made once, kept through a hot reload.
     void createIndirectPipelines();
 
+    /// `lod` picks each mesh's level of detail; without it every mesh is drawn whole.
     /// `eye` orders the glTF BLEND meshes, shaded forward over the lit result, back to front.
     /// `cameraFrustum` culls meshes whose world-space bounds fall entirely
     /// outside the view. Pass std::nullopt to draw everything - and note that
@@ -74,6 +77,7 @@ class DeferredRasterizer
       std::span<const vk::DescriptorSet> descriptorSets,
       const glm::vec3 &eye,
       const std::optional<FrustumPlanes> &cameraFrustum = std::nullopt,
+      const std::optional<LodView> &lod = std::nullopt,
       const std::function<void(vk::CommandBuffer)> &afterGeometryPass = {},
       const std::function<void(vk::CommandBuffer)> &drawSky = {},
       const std::function<void(vk::CommandBuffer)> &beforeLighting = {},
@@ -88,6 +92,7 @@ class DeferredRasterizer
     unsigned int getMeshesConsidered() const { return meshesConsidered; }
     /// The draws that took: a shared mesh's visible instances in a row are one.
     unsigned int getDrawCalls() const { return drawCalls; }
+    std::uint64_t getTrianglesDrawn() const { return trianglesDrawn; }
 
     // At a new scene extent; a released path stays released.
     void recreateFrameResources(const RetireSink &retire, vk::Extent2D extent);
@@ -114,6 +119,7 @@ class DeferredRasterizer
     unsigned int meshesDrawn{ 0 };
     unsigned int meshesConsidered{ 0 };
     unsigned int drawCalls{ 0 };
+    std::uint64_t trianglesDrawn{ 0 };
     std::shared_ptr<VulkanDevice> device{ nullptr };
 
     // GBuffer attachments: written by the geometry pass, sampled by the lighting pass; one for every frame in flight.
@@ -152,7 +158,7 @@ class DeferredRasterizer
     [[nodiscard]] vk::Pipeline buildGeometryPipeline(bool indirect, const char *name) const;
     // The two that share geometryPipelineLayout with geometryPipeline.
     void destroyDerivedPipelines();
-    unsigned int recordSkyAndTransparentPass(vk::CommandBuffer &commandBuffer,
+    MeshDrawStats recordSkyAndTransparentPass(vk::CommandBuffer &commandBuffer,
       Kataglyphis::Texture &sceneColor,
       Kataglyphis::Scene *scene,
       std::span<const vk::DescriptorSet> descriptorSets,
