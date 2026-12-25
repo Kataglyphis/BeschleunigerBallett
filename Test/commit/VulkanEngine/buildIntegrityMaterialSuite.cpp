@@ -170,7 +170,9 @@ TEST(BuildIntegrity, EveryBaseColourSampleIsScaledByTheMaterialFactor)
     };
     static const std::string kGuard = "material.textureID >= 0)";
     static const std::string kSample = ".Sample";// covers both .Sample( and .SampleLevel(
-    static const std::string kHelper = "base_color(";
+    static const std::string kRasterSample = "= sample_base_color(";
+    // With its first argument, or sample_base_color( would count as the scaling too.
+    static const std::string kHelper = "base_color(material,";
 
     std::vector<std::string> violations;
     for (const char *relative_path : kShaders) {
@@ -197,7 +199,10 @@ TEST(BuildIntegrity, EveryBaseColourSampleIsScaledByTheMaterialFactor)
             brace_depth += static_cast<int>(std::count(lines[index].begin(), lines[index].end(), '{'));
             brace_depth -= static_cast<int>(std::count(lines[index].begin(), lines[index].end(), '}'));
             if (brace_depth > 0) { body_started = true; }
-            if (lines[index].find(kSample) != std::string::npos) { sawSample = true; }
+            if (lines[index].find(kSample) != std::string::npos
+                || lines[index].find(kRasterSample) != std::string::npos) {
+                sawSample = true;
+            }
             if (lines[index].find(kHelper) != std::string::npos) { sawHelper = true; }
             if (body_started && brace_depth <= 0) { break; }
         }
@@ -256,15 +261,35 @@ TEST(BuildIntegrity, EveryBaseColourSampleAppliesTheUvTransform)
     const fs::path repo_root = repoRoot();
     ASSERT_FALSE(repo_root.empty()) << "could not locate the repository root";
 
-    static const std::array<const char *, 5> kShaders = {
-        "Resources/ShadersSlang/rasterizer/rasterizer.slang",
-        "Resources/ShadersSlang/deferred/deferred.slang",
-        "Resources/ShadersSlang/rasterizer/shadows/shadow_map.slang",
+    static const std::array<const char *, 2> kShaders = {
         "Resources/ShadersSlang/common/traced_hit.slang",
         "Resources/ShadersSlang/common/alpha_test.slang",
     };
     static const std::string kTextures = "textures[";
     static const std::string kSamplers = "textureSamplers[";
+    // The raster paths sample through this one, which applies the transform for either way of binding the texture.
+    const fs::path owner_path = repo_root / "Resources/ShadersSlang/common/material_textures.slang";
+    const auto owner = readFileText(owner_path);
+    ASSERT_TRUE(owner.has_value()) << "could not open " << owner_path.string();
+    static const std::regex kSampleBaseColor(R"(float4 sample_base_color\([^)]*\)\s*\{([^}]*)\})");
+    std::size_t samplers = 0;
+    for (auto it = std::sregex_iterator(owner->begin(), owner->end(), kSampleBaseColor); it != std::sregex_iterator();
+      ++it) {
+        ++samplers;
+        EXPECT_NE((*it)[1].str().find("base_color_uv(texCoords, material)"), std::string::npos)
+          << "a sample_base_color overload samples without base_color_uv(";
+    }
+    EXPECT_EQ(samplers, 2U) << "sample_base_color has the biased overload and the shadow casters' one";
+    for (const char *relative_path : { "Resources/ShadersSlang/rasterizer/rasterizer.slang",
+           "Resources/ShadersSlang/deferred/deferred.slang",
+           "Resources/ShadersSlang/rasterizer/shadows/shadow_map.slang" }) {
+        const auto text = readFileText(repo_root / relative_path);
+        ASSERT_TRUE(text.has_value()) << "could not open " << relative_path;
+        EXPECT_NE(text->find("sample_base_color(obj, material, "), std::string::npos)
+          << relative_path << ": no base-colour sample site found - did it move?";
+        EXPECT_EQ(text->find(kTextures), std::string::npos)
+          << relative_path << " indexes the texture array itself, which its *_draw_textures twin does not have";
+    }
     static const std::array<const char *, 5> kTransformCalls = {
         "transform_uv(",
         "base_color_uv(",
@@ -357,7 +382,8 @@ TEST(BuildIntegrity, EmissiveIsConsumedByEveryShadingPath)
     const fs::path integrator_path = sharedSlangRoot() / "common" / "path_integrator.slang";
     const auto integrator_text_opt = readFileText(integrator_path);
     ASSERT_TRUE(integrator_text_opt.has_value()) << "could not open " << integrator_path.string();
-    for (const char *step : { "float3 own = s.unlit ? s.albedo : s.emissive;", "radiance += throughput * own + " }) {
+    for (const char *step : { "float3 own = s.unlit ? s.albedo : s.emissive * coat_transmission(layers);",
+           "radiance += throughput * own + " }) {
         EXPECT_NE(integrator_text_opt->find(step), std::string::npos)
           << "path_integrator.slang no longer adds throughput * the hit's emission. " << kFailureMessage;
     }

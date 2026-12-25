@@ -28,8 +28,9 @@ import ray_queries;
 typealias SceneRays = RayQueries;
 #endif
 
-// No uniform twin: a device without non-uniform indexing gets no ray tracing (VulkanDevice.cpp).
+// No twins: a device without non-uniform indexing gets no ray tracing (VulkanDevice.cpp).
 export static const bool kUniformTextureIndex = false;
+export static const bool kDrawTextureSet = false;
 
 // The engine's path tracer over OxidANT's path_integrator.slang, SPIR-V only. See docs/source/path-tracing.md.
 

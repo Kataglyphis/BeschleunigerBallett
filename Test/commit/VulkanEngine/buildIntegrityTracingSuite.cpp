@@ -13,9 +13,11 @@
 #include <regex>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "BuildIntegrityScan.hpp"
+#include "renderer/CullUniforms.hpp"
 #include "renderer/PathTracingDispatch.hpp"
 #include "renderer/PoseDispatch.hpp"
 
@@ -111,7 +113,7 @@ TEST(BuildIntegrity, RayTracedNormalsUseTheInverseTransposeTransform)
 
     static const char *kFailureMessage =
       "the object->world normal transform must be the inverse-transpose of WorldToObject, applied as a row "
-      "multiply (mul(normalHit, M)), not a column multiply (mul(M, normalHit)) - a column multiply only agrees "
+      "multiply (mul(normal, M)), not a column multiply (mul(M, normal)) - a column multiply only agrees "
       "with the correct transform when the model matrix has no rotation/scale, which the default scene never "
       "exercises";
 
@@ -120,12 +122,15 @@ TEST(BuildIntegrity, RayTracedNormalsUseTheInverseTransposeTransform)
     const auto traced_hit_text_opt = readFileText(traced_hit_path);
     ASSERT_TRUE(traced_hit_text_opt.has_value()) << "could not open " << traced_hit_path.string();
     const std::string &traced_hit_text = *traced_hit_text_opt;
-    EXPECT_EQ(traced_hit_text.find("mul((float3x3)worldToObject, normalHit"), std::string::npos)
-      << "traced_hit.slang column-multiplies worldToObject for the normal again. " << kFailureMessage;
-    EXPECT_EQ(traced_hit_text.find("mul(worldToObject, float4(normalHit"), std::string::npos)
-      << "traced_hit.slang column-multiplies worldToObject for the normal again. " << kFailureMessage;
-    EXPECT_NE(traced_hit_text.find("mul(normalHit, (float3x3)worldToObject)"), std::string::npos)
-      << "traced_hit.slang no longer row-multiplies worldToObject for the normal. " << kFailureMessage;
+    // Each corner's normal is transformed by itself.
+    for (const std::string normal : { "v0.normal", "v1.normal", "v2.normal" }) {
+        EXPECT_EQ(traced_hit_text.find("mul((float3x3)worldToObject, " + normal), std::string::npos)
+          << "traced_hit.slang column-multiplies worldToObject for " << normal << " again. " << kFailureMessage;
+        EXPECT_EQ(traced_hit_text.find("mul(worldToObject, float4(" + normal), std::string::npos)
+          << "traced_hit.slang column-multiplies worldToObject for " << normal << " again. " << kFailureMessage;
+        EXPECT_NE(traced_hit_text.find("mul(" + normal + ", (float3x3)worldToObject)"), std::string::npos)
+          << "traced_hit.slang no longer row-multiplies worldToObject for " << normal << ". " << kFailureMessage;
+    }
 }
 
 // A traced object-index source and how many instance-plus-geometry index pairs it must contain.
@@ -383,6 +388,23 @@ TEST(BuildIntegrity, PoseDispatchMatchesTheShaderWorkgroupSize)
       << pose_path.string() << "'s X does not match PoseDispatch.hpp's kPoseWorkgroupSize";
     EXPECT_EQ((*threads)[1], 1) << pose_path.string() << " poses a line of vertices, so Y must be 1";
     EXPECT_EQ((*threads)[2], 1) << pose_path.string() << " poses a line of vertices, so Z must be 1";
+}
+
+// The culling passes' own: a larger one would leave draws untested and texels of the pyramid unwritten.
+TEST(BuildIntegrity, CullingDispatchesMatchTheShadersWorkgroupSizes)
+{
+    ASSERT_FALSE(repoRoot().empty()) << "could not locate the repository root";
+    using Kataglyphis::VulkanRendererInternals::kCullWorkgroupSize;
+    using Kataglyphis::VulkanRendererInternals::kHiZWorkgroupEdge;
+    const std::array<std::pair<const char *, std::array<int, 3>>, 2> passes = { {
+      { "hi_z_build.slang", { static_cast<int>(kHiZWorkgroupEdge), static_cast<int>(kHiZWorkgroupEdge), 1 } },
+      { "occlusion_cull.slang", { static_cast<int>(kCullWorkgroupSize), 1, 1 } },
+    } };
+    for (const auto &[file, expected] : passes) {
+        const auto threads = parse_numthreads(slangRoot() / "culling" / file);
+        ASSERT_TRUE(threads.has_value()) << "no [numthreads(...)] attribute found in " << file;
+        EXPECT_EQ(*threads, expected) << file << " and CullUniforms.hpp name different workgroup sizes";
+    }
 }
 
 // TMin and TMax assume a unit bounce direction (see docs/source/path-tracing.md's Bounce bullet).

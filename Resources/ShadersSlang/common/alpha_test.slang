@@ -13,8 +13,8 @@ bool ray_hit_masked_out(ObjectDescription obj, uint primitiveID, float2 bary)
 
     if (material.alphaMode != ALPHA_MASK) { return false; }
 
-    Vertices* vertices = (Vertices*)obj.vertex_address;
-    Indices* indices = (Indices*)obj.index_address;
+    Vertices* vertices = obj.vertex_address;
+    Indices* indices = obj.index_address;
     int3 ind = indices->i[primitiveID];
 
     float3 barycentrics = float3(1.0 - bary.x - bary.y, bary.x, bary.y);

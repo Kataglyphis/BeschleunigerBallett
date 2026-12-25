@@ -19,7 +19,7 @@ using Kataglyphis::shadowResolutionForIndex;
 namespace {
 
 // Size when makeNonDefaultVars() was last checked against the struct.
-constexpr std::size_t GUI_SCENE_SHARED_VARS_EXPECTED_SIZE = 272;
+constexpr std::size_t GUI_SCENE_SHARED_VARS_EXPECTED_SIZE = 280;
 
 // Must stay exhaustive: a field forgotten here goes untested.
 GUISceneSharedVars makeNonDefaultVars()
@@ -77,6 +77,7 @@ GUISceneSharedVars makeNonDefaultVars()
     vars.camera_fov = 77.0F;
     vars.camera_fly_speed = 0.25F;
     vars.frame_scene_requested = true;
+    vars.view_request = { .action = Kataglyphis::ViewAction::Remove, .row = 9 };
     vars.selected_model_index = 7;
     vars.model_reload_requested = true;
     vars.model_transform_changed = true;

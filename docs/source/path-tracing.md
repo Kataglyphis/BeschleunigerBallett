@@ -297,8 +297,8 @@ a pixel held, `(previous * accumulated + sum) / (accumulated + samples)`, and
 (`RendererFeedback::pathTracingAccumulatedSamples`), and **Restart
 accumulation** (`pathTracingRestartRequested`, spent by
 `applyRendererFeedback`) sets it to 0. There is exactly **one** history image,
-deliberately not per swapchain image. It exists only while a traced mode draws.
-A new one starts the mean over. A compute→compute barrier orders each
+deliberately not per swapchain image. It exists only while path tracing draws.
+A new one starts the mean over. So does a look at another mode. A compute→compute barrier orders each
 frame's read-modify-write against the previous frame's dispatch across command
 buffers.
 
@@ -352,7 +352,7 @@ golden pass with per-frame sampling disabled.
 
 ## Verification
 
-<!-- pt-goldens: PathTracingAccumulatesAndConverges, PathTracingAntiAliasesGeometricEdges, PathTracingRespondsToTheDirectionalLight, PathTracingHonorsTheQualityControls, PathTracingHonorsTheUntexturedMetallicFactor, RaytracedWorldFollowsTheModelTransform, PathTracingPassesTheWhiteFurnaceTest, PathTracingPassesTheWhiteMetalFurnaceTest, PathTracingFloorsAZeroRoughnessTexel, RaytracedLargeMeshDoesNotLoseTheDevice, RaytracedShadowsAreDarkerThanLitGround, PathTracingSplitsAFrameWithoutChangingItsMean, PathTracingRestartAndTheFurnaceFollowTheEditor, PathTracingStopsAtItsTargetAndSavesTheMeanAsHdr, PathTracingBlursACardOffTheLensesFocus, PathTracingDenoisesAYoungMeanAndLeavesAGrownOneAlone, PathTracingKeepsTheLastViewsLightWhileTheCameraMoves, PathTracingRestartsWhenATransformUpdatesTheTlasInTheFrame, PathTracingRebuildsAMissingTlasOnAMove -->
+<!-- pt-goldens: PathTracingAccumulatesAndConverges, PathTracingAntiAliasesGeometricEdges, PathTracingRespondsToTheDirectionalLight, PathTracingHonorsTheQualityControls, PathTracingHonorsTheUntexturedMetallicFactor, RaytracedWorldFollowsTheModelTransform, PathTracingPassesTheWhiteFurnaceTest, PathTracingPassesTheWhiteMetalFurnaceTest, PathTracingFloorsAZeroRoughnessTexel, RaytracedLargeMeshDoesNotLoseTheDevice, RaytracedShadowsAreDarkerThanLitGround, PathTracingSplitsAFrameWithoutChangingItsMean, PathTracingRestartAndTheFurnaceFollowTheEditor, PathTracingStopsAtItsTargetAndSavesTheMeanAsHdr, PathTracingBlursACardOffTheLensesFocus, PathTracingDenoisesAYoungMeanAndLeavesAGrownOneAlone, PathTracingKeepsTheLastViewsLightWhileTheCameraMoves, PathTracingRestartsWhenATransformUpdatesTheTlasInTheFrame, PathTracingRebuildsAMissingTlasOnAMove, PathTracingStartsAgainWithTheDenoiserAfterTheRayTracer -->
 
 Nineteen PT- and RT-facing goldens in `Test/commit/VulkanEngine/goldenRenderTracingSuite.cpp`,
 each red/green-proven against the pre-fix shader. Numbers are post-HDR: before
@@ -455,7 +455,8 @@ dramatically.
   when it is off. Each break fails it: a Restart that resets nothing
   leaves 5 samples after it and a frame 0.935 away from the first; a key
   without the toggle keeps 2 samples across it both ways, its corner then
-  0.53-0.58 instead of 1.
+  0.53-0.58 instead of 1. With the Sun on,
+  one segment in the furnace leaves the card black.
 - `PathTracingRestartsWhenATransformUpdatesTheTlasInTheFrame` - a GUI move of
   the shadow rig at 1 spp must update the TLAS in the next frame's command
   buffer (one update, no build, no device drain, no validation error) and leave

@@ -58,8 +58,11 @@ class VulkanDevice
     bool supportsDepthClamp() const { return deviceSupportsDepthClamp; };
     bool supportsImageCubeArray() const { return deviceSupportsImageCubeArray; };
     bool supportsSamplerAnisotropy() const { return deviceSupportsSamplerAnisotropy; };
-    // Picked once from the two sampled-image indexing features; material pipelines load materialShaderPath's choice.
+    // Picked once from the device's features and limits; material pipelines load materialShaderPath's choice.
     MaterialTextureIndexing materialTextureIndexing() const { return deviceMaterialTextureIndexing; };
+    IndirectDraws indirectDraws() const { return deviceIndirectDraws; };
+    // VkPhysicalDeviceLimits::maxDrawIndirectCount: the records one indirect call may read.
+    uint32_t getMaxDrawIndirectCount() const { return device_properties.limits.maxDrawIndirectCount; };
     // VkPhysicalDeviceLimits::maxSamplerAnisotropy - the ceiling a sampler's
     // maxAnisotropy may request without violating
     // VUID-VkSamplerCreateInfo-anisotropyEnable-01071.
@@ -68,17 +71,16 @@ class VulkanDevice
     // render pass broadcasts to one view per cascade via multiview, so a
     // cascade count above this would create a non-conformant render pass.
     uint32_t getMaxMultiviewViewCount() const { return maxMultiviewViewCount; };
-    // VkPhysicalDeviceLimits::maxPerStageDescriptorSampledImages/Samplers -
-    // the shared render descriptor set binds MAX_TEXTURE_COUNT sampled
-    // images and samplers in one stage, so a device below that limit could
-    // not actually satisfy the fixed-size shader array.
-    uint32_t getMaxPerStageDescriptorSampledImages() const
-    { return device_properties.limits.maxPerStageDescriptorSampledImages; };
-    uint32_t getMaxPerStageDescriptorSamplers() const
-    { return device_properties.limits.maxPerStageDescriptorSamplers; };
+    // The limits every pipeline layout must keep to, clamped as the features are under KATAGLYPHIS_FORCE_V3DV_LIMITS.
+    [[nodiscard]] const vk::PhysicalDeviceLimits &getLimits() const { return device_properties.limits; };
     // VkPhysicalDeviceLimits::maxImageDimension2D/Cube: a texture or skybox face past them is halved until it fits.
     uint32_t getMaxImageDimension2D() const { return device_properties.limits.maxImageDimension2D; };
+    uint32_t getMaxImageDimension3D() const { return device_properties.limits.maxImageDimension3D; };
     uint32_t getMaxStorageBufferRange() const { return device_properties.limits.maxStorageBufferRange; };
+    // What one buffer may hold: the smaller of maxBufferSize and maxMemoryAllocationSize.
+    vk::DeviceSize getMaxBufferBytes() const { return maxBufferBytes; };
+    // The most that a device-local heap has left by VMA's estimate, which counts this device's allocations alone.
+    [[nodiscard]] vk::DeviceSize freeDeviceMemory() const;
     uint32_t getMaxImageDimensionCube() const { return device_properties.limits.maxImageDimensionCube; };
     // The block families this device samples, enabled at creation, and its maxImageDimension2D: the loader's choice.
     const BlockSupport &getBlockSupport() const { return blockSupport; };
@@ -99,6 +101,8 @@ class VulkanDevice
     BreadcrumbBackend breadcrumbBackend() const { return diagnostics.backend; };
     bool supportsDeviceCoherentMemory() const { return diagnostics.deviceCoherentMemory; };
     bool supportsDeviceFault() const { return diagnostics.deviceFault; };
+    // VK_EXT_memory_budget: the driver says how much of the card this program uses and may use.
+    bool supportsMemoryBudget() const { return deviceSupportsMemoryBudget; };
     // Every physical device the instance lists, in its order, each with why the renderer cannot use it if it cannot.
     [[nodiscard]] const std::vector<AdapterEntry> &adapters() const { return adapter_list; }
     [[nodiscard]] std::size_t adapterInUse() const { return adapter_in_use; }
@@ -128,10 +132,13 @@ class VulkanDevice
     bool deviceSupportsDepthClamp = false;
     bool deviceSupportsImageCubeArray = false;
     bool deviceSupportsSamplerAnisotropy = false;
+    bool deviceSupportsMemoryBudget = false;
     MaterialTextureIndexing deviceMaterialTextureIndexing = MaterialTextureIndexing::NonUniform;
+    IndirectDraws deviceIndirectDraws = IndirectDraws::None;
     float deviceMaxSamplerAnisotropy = 1.0F;
     BlockSupport blockSupport{};
     uint32_t maxMultiviewViewCount = 0;
+    vk::DeviceSize maxBufferBytes = 0;
     vk::DeviceSize deviceAddressAlignment{ 1 };
     uint32_t graphics_queue_timestamp_valid_bits{ 0 };
     DeviceDiagnostics diagnostics{};

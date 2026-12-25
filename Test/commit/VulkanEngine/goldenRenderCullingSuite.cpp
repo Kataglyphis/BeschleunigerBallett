@@ -1,0 +1,754 @@
+// Goldens: occlusion culling draws the picture it would draw without it, and none of what nearer surfaces hide.
+
+#include "ScopedTempDir.hpp"
+#include "renderer/CullUniforms.hpp"
+#include "vulkan_base/PhysicalDeviceChoices.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <random>
+#include <string>
+#include <utility>
+#include <vector>
+#include <vulkan/vulkan.hpp>
+
+#include "GoldenRenderHarness.hpp"
+
+import kataglyphis.vulkan.buffer;
+import kataglyphis.vulkan.device;
+import kataglyphis.vulkan.hi_z_pyramid;
+import kataglyphis.vulkan.image;
+import kataglyphis.vulkan.occlusion_culler;
+import kataglyphis.vulkan.renderer;
+import kataglyphis.vulkan.vertex;
+
+using namespace Kataglyphis::TestSupport::GoldenRender;
+using Kataglyphis::VulkanRendererInternals::DrawList;
+using Kataglyphis::VulkanRendererInternals::HiZPyramid;
+using Kataglyphis::VulkanRendererInternals::OcclusionCuller;
+
+namespace {
+
+// More than the swapchain's images, whose newest finished frame the counts come from.
+constexpr int COUNTED_FRAMES = 8;
+
+struct RasterPath
+{
+    const char *name;
+    RasterizationMode mode;
+    float ssao;
+};
+constexpr std::array<RasterPath, 3> RASTER_PATHS = { {
+  { "forward", RasterizationMode::Forward, 0.0F },
+  { "forward over SSAO's prepass", RasterizationMode::Forward, 0.7F },
+  { "deferred", RasterizationMode::Deferred, 0.0F },
+} };
+
+void draw_by(EngineHarness &harness, const RasterPath &path)
+{
+    auto &renderer_vars = harness.useForwardRaster();
+    renderer_vars.rasterizationMode = path.mode;
+    renderer_vars.ssao_strength = path.ssao;
+}
+
+constexpr std::size_t HIDDEN_COLUMNS = 6;
+constexpr std::size_t HIDDEN_ROWS = 4;
+constexpr std::size_t HIDDEN_CARDS = HIDDEN_COLUMNS * HIDDEN_ROWS;
+constexpr unsigned int OPAQUE_CARDS = HIDDEN_CARDS + 3U;
+constexpr float WALL_DISTANCE = 10.0F;
+
+nlohmann::json upright_card(const glm::vec3 &centre, float side)
+{ return card_node(centre, glm::vec3(side, 0.0F, 0.0F), glm::vec3(0.0F, side, 0.0F)); }
+
+// A wall with a card on either side, 24 cards behind it and glass before it; every other hidden card has one side.
+std::optional<GltfVariant> write_wall_scene(bool with_wall = true)
+{
+    return write_gltf_variant(EMISSIVE_CARD_MODEL,
+      with_wall ? "kataglyphis_cull_wall.gltf" : "kataglyphis_cull_cards.gltf",
+      [with_wall](auto &gltf) {
+          gltf["extensionsUsed"] = nlohmann::json::array({ "KHR_materials_unlit" });
+          std::vector<nlohmann::json> materials;
+          std::vector<std::pair<std::size_t, nlohmann::json>> nodes;
+          const auto add = [&](const glm::dvec4 &color, const nlohmann::json &node) {
+              nodes.emplace_back(materials.size(), node);
+              materials.push_back(unlit_material(color));
+          };
+          for (std::size_t card = 0; card < HIDDEN_CARDS; ++card) {
+              const auto column = static_cast<float>(card % HIDDEN_COLUMNS);
+              const auto row = static_cast<float>(card / HIDDEN_COLUMNS);
+              const double shade = 0.2 + 0.03 * static_cast<double>(card);
+              const glm::vec3 centre(column - 2.5F, row - 1.5F, -4.0F);
+              add(glm::dvec4(shade, 0.9 - shade, 0.1, 1.0), upright_card(centre, 0.6F));
+              if (card % 2U == 1U) { materials.back()["doubleSided"] = false; }
+          }
+          if (with_wall) { add(glm::dvec4(0.1, 0.2, 0.7, 1.0), upright_card(glm::vec3(0.0F), 6.0F)); }
+          add(glm::dvec4(0.8, 0.2, 0.2, 1.0), upright_card(glm::vec3(-4.5F, 0.0F, 0.0F), 1.5F));
+          add(glm::dvec4(0.2, 0.8, 0.2, 1.0), upright_card(glm::vec3(4.5F, 0.0F, 0.0F), 1.5F));
+          add(glm::dvec4(0.9, 0.9, 0.1, 0.5), upright_card(glm::vec3(0.0F, 1.0F, 3.0F), 0.5F));
+          make_card_scene(gltf, materials, nodes);
+      });
+}
+
+// On a circle round the wall's middle, looking at it; at 0 degrees the wall hides its 24 cards.
+void look_from(EngineHarness &harness, float degrees)
+{
+    const float turn = glm::radians(degrees);
+    harness.camera->set_camera_position(WALL_DISTANCE * glm::vec3(std::sin(turn), 0.0F, std::cos(turn)));
+    harness.camera->set_orientation(-90.0F - degrees, 0.0F);
+}
+
+std::size_t pixels_apart(const std::vector<uint8_t> &a, const std::vector<uint8_t> &b)
+{
+    if (a.empty() || a.size() != b.size()) { return std::max<std::size_t>(a.size(), 1U); }
+    std::size_t apart = 0;
+    for (std::size_t pixel = 0; pixel < a.size() / 4U; ++pixel) {
+        if (channel_delta(a, b, pixel) != 0) { ++apart; }
+    }
+    return apart;
+}
+
+std::vector<uint8_t> frame_of(EngineHarness &harness)
+{
+    uint32_t width = 0;
+    uint32_t height = 0;
+    return harness.capture_frame(width, height);
+}
+
+// Records and waits, with every earlier frame done.
+void run_once(const std::shared_ptr<Kataglyphis::VulkanDevice> &device,
+  const std::function<void(vk::CommandBuffer)> &record)
+{
+    const vk::Device logical = device->getLogicalDevice();
+    ASSERT_EQ(logical.waitIdle(), vk::Result::eSuccess);
+    vk::CommandPoolCreateInfo pool_info{};
+    pool_info.queueFamilyIndex = device->getGraphicsQueueFamily();
+    auto [pool_result, pool] = logical.createCommandPoolUnique(pool_info);
+    ASSERT_EQ(pool_result, vk::Result::eSuccess);
+    const auto [allocated, buffers] =
+      logical.allocateCommandBuffers(vk::CommandBufferAllocateInfo{ pool.get(), vk::CommandBufferLevel::ePrimary, 1 });
+    ASSERT_EQ(allocated, vk::Result::eSuccess);
+    const vk::CommandBuffer commands = buffers.front();
+    const vk::CommandBufferBeginInfo begin{ vk::CommandBufferUsageFlagBits::eOneTimeSubmit };
+    ASSERT_EQ(commands.begin(&begin), vk::Result::eSuccess);
+    record(commands);
+    ASSERT_EQ(commands.end(), vk::Result::eSuccess);
+    const vk::CommandBufferSubmitInfo submitted{ commands };
+    vk::SubmitInfo2 submit{};
+    submit.commandBufferInfoCount = 1;
+    submit.pCommandBufferInfos = &submitted;
+    ASSERT_EQ(device->getGraphicsQueue().submit2(1, &submit, nullptr), vk::Result::eSuccess);
+    ASSERT_EQ(logical.waitIdle(), vk::Result::eSuccess);
+}
+
+void create_host_buffer(Kataglyphis::VulkanBuffer &buffer,
+  const std::shared_ptr<Kataglyphis::VulkanDevice> &device,
+  vk::DeviceSize bytes)
+{
+    buffer.create(device,
+      "culling test",
+      bytes,
+      vk::BufferUsageFlagBits::eTransferSrc | vk::BufferUsageFlagBits::eTransferDst,
+      vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
+}
+
+// What the last frame's indirect calls were told, from the buffer they read.
+std::vector<vk::DrawIndexedIndirectCommand> draws_told(EngineHarness &harness, DrawList list)
+{
+    const OcclusionCuller &culling = harness.renderer->occlusionCulling();
+    const std::size_t count = culling.drawCount();
+    std::vector<vk::DrawIndexedIndirectCommand> told(count);
+    if (count == 0U) { return told; }
+    const std::shared_ptr<Kataglyphis::VulkanDevice> device = harness.renderer->sharedDevice();
+    const vk::DeviceSize bytes = count * sizeof(vk::DrawIndexedIndirectCommand);
+    Kataglyphis::VulkanBuffer host;
+    create_host_buffer(host, device, bytes);
+    run_once(device, [&](vk::CommandBuffer commands) {
+        const vk::BufferCopy region{ static_cast<vk::DeviceSize>(list) * bytes, 0, bytes };
+        commands.copyBuffer(culling.drawArguments(), host.getBuffer(), 1, &region);
+    });
+    std::memcpy(told.data(), host.getMappedData(), bytes);
+    return told;
+}
+
+std::size_t drawn_of(const std::vector<vk::DrawIndexedIndirectCommand> &told)
+{
+    return static_cast<std::size_t>(
+      std::count_if(told.begin(), told.end(), [](const auto &draw) { return draw.instanceCount != 0U; }));
+}
+
+// One switch, one settled picture each way; the counts must be those of the culled frames.
+void expect_the_same_picture(EngineHarness &harness, const std::string &when)
+{
+    auto &renderer_vars = harness.settings.renderer;
+    renderer_vars.occlusion_culling_enabled = false;
+    harness.render_frames(SETTLE_FRAMES);
+    const std::vector<uint8_t> all = frame_of(harness);
+    EXPECT_EQ(harness.feedback.visibility.occlusion_considered, 0U) << when << ": counts without culling";
+    renderer_vars.occlusion_culling_enabled = true;
+    harness.render_frames(COUNTED_FRAMES);
+    const std::vector<uint8_t> culled = frame_of(harness);
+    EXPECT_GT(luminance_stddev(all), 1.0) << when << ": nothing to compare";
+    EXPECT_EQ(pixels_apart(all, culled), 0U) << when << ": culling changed pixels";
+    EXPECT_GT(harness.feedback.visibility.occlusion_considered, 0U) << when << ": nothing was culled on the GPU";
+    EXPECT_FALSE(harness.renderer->hasDeviceLost()) << when;
+}
+
+}// namespace
+
+// The 24 cards behind the wall cost no draw, on every raster path, and no pixel tells.
+TEST(GoldenRender, OcclusionCullingDrawsTheSamePictureWithoutWhatAWallHides)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto wall = write_wall_scene();
+    ASSERT_TRUE(wall.has_value()) << "could not write the wall scene";
+    const std::string wall_path = wall->string();
+    const ScopedModelOverride model_override(wall_path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    ASSERT_TRUE(harness.feedback.offersOcclusionCulling) << "llvmpipe draws indirectly; the feature choice broke";
+    const ScopedValidationErrorCounter validation;
+    look_from(harness, 0.0F);
+
+    for (const RasterPath &path : RASTER_PATHS) {
+        SCOPED_TRACE(path.name);
+        draw_by(harness, path);
+        harness.settings.renderer.occlusion_culling_enabled = false;
+        harness.render_frames(SETTLE_FRAMES);
+        EXPECT_EQ(harness.feedback.visibility.meshes_drawn, OPAQUE_CARDS + 1U);
+        EXPECT_EQ(harness.renderer->sceneTargetFootprint().cullingBytes, 0U) << "held without the switch";
+
+        expect_the_same_picture(harness, path.name);
+        const auto &visibility = harness.feedback.visibility;
+        EXPECT_EQ(visibility.occlusion_considered, OPAQUE_CARDS) << "the glass has no place in the GPU's draws";
+        EXPECT_EQ(visibility.occlusion_drawn, 3U) << "only the wall and the cards beside it show";
+        EXPECT_EQ(visibility.meshes_drawn, 4U) << "those and the glass";
+        EXPECT_EQ(visibility.meshes_total, OPAQUE_CARDS + 1U);
+
+        // The counts come from the shader that culls; these are the words the device drew by.
+        EXPECT_GT(harness.renderer->occlusionCulling().callCount(), 1U) << "two cull modes went into one call";
+        EXPECT_EQ(drawn_of(draws_told(harness, DrawList::Early)), 3U);
+        EXPECT_EQ(drawn_of(draws_told(harness, DrawList::Late)), 0U) << "a still view found something new";
+        const std::vector<vk::DrawIndexedIndirectCommand> told = draws_told(harness, DrawList::All);
+        ASSERT_EQ(told.size(), OPAQUE_CARDS);
+        EXPECT_EQ(drawn_of(told), 3U);
+        for (std::size_t card = 0; card < HIDDEN_CARDS; ++card) {
+            EXPECT_EQ(told[card].instanceCount, 0U) << "hidden card " << card << " was drawn";
+        }
+        EXPECT_GT(harness.renderer->sceneTargetFootprint().cullingBytes, 0U);
+    }
+    EXPECT_EQ(validation.errorCount(), 0);
+}
+
+// Each frame shows another side of the wall than the last: what was hidden a frame ago must be there at once.
+TEST(GoldenRender, OcclusionCullingMissesNothingWhileTheCameraTurns)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto wall = write_wall_scene();
+    ASSERT_TRUE(wall.has_value()) << "could not write the wall scene";
+    const std::string wall_path = wall->string();
+    const ScopedModelOverride model_override(wall_path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    constexpr std::array<float, 9> TURNS = { 4.0F, 12.0F, 35.0F, 60.0F, 90.0F, 135.0F, 180.0F, 20.0F, 0.0F };
+
+    for (const RasterPath &path : RASTER_PATHS) {
+        SCOPED_TRACE(path.name);
+        draw_by(harness, path);
+        const auto turn = [&](bool culling) {
+            harness.settings.renderer.occlusion_culling_enabled = culling;
+            look_from(harness, 0.0F);
+            harness.render_frames(COUNTED_FRAMES);
+            std::vector<std::vector<uint8_t>> frames;
+            for (const float degrees : TURNS) {
+                look_from(harness, degrees);
+                frames.push_back(frame_of(harness));
+            }
+            return frames;
+        };
+        const std::vector<std::vector<uint8_t>> all = turn(false);
+        const std::vector<std::vector<uint8_t>> culled = turn(true);
+        for (std::size_t step = 0; step < TURNS.size(); ++step) {
+            EXPECT_EQ(pixels_apart(all[step], culled[step]), 0U) << "at " << TURNS[step] << " degrees";
+        }
+        // A test that hides nothing would pass the above: the views have to differ, and the last one to cull.
+        EXPECT_GT(pixels_apart(all[2], all[8]), 1000U);
+        harness.render_frames(COUNTED_FRAMES);
+        EXPECT_EQ(harness.feedback.visibility.occlusion_drawn, 3U);
+    }
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
+}
+
+// The wall is a model of its own and is gone from one frame to the next, then back.
+TEST(GoldenRender, ACardBehindAWallIsDrawnInTheFrameTheWallLeaves)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto wall = write_gltf_variant(EMISSIVE_CARD_MODEL, "kataglyphis_cull_wall_alone.gltf", [](auto &gltf) {
+        gltf["extensionsUsed"] = nlohmann::json::array({ "KHR_materials_unlit" });
+        make_card_scene(
+          gltf, { unlit_material(glm::dvec4(0.1, 0.2, 0.7, 1.0)) }, { { 0U, upright_card(glm::vec3(0.0F), 6.0F) } });
+    });
+    const auto cards = write_wall_scene(false);
+    ASSERT_TRUE(wall.has_value() && cards.has_value()) << "could not write the wall and the cards";
+    const std::string wall_path = wall->string();
+    const ScopedModelOverride model_override(wall_path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    ASSERT_TRUE(harness.renderer->addModel(cards->string(), glm::mat4(1.0F)).has_value());
+    look_from(harness, 0.0F);
+    auto &scene_vars = harness.settings.scene;
+    const auto put_wall = [&](float height) {
+        scene_vars.model_position[1] = height;
+        scene_vars.model_transform_changed = true;
+        std::vector<uint8_t> frame = frame_of(harness);
+        scene_vars.model_transform_changed = false;
+        return frame;
+    };
+
+    for (const RasterPath &path : RASTER_PATHS) {
+        SCOPED_TRACE(path.name);
+        draw_by(harness, path);
+        std::array<std::vector<uint8_t>, 2> gone;
+        std::array<std::vector<uint8_t>, 2> back;
+        for (const bool culling : { false, true }) {
+            harness.settings.renderer.occlusion_culling_enabled = culling;
+            harness.render_frames(COUNTED_FRAMES);
+            if (culling) { EXPECT_EQ(harness.feedback.visibility.occlusion_drawn, 3U) << "the wall hides nothing"; }
+            gone.at(culling ? 1U : 0U) = put_wall(100.0F);
+            if (culling) {
+                EXPECT_EQ(drawn_of(draws_told(harness, DrawList::Late)), HIDDEN_CARDS)
+                  << "the second half of the frame did not draw what the wall had hidden";
+            }
+            harness.render_frames(SETTLE_FRAMES);
+            back.at(culling ? 1U : 0U) = put_wall(0.0F);
+        }
+        EXPECT_GT(pixels_apart(gone[0], back[0]), 1000U) << "the cards behind the wall never showed";
+        EXPECT_EQ(pixels_apart(gone[0], gone[1]), 0U) << "a card came a frame late";
+        EXPECT_EQ(pixels_apart(back[0], back[1]), 0U);
+    }
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
+}
+
+// Calls that read every record, the shaders' uniform-index twins, and a device whose draws stay with the CPU.
+TEST(GoldenRender, OcclusionCullingDrawsTheSameOnDevicesThatLackAFeature)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto wall = write_wall_scene();
+    ASSERT_TRUE(wall.has_value()) << "could not write the wall scene";
+    const std::string wall_path = wall->string();
+    const ScopedModelOverride model_override(wall_path.c_str());
+    {
+        const ScopedEnvVar no_count("KATAGLYPHIS_NO_DRAW_COUNT", "1");
+        const ScopedEnvVar uniform_index("KATAGLYPHIS_FORCE_UNIFORM_TEXTURE_INDEX", "1");
+        EngineHarness harness;
+        SKIP_WITHOUT_FRAME_CAPTURE(harness);
+        const ScopedValidationErrorCounter validation;
+        EXPECT_EQ(harness.renderer->sharedDevice()->indirectDraws(), Kataglyphis::IndirectDraws::Whole);
+        look_from(harness, 0.0F);
+        for (const RasterPath &path : RASTER_PATHS) {
+            SCOPED_TRACE(path.name);
+            draw_by(harness, path);
+            expect_the_same_picture(harness, path.name);
+            EXPECT_EQ(harness.feedback.visibility.occlusion_drawn, 3U);
+        }
+        EXPECT_EQ(validation.errorCount(), 0);
+    }
+    const ScopedEnvVar no_draws("KATAGLYPHIS_NO_INDIRECT_DRAWS", "1");
+    EngineHarness harness;
+    EXPECT_FALSE(harness.feedback.offersOcclusionCulling) << "the editor offers a switch that does nothing";
+    look_from(harness, 0.0F);
+    harness.useForwardRaster().occlusion_culling_enabled = true;
+    harness.render_frames(COUNTED_FRAMES);
+    EXPECT_EQ(harness.feedback.visibility.meshes_drawn, OPAQUE_CARDS + 1U) << "the CPU's path does not draw it all";
+    EXPECT_EQ(harness.feedback.visibility.occlusion_considered, 0U);
+    EXPECT_EQ(harness.renderer->sceneTargetFootprint().cullingBytes, 0U);
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
+}
+
+// Meshes past what one merged buffer holds stay with the CPU; with no memory for any, all do until there is some.
+TEST(GoldenRender, OcclusionCullingLeavesTheCpuWhatTheDeviceHasNoMemoryFor)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto wall = write_wall_scene();
+    ASSERT_TRUE(wall.has_value()) << "could not write the wall scene";
+    const std::string wall_path = wall->string();
+    const ScopedModelOverride model_override(wall_path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    const ScopedValidationErrorCounter validation;
+    look_from(harness, 0.0F);
+    // The first ten cards stand behind the wall; how many vertices one takes is the loader's to say.
+    constexpr unsigned int FIT = 10;
+    const Mesh *const card = harness.scene->findMesh(0, 0);
+    ASSERT_NE(card, nullptr);
+    const std::string ten_cards = std::to_string(FIT * card->getVertexCount() * sizeof(Vertex));
+    const auto &visibility = harness.feedback.visibility;
+
+    for (const RasterPath &path : RASTER_PATHS) {
+        SCOPED_TRACE(path.name);
+        draw_by(harness, path);
+        {
+            const ScopedEnvVar one_buffer("KATAGLYPHIS_CULLED_BUFFER_BYTES", ten_cards);
+            expect_the_same_picture(harness, "with room for ten cards");
+            EXPECT_EQ(visibility.occlusion_considered, FIT);
+            EXPECT_EQ(visibility.occlusion_drawn, 0U) << "the wall that the CPU draws hides none of them";
+            EXPECT_EQ(visibility.meshes_drawn, OPAQUE_CARDS + 1U - FIT);
+        }
+        {
+            const ScopedEnvVar no_room("KATAGLYPHIS_CULLED_GEOMETRY_BYTES", "1");
+            harness.settings.renderer.occlusion_culling_enabled = false;
+            harness.render_frames(SETTLE_FRAMES);
+            const std::vector<uint8_t> all = frame_of(harness);
+            harness.settings.renderer.occlusion_culling_enabled = true;
+            harness.render_frames(COUNTED_FRAMES);
+            EXPECT_EQ(pixels_apart(all, frame_of(harness)), 0U);
+            EXPECT_EQ(visibility.occlusion_considered, 0U) << "the geometry went into memory that is not there";
+            EXPECT_EQ(visibility.meshes_drawn, OPAQUE_CARDS + 1U);
+            EXPECT_EQ(harness.renderer->sceneTargetFootprint().cullingBytes, 0U);
+        }
+        // Nothing in the scene changes, only the memory.
+        harness.render_frames(COUNTED_FRAMES);
+        EXPECT_EQ(visibility.occlusion_considered, OPAQUE_CARDS) << "the draws never came back";
+        EXPECT_EQ(visibility.occlusion_drawn, 3U);
+    }
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
+    EXPECT_EQ(validation.errorCount(), 0);
+}
+
+// The clip changes a posed mesh's winding, which no indirect draw has a use for: the wall's draws must stay.
+TEST(GoldenRender, AWindingAClipTurnsLeavesTheIndirectDrawsAlone)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto wall = write_wall_scene();
+    ASSERT_TRUE(wall.has_value()) << "could not write the wall scene";
+    const std::string wall_path = wall->string();
+    const ScopedModelOverride model_override(wall_path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    const std::string cubes = Kataglyphis::TestSupport::oxidantGltfFixture("skinned_mirroring.gltf");
+    const glm::mat4 before_the_wall = glm::translate(glm::mat4(1.0F), glm::vec3(0.0F, -1.5F, 4.0F));
+    ASSERT_TRUE(harness.renderer->addModel(cubes, before_the_wall).has_value());
+    look_from(harness, 0.0F);
+    auto &animation = harness.settings.scene.animation;
+    animation.playing = false;
+    animation.timeS = 0.25F;
+    harness.useForwardRaster().occlusion_culling_enabled = true;
+    harness.render_frames(COUNTED_FRAMES);
+    const OcclusionCuller &culling = harness.renderer->occlusionCulling();
+    const vk::Buffer drawn_by = culling.drawArguments();
+    ASSERT_TRUE(drawn_by);
+    ASSERT_EQ(harness.scene->getObjectDescriptions().back().winding, 0U);
+
+    animation.timeS = 0.75F;
+    harness.render_frame();
+    ASSERT_NE(harness.scene->getObjectDescriptions().back().winding, 0U) << "the clip did not mirror a joint";
+    EXPECT_EQ(culling.drawArguments(), drawn_by) << "the whole scene's geometry was copied anew";
+    EXPECT_EQ(drawn_of(draws_told(harness, DrawList::Late)), 0U) << "the culler forgot what the last frame showed";
+    expect_the_same_picture(harness, "after the clip mirrored a joint");
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
+}
+
+// No memory type is all of these, as on a device whose memory is full; the next create() must find a clean buffer.
+TEST(Integration, ABufferTheDeviceHasNoMemoryForIsReportedAndLeavesNothingBehind)
+{
+    SKIP_WITHOUT_GPU();
+
+    const ScopedModelOverride rig(SHADOW_RIG_MODEL);
+    const EngineHarness harness;
+    const std::shared_ptr<Kataglyphis::VulkanDevice> device = harness.renderer->sharedDevice();
+    const ScopedValidationErrorCounter validation;
+    const vk::BufferUsageFlags usage = vk::BufferUsageFlagBits::eTransferDst;
+    Kataglyphis::VulkanBuffer buffer;
+    EXPECT_TRUE(buffer.tryCreate(device, "culling test", 64, usage, vk::MemoryPropertyFlagBits::eDeviceLocal));
+    EXPECT_TRUE(buffer.getBuffer());
+    EXPECT_FALSE(buffer.tryCreate(device,
+      "culling test",
+      64,
+      usage,
+      vk::MemoryPropertyFlagBits::eProtected | vk::MemoryPropertyFlagBits::eHostVisible));
+    EXPECT_FALSE(buffer.getBuffer()) << "a handle to a buffer that was never made";
+    create_host_buffer(buffer, device, 64);
+    EXPECT_TRUE(buffer.getBuffer());
+    EXPECT_GE(device->getMaxBufferBytes(), vk::DeviceSize{ 1 } << 30U) << "Vulkan guarantees one GiB";
+    EXPECT_GT(device->freeDeviceMemory(), 0U);
+    EXPECT_EQ(validation.errorCount(), 0);
+}
+
+// The default scene with a masked card, a mirrored cube, one whose clip the CPU's path draws, and lights and shadows.
+TEST(GoldenRender, OcclusionCullingKeepsThePictureOfEveryKindOfMesh)
+{
+    SKIP_WITHOUT_GPU();
+
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    harness.settings.scene.animation.playing = false;
+    const ScopedValidationErrorCounter validation;
+    const auto beside = [](float x) { return glm::translate(glm::mat4(1.0F), glm::vec3(x, 4.0F, 15.0F)); };
+    ASSERT_TRUE(harness.renderer->addModel(MASK_CARD_MODEL, panel_free_card_placement()).has_value());
+    const std::string cube = Kataglyphis::TestSupport::oxidantGltfFixture("cube.gltf");
+    ASSERT_TRUE(harness.renderer->addModel(cube, glm::scale(beside(-3.0F), glm::vec3(-1.0F, 1.0F, 1.0F))).has_value());
+    const std::string sliding = Kataglyphis::TestSupport::oxidantGltfFixture("cube_animated.gltf");
+    ASSERT_TRUE(harness.renderer->addModel(sliding, beside(0.0F)).has_value());
+
+    for (const RasterPath &path : RASTER_PATHS) {
+        SCOPED_TRACE(path.name);
+        draw_by(harness, path);
+        expect_the_same_picture(harness, path.name);
+        const auto &visibility = harness.feedback.visibility;
+        EXPECT_GT(visibility.meshes_total, visibility.occlusion_considered) << "the posed cube is no GPU draw";
+        EXPECT_GT(visibility.meshes_drawn, visibility.occlusion_drawn) << "the CPU did not draw the posed cube";
+    }
+    EXPECT_EQ(validation.errorCount(), 0);
+}
+
+// A record holds one place, so a mesh of several stays the CPU's; as a record it would show at one of them alone.
+TEST(GoldenRender, OcclusionCullingDrawsEveryPlaceOfASharedMesh)
+{
+    SKIP_WITHOUT_GPU();
+
+    const std::string props = Kataglyphis::TestSupport::oxidantGltfFixture("instanced_props.gltf");
+    const ScopedModelOverride model_override(props.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    harness.settings.scene.animation.playing = false;
+    const ScopedValidationErrorCounter validation;
+    ASSERT_EQ(harness.scene->getMeshCount(0), 12U) << "the scene's repeated meshes were not shared";
+    for (const RasterPath &path : RASTER_PATHS) {
+        SCOPED_TRACE(path.name);
+        draw_by(harness, path);
+        expect_the_same_picture(harness, path.name);
+        const auto &visibility = harness.feedback.visibility;
+        EXPECT_EQ(visibility.meshes_total, 21U) << "a place counts as a mesh";
+        EXPECT_LT(visibility.occlusion_considered, 12U) << "a shared mesh is no GPU draw";
+        EXPECT_GT(visibility.meshes_drawn, visibility.occlusion_drawn) << "the CPU drew no place";
+    }
+    EXPECT_EQ(validation.errorCount(), 0);
+}
+
+// What makes the pyramid, the lists and the pipelines anew: another size, scale, scene and shader, and F12's shot.
+TEST(GoldenRender, OcclusionCullingFollowsResizesReloadsAndNewScenes)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto wall = write_wall_scene();
+    ASSERT_TRUE(wall.has_value()) << "could not write the wall scene";
+    const std::string wall_path = wall->string();
+    const ScopedModelOverride model_override(wall_path.c_str());
+    const Kataglyphis::TestSupport::ScopedTempDir shots("culled-shots");
+    ASSERT_FALSE(shots.path().empty());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    harness.renderer->setScreenshotDirectory(shots.path());
+    const ScopedValidationErrorCounter validation;
+    auto &renderer_vars = harness.useForwardRaster();
+    renderer_vars.occlusion_culling_enabled = true;
+    look_from(harness, 0.0F);
+    harness.render_frames(COUNTED_FRAMES);
+    const auto pyramid_is_the_scenes = [&] {
+        return harness.renderer->occlusionCulling().depthPyramid().depthExtent() == harness.renderer->sceneExtent();
+    };
+
+    renderer_vars.render_scale = 0.61F;
+    expect_the_same_picture(harness, "at another render scale");
+    EXPECT_TRUE(pyramid_is_the_scenes());
+    EXPECT_EQ(harness.feedback.visibility.occlusion_drawn, 3U);
+    renderer_vars.render_scale = 1.0F;
+
+    // While it culls, so the resize meets a pyramid.
+    harness.resize_window(WINDOW_WIDTH / 2 + 7, WINDOW_HEIGHT / 2 + 5);
+    harness.render_frames(COUNTED_FRAMES);
+    EXPECT_TRUE(pyramid_is_the_scenes());
+    expect_the_same_picture(harness, "at another window size");
+    EXPECT_EQ(harness.feedback.visibility.occlusion_drawn, 3U);
+
+    renderer_vars.shader_hot_reload_triggered = true;
+    harness.render_frames(SETTLE_FRAMES);
+    expect_the_same_picture(harness, "after a hot reload");
+    EXPECT_EQ(harness.feedback.visibility.occlusion_drawn, 3U);
+
+    const auto counts_before = harness.feedback.visibility;
+    renderer_vars.screenshot_requested = true;
+    harness.render_frame();
+    harness.renderer->waitForScreenshots();
+    harness.render_frames(COUNTED_FRAMES);
+    EXPECT_FALSE(std::filesystem::is_empty(shots.path())) << "F12 saved nothing";
+    EXPECT_TRUE(pyramid_is_the_scenes()) << "the shot kept its own pyramid";
+    EXPECT_EQ(harness.feedback.visibility.occlusion_drawn, counts_before.occlusion_drawn);
+
+    const glm::mat4 before_the_wall = glm::translate(glm::mat4(1.0F), glm::vec3(0.0F, 0.0F, 4.0F));
+    ASSERT_TRUE(harness.renderer->addModel(MASK_CARD_MODEL, before_the_wall).has_value());
+    expect_the_same_picture(harness, "with another model");
+    EXPECT_EQ(harness.feedback.visibility.occlusion_drawn, 4U) << "the added card is before the wall";
+
+    harness.renderer->recreateSwapChain();
+    expect_the_same_picture(harness, "after the swapchain's recreation");
+    EXPECT_FALSE(harness.renderer->hasFatalFrameError());
+    EXPECT_EQ(validation.errorCount(), 0);
+}
+
+// Temporal AA moves the projection inside a pixel every frame; the still wall must go on hiding the same cards.
+TEST(GoldenRender, OcclusionCullingHoldsStillUnderTemporalAasJitter)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto wall = write_wall_scene();
+    ASSERT_TRUE(wall.has_value()) << "could not write the wall scene";
+    const std::string wall_path = wall->string();
+    const ScopedModelOverride model_override(wall_path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    auto &renderer_vars = harness.useForwardRaster();
+    renderer_vars.temporal_aa = true;
+    renderer_vars.occlusion_culling_enabled = true;
+    look_from(harness, 0.0F);
+    harness.render_frames(COUNTED_FRAMES);
+    for (int frame = 0; frame < 2 * COUNTED_FRAMES; ++frame) {
+        harness.render_frame();
+        EXPECT_EQ(harness.feedback.visibility.occlusion_drawn, 3U) << "in frame " << frame;
+    }
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
+}
+
+// A texel is the smallest of the depths that halve down to it; an odd side's last row or column joins the last texel.
+TEST(Integration, TheDepthPyramidHoldsTheFarthestDepthUnderEveryTexelAtOddSizes)
+{
+    SKIP_WITHOUT_GPU();
+
+    const ScopedModelOverride rig(SHADOW_RIG_MODEL);
+    EngineHarness harness;
+    const std::shared_ptr<Kataglyphis::VulkanDevice> device = harness.renderer->sharedDevice();
+    const ScopedValidationErrorCounter validation;
+    HiZPyramid pyramid;
+    pyramid.init(device, 1);
+    std::mt19937 random(20261224U);
+
+    for (const vk::Extent2D extent : { vk::Extent2D{ 321, 45 },
+           vk::Extent2D{ 255, 129 },
+           vk::Extent2D{ 64, 64 },
+           vk::Extent2D{ 1, 7 },
+           vk::Extent2D{ 3, 2 },
+           vk::Extent2D{ 1, 1 } }) {
+        SCOPED_TRACE(std::to_string(extent.width) + "x" + std::to_string(extent.height));
+        std::vector<float> depth(std::size_t{ extent.width } * extent.height);
+        for (float &value : depth) { value = std::generate_canonical<float, 24>(random); }
+
+        pyramid.createPicture(extent);
+        const std::vector<vk::Extent2D> &levels = pyramid.levelExtents();
+        ASSERT_FALSE(levels.empty());
+        std::vector<vk::BufferImageCopy> regions;
+        std::size_t texels = 0;
+        for (const vk::Extent2D &level : levels) {
+            const auto mip = static_cast<uint32_t>(regions.size());
+            regions.push_back(vk::BufferImageCopy{ texels * sizeof(float),
+              0,
+              0,
+              vk::ImageSubresourceLayers{ vk::ImageAspectFlagBits::eColor, mip, 0, 1 },
+              vk::Offset3D{},
+              vk::Extent3D{ level.width, level.height, 1 } });
+            texels += std::size_t{ level.width } * level.height;
+        }
+        Kataglyphis::VulkanBuffer upload;
+        create_host_buffer(upload, device, depth.size() * sizeof(float));
+        std::memcpy(upload.getMappedData(), depth.data(), depth.size() * sizeof(float));
+        Kataglyphis::VulkanBuffer readback;
+        create_host_buffer(readback, device, texels * sizeof(float));
+
+        Kataglyphis::VulkanImage source;
+        source.create(device,
+          "culling test depth",
+          extent.width,
+          extent.height,
+          1,
+          vk::Format::eR32Sfloat,
+          vk::ImageTiling::eOptimal,
+          vk::ImageUsageFlagBits::eTransferDst | vk::ImageUsageFlagBits::eSampled,
+          vk::MemoryPropertyFlagBits::eDeviceLocal);
+        const vk::ImageViewCreateInfo view_info{ {},
+            source.getImage(),
+            vk::ImageViewType::e2D,
+            vk::Format::eR32Sfloat,
+            {},
+            vk::ImageSubresourceRange{ vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1 } };
+        const auto [made, view] = device->getLogicalDevice().createImageViewUnique(view_info);
+        ASSERT_EQ(made, vk::Result::eSuccess);
+
+        run_once(device, [&](vk::CommandBuffer commands) {
+            Kataglyphis::recordImageBarrier(commands,
+              Kataglyphis::buildImageMemoryBarrier(source.getImage(),
+                vk::ImageLayout::eUndefined,
+                vk::ImageLayout::eTransferDstOptimal,
+                vk::PipelineStageFlagBits2::eNone,
+                vk::AccessFlagBits2::eNone,
+                vk::PipelineStageFlagBits2::eTransfer,
+                vk::AccessFlagBits2::eTransferWrite));
+            const vk::BufferImageCopy whole{ 0,
+                0,
+                0,
+                vk::ImageSubresourceLayers{ vk::ImageAspectFlagBits::eColor, 0, 0, 1 },
+                vk::Offset3D{},
+                vk::Extent3D{ extent.width, extent.height, 1 } };
+            commands.copyBufferToImage(
+              upload.getBuffer(), source.getImage(), vk::ImageLayout::eTransferDstOptimal, 1, &whole);
+            Kataglyphis::recordImageBarrier(commands,
+              Kataglyphis::buildImageMemoryBarrier(source.getImage(),
+                vk::ImageLayout::eTransferDstOptimal,
+                vk::ImageLayout::eShaderReadOnlyOptimal,
+                vk::PipelineStageFlagBits2::eTransfer,
+                vk::AccessFlagBits2::eTransferWrite,
+                vk::PipelineStageFlagBits2::eComputeShader,
+                vk::AccessFlagBits2::eShaderSampledRead));
+            pyramid.recordBuild(commands, 0, view.get());
+            Kataglyphis::recordMemoryBarrier(commands,
+              vk::PipelineStageFlagBits2::eComputeShader,
+              vk::AccessFlagBits2::eShaderStorageWrite,
+              vk::PipelineStageFlagBits2::eTransfer,
+              vk::AccessFlagBits2::eTransferRead);
+            commands.copyImageToBuffer(pyramid.image(),
+              vk::ImageLayout::eGeneral,
+              readback.getBuffer(),
+              static_cast<uint32_t>(regions.size()),
+              regions.data());
+            Kataglyphis::recordMemoryBarrier(commands,
+              vk::PipelineStageFlagBits2::eTransfer,
+              vk::AccessFlagBits2::eTransferWrite,
+              vk::PipelineStageFlagBits2::eHost,
+              vk::AccessFlagBits2::eHostRead);
+        });
+        if (HasFatalFailure()) { return; }
+
+        std::vector<float> built(texels);
+        std::memcpy(built.data(), readback.getMappedData(), texels * sizeof(float));
+        std::size_t first = 0;
+        for (std::size_t mip = 0; mip < levels.size(); ++mip) {
+            const vk::Extent2D level = levels[mip];
+            std::vector<float> farthest(std::size_t{ level.width } * level.height, 2.0F);
+            for (uint32_t y = 0; y < extent.height; ++y) {
+                for (uint32_t x = 0; x < extent.width; ++x) {
+                    const uint32_t tx = std::min(x >> (mip + 1U), level.width - 1U);
+                    const uint32_t ty = std::min(y >> (mip + 1U), level.height - 1U);
+                    float &texel = farthest[std::size_t{ ty } * level.width + tx];
+                    texel = std::min(texel, depth[std::size_t{ y } * extent.width + x]);
+                }
+            }
+            EXPECT_TRUE(
+              std::equal(farthest.begin(), farthest.end(), built.begin() + static_cast<std::ptrdiff_t>(first)))
+              << "level " << mip << " of " << level.width << "x" << level.height;
+            first += farthest.size();
+        }
+        EXPECT_EQ((levels.back()), (vk::Extent2D{ 1, 1 })) << "the pyramid does not end in one texel";
+    }
+    EXPECT_EQ(validation.errorCount(), 0);
+}

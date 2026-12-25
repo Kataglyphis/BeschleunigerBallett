@@ -8,8 +8,9 @@ import traced_hit;
 
 // The ray-traced mode in one compute pass, for a device without a ray-tracing pipeline: raytrace.*.slang's picture.
 
-// No uniform twin: a device without non-uniform indexing gets no ray tracing (VulkanDevice.cpp).
+// No twins: a device without non-uniform indexing gets no ray tracing (VulkanDevice.cpp).
 export static const bool kUniformTextureIndex = false;
+export static const bool kDrawTextureSet = false;
 
 struct PushConstantRaytracingBvh
 {

@@ -15,6 +15,7 @@ module;
 
 #include <glm/glm.hpp>
 
+#include "scene/ModelPicker.hpp"
 #include "scene/TextureFit.hpp"
 #include "scene/sky_box/SkyVisibility.hpp"
 
@@ -38,7 +39,7 @@ export import kataglyphis.vulkan.sampler_builder;
 
 export namespace Kataglyphis {
 
-/// What a load asks of OxidANT's loader beyond the file; each field's zero is the loader's default.
+/// What a load asks of OxidANT's loader beyond the file.
 struct GltfLoadOptions
 {
     /// MikkTSpace tangents instead of Lengyel's where the file has none.
@@ -47,6 +48,8 @@ struct GltfLoadOptions
     BlockSupport blocks{};
     /// Also builds what a compute pass traces, for a device without ray tracing.
     bool traceBvh = false;
+    /// Stores a still mesh that several nodes, or EXT_mesh_gpu_instancing, use once with its places; false copies it.
+    bool shareMeshes = true;
 };
 
 /// One texture slot as parseCpu leaves it: a mip chain, level 0 first and packed back to back, of RGBA8 texels halving
@@ -73,6 +76,8 @@ std::string modelCredit(const std::filesystem::path &file);
 
 /// OxidANT's status-bar line while the model at `modelPath` parses: `Loading <file stem>`, then `parsing`.
 std::string loadParsingText(const std::filesystem::path &modelPath);
+/// The same line for the parsed model's last stage: `Loading <file stem>`, then `uploading`.
+std::string loadUploadingText(const std::filesystem::path &modelPath);
 
 /// OxidANT's error notice for a load of `modelPath` that failed with `error`: `Could not load <file stem>: <error>`.
 std::string loadFailedText(const std::filesystem::path &modelPath, std::string_view error);
@@ -156,6 +161,9 @@ class GltfLoader
     // the tests assert on.
     const std::vector<MeshRange> &getMeshRanges() const { return meshRanges; }
 
+    /// The places MeshRange::firstInstance counts in, in the model's space; a mesh's mirrored ones come last.
+    const std::vector<glm::mat4> &getInstances() const { return instances; }
+
     /// The KHR_lights_punctual lights of every visited node, posed by its world transform, without the Sun.
     const std::vector<PunctualLight> &getPunctualLights() const { return punctualLights; }
 
@@ -170,6 +178,7 @@ class GltfLoader
 
     /// What hides the sky from places in the model; null before a parse.
     const std::shared_ptr<const SkyOccluders> &getSkyOccluders() const { return skyOccluders; }
+    const std::shared_ptr<const ModelPicker> &getPicker() const { return picker; }
 
     /// The thread whose parseCpu decoded the textures, so a test sees the device thread decodes none.
     std::thread::id getTextureDecodeThread() const { return textureDecodeThread; }
@@ -213,12 +222,14 @@ class GltfLoader
     std::vector<unsigned char> textureSrgb;
     // One slice per glTF primitive; see MeshRange / getMeshRanges.
     std::vector<MeshRange> meshRanges;
+    std::vector<glm::mat4> instances;
     std::vector<PunctualLight> punctualLights;
     std::optional<PunctualLight> sun;
     SceneMetadata metadata;
     std::shared_ptr<const ParsedRig> rig;
     std::shared_ptr<const SkyOccluders> skyOccluders;
     std::shared_ptr<const ParsedTraceMeshes> traceMeshes;
+    std::shared_ptr<const ModelPicker> picker;
     std::thread::id textureDecodeThread;
     std::size_t uploadSubmits = 0;
     std::string parseError;

@@ -33,7 +33,8 @@ class VulkanImage
       uint32_t array_layers = 1,
       vk::ImageCreateFlags create_flags = {},
       vk::ImageType image_type = vk::ImageType::e2D,
-      uint32_t depth = 1);
+      uint32_t depth = 1,
+      vk::SampleCountFlagBits samples = vk::SampleCountFlagBits::e1);
 
     void transitionImageLayout(vk::Device in_logical_device,
       vk::Queue queue,
@@ -56,6 +57,7 @@ class VulkanImage
     // The footprint measures pixels, not the allocator's rounded bytes; a wrapped image reports none.
     vk::Extent2D getImageExtent() const { return image_extent; }
     vk::Format getImageFormat() const { return image_format; }
+    vk::SampleCountFlagBits getImageSamples() const { return image_samples; }
 
     void cleanUp();
 
@@ -74,5 +76,6 @@ class VulkanImage
     // Set by create() and cleared with the image, for the footprint's pixel measure.
     vk::Extent2D image_extent{};
     vk::Format image_format{ vk::Format::eUndefined };
+    vk::SampleCountFlagBits image_samples{ vk::SampleCountFlagBits::e1 };
 };
 }// namespace Kataglyphis

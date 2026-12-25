@@ -3,6 +3,9 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <regex>
 #include <sstream>
@@ -15,6 +18,7 @@
 #include "RepoFiles.hpp"
 #include "ScopedLogCapture.hpp"
 #include "oxidant_bridge/diagnostics.h"
+#include "renderer/DebugView.hpp"
 #include "temp_files.hpp"
 
 import kataglyphis.vulkan.gltf_loader;
@@ -73,6 +77,41 @@ TEST(RustBridgeUnit, ReportsTheOxidantVersionItWasBuiltFrom)
       << "OxidANT reported '" << version << "'";
     const std::string expected = workspaceVersion();
     if (!expected.empty()) { EXPECT_EQ(version, expected) << "not the version of the pinned OxidANT's Cargo.toml"; }
+}
+
+// The editor lists them in this order, and the shaders read the values: Off first, every row with its own text.
+TEST(RustBridgeUnit, TheDebugViewsComeWithTheirLabelsAndHints)
+{
+    using Kataglyphis::VulkanRendererInternals::DebugView;
+    using Kataglyphis::VulkanRendererInternals::debugViewRow;
+    const auto &rows = Kataglyphis::VulkanRendererInternals::debugViewRows();
+    ASSERT_EQ(rows.size(), static_cast<std::size_t>(DebugView::Wireframe) + 1U);
+    for (std::size_t index = 0; index < rows.size(); ++index) {
+        EXPECT_EQ(static_cast<std::size_t>(rows[index].view), index);
+        EXPECT_FALSE(rows[index].label.empty()) << "row " << index;
+        EXPECT_FALSE(rows[index].hint.empty()) << rows[index].label;
+    }
+    EXPECT_EQ(debugViewRow(DebugView::Off).label, "Off");
+    EXPECT_EQ(debugViewRow(DebugView::Roughness).label, "Roughness");
+    EXPECT_EQ(debugViewRow(static_cast<DebugView>(200)).view, DebugView::Off) << "a value that names no view";
+}
+
+TEST(RustBridgeUnit, TheDepthViewReachesTheFarCornerOfTheScenesBox)
+{
+    using Kataglyphis::VulkanRendererInternals::debugDepthReach;
+    const glm::vec3 eye(0.0F, 0.0F, 4.0F);
+    const glm::vec3 forward(0.0F, 0.0F, -1.0F);
+    EXPECT_FLOAT_EQ(debugDepthReach(eye, forward, glm::vec3(-1.0F, -1.0F, -4.0F), glm::vec3(1.0F)), 8.0F);
+    EXPECT_FLOAT_EQ(debugDepthReach(eye, -forward, glm::vec3(-1.0F, -1.0F, -4.0F), glm::vec3(1.0F)), 1.0F)
+      << "nothing lies ahead";
+}
+
+TEST(RustBridgeUnit, AWireframeHasEachEdgeOnce)
+{
+    using Kataglyphis::VulkanRendererInternals::wireframeEdges;
+    const std::array<std::uint32_t, 6> quad = { 0, 1, 2, 0, 2, 3 };
+    EXPECT_EQ(wireframeEdges(quad).size(), 10U) << "four rims and the diagonal, two indices each";
+    EXPECT_TRUE(wireframeEdges({}).empty());
 }
 
 TEST(RustBridgeUnit, ALoaderWarningReachesSpdlogAndLeavesNothingBehind)

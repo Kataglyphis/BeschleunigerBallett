@@ -9,6 +9,9 @@ module;
 #include <string_view>
 #include <vector>
 
+#include "common/SavedViews.hpp"
+#include "renderer/DebugView.hpp"
+
 export module kataglyphis.vulkan.gui_renderer_shared_vars;
 
 // Re-exported: the feedback lists the loaded model's clips.
@@ -17,7 +20,15 @@ export import kataglyphis.vulkan.animation_clock;
 export namespace Kataglyphis::VulkanRendererInternals::FrontendShared {
 enum class RasterizationMode { Forward, Deferred };
 
-// Which frames FXAA smooths after the tonemap: raster frames have no other anti-aliasing, traced ones may accumulate.
+// The samples a pixel of the forward pass takes; deferred shades a G-buffer of one, traced frames take rays instead.
+enum class MsaaMode : std::uint8_t { Off, Four };
+
+// The editor's labels, in MsaaMode's order.
+inline constexpr std::array MSAA_MODE_LABELS = std::to_array<const char *>({ "Off", "4x" });
+
+constexpr std::uint32_t msaaSamples(MsaaMode mode) { return mode == MsaaMode::Four ? 4U : 1U; }
+
+// Which frames FXAA smooths after the tonemap: raster frames have MSAA in forward alone, traced ones may accumulate.
 enum class FxaaMode : std::uint8_t { Off, Raster, Always };
 
 // The editor's labels, in FxaaMode's order.
@@ -208,16 +219,36 @@ static_assert(std::tuple_size_v<decltype(GpuTimings::pass_ms)> == GPU_TIMED_PASS
 
 struct VisibilityStats
 {
-    /// Meshes actually drawn by the raster path last frame.
+    /// Meshes actually drawn by the raster path last frame; each place of a shared mesh counts as one.
     unsigned int meshes_drawn = 0;
     /// Meshes the raster path considered, culled or not.
     unsigned int meshes_total = 0;
+    /// The draws the raster path recorded for the drawn ones; instances of one mesh in a row share one.
+    unsigned int mesh_draw_calls = 0;
     /// Shadow casters actually drawn by the cascade pass last frame. Culled
     /// against the UNION of the cascade frusta, not the camera frustum - a
     /// caster visible to any cascade counts as drawn.
     unsigned int shadow_casters_drawn = 0;
     /// Shadow casters the cascade pass considered, culled or not.
     unsigned int shadow_casters_total = 0;
+    /// What occlusion culling drew of the meshes it found in the frustum, counted by the GPU a swapchain cycle ago.
+    unsigned int occlusion_drawn = 0;
+    unsigned int occlusion_considered = 0;
+};
+
+/// The renderer's GPU memory in bytes, over every heap: VMA's allocations and the blocks it took from the driver.
+struct GpuMemoryUse
+{
+    std::uint64_t inUse = 0;
+    std::uint64_t reserved = 0;
+    std::uint32_t allocations = 0;
+    std::uint32_t blocks = 0;
+    /// The scene, post and traced targets at the size they are drawn at now.
+    std::uint64_t passTargets = 0;
+    /// What the driver counts for this program on the card, and what it lets it take before others make room; both 0
+    /// without VK_EXT_memory_budget.
+    std::uint64_t cardUse = 0;
+    std::uint64_t cardBudget = 0;
 };
 
 /// The part of the swapchain image the docked GUI leaves to the scene, in fractions (0..1) of its width and
@@ -256,8 +287,12 @@ struct GUIRendererSharedVars
     /// (CascadedShadowMap::recordCommands), so the checkbox answers "is
     /// culling why this is missing" for shadows too.
     bool frustum_culling_enabled = true;
+    // The raster paths skip what nearer surfaces hide, drawing from the GPU's own lists; off, as in OxidANT.
+    bool occlusion_culling_enabled = false;
 
-    // Always by default: forward has no MSAA yet, so FXAA is the only anti-aliasing a raster frame gets.
+    // Off by default, unlike the Rust renderer, whose forward pass always takes four.
+    MsaaMode msaaMode = MsaaMode::Off;
+    // Always by default: without MSAA, FXAA is the only anti-aliasing a raster frame gets.
     FxaaMode fxaaMode = FxaaMode::Always;
     // The mean of the last frames, each sampled at another place in its pixels; it stands in for FXAA while it runs.
     bool temporal_aa = false;
@@ -313,6 +348,9 @@ struct GUIRendererSharedVars
     float ssao_strength = kDefaultSsaoStrength;
     // How far away an occluder still darkens a surface, in scene units.
     float ssao_radius = kDefaultSsaoRadius;
+
+    // One value of the surfaces in place of the lit picture; drawnSettings says what goes off with it.
+    DebugView debug_view = DebugView::Off;
 };
 
 // The manual EV a frame applies: the editor's range, the default for NaN.
@@ -370,6 +408,9 @@ struct RendererFeedback
     /// culling is doing anything at all in a given scene.
     VisibilityStats visibility;
 
+    /// Read once a second.
+    GpuMemoryUse memory;
+
     /// Set by the update a load landed in: the library row now showing, -1 when the library does not list it.
     std::optional<int> publishedModelIndex;
 
@@ -389,12 +430,20 @@ struct RendererFeedback
     std::optional<float> publishedFov;
     /// Set with publishedFov: the framing's fly speed, fitted to the scene's size, becomes the Camera tab's.
     std::optional<float> publishedFlySpeed;
+    /// Set by the update that showed a saved view or flew on: what of it the editor's settings own.
+    std::optional<Kataglyphis::SavedView> publishedView;
+    /// The scene's saved views, which the Camera tab lists.
+    std::vector<Kataglyphis::SavedView> savedViews;
+    /// A flight through them moves the camera.
+    bool fliesThroughViews = false;
     /// No skybox faces loaded, so the Skybox is OxidANT's procedural sky.
     bool skyIsAnalytic = false;
     /// A colour table is loaded, so the Grade row has something to mix in.
     bool gradesColors = false;
     /// The surface takes colours above white, so the HDR rows work.
     bool offersHdr = false;
+    /// The device can draw what a shader listed, so the Occlusion row works.
+    bool offersOcclusionCulling = false;
 
     /// Samples per pixel in the path tracer's running mean after the last frame it traced.
     uint64_t pathTracingAccumulatedSamples = 0;

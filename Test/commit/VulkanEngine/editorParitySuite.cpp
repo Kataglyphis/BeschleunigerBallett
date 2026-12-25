@@ -204,6 +204,8 @@ TEST(LoadNoticeUnit, TheLoadLinesAreOxidantsForTheFilesStem)
     EXPECT_EQ(
       Kataglyphis::loadParsingText("Models/GltfTest/two_primitives.gltf"), "Loading two_primitives  \xC2\xB7  parsing");
     EXPECT_EQ(Kataglyphis::loadParsingText("/abs/Dinosaurs/dinosaurs.obj"), "Loading dinosaurs  \xC2\xB7  parsing");
+    EXPECT_EQ(Kataglyphis::loadUploadingText("Models/GltfTest/two_primitives.gltf"),
+      "Loading two_primitives  \xC2\xB7  uploading");
     EXPECT_EQ(Kataglyphis::loadFailedText("Models/broken.gltf", "EOF while parsing a value at line 1 column 12"),
       "Could not load broken: EOF while parsing a value at line 1 column 12");
     // A dropped name no code page holds arrives as a path, whose stem the bridge reads as UTF-8.
@@ -547,6 +549,21 @@ TEST(FlySpeedUnit, TheSpeedSetsTheCamerasTravelPerSecond)
         EXPECT_NEAR(glm::length(camera.get_camera_position() - start), speed, speed * 1e-4F)
           << "a second of W at " << speed << " units per second";
     }
+}
+
+// The editor's title and the view file go by this one name, so a scene's views are found under what the editor shows.
+TEST(ModelNameUnit, ASceneGoesByItsLibraryNameElseItsFilesStem)
+{
+    EXPECT_EQ(sceneConfig::belowModelsFolder("Models/Dinosaurs/dinosaurs"), "Dinosaurs/dinosaurs");
+    EXPECT_EQ(sceneConfig::belowModelsFolder("Models\\Dinosaurs/dinosaurs"), "Dinosaurs/dinosaurs");
+    EXPECT_EQ(sceneConfig::belowModelsFolder("Scenes/Models/a"), "Scenes/Models/a");
+    const std::string rig = "Models/ShadowTest/shadow_rig.obj";
+    const int row = sceneConfig::modelIndexOf(sceneConfig::getAvailableModelPaths(), rig);
+    ASSERT_GE(row, 0) << rig << " is not in the model library";
+    EXPECT_EQ(sceneConfig::shownModelName(row, rig), "ShadowTest/shadow_rig");
+    EXPECT_EQ(sceneConfig::shownModelName(-1, "/tmp/some folder/The Arena.v2.glb"), "The Arena.v2");
+    EXPECT_EQ(sceneConfig::shownModelName(-1, "C:\\scenes\\arena.obj"), "arena");
+    EXPECT_EQ(sceneConfig::shownModelName(-1, ""), "") << "no scene, no name";
 }
 
 // OxidANT's library tooltip, a_tooltip_names_the_path_the_credit_and_the_double_click, word for word.

@@ -118,13 +118,15 @@ renderers show the credit in the library row's tooltip and, once loaded, in Abou
 ## Running the engine
 
 ```text
-BeschleunigerBallett [model] [--adapter=<name>] [--gpu=auto|dedicated|integrated] [--check_resources] [--version] [--help]
+BeschleunigerBallett [model] [--view=<file>#<name>] [--adapter=<name>] [--gpu=auto|dedicated|integrated] [--check_resources] [--version] [--help]
 ```
 
 - `model`: a `.gltf`, `.glb` or `.obj` to start with, ahead of `KATAGLYPHIS_MODEL_OVERRIDE` and the
   build's default scene. A missing or unusable file is logged and the start goes on without it.
   The status bar says so in amber until the next load. It does the same for missing scenes.
   A pick or a drop that does not load says why in red, and a load in flight shows its progress.
+- `--view=<file>#<name>`: a [saved view](#saved-views-and-flights) to start at, once the startup scene is in. Without
+  `#<name>` it is the file's first. A view that cannot be read ends the start with the reason and exit code 1.
 - `--adapter=<name>`: the Vulkan device whose Renderer-tab entry (`llvmpipe (LLVM 21.1.8, 256 bits) (Vulkan)`)
   is `<name>`, else the best-ranked usable one that contains it, ignoring case; `KATAGLYPHIS_ADAPTER=<name>` does the same, and the
   flag wins. Two devices with the same entry are `... (Vulkan) #1` and `#2`, in the order Vulkan lists them. A name
@@ -162,11 +164,26 @@ scene only, with the Rust editor's speeds:
 | Q E | Turn left and right |
 | Right mouse | Hold to look around |
 | Left drag | Orbit around the target: a point ahead, as deep as the scene's centre |
+| Left click | Pick a part of the model: a box marks it, and its handles move and turn the whole model |
 | Wheel | Zoom in and out, a tenth of the distance per notch |
 | ESC | Leave the focused panel; pressed again, quit |
 | F1 | Show or hide the editor |
 | F5 | Reload all shaders |
 | F12 | Save the scene at 1920x1080, without the editor, as screenshots/screenshot-NNN.png (generated, not in the tree) below the working directory |
+
+### Saved views and flights
+
+The Camera tab's VIEWS section keeps places to come back to. "Save this view" stores the camera with its field of view
+and clip planes, the sun's direction and the render mode. A click on a row shows the view again, and "Remove" deletes
+it. The ambient light and the fly speed are no part of a view.
+
+"Fly through" moves the camera smoothly from view to view in their order, three seconds each. "Stop" ends the flight.
+So does anything that moves the camera: a drag, the wheel, a fly key, a look or the Field of view slider.
+
+Each scene has one JSON file, `views/<scene>.json` (generated, not in the tree) below the working directory. The Rust
+viewer reads and writes the same files. In a file, a view without a `sun` or a `mode` leaves that as it is, and
+`seconds` sets how long a flight takes to reach the view. A file that does not read is reported in the status bar and
+never written over.
 
 ## Linux Workflow
 
@@ -328,6 +345,6 @@ sudo apt install libvulkan1 vulkan-tools vulkan-validationlayers
 ```
 
 On Windows, Debug builds abort at startup with exit code `-1073740791` (`0xC0000409`); the fix is in
-[running on the host](conventions.md#running-on-the-host). Profile and Release builds run without validation layers, but still enable `VK_EXT_debug_utils` where the loader lists it, so a RenderDoc or Nsight capture shows the pass labels and a short name on every object the engine creates; ImGui's own objects stay unnamed. Running the ASan Debug build by hand, keep the `ASAN_OPTIONS` `log_path` relative: an absolute `C:\...` path breaks the option parsing at the drive colon.
+[running on the host](conventions.md#running-on-the-host). Profile and Release builds run without validation layers, but still enable `VK_EXT_debug_utils` where the loader lists it, so a RenderDoc or Nsight capture shows the pass labels and a short name on every object. A mesh's buffers carry its index (`mesh vertices 3`). Running the ASan Debug build by hand, keep the `ASAN_OPTIONS` `log_path` relative: an absolute `C:\...` path breaks the option parsing at the drive colon.
 
 In WSL2, a run that shows only `llvmpipe` (Mesa's software renderer) is missing the NVIDIA Vulkan ICD. Installing it and restarting WSL (`wsl --shutdown`), step by step: [WSL2 — Vulkan (NVIDIA)](wsl2_vulkan.rst).

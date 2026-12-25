@@ -55,6 +55,18 @@ TEST(PipelineBuilderUnit, DefaultStateMatchesTheDocumentedDefaults)
     EXPECT_EQ(state.rendering_create_info.viewMask, 0U);
 }
 
+TEST(PipelineBuilderUnit, SampleCountReachesTheMultisampleState)
+{
+    const GraphicsPipelineState state = PipelineBuilder()
+                                          .setSampleCount(vk::SampleCountFlagBits::e4)
+                                          .setRenderingFormats({ kColor }, kDepth)
+                                          .buildState();
+    EXPECT_EQ(state.multisample_create_info.rasterizationSamples, vk::SampleCountFlagBits::e4);
+    // One shade a pixel and no coverage from alpha, as the Rust renderer's pipelines.
+    EXPECT_EQ(state.multisample_create_info.sampleShadingEnable, VK_FALSE);
+    EXPECT_EQ(state.multisample_create_info.alphaToCoverageEnable, VK_FALSE);
+}
+
 TEST(PipelineBuilderUnit, DynamicCullingAppendsCullModeAndFrontFace)
 {
     const GraphicsPipelineState enabled = PipelineBuilder().setDynamicCulling(true).buildState();
@@ -64,6 +76,37 @@ TEST(PipelineBuilderUnit, DynamicCullingAppendsCullModeAndFrontFace)
 
     const GraphicsPipelineState disabled = PipelineBuilder().setDynamicCulling(false).buildState();
     EXPECT_EQ(disabled.dynamic_states.size(), 2U);
+}
+
+// Asked for by name only: a pipeline that lets the bias float without anyone setting it is undefined behaviour.
+TEST(PipelineBuilderUnit, DynamicDepthBiasAppendsTheBiasAndItsSwitch)
+{
+    const GraphicsPipelineState enabled = PipelineBuilder().setDynamicDepthBias(true).buildState();
+    ASSERT_EQ(enabled.dynamic_states.size(), 4U);
+    EXPECT_EQ(enabled.dynamic_states[2], vk::DynamicState::eDepthBiasEnable);
+    EXPECT_EQ(enabled.dynamic_states[3], vk::DynamicState::eDepthBias);
+    EXPECT_EQ(enabled.rasterizer_create_info.depthBiasEnable, VK_FALSE);
+
+    const GraphicsPipelineState both = PipelineBuilder().setDynamicCulling(true).setDynamicDepthBias(true).buildState();
+    EXPECT_EQ(both.dynamic_states.size(), 6U);
+}
+
+// The wireframe's edges: lines over the drawn faces, from both sides, that never write the depth they test.
+TEST(PipelineBuilderUnit, MatchesWireframePassCallSite)
+{
+    const GraphicsPipelineState state = PipelineBuilder()
+                                          .setTopology(vk::PrimitiveTopology::eLineList)
+                                          .setCullMode(vk::CullModeFlagBits::eNone)
+                                          .setDepthCompareOp(Kataglyphis::kNearerOrLevel)
+                                          .setDepthWrite(false)
+                                          .setRenderingFormats({ kColor }, kDepth)
+                                          .buildState();
+    EXPECT_EQ(state.input_assembly.topology, vk::PrimitiveTopology::eLineList);
+    EXPECT_EQ(state.rasterizer_create_info.cullMode, vk::CullModeFlagBits::eNone);
+    EXPECT_EQ(state.depth_stencil_create_info.depthCompareOp, vk::CompareOp::eGreaterOrEqual);
+    EXPECT_EQ(state.depth_stencil_create_info.depthTestEnable, VK_TRUE);
+    EXPECT_EQ(state.depth_stencil_create_info.depthWriteEnable, VK_FALSE);
+    EXPECT_EQ(state.dynamic_states.size(), 2U);
 }
 
 TEST(PipelineBuilderUnit, AlphaBlendingUsesTheStandardFactors)

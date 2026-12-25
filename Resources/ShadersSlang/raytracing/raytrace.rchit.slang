@@ -5,8 +5,9 @@ import ray_traced;
 import ray_traversal;
 import traced_hit;
 
-// No uniform twin: a device without non-uniform indexing gets no ray tracing (VulkanDevice.cpp).
+// No twins: a device without non-uniform indexing gets no ray tracing (VulkanDevice.cpp).
 export static const bool kUniformTextureIndex = false;
+export static const bool kDrawTextureSet = false;
 
 [vk::binding(sceneUBO_BINDING, 0)] ConstantBuffer<SceneUBO> sceneUBO;
 

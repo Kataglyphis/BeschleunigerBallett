@@ -92,7 +92,10 @@ constexpr vk::DeviceSize texelBytes(vk::Format format)
         || format == vk::Format::eD24UnormS8Uint) {
         return 4;
     }
-    if (format == vk::Format::eR16G16B16A16Sfloat || format == vk::Format::eD32SfloatS8Uint) { return 8; }
+    if (format == vk::Format::eR16G16B16A16Sfloat || format == vk::Format::eR32G32Sfloat
+        || format == vk::Format::eD32SfloatS8Uint) {
+        return 8;
+    }
     if (format == vk::Format::eR32G32B32A32Sfloat) { return 16; }
     return 0;
 }

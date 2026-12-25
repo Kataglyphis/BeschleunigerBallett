@@ -9,6 +9,7 @@ module;
 
 #include <glm/glm.hpp>
 
+#include "renderer/FrameRetireQueue.hpp"
 #include "renderer/TemporalScene.hpp"
 #include "renderer/TemporalView.hpp"
 
@@ -80,12 +81,15 @@ class TemporalStage
 
     void init(const std::shared_ptr<VulkanDevice> &in_device, uint32_t swapchainImages);
     // A set and a uniform buffer per swapchain image, and pictures of the new extent where there are any.
-    void recreateFrameResources(vk::CommandPool commandPool, vk::Extent2D pictureExtent, uint32_t swapchainImages);
+    void recreateFrameResources(const RetireSink &retire,
+      vk::CommandBuffer commandBuffer,
+      vk::Extent2D pictureExtent,
+      uint32_t swapchainImages);
     void shaderHotReload();
 
-    // The pictures exist only while the stage runs. The pool records the one-off clear that leaves them sampleable.
+    // The pictures exist only while the stage runs. `commandBuffer` takes the clear that leaves them sampleable.
     [[nodiscard]] bool hasTargets() const { return mean.pictures[0] != nullptr; }
-    void createTargets(vk::CommandPool commandPool, vk::Extent2D pictureExtent);
+    void createTargets(vk::CommandBuffer commandBuffer, vk::Extent2D pictureExtent);
     // Handed out, so the frames in flight that still read them can finish first, or a screenshot can draw meanwhile.
     [[nodiscard]] Mean takeMean();
     // The motion picture, which a frame that moves something makes again; the frames in flight may still read it.

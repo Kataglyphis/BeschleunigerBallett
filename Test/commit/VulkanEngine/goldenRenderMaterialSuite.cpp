@@ -2,14 +2,21 @@
 
 #include "ScopedDispatchFault.hpp"
 #include "ScopedLogCapture.hpp"
+#include "ScopedTempDir.hpp"
 #include "vulkan_base/PhysicalDeviceChoices.hpp"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
+#include <filesystem>
+#include <fstream>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <thread>
 #include <utility>
+#include <vector>
+#include <vulkan/vulkan.hpp>
 
 #include "GoldenRenderHarness.hpp"
 
@@ -18,11 +25,15 @@ import kataglyphis.vulkan.command_buffer_manager;
 import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.gltf_loader;
 import kataglyphis.vulkan.model;
+import kataglyphis.vulkan.obj_material;
 import kataglyphis.vulkan.renderer;
 import kataglyphis.vulkan.texture;
 import kataglyphis.vulkan.upload_route;
 
 using namespace Kataglyphis::TestSupport::GoldenRender;
+using Kataglyphis::TestSupport::CapturedRecord;
+using Kataglyphis::TestSupport::ScopedLogCapture;
+using Kataglyphis::TestSupport::ScopedTempDir;
 
 namespace {
 
@@ -1489,53 +1500,116 @@ TEST(GoldenRender, MirroredModelKeepsItsWindingAndNormalMapRelief)
 
 namespace {
 
+// A model of the material scene, and what its card shows that the others do not.
+struct PlacedCard
+{
+    std::string name;
+    std::string path;
+    glm::mat4 placement{ 1.0F };
+};
+
+struct MaterialFrame
+{
+    std::string name;
+    std::vector<uint8_t> pixels;
+};
+
 // What one engine run of the material pipelines drew, picked and logged.
 struct MaterialPipelineRun
 {
-    std::vector<std::vector<uint8_t>> frames;
+    std::vector<MaterialFrame> frames;
     Kataglyphis::MaterialTextureIndexing indexing = Kataglyphis::MaterialTextureIndexing::NonUniform;
+    vk::PhysicalDeviceLimits limits{};
+    bool hardwareRayTracing = false;
+    unsigned int punctualCastersAlphaTested = 0;
+    std::vector<CapturedRecord> log;
     int validationErrors = 0;
     bool skipped = false;
 };
 
-// The rig, then a MASK and a BLEND card, each one material per draw; shadowed forward with the prepass, then deferred.
-MaterialPipelineRun render_material_pipelines(const std::string &blendCard, bool forceUniform)
+// The unit card at `x`, `y` in front of the golden view, two units tall.
+glm::mat4 upright_card(float x, float y)
+{ return glm::translate(glm::mat4(1.0F), glm::vec3(x, y, 15.0F)) * glm::scale(glm::mat4(1.0F), glm::vec3(2.0F)); }
+
+// The rig, then each card, shadowed forward with the prepass, then all of them deferred; `knob` is the variable to set.
+MaterialPipelineRun render_material_pipelines(const std::vector<PlacedCard> &cards, const char *knob)
 {
     MaterialPipelineRun run;
-    ScopedEnvVar force("KATAGLYPHIS_FORCE_UNIFORM_TEXTURE_INDEX", forceUniform ? "1" : "");
+    std::optional<ScopedEnvVar> force;
+    if (knob != nullptr) { force.emplace(knob, "1"); }
     ScopedModelOverride rig(SHADOW_RIG_MODEL);
     // Before the harness, so creating the six material pipelines counts too.
     ScopedValidationErrorCounter validation;
+    const ScopedLogCapture log;
     {
         EngineHarness harness;
         if (!Kataglyphis::TestSupport::frameCaptureAvailable(harness)) {
             run.skipped = true;
             return run;
         }
-        run.indexing = harness.renderer->sharedDevice()->materialTextureIndexing();
+        const auto device = harness.renderer->sharedDevice();
+        run.indexing = device->materialTextureIndexing();
+        run.limits = device->getLimits();
+        run.hardwareRayTracing = device->supportsHardwareAcceleratedRRT();
         auto &renderer_vars = harness.useForwardRaster();
         // fs_depth_prepass's pipeline records only with SSAO on.
         renderer_vars.ssao_strength = 0.7F;
-        harness.render_frames(WARMUP_FRAMES);
         uint32_t width = 0;
         uint32_t height = 0;
-        run.frames.push_back(harness.capture_frame(width, height));
-
-        const glm::mat4 blend_placement =
-          glm::translate(glm::mat4(1.0F), glm::vec3(-5.0F, 4.0F, 15.0F)) * glm::scale(glm::mat4(1.0F), glm::vec3(2.0F));
-        EXPECT_TRUE(harness.renderer->addModel(MASK_CARD_MODEL, panel_free_card_placement()).has_value())
-          << "adding the MASK card failed";
-        EXPECT_TRUE(harness.renderer->addModel(blendCard, blend_placement).has_value())
-          << "adding the BLEND card failed";
-        for (const RasterizationMode mode : { RasterizationMode::Forward, RasterizationMode::Deferred }) {
-            renderer_vars.rasterizationMode = mode;
+        harness.render_frames(WARMUP_FRAMES);
+        run.frames.push_back({ "forward before the cards", harness.capture_frame(width, height) });
+        for (const PlacedCard &card : cards) {
+            EXPECT_TRUE(harness.renderer->addModel(card.path, card.placement).has_value())
+              << "adding " << card.name << " failed";
             harness.render_frames(SETTLE_FRAMES);
-            run.frames.push_back(harness.capture_frame(width, height));
+            run.frames.push_back({ "forward with " + card.name, harness.capture_frame(width, height) });
         }
+        run.punctualCastersAlphaTested = harness.renderer->punctualCastersAlphaTested();
+        renderer_vars.rasterizationMode = RasterizationMode::Deferred;
+        harness.render_frames(SETTLE_FRAMES);
+        run.frames.push_back({ "deferred", harness.capture_frame(width, height) });
         EXPECT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost drawing the material pipelines.";
     }
     run.validationErrors = validation.errorCount();
+    run.log = log.records();
     return run;
+}
+
+// Every frame of `twins` is byte for byte the default shaders' one, and every card shows in its frame.
+void expect_the_default_frames(const MaterialPipelineRun &defaults, const MaterialPipelineRun &twins)
+{
+    EXPECT_EQ(defaults.validationErrors, 0) << "the default material pipelines logged an error";
+    EXPECT_EQ(twins.validationErrors, 0) << "creating or drawing the twins' pipelines logged an error";
+    ASSERT_EQ(twins.frames.size(), defaults.frames.size());
+    const auto differing = [](const std::vector<uint8_t> &a, const std::vector<uint8_t> &b) {
+        std::size_t count = 0;
+        for (std::size_t pixel = 0; pixel < a.size() / 4U; ++pixel) {
+            if (channel_delta(a, b, pixel) != 0) { ++count; }
+        }
+        return count;
+    };
+    for (std::size_t frame = 0; frame < defaults.frames.size(); ++frame) {
+        const MaterialFrame &expected = defaults.frames[frame];
+        ASSERT_FALSE(expected.pixels.empty()) << expected.name;
+        ASSERT_EQ(twins.frames[frame].pixels.size(), expected.pixels.size()) << expected.name;
+        EXPECT_EQ(differing(twins.frames[frame].pixels, expected.pixels), 0U)
+          << expected.name << ": the twins drew pixels unlike the default material shaders";
+        if (frame == 0 || frame + 1U == defaults.frames.size()) { continue; }
+        // Control: the card reaches the compared pixels, so a twin that samples nothing would show.
+        EXPECT_GT(differing(defaults.frames[frame - 1U].pixels, expected.pixels), 200U)
+          << expected.name << ": the card did not change the frame";
+    }
+}
+
+// The MASK card blended, with a texel of its own: a twin that sampled the MASK card's slot would draw the wrong colour.
+std::optional<GltfVariant> write_blend_card(const char *file_name)
+{
+    return write_gltf_variant(MASK_CARD_MODEL, file_name, [](nlohmann::json &gltf) {
+        gltf["images"][0]["uri"] = TILTED_NORMAL_PNG;
+        gltf["materials"][0]["pbrMetallicRoughness"]["baseColorFactor"] = { 1.0, 1.0, 1.0, 0.5 };
+        gltf["materials"][0]["alphaMode"] = "BLEND";
+        gltf["materials"][0].erase("alphaCutoff");
+    });
 }
 
 }// namespace
@@ -1546,46 +1620,105 @@ TEST(GoldenRender, UniformIndexTwinsDrawTheDefaultFramesWhenEachDrawHasOneMateri
     SKIP_WITHOUT_GPU();
     using Kataglyphis::MaterialTextureIndexing;
 
-    const auto blend_card =
-      write_gltf_variant(MASK_CARD_MODEL, "kataglyphis_blend_texture_card.gltf", [](nlohmann::json &gltf) {
-          // A texel of its own, so a twin that sampled the MASK card's slot would draw the wrong colour.
-          gltf["images"][0]["uri"] = TILTED_NORMAL_PNG;
-          gltf["materials"][0]["pbrMetallicRoughness"]["baseColorFactor"] = { 1.0, 1.0, 1.0, 0.5 };
-          gltf["materials"][0]["alphaMode"] = "BLEND";
-          gltf["materials"][0].erase("alphaCutoff");
-      });
+    const auto blend_card = write_blend_card("kataglyphis_blend_texture_card.gltf");
     ASSERT_TRUE(blend_card.has_value()) << "could not write the BLEND twin of " << MASK_CARD_MODEL;
+    const std::vector<PlacedCard> cards = { { "the MASK card", MASK_CARD_MODEL, panel_free_card_placement() },
+        { "the BLEND card", blend_card->string(), upright_card(5.0F, 1.6F) } };
 
-    const MaterialPipelineRun defaults = render_material_pipelines(blend_card->string(), false);
+    const MaterialPipelineRun defaults = render_material_pipelines(cards, nullptr);
     if (defaults.skipped) { GTEST_SKIP() << "frame capture is unsupported here"; }
     if (defaults.indexing != MaterialTextureIndexing::NonUniform) {
         GTEST_SKIP() << "this device has no default material shaders to compare the twins against";
     }
-    const MaterialPipelineRun twins = render_material_pipelines(blend_card->string(), true);
+    const MaterialPipelineRun twins = render_material_pipelines(cards, "KATAGLYPHIS_FORCE_UNIFORM_TEXTURE_INDEX");
     ASSERT_FALSE(twins.skipped);
     ASSERT_EQ(twins.indexing, MaterialTextureIndexing::Uniform)
       << "KATAGLYPHIS_FORCE_UNIFORM_TEXTURE_INDEX did not pick the *_uniform_index twins";
-    EXPECT_EQ(defaults.validationErrors, 0) << "the default material pipelines logged an error";
-    EXPECT_EQ(twins.validationErrors, 0) << "creating or drawing the twins' pipelines logged an error";
+    expect_the_default_frames(defaults, twins);
+}
 
-    constexpr std::array<const char *, 3> kFrames = { "forward before the cards", "forward", "deferred" };
-    ASSERT_EQ(defaults.frames.size(), kFrames.size());
-    ASSERT_EQ(twins.frames.size(), kFrames.size());
-    const auto differing = [](const std::vector<uint8_t> &a, const std::vector<uint8_t> &b) {
-        std::size_t count = 0;
-        for (std::size_t pixel = 0; pixel < a.size() / 4U; ++pixel) {
-            if (channel_delta(a, b, pixel) != 0) { ++count; }
-        }
-        return count;
-    };
-    for (std::size_t frame = 0; frame < kFrames.size(); ++frame) {
-        ASSERT_FALSE(defaults.frames[frame].empty()) << kFrames[frame];
-        ASSERT_EQ(twins.frames[frame].size(), defaults.frames[frame].size()) << kFrames[frame];
-        EXPECT_EQ(differing(twins.frames[frame], defaults.frames[frame]), 0U)
-          << kFrames[frame] << ": the twins drew pixels unlike the default material shaders";
+// The knob leaves v3dv's missing features off at device creation, so the validation layer reports any use of them.
+TEST(GoldenRender, ADeviceWithARaspberryPi5sLimitsDrawsTheDefaultFrames)
+{
+    SKIP_WITHOUT_GPU();
+    using Kataglyphis::MaterialTextureIndexing;
+
+    // A point light in front of the MASK card, so a cube shadow map draws its cut-out too.
+    const auto mask_card =
+      write_gltf_variant(MASK_CARD_MODEL, "kataglyphis_draw_set_mask_card.gltf", [](nlohmann::json &gltf) {
+          gltf["extensionsUsed"].push_back("KHR_lights_punctual");
+          gltf["extensions"]["KHR_lights_punctual"]["lights"].push_back(
+            { { "type", "point" }, { "intensity", 60.0 }, { "range", 20.0 } });
+          gltf["nodes"].push_back({ { "translation", { 0.0, 0.5, 1.0 } },
+            { "extensions", { { "KHR_lights_punctual", { { "light", 0 } } } } } });
+          gltf["scenes"][0]["nodes"].push_back(1);
+      });
+    ASSERT_TRUE(mask_card.has_value()) << "could not write the lit twin of " << MASK_CARD_MODEL;
+    const auto blend_card = write_blend_card("kataglyphis_draw_set_blend_card.gltf");
+    ASSERT_TRUE(blend_card.has_value()) << "could not write the BLEND twin of " << MASK_CARD_MODEL;
+    // Five slots with five unlike images, so a set that swapped two of its textures would show.
+    const auto every_slot_card =
+      write_gltf_variant(NORMAL_MAP_CARD_MODEL, "kataglyphis_draw_set_every_slot_card.gltf", [](nlohmann::json &gltf) {
+          gltf["images"] = nlohmann::json::array();
+          gltf["textures"] = nlohmann::json::array();
+          for (const char *image : { TILTED_TWO_CHANNEL_NORMAL_PNG,
+                 TILTED_NORMAL_PNG,
+                 TILTED_AGAINST_BITANGENT_PNG,
+                 WHITE_BLACK_PNG,
+                 ZERO_ROUGHNESS_PNG }) {
+              gltf["textures"].push_back({ { "source", gltf["images"].size() }, { "sampler", 0 } });
+              gltf["images"].push_back({ { "uri", image } });
+          }
+          nlohmann::json &material = gltf["materials"][0];
+          material["pbrMetallicRoughness"]["baseColorTexture"]["index"] = 0;
+          material["normalTexture"]["index"] = 1;
+          material["pbrMetallicRoughness"]["metallicRoughnessTexture"]["index"] = 2;
+          material["emissiveTexture"]["index"] = 3;
+          material["emissiveFactor"] = { 0.2, 0.2, 0.2 };
+          material["occlusionTexture"]["index"] = 4;
+      });
+    ASSERT_TRUE(every_slot_card.has_value()) << "could not write the card with every slot";
+    // map_d is the one slot glTF has not: a white card cut out by a picture's red channel.
+    const ScopedTempDir obj_dir("draw_set_map_d");
+    std::error_code copy_error;
+    std::filesystem::copy_file(
+      sceneConfig::resolveModelPath("Textures/one_white_pixel_tex.png"), obj_dir.path() / "base.png", copy_error);
+    ASSERT_FALSE(copy_error) << copy_error.message();
+    std::filesystem::copy_file(sceneConfig::resolveModelPath("Models/VikingRoom/textures/viking_room.png"),
+      obj_dir.path() / "mask.png",
+      copy_error);
+    ASSERT_FALSE(copy_error) << copy_error.message();
+    std::ofstream(obj_dir.path() / "card.mtl") << "newmtl cutout\nKd 1 1 1\nmap_Kd base.png\nmap_d mask.png\n";
+    std::ofstream(obj_dir.path() / "card.obj")
+      << "mtllib card.mtl\nv -0.5 -0.5 0\nv 0.5 -0.5 0\nv 0.5 0.5 0\nv -0.5 0.5 0\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\n"
+         "vn 0 0 1\nusemtl cutout\nf 1/1/1 2/2/1 3/3/1\nf 1/1/1 3/3/1 4/4/1\n";
+
+    const std::vector<PlacedCard> cards = { { "the MASK card", mask_card->string(), panel_free_card_placement() },
+        { "the BLEND card", blend_card->string(), upright_card(5.0F, 1.6F) },
+        { "the card with every slot", every_slot_card->string(), upright_card(5.0F, 6.4F) },
+        { "the map_d card", (obj_dir.path() / "card.obj").string(), upright_card(2.6F, 6.4F) } };
+
+    const MaterialPipelineRun defaults = render_material_pipelines(cards, nullptr);
+    if (defaults.skipped) { GTEST_SKIP() << "frame capture is unsupported here"; }
+    if (defaults.indexing != MaterialTextureIndexing::NonUniform) {
+        GTEST_SKIP() << "this device has no default material shaders to compare the twins against";
     }
-    // Control: the textured cards reach the compared pixels, so a twin that samples nothing would show.
-    EXPECT_GT(differing(defaults.frames[0], defaults.frames[1]), 200U) << "the cards did not change the frame";
+    const MaterialPipelineRun limited = render_material_pipelines(cards, "KATAGLYPHIS_FORCE_V3DV_LIMITS");
+    ASSERT_FALSE(limited.skipped);
+    ASSERT_EQ(limited.indexing, MaterialTextureIndexing::DrawSet)
+      << "KATAGLYPHIS_FORCE_V3DV_LIMITS did not pick the *_draw_textures twins";
+    EXPECT_EQ(limited.limits.maxPerStageDescriptorSampledImages, 16U);
+    EXPECT_EQ(limited.limits.maxPerStageDescriptorSamplers, 24U);
+    EXPECT_FALSE(limited.hardwareRayTracing) << "ray tracing needs the texture arrays, which this device has not";
+    EXPECT_TRUE(std::any_of(limited.log.begin(),
+      limited.log.end(),
+      [](const CapturedRecord &record) {
+          return record.level == spdlog::level::info && record.text.contains("no map is dropped");
+      }))
+      << "the log does not say what the passes bind of the device's 16 images and 24 samplers";
+    EXPECT_GT(defaults.punctualCastersAlphaTested, 0U) << "no cube shadow map drew a cut-out - did the light move?";
+    EXPECT_EQ(limited.punctualCastersAlphaTested, defaults.punctualCastersAlphaTested);
+    expect_the_default_frames(defaults, limited);
 }
 
 // Every texture paid a staging buffer and a fence-waited submit of its own; a model's now share the staging ring's one.
@@ -1628,7 +1761,7 @@ TEST(Integration, AModelsTexturesUploadThroughOneStagingRingSubmit)
     model->cleanUp();
 }
 
-// Each mesh paid a staging buffer and four fence-waited submits: one per vertex, index, material-id and material buffer.
+// Each mesh paid a staging buffer and a fence-waited submit per buffer, and held its own copy of the model's materials.
 TEST(Integration, AModelsMeshesUploadInTheSubmitItsTexturesTake)
 {
     SKIP_WITHOUT_GPU();
@@ -1668,10 +1801,66 @@ TEST(Integration, AModelsMeshesUploadInTheSubmitItsTexturesTake)
           << "mesh " << mesh << " has no index buffer";
         if (device->supportsBufferDeviceAddress()) {
             EXPECT_NE(description.vertex_address, 0U) << "mesh " << mesh << "'s vertex address is unset";
+            EXPECT_NE(description.material_address, 0U) << "mesh " << mesh << "'s material address is unset";
+            EXPECT_EQ(description.material_address, model->getMesh(0)->getObjectDescription().material_address)
+              << "mesh " << mesh << " holds a copy of the model's materials";
         }
     }
     model->cleanUp();
 }
+
+#ifndef NDEBUG
+// One past a mesh's last material lay in the next mesh's vertices, a read GPU-AV has nothing to say about.
+TEST(Integration, NoBufferStartsWithinAMaterialOfAMaterialsBuffersEnd)
+{
+    SKIP_WITHOUT_GPU();
+
+    constexpr std::size_t kMeshes = 4;
+    const auto cubes = write_gltf_variant(
+      "Models/GltfTest/cube_textured.gltf", "kataglyphis_four_mesh_gap_cube.gltf", [](nlohmann::json &gltf) {
+          const nlohmann::json primitive = gltf["meshes"][0]["primitives"][0];
+          for (std::size_t copy = 1; copy < kMeshes; ++copy) { gltf["meshes"][0]["primitives"].push_back(primitive); }
+      });
+    ASSERT_TRUE(cubes.has_value()) << "could not write the four-mesh cube";
+
+    ScopedModelOverride rig(SHADOW_RIG_MODEL);
+    EngineHarness harness;
+    const std::shared_ptr<Kataglyphis::VulkanDevice> device = harness.renderer->sharedDevice();
+    if (!device->supportsBufferDeviceAddress()) { GTEST_SKIP() << "the device gives buffers no address"; }
+    vk::CommandPoolCreateInfo pool_info{};
+    pool_info.flags = vk::CommandPoolCreateFlagBits::eResetCommandBuffer;
+    pool_info.queueFamilyIndex = static_cast<uint32_t>(device->getQueueFamilies().graphics_family);
+    auto [pool_result, pool] = device->getLogicalDevice().createCommandPoolUnique(pool_info);
+    ASSERT_EQ(pool_result, vk::Result::eSuccess);
+
+    Kataglyphis::GltfLoader loader(device, pool.get());
+    ASSERT_TRUE(loader.parseCpu(cubes->string())) << "the four-mesh cube did not parse";
+    // The upload empties the loader.
+    const std::size_t materials = loader.getMaterials().size();
+    ASSERT_GT(materials, 0U);
+    const std::shared_ptr<Kataglyphis::Model> model = loader.uploadParsed();
+    ASSERT_NE(model, nullptr) << "the four-mesh cube did not upload";
+    ASSERT_EQ(model->getMeshCount(), kMeshes) << "the variant does not hold four meshes";
+    std::vector<std::uint64_t> starts;
+    for (std::size_t mesh = 0; mesh < kMeshes; ++mesh) {
+        const auto &description = model->getMesh(mesh)->getObjectDescription();
+        starts.insert(starts.end(),
+          { description.vertex_address,
+            description.index_address,
+            description.material_index_address,
+            description.material_address });
+    }
+    for (std::size_t mesh = 0; mesh < kMeshes; ++mesh) {
+        const std::uint64_t end =
+          model->getMesh(mesh)->getObjectDescription().material_address + materials * sizeof(ObjMaterial);
+        for (const std::uint64_t start : starts) {
+            EXPECT_FALSE(start >= end && start < end + sizeof(ObjMaterial))
+              << "a buffer starts " << start - end << " bytes behind mesh " << mesh << "'s materials";
+        }
+    }
+    model->cleanUp();
+}
+#endif
 
 // Each fill was fence-waited on the graphics queue, so a load waited out the frames in flight ahead of it.
 TEST(Integration, AModelUploadSubmitsWithoutTheCpuWaitingForTheGpu)

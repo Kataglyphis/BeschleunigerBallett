@@ -39,7 +39,7 @@ clip at speed 1. One clock poses every model of the scene; a model without that 
 3. The path tracer starts its mean over, since the samples so far show another pose. Hold the clip to let it settle.
 
 **A traced frame updates the acceleration structures, a raster frame does not.** `BlasParts.hpp` gives a model one BLAS
-for its still meshes, compacted once, and one for its rig parts, built with `eAllowUpdate` and never compacted. A raster
+for its still meshes (and one per [run of places](model-loading.md#a-mesh-with-several-places)), compacted once, and one for its rig parts, built with `eAllowUpdate` and never compacted. A raster
 frame leaves the second one behind, and the next traced frame catches up with one update, whatever was posed between
 them. Nothing is built anew, and nothing waits for the GPU.
 

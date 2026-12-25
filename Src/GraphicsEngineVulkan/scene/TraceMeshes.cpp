@@ -88,11 +88,16 @@ std::unique_ptr<TraceMeshes>
     std::unique_ptr<TraceMeshes> meshes(new TraceMeshes(device));
     const ox::TraceMesh &still = *parsed.held->still;
     if (traceable(still, "still")) {
-        meshes->still = placementOf(still);
-        meshes->still.nodes =
+        const UploadBatch::StagedStorage nodes =
           batch.stageStorage(meshes->stillNodes, "trace nodes", std::as_bytes(view(still.node_bytes())));
-        meshes->still.triangles =
+        const UploadBatch::StagedStorage triangles =
           batch.stageStorage(meshes->stillTriangles, "trace triangles", std::as_bytes(view(still.triangle_bytes())));
+        // A tree of undefined nodes could keep a ray walking for ever.
+        if (nodes.written && triangles.written) {
+            meshes->still = placementOf(still);
+            meshes->still.nodes = nodes.address;
+            meshes->still.triangles = triangles.address;
+        }
     }
     const ox::TraceMesh &moving = *parsed.held->moving;
     if (traceable(moving, "moving")) { meshes->moving = std::make_unique<Moving>(moving.another_mesh()); }

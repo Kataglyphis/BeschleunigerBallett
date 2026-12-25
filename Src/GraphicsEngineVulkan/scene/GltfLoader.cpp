@@ -17,6 +17,7 @@ module;
 
 #include <glm/glm.hpp>
 
+#include "scene/MeshInstances.hpp"
 #include "scene/TextureFit.hpp"
 #include "shared/util/environment.hpp"
 #include "spdlog/spdlog.h"
@@ -84,6 +85,7 @@ void GltfLoader::adoptParsed(GltfLoader &&other)
     textureSamplerDescs = std::move(other.textureSamplerDescs);
     textureSrgb = std::move(other.textureSrgb);
     meshRanges = std::move(other.meshRanges);
+    instances = std::move(other.instances);
     punctualLights = std::move(other.punctualLights);
     sun = other.sun;
     metadata = std::move(other.metadata);
@@ -104,14 +106,17 @@ std::shared_ptr<Model> GltfLoader::uploadParsed()
     // Every slot and every mesh buffer through one staging ring; `staged` holds still until the batch has written it.
     std::size_t upload_bytes = 0;
     for (const ParsedTexture &parsed : textures) { upload_bytes += parsed.data.size(); }
-    // Each mesh carries the whole materials array.
     const std::span<const unsigned int> mesh_indices = getIndices();
     const std::span<const unsigned int> mesh_material_indices = getMaterialIndices();
     const std::size_t mesh_count = std::max<std::size_t>(meshRanges.size(), 1);
     upload_bytes += vertices.size_bytes() + mesh_indices.size_bytes() + mesh_material_indices.size_bytes()
-                    + materials.size() * sizeof(ObjMaterial) * mesh_count;
-    // Every upload's start is aligned in the ring: four buffers per mesh, one chain per texture, and the rig's.
-    std::size_t uploads = textures.size() + 4 * mesh_count;
+                    + materials.size() * sizeof(ObjMaterial);
+    // Every upload's start is aligned in the ring: three per mesh, the materials, one per texture, and the rig's.
+    std::size_t uploads = textures.size() + 3 * mesh_count + 1;
+    if (!instances.empty()) {
+        upload_bytes += instances.size() * kInstanceRowsBytes;
+        ++uploads;
+    }
     if (rig != nullptr) {
         upload_bytes += ModelRig::uploadBytes(*rig);
         uploads += ModelRig::kUploads;
@@ -139,7 +144,9 @@ std::shared_ptr<Model> GltfLoader::uploadParsed()
                             ? 1
                             : 0;
         }
-        // One mesh per glTF primitive; each shares the full materials array (materialIndex keeps original indices).
+        // Before the meshes, which view the model's places.
+        if (!instances.empty()) { model->setInstances(instances, batch); }
+        // One mesh per glTF primitive; all read the model's one material buffer by its original indices.
         addMeshesForRangesInPlace(
           *model, device, command_pool, vertices, mesh_indices, mesh_material_indices, materials, meshRanges, batch);
         if (rig != nullptr) { model->setRig(ModelRig::upload(device, *rig, batch)); }
@@ -160,11 +167,13 @@ std::shared_ptr<Model> GltfLoader::uploadParsed()
         spdlog::info("GltfLoader: {} of {} textures uploaded as stored blocks.", block_textures, textures.size());
     }
     ensureAtLeastOneTexture(*model, device, command_pool);
+    model->createDrawTextureSets();
 
     model->setPunctualLights(punctualLights);
     model->setSun(sun);
     model->setMetadata(metadata);
     model->setSkyOccluders(skyOccluders);
+    model->setPicker(picker);
     return model;
 }
 
@@ -178,6 +187,7 @@ void GltfLoader::clearParsed()
     textureSamplerDescs.clear();
     textureSrgb.clear();
     meshRanges.clear();
+    instances.clear();
     punctualLights.clear();
     sun.reset();
     metadata = {};

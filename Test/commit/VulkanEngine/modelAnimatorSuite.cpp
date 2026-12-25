@@ -130,10 +130,11 @@ TEST_F(ModelAnimatorUnit, TheClipsAndTheMeshesTheyMoveCrossTheBridge)
     EXPECT_FLOAT_EQ(rig().clips[kMirrorClip].durationS, 1.0F);
 
     // The posed meshes are the model's last ones: what no clip moves keeps its own acceleration structure.
-    ASSERT_EQ(loader.getMeshRanges().size(), 5U);
+    ASSERT_EQ(loader.getMeshRanges().size(), 4U);
+    EXPECT_EQ(loader.getMeshRanges()[0].instanceCount, 2U) << "the floor and the wall are one mesh";
     std::size_t rig_vertices = 0;
     for (std::size_t i = 0; i < rig().parts.size(); ++i) {
-        EXPECT_EQ(rig().parts[i].mesh, 2U + i);
+        EXPECT_EQ(rig().parts[i].mesh, 1U + i);
         EXPECT_EQ(rig().parts[i].firstVertex, rig_vertices);
         rig_vertices += vertexCount(rig().parts[i]);
     }
