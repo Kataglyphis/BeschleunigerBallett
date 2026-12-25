@@ -1949,6 +1949,8 @@ TEST(GoldenRender, LayersInAUniformSkyReturnTheirAlbedoInEveryMode)
           rgb_of(layered.out["sheen_albedo"]) * layered.of("coat_transmission") + glm::dvec3(layered.of("coat_albedo"));
         nlohmann::json material = layered_material(layered.in);
         material["pbrMetallicRoughness"]["baseColorFactor"] = { 1.0, 1.0, 1.0, 1.0 };
+        // Only a whole metal or none sends all of a white sky back; a blend's mirror takes light that nothing scatters.
+        material["pbrMetallicRoughness"]["metallicFactor"] = std::round(layered.in["metallic"][0].get<double>());
         const bool stretched = layered.in["lobes"][2].get<double>() > 0.0;
         // The shaders take a stretched lobe's energy from 32 samples, which miss by up to 0.007.
         const double tolerance = stretched ? 0.015 : 0.01;
