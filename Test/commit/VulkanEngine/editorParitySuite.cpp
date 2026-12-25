@@ -102,6 +102,32 @@ TEST(CommandLineUnit, AnExistingModelIsTheStartupModel)
     EXPECT_TRUE(std::filesystem::path(given.model).is_absolute()) << "outside Resources/ the model stays absolute";
 }
 
+// Rust's viewer spells its flags with dashes, abseil's names cannot: both spellings reach the same flag.
+TEST(CommandLineUnit, AFlagMayBeSpeltWithDashes)
+{
+    std::vector<std::string> arguments = { "my-program",
+        "--no-preferences",
+        "--check_resources",
+        "--view=my-views/the-scene.json#a-b",
+        "my-scene.glb",
+        "-v",
+        "--",
+        "--no-flag" };
+    std::vector<char *> given;
+    given.reserve(arguments.size());
+    for (std::string &argument : arguments) { given.push_back(argument.data()); }
+    Kataglyphis::takeDashedFlags(given);
+    EXPECT_EQ(arguments,
+      (std::vector<std::string>{ "my-program",
+        "--no_preferences",
+        "--check_resources",
+        "--view=my-views/the-scene.json#a-b",
+        "my-scene.glb",
+        "-v",
+        "--",
+        "--no-flag" }));
+}
+
 // A file that is not there, or not a model, is reported and the start goes on without it, as Rust's chain does.
 TEST(CommandLineUnit, AMissingOrUnusableFileIsReportedAndNotLoaded)
 {

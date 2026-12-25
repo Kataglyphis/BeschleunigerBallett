@@ -32,6 +32,7 @@ import kataglyphis.vulkan.render_settings;
 import kataglyphis.vulkan.renderer;
 import kataglyphis.vulkan.renderer_host;
 import kataglyphis.vulkan.scene;
+import kataglyphis.vulkan.user_settings;
 import kataglyphis.vulkan.window;
 
 Kataglyphis::App::App() = default;
@@ -79,6 +80,9 @@ auto Kataglyphis::App::run(const AppOptions &options) -> AppOutcome
         std::ignore = Kataglyphis::applyStartupQualityPreset(
           device->adapters(), device->adapterInUse(), settings.renderer, settings.scene);
     }
+    // The file the Rust viewer keeps them in too; they go over the preset.
+    Kataglyphis::UserPreferences preferences{ Kataglyphis::userSettingsFolder() };
+    Kataglyphis::startWithPreferences(preferences, options.takeUserDefaults, settings, *gui, renderer_host.renderer());
     // The app steers the scale, as Rust's does; the renderer only reads it.
     Kataglyphis::AutoRenderScale auto_render_scale;
 
@@ -98,6 +102,7 @@ auto Kataglyphis::App::run(const AppOptions &options) -> AppOutcome
 
         //// retrieve updates from the UI
         Kataglyphis::renderEditor(*gui, *scene, *camera, *window);
+        Kataglyphis::keepPreferences(preferences, settings, *gui, vulkan_renderer);
         // After the editor, so a clip picked or a time dragged this frame is what plays on.
         settings.scene.animation =
           Kataglyphis::advancedClock(settings.scene.animation, feedback.animationClips, delta_time);

@@ -118,7 +118,7 @@ renderers show the credit in the library row's tooltip and, once loaded, in Abou
 ## Running the engine
 
 ```text
-BeschleunigerBallett [model] [--view=<file>#<name>] [--adapter=<name>] [--gpu=auto|dedicated|integrated] [--check_resources] [--version] [--help]
+BeschleunigerBallett [model] [--view=<file>#<name>] [--adapter=<name>] [--gpu=auto|dedicated|integrated] [--no-preferences] [--check_resources] [--version] [--help]
 ```
 
 - `model`: a `.gltf`, `.glb` or `.obj` to start with, ahead of `KATAGLYPHIS_MODEL_OVERRIDE` and the
@@ -136,6 +136,8 @@ BeschleunigerBallett [model] [--view=<file>#<name>] [--adapter=<name>] [--gpu=au
 - `--gpu`: without `--adapter`, or when it matches nothing, the best usable device of that type, else
   the best usable one. Automatically a CPU device such as llvmpipe or lavapipe comes last; `--adapter`
   can still pick it.
+- `--no-preferences`: start without [your own defaults](#your-own-defaults-and-undo). A flag may be written with dashes or
+  underscores.
 - The Renderer tab's ADAPTER section lists every device with its type and, for one the renderer cannot
   use, what it lacks. **Use** moves the renderer there while the program runs. The scene, the camera, the
   clip's time and every setting stay. The scene's files are read once more while the old adapter draws on.
@@ -171,6 +173,8 @@ scene only, with the Rust editor's speeds:
 | Left drag | Orbit around the target: a point ahead, as deep as the scene's centre |
 | Left click | Pick a part of the model: a box marks it, and its handles move and turn the whole model |
 | Wheel | Zoom in and out, a tenth of the distance per notch |
+| Ctrl Z | Take the last change back |
+| Ctrl Y | Make that change again |
 | ESC | Leave the focused panel; pressed again, quit |
 | F1 | Show or hide the editor |
 | F5 | Reload all shaders |
@@ -190,6 +194,22 @@ after the model's folder and file, in small letters. The scene Sponza/Sponza has
 reads and writes the same files. In a file, a view without a `sun` or a `mode` leaves that as it is, and
 `seconds` sets how long a flight takes to reach the view. A file that does not read is reported in the status bar and
 never written over.
+
+### Your own defaults and undo
+
+"Save as my defaults" in the View menu keeps every setting that belongs to no scene, the docks and the UI's scale. The
+next start takes them up, and "Forget my defaults" removes them. Nothing is saved by itself. Left out are the model's
+place, its clip, the render mode, the debug view, the camera, the shadows' distance and the white furnace. A scene that
+brings its own sun still sets it.
+
+The file is kataglyphis/preferences.json (generated, not in the tree) below `%APPDATA%` on Windows, and below
+`$XDG_CONFIG_HOME` or `~/.config` elsewhere. The Rust viewer reads and writes the same one. Settings that only one of
+the two has stay in the file.
+`--no-preferences` starts without it. A file that does not read is reported in the status bar, and replaced only when
+you ask twice. The tests never read it.
+
+Ctrl+Z takes the last change of a setting or of the model's place back, and Ctrl+Y makes it again. So do Ctrl+Shift+Z
+and the Edit menu. A drag is one step. The camera and a playing clip are none. Another scene starts the steps over.
 
 ## Linux Workflow
 

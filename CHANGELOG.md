@@ -12,6 +12,16 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Added (2026-12-25, your own defaults and undo)
+
+- **"Save as my defaults" in the View menu keeps the settings for the next start**, with the docks and the UI's scale;
+  "Forget my defaults" removes them. Nothing is saved by itself. The Rust viewer reads and writes the same
+  `kataglyphis/preferences.json`, and a setting only one of the two has stays in it. `--no-preferences` starts without
+  the file ([Your own defaults and undo](docs/source/getting_started.md#your-own-defaults-and-undo)).
+- **Ctrl+Z and Ctrl+Y take a change of the settings or of the model's place back and make it again**, as in the Rust
+  editor and with its code. The new Edit menu does the same. A drag is one step.
+- A flag may be written with dashes, as the Rust viewer's are: `--no-preferences` is `--no_preferences`.
+
 ### Changed (2026-12-25, traced textures as sharp as their rays)
 
 - **The ray tracer and the path tracer read a texture at the level its ray is wide, not always at the finest one.** A far

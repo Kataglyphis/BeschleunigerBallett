@@ -41,6 +41,8 @@
   {"test": "Integration.AReplacedModelOutlivesTheFramesInFlightThatDrewIt", "reason": "Vulkan only: a replaced model outlives the frames in flight that drew it"},
   {"test": "Integration.TheFlySpeedSetsTheCamerasTravelPerSecond", "reason": "gap: Camera tab fly speed sets the travel per second"},
   {"test": "Integration.FrameTheSceneReturnsToTheStartViewAndRefitsTheFlySpeed", "reason": "gap: Frame the scene returns to the start view and refits the fly speed (src unit test: src/app/scenes.rs::a_library_row_loads_off_the_frame_at_its_camera_and_frame_scene_returns_there)"},
+  {"test": "Integration.TheViewMenuKeepsTheSettingsForTheNextStart", "twin": "src/app/preferences.rs::what_the_user_saves_is_the_next_runs_start_until_they_forget_it"},
+  {"test": "Integration.CtrlZTakesTheLastChangeBackAndCtrlYMakesItAgain", "twin": "src/app/tools.rs::a_change_is_taken_back_and_made_again_and_a_playing_clip_is_none"},
   {"test": "Integration.TheCameraTabSavesShowsFliesThroughAndRemovesViews", "twin": "src/app/views.rs::a_flight_runs_from_the_first_view_to_the_last_and_ends_there"},
   {"test": "Integration.AStartViewWaitsForItsSceneAndAnUnreadableFileIsReported", "twin": "src/app/views.rs::a_view_asked_for_at_the_start_waits_for_its_scene"},
   {"test": "Integration.TheModelTabListsTheClipsAndSteersTheirClock", "reason": "gap: Model tab lists the clips and steers their clock (src unit test: src/ui/editor/tests/settings.rs::the_model_tab_steers_the_scenes_clips_and_hides_for_a_still_one)"},

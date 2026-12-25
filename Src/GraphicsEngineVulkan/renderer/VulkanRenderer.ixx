@@ -186,6 +186,8 @@ class VulkanRenderer
         output.notice = std::move(text);
         output.noticeKind = kind;
     }
+    // Rust's Notice::Error, the same line in red, for the header templates of app/, which cannot name the kind.
+    void setErrorNotice(std::string text) { setNotice(std::move(text), NoticeKind::Error); }
 
     // Keeps each scene's saved views as `<folder>/<scene>.json` from now on; without a folder they end with the run.
     void keepViewsIn(const std::filesystem::path &folder);
