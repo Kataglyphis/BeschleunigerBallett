@@ -59,7 +59,7 @@ configure extracts the two the code, the tests and the packages read (`crytek-sp
 `~/.cache/kataglyphis-assets`). The fetcher is ANTfrastructure's Python script, so the configure
 needs Python 3.12 or newer on `PATH` (`python` on Windows, `python3` elsewhere).
 
-- `-DKATAGLYPHIS_FETCH_ALL_ASSETS=ON` fetches every locked scene (all seventeen), for the model picker.
+- `-DKATAGLYPHIS_FETCH_ALL_ASSETS=ON` fetches every locked scene (all sixteen), for the model picker.
 - `cmake -P cmake/FetchAssets.cmake` fetches without configuring (add the same `-D` before `-P` for all).
 - The skybox comes the same way: `Resources/skyboxes.lock` pins AssetANT's CC0 `kloofendal_43d_clear_puresky`, which every
   fetch extracts into `Resources/Textures/Skybox`. Without it the engine draws OxidANT's procedural sky
@@ -109,7 +109,7 @@ renderers show the credit in the library row's tooltip and, once loaded, in Abou
 | `crytek-sponza` | AssetANT; fetched by default and installed with the packages | CC BY 3.0: © 2010 Frank Meinl, Crytek, after Marko Dabrovic's Sponza; corrections by Morgan McGuire |
 | `Dinosaurs` | AssetANT; fetched by default | unknown; the Triceratops mesh is named after joel3d.com |
 | `Sulo` | AssetANT; `KATAGLYPHIS_FETCH_ALL_ASSETS` | modelled by [Sulo456](https://github.com/Sulo456), published with his permission |
-| `Colosseum-gltf`, `Colosseum-ktx2`, `Colosseum-web` | AssetANT; `KATAGLYPHIS_FETCH_ALL_ASSETS`, and the docs build fetches `Colosseum-web` for the WebGPU demo | CC BY 4.0: Colosseum by [Sulo456](https://github.com/Sulo456), converted to glTF by AssetANT |
+| `Colosseum-gltf`, `Colosseum-ktx2` | AssetANT; `KATAGLYPHIS_FETCH_ALL_ASSETS` | CC BY 4.0: Colosseum by [Sulo456](https://github.com/Sulo456), converted to glTF by AssetANT |
 | the other eleven | AssetANT; `KATAGLYPHIS_FETCH_ALL_ASSETS` | per scene, in [AssetANT's README](https://github.com/Kataglyphis/AssetANT#the-assets) |
 | `VikingRoom` | tracked, a test fixture | CC BY 4.0: "Viking room" by nigelgoh on Sketchfab, the Vulkan Tutorial's copy with its material renamed |
 | `GltfTest`, `ShadowTest`, `Plane`, `plane.obj`, `suzanne.obj` | tracked, test fixtures | — |
