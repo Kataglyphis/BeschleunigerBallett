@@ -19,6 +19,7 @@ module;
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 #include <vk_mem_alloc.h>
@@ -76,14 +77,41 @@ const std::vector<const char *> device_extensions_for_raytracing = { VK_KHR_ACCE
     VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME,
     VK_KHR_RAY_QUERY_EXTENSION_NAME };
 
-Kataglyphis::VulkanDevice::VulkanDevice(const std::shared_ptr<VulkanInstance> &in_instance, vk::SurfaceKHR in_surface)
+Kataglyphis::VulkanDevice::VulkanDevice(Unbuilt /*tag*/,
+  const std::shared_ptr<VulkanInstance> &in_instance,
+  vk::SurfaceKHR in_surface)
   : instance(in_instance), surface(in_surface)
+{}
+
+Kataglyphis::VulkanDevice::VulkanDevice(const std::shared_ptr<VulkanInstance> &in_instance, vk::SurfaceKHR in_surface)
+  : VulkanDevice(Unbuilt{}, in_instance, in_surface)
 {
+    if (const std::string refusal = build({}); !refusal.empty()) { vkFail(refusal); }
+}
 
+auto Kataglyphis::VulkanDevice::createOn(const std::shared_ptr<VulkanInstance> &instance,
+  vk::SurfaceKHR surface,
+  std::string_view relaunchName) -> NamedDevice
+{
+    // Not make_shared, which cannot reach the private constructor.
+    std::shared_ptr<VulkanDevice> device(new VulkanDevice(Unbuilt{}, instance, surface));
+    std::string refusal = relaunchName.empty() ? std::string("no adapter is named") : device->build(relaunchName);
+    if (!refusal.empty()) { device.reset(); }
+    return NamedDevice{ .device = std::move(device), .refusal = std::move(refusal) };
+}
 
-    get_physical_device();
-    create_logical_device();
+auto Kataglyphis::VulkanDevice::build(std::string_view relaunchName) -> std::string
+{
+    if (std::string refusal = get_physical_device(relaunchName); !refusal.empty()) { return refusal; }
+    if (std::string refusal = create_logical_device(); !refusal.empty()) { return refusal; }
     create_pipeline_cache();
+    return {};
+}
+
+void Kataglyphis::VulkanDevice::makeCurrent() const
+{
+    VULKAN_HPP_DEFAULT_DISPATCHER.init(logical_device);
+    debug::deviceLoaded(logical_device);
 }
 
 auto Kataglyphis::VulkanDevice::getSwapchainDetails() -> Kataglyphis::VulkanRendererInternals::SwapChainDetails
@@ -204,7 +232,7 @@ void Kataglyphis::VulkanDevice::save_and_destroy_pipeline_cache()
 auto Kataglyphis::VulkanDevice::getQueueFamilies() -> Kataglyphis::VulkanRendererInternals::QueueFamilyIndices
 { return getQueueFamilies(physical_device); }
 
-void Kataglyphis::VulkanDevice::get_physical_device()
+auto Kataglyphis::VulkanDevice::get_physical_device(std::string_view relaunchName) -> std::string
 {
     const GpuSelectionMode selection_mode = parseGpuSelectionMode(readGpuSelectionFromEnvironment());
     const std::optional<std::string> requested =
@@ -240,13 +268,18 @@ void Kataglyphis::VulkanDevice::get_physical_device()
           entry.unusableReason);
     }
 
-    const std::optional<AdapterChoice> choice = chooseAdapter(adapter_list, requested, selection_mode);
-    if (!choice.has_value()) {
-        spdlog::critical(
-          "Failed to find a suitable Vulkan physical device: one needs graphics and present queues, "
-          "VK_KHR_swapchain, Vulkan 1.3 dynamic rendering + synchronization2, timeline semaphores and imageCubeArray "
-          "(the adapter lines above name what each lacks).");
-        std::abort();
+    std::optional<AdapterChoice> choice;
+    if (relaunchName.empty()) {
+        choice = chooseAdapter(adapter_list, requested, selection_mode);
+        if (!choice.has_value()) {
+            return "Failed to find a suitable Vulkan physical device: one needs graphics and present queues, "
+                   "VK_KHR_swapchain, Vulkan 1.3 dynamic rendering + synchronization2, timeline semaphores and "
+                   "imageCubeArray (the adapter lines above name what each lacks).";
+        }
+    } else {
+        const NamedAdapter named = namedAdapter(adapter_list, relaunchName);
+        if (!named.index.has_value()) { return named.refusal; }
+        choice = AdapterChoice{ .index = *named.index };
     }
     adapter_request_unmatched = choice->unmatchedRequest;
     if (choice->unmatchedRequest) {
@@ -278,6 +311,7 @@ void Kataglyphis::VulkanDevice::get_physical_device()
     maxBufferBytes = std::min(vulkan11_properties.maxMemoryAllocationSize, vulkan13_properties.maxBufferSize);
     spdlog::default_logger_raw()->log(
       spdlog::level::info, std::string("Device maxMultiviewViewCount: ") + std::to_string(maxMultiviewViewCount));
+    return {};
 }
 
 vk::DeviceSize Kataglyphis::VulkanDevice::freeDeviceMemory() const
@@ -295,7 +329,7 @@ vk::DeviceSize Kataglyphis::VulkanDevice::freeDeviceMemory() const
     return free;
 }
 
-void Kataglyphis::VulkanDevice::create_logical_device()
+auto Kataglyphis::VulkanDevice::create_logical_device() -> std::string
 {
     // get the queue family indices for the chosen physical device
     Kataglyphis::VulkanRendererInternals::QueueFamilyIndices const indices = getQueueFamilies();
@@ -649,24 +683,14 @@ void Kataglyphis::VulkanDevice::create_logical_device()
     device_create_info.pEnabledFeatures = nullptr;
     device_create_info.pNext = &features2;
 
-    // create logical device for the given physical device
-    VkDevice c_device;
-    VkResult const result = vkCreateDevice(static_cast<VkPhysicalDevice>(physical_device),
-      reinterpret_cast<const VkDeviceCreateInfo *>(&device_create_info),
-      nullptr,
-      &c_device);
-    logical_device = c_device;
-    if (result != VK_SUCCESS) {
-        spdlog::critical("Failed to create logical device. Vulkan Result: {}", static_cast<int>(result));
-    }
-    vkCheck(result, "Failed to create a logical device!");
-    if (result != VK_SUCCESS || !logical_device) {
-        spdlog::critical("Unable to continue without a valid Vulkan logical device.");
-        std::abort();
+    // The pointer overload returns the failure, which leaves the handle null; the enhanced one asserts on it.
+    if (const vk::Result result = physical_device.createDevice(&device_create_info, nullptr, &logical_device);
+      result != vk::Result::eSuccess) {
+        logical_device = nullptr;
+        return "Failed to create a logical device: " + vk::to_string(result);
     }
 
-    VULKAN_HPP_DEFAULT_DISPATCHER.init(logical_device);
-    debug::deviceLoaded(logical_device);
+    makeCurrent();
     debug::nameObject(logical_device, logical_device, "device");
     debug::nameObject(logical_device, instance->getVulkanInstance(), "instance");
     // The surface and the messenger stay unnamed: llvmpipe leaks a surface name and crashes on a loader handle.
@@ -691,6 +715,7 @@ void Kataglyphis::VulkanDevice::create_logical_device()
       deviceSupportsBufferDeviceAddress,
       diagnostics.deviceCoherentMemory,
       deviceSupportsMemoryBudget);
+    return {};
 }
 
 auto Kataglyphis::VulkanDevice::getQueueFamilies(vk::PhysicalDevice selectedPhysicalDevice)

@@ -29,6 +29,17 @@ void Kataglyphis::VulkanSwapChain::initVulkanContext(const std::shared_ptr<Vulka
   bool hdr,
   const vk::SwapchainKHR &oldSwapchain)
 {
+    // A resize racing the recreate can fail this; a stored null handle would be UB, so fail fast.
+    vkCheck(create(in_device, frontend_window, surface, vsync, hdr, oldSwapchain), "Failed to (re)create swapchain!");
+}
+
+vk::Result Kataglyphis::VulkanSwapChain::create(const std::shared_ptr<VulkanDevice> &in_device,
+  Kataglyphis::Frontend::Window *frontend_window,
+  const vk::SurfaceKHR &surface,
+  bool vsync,
+  bool hdr,
+  const vk::SwapchainKHR &oldSwapchain)
+{
     this->device = in_device;
     this->window = frontend_window;
 
@@ -115,9 +126,16 @@ void Kataglyphis::VulkanSwapChain::initVulkanContext(const std::shared_ptr<Vulka
     // The outgoing swapchain lets the driver recycle its images instead of a fresh allocation on every resize.
     swap_chain_create_info.oldSwapchain = oldSwapchain;
 
-    // A resize racing the recreate can fail this; a stored null handle would be UB, so fail fast.
-    swapchain =
-      vkCheck(device->getLogicalDevice().createSwapchainKHR(swap_chain_create_info), "Failed to (re)create swapchain!");
+    // The pointer overload returns the failure; the enhanced one asserts on it.
+    vk::SwapchainKHR created{};
+    if (const vk::Result result =
+          device->getLogicalDevice().createSwapchainKHR(&swap_chain_create_info, nullptr, &created);
+      result != vk::Result::eSuccess) {
+        swapchain = nullptr;
+        device.reset();
+        return result;
+    }
+    swapchain = created;
 
     // store for later reference
     swap_chain_image_format = surface_format.format;
@@ -145,6 +163,7 @@ void Kataglyphis::VulkanSwapChain::initVulkanContext(const std::shared_ptr<Vulka
         swap_chain_image.createImageView(device, swap_chain_image_format, vk::ImageAspectFlagBits::eColor, 1);// COLOR_ATTACHMENT_CHAIN_OK: view-over-an-image-the-swapchain-owns
         // clang-format on
     }
+    return vk::Result::eSuccess;
 }
 
 bool Kataglyphis::VulkanSwapChain::displayChanged()

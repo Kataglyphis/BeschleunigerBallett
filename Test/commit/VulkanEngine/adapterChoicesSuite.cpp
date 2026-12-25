@@ -304,3 +304,37 @@ TEST(AdapterChoicesUnit, TheHintNamesTheSwitchOnlyWhileAUsableDiscreteGpuIsListe
     EXPECT_FALSE(Kataglyphis::adapterHint(laptop(), 0).has_value());
     EXPECT_FALSE(Kataglyphis::adapterHint(laptop(), 7).has_value());
 }
+
+// Use moves to the card somebody pressed: a part of a label, another adapter or an unusable one is no answer to it.
+TEST(AdapterChoicesUnit, AMoveTakesTheWholeEntryAndSaysWhyItCannotHaveIt)
+{
+    std::vector<AdapterEntry> adapters = laptop({ true, true, false, true, true });
+    Kataglyphis::nameAdapterEntries(adapters);
+    const Kataglyphis::NamedAdapter named = Kataglyphis::namedAdapter(adapters, adapters[3].relaunchName);
+    EXPECT_EQ(named.index, 3U);
+    EXPECT_TRUE(named.refusal.empty()) << named.refusal;
+
+    EXPECT_EQ(Kataglyphis::namedAdapter(adapters, "uhd").index, std::nullopt) << "a part of a label names no row";
+    EXPECT_EQ(Kataglyphis::namedAdapter(adapters, "Radeon Graphics (Vulkan)").refusal, "it is not listed any more");
+    const Kataglyphis::NamedAdapter unusable = Kataglyphis::namedAdapter(adapters, adapters[2].relaunchName);
+    EXPECT_EQ(unusable.index, std::nullopt);
+    EXPECT_TRUE(unusable.refusal.ends_with(adapters[2].unusableReason)) << unusable.refusal;
+    EXPECT_EQ(Kataglyphis::adapterRefusedText("A (Vulkan)", "it is not listed any more"),
+      "Could not switch to A (Vulkan): it is not listed any more");
+}
+
+// A restart settles for the other of two identical cards; a move that does not find the pressed one stays where it is.
+TEST(AdapterChoicesUnit, AMoveFindsATwinByItsPlaceAndTakesNoOtherForIt)
+{
+    using T = vk::PhysicalDeviceType;
+    std::vector<AdapterEntry> adapters = { adapter("NVIDIA GeForce RTX 4090", T::eDiscreteGpu, true, "0000:41:00.0"),
+        adapter("NVIDIA GeForce RTX 4090", T::eDiscreteGpu, true, "0000:01:00.0") };
+    Kataglyphis::nameAdapterEntries(adapters);
+    const std::string left = adapters[1].relaunchName;
+    EXPECT_EQ(Kataglyphis::namedAdapter(adapters, left).index, 1U);
+    adapters.erase(adapters.begin());
+    Kataglyphis::nameAdapterEntries(adapters);
+    EXPECT_EQ(Kataglyphis::namedAdapter(adapters, left).index, 0U) << "the card is still there, only its twin is gone";
+    adapters[0].pciBusId = "0000:41:00.0";
+    EXPECT_EQ(Kataglyphis::namedAdapter(adapters, left).refusal, "it is not listed any more");
+}

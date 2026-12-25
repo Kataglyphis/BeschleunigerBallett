@@ -109,14 +109,6 @@ TEST(BuildIntegrity, EveryShadingPathAlphaTestsMaskMaterials)
         if (text.find("commit_unmasked_candidates(query)") == std::string::npos) {
             violations.push_back("ray_queries.slang: its queries no longer run commit_unmasked_candidates()");
         }
-        if (text.find("ray_hit_masked_out(") == std::string::npos) {
-            violations.push_back("ray_queries.slang: does not call the shared ray_hit_masked_out() alpha test");
-        }
-        if (text.find("CommitNonOpaqueTriangleHit()") == std::string::npos) {
-            violations.push_back(
-              "ray_queries.slang: does not call CommitNonOpaqueTriangleHit() - without it, no candidate "
-              "triangle is ever committed and every ray reports a miss");
-        }
     }
 
     {
@@ -149,6 +141,14 @@ TEST(BuildIntegrity, EveryShadingPathAlphaTestsMaskMaterials)
 
         if (text.find("bool ray_hit_masked_out(") == std::string::npos) {
             violations.push_back("alpha_test.slang: does not define ray_hit_masked_out()");
+        }
+        if (text.find("!ray_hit_masked_out(candidateObj") == std::string::npos) {
+            violations.push_back("alpha_test.slang: the ray queries' candidate loop does not alpha-test");
+        }
+        if (text.find("CommitNonOpaqueTriangleHit()") == std::string::npos) {
+            violations.push_back(
+              "alpha_test.slang: does not call CommitNonOpaqueTriangleHit() - without it, no candidate "
+              "triangle is ever committed and every ray reports a miss");
         }
     }
 

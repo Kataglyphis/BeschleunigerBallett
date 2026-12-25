@@ -40,6 +40,7 @@ What each test proves beyond "something changed":
 | `ShadowFootprintMatchesTheAnalyticCaster` | The shadow lies where a ray per pixel predicts it, for several lights, cameras and a moved model |
 | `WidestPcfLeavesLitGroundLit` | The widest filter of a hard sun and of the widest one does not darken lit ground |
 | `AShadowsEdgeSpreadsOverTheSunsDiskInEveryMode` | At every point of a straight shadow edge, each mode leaves the share of the sun's disk still in view there |
+| `TracedShadowsAreTheMapsAwayFromTheEdge` | Rays and shadow maps find the same umbra and the same open ground |
 | `PostEncodesEachHdrTexelThroughAcesAndSrgb` | Every pixel is the ACES and sRGB value of its HDR texel |
 | `TheSkyLightsShadowedGroundInEveryRasterAndRayTracedFrame` | Shadowed ground gets blue sky light in proportion to *Ambient*, equal in every mode |
 | `AMirrorInTheSunsShadowReflectsTheSkyAndNoSun` | A mirror in the shadow shows the sky without a sun |

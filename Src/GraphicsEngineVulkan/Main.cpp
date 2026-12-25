@@ -366,6 +366,7 @@ auto main(int argc, char **argv) -> int
     // No try/catch: exceptions are disabled project-wide and vkCheck aborts on fatal failures.
     const Kataglyphis::AppOutcome outcome = Kataglyphis::App::run(Kataglyphis::AppOptions{ .startupModel = model.model,
       .startupNotice = Kataglyphis::startupNotice(model),
+      .restart = [&arguments](const std::string &entry) { return restartOnAdapter(arguments, entry); },
       .startupView = std::move(startup_view) });
     int result = outcome.exitCode;
     if (!outcome.restartAdapter.empty() && !restartOnAdapter(arguments, outcome.restartAdapter)) {

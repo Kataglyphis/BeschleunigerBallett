@@ -59,8 +59,8 @@ the GitHub releases themselves.
 
 ### Fixed (2026-12-25, a restart on one of two identical cards)
 
-- **"Use" in the adapter list starts the program on the card you picked, also when the driver has changed its order.** Two
-  identical cards are still `#1` and `#2` in the list. The restart now names the card by its PCI bus id, as in
+- **"Use" in the adapter list finds the card you picked, also when the driver has changed its order.** Two
+  identical cards are still `#1` and `#2` in the list. Use, and a restart, now name the card by its PCI bus id, as in
   `--adapter "NVIDIA GeForce RTX 4090 (Vulkan) [0000:41:00.0]"`. Old names with `#2` still work, and so does the bus id alone.
 - If the named card is gone, an identical one takes its place, with a warning in the log. Before, the choice was automatic.
 - The rows and the choice are OxidANT's `kataglyphis_render_core::adapter_list` now, through the bridge's `adapters`.
@@ -91,6 +91,16 @@ the GitHub releases themselves.
 - The meshes are drawn by indirect calls, one for neighbours of the same cull mode. A device without indirect draws keeps
   the CPU's path. Transparent meshes and those a clip poses stay there too. The scene's geometry is in memory twice while
   the switch is on. What the device has no memory for the CPU draws.
+
+### Added (2026-12-24, traced shadows and AO in the deferred path)
+
+- **The deferred path can find the sun's shadow and the ambient occlusion by rays.** SHADOWS has a new row "Shadows" (Maps
+  or Traced), POST the rows "AO" (GTAO or Traced) and "Rays". Both are off by default and need hardware ray tracing. The
+  editor greys them where they cannot work and says why.
+- A pixel casts one ray for each a frame. The frames before and the path tracer's filter steady them, for 56 bytes a pixel.
+  Shadows are as soft as the sun's size and the caster's distance make them. MASK cut-outs, instances and posed meshes
+  cast. Glass, fog, point and spot lights keep their shadow maps.
+- [How it works](docs/source/traced-occlusion.md). Only llvmpipe has run it so far, no real GPU.
 
 ### Changed (2026-12-24, one material buffer a model)
 
@@ -180,6 +190,16 @@ the GitHub releases themselves.
   OxidANT's `layered_brdf.slang` shades them for both renderers. A material without them looks as before.
 - The G-buffer has no room for the layers, so deferred draws a mesh that has them a second time after the lighting pass.
   Other meshes cost nothing more there.
+
+### Added (2026-12-24, moving to another adapter without a restart)
+
+- **The Renderer tab's Use moves the picture to another adapter while the program runs.** The scene, the camera, the
+  clip's time and every setting stay. An adapter that refuses leaves the old one drawing, and the status bar says why.
+  Only when neither adapter draws does the program restart, as every Use did before. The Rust viewer still restarts.
+- `RendererHost` owns the renderer and replaces it as a whole. The scene's files are read once more for the new device.
+  The move is tested on one adapter only; a host with two is still to be tried (BACKLOG).
+- **A lost device no longer ends the program at once.** The renderer is built again on the same adapter, and the scene comes
+  back. A second loss within 600 frames, or a device that cannot be built, ends the run as a failure, as before.
 
 ### Added (2026-12-24, HDR output)
 
