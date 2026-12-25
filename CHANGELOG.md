@@ -12,6 +12,13 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Changed (2026-12-25, traced textures as sharp as their rays)
+
+- **The ray tracer and the path tracer read a texture at the level its ray is wide, not always at the finest one.** A far
+  floor no longer sparkles, a path-traced picture settles sooner, and near textures stay as sharp as raster shows them.
+- At a render scale below 1 with temporal AA the ray tracer now keeps the textures' detail as raster does.
+- The width comes from OxidANT's `ray_cone.slang`, which both renderers share ([Path tracing](docs/source/path-tracing.md)).
+
 ### Added (2026-12-25, debug lines over the scene)
 
 - **The Renderer tab's DEBUG section has four new switches that draw lines over the picture**: the boxes of the scene and

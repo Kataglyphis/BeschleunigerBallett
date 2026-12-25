@@ -282,6 +282,7 @@
   {"test": "GoldenRender.PathTracedMirrorReflectsTheSkyboxItDraws", "twin": "traced_modes.rs::a_bounce_miss_takes_the_sky_light_the_ambient_term_does"},
   {"test": "GoldenRender.PathTracedCameraMissShowsTheDrawnSky", "twin": "traced_modes.rs::a_path_traced_camera_miss_shows_the_drawn_sky"},
   {"test": "GoldenRender.PathTracedUnlitCardKeepsItsAlbedo", "twin": "traced_modes.rs::an_unlit_material_keeps_its_albedo_in_every_mode"},
+  {"test": "GoldenRender.TracedModesReadATextureAsWideAsTheirRays", "twin": "ray_cones.rs::a_floors_checks_are_calm_far_away_and_sharp_close_by"},
   {"test": "GoldenRender.TracedCameraRaysStartAtTheNearPlane", "reason": "gap: traced camera rays start at the near plane"},
   {"test": "GoldenRender.PathTracingFloorsAZeroRoughnessTexel", "reason": "gap: zero-roughness metallic-roughness texel is floored, no NaN in GGX"},
   {"test": "GoldenRender.TracedHitsTakeTheirSideFromTheTriangleWinding", "reason": "gap: traced hits take their side from the triangle winding"},

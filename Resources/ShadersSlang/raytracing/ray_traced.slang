@@ -1,5 +1,6 @@
 import scene_types;
 import ambient_maps;
+import camera_ray;
 import cloud_shadow_map;
 import hdr_safe;
 import layered_brdf;
@@ -7,6 +8,7 @@ import noise;
 import path_integrator;
 import punctual_light;
 import punctual_lights;
+import ray_cone;
 import ray_traversal;
 import scene_depth;
 import scene_fog;
@@ -88,6 +90,12 @@ float3 ray_traced_light<R : IShadowRays>(R rays, SceneUBO ubo, TracedSurface s, 
 
     // Emissive is added after shadowing: emitted light is not shadowed, but the coat lies over it.
     return light + s.emissive * coat_transmission(layers);
+}
+
+// The cone of `ray`, the camera's through `at` in a frame of `size` pixels: a pixel, or less where a larger picture comes of it.
+RayCone ray_traced_cone(GlobalUBO camera, SceneUBO ubo, CameraRay ray, float2 at, float2 size)
+{
+    return camera_cone(ray, camera_ray_through_pixel(clip_to_world(camera), at + float2(0.0, 1.0), size), exp2(ubo.screenOcclusion.w));
 }
 
 // One pixel of the traced picture, its alpha 1 where a ray hit, and its NDC depth for the clouds.

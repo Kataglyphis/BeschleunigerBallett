@@ -129,11 +129,15 @@ first sample's index and let the chunk continue that stream.
   pixel's unit square (a box filter) instead of always through the exact centre,
   so `samples_per_pixel` and the temporal running mean anti-alias geometric edges
   rather than just denoise a point-sampled image.
+- Texture levels: a ray carries a `RayCone`. The camera's is a quarter of its pixel (`PATH_PIXEL_SHARE`), because
+  the paths of a pixel average the rest themselves. A bounce widens it by an eighth of the lobe it was drawn from
+  (`PATH_LOBE_SHARE`). The ray tracer, with one ray a pixel, takes the whole pixel and raster's mip bias.
+  `GoldenRender.TracedModesReadATextureAsWideAsTheirRays` holds both to raster's far and near checks.
 - **Hit**: `traced_surface` (`Resources/ShadersSlang/common/traced_hit.slang`), the one fetch
   `raytrace.rchit.slang` reads too: the albedo (texture, or `material.diffuse` when `textureID` is
   -1, times the vertex colour), metallic and roughness as every raster path
   reads them: the factors times the metallic-roughness texture's B and G
-  channels (`resolved_metallic_roughness_lod0`), the roughness product
+  channels (`resolved_metallic_roughness_over`), the roughness product
   floored at 0.045 like the factor. Until 2026-11 a texel with G = 0 made
   GGX alpha 0, the visible-normal density 0/0 and the sample's weight NaN or
   1e6 times too large. Until 2026-11 only the

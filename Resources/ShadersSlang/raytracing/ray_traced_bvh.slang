@@ -41,8 +41,9 @@ void ray_traced_bvh_main(uint3 tid : SV_DispatchThreadID)
     uint2 at = uint2(pc_ray.tile_x, pc_ray.tile_y) + tid.xy;
 
     // From the near plane through the pixel centre to the far plane, where raster clips.
-    CameraRay camera = camera_ray_through_pixel(clip_to_world(globalUBO), float2(at) + 0.5,
-        float2(uint2(pc_ray.width, pc_ray.height)));
+    float2 middle = float2(at) + 0.5;
+    float2 size = float2(uint2(pc_ray.width, pc_ray.height));
+    CameraRay camera = camera_ray_through_pixel(clip_to_world(globalUBO), middle, size);
     TracedSegment segment = { camera.origin, 0.0, camera.direction, camera.length };
     BvhRays rays;
     RayHit hit;
@@ -52,7 +53,7 @@ void ray_traced_bvh_main(uint3 tid : SV_DispatchThreadID)
     float3 position = camera.origin;
     if (found)
     {
-        TracedSurface s = traced_surface(hit, segment.direction);
+        TracedSurface s = traced_surface(hit, segment.direction, ray_traced_cone(globalUBO, sceneUBO, camera, middle, size));
         color = ray_traced_light(rays, sceneUBO, s, segment.direction, at);
         position = camera.origin + camera.direction * hit.distance;
     }
