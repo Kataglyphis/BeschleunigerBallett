@@ -305,6 +305,30 @@ TEST(Integration, AMoveKeepsTheSavedViewsAndTheFlight)
     EXPECT_EQ(app->feedback.savedViews.size(), 3U) << "the new renderer does not hold the views saved before";
 }
 
+// Their buffers, sets and pipelines hang on the device, and the rays on structures built from the scene that came back.
+TEST(Integration, AMoveTracesTheShadowsAndAoOnTheNewDeviceToo)
+{
+    SKIP_WITHOUT_GPU();
+
+    auto app = std::make_unique<HostedApp>(SHADOW_RIG_MODEL);
+    if (!app->renderer().supportsHardwareRaytracing()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
+    app->settings.renderer.rasterizationMode = RasterizationMode::Deferred;
+    app->settings.renderer.traced_shadows = true;
+    app->settings.renderer.traced_ao = true;
+    app->settings.scene.shadows_enabled = true;
+    app->settle();
+    const vk::DeviceSize traced = app->renderer().sceneTargetFootprint().tracedOcclusionBytes;
+    ASSERT_GT(traced, 0U) << "the frame traces nothing that a move could lose";
+
+    const ScopedValidationErrorCounter errors;
+    app->moveTo(app->entry());
+    ASSERT_TRUE(app->host->hasRenderer());
+    EXPECT_EQ(app->renderer().sceneTargetFootprint().tracedOcclusionBytes, traced) << "the new renderer traces nothing";
+    EXPECT_TRUE(app->feedback.offersTracedOcclusion);
+    app.reset();
+    EXPECT_EQ(errors.errorCount(), 0);
+}
+
 TEST(Integration, ARefusedAdapterLeavesTheRendererAsItWas)
 {
     SKIP_WITHOUT_GPU();

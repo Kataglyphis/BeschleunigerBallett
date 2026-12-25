@@ -177,8 +177,11 @@ New in both:
 - [ ] `Shared` **Editor scene tools: the inspectors and the outline** (L, plan N11). Picking, the handles and Rust's undo
   are in. Left: undo here, after the settings schema; an inspector for the picked part's material and one for the lights;
   an outline in place of the box.
-- [b] `Shared` **Ray-traced shadows and AO in the deferred raster path** (L, plan N14; after the TLAS
-  update; the denoiser is in).
+- [ ] `Rust` **Ray-traced shadows and AO in the WebGPU deferred path** (M, plan N14; the C++ engine has them since
+  2026-12-24). `traced_occlusion.slang` and `occlusion_passes.slang` are ready; missing are the rays' kernel over the
+  compute BVH, the pass, the picks in the editor and the goldens.
+- [ ] `C++` **Look at the traced shadows and AO on a real GPU** (S). Only llvmpipe has run them. Measure the
+  `TracedOcclusion` scope against `Shadow` and `Ssao`, and look at a moving camera and a playing clip.
 - [ ] `Shared` **Bent normals from the GTAO; SSR with Hi-Z pyramids** (M + L, plan N15; the GTAO is in; the
   pyramid would be a second `HiZPyramid`, of the nearest depths).
 - [b] `Shared` **GPU particles** (XL, plan N16; parked behind the P2 work). The Rust half first, as the
@@ -272,12 +275,6 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
 - **[P3] The GGX energy as a bound table.** A buffer or texture is the cheapest lookup per evaluation, but
   changes `brdf_direct`/`brdf_sampled` and adds bindings to two OxidANT and five BB pipelines; Slang's
   `var<private>` table cost lavapipe 2.3-2.9x. Only if the spline shows up on a device profile.
-
-- **[P3] The arm64 lib tests still crash at 128-bit llvmpipe** (S). `kataglyphis_webgpu_renderer --lib` died of
-  SIGSEGV after its first `ADAPTER:` line (`LLVM 21.1.8, 128 bits`) with no failed test in 3 of 5 parallel runs of the
-  orbit clone on 2026-12-02 (the bright, web and notice workers saw it too); `--test-threads=1` passes 482/482. Loop
-  it at `--test-threads 4` under gdb and record the stack. OxidANT's `BACKLOG.md` holds the sibling, "An amd64 crash
-  of the GPU tests is unreproduced".
 
 ## Testing and performance
 

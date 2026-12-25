@@ -98,6 +98,11 @@ void renderEveryMode(EngineHarness &engine)
     engine.render_frames(WARMUP_FRAMES);
     renderer_vars.rasterizationMode = RasterizationMode::Deferred;
     engine.render_frames(SETTLE_FRAMES);
+    if (engine.renderer->supportsHardwareRaytracing()) {
+        renderer_vars.traced_shadows = true;
+        renderer_vars.traced_ao = true;
+        engine.render_frames(SETTLE_FRAMES);
+    }
     if (!engine.renderer->tracesRays()) { return; }
     renderer_vars.raytracing = true;
     engine.render_frames(SETTLE_FRAMES);

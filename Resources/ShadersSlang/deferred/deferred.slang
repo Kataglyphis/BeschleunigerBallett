@@ -18,6 +18,8 @@ import scene_depth;
 import scene_fog;
 import screen_occlusion;
 import specular_aa;
+import surface_lighting;
+import traced_occlusion;
 import vertex_pose;
 
 // Defined by deferred_uniform_index.slang, the build for a device without non-uniform indexing.
@@ -158,6 +160,16 @@ GBufferOut geometry_fs_indirect(IndirectVsOut In, uint primitiveID : SV_Primitiv
 [[vk::binding(GBUFFER_MATERIAL_BINDING, 1)]] Texture2D<float4> inMaterial;
 [[vk::binding(GBUFFER_DEPTH_BINDING, 1)]] Texture2D<float4> inDepth;
 [[vk::binding(GBUFFER_DIELECTRIC_BINDING, 1)]] Texture2D<float4> inDielectric;
+[[vk::binding(GBUFFER_OCCLUSION_BINDING, 1)]] StructuredBuffer<uint2> inOcclusion;
+
+// What the frame's rays found of a share at this pixel; only while SceneUBO::sunDisk says that they ran.
+float traced_share(int2 texel, uint share)
+{
+    uint w, h;
+    inDepth.GetDimensions(w, h);
+    uint2 words = inOcclusion[uint(texel.y) * w + uint(texel.x)];
+    return occlusion_unpack_share(share == OCCLUSION_SUN ? words.x : words.y, 0.0).light.x;
+}
 
 // SV_VulkanVertexID: SV_VertexID subtracts BaseVertex, which needs draw parameters a Raspberry Pi 5's v3dv lacks.
 [shader("vertex")]
@@ -205,8 +217,12 @@ float4 lighting_fs_main(FullscreenVsOut In) : SV_Target
     float3 sunDirect =
         brdf_direct(s.n, V, L, s.albedo, s.metallic, s.roughness, reflectance, lightColor * lightIntensity, energy);
     // The maps and the depth find the same casters, so the darker one counts.
-    float shadowed = min(1.0 - calc_cascaded_shadow(s.position, s.n, L, sceneUBO),
-                         scene_contact(sceneUBO, texel.xy, depth, false));
+    float shadowed;
+    if (sceneUBO.sunDisk.y > 0.5)
+        shadowed = traced_share(texel.xy, OCCLUSION_SUN);
+    else
+        shadowed = min(1.0 - calc_cascaded_shadow(s.position, s.n, L, sceneUBO),
+                       scene_contact(sceneUBO, texel.xy, depth, false));
     // The clouds join the cascades inside surface_lighting's strength mix, as an opaque cloud is a cascade shadow.
     float sunVisibility = shadowed * scene_cloud_transmittance(sceneUBO, s.position);
 
@@ -214,9 +230,14 @@ float4 lighting_fs_main(FullscreenVsOut In) : SV_Target
     float3 punctual = punctual_lighting(s.position, s.n, V, s.albedo, s.metallic, s.roughness, reflectance, energy,
                                         sceneUBO.punctualShadowCount, In.svPosition.xy,
                                         sceneUBO.lightTiles.xy);
+    float skyOpen;
+    if (sceneUBO.sunDisk.z > 0.5)
+        skyOpen = screen_space_occlusion(traced_share(texel.xy, OCCLUSION_SKY), sceneUBO.screenOcclusion.x, false);
+    else
+        skyOpen = scene_screen_occlusion(sceneUBO, texel.xy, depth, false);
     // The sky lights what the sun cannot reach, as far as the surface's occlusion and SSAO let it.
     float3 ambient = sceneUBO.dirLight.direction.w * s.occlusion
-                     * scene_screen_occlusion(sceneUBO, texel.xy, depth, false)
+                     * skyOpen
                      * scene_cloud_ambient(sceneUBO, s.position, s.n)
                      * scene_sky_ambient(sceneUBO, s.position, s.n, V, s.albedo, s.metallic, s.roughness, reflectance,
                                          energy);

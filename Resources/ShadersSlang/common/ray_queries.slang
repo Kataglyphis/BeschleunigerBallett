@@ -1,6 +1,5 @@
 import scene_types;
 import alpha_test;
-import material_fetch;
 import path_integrator;
 import ray_traversal;
 
@@ -16,24 +15,6 @@ RayDesc ray_desc(TracedSegment segment)
     ray.TMin = segment.tmin;
     ray.TMax = segment.tmax;
     return ray;
-}
-
-// Commits every candidate a MASK cut-out keeps: with no any-hit stage, a ray query alpha-tests its candidates here.
-void commit_unmasked_candidates(inout RayQuery<0> query)
-{
-    while (query.Proceed())
-    {
-        if (query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE)
-        {
-            uint candidateObjIndex = query.CandidateInstanceID() + query.CandidateGeometryIndex();
-            ObjectDescription candidateObj = fetch_object_description(candidateObjIndex);
-            if (!ray_hit_masked_out(candidateObj, query.CandidatePrimitiveIndex(),
-                query.CandidateTriangleBarycentrics()))
-            {
-                query.CommitNonOpaqueTriangleHit();
-            }
-        }
-    }
 }
 
 struct RayQueries : IRayTraversal

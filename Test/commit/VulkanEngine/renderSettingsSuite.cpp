@@ -63,6 +63,8 @@ TEST(RenderSettingsUnit, ADebugViewDrawsARasterFrameWithoutTheEffects)
     asked.renderer.auto_exposure = true;
     asked.renderer.exposure_ev = 1.5F;
     asked.renderer.temporal_aa = true;
+    asked.renderer.traced_shadows = true;
+    asked.renderer.traced_ao = true;
 
     const RenderSettings lit = drawnSettings(asked);
     EXPECT_TRUE(lit.renderer.pathTracing && lit.renderer.auto_exposure && lit.scene.fog_enabled)
@@ -79,6 +81,7 @@ TEST(RenderSettingsUnit, ADebugViewDrawsARasterFrameWithoutTheEffects)
     EXPECT_FALSE(drawn.scene.punctual_shadows_enabled);
     EXPECT_FLOAT_EQ(drawn.scene.contact_shadow_length, 0.0F);
     EXPECT_FLOAT_EQ(drawn.renderer.ssao_strength, 0.0F);
+    EXPECT_FALSE(drawn.renderer.traced_shadows || drawn.renderer.traced_ao) << "rays nobody sees";
     EXPECT_FLOAT_EQ(drawn.renderer.bloom_strength, 0.0F);
     EXPECT_FALSE(drawn.renderer.auto_exposure);
     EXPECT_FALSE(drawn.renderer.temporal_aa);

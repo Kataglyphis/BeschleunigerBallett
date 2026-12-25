@@ -134,6 +134,11 @@ The Slang modules under `common/` that entry points import and never emit direct
   `gtao_upsample` over an `IGtaoTexels`).
   `ssao.slang` runs it; this engine's forward and deferred lighting upsample through
   `Resources/ShadersSlang/common/screen_occlusion.slang`. Both.
+- `third_party/OxidANT/shaders/common/traced_occlusion.slang` — the deferred path's
+  [traced shadows and AO](traced-occlusion.md): a pixel's rays to the sun's disk and into the sky behind an
+  `IOcclusionScene` (`occlusion_found`), what it joins with the last frame's (`occlusion_joined`, `occlusion_kept`) and the
+  words both are packed in. The engine's rays are `Resources/ShadersSlang/raytracing/occlusion_rays.slang`. SPIR-V only so
+  far.
 - `third_party/OxidANT/shaders/common/specular_aa.slang` — specular anti-aliasing: the roughness that also spans the normals
   within a pixel (`roughness_over_pixel`), which the forward and geometry passes shade and store. Both.
 - `third_party/OxidANT/shaders/common/contact_shadow.slang` — the shadows the maps' texels are too coarse for: a walk over
@@ -226,8 +231,7 @@ The Slang modules under `common/` that entry points import and never emit direct
   `closest_hit` and `any_hit`, and the `RayHit` they return. Shading code calls the interface, so it is written once for
   both of the next two. Spirv only.
 - `Resources/ShadersSlang/common/ray_queries.slang` — `IRayTraversal` over the device's acceleration structures.
-  `commit_unmasked_candidates` is the ray queries' MASK test, which an any-hit stage does for the ray-tracing pipeline.
-  Spirv only.
+  Its MASK test is `alpha_test.slang`'s `commit_unmasked_candidates`. Spirv only.
 - `Resources/ShadersSlang/common/bvh_rays.slang` — `IRayTraversal` over `bvh_walk`, for a device without ray tracing
   ([Path Tracing](path-tracing.md#without-ray-tracing-hardware)). Spirv only.
 - `Resources/ShadersSlang/common/traced_hit.slang` — this engine's ray-traced hit. `traced_surface` fetches a hit triangle's
@@ -275,9 +279,9 @@ The Slang modules under `common/` that entry points import and never emit direct
   outputs and the deferred G-buffer's emission, the ray-generation store, and
   the path tracer's per-sample sum and output store. In OxidANT the forward
   pass, the sky, bloom and the tracer. Both.
-- `Resources/ShadersSlang/common/alpha_test.slang` — the glTF MASK alpha test for ray queries, in `raytrace.rahit.slang`'s any-hit shader, in `ray_queries.slang`'s
-  `commit_unmasked_candidates`, the ray-query candidate loop the path tracer
-  runs for want of an any-hit stage, and in `bvh_rays.slang`. Spirv only.
+- `Resources/ShadersSlang/common/alpha_test.slang` — the glTF MASK alpha test for ray queries, in `raytrace.rahit.slang`'s any-hit shader, in
+  `commit_unmasked_candidates`, the ray-query candidate loop that `ray_queries.slang` and `occlusion_rays.slang`
+  run for want of an any-hit stage, and in `bvh_rays.slang`. Spirv only.
 - `third_party/OxidANT/shaders/common/volumetric_clouds.slang` — the volumetric clouds. It holds the noise volume's texel (`noise_volume_texel`), `cloud_unpack` of the SceneUBO's four
   cloud `vec4`s, the axis-aligned box test, density, the light's optical
   depth (`light_optical_depth`), the sun's multiple-scattering octaves, the sky ambient (`CloudAmbient`) and `march_clouds`. The march stops at the scene

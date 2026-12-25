@@ -142,7 +142,8 @@ struct TracedObjectIndexFile
 
 // Update these counts when a traced object-index site is added, removed or moved.
 const std::vector<TracedObjectIndexFile> kTracedObjectIndexFiles = {
-    { "common/ray_queries.slang", 2 },
+    { "common/ray_queries.slang", 1 },
+    { "common/alpha_test.slang", 1 },
     { "raytracing/raytrace.rchit.slang", 1 },
     { "raytracing/raytrace.rahit.slang", 1 },
 };
@@ -195,7 +196,7 @@ TEST(BuildIntegrity, TracedObjectIndexAddsTheGeometryIndex)
       << joinViolations(violations);
 
     constexpr uint32_t kOpRayQueryGetIntersectionGeometryIndexKHR = 6022;
-    // ray_queries.slang's one candidate loop, which both queries run, and the committed-hit block.
+    // alpha_test.slang's one candidate loop, which both queries run, and the committed-hit block of ray_queries.slang.
     constexpr std::size_t kMinGeometryIndexOpcodeCount = 2;
 
     const fs::path spv_path = spirvRoot() / "path_tracing" / "path_tracing.path_tracing_main.spv";
@@ -229,9 +230,9 @@ TEST(BuildIntegrity, TracedModesShareOneHitFetchAndOneIntegrator)
     const std::string traced_hit = read(slang_root / "common" / "traced_hit.slang");
     EXPECT_NE(traced_hit.find("TracedSurface traced_surface("), std::string::npos)
       << "traced_hit.slang no longer defines the one hit fetch, traced_surface()";
-    const std::string ray_queries = read(slang_root / "common" / "ray_queries.slang");
-    EXPECT_NE(ray_queries.find("void commit_unmasked_candidates(inout RayQuery<0> query)"), std::string::npos)
-      << "ray_queries.slang no longer owns the ray queries' one MASK candidate loop";
+    const std::string alpha_test = read(slang_root / "common" / "alpha_test.slang");
+    EXPECT_NE(alpha_test.find("void commit_unmasked_candidates(inout RayQuery<0> query)"), std::string::npos)
+      << "alpha_test.slang no longer owns the ray queries' one MASK candidate loop";
 
     for (const char *relative :
       { "raytracing/raytrace.rchit.slang", "raytracing/ray_traced_bvh.slang", "path_tracing/path_tracing.slang" }) {

@@ -69,9 +69,8 @@ A playing clip restarts the mean on every frame ([Animation](animation.md)).
 
 Neither the bounce ray nor the NEE shadow ray traces `RAY_FLAG_FORCE_OPAQUE`.
 A ray query has no any-hit stage, so glTF MASK cut-outs are alpha-tested in
-the queries' one candidate loop, `commit_unmasked_candidates`
-(`Resources/ShadersSlang/common/ray_queries.slang`), via the `ray_hit_masked_out`
-helper shared with `Resources/ShadersSlang/raytracing/raytrace.rahit.slang` (`Resources/ShadersSlang/common/alpha_test.slang`).
+the queries' one candidate loop, `commit_unmasked_candidates`, via the `ray_hit_masked_out`
+helper shared with `Resources/ShadersSlang/raytracing/raytrace.rahit.slang` (both in `Resources/ShadersSlang/common/alpha_test.slang`).
 A candidate triangle is committed with `CommitNonOpaqueTriangleHit()` only when
 the test passes; not committing is the discard. The shadow ray keeps
 `RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH`: it ends the search at the first

@@ -190,8 +190,8 @@ fails too, the program restarts on the old adapter. A failed `vkCheck` while the
 `VULKAN_HPP_DEFAULT_DISPATCHER` holds one device's functions at a time. With two devices alive, call
 `VulkanDevice::makeCurrent` before using or destroying one.
 
-A new renderer starts its means anew: temporal anti-aliasing, the path tracer's samples and the adapted exposure. Stages
-from `addRenderStage` do not come along; the program adds none.
+A new renderer starts its means anew: temporal anti-aliasing, the path tracer's samples, the traced shadows and AO, and the
+adapted exposure. Stages from `addRenderStage` do not come along; the program adds none.
 
 `Test/commit/VulkanEngine/adapterSwitchSuite.cpp` moves to the same adapter, since CI lists one. The picture afterwards
 equals the one before to the bit, and each refusal is injected.
