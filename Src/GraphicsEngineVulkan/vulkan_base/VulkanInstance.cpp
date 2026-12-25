@@ -82,8 +82,13 @@ Kataglyphis::VulkanInstance::VulkanInstance(bool validation) : validation_enable
     // Add GLFW extensions to list of extensions
     for (size_t i = 0; i < glfw_extensions_count; i++) { instance_extensions.push_back(glfw_extensions[i]); }
 
-    debug_utils_enabled = enablesDebugUtils(listedInstanceExtensions(), validation_enabled);
+    const std::vector<vk::ExtensionProperties> listed_extensions = listedInstanceExtensions();
+    debug_utils_enabled = enablesDebugUtils(listed_extensions, validation_enabled);
     if (debug_utils_enabled) { instance_extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME); }
+    // Without it a surface lists no HDR colour space.
+    if (supportsExtension(listed_extensions, VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME)) {
+        instance_extensions.push_back(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME);
+    }
 
     // check instance extensions supported
     if (!check_instance_extension_support(instance_extensions)) {

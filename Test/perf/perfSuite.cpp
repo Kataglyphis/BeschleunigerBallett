@@ -555,7 +555,7 @@ struct RecordingRig
           std::make_unique<Kataglyphis::VulkanRenderer>(window.get(), scene.get(), camera.get(), settings, feedback);
         gui->initializeVulkanContext(renderer->sharedDevice(),
           renderer->vulkanInstance(),
-          renderer->swapChainFormat(),
+          renderer->editorFormat(),
           renderer->swapChainImageCount());
         gui->setUserSelectionForRRT(renderer->supportsHardwareRaytracing());
     }

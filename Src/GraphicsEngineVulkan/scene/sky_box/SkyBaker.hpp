@@ -7,6 +7,7 @@
 
 #include <glm/glm.hpp>
 
+#include "common/Fog.hpp"
 #include "scene/sky_box/CloudAmbient.hpp"
 
 namespace Kataglyphis {
@@ -44,6 +45,8 @@ class SkyBaker
     [[nodiscard]] glm::vec3 sunlight() const;
     // The sky's means over and under the horizon, which light the clouds.
     [[nodiscard]] CloudAmbient ambient() const;
+    // The air before a scene whose size stands for this many kilometres; none for 0.
+    [[nodiscard]] FarAir farAir(float distance) const;
     // The table as sky_view.slang reads it, kSkyTableFloats row by row; empty before the first follow().
     [[nodiscard]] std::span<const float> texels() const;
     // The baked sky towards dir as the shaders read it, without the sun's disk; the goldens compare frames with it.

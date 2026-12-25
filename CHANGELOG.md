@@ -30,6 +30,50 @@ the GitHub releases themselves.
 - The nightly's IWYU report reads the units that include `vulkan.hpp`. Since the header is a Clang module, its older clang
   stopped at the module file, and 20 of 82 units went ungraded (run 51704710091). It reads the header as text now.
 
+### Added (2026-12-24, HDR output)
+
+- **The engine shows highlights brighter than white on an HDR display.** POST has a new "HDR" switch, off by default, with
+  "Paper white" and "Peak" in nits. It is greyed where the surface offers no linear scRGB or Windows' HDR mode is off. Up
+  to half of white the picture is the SDR one; above that it runs up to the display's peak. Screenshots stay SDR.
+- The curve and the last pass are OxidANT's `hdr_display.slang` and `hdr_present.slang`. Nobody has seen it on an HDR
+  display yet: a golden checks the numbers in a sixteen-bit target.
+
+### Added (2026-12-24, a denoiser for the path tracer)
+
+- **PATH TRACING's new "Denoise" cleans up a young path-traced picture** (off by default). It filters along the surfaces
+  and, while the camera moves, keeps what the last view found. A grown mean passes nearly unchanged. OxidANT's
+  `denoise.slang` does it for both renderers.
+
+### Added (2026-12-24, temporal upscaling)
+
+- **A render scale below 1 with temporal anti-aliasing now fills the output's own pixels over the frames.** Before, the
+  mean was as small as the scene and post stretched it. Auto scale profits as well, and changing the scale keeps the
+  mean. OxidANT's `temporal.slang` weighs the samples and its `mip_bias` keeps the textures as fine as the output.
+
+### Added (2026-12-24, sky visibility)
+
+- **Courtyards, arcades and rooms no longer glow in the raster and ray-traced modes.** The sky and the sunlit ground lit
+  every surface as if nothing stood around it. OxidANT now bakes a grid per scene, off the render thread, of how much
+  sky, ground and lit surface each place sees, and the ambient light is scaled by it. The Sky tab's "Occluded" turns it off.
+- The bake crosses the bridge (`SkyVisibility.hpp`). A scene of several models gets no grid and looks as before.
+
+### Fixed (2026-12-24, swapchain message)
+
+- A swapchain that a resize made out of date is logged as information, no longer as an error, so a GPU test that counts
+  errors does not fail by it.
+
+### Added (2026-12-24, colour tables)
+
+- **A `.cube` file grades the picture**: `KATAGLYPHIS_COLOR_LUT` names it, and POST's new "Grade" mixes it in. Post
+  looks each tonemapped, display-encoded colour up in it, before the dither. OxidANT's `color_lut.slang` and its `.cube`
+  reader do the work, so both renderers show one grade.
+
+### Added (2026-12-24, the air before a distant scene)
+
+- **What stands far away fades into the computed sky**, in every render mode. The Sky tab's new "Distance" says how many
+  kilometres of air the scene's size stands for. 0, the default, leaves every picture as it was. The far ground pales,
+  turns blue, glows towards the sun and reddens as the sun sinks. The air is OxidANT's (`Atmosphere::far_air`).
+
 ### Fixed (2026-12-24, the Windows build compiles its shaders again)
 
 - The Windows lane compiles Slang with the release the Linux image pins (ANTfrastructure pin). It took the Vulkan SDK's older
@@ -96,8 +140,7 @@ the GitHub releases themselves.
 - `KataglyphisImGuiStyle.ixx` names the brand's roles and mixes the steps between them, the same bytes as in OxidANT's
   editor. A test holds the roles to `brand.css`, so a new brand colour fails until the editor follows.
 - The website's WebGPU demo wears it too, its page and its editor, by the OxidANT pin. The README shows a new picture.
-- The pin also brings the demo a Distance in the Sky tab, the kilometres of air before the scene. `FogParams` grew by four
-  rows for that air; the Vulkan editor sends none yet (`BACKLOG.md`).
+- The pin also brings the demo a Distance in the Sky tab, the kilometres of air before the scene.
 
 ### Added (2026-12-24, contact shadows)
 

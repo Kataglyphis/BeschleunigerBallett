@@ -1052,6 +1052,7 @@ TEST(GoldenRender, GuiInputSweepNeverCrashesOrLosesTheDevice)
     s.skybox_enabled = true;
     s.atmosphere_enabled = true;
     s.atmosphere_haze = 10.0F;
+    s.atmosphere_distance = 50.0F;
     s.fog_enabled = true;
     s.fog_density = 0.95F;
     s.fog_height = 2.0F;
@@ -1101,12 +1102,14 @@ TEST(GoldenRender, GuiInputSweepNeverCrashesOrLosesTheDevice)
         r.pathTracingClampSample = rng.uf(0.0F, 100.0F);
         r.pathTracingLensRadius = rng.uf(0.0F, 1.0F);
         r.pathTracingFocusDistance = rng.uf(0.1F, 100.0F);
+        r.pathTracingDenoise = rng.ub();
         r.fxaaMode = static_cast<FxaaMode>(rng.ui(0, 2));
         r.temporal_aa = rng.ub();
 
         s.skybox_enabled = rng.ub();
         s.atmosphere_enabled = rng.ub();
         s.atmosphere_haze = rng.uf(0.0F, 10.0F);
+        s.atmosphere_distance = rng.ub() ? rng.uf(0.0F, 50.0F) : 0.0F;
         s.fog_enabled = rng.ub();
         s.fog_density = rng.uf(0.0F, 0.95F);
         s.fog_height = rng.uf(0.02F, 2.0F);

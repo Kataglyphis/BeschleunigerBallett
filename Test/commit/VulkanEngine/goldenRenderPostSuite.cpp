@@ -5,6 +5,8 @@
 #include <utility>
 
 #include "ScopedTempDir.hpp"
+#include "common/SrgbConversion.hpp"
+#include "renderer/ColorTableFile.hpp"
 
 #include "GoldenRenderHarness.hpp"
 
@@ -994,6 +996,104 @@ TEST(GoldenRender, ContactShadowsDarkenTheFloorAtAWallsFootAndNoFurther)
 
 namespace {
 
+// A white floor of 4 by 4, alone or between walls 4 high that face it.
+std::optional<GltfVariant> write_courtyard_scene(bool walled)
+{
+    return write_gltf_variant(
+      EMISSIVE_CARD_MODEL, walled ? "kataglyphis_courtyard.gltf" : "kataglyphis_open_floor.gltf", [walled](auto &gltf) {
+          const nlohmann::json grey = {
+              { "pbrMetallicRoughness",
+                { { "baseColorFactor", { 0.5, 0.5, 0.5, 1.0 } },
+                  { "metallicFactor", 0.0 },
+                  { "roughnessFactor", 1.0 } } },
+          };
+          // The card's front is towards cross(u, v), and its corners lie half of each away.
+          const glm::vec3 up(0.0F, 4.0F, 0.0F);
+          std::vector<std::pair<std::size_t, nlohmann::json>> nodes = {
+              { 0U, card_node(glm::vec3(0.0F), glm::vec3(0.0F, 0.0F, 4.0F), glm::vec3(4.0F, 0.0F, 0.0F)) },
+          };
+          for (const glm::vec3 &inwards : { glm::vec3(1.0F, 0.0F, 0.0F),
+                 glm::vec3(-1.0F, 0.0F, 0.0F),
+                 glm::vec3(0.0F, 0.0F, 1.0F),
+                 glm::vec3(0.0F, 0.0F, -1.0F) }) {
+              if (!walled) { break; }
+              const glm::vec3 along = glm::cross(glm::vec3(0.0F, 1.0F, 0.0F), inwards) * 4.0F;
+              nodes.emplace_back(0U, card_node(glm::vec3(0.0F, 2.0F, 0.0F) - 2.0F * inwards, along, up));
+          }
+          make_card_scene(gltf, { grey }, nodes);
+      });
+}
+
+// Draws until the scene's sky visibility is baked and bound.
+bool render_until_the_sky_visibility_is_in(EngineHarness &harness)
+{
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::minutes(2);
+    while (!harness.renderer->hasSkyVisibility()) {
+        if (std::chrono::steady_clock::now() > deadline) { return false; }
+        harness.render_frames(1);
+    }
+    return true;
+}
+
+}// namespace
+
+// Straight down between the walls: the sky alone lights the floor, and only as far as the walls let it.
+TEST(GoldenRender, TheSkyLightsACourtyardOnlyAsFarAsItsWallsLetIt)
+{
+    SKIP_WITHOUT_GPU();
+
+    for (const bool walled : { true, false }) {
+        const auto file = write_courtyard_scene(walled);
+        ASSERT_TRUE(file.has_value()) << "could not write the scene";
+        const std::string path = file->string();
+        const ScopedModelOverride model_override(path.c_str());
+
+        EngineHarness harness;
+        SKIP_WITHOUT_FRAME_CAPTURE(harness);
+        auto &renderer_vars = harness.useForwardRaster();
+        auto &scene_vars = harness.settings.scene;
+        scene_vars.shadows_enabled = false;
+        scene_vars.directional_light_radiance = 0.0F;
+        scene_vars.directional_light_ambient = 1.0F;
+        scene_vars.camera_fov = 40.0F;
+        harness.camera->set_camera_position(glm::vec3(0.0F, 3.0F, 0.0F));
+        harness.camera->set_orientation(-90.0F, -89.0F);
+        harness.render_frames(WARMUP_FRAMES);
+        const ScopedValidationErrorCounter validation_errors;
+
+        for (const RasterizationMode mode : { RasterizationMode::Forward, RasterizationMode::Deferred }) {
+            const std::string name = std::string(walled ? "walled, " : "open, ")
+                                     + (mode == RasterizationMode::Forward ? "forward" : "deferred");
+            renderer_vars.rasterizationMode = mode;
+            uint32_t width = 0;
+            uint32_t height = 0;
+            const auto floor_light = [&](bool visibility) {
+                scene_vars.sky_visibility_enabled = visibility;
+                if (visibility && !render_until_the_sky_visibility_is_in(harness)) { return 0.0; }
+                harness.render_frames(SETTLE_FRAMES);
+                const std::vector<float> frame = harness.capture_hdr_frame(width, height);
+                double sum = 0.0;
+                for (std::size_t at = 1; at < frame.size(); at += 4U) { sum += static_cast<double>(frame[at]); }
+                return frame.empty() ? 0.0 : sum / (static_cast<double>(frame.size()) / 4.0);
+            };
+            const double unhidden = floor_light(false);
+            const double hidden = floor_light(true);
+            ASSERT_FALSE(harness.renderer->hasDeviceLost());
+            GTEST_LOG_(INFO) << name << ": " << unhidden << " without the grid, " << hidden << " through it";
+            ASSERT_GT(unhidden, 0.0) << name;
+            ASSERT_GT(hidden, 0.0) << name << ": the bake never came in";
+            if (walled) {
+                EXPECT_LT(hidden, 0.75 * unhidden) << name << ": the walls hide nothing";
+            } else {
+                EXPECT_NEAR(hidden, unhidden, 0.03 * unhidden) << name << ": an open floor lost light";
+            }
+        }
+        EXPECT_EQ(validation_errors.errorCount(), 0) << "the sky visibility logged a validation error";
+    }
+}
+
+namespace {
+
 constexpr float COPLANAR_DISTANCE = 3.0F;
 
 // The green quad takes the red one's vertices: one depth, drawn second, both rough dielectrics the Sun lights.
@@ -1403,6 +1503,138 @@ TEST(GoldenRender, EveryTonemapperRampsAGreyCardFromBlackToWhite)
     EXPECT_FALSE(harness.renderer->hasDeviceLost());
 }
 
+// Every pixel's levels against the table's own function, as it is linear in each colour; then without a grade again.
+TEST(GoldenRender, AColourTableGradesTheEncodedPicture)
+{
+    SKIP_WITHOUT_GPU();
+
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    auto &renderer_vars = harness.useForwardRaster();
+    harness.settings.scene.shadows_enabled = false;
+    harness.render_frames(WARMUP_FRAMES);
+    ASSERT_FALSE(harness.feedback.gradesColors);
+    uint32_t width = 0;
+    uint32_t height = 0;
+    const std::vector<uint8_t> plain = harness.capture_frame(width, height);
+    ASSERT_FALSE(plain.empty()) << "the capture returned no texels";
+
+    const auto bent = [](const std::array<double, 3> &c) {
+        return std::array<double, 3>{ 0.1 + 0.8 * c[2], 0.5 * c[1], 1.0 - c[0] };
+    };
+    Kataglyphis::LoadedColorTable table{ .ok = true, .size = 9, .texels = {}, .error = {} };
+    for (uint32_t texel = 0; texel < table.size * table.size * table.size; ++texel) {
+        const auto at = [&table](
+                          uint32_t index) { return static_cast<double>(index % table.size) / (table.size - 1U); };
+        const std::array<double, 3> shown =
+          bent({ at(texel), at(texel / table.size), at(texel / (table.size * table.size)) });
+        for (const double c : shown) { table.texels.push_back(static_cast<float>(c)); }
+        table.texels.push_back(1.0F);
+    }
+    ASSERT_TRUE(harness.renderer->setColorTable(table));
+
+    for (const float strength : { 1.0F, 0.5F }) {
+        renderer_vars.color_table_strength = strength;
+        harness.render_frames(SETTLE_FRAMES);
+        EXPECT_TRUE(harness.feedback.gradesColors) << "the renderer does not tell the editor";
+        const std::vector<uint8_t> graded = harness.capture_frame(width, height);
+        ASSERT_EQ(graded.size(), plain.size());
+        double furthest = 0.0;
+        double moved = 0.0;
+        for (std::size_t pixel = 0; pixel < plain.size() / 4U; ++pixel) {
+            std::array<double, 3> before{};
+            for (std::size_t c = 0; c < 3U; ++c) { before[c] = plain[pixel * 4U + c] / 255.0; }
+            const std::array<double, 3> after = bent(before);
+            for (std::size_t c = 0; c < 3U; ++c) {
+                const double want = 255.0 * (before[c] + (after[c] - before[c]) * static_cast<double>(strength));
+                const double got = graded[pixel * 4U + c];
+                furthest = std::max(furthest, std::abs(got - want));
+                moved += std::abs(got - 255.0 * before[c]);
+            }
+        }
+        GTEST_LOG_(INFO) << "strength " << strength << ": at most " << furthest << " levels off, "
+                         << moved / (static_cast<double>(plain.size()) * 0.75) << " moved on average";
+        // Both captures round: half a level on this side, up to half on the other.
+        EXPECT_LE(furthest, 1.5) << "strength " << strength;
+        EXPECT_GT(moved / (static_cast<double>(plain.size()) * 0.75), 10.0) << "the table graded next to nothing";
+    }
+    renderer_vars.color_table_strength = 0.0F;
+    harness.render_frames(SETTLE_FRAMES);
+    EXPECT_EQ(harness.capture_frame(width, height), plain) << "no strength still grades";
+    table.texels.pop_back();
+    EXPECT_FALSE(harness.renderer->setColorTable(table)) << "a table too short for its size";
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
+}
+
+// F12's frame as an HDR surface gets it: the SDR one at paper white's nits up to the knee, brighter above it.
+TEST(GoldenRender, AnHdrSurfaceShowsTheSameFrameWithRoomAboveWhite)
+{
+    SKIP_WITHOUT_GPU();
+
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    auto &renderer_vars = harness.useForwardRaster();
+    renderer_vars.exposure_ev = 1.0F;
+    renderer_vars.hdr_paper_white = 200.0F;
+    renderer_vars.hdr_peak = 1000.0F;
+    harness.render_frames(WARMUP_FRAMES);
+
+    uint32_t width = 0;
+    uint32_t height = 0;
+    for (const FxaaMode fxaa : { FxaaMode::Off, FxaaMode::Always }) {
+        renderer_vars.fxaaMode = fxaa;
+        harness.render_frames(SETTLE_FRAMES);
+        // Both through F12's path, whose size is not the window's.
+        const std::vector<uint8_t> sdr = harness.renderer->renderShotForTesting(false, width, height);
+        uint32_t hdr_width = 0;
+        uint32_t hdr_height = 0;
+        const std::vector<uint8_t> raw = harness.renderer->renderShotForTesting(true, hdr_width, hdr_height);
+        ASSERT_FALSE(harness.renderer->hasDeviceLost());
+        const std::vector<std::string> &stages = harness.renderer->renderStageRegistry().lastRecorded();
+        ASSERT_FALSE(stages.empty());
+        EXPECT_EQ(stages.back(), "hdr_present");
+        ASSERT_EQ(hdr_width, width);
+        ASSERT_EQ(hdr_height, height);
+        ASSERT_EQ(raw.size(), sdr.size() * 2U);
+
+        std::size_t same = 0;
+        std::size_t brighter = 0;
+        double worst = 0.0;
+        double highest = 0.0;
+        for (std::size_t pixel = 0; pixel < sdr.size() / 4U; ++pixel) {
+            std::array<double, 3> linear{};
+            std::array<double, 3> shown{};
+            for (std::size_t c = 0; c < 3U; ++c) {
+                linear[c] = static_cast<double>(Kataglyphis::srgbChannelToLinear(sdr[pixel * 4U + c]));
+                const std::size_t at = pixel * 8U + 2U * c;
+                const auto half = static_cast<uint16_t>(raw[at] | (raw[at + 1U] << 8U));
+                // scRGB's 1 is 80 nits, so paper white at 200 nits is 2.5.
+                shown[c] = static_cast<double>(glm::unpackHalf1x16(half)) / 2.5;
+            }
+            const double peak = std::max({ linear[0], linear[1], linear[2] });
+            const double hdr_peak = std::max({ shown[0], shown[1], shown[2] });
+            highest = std::max(highest, hdr_peak);
+            // FXAA blends across the knee, so only the unfiltered frame matches texel by texel.
+            if (peak < 0.49 && fxaa == FxaaMode::Off) {
+                ++same;
+                for (std::size_t c = 0; c < 3U; ++c) { worst = std::max(worst, std::abs(linear[c] - shown[c])); }
+            } else if (peak > 0.8 && hdr_peak > 1.05) {
+                ++brighter;
+            }
+        }
+        GTEST_LOG_(INFO) << same << " pixels below the knee, at most " << worst << " apart; " << brighter
+                         << " highlights above paper white, the brightest at " << highest;
+        if (fxaa == FxaaMode::Off) {
+            EXPECT_GT(same, sdr.size() / 40U);
+            EXPECT_LT(worst, 0.012) << "the picture below the knee is not the SDR one";
+        }
+        EXPECT_GT(brighter, 200U) << "nothing shows above paper white";
+        EXPECT_LE(highest, 5.01) << "past the display's peak";
+        harness.render_frames(1);
+        EXPECT_EQ(harness.renderer->sceneTargetFootprint().hdrOutput.images, 0U) << "an SDR surface keeps HDR pictures";
+    }
+}
+
 // The pick never moves the HDR target; on the sky's gradient dithered tile means track what rounding bands.
 TEST(GoldenRender, DitherBreaksAGradientsBandsAndKeepsItsMean)
 {
@@ -1553,11 +1785,11 @@ std::optional<GltfVariant> write_two_cards(const CardShades &shades = CALM_SHADE
     });
 }
 
-// The cards head on, at a quarter of the window's resolution.
+// The cards head on, in a window small enough to draw the many frames of a mean.
 GUIRendererSharedVars &face_the_two_cards(EngineHarness &harness)
 {
     auto &renderer_vars = harness.useForwardRaster();
-    renderer_vars.render_scale = 0.25F;
+    harness.resize_window(WINDOW_WIDTH / 4, WINDOW_HEIGHT / 4);
     harness.settings.scene.shadows_enabled = false;
     harness.camera->set_camera_position(glm::vec3(0.0F, 0.0F, NEAR_CARD_DISTANCE));
     harness.camera->set_orientation(-90.0F, 0.0F);
@@ -1773,6 +2005,123 @@ TEST(GoldenRender, TemporalAaReachesAnEdgesExactCoverageInEveryMode)
         EXPECT_LT(settled.flat, 0.008);
     }
     EXPECT_EQ(validation_errors.errorCount(), 0) << "the resolve logged a validation error";
+}
+
+// A scene of a quarter of the output's pixels fills them all over the frames, better than one frame that draws each.
+TEST(GoldenRender, TemporalAaFillsAHalfScaleScenesPictureInEveryMode)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto cards = write_two_cards();
+    ASSERT_TRUE(cards.has_value()) << "could not write the two cards";
+    const std::string cards_path = cards->string();
+    const ScopedModelOverride model_override(cards_path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    auto &renderer_vars = face_the_two_cards(harness);
+    // Both read the picture the mean fills.
+    renderer_vars.auto_exposure = true;
+    renderer_vars.bloom_strength = 0.6F;
+    const ScopedValidationErrorCounter validation_errors;
+
+    for (const ResolvedMode &mode : RESOLVED_MODES) {
+        SCOPED_TRACE(mode.name);
+        renderer_vars.render_scale = 1.0F;
+        if (!start_a_mean(harness, mode)) { continue; }
+        renderer_vars.temporal_aa = false;
+        uint32_t width = 0;
+        uint32_t height = 0;
+        const std::vector<float> single = harness.capture_hdr_frame(width, height);
+        ASSERT_FALSE(single.empty());
+        const std::vector<double> shares = near_card_shares(harness, width, height);
+        const CoverageError one = coverage_error(single, shares, width);
+
+        renderer_vars.render_scale = 0.5F;
+        uint32_t scene_width = 0;
+        uint32_t scene_height = 0;
+        ASSERT_FALSE(harness.capture_hdr_frame(scene_width, scene_height).empty());
+        EXPECT_EQ(scene_width, (width + 1U) / 2U) << "without a mean post stretches the scene";
+        renderer_vars.temporal_aa = true;
+        harness.render_frames(250);
+        uint32_t mean_width = 0;
+        uint32_t mean_height = 0;
+        const std::vector<float> filled = harness.capture_hdr_frame(mean_width, mean_height);
+        ASSERT_FALSE(harness.renderer->hasDeviceLost());
+        ASSERT_EQ(std::pair(mean_width, mean_height), std::pair(width, height)) << "the mean is not the output's size";
+        const CoverageError settled = coverage_error(filled, shares, width, 2);
+        GTEST_LOG_(INFO) << mode.name << ", one frame at full scale: " << one;
+        GTEST_LOG_(INFO) << mode.name << ", 250 at half scale: " << settled;
+        EXPECT_LT(settled.rms, 0.5 * one.rms);
+        EXPECT_LT(settled.flat, 0.01) << "the picture is wrong away from the edges";
+    }
+    EXPECT_EQ(validation_errors.errorCount(), 0) << "the upscaled frames logged a validation error";
+}
+
+// Stripes too fine for a half-scale frame: its textures are read as finely as the output shows them, so the mean has them.
+TEST(GoldenRender, TemporalAaKeepsAHalfScaleScenesTextureDetail)
+{
+    SKIP_WITHOUT_GPU();
+
+    // 64 columns, black and white in turn.
+    constexpr const char *kStripes =
+      "data:image/png;base64,"
+      "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAATUlEQVR42u3PMQ0AMBADseNPOmXweyUv3l217WsFBAQEBAQEBAQEBAQEBAQE"
+      "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBG4fHzXpWv6d4UkAAAAASUVORK5CYII=";
+    constexpr float kWallWidth = 60.0F;
+    const float pixel =
+      2.0F * NEAR_CARD_DISTANCE * std::tan(glm::radians(45.0F) * 0.5F) / (static_cast<float>(WINDOW_HEIGHT) / 4.0F);
+    // Three texels on four of the output's pixels.
+    const float repeats = kWallWidth / pixel * 0.75F / 64.0F;
+    const auto wall = write_gltf_variant(EMISSIVE_CARD_MODEL, "kataglyphis_striped_wall.gltf", [&](auto &gltf) {
+        nlohmann::json material = unlit_material(glm::dvec4(0.8, 0.8, 0.8, 1.0));
+        nlohmann::json &texture = material["pbrMetallicRoughness"]["baseColorTexture"];
+        texture["index"] = 0;
+        texture["extensions"]["KHR_texture_transform"]["scale"] = { repeats, repeats };
+        make_card_scene(gltf,
+          { material },
+          { { 0U, card_node(glm::vec3(0.0F), glm::vec3(kWallWidth, 0.0F, 0.0F), glm::vec3(0.0F, kWallWidth, 0.0F)) } });
+        nlohmann::json image;
+        image["uri"] = kStripes;
+        gltf["images"] = nlohmann::json::array({ image });
+        nlohmann::json source;
+        source["source"] = 0;
+        gltf["textures"] = nlohmann::json::array({ source });
+        gltf["extensionsUsed"] = nlohmann::json::array({ "KHR_materials_unlit", "KHR_texture_transform" });
+    });
+    ASSERT_TRUE(wall.has_value()) << "could not write the striped wall";
+    const std::string wall_path = wall->string();
+    const ScopedModelOverride model_override(wall_path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    auto &renderer_vars = face_the_two_cards(harness);
+
+    // Ray tracing reads the finest level at every scale.
+    for (const ResolvedMode &mode : { RESOLVED_MODES[0], RESOLVED_MODES[1] }) {
+        SCOPED_TRACE(mode.name);
+        const auto contrast_at = [&](float scale) {
+            renderer_vars.render_scale = scale;
+            if (!start_a_mean(harness, mode)) { return 0.0; }
+            harness.render_frames(250);
+            uint32_t width = 0;
+            uint32_t height = 0;
+            const std::vector<float> hdr = harness.capture_hdr_frame(width, height);
+            const double pixels = static_cast<double>(std::max<std::size_t>(hdr.size() / 4U, 1U));
+            double sum = 0.0;
+            double squares = 0.0;
+            for (std::size_t i = 1; i < hdr.size(); i += 4U) {
+                const double value = static_cast<double>(hdr[i]);
+                sum += value;
+                squares += value * value;
+            }
+            return std::sqrt(std::max(squares / pixels - (sum / pixels) * (sum / pixels), 0.0));
+        };
+        const double full = contrast_at(1.0F);
+        const double half = contrast_at(0.5F);
+        GTEST_LOG_(INFO) << mode.name << ": the stripes' contrast " << full << ", from half the scale " << half;
+        ASSERT_GT(full, 0.1) << "the wall shows no stripes";
+        EXPECT_GT(half, 0.5 * full) << "the mean holds a coarser level than the output shows";
+    }
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
 }
 
 // While the camera pans the mean follows each card at its own speed, and the bright one never grows over the dark one.
@@ -2020,9 +2369,14 @@ TEST(GoldenRender, TheTemporalMeanStartsOverWithAnotherSceneSizeOrMode)
     EXPECT_LT(glm::distance(harness.camera->get_camera_position(), eye), 1e-4F) << "the load moved the view";
 
     EXPECT_GE(mean_after(12).second, 12.0F) << "the new scene's mean does not grow";
+    // The picture's size decides, not the scene's in it.
     renderer_vars.render_scale = 0.5F;
-    EXPECT_EQ(mean_after(1), std::pair(1.0F, 1.0F)) << "another size kept the mean";
-    EXPECT_EQ(mean_after(3), std::pair(4.0F, 4.0F));
+    EXPECT_GT(mean_after(1).second, 4.0F) << "another render scale ended the mean";
+    renderer_vars.render_scale = 1.0F;
+    harness.render_frame();
+    harness.resize_window(WINDOW_WIDTH / 2, WINDOW_HEIGHT / 2);
+    EXPECT_LE(mean_after(2).second, 2.0F) << "another size kept the mean";
+    EXPECT_GE(mean_after(4).second, 4.0F) << "the resized picture's mean does not grow";
 
     if (!harness.renderer->supportsHardwareRaytracing()) { return; }
     renderer_vars.pathTracingSamplesPerPixel = 1;
@@ -2061,8 +2415,6 @@ TEST(GoldenRender, AScreenshotUnderTemporalAaIsSmoothAndKeepsTheScreensMean)
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
     harness.renderer->setScreenshotDirectory(dir.path());
     auto &renderer_vars = face_the_two_cards(harness);
-    // The shot takes the scale too, and post would smooth what it stretches.
-    renderer_vars.render_scale = 1.0F;
     ASSERT_TRUE(start_a_mean(harness, RESOLVED_MODES[0]));
     const ScopedValidationErrorCounter validation_errors;
     harness.render_frames(20);

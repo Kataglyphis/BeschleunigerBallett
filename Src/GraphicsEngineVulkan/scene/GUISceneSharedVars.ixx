@@ -49,6 +49,7 @@ export inline constexpr float kMaxSunAngularSize = 10.0F;
 export inline constexpr float kMaxAmbient = 2.0F;
 // The computed sky's Haze: 0 is clean air, 1 a clear day's.
 export inline constexpr float kMaxAtmosphereHaze = 10.0F;
+export inline constexpr float kMaxAtmosphereDistance = 50.0F;
 // The fog's controls: the share it hides a scene's size away, its height in such sizes, and phase_HG's g.
 export inline constexpr float kMaxFogDensity = 0.95F;
 export inline constexpr float kMinFogHeight = 0.02F;
@@ -159,9 +160,13 @@ export struct GUISceneSharedVars
 
     // Skybox
     bool skybox_enabled = true;
+    // The sky lights a place only as far as the scene lets it see the sky; on, as OxidANT's renderer.
+    bool sky_visibility_enabled = true;
     // OxidANT's AtmosphereSettings: the sky computed from the sun and the air in the photo's place.
     bool atmosphere_enabled = false;
     float atmosphere_haze = 1.0F;
+    // How many kilometres of air the scene's size stands for; 0 leaves the scene clear.
+    float atmosphere_distance = 0.0F;
     // Fog over the scene's bottom, measured in the scene's own size: OxidANT's FogSettings.
     bool fog_enabled = false;
     float fog_density = 0.4F;

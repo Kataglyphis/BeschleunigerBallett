@@ -473,6 +473,7 @@ TEST(BuildIntegrity, PostSettingsTakeTheRustRenderersDefaultsAndRanges)
           FrontendShared::kMinAutoExposureSpeed,
           FrontendShared::kMaxAutoExposureSpeed },
         { "bloom_strength", defaults.bloom_strength, 0.0F, FrontendShared::kMaxBloomStrength },
+        { "color_table_strength", defaults.color_table_strength, 0.0F, FrontendShared::kMaxColorTableStrength },
         { "ssao_strength", defaults.ssao_strength, 0.0F, FrontendShared::kMaxSsaoStrength },
         { "ssao_radius", defaults.ssao_radius, FrontendShared::kMinSsaoRadius, FrontendShared::kMaxSsaoRadius },
     };
@@ -586,14 +587,20 @@ TEST(BuildIntegrity, PathTracingTakesTheRustTracersPlanDefaultsAndRows)
         EXPECT_EQ(match[1].str(), std::to_string(cpp_default)) << field << "'s default";
     }
 
-    // Both kernels seed a sample from its index in the mean, so a split frame draws what the whole one does.
+    // Both kernels seed a sample by its index in the mean, past the stream a moved view gives the denoiser.
     const auto traced = readFileText(repoRoot() / "third_party" / "OxidANT" / "shaders" / "tracer" / "traced.slang");
     const auto kernel = readFileText(repoRoot() / "Resources" / "ShadersSlang" / "path_tracing" / "path_tracing.slang");
     ASSERT_TRUE(traced && kernel) << "could not read traced.slang or path_tracing.slang";
-    EXPECT_NE(traced->find("path_rng_seed(index, traceTile.samples.z + i)"), std::string::npos)
-      << "traced.slang no longer seeds each sample from its index in the mean";
-    EXPECT_NE(kernel->find("path_rng_seed(pixelIndex, pc_ray.accumulated + sampleIdx)"), std::string::npos)
-      << "path_tracing.slang no longer seeds each sample from its index in the mean";
+    for (const char *line :
+      { "uint stream = max(traceFrame.size.w, 1u) - 1u + traceTile.samples.z;", "path_rng_seed(index, stream + i)" }) {
+        EXPECT_NE(traced->find(line), std::string::npos)
+          << "traced.slang no longer seeds each sample from its index in the mean: no `" << line << "`";
+    }
+    for (const char *line : { "uint stream = max(pc_ray.denoise, 1u) - 1u + pc_ray.accumulated;",
+           "path_rng_seed(pixelIndex, stream + sampleIdx)" }) {
+        EXPECT_NE(kernel->find(line), std::string::npos)
+          << "path_tracing.slang no longer seeds each sample from its index in the mean: no `" << line << "`";
+    }
 
     const std::size_t furnace_impl = settings->find("impl Default for FurnaceSettings");
     ASSERT_NE(furnace_impl, std::string::npos) << "settings.rs no longer implements Default for FurnaceSettings";
@@ -626,7 +633,7 @@ TEST(BuildIntegrity, PathTracingTakesTheRustTracersPlanDefaultsAndRows)
         EXPECT_TRUE(std::regex_search(*gui, cpp_row)) << "the editor's PATH TRACING has no '" << label
                                                       << "' row with the Rust hover text '" << (*it)[2].str() << "'";
     }
-    EXPECT_EQ(rows_found, 8U) << "renderer.rs's path_tracing() changed its rows - the scan or this list needs updating";
+    EXPECT_EQ(rows_found, 9U) << "renderer.rs's path_tracing() changed its rows - the scan or this list needs updating";
     ASSERT_TRUE(
       std::regex_search(*settings, match, std::regex(R"(CLAMP_SAMPLE: RangeInclusive<f32> = ([\d.]+)\.\.=([\d.]+);)")))
       << "settings.rs has no CLAMP_SAMPLE - the scan broke";
@@ -653,6 +660,7 @@ TEST(BuildIntegrity, PathTracingTakesTheRustTracersPlanDefaultsAndRows)
       << "the editor's Stop at does not span the Rust range";
     EXPECT_EQ(defaults.pathTracingTargetSamples, 0);
     EXPECT_FLOAT_EQ(defaults.pathTracingClampSample, 0.0F);
+    EXPECT_FALSE(defaults.pathTracingDenoise) << "TraceSettings::default() starts without the denoiser";
     EXPECT_NE(inspector->find("Button::new(\"Save as .hdr\")"), std::string::npos) << "the Rust save button moved";
     EXPECT_NE(gui->find("ImGui::Button(\"Save as .hdr\""), std::string::npos) << "the editor cannot save an .hdr file";
     ASSERT_NE(rows.find("Button::new(\"Restart accumulation\")"), std::string::npos) << "the Rust restart button moved";

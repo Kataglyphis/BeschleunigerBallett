@@ -28,9 +28,11 @@ export namespace Kataglyphis::VulkanRendererInternals {
 // What one frame's resolve reads besides the last mean.
 struct TemporalPictures
 {
-    // The HDR target in eShaderReadOnlyOptimal, which takes the resolved picture and is left in that layout.
-    vk::Image scene{};
+    // The HDR target in eShaderReadOnlyOptimal.
     vk::ImageView sceneView{};
+    vk::Extent2D sceneExtent{};
+    // Of the mean's extent, taking the resolved picture in eShaderReadOnlyOptimal: the scene's own where it is as large.
+    vk::Image resolved{};
     // The depth it was drawn with.
     vk::ImageView depthView{};
     vk::ImageLayout depthLayout = vk::ImageLayout::eUndefined;
@@ -78,12 +80,12 @@ class TemporalStage
 
     void init(const std::shared_ptr<VulkanDevice> &in_device, uint32_t swapchainImages);
     // A set and a uniform buffer per swapchain image, and pictures of the new extent where there are any.
-    void recreateFrameResources(vk::CommandPool commandPool, vk::Extent2D sceneExtent, uint32_t swapchainImages);
+    void recreateFrameResources(vk::CommandPool commandPool, vk::Extent2D pictureExtent, uint32_t swapchainImages);
     void shaderHotReload();
 
     // The pictures exist only while the stage runs. The pool records the one-off clear that leaves them sampleable.
     [[nodiscard]] bool hasTargets() const { return mean.pictures[0] != nullptr; }
-    void createTargets(vk::CommandPool commandPool, vk::Extent2D sceneExtent);
+    void createTargets(vk::CommandPool commandPool, vk::Extent2D pictureExtent);
     // Handed out, so the frames in flight that still read them can finish first, or a screenshot can draw meanwhile.
     [[nodiscard]] Mean takeMean();
     // The motion picture, which a frame that moves something makes again; the frames in flight may still read it.
@@ -100,7 +102,7 @@ class TemporalStage
 
     // `projection` moved to the frame's sample of every pixel; unmoved where nothing is resolved and the mean restarts.
     [[nodiscard]] glm::mat4
-      frameProjection(const glm::mat4 &view, const glm::mat4 &projection, vk::Extent2D sceneExtent, bool resolves);
+      frameProjection(const glm::mat4 &view, const glm::mat4 &projection, const TemporalSizes &sizes, bool resolves);
     // The next frame stands alone: another scene, or one whose recording never ran.
     void restart() { mean.view.restart(); }
 

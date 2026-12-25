@@ -1,7 +1,7 @@
 import fog;
 import scene_types;
 
-// The scene UBO's height fog, before what a camera ray sees.
+// The scene UBO's height fog and far air, before what a camera ray sees.
 
 // What compute/fog_volume_pass.slang fills while something shadows the fog, else a texel that nothing reads.
 [vk::binding(FOG_VOLUME_BINDING, 0)] Sampler3D fogVolume;
@@ -19,5 +19,5 @@ struct EngineFogVolume : IFogVolume
 float3 through_fog(SceneUBO ubo, float3 color, float3 position)
 {
     EngineFogVolume volume;
-    return fogged(volume, fog_unpack(ubo.fog), color, position);
+    return seen_at(volume, fog_unpack(ubo.fog), color, position);
 }

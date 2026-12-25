@@ -76,7 +76,7 @@ void shadow_fs_main(ShadowVsOut In, uint primitiveID : SV_PrimitiveID)
         float alphaTexSample = 1.0;
         if (material.alphaTextureID >= 0)
         {
-            alphaTexSample = sample_alpha(obj, material, In.fragUV);
+            alphaTexSample = sample_alpha(obj, material, In.fragUV, 0.0);
         }
 
         if (material.textureID >= 0)

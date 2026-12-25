@@ -19,13 +19,24 @@ struct FogParams
     vec4 down;
     vec4 to_sun;
     vec4 sun;
-    // The computed sky's air before a distant scene; all 0 without any.
     vec4 far_takes;
     vec4 far_molecules;
     vec4 far_haze;
     vec4 far_glow;
 
     friend auto operator==(const FogParams &, const FogParams &) -> bool = default;
+};
+
+// The computed sky's air between the scene and the eye, as OxidANT's render_core::atmosphere gives it; none by default.
+struct FarAir
+{
+    // The optical depth of a way as long as the scene is large.
+    glm::vec3 takes{ 0.0F };
+    // The sun's light that endless such air sends to the eye, over each kind's phase function.
+    glm::vec3 molecules{ 0.0F };
+    glm::vec3 haze{ 0.0F };
+    // The light it scattered more than once.
+    glm::vec3 glow{ 0.0F };
 };
 
 // The FOG section and what a frame sees its fog with, as OxidANT's render_core::fog takes them.
@@ -53,9 +64,14 @@ struct FogView
     glm::vec3 towardsSun{ 0.0F, 1.0F, 0.0F };
     // Its colour times its radiance, where it meets the scene.
     glm::vec3 sun{ 0.0F };
+    // There with or without fog.
+    FarAir farAir{};
 };
 
 // What the shaders draw the frame's fog from, the settings clamped to the editor's ranges (FrameMath.cpp).
 auto fogParams(const FogView &view) -> FogParams;
+
+// Whether two frames' fogs differ at most by the camera that sees them (FrameMath.cpp).
+auto sameAir(const FogParams &last, const FogParams &now) -> bool;
 
 }// namespace Kataglyphis

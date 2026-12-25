@@ -20,8 +20,10 @@
 
 #include "BuildIntegrityScan.hpp"
 #include "ObjectDescription.hpp"
+#include "renderer/DenoiseUniforms.hpp"
 #include "renderer/FxaaUniforms.hpp"
 #include "renderer/GlobalUBO.hpp"
+#include "renderer/HdrPresentUniforms.hpp"
 #include "renderer/MotionUniforms.hpp"
 #include "renderer/SceneUBO.hpp"
 #include "renderer/SsaoUniforms.hpp"
@@ -48,6 +50,7 @@ using Kataglyphis::PoseWeight;
 using Kataglyphis::RigDelta;
 using Kataglyphis::RigVertex;
 using Kataglyphis::ShadowPushConstants;
+using Kataglyphis::VulkanRendererInternals::DenoiseUniforms;
 using Kataglyphis::VulkanRendererInternals::DirectionalLightData;
 using Kataglyphis::VulkanRendererInternals::GlobalUBO;
 using Kataglyphis::VulkanRendererInternals::PushConstantPathTracing;
@@ -280,7 +283,8 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
             { "cloudShadow", offsetof(SceneUBO, cloudShadow) },
             { "sunDisk", offsetof(SceneUBO, sunDisk) },
             { "skyGround", offsetof(SceneUBO, skyGround) },
-            { "fog", offsetof(SceneUBO, fog) } },
+            { "fog", offsetof(SceneUBO, fog) },
+            { "skyVisibility", offsetof(SceneUBO, skyVisibility) } },
           sizeof(SceneUBO),
           alignof(SceneUBO),
           { { "cascadeLightSpaceMatrices", sizeof(SceneUBO::cascadeLightSpaceMatrices[0]) } } },
@@ -396,7 +400,8 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
             { "skybox_yaw", offsetof(PushConstantPathTracing, skybox_yaw) },
             { "clamp_sample", offsetof(PushConstantPathTracing, clamp_sample) },
             { "lens_radius", offsetof(PushConstantPathTracing, lens_radius) },
-            { "focus_distance", offsetof(PushConstantPathTracing, focus_distance) } },
+            { "focus_distance", offsetof(PushConstantPathTracing, focus_distance) },
+            { "denoise", offsetof(PushConstantPathTracing, denoise) } },
           sizeof(PushConstantPathTracing),
           alignof(PushConstantPathTracing) },
         { "PushConstantPose_std430",
@@ -440,7 +445,10 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
             { "bloom_strength", offsetof(PushConstantPost, bloom_strength) },
             { "scene_scaled", offsetof(PushConstantPost, scene_scaled) },
             { "tonemapper", offsetof(PushConstantPost, tonemapper) },
-            { "dither", offsetof(PushConstantPost, dither) } },
+            { "dither", offsetof(PushConstantPost, dither) },
+            { "table_size", offsetof(PushConstantPost, table_size) },
+            { "table_strength", offsetof(PushConstantPost, table_strength) },
+            { "peak", offsetof(PushConstantPost, peak) } },
           sizeof(PushConstantPost),
           alignof(PushConstantPost) },
         // OxidANT's ssao.slang, which SsaoStage fills from SsaoUniforms.hpp.
@@ -458,6 +466,15 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
             { "mean", offsetof(Kataglyphis::VulkanRendererInternals::TemporalUniforms, mean) } },
           sizeof(Kataglyphis::VulkanRendererInternals::TemporalUniforms),
           alignof(Kataglyphis::VulkanRendererInternals::TemporalUniforms) },
+        // OxidANT's denoise_passes.slang, which DenoiseStage fills from DenoiseUniforms.hpp.
+        { "DenoiseFrame_std140",
+          { { "size", offsetof(DenoiseUniforms, size) },
+            { "clip_to_world", offsetof(DenoiseUniforms, clip_to_world) },
+            { "last_world_to_clip", offsetof(DenoiseUniforms, last_world_to_clip) },
+            { "last_clip_to_world", offsetof(DenoiseUniforms, last_clip_to_world) },
+            { "last", offsetof(DenoiseUniforms, last) } },
+          sizeof(DenoiseUniforms),
+          alignof(DenoiseUniforms) },
         // What moved_mesh.slang and OxidANT's motion.slang read, which MotionPass fills.
         { "MotionFrame_std140",
           { { "view_proj", offsetof(MotionUniforms, view_proj) },
@@ -475,6 +492,11 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
           { { "params", offsetof(Kataglyphis::VulkanRendererInternals::FxaaUniforms, params) } },
           sizeof(Kataglyphis::VulkanRendererInternals::FxaaUniforms),
           alignof(Kataglyphis::VulkanRendererInternals::FxaaUniforms) },
+        // OxidANT's hdr_present.slang, which HdrPresentStage fills from HdrPresentUniforms.hpp.
+        { "HdrPresentUniforms_std140",
+          { { "params", offsetof(Kataglyphis::VulkanRendererInternals::HdrPresentUniforms, params) } },
+          sizeof(Kataglyphis::VulkanRendererInternals::HdrPresentUniforms),
+          alignof(Kataglyphis::VulkanRendererInternals::HdrPresentUniforms) },
         { "PushConstantRaytracing_std430",
           { { "clear_color", offsetof(PushConstantRaytracing, clear_color) } },
           sizeof(PushConstantRaytracing),

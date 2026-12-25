@@ -28,6 +28,8 @@ static const int TILE_LIGHT_INDICES_BINDING = 13;
 static const int CLOUD_SHADOW_BINDING = 14;
 // The share of the sun's light that reaches the fog (OxidANT's fog.slang), which every pass that draws the scene reads.
 static const int FOG_VOLUME_BINDING = 15;
+// How much sky each place in the scene sees, or a texel while SceneUBO::skyVisibility holds no grid.
+static const int SKY_VISIBILITY_BINDING = 16;
 
 // Ray-tracing set (ray- and path-traced shaders only).
 static const int TLAS_BINDING = 0;
@@ -40,6 +42,8 @@ static const int TRACED_DEPTH_IMAGE_BINDING = 3;
 static const int SKYBOX_CUBEMAP_BINDING = 4;
 // The computed sky's table (OxidANT's sky_view.slang), which a camera ray that misses reads while that sky shows.
 static const int SKY_VIEW_BINDING = 5;
+// What the path tracer keeps for its denoiser (OxidANT's denoise.slang); a few unused bytes while nothing is denoised.
+static const int DENOISE_TRACED_BINDING = 6;
 
 // G-buffer textures (set 1), sampled by the deferred lighting pass.
 static const int GBUFFER_NORMAL_BINDING = 0;

@@ -12,6 +12,7 @@ module;
 #include <vulkan/vulkan.hpp>
 
 #include "scene/TextureFit.hpp"
+#include "scene/sky_box/SkyVisibility.hpp"
 
 export module kataglyphis.vulkan.scene;
 
@@ -114,6 +115,9 @@ class Scene
         Model *model = findModel(model_index);
         return model != nullptr ? model->getModel() : glm::mat4(1.0f);
     };
+    /// The sky visibility of the scene's one model; null for an empty scene, or for several, which no grid covers.
+    std::shared_ptr<SkyVisibilityBake> startSkyVisibilityBake()
+    { return getModelCount() == 1 ? model_list.front()->startSkyVisibilityBake() : nullptr; }
     uint32_t getMeshCount(uint32_t model_index) const
     {
         Model *model = findModel(model_index);

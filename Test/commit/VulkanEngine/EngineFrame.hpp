@@ -7,7 +7,7 @@ namespace Kataglyphis::TestSupport {
 template<typename Gui, typename Renderer> void attachEditor(Gui &gui, const Renderer &renderer)
 {
     gui.initializeVulkanContext(
-      renderer.sharedDevice(), renderer.vulkanInstance(), renderer.swapChainFormat(), renderer.swapChainImageCount());
+      renderer.sharedDevice(), renderer.vulkanInstance(), renderer.editorFormat(), renderer.swapChainImageCount());
     gui.setUserSelectionForRRT(renderer.supportsHardwareRaytracing());
 }
 

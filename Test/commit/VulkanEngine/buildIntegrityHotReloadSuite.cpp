@@ -287,7 +287,12 @@ TEST(BuildIntegrity, EveryShaderHotReloadDestroysThePipelineLayoutItRecreates)
 
             if (class_name != kExcludedClass) {
                 ++checked;
-                const std::string body = contents.substr(body_open, body_close - body_open + 1);
+                std::string body = contents.substr(body_open, body_close - body_open + 1);
+                // A stage with several pipelines destroys them in a helper that its cleanUp shares.
+                const std::size_t helper = contents.find(class_name + "::destroyPipelines()");
+                if (body.find("destroyPipelines();") != std::string::npos && helper != std::string::npos) {
+                    body += contents.substr(helper, contents.find("\n}", helper) - helper);
+                }
                 if (body.find("destroyPipelineLayout(") == std::string::npos
                     && body.find("destroyPipelineAndLayout(") == std::string::npos) {
                     offenders.push_back(class_name + " (" + fs::relative(path, repo_root).string() + ")");

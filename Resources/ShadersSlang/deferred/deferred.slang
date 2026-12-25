@@ -64,7 +64,8 @@ GBufferOut geometry_fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, b
     // Only doubleSided materials and an unsure winding disable culling; the lighting pass has no SV_IsFrontFace.
     float3 toCamera = sceneUBO.cam_pos.xyz - In.worldPosition;
     isFrontFace = shows_front(isFrontFace, obj.winding == WINDING_UNSURE, In.shadingNormal, toCamera);
-    float3 n = resolved_normal(normalize(In.shadingNormal), In.worldTangent, isFrontFace, obj, material, In.texCoords);
+    float mipBias = sceneUBO.screenOcclusion.w;
+    float3 n = resolved_normal(normalize(In.shadingNormal), In.worldTangent, isFrontFace, obj, material, In.texCoords, mipBias);
     // Before any discard, after which a neighbour may hold no normal to differ from.
     float3 normalAcross = ddx(n);
     float3 normalDown = ddy(n);
@@ -73,14 +74,14 @@ GBufferOut geometry_fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, b
     float alphaTexSample = 1.0;
     if (material.alphaTextureID >= 0)
     {
-        alphaTexSample = sample_alpha(obj, material, In.texCoords);
+        alphaTexSample = sample_alpha(obj, material, In.texCoords, mipBias);
     }
 
     float4 texColor;
     if (material.textureID >= 0)
     {
         int textureId = resolve_texture_slot(obj, material);
-        texColor = textures[material_texture_index(textureId)].Sample(textureSamplers[material_texture_index(textureId)], base_color_uv(In.texCoords, material));
+        texColor = textures[material_texture_index(textureId)].SampleBias(textureSamplers[material_texture_index(textureId)], base_color_uv(In.texCoords, material), mipBias);
         if (material_masked_out(material, texColor.a * In.fragmentColor.a * alphaTexSample)) discard;
         texColor = float4(base_color(material, texColor.rgb), texColor.a);
     }
@@ -95,14 +96,14 @@ GBufferOut geometry_fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, b
     SurfacePoint surface;
     surface.position = In.worldPosition;
     surface.n = n;
-    float2 metallicRoughness = resolved_metallic_roughness(obj, material, In.texCoords);
+    float2 metallicRoughness = resolved_metallic_roughness(obj, material, In.texCoords, mipBias);
     surface.albedo = texColor.rgb;
     surface.metallic = metallicRoughness.x;
     surface.roughness = roughness_over_pixel(metallicRoughness.y, normalAcross, normalDown);
     surface.dielectric = material.dielectric;
-    surface.occlusion = resolved_occlusion(obj, material, In.texCoords);
+    surface.occlusion = resolved_occlusion(obj, material, In.texCoords, mipBias);
     // The float16 format keeps emissive strength above 1.0, short of +Inf.
-    surface.emissive = hdr_safe(resolved_emission(obj, material, In.texCoords));
+    surface.emissive = hdr_safe(resolved_emission(obj, material, In.texCoords, mipBias));
     GBufferTexels t = gbuffer_pack(surface, material.unlit != 0);
     GBufferOut g;
     g.outNormal = t.normalMetallic;
@@ -175,7 +176,8 @@ float4 lighting_fs_main(FullscreenVsOut In) : SV_Target
     float3 ambient = sceneUBO.dirLight.direction.w * s.occlusion
                      * scene_screen_occlusion(sceneUBO, texel.xy, depth, false)
                      * scene_cloud_ambient(sceneUBO, s.position, s.n)
-                     * scene_sky_ambient(sceneUBO, s.n, V, s.albedo, s.metallic, s.roughness, reflectance, energy);
+                     * scene_sky_ambient(sceneUBO, s.position, s.n, V, s.albedo, s.metallic, s.roughness, reflectance,
+                                         energy);
 
     // Emitted light is not shadowed.
     return float4(through_fog(sceneUBO, surface_lighting(sunDirect, sunVisibility,

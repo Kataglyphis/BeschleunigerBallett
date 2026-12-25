@@ -14,9 +14,12 @@
 #include "common/SceneUboMarshal.hpp"
 #include "common/host_device_shared_vars.hpp"
 #include "oxidant_bridge/animation.h"
+#include "oxidant_bridge/hdr_display.h"
 #include "oxidant_bridge/settings.h"
+#include "renderer/HdrDisplay.hpp"
 #include "scene/atmospheric_effects/clouds/CloudDispatch.hpp"
 
+import kataglyphis.vulkan.gui_renderer_shared_vars;
 import kataglyphis.vulkan.gui_scene_shared_vars;
 
 namespace {
@@ -42,6 +45,23 @@ ox::SceneSettings cloudFloatsAt(float value)
 }
 
 }// namespace
+
+TEST(SceneSettingsDrift, TheHdrRowsStartAndEndWhereOxidantsDo)
+{
+    namespace FrontendShared = Kataglyphis::VulkanRendererInternals::FrontendShared;
+    const FrontendShared::GUIRendererSharedVars defaults{};
+    const kataglyphis::oxidant::hdr_display::HdrDefaults rust = kataglyphis::oxidant::hdr_display::hdr_defaults();
+    EXPECT_FALSE(defaults.hdr);
+    EXPECT_EQ(defaults.hdr_paper_white, rust.paper_white);
+    EXPECT_EQ(defaults.hdr_peak, rust.peak);
+    EXPECT_EQ(
+      rust.paper_white_range, (std::array<float, 2>{ FrontendShared::kMinPaperWhite, FrontendShared::kMaxPaperWhite }));
+    EXPECT_EQ(rust.peak_range, (std::array<float, 2>{ FrontendShared::kMinPeak, FrontendShared::kMaxPeak }));
+    const Kataglyphis::VulkanRendererInternals::HdrShown shown =
+      Kataglyphis::VulkanRendererInternals::hdrShown(200.0F, 1000.0F);
+    EXPECT_FLOAT_EQ(shown.peakOverWhite, 5.0F);
+    EXPECT_FLOAT_EQ(shown.surfaceWhite, 2.5F) << "scRGB's 1 is 80 nits";
+}
 
 // cxx gives the bridged structs no member defaults, so every Rust value here comes from a call.
 TEST(SceneSettingsDrift, DefaultsMatchOxidantsFieldByField)
@@ -86,11 +106,14 @@ TEST(SceneSettingsDrift, DefaultsMatchOxidantsFieldByField)
 
     EXPECT_EQ(defaults.atmosphere_enabled, rust.atmosphere.enabled);
     EXPECT_EQ(defaults.atmosphere_haze, rust.atmosphere.haze);
+    EXPECT_EQ(defaults.atmosphere_distance, rust.atmosphere.distance);
 
     EXPECT_EQ(defaults.fog_enabled, rust.fog.enabled);
     EXPECT_EQ(defaults.fog_density, rust.fog.density);
     EXPECT_EQ(defaults.fog_height, rust.fog.height);
     EXPECT_EQ(defaults.fog_glow, rust.fog.glow);
+
+    EXPECT_EQ(defaults.sky_visibility_enabled, rust.sky_visibility);
 }
 
 // The clock is not one of OxidANT's settings: its start and its speed range come over the animation bridge.
@@ -151,6 +174,7 @@ TEST(SceneSettingsDrift, RangesMatchTheEditorsBounds)
     expectRange(rust.sun.angular_size, 0.0F, kMaxSunAngularSize, "sun size");
     expectRange(rust.sun.ambient, kMinUnitSetting, kMaxAmbient, "ambient");
     expectRange(rust.atmosphere.haze, 0.0F, kMaxAtmosphereHaze, "haze");
+    expectRange(rust.atmosphere.distance, 0.0F, kMaxAtmosphereDistance, "air distance");
     expectRange(rust.fog.density, kMinUnitSetting, kMaxFogDensity, "fog density");
     expectRange(rust.fog.height, kMinFogHeight, kMaxFogHeight, "fog height");
     expectRange(rust.fog.glow, kMinUnitSetting, kMaxFogGlow, "fog glow");

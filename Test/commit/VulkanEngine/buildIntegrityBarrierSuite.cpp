@@ -97,7 +97,7 @@ TEST(BuildIntegrity, PostKeepsItsSkyAndCloudBarriers)
     }
 }
 
-// The acquire wait and post's first barrier share one constant, and the signal covers the present transition.
+// The acquire wait and the output's first barrier share one constant, and the signal covers the present transition.
 TEST(BuildIntegrity, FrameSubmitWaitsWhereTheSwapchainImageIsFirstUsed)
 {
     const fs::path repo_root = repoRoot();
@@ -115,26 +115,28 @@ TEST(BuildIntegrity, FrameSubmitWaitsWhereTheSwapchainImageIsFirstUsed)
     EXPECT_NE(renderer->find("Kataglyphis::kRenderFinishedSignalStage"), std::string::npos)
       << "the render-finished semaphore must be signalled at kRenderFinishedSignalStage";
 
-    const auto post = readFileText(repo_root / "Src/GraphicsEngineVulkan/renderer/PostStage.cpp");
-    ASSERT_TRUE(post.has_value()) << "could not open PostStage.cpp";
-    const std::size_t record = post->find("PostStage::recordCommands(");
-    ASSERT_NE(record, std::string::npos) << "PostStage::recordCommands not found";
-    const std::size_t begin_rendering = post->find("beginRendering(", record);
-    ASSERT_NE(begin_rendering, std::string::npos) << "PostStage::recordCommands begins no rendering";
-    EXPECT_NE(post->substr(record, begin_rendering - record).find("kSwapchainAcquireWaitStage"), std::string::npos)
-      << "post's UNDEFINED transition of the swapchain image must take its source stage from the acquire wait, "
+    const auto output = readFileText(repo_root / "Src/GraphicsEngineVulkan/renderer/GuiOverlay.ixx");
+    ASSERT_TRUE(output.has_value()) << "could not open GuiOverlay.ixx";
+    EXPECT_NE(output->find("firstWait = Kataglyphis::kSwapchainAcquireWaitStage;"), std::string::npos)
+      << "an output is the acquired swapchain image unless its maker says otherwise";
+    const std::size_t takeover = output->find("void recordOutputTakeover(");
+    ASSERT_NE(takeover, std::string::npos) << "recordOutputTakeover not found";
+    EXPECT_NE(
+      output->substr(takeover, output->find("\n}", takeover) - takeover).find("output.firstWait"), std::string::npos)
+      << "the UNDEFINED transition of the swapchain image must take its source stage from the acquire wait, "
          "or the transition can run before the presentation engine releases the image";
 
-    // While FXAA filters the frame, its stage is the swapchain image's first user instead.
-    const auto fxaa = readFileText(repo_root / "Src/GraphicsEngineVulkan/renderer/FxaaStage.cpp");
-    ASSERT_TRUE(fxaa.has_value()) << "could not open FxaaStage.cpp";
-    const std::size_t fxaa_record = fxaa->find("FxaaStage::recordCommands(");
-    ASSERT_NE(fxaa_record, std::string::npos) << "FxaaStage::recordCommands not found";
-    const std::size_t fxaa_rendering = fxaa->find("beginRendering(", fxaa_record);
-    ASSERT_NE(fxaa_rendering, std::string::npos) << "FxaaStage::recordCommands begins no rendering";
-    EXPECT_NE(
-      fxaa->substr(fxaa_record, fxaa_rendering - fxaa_record).find("kSwapchainAcquireWaitStage"), std::string::npos)
-      << "FXAA's UNDEFINED transition of the swapchain image must take its source stage from the acquire wait";
+    // Post, FXAA or the HDR pass is the swapchain image's first user, depending on the settings.
+    for (const std::string stage : { "PostStage", "FxaaStage", "HdrPresentStage" }) {
+        const auto source = readFileText(repo_root / "Src/GraphicsEngineVulkan/renderer" / (stage + ".cpp"));
+        ASSERT_TRUE(source.has_value()) << "could not open " << stage << ".cpp";
+        const std::size_t record = source->find(stage + "::recordCommands(");
+        ASSERT_NE(record, std::string::npos) << stage << "::recordCommands not found";
+        const std::size_t begin_rendering = source->find("beginRendering(", record);
+        ASSERT_NE(begin_rendering, std::string::npos) << stage << "::recordCommands begins no rendering";
+        EXPECT_NE(source->substr(record, begin_rendering - record).find("recordOutputTakeover("), std::string::npos)
+          << stage << " writes the output before it has taken it over";
+    }
 }
 
 // Edges no frame validates: the TLAS's instance read and a re-armed capture writing a buffer a running frame writes.

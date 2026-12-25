@@ -8,6 +8,11 @@ The Slang modules under `common/` that entry points import and never emit direct
   coefficients are `ACES_A` to `ACES_E`; `CloudAmbient.hpp`'s CPU tonemap takes
   `kAcesCoefficients`, which `BuildIntegrity.CloudAmbientAcesCurveIsAcesSlangs`
   holds to them. The inverse and the cube average are OxidANT's `render_core::color` and `render_core::clouds`.
+- `third_party/OxidANT/shaders/common/sky_visibility.slang` — how much of the sky, the ground and lit surfaces a place
+  sees, off the grid OxidANT bakes per scene. `ambient_maps.slang` reads it for
+  the raster and ray-traced ambient term.
+- `third_party/OxidANT/shaders/common/color_lut.slang` — a `.cube` table's grade over the tonemapped picture, for both
+  post passes ([post-processing](post-processing.md#the-colour-table)).
 - `third_party/OxidANT/shaders/common/tonemappers.slang` — the tonemapper both post passes pick,
   `apply_tonemapper` over ACES, Khronos PBR Neutral and AgX (`TONEMAPPER_*`, the editors' order). `encode_display` is the sRGB encode with the 8x8 Bayer
   dither after it. `srgb_to_linear` undoes it for the Rust renderer's sRGB
@@ -142,9 +147,7 @@ The Slang modules under `common/` that entry points import and never emit direct
   the sun reaches (`fog_column` over an `IFogSun`). `Resources/ShadersSlang/compute/fog_volume_pass.slang` fills that
   volume here and `Resources/ShadersSlang/common/scene_fog.slang` binds it for the passes that read it; the path
   integrator draws `fog_drawn_distance` instead ([Height fog](fog.md)). `through_far_air` lays a distant scene behind
-  the computed sky's air, which only OxidANT's editor sets so far. Both.
-- `third_party/OxidANT/shaders/common/color_lut.slang` — a colour grade read from a `.cube` table (`graded` over an
-  `IColorLut`). OxidANT's tonemap pass uses it; this engine's `post.slang` does not yet.
+  the computed sky's air. Both.
 - `third_party/OxidANT/shaders/common/noise.slang` — 3D simplex noise, fractal Brownian motion and the 8x8 Bayer tile
   (`bayer_rank`), checked on both targets by OxidANT's `third_party/OxidANT/shaders/tests/noise_test.slang`. The dither
   and SSAO read the tile; no production shader imports the noise yet.

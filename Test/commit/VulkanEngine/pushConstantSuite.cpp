@@ -87,7 +87,10 @@ TEST(PushConstantPostUnit, MatchesTheSlangTwinLayout)
     EXPECT_EQ(offsetof(PushConstantPost, scene_scaled), 8U);
     EXPECT_EQ(offsetof(PushConstantPost, tonemapper), 12U);
     EXPECT_EQ(offsetof(PushConstantPost, dither), 16U);
-    EXPECT_EQ(sizeof(PushConstantPost), 20U);
+    EXPECT_EQ(offsetof(PushConstantPost, table_size), 20U);
+    EXPECT_EQ(offsetof(PushConstantPost, table_strength), 24U);
+    EXPECT_EQ(offsetof(PushConstantPost, peak), 28U);
+    EXPECT_EQ(sizeof(PushConstantPost), 32U);
 }
 
 // Mirrored in raytracing/rt_types.slang.

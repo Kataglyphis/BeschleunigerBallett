@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <regex>
 #include <set>
@@ -70,6 +71,18 @@ constexpr uint32_t kDecorationInvariant = 18;
 constexpr uint32_t kBuiltInPosition = 0;
 constexpr uint32_t kCapabilityShaderNonUniform = 5301;
 constexpr uint32_t kCapabilitySampledImageArrayNonUniformIndexing = 5307;
+
+// Scalar types VulkanDevice asks no device for; Slang's f32tof16 brings two of them, packHalf2x16 none.
+const std::map<uint32_t, std::string> kUnaskedTypeCapabilities = {
+    { 9, "Float16" },
+    { 10, "Float64" },
+    { 22, "Int16" },
+    { 39, "Int8" },
+    { 4433, "StorageBuffer16BitAccess" },
+    { 4434, "UniformAndStorageBuffer16BitAccess" },
+    { 4448, "StorageBuffer8BitAccess" },
+    { 4449, "UniformAndStorageBuffer8BitAccess" },
+};
 
 // Implicit-LOD sampling needs derivatives, defined only in Fragment; OpImageQueryLod is left out, legal in GLCompute.
 const std::set<uint32_t> kImplicitLodImageOpcodes = {
@@ -368,6 +381,37 @@ TEST(BuildIntegrity, UniformIndexTwinsDeclareNoNonUniformIndexing)
     EXPECT_GE(sampling, 7U) << "found only " << sampling << " non-twin SPIR-V module(s) naming textures";
     EXPECT_TRUE(violations.empty()) << violations.size()
                                     << " shader(s) that sample textures[] with the wrong indexing for their device:"
+                                    << joinViolations(violations);
+}
+
+// A device refuses a module whose types it was not asked for; most drivers take one all the same, so no picture shows it.
+TEST(BuildIntegrity, NoShaderNeedsATypeTheDeviceIsNotAskedFor)
+{
+    const fs::path repo_root = repoRoot();
+    ASSERT_FALSE(repo_root.empty()) << "could not locate the repository root";
+
+    const fs::path spirv_root = spirvRoot();
+    if (!sourceExists(spirv_root)) {
+        GTEST_SKIP() << "missing " << spirv_root.string() << " - shaders have not been compiled";
+    }
+
+    std::vector<std::string> violations;
+    std::error_code error;
+    for (fs::recursive_directory_iterator it(spirv_root, error), end; it != end; it.increment(error)) {
+        if (error) { break; }
+        const fs::path &spv = it->path();
+        if (!it->is_regular_file(error) || spv.extension() != ".spv") { continue; }
+
+        const auto info = parse_spirv_entry_point_info(spv);
+        if (!info.has_value()) { continue; }
+        for (const auto &[capability, name] : kUnaskedTypeCapabilities) {
+            if (!info->capabilities.contains(capability)) { continue; }
+            violations.push_back(fs::relative(spv, repo_root).string() + " (" + name + ")");
+        }
+    }
+
+    EXPECT_TRUE(violations.empty()) << violations.size()
+                                    << " compiled .spv declare a type VulkanDevice does not enable:"
                                     << joinViolations(violations);
 }
 
@@ -708,6 +752,7 @@ TEST(BuildIntegrity, SharedConstantsMatchTheCompiledHostValues)
     EXPECT_EQ(shader.at("TRACED_DEPTH_IMAGE_BINDING"), TRACED_DEPTH_IMAGE_BINDING);
     EXPECT_EQ(shader.at("SKYBOX_CUBEMAP_BINDING"), SKYBOX_CUBEMAP_BINDING);
     EXPECT_EQ(shader.at("SKY_VIEW_BINDING"), SKY_VIEW_BINDING);
+    EXPECT_EQ(shader.at("DENOISE_TRACED_BINDING"), DENOISE_TRACED_BINDING);
     EXPECT_EQ(shader.at("GBUFFER_NORMAL_BINDING"), GBUFFER_NORMAL_BINDING);
     EXPECT_EQ(shader.at("GBUFFER_ALBEDO_BINDING"), GBUFFER_ALBEDO_BINDING);
     EXPECT_EQ(shader.at("GBUFFER_MATERIAL_BINDING"), GBUFFER_MATERIAL_BINDING);

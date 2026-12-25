@@ -66,7 +66,7 @@ auto Kataglyphis::App::run(const AppOptions &options) -> AppOutcome
     Kataglyphis::VulkanRenderer vulkan_renderer{ window.get(), scene.get(), camera.get(), settings, feedback };
     gui->initializeVulkanContext(vulkan_renderer.sharedDevice(),
       vulkan_renderer.vulkanInstance(),
-      vulkan_renderer.swapChainFormat(),
+      vulkan_renderer.editorFormat(),
       vulkan_renderer.swapChainImageCount());
     gui->setUserSelectionForRRT(vulkan_renderer.supportsHardwareRaytracing());
     vulkan_renderer.setNotice(options.startupNotice);
