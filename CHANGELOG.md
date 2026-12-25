@@ -12,6 +12,10 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Removed (2026-12-25, the placeholder licence text)
+
+- `LICENSE.rtf` held one sentence and no licence, and nothing read it. The MSI makes its RTF from `LICENSE`.
+
 ### Removed (2026-12-25, a library without a user)
 
 - Microsoft GSL is no longer fetched, linked or shipped with its licence. No source here includes one of its headers.
