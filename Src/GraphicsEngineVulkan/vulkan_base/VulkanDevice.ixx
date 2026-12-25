@@ -69,6 +69,8 @@ class VulkanDevice
     { return device_properties.limits.maxPerStageDescriptorSamplers; };
     // VkPhysicalDeviceLimits::maxImageDimension2D/Cube: a texture or skybox face past them is halved until it fits.
     uint32_t getMaxImageDimension2D() const { return device_properties.limits.maxImageDimension2D; };
+    uint32_t getMaxImageDimension3D() const { return device_properties.limits.maxImageDimension3D; };
+    uint32_t getMaxStorageBufferRange() const { return device_properties.limits.maxStorageBufferRange; };
     uint32_t getMaxImageDimensionCube() const { return device_properties.limits.maxImageDimensionCube; };
     // The block families this device samples, enabled at creation, and its maxImageDimension2D: the loader's choice.
     const BlockSupport &getBlockSupport() const { return blockSupport; };

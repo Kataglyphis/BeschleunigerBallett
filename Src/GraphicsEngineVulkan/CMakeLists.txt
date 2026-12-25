@@ -123,6 +123,11 @@ target_link_libraries(
          spdlog::spdlog
          nlohmann_json::nlohmann_json)
 
+# DisplayHdr.cpp asks DXGI whether the window's display is in HDR mode.
+if(WIN32)
+  target_link_libraries(VulkanEngineCore PRIVATE dxgi)
+endif()
+
 # The bridge's generated headers must exist before module scanning.
 add_dependencies(VulkanEngineCore oxidant_bridge)
 target_link_libraries(VulkanEngineCore PUBLIC kataglyphis_cxx_bridge oxidant_bridge)

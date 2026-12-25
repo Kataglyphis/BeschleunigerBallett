@@ -10,6 +10,9 @@ struct PushConstantPost
     uint scene_scaled;
     uint tonemapper;
     uint dither;
+    uint table_size;
+    float table_strength;
+    float peak;
 };
 
 }// namespace Kataglyphis::VulkanRendererInternals

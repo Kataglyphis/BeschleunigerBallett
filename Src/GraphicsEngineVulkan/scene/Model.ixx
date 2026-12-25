@@ -8,6 +8,8 @@ module;
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
+#include "scene/sky_box/SkyVisibility.hpp"
+
 export module kataglyphis.vulkan.model;
 
 import kataglyphis.vulkan.obj_material;
@@ -79,6 +81,16 @@ class Model
     /// The file's cameras, credit and bounds, which frame the camera when the model becomes the scene's.
     const SceneMetadata &getMetadata() const { return metadata; }
     void setMetadata(SceneMetadata newMetadata) { metadata = std::move(newMetadata); }
+    void setSkyOccluders(std::shared_ptr<const SkyOccluders> occluders) { skyOccluders = std::move(occluders); }
+    /// The bake of how much sky each place in the model sees, which the first call starts; null without a parse.
+    std::shared_ptr<SkyVisibilityBake> startSkyVisibilityBake()
+    {
+        if (skyOccluders != nullptr) {
+            // The bake holds what it needs of them, and frees it at its end.
+            skyVisibilityBake = std::make_shared<SkyVisibilityBake>(*std::exchange(skyOccluders, nullptr));
+        }
+        return skyVisibilityBake;
+    }
     /// cleanUp waits for this before it frees what the upload still writes.
     void setUploadTicket(UploadTicket ticket) { uploadTicket = std::move(ticket); }
     void addTexture(Texture &&newTexture, GltfSamplerDesc samplerDesc = {});
@@ -97,6 +109,8 @@ class Model
     std::vector<PunctualLight> punctualLights;
     std::optional<PunctualLight> sun;
     SceneMetadata metadata;
+    std::shared_ptr<const SkyOccluders> skyOccluders;
+    std::shared_ptr<SkyVisibilityBake> skyVisibilityBake;
     std::unique_ptr<ModelRig> rig;
     UploadTicket uploadTicket;
 

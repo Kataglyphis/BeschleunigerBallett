@@ -40,6 +40,7 @@ struct RenderStageResize
 {
     vk::Extent2D sceneExtent{};
     vk::Extent2D outputExtent{};
+    vk::Format outputFormat = vk::Format::eUndefined;
     uint32_t imageCount = 0;
 };
 
@@ -70,6 +71,8 @@ namespace RenderStageOrder {
     inline constexpr int Post = 500;
     // Only while FXAA filters the frame; post then renders into its LDR intermediate and this stage presents.
     inline constexpr int Fxaa = 520;
+    // Only on an HDR output: post and FXAA then draw into its picture, and this stage puts that and the editor on it.
+    inline constexpr int HdrPresent = 540;
 }// namespace RenderStageOrder
 
 // Creation is the registrant's, before add(); its resources go with the closures that capture them.

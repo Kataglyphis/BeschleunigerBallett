@@ -1287,7 +1287,13 @@ TEST(Integration, AnOutOfDateAcquireRecreatesTheSwapchainAndTheNextFrameDraws)
         harness.render_frame();
         EXPECT_EQ(fault.calls(), 1);
     }
-    EXPECT_EQ(capture.errorCount("Swapchain out of date at acquire"), 1U);
+    const std::string message = "Swapchain out of date at acquire";
+    const auto records = capture.records();
+    EXPECT_EQ(std::count_if(records.begin(),
+                records.end(),
+                [&](const auto &record) { return record.text.find(message) != std::string::npos; }),
+      1);
+    EXPECT_EQ(capture.errorCount(message), 0U) << "a resize is no error";
     EXPECT_FALSE(harness.renderer->hasFatalFrameError());
     harness.render_frames(SETTLE_FRAMES);
     const std::vector<uint8_t> after = harness.capture_frame(width, height);

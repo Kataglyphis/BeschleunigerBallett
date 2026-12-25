@@ -156,12 +156,17 @@ using Kataglyphis::VulkanRendererInternals::FrontendShared::TONEMAPPER_LABELS;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::Tonemapper;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxAutoExposureSpeed;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxBloomStrength;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxColorTableStrength;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxExposureEv;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxPaperWhite;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxPeak;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxSsaoRadius;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxSsaoStrength;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMinSsaoRadius;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMinAutoExposureSpeed;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMinExposureEv;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::kMinPaperWhite;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::kMinPeak;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::GPU_TIMED_PASS_NAMES;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::NoticeLine;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::NoticeTone;
@@ -1402,6 +1407,10 @@ void GUI::renderSkyInspector()
         studioBeginDisabled(!guiSceneSharedVars.atmosphere_enabled);
         studioPropertyLabel("Haze", "Dust and water in the air, as a multiple of a clear day's");
         studioSlider("##haze", &guiSceneSharedVars.atmosphere_haze, 0.0F, kMaxAtmosphereHaze, "%.2f");
+        studioPropertyLabel(
+          "Distance", "How many kilometres of air the scene's size stands for: it dims and blues what is far away");
+        studioSlider(
+          "##air_distance", &guiSceneSharedVars.atmosphere_distance, 0.0F, kMaxAtmosphereDistance, "%.1f km");
         studioEndDisabled();
         endStudioProperties();
     }
@@ -1413,6 +1422,9 @@ void GUI::renderSkyInspector()
     if (beginStudioProperties("##environment", propertyLabelWidth())) {
         studioPropertyLabel("Ambient", "How strongly the sky lights the scene");
         studioSlider("##ambient", &guiSceneSharedVars.directional_light_ambient, kMinUnitSetting, kMaxAmbient, "%.2f");
+        studioPropertyLabel(
+          "Occluded", "The sky lights a place only as far as the scene lets it see the sky; baked once per scene");
+        studioToggle("##sky_visibility", &guiSceneSharedVars.sky_visibility_enabled);
         endStudioProperties();
     }
 
@@ -1529,7 +1541,8 @@ void GUI::renderRenderScaleRows()
     const Kataglyphis::RenderScaleRanges ranges = Kataglyphis::renderScaleRanges();
     if (beginStudioProperties("##render_scale", propertyLabelWidth())) {
         studioBeginDisabled(guiRendererSharedVars.render_scale_auto);
-        studioPropertyLabel("Render scale", "The scene's resolution against the viewport; the tonemap upsamples it");
+        studioPropertyLabel("Render scale",
+          "The scene's resolution against the viewport; temporal AA fills it up, else the tonemap does");
         studioSlider("##render_scale", &guiRendererSharedVars.render_scale, ranges.minScale, ranges.maxScale, "%.2f");
         studioEndDisabled();
         studioPropertyLabel(
@@ -1632,6 +1645,24 @@ void GUI::renderRenderInspector()
         }
         studioPropertyLabel("Dither", "Breaks the bands of an 8-bit gradient with under half a code of noise");
         studioToggle("##dither", &guiRendererSharedVars.dither);
+        studioBeginDisabled(!rendererFeedback.gradesColors);
+        studioPropertyLabel(
+          "Grade", "How much of the colour table's grade shows; KATAGLYPHIS_COLOR_LUT names its .cube file");
+        studioSlider(
+          "##color_table_strength", &guiRendererSharedVars.color_table_strength, 0.0F, kMaxColorTableStrength, "%.2f");
+        studioEndDisabled();
+        studioBeginDisabled(!rendererFeedback.offersHdr);
+        studioPropertyLabel(
+          "HDR", "Shows highlights brighter than white, where the display and the system's HDR mode offer it");
+        studioToggle("##hdr", &guiRendererSharedVars.hdr);
+        studioEndDisabled();
+        studioBeginDisabled(!rendererFeedback.offersHdr || !guiRendererSharedVars.hdr);
+        studioPropertyLabel("Paper white", "How bright white and the editor show, in nits");
+        studioSlider(
+          "##hdr_paper_white", &guiRendererSharedVars.hdr_paper_white, kMinPaperWhite, kMaxPaperWhite, "%.0f");
+        studioPropertyLabel("Peak", "The brightest the display shows, in nits");
+        studioSlider("##hdr_peak", &guiRendererSharedVars.hdr_peak, kMinPeak, kMaxPeak, "%.0f");
+        studioEndDisabled();
         endStudioProperties();
     }
 
@@ -1655,6 +1686,9 @@ void GUI::renderRenderInspector()
         studioPropertyLabel(
           "Firefly clamp", "The brightest a sample may be: less noise, but a darker picture; 0 turns it off");
         studioSlider("##clamp_sample", &guiRendererSharedVars.pathTracingClampSample, 0.0F, 100.0F, "%.1f");
+        studioPropertyLabel(
+          "Denoise", "Filters the picture along its surfaces while it holds few samples; a grown mean stays as it is");
+        studioToggle("##denoise", &guiRendererSharedVars.pathTracingDenoise);
         studioPropertyLabel(
           "Lens radius", "Depth of field, in scene units: a wider lens blurs more off the focus; 0 is a pinhole");
         studioSlider("##lens_radius", &guiRendererSharedVars.pathTracingLensRadius, 0.0F, 1.0F, "%.3f");

@@ -303,6 +303,15 @@ mean. That removes light, so a reference picture leaves it off. A change starts 
 "Lens radius" and "Focus distance" give depth of field (`thin_lens.slang`). The lens lies in the near plane, and the focus
 is measured from there. A radius of 0 is the pinhole of before, sample for sample. The clouds' depth stays the pinhole's.
 
+"Denoise" (`pathTracingDenoise`, off by default) filters the picture while its mean is young. OxidANT's `denoise.slang`
+does it for both renderers, spatiotemporal variance-guided filtering. The kernel leaves three pictures in one storage
+buffer (`DENOISE_TRACED_BINDING`): the mean with its depth, the first hits' albedo and their normals. `DenoiseStage`
+joins them with what the last view held of the same surfaces and filters along the surfaces in five passes. One more draws
+the pixels at edges back to their own mean, and the result goes to the HDR target. The raw mean stays in the history image.
+A camera move alone keeps the last view (`onlyTheCameraMoved`), whose random numbers the new one goes on with. The
+stage's buffers take 96 bytes a pixel and exist only while it runs. Where the device cannot bind them whole
+(`maxStorageBufferRange`), the raw mean shows and the log says so.
+
 "Save as .hdr" works in any mode. It writes the scene target before exposure and tonemap, beside the F12 screenshots.
 OxidANT's `assets::hdr_export` encodes it. EXR is left out: it needs a new crate, and the bridge's budget is full.
 
@@ -313,9 +322,9 @@ golden pass with per-frame sampling disabled.
 
 ## Verification
 
-<!-- pt-goldens: PathTracingAccumulatesAndConverges, PathTracingAntiAliasesGeometricEdges, PathTracingRespondsToTheDirectionalLight, PathTracingHonorsTheQualityControls, PathTracingHonorsTheUntexturedMetallicFactor, RaytracedWorldFollowsTheModelTransform, PathTracingPassesTheWhiteFurnaceTest, PathTracingPassesTheWhiteMetalFurnaceTest, PathTracingFloorsAZeroRoughnessTexel, RaytracedLargeMeshDoesNotLoseTheDevice, RaytracedShadowsAreDarkerThanLitGround, PathTracingSplitsAFrameWithoutChangingItsMean, PathTracingRestartAndTheFurnaceFollowTheEditor, PathTracingStopsAtItsTargetAndSavesTheMeanAsHdr, PathTracingBlursACardOffTheLensesFocus, PathTracingRestartsWhenATransformUpdatesTheTlasInTheFrame, PathTracingRebuildsAMissingTlasOnAMove -->
+<!-- pt-goldens: PathTracingAccumulatesAndConverges, PathTracingAntiAliasesGeometricEdges, PathTracingRespondsToTheDirectionalLight, PathTracingHonorsTheQualityControls, PathTracingHonorsTheUntexturedMetallicFactor, RaytracedWorldFollowsTheModelTransform, PathTracingPassesTheWhiteFurnaceTest, PathTracingPassesTheWhiteMetalFurnaceTest, PathTracingFloorsAZeroRoughnessTexel, RaytracedLargeMeshDoesNotLoseTheDevice, RaytracedShadowsAreDarkerThanLitGround, PathTracingSplitsAFrameWithoutChangingItsMean, PathTracingRestartAndTheFurnaceFollowTheEditor, PathTracingStopsAtItsTargetAndSavesTheMeanAsHdr, PathTracingBlursACardOffTheLensesFocus, PathTracingDenoisesAYoungMeanAndLeavesAGrownOneAlone, PathTracingKeepsTheLastViewsLightWhileTheCameraMoves, PathTracingRestartsWhenATransformUpdatesTheTlasInTheFrame, PathTracingRebuildsAMissingTlasOnAMove, PathTracingStartsAgainWithTheDenoiserAfterTheRayTracer -->
 
-Seventeen PT- and RT-facing goldens in `Test/commit/VulkanEngine/goldenRenderTracingSuite.cpp`,
+Nineteen PT- and RT-facing goldens in `Test/commit/VulkanEngine/goldenRenderTracingSuite.cpp`,
 each red/green-proven against the pre-fix shader. Numbers are post-HDR: before
 the HDR unit, lit surfaces clamped at the UNORM ceiling (186 after tonemap)
 and hid most of every light response; lifting it widened several margins

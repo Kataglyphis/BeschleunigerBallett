@@ -64,6 +64,7 @@ needs Python 3.12 or newer on `PATH` (`python` on Windows, `python3` elsewhere).
 - The skybox comes the same way: `Resources/skyboxes.lock` pins AssetANT's CC0 `kloofendal_43d_clear_puresky`, which every
   fetch extracts into `Resources/Textures/Skybox`. Without it the engine draws OxidANT's procedural sky
   and logs a warning; `KATAGLYPHIS_SKYBOX_DIR=<folder>` loads another six faces (`RT LF UP DN FT BK.png`).
+- `KATAGLYPHIS_COLOR_LUT=<file>` grades the picture with a `.cube` file ([colour table](post-processing.md#the-colour-table)).
 - Offline, put each archive in the cache as `<sha256>-<name>.tar.xz`, or configure with
   `-DKATAGLYPHIS_FETCH_ASSETS=OFF` and go without the scenes; the tests that read one then skip or fail.
 - `Build-Windows-Container.ps1` runs the fetch on the host, so a run from the repository root finds the
@@ -182,8 +183,8 @@ The image has the toolchain and the Vulkan SDK. Its clang and clang-tidy select 
 is the sccache disk level of every checkout. The hub's runner adds the S3 level from the host's key file
 ([the hub's sccache standard](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/sccache-standard.md#local-container-runs)).
 sccache caches every compiler, GCC included, through the hub's guarded launcher. GNU builds import the big headers
-as header units (`cmake/header-units.json.in`). Clang builds import `vulkan.hpp` as a header module (`Src/VulkanHeaderModule`), and
-a file that uses its types includes it. The commit suite's heavy files compile one at a time (Ninja pool
+as header units (`cmake/header-units.json.in`). Clang builds import `vulkan.hpp` as a header module (`Src/VulkanHeaderModule`).
+A file that uses its types includes it. The commit suite's heavy files compile one at a time (Ninja pool
 `kataglyphis_heavy_tests`). A GCC unit that imports the renderer holds 2.5 GB; Clang's stay near 1.3 GB.
 
 The build, test and lint scripts refuse a host run: `require_container_run`, which `scripts/linux/lib/common.sh` takes from ANTfrastructure, stops

@@ -7,6 +7,7 @@ module;
 #include <glm/glm.hpp>
 #include <vulkan/vulkan.hpp>
 
+#include "common/Fog.hpp"
 #include "scene/sky_box/SkyBaker.hpp"
 
 export module kataglyphis.vulkan.computed_sky;
@@ -37,6 +38,7 @@ class ComputedSky
 
     [[nodiscard]] glm::vec3 sunlight() const { return baker.sunlight(); }
     [[nodiscard]] CloudAmbient ambient() const { return baker.ambient(); }
+    [[nodiscard]] FarAir farAir(float distance) const { return baker.farAir(distance); }
     // The yaw about up that turns the maps, which are baked under a sun towards +X, under the light: SkyBox::skyYaw's twin.
     [[nodiscard]] static float bakedYaw(glm::vec3 lightTravelDirection);
     // Counts the skies follow() baked: another number is another sky.

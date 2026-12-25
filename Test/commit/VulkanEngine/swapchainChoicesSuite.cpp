@@ -79,6 +79,23 @@ TEST(SwapchainChoicesUnit, AnExoticOnlySurfaceFallsBackToItsFirstFormat)
     EXPECT_EQ(chosen.colorSpace, vk::ColorSpaceKHR::eSrgbNonlinear);
 }
 
+// With VK_EXT_swapchain_colorspace a surface lists HDR formats too, first on some; they are never the SDR pick.
+TEST(SwapchainChoicesUnit, AnHdrSurfaceOffersLinearScrgbBesideItsSdrFormat)
+{
+    const vk::SurfaceFormatKHR scrgb{ vk::Format::eR16G16B16A16Sfloat, vk::ColorSpaceKHR::eExtendedSrgbLinearEXT };
+    const vk::SurfaceFormatKHR hdr10{ vk::Format::eA2B10G10R10UnormPack32, vk::ColorSpaceKHR::eHdr10St2084EXT };
+    const vk::SurfaceFormatKHR srgb{ vk::Format::eB8G8R8A8Unorm, vk::ColorSpaceKHR::eSrgbNonlinear };
+    const vk::SurfaceFormatKHR encoded{ vk::Format::eB8G8R8A8Srgb, vk::ColorSpaceKHR::eSrgbNonlinear };
+
+    EXPECT_EQ(Kataglyphis::hdrSurfaceFormat({ hdr10, scrgb, srgb }), scrgb);
+    EXPECT_EQ(Kataglyphis::chooseBestSurfaceFormat({ hdr10, scrgb, srgb }), srgb);
+    EXPECT_EQ(Kataglyphis::chooseBestSurfaceFormat({ hdr10, scrgb, encoded }), encoded) << "a fallback in HDR10";
+    EXPECT_EQ(Kataglyphis::hdrSurfaceFormat({ hdr10, srgb }), std::nullopt) << "HDR10 alone counts as SDR";
+    const vk::SurfaceFormatKHR sixteen_bit_sdr{ vk::Format::eR16G16B16A16Sfloat, vk::ColorSpaceKHR::eSrgbNonlinear };
+    EXPECT_EQ(Kataglyphis::hdrSurfaceFormat({ sixteen_bit_sdr, srgb }), std::nullopt);
+    EXPECT_EQ(Kataglyphis::hdrSurfaceFormat({}), std::nullopt);
+}
+
 TEST(SwapchainChoicesUnit, ClampsAnExtentIntoTheSurfaceMinMax)
 {
     vk::SurfaceCapabilitiesKHR capabilities{};

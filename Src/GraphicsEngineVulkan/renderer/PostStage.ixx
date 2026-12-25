@@ -10,7 +10,6 @@ export module kataglyphis.vulkan.post_stage;
 
 import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.gui_overlay;
-import kataglyphis.vulkan.swapchain;
 import kataglyphis.vulkan.texture;
 
 export namespace Kataglyphis::VulkanRendererInternals {
@@ -24,6 +23,11 @@ struct PostFrameSettings
     // tonemappers.slang's TONEMAPPER_*.
     std::uint32_t tonemapper = 0;
     bool dither = false;
+    // The bound colour table's colours a side, 0 for none, and how much of its grade shows.
+    std::uint32_t tableSize = 0;
+    float tableStrength = 0.0F;
+    // An HDR output's brightest, in paper whites; 0 on an SDR one.
+    float peak = 0.0F;
 };
 
 class PostStage
@@ -35,7 +39,7 @@ class PostStage
     PostStage &operator=(const PostStage &) = delete;
 
     void init(const std::shared_ptr<VulkanDevice> &in_device,
-      VulkanSwapChain *vulkanSwapChain,
+      vk::Format in_sdr_format,
       std::span<const vk::DescriptorSetLayout> descriptorSetLayouts);
 
     void shaderHotReload(std::span<const vk::DescriptorSetLayout> descriptor_set_layouts);
@@ -54,16 +58,21 @@ class PostStage
 
   private:
     std::shared_ptr<VulkanDevice> device{ nullptr };
-    VulkanSwapChain *vulkanSwapChain{ nullptr };
+    vk::Format sdr_format{ vk::Format::eUndefined };
 
     vk::Sampler offscreenTextureSampler{};
     void createOffscreenTextureSampler();
 
     vk::PushConstantRange push_constant_range{ vk::ShaderStageFlagBits::eAll, 0, 0 };
     vk::Pipeline graphics_pipeline{};
+    // Built the first frame an HDR output needs it.
+    vk::Pipeline hdr_pipeline{};
     vk::PipelineLayout pipeline_layout{};
 
     void createPushConstantRange();
     void createGraphicsPipeline(std::span<const vk::DescriptorSetLayout> descriptorSetLayouts);
+    void destroyPipelines();
+    [[nodiscard]] vk::Pipeline createPipeline(vk::Format format);
+    [[nodiscard]] vk::Pipeline pipelineFor(vk::Format format);
 };
 }// namespace Kataglyphis::VulkanRendererInternals

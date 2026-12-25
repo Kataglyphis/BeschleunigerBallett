@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstdint>
 #include <span>
 
@@ -96,11 +97,10 @@ auto fogParams(const FogView &view) -> FogParams
       .sky_bottom = toArray(view.skyBottom),
       .towards_sun = toArray(view.towardsSun),
       .sun = toArray(view.sun),
-      // No air before a distant scene: this editor has no Distance setting yet (BACKLOG.md).
-      .far_takes = {},
-      .far_molecules = {},
-      .far_haze = {},
-      .far_glow = {} });
+      .far_takes = toArray(view.farAir.takes),
+      .far_molecules = toArray(view.farAir.molecules),
+      .far_haze = toArray(view.farAir.haze),
+      .far_glow = toArray(view.farAir.glow) });
     return { .air = toGlm(fog.air),
         .sky = toGlm(fog.sky),
         .eye = toGlm(fog.eye),
@@ -115,6 +115,9 @@ auto fogParams(const FogView &view) -> FogParams
         .far_haze = toGlm(fog.far_haze),
         .far_glow = toGlm(fog.far_glow) };
 }
+
+auto sameAir(const FogParams &last, const FogParams &now) -> bool
+{ return frame_math::same_air(std::bit_cast<frame_math::FogParams>(last), std::bit_cast<frame_math::FogParams>(now)); }
 
 auto makeGuiModelTransform(std::span<const float, 3> position, std::span<const float, 3> rotationDegrees) -> glm::mat4
 { return toGlm(frame_math::model_transform(frame_math::ModelPose{ toArray(position), toArray(rotationDegrees) })); }

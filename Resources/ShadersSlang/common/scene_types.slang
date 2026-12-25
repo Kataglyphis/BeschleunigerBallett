@@ -6,6 +6,7 @@ __exported import shared_constants;
 // ObjMaterial.alphaMode's values, which C++ includes too.
 __exported import alpha_mode;
 import fog;
+import sky_visibility;
 
 // Vertex layout (matches Src/shared/scene/Vertex.hpp).
 struct Vertex
@@ -126,10 +127,11 @@ struct SceneUBO
     float4 cloudAmbientTop;
     float4 cloudAmbientBottom;
     float4 iblParams; // x: 1 when the skybox's baked maps light the scene, y: the prefiltered map's top mip, z: their yaw about up
-    float4 screenOcclusion; // x: SSAO strength (0 off), y: the depth of a point infinitely far away, z: contact shadows' length (0 off)
+    float4 screenOcclusion; // x: SSAO strength (0 off), y: the depth of a point infinitely far away, z: contact shadows' length (0 off), w: the materials' texture level bias
     uint4 lightTiles; // xy: the tile grid's tiles across and down, 0 shading every light; zw unused
     float4 cloudShadow; // x: 1 while the clouds shadow the sun, so CLOUD_SHADOW_BINDING holds this frame's bake
     float4 sunDisk; // x: the tangent of the sun's angular radius, 0 for a hard sun
     float4 skyGround; // rgb: the sunlit ground's radiance under a photo sky, 0 where the bake holds a ground
     FogParams fog;
+    SkyVisibilityGrid skyVisibility;
 };

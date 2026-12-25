@@ -16,6 +16,7 @@ module;
 #include <glm/glm.hpp>
 
 #include "scene/TextureFit.hpp"
+#include "scene/sky_box/SkyVisibility.hpp"
 
 export module kataglyphis.vulkan.gltf_loader;
 
@@ -164,6 +165,9 @@ class GltfLoader
     /// The file's clips and what they move; null for a file without a clip.
     const ParsedRig *getRig() const { return rig.get(); }
 
+    /// What hides the sky from places in the model; null before a parse.
+    const std::shared_ptr<const SkyOccluders> &getSkyOccluders() const { return skyOccluders; }
+
     /// The thread whose parseCpu decoded the textures, so a test sees the device thread decodes none.
     std::thread::id getTextureDecodeThread() const { return textureDecodeThread; }
 
@@ -210,6 +214,7 @@ class GltfLoader
     std::optional<PunctualLight> sun;
     SceneMetadata metadata;
     std::shared_ptr<const ParsedRig> rig;
+    std::shared_ptr<const SkyOccluders> skyOccluders;
     std::thread::id textureDecodeThread;
     std::size_t uploadSubmits = 0;
     std::string parseError;

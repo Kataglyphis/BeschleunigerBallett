@@ -22,6 +22,7 @@
 
 #include "common/Utilities.hpp"
 #include "vulkan_base/PhysicalDeviceChoices.hpp"
+#include "vulkan_base/SwapchainChoices.hpp"
 
 module kataglyphis.vulkan.post_stage;
 
@@ -29,7 +30,6 @@ import kataglyphis.vulkan.gui_overlay;
 import kataglyphis.vulkan.vertex;
 import kataglyphis.vulkan.texture;
 import kataglyphis.vulkan.device;
-import kataglyphis.vulkan.swapchain;
 import kataglyphis.vulkan.shader_helper;
 import kataglyphis.vulkan.pipeline_builder;
 import kataglyphis.vulkan.sampler_builder;
@@ -37,11 +37,11 @@ import kataglyphis.vulkan.sampler_builder;
 Kataglyphis::VulkanRendererInternals::PostStage::PostStage() = default;
 
 void Kataglyphis::VulkanRendererInternals::PostStage::init(const std::shared_ptr<VulkanDevice> &in_device,
-  VulkanSwapChain *swapchain,
+  vk::Format in_sdr_format,
   std::span<const vk::DescriptorSetLayout> descriptorSetLayouts)
 {
     this->device = in_device;
-    this->vulkanSwapChain = swapchain;
+    this->sdr_format = in_sdr_format;
 
     createOffscreenTextureSampler();
 
@@ -52,7 +52,7 @@ void Kataglyphis::VulkanRendererInternals::PostStage::init(const std::shared_ptr
 void Kataglyphis::VulkanRendererInternals::PostStage::shaderHotReload(
   std::span<const vk::DescriptorSetLayout> descriptor_set_layouts)
 {
-    Kataglyphis::destroyPipelineAndLayout(device->getLogicalDevice(), graphics_pipeline, pipeline_layout);
+    destroyPipelines();
     createGraphicsPipeline(descriptor_set_layouts);
 }
 
@@ -63,21 +63,19 @@ void Kataglyphis::VulkanRendererInternals::PostStage::recordCommands(vk::Command
   Kataglyphis::Texture *fxaaInput)
 {
     const vk::Extent2D extent = output.extent;
-    const vk::Image target_image = fxaaInput != nullptr ? fxaaInput->getImage() : output.image;
-    const vk::ImageView target_view = fxaaInput != nullptr ? fxaaInput->getImageView() : output.view;
-
-    // UNDEFINED: post overwrites every pixel; the swapchain waits on the acquire, the intermediate on FXAA's read.
-    Kataglyphis::recordImageBarrier(commandBuffer,
-      Kataglyphis::buildImageMemoryBarrier(target_image,
-        vk::ImageLayout::eUndefined,
-        vk::ImageLayout::eColorAttachmentOptimal,
-        fxaaInput != nullptr ? vk::PipelineStageFlagBits2::eFragmentShader : Kataglyphis::kSwapchainAcquireWaitStage,
-        vk::AccessFlagBits2::eNone,
-        vk::PipelineStageFlagBits2::eColorAttachmentOutput,
-        vk::AccessFlagBits2::eColorAttachmentRead | vk::AccessFlagBits2::eColorAttachmentWrite));
+    // FXAA's intermediate, of the output's format, waits on the read of its last frame and is read again after it.
+    const OutputTarget target = fxaaInput == nullptr ? output
+                                                     : OutputTarget{ .image = fxaaInput->getImage(),
+                                                           .view = fxaaInput->getImageView(),
+                                                           .extent = output.extent,
+                                                           .format = output.format,
+                                                           .firstWait = vk::PipelineStageFlagBits2::eFragmentShader,
+                                                           .finalLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
+                                                           .drawsEditor = false };
+    recordOutputTakeover(commandBuffer, target);
 
     // eDontCare, no clear value: the fullscreen triangle writes every pixel before the GUI draws over it.
-    const vk::RenderingAttachmentInfo color_attachment = Kataglyphis::buildRenderingAttachmentInfo(target_view,
+    const vk::RenderingAttachmentInfo color_attachment = Kataglyphis::buildRenderingAttachmentInfo(target.view,
       vk::ImageLayout::eColorAttachmentOptimal,
       vk::AttachmentLoadOp::eDontCare,
       vk::AttachmentStoreOp::eStore);
@@ -92,42 +90,23 @@ void Kataglyphis::VulkanRendererInternals::PostStage::recordCommands(vk::Command
     pc_post.scene_scaled = settings.sceneScaled ? 1u : 0u;
     pc_post.tonemapper = settings.tonemapper;
     pc_post.dither = settings.dither ? 1u : 0u;
+    pc_post.table_size = settings.tableSize;
+    pc_post.table_strength = settings.tableStrength;
+    pc_post.peak = settings.peak;
     commandBuffer.pushConstants(pipeline_layout,
       vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment,
       0,
       sizeof(PushConstantPost),
       &pc_post);
-    commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, graphics_pipeline);
+    commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, pipelineFor(target.format));
     commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pipeline_layout, 0, descriptorSets, nullptr);
     commandBuffer.draw(3, 1, 0, 0);
 
     // The GUI goes over the last pass that writes the output, FXAA's while it filters.
-    if (fxaaInput == nullptr && output.drawsEditor) { recordGuiOverlay(commandBuffer); }
+    if (target.drawsEditor) { recordGuiOverlay(commandBuffer); }
 
     commandBuffer.endRendering();
-
-    if (fxaaInput != nullptr) {
-        // The consumer is fxaa.slang's fragment shader.
-        Kataglyphis::recordImageBarrier(commandBuffer,
-          Kataglyphis::buildImageMemoryBarrier(target_image,
-            vk::ImageLayout::eColorAttachmentOptimal,
-            vk::ImageLayout::eShaderReadOnlyOptimal,
-            vk::PipelineStageFlagBits2::eColorAttachmentOutput,
-            vk::AccessFlagBits2::eColorAttachmentWrite,
-            vk::PipelineStageFlagBits2::eFragmentShader,
-            vk::AccessFlagBits2::eShaderSampledRead));
-        return;
-    }
-
-    // Colour output as the destination, not none: a frame capture's barrier chains from it.
-    Kataglyphis::recordImageBarrier(commandBuffer,
-      Kataglyphis::buildImageMemoryBarrier(target_image,
-        vk::ImageLayout::eColorAttachmentOptimal,
-        output.finalLayout,
-        vk::PipelineStageFlagBits2::eColorAttachmentOutput,
-        vk::AccessFlagBits2::eColorAttachmentWrite,
-        vk::PipelineStageFlagBits2::eColorAttachmentOutput,
-        vk::AccessFlagBits2::eNone));
+    recordOutputHandover(commandBuffer, target);
 }
 
 void Kataglyphis::VulkanRendererInternals::PostStage::cleanUp()
@@ -139,7 +118,7 @@ void Kataglyphis::VulkanRendererInternals::PostStage::cleanUp()
         device->getLogicalDevice().destroySampler(offscreenTextureSampler);
         offscreenTextureSampler = nullptr;
     }
-    Kataglyphis::destroyPipelineAndLayout(device->getLogicalDevice(), graphics_pipeline, pipeline_layout);
+    destroyPipelines();
 
     device.reset();
 }
@@ -174,14 +153,6 @@ void Kataglyphis::VulkanRendererInternals::PostStage::createPushConstantRange()
 void Kataglyphis::VulkanRendererInternals::PostStage::createGraphicsPipeline(
   std::span<const vk::DescriptorSetLayout> descriptorSetLayouts)
 {
-    // Relative path: the engine runs from the repo root.
-    std::string const slang_spv_dir = "Resources/ShadersSlang/build/spirv/post/";
-
-    std::string const post_vert_spv = "post.vs_main.spv";
-    std::string const post_frag_spv = "post.fs_main.spv";
-
-    ShaderStagePair stages{ device, slang_spv_dir + post_vert_spv, slang_spv_dir + post_frag_spv };
-
     const std::array<vk::PushConstantRange, 1> push_constant_ranges = { push_constant_range };
     vk::PipelineLayoutCreateInfo pipeline_layout_create_info =
       buildPipelineLayoutCreateInfo(descriptorSetLayouts, push_constant_ranges);
@@ -190,12 +161,35 @@ void Kataglyphis::VulkanRendererInternals::PostStage::createGraphicsPipeline(
       "Failed to create pipeline layout!");
     debug::nameObject(device->getLogicalDevice(), pipeline_layout, "post layout");
 
+    graphics_pipeline = createPipeline(sdr_format);
+}
+
+void Kataglyphis::VulkanRendererInternals::PostStage::destroyPipelines()
+{
+    if (hdr_pipeline) { device->getLogicalDevice().destroyPipeline(hdr_pipeline); }
+    hdr_pipeline = nullptr;
+    Kataglyphis::destroyPipelineAndLayout(device->getLogicalDevice(), graphics_pipeline, pipeline_layout);
+}
+
+vk::Pipeline Kataglyphis::VulkanRendererInternals::PostStage::createPipeline(vk::Format format)
+{
+    // Relative path: the engine runs from the repo root.
+    std::string const slang_spv_dir = "Resources/ShadersSlang/build/spirv/post/";
+    ShaderStagePair stages{ device, slang_spv_dir + "post.vs_main.spv", slang_spv_dir + "post.fs_main.spv" };
+
     PipelineBuilder pipeline_builder;
-    graphics_pipeline = pipeline_builder.setShaderStages({ stages.stages().begin(), stages.stages().end() })
-                          .setCullMode(vk::CullModeFlagBits::eNone)
-                          .setDepthTest(false)
-                          .setDepthWrite(false)
-                          .setRenderingFormats({ vulkanSwapChain->getSwapChainFormat() })
-                          .setDebugName("post")
-                          .build(device->getLogicalDevice(), pipeline_layout, device->getPipelineCache());
+    return pipeline_builder.setShaderStages({ stages.stages().begin(), stages.stages().end() })
+      .setCullMode(vk::CullModeFlagBits::eNone)
+      .setDepthTest(false)
+      .setDepthWrite(false)
+      .setRenderingFormats({ format })
+      .setDebugName("post")
+      .build(device->getLogicalDevice(), pipeline_layout, device->getPipelineCache());
+}
+
+vk::Pipeline Kataglyphis::VulkanRendererInternals::PostStage::pipelineFor(vk::Format format)
+{
+    if (format != Kataglyphis::kHdrSurfaceFormat) { return graphics_pipeline; }
+    if (!hdr_pipeline) { hdr_pipeline = createPipeline(format); }
+    return hdr_pipeline;
 }

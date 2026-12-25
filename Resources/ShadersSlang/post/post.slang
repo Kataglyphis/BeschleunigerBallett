@@ -1,5 +1,8 @@
+import aces;
+import color_lut;
 import exposure;
 import fullscreen;
+import hdr_display;
 import tonemappers;
 
 // C++/Vulkan post pass (clouds, exposure, bloom, tonemap); the Rust renderer composites in tonemap.slang instead.
@@ -11,6 +14,16 @@ import tonemappers;
 [vk::binding(2, 0)] StructuredBuffer<float> exposureState;
 // bloom.slang's half-resolution glow, already exposed; filtered up to the swapchain, as tonemap.slang samples it.
 [vk::binding(3, 0)] Sampler2D bloomTxt;
+// The loaded colour table, or a texel that nothing reads.
+[vk::binding(4, 0)] Texture3D<float4> colorTable;
+
+struct PostTable : IColorLut
+{
+    float3 texel(int3 at)
+    {
+        return colorTable.Load(int4(at, 0)).rgb;
+    }
+};
 
 struct PushConstantPost
 {
@@ -22,6 +35,11 @@ struct PushConstantPost
     uint tonemapper;
     // 1 dithers the encoded display, as tonemap.slang's display.y.
     uint dither;
+    // The table's colours a side, 0 without one, and its grade's share: tonemap.slang's display.z and params.y.
+    uint table_size;
+    float table_strength;
+    // An HDR output's brightest in paper whites, 0 on an SDR one: tonemap.slang's display.w.
+    float peak;
 };
 [[vk::push_constant]] PushConstantPost pc_post;
 
@@ -73,6 +91,12 @@ float4 fs_main(VsOut In) : SV_Target
 
     // The picked tonemapper, shared with the Rust renderer through tonemappers.slang.
     float3 tonemapped = apply_tonemapper(pc_post.tonemapper, color);
+    PostTable table;
+    tonemapped = graded(table, int(pc_post.table_size), pc_post.table_strength, tonemapped);
+
+    // An HDR output's sixteen bits need no dither; hdr_present.slang puts them on the surface.
+    if (pc_post.peak > 0.0)
+        return float4(linear_to_srgb(hdr_highlights(tonemapped, pc_post.peak)), 1.0);
 
     // The swapchain is UNORM (SwapchainChoices.hpp), so the shader must encode sRGB itself, dithered before rounding.
     return float4(encode_display(tonemapped, uint2(In.svPosition.xy), bool(pc_post.dither)), 1.0);

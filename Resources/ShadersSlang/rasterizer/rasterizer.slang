@@ -51,7 +51,8 @@ float4 fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, bool isFrontFa
     // Only doubleSided materials and an unsure winding disable culling (MeshDrawRecorder.cpp).
     float3 V = normalize(sceneUBO.cam_pos.xyz - In.worldPosition);
     isFrontFace = shows_front(isFrontFace, obj.winding == WINDING_UNSURE, In.shadingNormal, V);
-    float3 N = resolved_normal(normalize(In.shadingNormal), In.worldTangent, isFrontFace, obj, material, In.texCoords);
+    float mipBias = sceneUBO.screenOcclusion.w;
+    float3 N = resolved_normal(normalize(In.shadingNormal), In.worldTangent, isFrontFace, obj, material, In.texCoords, mipBias);
     // Before any discard, after which a neighbour may hold no normal to differ from.
     float3 normalAcross = ddx(N);
     float3 normalDown = ddy(N);
@@ -60,7 +61,7 @@ float4 fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, bool isFrontFa
     float alphaTexSample = 1.0;
     if (material.alphaTextureID >= 0)
     {
-        alphaTexSample = sample_alpha(obj, material, In.texCoords);
+        alphaTexSample = sample_alpha(obj, material, In.texCoords, mipBias);
     }
 
     float3 albedo;
@@ -68,7 +69,7 @@ float4 fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, bool isFrontFa
     if (material.textureID >= 0)
     {
         int textureId = resolve_texture_slot(obj, material);
-        float4 baseSample = textures[material_texture_index(textureId)].Sample(textureSamplers[material_texture_index(textureId)], base_color_uv(In.texCoords, material));
+        float4 baseSample = textures[material_texture_index(textureId)].SampleBias(textureSamplers[material_texture_index(textureId)], base_color_uv(In.texCoords, material), mipBias);
         sampledAlpha *= baseSample.a;
         albedo = base_color(material, baseSample.xyz);
     }
@@ -86,7 +87,7 @@ float4 fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, bool isFrontFa
     // KHR_materials_unlit: skip lighting, shadowing and emissive alike.
     if (material.unlit != 0) return float4(through_fog(sceneUBO, hdr_safe(albedo), In.worldPosition), coverage);
 
-    float2 metallicRoughness = resolved_metallic_roughness(obj, material, In.texCoords);
+    float2 metallicRoughness = resolved_metallic_roughness(obj, material, In.texCoords, mipBias);
     float metallic = metallicRoughness.x;
     float roughness = roughness_over_pixel(metallicRoughness.y, normalAcross, normalDown);
     float3 lightColor = sceneUBO.dirLight.color.rgb;
@@ -107,16 +108,17 @@ float4 fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, bool isFrontFa
     float3 punctual = punctual_lighting(In.worldPosition, N, V, albedo, metallic, roughness, reflectance, energy,
         sceneUBO.punctualShadowCount, In.svPosition.xy, sceneUBO.lightTiles.xy);
     // The sky lights what the sun cannot reach, as far as the surface's occlusion and SSAO let it.
-    float3 ambient = sceneUBO.dirLight.direction.w * resolved_occlusion(obj, material, In.texCoords)
+    float3 ambient = sceneUBO.dirLight.direction.w * resolved_occlusion(obj, material, In.texCoords, mipBias)
                      * scene_screen_occlusion(sceneUBO, int2(In.svPosition.xy), In.svPosition.z,
                                               material.alphaMode == ALPHA_BLEND)
                      * scene_cloud_ambient(sceneUBO, In.worldPosition, N)
-                     * scene_sky_ambient(sceneUBO, N, V, albedo, metallic, roughness, reflectance, energy);
+                     * scene_sky_ambient(sceneUBO, In.worldPosition, N, V, albedo, metallic, roughness,
+                                         reflectance, energy);
 
     // Emitted light is not shadowed.
     return float4(through_fog(sceneUBO, surface_lighting(sunDirect, sunVisibility, sceneUBO.cascadedShadowIntensity,
                                                          punctual, ambient,
-                                                         resolved_emission(obj, material, In.texCoords)),
+                                                         resolved_emission(obj, material, In.texCoords, mipBias)),
                               In.worldPosition),
                   coverage);
 }
@@ -126,13 +128,14 @@ void fs_depth_prepass(RasterVsOut In, uint primitiveID : SV_PrimitiveID)
 {
     ObjectDescription obj = fetch_object_description(pc_raster.objectIndex);
     ObjMaterial material = fetch_material(obj, primitiveID);
+    float mipBias = sceneUBO.screenOcclusion.w;
     float sampledAlpha = In.fragmentColor.a;
     if (material.alphaTextureID >= 0)
-        sampledAlpha *= sample_alpha(obj, material, In.texCoords);
+        sampledAlpha *= sample_alpha(obj, material, In.texCoords, mipBias);
     if (material.textureID >= 0)
     {
         int textureId = resolve_texture_slot(obj, material);
-        sampledAlpha *= textures[material_texture_index(textureId)].Sample(textureSamplers[material_texture_index(textureId)], base_color_uv(In.texCoords, material)).a;
+        sampledAlpha *= textures[material_texture_index(textureId)].SampleBias(textureSamplers[material_texture_index(textureId)], base_color_uv(In.texCoords, material), mipBias).a;
     }
     if (material_masked_out(material, sampledAlpha)) discard;
 }

@@ -1,6 +1,5 @@
 #pragma once
 
-#include <cstdint>
 #include <memory>
 
 #include <glm/glm.hpp>
@@ -16,6 +15,16 @@ struct TemporalResolve
     glm::mat4 lastViewProjection;
 };
 
+// The pixels of the scene each frame draws, and of the picture whose frames they make up, at least as many.
+struct TemporalSizes
+{
+    glm::uvec2 scene{ 1U };
+    glm::uvec2 picture{ 1U };
+};
+
+// The level bias of the scene's textures, which keeps them as fine as the picture shows them.
+[[nodiscard]] float temporalMipBias(const TemporalSizes &sizes);
+
 // render_core::temporal through the bridge: where a frame samples its pixels and how many frames their mean may span.
 class TemporalView
 {
@@ -27,9 +36,8 @@ class TemporalView
     TemporalView(TemporalView &&) noexcept;
     TemporalView &operator=(TemporalView &&) noexcept;
 
-    // Opens a frame of `width` by `height` pixels; its projection, moved to the frame's sample of every pixel.
-    [[nodiscard]] glm::mat4
-      begin(const glm::mat4 &view, const glm::mat4 &projection, std::uint32_t width, std::uint32_t height);
+    // Opens a frame; its projection, moved to the frame's sample of every pixel of the scene.
+    [[nodiscard]] glm::mat4 begin(const glm::mat4 &view, const glm::mat4 &projection, const TemporalSizes &sizes);
     // What resolves the open frame; `unchanged` when nothing it draws changed since the last one but, perhaps, its camera.
     [[nodiscard]] TemporalResolve resolve(bool unchanged);
     // The next frame stands alone.

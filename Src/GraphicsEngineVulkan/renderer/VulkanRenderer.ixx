@@ -1,10 +1,12 @@
 module;
 #include "renderer/BreadcrumbTrail.hpp"
+#include "renderer/ColorTableFile.hpp"
 #include "renderer/FrameRetireQueue.hpp"
 #include "renderer/PathTracingHistory.hpp"
 #include "renderer/TemporalScene.hpp"
 #include "scene/light/punctual_light/TileLightGrid.hpp"
 #include "scene/sky_box/SkyUniforms.hpp"
+#include "scene/sky_box/SkyVisibility.hpp"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -36,6 +38,7 @@ import kataglyphis.vulkan.global_ubo;
 import kataglyphis.vulkan.gui_overlay;
 import kataglyphis.vulkan.frustum;
 import kataglyphis.vulkan.instance;
+import kataglyphis.vulkan.denoise_stage;
 import kataglyphis.vulkan.path_tracing;
 import kataglyphis.vulkan.pose_pass;
 import kataglyphis.vulkan.post_stage;
@@ -44,6 +47,7 @@ import kataglyphis.vulkan.bloom_stage;
 import kataglyphis.vulkan.ssao_stage;
 import kataglyphis.vulkan.fog_stage;
 import kataglyphis.vulkan.fxaa_stage;
+import kataglyphis.vulkan.hdr_present_stage;
 import kataglyphis.vulkan.temporal_stage;
 import kataglyphis.vulkan.rasterizer;
 import kataglyphis.vulkan.render_settings;
@@ -89,6 +93,8 @@ struct SceneTargetFootprint
     SceneTargetGroup deferred;
     // At the output's extent, as post's target is.
     SceneTargetGroup fxaa;
+    // The picture and the editor's layer before an HDR surface; none on an SDR one.
+    SceneTargetGroup hdrOutput;
     // The path tracer's history and the traced depth, on a device with ray tracing.
     SceneTargetGroup traced;
     // Bloom's and SSAO's half-resolution targets.
@@ -96,11 +102,13 @@ struct SceneTargetFootprint
     SceneTargetGroup clouds;
     // Temporal anti-aliasing's last mean and the one before it.
     SceneTargetGroup temporal;
+    // The path tracer's denoiser keeps buffers, not images.
+    vk::DeviceSize denoiserBytes = 0;
 
     [[nodiscard]] vk::DeviceSize totalBytes() const
     {
         return color.bytes + forward.bytes + deferred.bytes + fxaa.bytes + traced.bytes + post.bytes + clouds.bytes
-               + temporal.bytes;
+               + temporal.bytes + hdrOutput.bytes + denoiserBytes;
     }
 };
 
@@ -140,6 +148,10 @@ class VulkanRenderer
     // Acts on the settings' one-shot requests; the caller spends them with applyRendererFeedback afterwards.
     void updateStateDueToUserInput(const RenderSettings &settings, RendererFeedback &feedback);
     bool hasDeviceLost() const { return device_lost_detected; }
+    // Grades the picture with this table from the next frame on; false, and the last one stays, when it cannot.
+    bool setColorTable(const LoadedColorTable &table);
+    // True once the scene's sky visibility is baked and lights the raster and ray-traced frames.
+    bool hasSkyVisibility() const { return skyVisibilityBound; }
     // No skybox faces loaded, so the sky is OxidANT's procedural gradient baked into the cubemap.
     bool skyIsAnalytic() const { return skyBox.usesAnalyticSky(); }
     // True once any frame has hit a fatal (non-recoverable) error - a failed
@@ -170,7 +182,8 @@ class VulkanRenderer
     /// The queue every scene load uploads through, so a test counts its submits and waits.
     [[nodiscard]] UploadQueue &getUploadQueue() { return *uploadQueue; }
     [[nodiscard]] vk::Instance vulkanInstance() const { return instance->getVulkanInstance(); }
-    [[nodiscard]] vk::Format swapChainFormat() const { return vulkanSwapChain.getSwapChainFormat(); }
+    // The editor's pipeline draws in this, whatever the swapchain shows.
+    [[nodiscard]] vk::Format editorFormat() const { return vulkanSwapChain.getSdrFormat(); }
     [[nodiscard]] uint32_t swapChainImageCount() const { return vulkanSwapChain.getNumberSwapChainImages(); }
     [[nodiscard]] vk::PresentModeKHR presentMode() const { return vulkanSwapChain.getPresentMode(); }
     [[nodiscard]] std::vector<vk::PresentModeKHR> offeredPresentModes() const;
@@ -223,6 +236,8 @@ class VulkanRenderer
 
     // F12's PNGs go to `screenshots` below the working directory, as Rust's viewer writes them, unless a test says.
     void setScreenshotDirectory(std::filesystem::path directory) { screenshotDirectory = std::move(directory); }
+    // Test instrumentation: F12's shot, as RGBA8 or as an HDR surface's RGBA16F; empty on failure.
+    std::vector<uint8_t> renderShotForTesting(bool hdr, uint32_t &outWidth, uint32_t &outHeight);
     // Asked for and not yet rendered; drawFrame renders it after its present.
     [[nodiscard]] bool isScreenshotPending() const { return screenshotQueued; }
     // Test instrumentation: a shot's copy recorded and not taken, which only a shot in progress holds.
@@ -236,9 +251,13 @@ class VulkanRenderer
 
     // The extent every scene target is sized at and the scene passes draw at: the render scale's share of the output.
     [[nodiscard]] vk::Extent2D sceneExtent() const { return sceneTargetExtent; }
+    // The extent of the HDR picture that post reads: the scene's, or the output's under temporal upscaling.
+    [[nodiscard]] vk::Extent2D pictureExtent() const { return pictureTargetExtent; }
     // The swapchain's, which post, FXAA, the editor and the captures but the HDR one draw at; F12's while it renders.
     [[nodiscard]] vk::Extent2D outputExtent() const
     { return screenshotOutputExtent.value_or(vulkanSwapChain.getSwapChainExtent()); }
+    [[nodiscard]] vk::Format outputFormat() const
+    { return screenshotOutputExtent.has_value() ? screenshotOutputFormat : vulkanSwapChain.getSwapChainFormat(); }
     // Test and measurement instrumentation: one set of scene targets, and only the drawn raster path's.
     [[nodiscard]] SceneTargetFootprint sceneTargetFootprint();
     // Test instrumentation: the cascades the last updateUniforms fit, which the shadow pass and the scene UBO read.
@@ -278,9 +297,14 @@ class VulkanRenderer
     [[nodiscard]] bool ensureFeatureTargets();
     [[nodiscard]] bool tracedTargetsNeeded() const;
     void ensureTracedTargets();
+    // While the path tracer draws and is denoised; without room for them the raw mean shows.
+    void ensureDenoiseTargets();
     void ensureTemporalTargets();
     // Unlike them, once made the fog's volume stays: its size follows no window.
     void ensureFogVolume();
+    // The scene's sky visibility: starts its bake, binds it once it is in and places it in this frame's SceneUBO.
+    void updateSkyVisibility();
+    bool bindSkyVisibility(const BakedSkyVisibility &baked);
     [[nodiscard]] bool ensureCloudTargets();
     [[nodiscard]] bool prepassDepthNeeded() const;
     // The forward pass draws over SSAO's prepass depth this frame, instead of its own depth buffer.
@@ -291,16 +315,18 @@ class VulkanRenderer
     std::uint64_t ssaoForwardSetsLastUse{ 0 };
     // Waits for the frames through `serial` only when the fences show one still in flight; false when it failed.
     [[nodiscard]] bool waitForFramesThrough(std::uint64_t serial, const char *message);
-    void handleVsyncChange(
+    void handleSurfaceChange(
       const Kataglyphis::VulkanRendererInternals::FrontendShared::GUIRendererSharedVars &rendererSettings);
     void handleShadowResolutionChange(const GUISceneSharedVars &sceneSettings);
     void handleScreenshotRequest(
       const Kataglyphis::VulkanRendererInternals::FrontendShared::GUIRendererSharedVars &rendererSettings);
-    // Rust's render_shot: Shot's size and frames, offscreen, full-frame camera, no editor.
+    // F12's PNG, SDR on an HDR surface too.
     void renderScreenshot();
+    // Rust's render_shot: Shot's size and frames, offscreen, full-frame camera, no editor. The texels; empty on failure.
+    [[nodiscard]] std::vector<uint8_t> renderShot(vk::Format format, uint32_t &outWidth, uint32_t &outHeight);
     // Hands the frame's copy of the scene's light to the screenshot writer.
     void writeHdrSave();
-    // Draws a frame of the shot into `target` and waits; the one to `keep` goes to the PNG writer. False on a failure.
+    // Draws a frame of the shot into `target` and waits; the one to `keep` is copied out. False on a failure.
     [[nodiscard]] bool submitScreenshot(Texture &target, bool keep);
     // A model dropped on the window replaces the scene through the asynchronous load.
     void handleDroppedFiles();
@@ -433,9 +459,18 @@ class VulkanRenderer
     [[nodiscard]] bool applyRenderScale();
     // Resizes every stage to outputExtent() and its render-scaled scene extent, after the caller drained the device.
     void resizeStagesToOutput();
-    // The HDR target every mode draws into and post, bloom and the histogram read; one for all frames in flight.
+    // The HDR target every mode draws into; one for all frames in flight.
     Texture sceneColor;
     void createSceneColor();
+    // What post, bloom and the histogram read: the scene's target, or `upscaled` while a mean of the output's extent
+    // fills up a smaller scene's pixels over the frames.
+    Texture upscaled;
+    vk::Extent2D pictureTargetExtent{};
+    [[nodiscard]] Texture &picture() { return upscaled.getImage() ? upscaled : sceneColor; }
+    [[nodiscard]] vk::Extent2D wantedPictureExtent() const;
+    void createPictureTarget();
+    // Resizes what is made of the picture when temporal AA turns on or off; false when the device failed its idle wait.
+    [[nodiscard]] bool ensurePictureTarget();
 
     // Records the active raster path (forward Rasterizer or deferred
     // DeferredRasterizer) for this frame and publishes its visibility stats.
@@ -510,6 +545,9 @@ class VulkanRenderer
     Kataglyphis::VulkanRendererInternals::Rasterizer rasterizer;
     Kataglyphis::VulkanRendererInternals::DeferredRasterizer deferredRasterizer;
     Kataglyphis::VulkanRendererInternals::PathTracing pathTracing;
+    Kataglyphis::VulkanRendererInternals::DenoiseStage denoiseStage;
+    // Said once, until the size or the setting changes.
+    bool denoiserTooLarge{ false };
     // Path-tracing temporal accumulation: ONE persistent full-float history
     // image (deliberately not per swapchain image - it must survive across
     // frames), the samples per pixel accumulated since the last reset, and the
@@ -524,6 +562,9 @@ class VulkanRenderer
     void createTracedDepthResources();
     Kataglyphis::VulkanRendererInternals::PostStage postStage;
     Kataglyphis::VulkanRendererInternals::FxaaStage fxaaStage;
+    // An HDR surface's last pass, and what the passes before it draw into there.
+    Kataglyphis::VulkanRendererInternals::HdrPresentStage hdrPresentStage;
+    [[nodiscard]] Kataglyphis::VulkanRendererInternals::OutputTarget tonemapTarget(const RenderStageFrame &frame) const;
     // OxidANT's temporal anti-aliasing: the frames' samples, their mean and its passes.
     Kataglyphis::VulkanRendererInternals::TemporalStage temporalStage;
     // The histogram and the exposure buffer post reads; declared before postDescriptors, which bind that buffer.
@@ -617,6 +658,7 @@ class VulkanRenderer
     bool screenshotQueued{ false };
     // Set while the shot renders, so every stage sizes and the projection frames at its extent.
     std::optional<vk::Extent2D> screenshotOutputExtent;
+    vk::Format screenshotOutputFormat{ vk::Format::eUndefined };
     // Set while the shot hands the screen's path-tracing history back, so the resize keeps it and its mean goes on.
     bool keepPathTracingHistory{ false };
 
@@ -646,6 +688,16 @@ class VulkanRenderer
     void updateTexturesInSharedRenderDescriptorSet();
     void writeTexturesForImage(uint32_t image_index);
     void updateUBODescriptorSets();
+
+    // The colour table post reads, one texel while none is loaded, and its colours a side, 0 then.
+    std::unique_ptr<Texture> colorTable;
+    uint32_t colorTableSize{ 0 };
+    bool makeColorTable(const LoadedColorTable &table);
+
+    // How much sky each place in the scene sees, one texel until a bake is in, and the bake it is of.
+    std::unique_ptr<Texture> skyVisibility;
+    std::shared_ptr<SkyVisibilityBake> skyVisibilityBake;
+    bool skyVisibilityBound{ false };
 
     DescriptorSetGroup postDescriptors;
     void create_post_descriptor_resources();

@@ -1957,6 +1957,79 @@ TEST(GoldenRender, UnshadowedFogHasItsClosedFormInEveryMode)
     }
 }
 
+// The wall through 40 km of the computed sky's air, by its closed form; the sky behind it has its own already.
+TEST(GoldenRender, TheAirBeforeAWallDimsItAndSendsItsOwnLightInEveryMode)
+{
+    SKIP_WITHOUT_GPU();
+    const std::array<FogCard, 1> cards = { FogCard{ .color = glm::dvec4(0.5, 0.25, 0.75, 1.0),
+      .centre = glm::vec3(-6.0F, 1.0F, 0.0F),
+      .across = glm::vec3(12.0F, 0.0F, 0.0F),
+      .up = glm::vec3(0.0F, 14.0F, 0.0F) } };
+    const auto wall = write_fog_cards("kataglyphis_far_air_wall.gltf", cards);
+    ASSERT_TRUE(wall.has_value()) << "could not write the wall";
+    const ScopedModelOverride use_wall(wall->string().c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    auto &scene_vars = look_into_the_fog(harness, 0.6F, 0.3F, 0.5F);
+    scene_vars.fog_enabled = false;
+    scene_vars.atmosphere_enabled = true;
+    constexpr float kDistance = 40.0F;
+    const glm::dvec3 low(-12.0, -6.0, 0.0);
+    const glm::dvec3 high(0.0, 8.0, 0.0);
+    const Kataglyphis::FarAir air = computed_sky_of(scene_vars).farAir(kDistance);
+    const glm::dvec3 sun = glm::normalize(glm::dvec3(glm::make_vec3(scene_vars.directional_light_direction)));
+    const auto through_the_air = [&](const glm::dvec3 &color, const glm::dvec3 &dir, double distance) {
+        const glm::dvec3 left = glm::exp(-glm::dvec3(air.takes) * distance / glm::length(high - low));
+        const double cosine = glm::dot(dir, sun);
+        const double even = 3.0 / (16.0 * std::numbers::pi) * (1.0 + cosine * cosine);
+        // Cornette and Shanks' phase function at 0.8, over the molecules'.
+        const double ahead = 0.72 / (2.64 * std::pow(1.64 - 1.6 * cosine, 1.5));
+        const glm::dvec3 light =
+          (glm::dvec3(air.molecules) + glm::dvec3(air.haze) * ahead) * even + glm::dvec3(air.glow);
+        return color * left + light * (1.0 - left);
+    };
+    for (const SkyLitMode &mode : every_mode(harness)) {
+        SCOPED_TRACE(mode.name);
+        scene_vars.atmosphere_distance = 0.0F;
+        const HdrPicture clear = draw_fog(harness, mode);
+        scene_vars.atmosphere_distance = kDistance;
+        const HdrPicture seen = draw_fog(harness, mode);
+        ASSERT_FALSE(harness.renderer->hasDeviceLost());
+        ASSERT_FALSE(clear.rgba.empty() || seen.rgba.empty()) << "no frame was captured";
+        const auto wall_through_the_air = [&](const glm::dvec3 &, const glm::dvec3 &dir, const PlaneHit &hit) {
+            return through_the_air(glm::dvec3(cards[0].color), dir, hit.distance);
+        };
+        const FogMiss on_wall = fog_misses(harness, seen, low, high, wall_through_the_air)[0];
+        const FogMiss unlike = fog_misses(harness, clear, low, high, wall_through_the_air)[0];
+        GTEST_LOG_(INFO) << mode.name << ": " << on_wall.pixels << " pixels of wall, off by at most " << on_wall.worst
+                         << "; without the air " << unlike.worst;
+        EXPECT_GT(on_wall.pixels, 500U) << "too few pixels to measure";
+        EXPECT_LT(on_wall.worst, 0.005);
+        EXPECT_GT(unlike.worst, 0.05) << "the air hardly shows, so the test measures nothing";
+
+        const std::vector<glm::vec3> looks = pixel_directions(harness, seen.width, seen.height);
+        const glm::dvec3 eye(harness.camera->get_camera_position());
+        std::size_t in_sky = 0;
+        std::size_t changed = 0;
+        for (std::size_t pixel = 0; pixel < looks.size(); ++pixel) {
+            const std::optional<PlaneHit> hit = meet_card(eye, glm::dvec3(looks[pixel]), low, high);
+            if (!hit.has_value() || hit->on_card) { continue; }
+            ++in_sky;
+            changed += texel_rgb(clear.rgba, pixel) == texel_rgb(seen.rgba, pixel) ? 0U : 1U;
+        }
+        EXPECT_GT(in_sky, 5000U);
+        EXPECT_EQ(changed, 0U) << "the sky was drawn through the air a second time";
+    }
+
+    // Only the computed sky has such air.
+    scene_vars.atmosphere_enabled = false;
+    const HdrPicture photo_far = draw_fog(harness, every_mode(harness)[0]);
+    scene_vars.atmosphere_distance = 0.0F;
+    const HdrPicture photo = draw_fog(harness, every_mode(harness)[0]);
+    ASSERT_FALSE(photo.rgba.empty()) << "no frame was captured";
+    EXPECT_TRUE(photo.rgba == photo_far.rgba) << "another sky got the air";
+}
+
 // Alpha blending puts fogged glass over a fogged wall, and that is what light through both comes to.
 TEST(GoldenRender, GlassInFogShowsTheFogBeforeAndBehindIt)
 {

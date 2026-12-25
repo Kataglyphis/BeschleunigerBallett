@@ -11,11 +11,13 @@ SSAO records inside `main`, before the pass that lights the scene (below). Each 
 
 | Stage | Order | Runs | Pass |
 | --- | --- | --- | --- |
-| `temporal` | 375 | temporal AA on, but not path traced | one fullscreen pass: the clouds over the scene, joined with the mean of the last frames; then a copy into the HDR target |
+| `temporal` | 375 | temporal AA on, but not path traced | one fullscreen pass: the clouds over the scene, joined with the mean of the last frames; then a copy into the picture post reads |
 | `histogram` | 400 | auto exposure on | two compute dispatches: clear the bins, count the HDR target's luminance |
 | `exposure_reduce` | 410 | every frame | one compute invocation: the bins, or the manual EV, into the exposure buffer |
 | `bloom` | 450 | bloom strength above 0 | three half-resolution fullscreen passes: bright pass, horizontal and vertical blur |
 | `post` | 500 | every frame | clouds over the HDR radiance unless the mean holds them, times `2^EV`, plus the bloom, the tonemapper, sRGB, the dither |
+| `fxaa` | 520 | FXAA filters the frame | one fullscreen pass over post's picture |
+| `hdr_present` | 540 | HDR output | the editor into a layer of its own, then that and the picture onto the surface |
 
 The shaders are OxidANT's: `third_party/OxidANT/shaders/histogram/histogram.slang`'s `cs_clear_histogram`, `cs_build_histogram` and
 `cs_reduce_exposure` compile to SPIR-V through its manifest rows, and the maths they share with the Rust
@@ -25,6 +27,16 @@ and taps `third_party/OxidANT/shaders/common/bloom_filter.slang`; the tonemapper
 modules' vector files, `third_party/OxidANT/shaders/tests/vectors/exposure.json`, `bloom_filter.json` and `tonemappers.json`, run on both
 targets (`Integration.SharedSlangKernelsMeetTheirVectors`).
 
+## The colour table
+
+`KATAGLYPHIS_COLOR_LUT=<file>` grades the picture with a `.cube` file, as graders export it: a 3D table of 2 to 128
+colours a side over 0 to 1, for display-encoded (sRGB) colours. POST's "Grade" sets how much of it shows. A file that
+does not load leaves the picture as it is, and the log says why.
+
+OxidANT's `kataglyphis_assets::color_lut` reads the file (`ColorTableFile.hpp`), and `VolumeTexture.ixx` uploads it as
+an RGBA32F 3D image. `post.slang` calls OxidANT's `color_lut.slang` between the tonemapper and the dither, as
+`tonemap.slang` does. Without a table, post binds one black texel and reads nothing.
+
 ## The scene targets
 
 One set serves every frame in flight, as the Rust renderer's `RenderTargets` does, never one per swapchain image,
@@ -33,13 +45,14 @@ all at `VulkanRenderer::sceneExtent()`, the one scene extent: the swapchain's at
 | Target | Format | B/px | Exists |
 | --- | --- | --- | --- |
 | scene HDR (`sceneColor`) | RGBA16F | 8 | always: every mode draws into it, post, bloom and the histogram read it |
+| the upscaled picture (`upscaled`) | RGBA16F, at the output's extent | 8 | under temporal AA below a render scale of 1; post, bloom and the histogram then read it instead |
 | forward depth, SSAO prepass depth | D32 | 4 + 4 | while the forward path is picked; the prepass only while SSAO runs |
 | G-buffer normal, albedo, material, dielectric, its depth | RGBA16F, RGBA8 sRGB, RGBA16F, RGBA8, D32 | 28 | while the deferred path is picked |
 | FXAA intermediate | the swapchain's, at the output's extent | 4 | always |
 | path-traced history, traced depth | RGBA32F, R32F | 20 | while a traced mode draws |
-| bloom's two, SSAO's two | RGBA16F, at half the extent | 8 | always |
+| bloom's two, SSAO's two | RGBA16F, at half the extent, bloom's at half the picture's | 8 | always |
 | clouds, full and half resolution | RGBA16F | 10 | while the clouds draw |
-| temporal mean, the last and the next | RGBA16F | 8 + 8 | while temporal AA runs |
+| temporal mean, the last and the next | RGBA16F, at the output's extent | 8 + 8 | while temporal AA runs |
 
 - **A raster path's targets exist from its first frame until the switch away**, as Rust's transient pool drops
   what a frame's graph does not declare. `ensureRasterPathTargets` drains the GPU, frees the other path's targets,
@@ -94,6 +107,8 @@ both renderers read through the same code: the C++ engine through the bridge's `
 - **Post filters the scene up**: at full scale it fetches texels 1:1, as before; below it the HDR target and the
   clouds are sampled bilinearly through post's clamped sampler, as Rust's `tonemap.slang` upsamples. The projection
   takes the output's aspect, so a rounded side never stretches the picture, and SSAO's texel lookup the scene's.
+- **Under temporal AA the mean has the output's size** (`pictureExtent()`), and the frames fill it up from the small
+  scene: [temporal upscaling](#temporal-upscaling). Post then fetches its texels 1:1 again.
 - **A new scale resizes the scene stages**, as a swapchain recreation does, after an idle wait: `applyRenderScale`
   runs where the raster-path switch does, in `updateStateDueToUserInput` and before `drawFrame` records. The path
   tracer's history is extent-sized, so its mean starts over.
@@ -166,10 +181,19 @@ forward, deferred and ray-traced frames. The path tracer keeps a mean of its own
   rest of its pixel.
 - It takes the clouds in. Bloom and post leave them alone on such a frame, and auto exposure then meters them too.
   FXAA stands down: it would only blur the mean.
-- It starts over after another scene, another size, a shader reload and a path-traced frame.
+- It starts over after another scene, another output size, a shader reload and a path-traced frame.
 - F12's shot averages 16 frames of its own. The screen's mean goes on after it.
 
 Two limits: a moving shadow relies on the clip alone, and glass moves with the surface behind it.
+
+### Temporal upscaling
+
+Below a render scale of 1 the scene stays small and the mean has the output's size. The jitter lays the scene's samples
+on every output pixel in turn. `temporal_reading` weighs the nine around a pixel by their distance, and the pixel's
+count grows by that weight. The materials are sampled a level finer for half the scale (`SceneUBO::screenOcclusion.w`,
+OxidANT's `mip_bias`), or the mean would hold a smaller picture's texture levels. The resolved picture goes into
+`upscaled`, so exposure, bloom, the tonemap and the HDR capture work on the output's pixels. Another render scale keeps
+the mean. Turning temporal AA on or off below full scale waits for the GPU once, since bloom's targets change size.
 
 ## The exposure buffer
 
@@ -236,6 +260,20 @@ dithers (`encode_display`, `PushConstantPost::dither`), as `tonemap.slang` does 
   is the output pixel's, the same in both renderers and every frame. On by default; the Rust renderer's sRGB targets
   get the dithered code decoded back to linear (`srgb_to_linear`), the web's non-sRGB canvas the code itself.
 
+## HDR output
+
+POST's HDR switch asks for a linear scRGB swapchain (`hdrSurfaceFormat`), whose 1 is 80 nits. Post and FXAA then draw into
+a sixteen-bit picture, and the editor into a layer of its own in the SDR format its pipeline was built for.
+`HdrPresentStage` puts both on the surface.
+
+- `hdr_highlights` keeps every colour up to half of white. Above that it runs the brightest channel up to the peak, in
+  paper whites, and keeps the hue. A peak of 1 is SDR.
+- `hdrShown` turns the two nits settings into the shader's numbers (`render_core::hdr_display`).
+- F12 draws SDR on an HDR surface too, so its PNG is the picture that every display shows.
+- A surface with HDR10 alone counts as SDR. So does Windows with its HDR mode off: `DisplayHdr` asks DXGI, because
+  drivers list the format there too and the desktop would clip the picture. It asks again on another
+  display, on focus, and when DXGI says that the displays changed, as they do with the HDR mode.
+
 ## SSAO
 
 `Src/GraphicsEngineVulkan/renderer/SsaoStage.cpp` runs OxidANT's `third_party/OxidANT/shaders/ssao/ssao.slang` at half
@@ -272,7 +310,7 @@ the scene is lit:
   the binaries. Without SSAO a tie passes in the forward pass too. It then goes to the last draw on both paths.
 - A tie passes in the deferred G-buffer pass as well. Forward and deferred then cover a tie with the same surface.
 - The forward and deferred lighting read the blurred occlusion at their pixel and depth through `SSAO_BINDING` and
-  `SceneUBO::screenOcclusion` (strength, the depth at infinity, contact shadows' length) and multiply OxidANT's `screen_space_occlusion` into the
+  `SceneUBO::screenOcclusion` (strength, the depth at infinity, contact shadows' length; w is the materials' level bias) and multiply OxidANT's `screen_space_occlusion` into the
   ambient term (`Resources/ShadersSlang/common/screen_occlusion.slang`); a BLEND surface takes none, as its texel belongs
   to the surface behind it.
   The traced modes run no SSAO.
@@ -327,6 +365,11 @@ against the frame's own HDR capture:
   (`tonemapped_display_levels`, which `GoldenMetrics.TonemapperOracleMeetsTheSharedVectors` holds to the vector
   file), grey stays grey, the ramp never falls, starts within 3 levels of black, ends at 253 or more and climbs
   every stop through the mid-tones.
+- `AColourTableGradesTheEncodedPicture`: a 9x9x9 table that bends and swaps the channels, on the golden scene. At full
+  and at half strength every pixel is within 1.5 levels of the table's function of the ungraded one. No strength is the
+  ungraded picture, byte for byte.
+- `AnHdrSurfaceShowsTheSameFrameWithRoomAboveWhite`: the shot drawn as an HDR surface gets it equals the SDR frame below
+  the knee, holds highlights above paper white and nothing past the peak, with and without FXAA.
 - `DitherBreaksAGradientsBandsAndKeepsItsMean`: the golden scene's HDR target is the same under all three
   tonemappers; on the 8x8 tiles whose exact levels span under one level, the dithered tile means miss the exact
   ones by under 0.3 times plain rounding's miss, no byte moves by more than a level, and the frame's mean stays
@@ -344,6 +387,9 @@ against the frame's own HDR capture:
 - `TemporalAaReachesAnEdgesExactCoverageInEveryMode`: two unlit cards, so a pixel's exact radiance is each card's share
   of its square. After seventy frames the edges lie within 0.02 (rms) of it, forward, deferred and ray traced; one frame
   misses by over 0.1.
+- `TemporalAaFillsAHalfScaleScenesPictureInEveryMode`: 250 frames at half scale come at least twice as close to the exact
+  shares as one frame that draws every output pixel. `TemporalAaKeepsAHalfScaleScenesTextureDetail`: stripes of three
+  texels on four output pixels keep over half their contrast.
 - `TemporalAaKeepsAMovingCamerasEdgesSmooth`: while the camera pans by shares of a pixel a frame, the edges stray less than
   0.6 times what one frame's do, and the cards beside them keep their colour.
 - `TemporalAaLeavesNoTrailBehindAMovedCard`: the card jumps aside, and the very next frame shows nothing where it was.

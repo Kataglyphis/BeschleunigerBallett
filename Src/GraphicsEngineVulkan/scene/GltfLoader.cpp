@@ -87,6 +87,7 @@ void GltfLoader::adoptParsed(GltfLoader &&other)
     sun = other.sun;
     metadata = std::move(other.metadata);
     rig = std::move(other.rig);
+    skyOccluders = std::move(other.skyOccluders);
     textureDecodeThread = other.textureDecodeThread;
     // The moved-from loader reads as unparsed, not as a second view of these arrays.
     other.clearParsed();
@@ -156,6 +157,7 @@ std::shared_ptr<Model> GltfLoader::uploadParsed()
     model->setPunctualLights(punctualLights);
     model->setSun(sun);
     model->setMetadata(metadata);
+    model->setSkyOccluders(skyOccluders);
     return model;
 }
 
@@ -174,6 +176,7 @@ void GltfLoader::clearParsed()
     metadata = {};
     // Its arrays view the bridge's.
     rig.reset();
+    skyOccluders.reset();
     textureDecodeThread = {};
     bridge.reset();
 }
