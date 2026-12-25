@@ -225,7 +225,8 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
   OcclusionCuller *culler,
   bool depthIsRead,
   bool underWireframe,
-  bool samplesAreRead)
+  bool samplesAreRead,
+  const std::function<void(vk::CommandBuffer)> &drawOver)
 {
     depthWasResolved = false;
     // Every draw reads set 0, as Clouds::recordComputeCommands' dispatch does.
@@ -391,6 +392,7 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
         meshesDrawn += blended;
         drawCalls += blended;
     }
+    if (drawOver) { drawOver(commandBuffer); }
 
     commandBuffer.endRendering();
 

@@ -257,7 +257,8 @@ unsigned int DeferredRasterizer::recordSkyAndTransparentPass(vk::CommandBuffer &
   const std::vector<BlendDraw> &blend_draws,
   const vk::Extent2D &extent,
   vk::ImageAspectFlags depth_aspect,
-  const std::function<void(vk::CommandBuffer)> &drawSky)
+  const std::function<void(vk::CommandBuffer)> &drawSky,
+  const std::function<void(vk::CommandBuffer)> &drawOver)
 {
     const vk::Image offscreen_image = sceneColor.getImage();
     const vk::Image depth_image = depthBufferImage->getImage();
@@ -307,6 +308,7 @@ unsigned int DeferredRasterizer::recordSkyAndTransparentPass(vk::CommandBuffer &
         drawn = recordBlendDraws(
           commandBuffer, geometryPipelineLayout, vk::ShaderStageFlagBits::eAll, scene, blend_draws, pushConstant);
     }
+    if (drawOver) { drawOver(commandBuffer); }
 
     commandBuffer.endRendering();
 
@@ -333,7 +335,8 @@ void DeferredRasterizer::recordCommands(vk::CommandBuffer &commandBuffer,
   const std::function<void(vk::CommandBuffer)> &drawSky,
   const std::function<void(vk::CommandBuffer)> &beforeLighting,
   OcclusionCuller *culler,
-  bool underWireframe)
+  bool underWireframe,
+  const std::function<void(vk::CommandBuffer)> &drawOver)
 {
     // Both passes bind descriptorSets[0], as Clouds::recordComputeCommands' dispatch does.
     if (descriptorSets.empty()) {
@@ -514,7 +517,7 @@ void DeferredRasterizer::recordCommands(vk::CommandBuffer &commandBuffer,
     const std::vector<BlendDraw> blend_draws =
       underWireframe ? std::vector<BlendDraw>{} : collectBlendDraws(scene, cameraFrustum, eye);
     const unsigned int blended = recordSkyAndTransparentPass(
-      commandBuffer, sceneColor, scene, descriptorSets, blend_draws, targetExtent, depth_aspect, drawSky);
+      commandBuffer, sceneColor, scene, descriptorSets, blend_draws, targetExtent, depth_aspect, drawSky, drawOver);
     meshesDrawn += blended;
     drawCalls += blended;
 

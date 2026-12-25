@@ -109,9 +109,6 @@ Loader:
 
 New in both:
 
-- [ ] `Shared` **Debug lines** (M, the rest of plan N5; [debug views](docs/source/debug-views.md), the wireframe and the
-  Memory tab are in). Boxes, light ranges, cascade frusta and the culling frustum as lines over the picture, collected
-  in Rust and drawn by one line pass in each renderer.
 - [ ] `Shared` **Better path-tracer sampling** (XL, plan N8; the shared integrator, the Sobol sampler and light picks by
   contribution are in). Emitter NEE with MIS (L), environment importance sampling (M-L), ray cones (M),
   stochastic BLEND (S-M). One GPU-free alias-table

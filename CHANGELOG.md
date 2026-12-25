@@ -12,6 +12,21 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Added (2026-12-25, debug lines over the scene)
+
+- **The Renderer tab's DEBUG section has four new switches that draw lines over the picture**: the boxes of the scene and
+  its meshes, the ranges of the point and spot lights, the shadow cascades' boxes and the culling frustum. A line behind
+  the scene is fainter. All are off by default, and then cost nothing.
+- The culling frustum stays where the camera was when its switch went on, and it still culls. So one can fly out and look
+  at what it leaves out.
+- OxidANT's `debug_lines.rs` collects the lines for both renderers ([Debug views](docs/source/debug-views.md)).
+
+### Changed (2026-12-25, one name for a scene)
+
+- **Both renderers name a scene by its folder and its file**, for example `Sponza/Sponza`, in the editor's title and for
+  the file of its saved views. Before, they differed for a model directly in `Models/`, one nested deeper and one outside
+  the library. The views of such a scene need their file renamed: `views/plane.json` is now `views/models-plane.json`.
+
 ### Added (2026-12-25, occlusion culling for each place of a mesh)
 
 - **A wall hides the places of a shared mesh one by one.** Until now the CPU drew such a mesh, with all its places in view.

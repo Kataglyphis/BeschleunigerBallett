@@ -116,6 +116,7 @@ class Rasterizer
     /// `samplesAreRead` says the same of getColorSamplesImageView(), whose samples are else dropped after their mean.
     /// `underWireframe` draws the opaque faces behind the edges `drawSky` then records, and no BLEND mesh, whose faces
     /// would hide the edges behind them.
+    /// `drawOver` records last inside the pass, over the BLEND meshes too, with its depth attached.
     void recordCommands(vk::CommandBuffer &commandBuffer,
       uint32_t imageIndex,
       Kataglyphis::Texture &sceneColor,
@@ -128,7 +129,8 @@ class Rasterizer
       OcclusionCuller *culler = nullptr,
       bool depthIsRead = true,
       bool underWireframe = false,
-      bool samplesAreRead = false);
+      bool samplesAreRead = false,
+      const std::function<void(vk::CommandBuffer)> &drawOver = {});
 
     /// Whether the last recordCommands resolved the depth samples.
     [[nodiscard]] bool resolvedDepth() const { return depthWasResolved; }

@@ -115,6 +115,7 @@ tonemap shader.
 | `Resources/ShadersSlang/deferred/deferred.slang` | spirv |
 | `Resources/ShadersSlang/deferred/deferred_draw_textures.slang` | spirv |
 | `Resources/ShadersSlang/deferred/deferred_uniform_index.slang` | spirv |
+| `third_party/OxidANT/shaders/debug_lines/debug_lines.slang` | both |
 | `third_party/OxidANT/shaders/depth_resolve/depth_resolve.slang` | both |
 | `third_party/OxidANT/shaders/draw_cull/draw_cull.slang` | wgsl |
 | `third_party/OxidANT/shaders/forward/fog_volume.slang` | wgsl |

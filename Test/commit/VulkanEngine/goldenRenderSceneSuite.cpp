@@ -1243,7 +1243,7 @@ TEST(GoldenRender, EditorMarksTheModelTheSceneLoaded)
         EXPECT_EQ(harness.settings.scene.selected_model_index, rig_row)
           << "KATAGLYPHIS_MODEL_OVERRIDE loaded the shadow rig, but the library marks another row";
         EXPECT_EQ(harness.gui->loadedModelName(), std::string_view("ShadowTest/shadow_rig"))
-          << "the library row's name";
+          << "the folder and the stem of its file";
     }
     {
         // A failed load leaves the scene empty, so no row may claim to be loaded.
@@ -1279,7 +1279,7 @@ TEST(GoldenRender, EditorTransformsAModelTheLibraryDoesNotList)
     auto &scene_vars = harness.settings.scene;
     EXPECT_EQ(scene_vars.selected_model_index, -1) << "no library row holds an absolute path";
     // The inspector enables Position, Rotation and Reset exactly when the editor names a model.
-    EXPECT_EQ(harness.gui->loadedModelName(), std::string_view("shadow_rig"))
+    EXPECT_EQ(harness.gui->loadedModelName(), std::string_view("ShadowTest/shadow_rig"))
       << "the editor names no model for the scene's unlisted one, so its transform controls stay disabled";
 
     // What those controls write; the renderer must move the unlisted model with it.

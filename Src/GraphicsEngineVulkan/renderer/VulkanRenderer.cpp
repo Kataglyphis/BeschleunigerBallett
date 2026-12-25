@@ -13,6 +13,7 @@ module;
 #include "common/host_device_shared_vars.hpp"
 #include "renderer/ColorTableFile.hpp"
 #include "renderer/CullUniforms.hpp"
+#include "renderer/DebugLines.hpp"
 #include "renderer/DebugView.hpp"
 #include "renderer/FrameRetireQueue.hpp"
 #include "renderer/HdrDisplay.hpp"
@@ -199,6 +200,8 @@ Kataglyphis::VulkanRenderer::VulkanRenderer(Kataglyphis::Frontend::Window *in_wi
       materialPassLayouts(),
       Kataglyphis::VulkanRendererInternals::Rasterizer::OFFSCREEN_FORMAT,
       rasterizer.getDepthFormat());
+    debugLinePass.init(
+      device, Kataglyphis::VulkanRendererInternals::Rasterizer::OFFSCREEN_FORMAT, rasterizer.getDepthFormat());
     createSceneColor();
     // The drawn raster path's targets only; a switch to the other path frees them.
     std::ignore = allocateRasterPathTargets();
@@ -878,6 +881,7 @@ void Kataglyphis::VulkanRenderer::refreshAfterSceneChange(bool rebuildBottomLeve
     // Nor does the new scene fade in over the last one's mean.
     if (rebuildBottomLevel) { temporalStage.restart(); }
     if (rebuildBottomLevel) { occlusionCuller.sceneChanged(); }
+    if (rebuildBottomLevel) { heldCullingView.forgetScene(); }
     // Its edges are other ones; ensureWireframe makes them while the view shows them.
     if (rebuildBottomLevel && wireframePass.hasEdges()) { retireInto(targetRetireSink(), wireframePass.takeEdges()); }
     // Skipping any step leaves the model invisible or traced through stale descriptors.
@@ -1363,9 +1367,8 @@ void Kataglyphis::VulkanRenderer::keepViewsIn(const std::filesystem::path &folde
 
 void Kataglyphis::VulkanRenderer::openViews()
 {
-    const std::string &path = scene->getLoadedModelPath();
-    const int row = sceneConfig::modelIndexOf(sceneConfig::getAvailableModelPaths(), path);
-    publishViews(viewBook.openScene(std::filesystem::path(sceneConfig::shownModelName(row, path))));
+    output.loadedModelName = sceneName(scene->getLoadedModelPath());
+    publishViews(viewBook.openScene(output.loadedModelName));
 }
 
 void Kataglyphis::VulkanRenderer::publishViews(const std::string &problem)
@@ -1593,6 +1596,7 @@ void Kataglyphis::VulkanRenderer::registerBuiltInStages()
         occlusionCuller.shaderHotReload();
         rasterizer.depthResolve().shaderHotReload();
         wireframePass.shaderHotReload(materialPassLayouts());
+        debugLinePass.shaderHotReload();
         // SSAO records inside the raster paths, before their lighting.
         ssaoStage.shaderHotReload();
         // The sky draws inside the main stage's passes.
@@ -2133,6 +2137,7 @@ bool Kataglyphis::VulkanRenderer::update_uniform_buffers(uint32_t image_index)
 
     // Here, not in updateUniforms: drawFrame may rescale or recreate after it, and the grid must match this frame.
     updateTileLights(image_index);
+    updateDebugLines(image_index);
     std::memcpy(globalUBOMapped[image_index], &globalUBO, sizeof(VulkanRendererInternals::GlobalUBO));
     std::memcpy(sceneUBOMapped[image_index], &sceneUBO, sizeof(VulkanRendererInternals::SceneUBO));
     skyBox.uploadUniforms(image_index,
@@ -2157,6 +2162,45 @@ bool Kataglyphis::VulkanRenderer::update_uniform_buffers(uint32_t image_index)
     }
     punctualShadows.uploadFaceMatrices(image_index);
     return true;
+}
+
+void Kataglyphis::VulkanRenderer::updateDebugLines(uint32_t image_index)
+{
+    using namespace Kataglyphis::VulkanRendererInternals;
+    const std::uint8_t sets = frameSettings.renderer.debug_lines;
+    const glm::mat4 view_projection = globalUBO.projection * globalUBO.view;
+    cullingViewProjection = heldCullingView.ofFrame(sets, view_projection);
+    if (sets == 0 || drawnRenderMode() != 0 || scene == nullptr) {
+        debugLinePass.setLines(image_index, {});
+        return;
+    }
+    const AABB scene_bounds = sceneWorldBounds(*scene);
+    std::vector<DebugBox> mesh_boxes;
+    if (hasLines(sets, DebugLineSet::Boxes)) {
+        for (uint32_t m = 0; m < scene->getModelCount(); ++m) {
+            const glm::mat4 model = scene->getModelMatrix(m);
+            for (uint32_t k = 0; k < scene->getMeshCount(m); ++k) {
+                const AABB bounds = transformAABB(model, scene->getMeshBounds(m, k));
+                mesh_boxes.push_back({ bounds.min, bounds.max });
+            }
+        }
+    }
+    std::vector<glm::mat4> cascades;
+    if (frameSettings.scene.shadows_enabled) {
+        for (const CascadeData &cascade : dirShadowMap.getCascadeData()) { cascades.push_back(cascade.viewProjMatrix); }
+    }
+    // Auto exposure's is the last one the GPU told; a debug view has none.
+    const float manual = manualExposureEv(frameSettings.renderer);
+    const float picture = frameSettings.renderer.auto_exposure ? output.exposureEv.value_or(manual) : manual;
+    debugLinePass.setLines(image_index,
+      debugLineEnds(DebugLineFrame{ .sets = sets,
+        .viewProjection = view_projection,
+        .culling = cullingViewProjection,
+        .exposureEv = showsDebugView() ? 0.0F : picture,
+        .sceneBox = { scene_bounds.min, scene_bounds.max },
+        .meshBoxes = mesh_boxes,
+        .lightRows = cpuLightRows,
+        .cascades = cascades }));
 }
 
 void Kataglyphis::VulkanRenderer::updateUBODescriptorSets()
@@ -2488,7 +2532,7 @@ auto Kataglyphis::VulkanRenderer::cameraFrustum() const -> std::optional<Frustum
 {
     // From globalUBO, like the shaders; the shadow pass must not use it, as off-screen geometry casts into view.
     if (!frameSettings.renderer.frustum_culling_enabled) { return std::nullopt; }
-    return extractFrustumPlanes(globalUBO.projection * globalUBO.view);
+    return extractFrustumPlanes(cullingViewProjection);
 }
 
 void Kataglyphis::VulkanRenderer::recordMainStage(const RenderStageFrame &frame)
@@ -2667,6 +2711,7 @@ auto Kataglyphis::VulkanRenderer::temporalScene() const -> Kataglyphis::VulkanRe
         .cloudsAtHalfResolution = frameSettings.scene.cloud_half_resolution,
         .skyMode = skyMode,
         .skyRevision = computedSky.revision(),
+        .debugLines = frameSettings.renderer.debug_lines,
         .changes = sceneChanges,
     };
 }
@@ -2987,6 +3032,9 @@ void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuf
             skyBox.recordRasterDraw(passes, image_index, rasterizer.getSamples());
         }
     };
+    const auto draw_lines = [&](vk::CommandBuffer passes) {
+        debugLinePass.recordCommands(passes, image_index, rasterizer.getSamples());
+    };
 
     Kataglyphis::VulkanRendererInternals::OcclusionCuller *const culler =
       occlusionCullingRuns()
@@ -3034,7 +3082,8 @@ void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuf
           culler,
           frameSettings.scene.clouds_enabled || temporalResolvesFrame(),
           wireframe,
-          temporalReadsSamples());
+          temporalReadsSamples(),
+          draw_lines);
         gpuTiming.writeTimestamp(commandBuffer, GpuTimedPass::Forward, false);
     } else {
         Kataglyphis::debug::ScopedCmdLabel const label(commandBuffer, "deferred", { 0.20F, 0.40F, 0.80F, 1.0F });
@@ -3055,7 +3104,8 @@ void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuf
               gpuTiming.writeTimestamp(passes, GpuTimedPass::DeferredLighting, true);
           },
           culler,
-          wireframe);
+          wireframe,
+          draw_lines);
         gpuTiming.writeTimestamp(commandBuffer, GpuTimedPass::DeferredLighting, false);
     }
 

@@ -13,6 +13,7 @@
 #include "common/SceneUboMarshal.hpp"
 #include "gui/DoubleClickWindow.hpp"
 #include "gui/LoadSweep.hpp"
+#include "renderer/DebugLines.hpp"
 #include "renderer/DebugView.hpp"
 #include <glm/glm.hpp>
 #include <gtest/gtest.h>
@@ -337,6 +338,45 @@ TEST(Integration, TheRendererTabPicksADebugView)
     input.wheel(body->InnerClipRect.GetCenter(), -100.0);
     ASSERT_TRUE(pick("Off")) << "the DEBUG row or its list was not found";
     EXPECT_EQ(engine.settings.renderer.debug_view, DebugView::Off);
+    ASSERT_FALSE(engine.renderer->hasDeviceLost());
+}
+
+// Four rows below the debug view, all off at first, and each flips its own bit.
+TEST(Integration, TheRendererTabSwitchesEachKindOfDebugLineByItself)
+{
+    SKIP_WITHOUT_GPU();
+
+    EditorSession session;
+    auto &engine = session.engine;
+    auto &input = session.input;
+    ASSERT_TRUE(input.wired()) << "the window installed no GLFW input callbacks";
+    std::uint8_t &sets = engine.settings.renderer.debug_lines;
+    ASSERT_EQ(sets, 0U) << "the editor starts with lines over the scene";
+    const std::optional<ImVec2> renderer_row = point_at_outliner_row(input, "Renderer");
+    ASSERT_TRUE(renderer_row.has_value()) << "no point of the scene dock hovers the outliner's Renderer row";
+    input.click(*renderer_row);
+    input.frames(2);
+    const ImGuiWindow *body = activeChildWindow("##studio_inspector", "##inspector_body");
+    ASSERT_NE(body, nullptr) << "the inspector drew no tab body";
+    input.wheel(body->InnerClipRect.GetCenter(), -100.0);
+
+    const ImGuiID table = ImGui::GetIDWithSeed("##debug_lines", nullptr, body->ID);
+    const ImGuiTable *rows = ImGui::TableFindByID(table);
+    ASSERT_NE(rows, nullptr) << "the DEBUG section drew no line switches";
+    const float knob_x = rows->Columns[1].WorkMinX + 8.0F;
+    for (const bool on : { true, false }) {
+        std::uint8_t expected = sets;
+        for (const auto &row : Kataglyphis::VulkanRendererInternals::debugLineRows()) {
+            const std::optional<ImVec2> knob = input.pointAtOnVertical(
+              ImGui::GetIDWithSeed(("##" + row.label).c_str(), nullptr, table), body->InnerClipRect, knob_x);
+            ASSERT_TRUE(knob.has_value()) << "no switch for " << row.label;
+            input.click(*knob);
+            input.frames(1);
+            expected = Kataglyphis::VulkanRendererInternals::withLines(expected, row.set, on);
+            EXPECT_EQ(sets, expected) << row.label;
+        }
+    }
+    EXPECT_EQ(sets, 0U);
     ASSERT_FALSE(engine.renderer->hasDeviceLost());
 }
 

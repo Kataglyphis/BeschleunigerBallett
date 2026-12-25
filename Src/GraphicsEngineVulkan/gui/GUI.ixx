@@ -100,6 +100,7 @@ class GUI
     void renderQualityRows();
     void renderRenderScaleRows();
     void renderDebugRows();
+    void renderDebugLineRows();
     void renderAdapterRows();
     void renderProfilerTab();
     void renderVisibilityTab();
