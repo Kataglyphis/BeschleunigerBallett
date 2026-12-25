@@ -727,14 +727,17 @@ TEST(GoldenRender, AMeshAClipMirrorsKeepsItsFrontFacesInEveryMode)
     ScopedModelOverride scene(moving_parts().c_str());
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    // Behind the floor and the wall, which are one mesh.
-    constexpr std::size_t kSlider = 1;
+    // The slider is the one mesh a clip mirrors; its number goes with whether the device shares repeated meshes.
+    const auto mirrored_meshes = [&harness] {
+        return std::ranges::count_if(
+          harness.scene->getObjectDescriptions(), [](const auto &mesh) { return mesh.winding != 0U; });
+    };
     ScopedValidationErrorCounter validation_errors;
     for (const NamedMode &drawn : drawable_modes(harness)) {
         const std::vector<float> before = capture_at(harness, drawn.mode, kUnmirrored);
-        ASSERT_EQ(harness.scene->getObjectDescriptions()[kSlider].winding, 0U);
+        ASSERT_EQ(mirrored_meshes(), 0);
         const std::vector<float> after = capture_at(harness, drawn.mode, kMirrored);
-        ASSERT_EQ(harness.scene->getObjectDescriptions()[kSlider].winding, 1U) << "the clip did not mirror the cube";
+        ASSERT_EQ(mirrored_meshes(), 1) << "the clip did not mirror the cube";
         ASSERT_FALSE(harness.renderer->hasDeviceLost());
         const double off = differing_share(before, after);
         GTEST_LOG_(INFO) << drawn.name << ": " << off << " of the pixels change when the cube is mirrored";
@@ -887,6 +890,10 @@ TEST(GoldenRender, MeshesSharedByTheirPlacesDrawAsTheirCopiesInEveryMode)
         }
     };
 
+    if (!harness.renderer->supportsHardwareRaytracing()) {
+        EXPECT_EQ(harness.scene->getMeshCount(0), 21U) << "without buffer addresses every place keeps its copy";
+        GTEST_SKIP() << "Without buffer addresses no mesh is shared.";
+    }
     ASSERT_EQ(harness.scene->getMeshCount(0), 12U) << "the scene's repeated meshes were not shared";
     const auto shared = capture_all(modes, moments);
     const Kataglyphis::CameraPose view = harness.camera->pose(harness.settings.scene.shadow_distance);
