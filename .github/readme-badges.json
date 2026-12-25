@@ -1,14 +1,6 @@
 {
  "workflows": {
-  "code-quality-report.yml": {"label": "Code quality"},
-  "codeql.yml": {"label": "CodeQL"},
-  "nightly.yml": {"label": "Nightly"},
-  "fuzz.yml": {"label": "Fuzzing", "group": "Quality"},
-  "powershell-quality.yml": {"label": "PowerShell"},
-  "python-refactor.yml": {"label": "Refactor preview"},
-  "python-static.yml": {"label": "Python static"},
-  "renovate-entrypoint.yml": {"label": "Renovate"},
-  "retry-disk-refusal.yml": {"label": "Disk retry"}
+  "fuzz.yml": {"label": "Fuzzing", "group": "Quality"}
  },
  "extra": [
   {"path": "dependency-graph/auto-submission", "label": "Dependency graph"}

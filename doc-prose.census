@@ -11,7 +11,7 @@ docs/source/README.md | avg-sentence | 16.4
 docs/source/README.md | long-share | 16.7
 docs/source/README.md | ids-per-k | 0.0
 docs/source/README.md | bold-per-k | 0.0
-docs/source/ci.md | avg-sentence | 17.8
+docs/source/ci.md | avg-sentence | 17.7
 docs/source/ci.md | long-share | 8.4
 docs/source/ci.md | ids-per-k | 0.3
 docs/source/ci.md | bold-per-k | 5.8

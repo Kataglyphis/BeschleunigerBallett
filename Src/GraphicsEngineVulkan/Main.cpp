@@ -23,12 +23,12 @@
 #include "absl/flags/usage_config.h"
 #include "absl/strings/string_view.h"
 #include "app/LogPolicy.hpp"
+#include "environment.hpp"
+#include "install_paths.hpp"
 #include "shared/util/InstallPaths.hpp"
-#include "shared/util/environment.hpp"
 #include "spdlog/common.h"
 #include "spdlog/logger.h"
 #include "spdlog/sinks/base_sink.h"
-#include "spdlog/sinks/basic_file_sink.h"
 #include "spdlog/sinks/stdout_color_sinks.h"
 #include "spdlog/spdlog.h"
 #include <string>
@@ -45,6 +45,7 @@ extern char **environ;
 #endif
 
 // After the includes: GCC 16 redefines the standard library when a textual include follows an import that has it.
+import kataglyphis.shared.util.utf8_path;
 import kataglyphis.vulkan.adapter_choices;
 import kataglyphis.vulkan.app;
 import kataglyphis.vulkan.command_line;
@@ -129,7 +130,7 @@ auto openLogFile(std::string &problem) -> std::filesystem::path
     const std::filesystem::path file =
       *directory / (std::string(Kataglyphis::Shared::kApplicationDirectoryName) + ".log");
     if (error || !std::ofstream(file, std::ios::app)) {
-        problem = "cannot write " + file.string();
+        problem = "cannot write " + Kataglyphis::Shared::utf8PathText(file);
         return {};
     }
     return file;
@@ -153,9 +154,7 @@ void initialize_logging()
 
     std::string problem;
     log_file_path = openLogFile(problem);
-    if (!log_file_path.empty()) {
-        sinks.push_back(std::make_shared<spdlog::sinks::basic_file_sink_mt>(log_file_path.string(), true));
-    }
+    if (!log_file_path.empty()) { sinks.push_back(Kataglyphis::logFileSink(log_file_path)); }
 
     auto logger = std::make_shared<spdlog::logger>("GraphicsEngineVulkan", sinks.begin(), sinks.end());
     logger->set_level(kKeptLevel);
@@ -163,7 +162,8 @@ void initialize_logging()
     logger->set_pattern("[%Y-%m-%d %H:%M:%S.%e] [%^%l%$] %v");
     spdlog::set_default_logger(logger);
     if (!problem.empty()) { spdlog::warn("Logging to the console only: {}", problem); }
-    spdlog::info("Logger initialized ({}).", log_file_path.empty() ? std::string("no file") : log_file_path.string());
+    spdlog::info("Logger initialized ({}).",
+      log_file_path.empty() ? std::string("no file") : Kataglyphis::Shared::utf8PathText(log_file_path));
 }
 
 #if defined(_WIN32)
@@ -249,21 +249,19 @@ auto restartOnAdapter(const std::vector<std::string> &arguments, const std::stri
     if (arguments.empty()) { return false; }
     const std::vector<std::string> rest = Kataglyphis::relaunchArguments(std::span(arguments).subspan(1), entry);
 #if defined(_WIN32)
-    std::wstring executable(32768, L'\0');
-    const DWORD length = GetModuleFileNameW(nullptr, executable.data(), static_cast<DWORD>(executable.size()));
-    if (length == 0 || length >= executable.size()) {
+    const auto executable = antfrastructure::install_paths::executable_path();
+    if (!executable.has_value()) {
         spdlog::error("Could not restart on {}: the program's path is unknown", entry);
         return false;
     }
-    executable.resize(length);
-    std::vector<std::string> command{ narrow(executable) };
+    std::vector<std::string> command{ narrow(executable->native()) };
     command.insert(command.end(), rest.begin(), rest.end());
     std::wstring line = widen(Kataglyphis::windowsCommandLine(command));
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
     PROCESS_INFORMATION process{};
     if (CreateProcessW(
-          executable.c_str(), line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process)
+          executable->c_str(), line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process)
         == 0) {
         spdlog::error("Could not restart on {}: CreateProcessW failed with error {}", entry, GetLastError());
         return false;

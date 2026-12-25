@@ -114,6 +114,7 @@ target_link_libraries(
          stb
          glm
          vma
+         kataglyphis_native_headers
          # enable compiler warnings
          myproject_warnings
          # enable sanitizers
@@ -127,14 +128,8 @@ target_link_libraries(
 add_dependencies(VulkanEngineCore oxidant_bridge)
 target_link_libraries(VulkanEngineCore PUBLIC kataglyphis_cxx_bridge oxidant_bridge)
 
-# Linux Debug ASan, except under TSan (mutually exclusive) and cross builds (no target ASan runtime).
-set(_kat_dbg_linux "$<AND:$<CONFIG:Debug>,$<PLATFORM_ID:Linux>>")
-set(_kat_dbg_linux_asan
-    "$<AND:$<CONFIG:Debug>,$<PLATFORM_ID:Linux>,$<NOT:$<BOOL:${myproject_ENABLE_SANITIZER_THREAD}>>,$<NOT:$<BOOL:${CMAKE_CROSSCOMPILING}>>>"
-)
-target_compile_options(VulkanEngineCore PUBLIC $<${_kat_dbg_linux_asan}:-fsanitize=address>
-                                               $<${_kat_dbg_linux}:-fno-omit-frame-pointer>)
-target_link_options(VulkanEngineCore PUBLIC $<${_kat_dbg_linux_asan}:-fsanitize=address>)
+# Whole stacks in the sanitizers' reports; the sanitizers themselves come with myproject_options.
+target_compile_options(VulkanEngineCore PUBLIC $<$<AND:$<CONFIG:Debug>,$<PLATFORM_ID:Linux>>:-fno-omit-frame-pointer>)
 
 # The BeschleunigerBallett executable
 add_executable(${PROJECT_NAME})
