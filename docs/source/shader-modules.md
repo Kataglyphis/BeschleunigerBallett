@@ -149,7 +149,8 @@ The Slang modules under `common/` that entry points import and never emit direct
   `fog_distance`), what the eye sees through it (`fogged` over an `IFogVolume`), and the volume that holds how much of it
   the sun reaches (`fog_column` over an `IFogSun`). `Resources/ShadersSlang/compute/fog_volume_pass.slang` fills that
   volume here and `Resources/ShadersSlang/common/scene_fog.slang` binds it for the passes that read it; the path
-  integrator draws `fog_drawn_distance` instead ([Height fog](fog.md)). Both.
+  integrator draws `fog_drawn_distance` instead ([Height fog](fog.md)). `through_far_air` lays a distant scene behind
+  the computed sky's air. Both.
 - `third_party/OxidANT/shaders/common/noise.slang` — 3D simplex noise, fractal Brownian motion and the 8x8 Bayer tile
   (`bayer_rank`), checked on both targets by OxidANT's `third_party/OxidANT/shaders/tests/noise_test.slang`. The dither
   and SSAO read the tile; no production shader imports the noise yet.

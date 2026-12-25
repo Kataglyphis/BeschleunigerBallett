@@ -2128,10 +2128,8 @@ void GUI::renderViewportOverlay(float sceneX0, float sceneY0, float sceneX1, flo
 
     // The background list draws above the scene and below every window, and takes no input.
     ImDrawList *drawList = ImGui::GetBackgroundDrawList();
-    const float rounding = chip_height * 0.5F;
-    drawList->AddRectFilled(
-      chip_min, chip_max, ImGui::GetColorU32(studioWithAlpha(studio_palette::kPanel, 0.86F)), rounding);
-    drawList->AddRect(chip_min, chip_max, ImGui::GetColorU32(studio_palette::kBorder), rounding);
+    drawList->AddRectFilled(chip_min, chip_max, ImGui::GetColorU32(studioWithAlpha(studio_palette::kPanel, 0.86F)));
+    drawList->AddRect(chip_min, chip_max, ImGui::GetColorU32(studio_palette::kBorder));
     float x = chip_min.x + style.FramePadding.x;
     const float text_y = chip_min.y + (chip_height - label_size.y) * 0.5F;
     drawList->AddCircleFilled(ImVec2(x + dot * 0.5F, chip_min.y + chip_height * 0.5F),
@@ -2146,14 +2144,12 @@ void GUI::renderViewportOverlay(float sceneX0, float sceneY0, float sceneX1, flo
 
     // No C++ stage counts what it has done, so Rust's bar along the chip's foot only ever sweeps.
     const LoadSweep sweep = loadSweep(ImGui::GetTime());
-    const float bar_x = chip_min.x + rounding;
-    const float bar_width = chip_max.x - rounding - bar_x;
+    const float bar_width = chip_max.x - chip_min.x;
     const float bar_y = chip_max.y - 2.0F * studio->appliedScale;
-    drawList->AddRectFilled(ImVec2(bar_x, bar_y),
-      ImVec2(bar_x + bar_width, chip_max.y),
-      ImGui::GetColorU32(studioWithAlpha(studio_palette::kAccent, 0.2F)));
-    drawList->AddRectFilled(ImVec2(bar_x + bar_width * sweep.from, bar_y),
-      ImVec2(bar_x + bar_width * sweep.to, chip_max.y),
+    drawList->AddRectFilled(
+      ImVec2(chip_min.x, bar_y), chip_max, ImGui::GetColorU32(studioWithAlpha(studio_palette::kAccent, 0.2F)));
+    drawList->AddRectFilled(ImVec2(chip_min.x + bar_width * sweep.from, bar_y),
+      ImVec2(chip_min.x + bar_width * sweep.to, chip_max.y),
       ImGui::GetColorU32(studio_palette::kAccent));
 }
 
