@@ -1,5 +1,6 @@
 import scene_types;
 import alpha_test;
+import blend_chance;
 import fullscreen;
 import trace_constants;
 import traced_occlusion;
@@ -29,20 +30,21 @@ RayDesc occlusion_ray(float3 origin, float3 direction, float reach)
     return ray;
 }
 
+// A BLEND surface stops these rays like a solid one, as in the shadow maps.
 struct EngineOcclusionScene : IOcclusionScene
 {
     bool blocked(float3 origin, float3 direction, float reach)
     {
         RayQuery<0> query;
         query.TraceRayInline(TLAS, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xFFu, occlusion_ray(origin, direction, reach));
-        commit_unmasked_candidates(query);
+        commit_unmasked_candidates(query, MEETS_EVERY_BLEND);
         return query.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
     }
     float nearest(float3 origin, float3 direction, float reach)
     {
         RayQuery<0> query;
         query.TraceRayInline(TLAS, 0, 0xFFu, occlusion_ray(origin, direction, reach));
-        commit_unmasked_candidates(query);
+        commit_unmasked_candidates(query, MEETS_EVERY_BLEND);
         return query.CommittedStatus() == COMMITTED_TRIANGLE_HIT ? query.CommittedRayT() : reach;
     }
 };

@@ -59,6 +59,7 @@ void rchit_main(
     // The clouds' depth needs every primary hit's distance, an unlit one's too.
     payload.hit_t = hit.distance;
     payload.is_hit = 1.0;
+    payload.coverage = s.coverage;
     PipelineShadowRays rays;
     payload.hit_value = ray_traced_light(rays, sceneUBO, s, WorldRayDirection(), DispatchRaysIndex().xy);
 }

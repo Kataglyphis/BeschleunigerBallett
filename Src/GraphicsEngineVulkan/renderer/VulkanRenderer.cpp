@@ -3313,9 +3313,10 @@ void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffe
               sceneColor.getVulkanImage(),
               sceneExtent(),
               raytracing_descriptor_sets,
-              Kataglyphis::rayTracedRaysPerPixel(sceneUBO.sunDisk.x > 0.0F, punctual_lights));
+              Kataglyphis::rayTracedRaysPerPixel(
+                sceneUBO.sunDisk.x > 0.0F, punctual_lights, VulkanRendererInternals::sceneHasBlendedMesh(scene)));
         }
-        // Where the primary ray missed, tracedDepth is FAR_DEPTH and the target's alpha 0: the sky fills those pixels.
+        // The target's alpha is what the primary ray's surfaces cover, 0 where it missed: the sky fills the rest.
         skyBox.recordTracedDraw(
           commandBuffer, image_index, sceneColor.getImage(), sceneColor.getImageView(), sceneExtent());
         gpuTiming.writeTimestamp(commandBuffer, GpuTimedPass::RayTrace, false);

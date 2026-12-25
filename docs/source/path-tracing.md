@@ -68,13 +68,44 @@ against, and dispatching anyway used to consume never-written descriptor sets.
 A playing clip restarts the mean on every frame ([Animation](animation.md)).
 
 Neither the bounce ray nor the NEE shadow ray traces `RAY_FLAG_FORCE_OPAQUE`.
-A ray query has no any-hit stage, so glTF MASK cut-outs are alpha-tested in
-the queries' one candidate loop, `commit_unmasked_candidates`, via the `ray_hit_masked_out`
-helper shared with `Resources/ShadersSlang/raytracing/raytrace.rahit.slang` (both in `Resources/ShadersSlang/common/alpha_test.slang`).
+A ray query has no any-hit stage, so glTF MASK and BLEND triangles are tested in
+the queries' one candidate loop, `commit_unmasked_candidates`. It asks `alpha_lets_through`, as
+`Resources/ShadersSlang/raytracing/raytrace.rahit.slang` does. Both functions are in
+`Resources/ShadersSlang/common/alpha_test.slang`.
 A candidate triangle is committed with `CommitNonOpaqueTriangleHit()` only when
-the test passes; not committing is the discard. The shadow ray keeps
+it stops the ray; not committing is the discard. The shadow ray keeps
 `RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH`: it ends the search at the first
-*committed* hit, so a masked-out candidate does not end it early.
+*committed* hit, so a triangle the ray passes does not end it early.
+
+## Glass
+
+Both traced modes show what lies behind a glTF BLEND surface, as raster does. OxidANT's
+`third_party/OxidANT/shaders/common/blend_chance.slang` decides for both renderers which of them a ray meets. Each
+`TracedSegment` carries that choice in `blends`:
+
+| Ray | BLEND surfaces it meets |
+| --- | --- |
+| A shadow ray of the sun or a lamp, a ray of the [traced shadows and AO](traced-occlusion.md) | Every one, as in the shadow maps (owner, 2026-11-19) |
+| The path tracer's camera and bounce rays | Each with the chance of its alpha, `blend_choice(rng, 0u)` |
+| The shadow ray of the sky table's sample | The same with `blend_choice(rng, 1u)`, or the two halves of the sky's estimate would not add up |
+| The ray tracer's camera ray | Each that raster draws, up to `BLEND_LAYERS` (8) one behind the other |
+| The ray that finds a pixel's depth for the clouds and the denoiser | Those that cover more than half |
+
+- The chance is a hash of the ray's choice and the triangle. It is the same in whatever order a traversal finds the
+  triangles, so the hardware and the compute hierarchy agree. A scene without glass draws the numbers it drew before.
+- A mesh with several places is one object. Its hash takes the TLAS instance as well (`ObjectDescription::many_places`),
+  or a ray that passed one pane would pass its twins too. The compute hierarchy copies such a mesh for each place, so
+  its noise differs there and its mean does not.
+- `ray_traced_pixel` lights each surface, lays it under those before it and goes on behind it. The target holds
+  the colour times the share the surfaces cover, and that share as its alpha. The sky pass then fills the rest
+  (`PipelineBuilder::setFillUncovered`), so the sky behind glass is the sky beside it, fog included.
+- Raster culls the back of glass with one side, so the rays pass it (`blend_faces_away`).
+- A BLEND mesh's BLAS is not opaque, and each ray tests the triangles it finds there. Frames of the compute pass split
+  into smaller tiles when the scene has such a mesh, since a pixel may light eight surfaces.
+
+`GoldenRender.GlassShowsWhatLiesBehindItInEveryMode`, `...GlassBeforeTheSkyShowsTheDrawnSkyInEveryMode`,
+`...TheBackOfOneSidedGlassCoversNothingInEveryMode` and `...GlassThatCoversNothingChangesNoLightButTheSuns` run over
+both traversals. `...BlendSlabCastsAnOpaqueShadowInEveryMode` holds the shadow rule.
 
 ## Without ray-tracing hardware
 
@@ -100,10 +131,10 @@ Limits: a buffer holds at most 1 GiB, about 22 million triangles of one model. A
 it. Moving meshes keep a second copy on the CPU and one per swapchain image. Where two triangles lie in one plane,
 the two ways may show different ones.
 
-`GoldenRender.BothTraversalsTraceTheDefaultScene`, `...TraceCutOutsOnMovedInstances` and `...TraceAPosedModel` draw one scene
-both ways in both modes. At most 0.1 % of the ray-traced pixels and 0.5 % of the path-traced ones may lie more than 1 %
-apart: a ray through the very edge of a triangle may hit it one way and miss it the other. Every other traced golden runs over
-the BVH when the variable is set.
+`GoldenRender.BothTraversalsTraceTheDefaultScene`, `...TraceCutOutsOnMovedInstances`,
+`...TraceGlassOnMovedInstances` and `...TraceAPosedModel` draw one scene both ways in both modes. At most 0.1 % of the
+ray-traced pixels and 0.5 % of the path-traced ones may lie more than 1 % apart: a ray through the very edge of a
+triangle may hit it one way and miss it the other. Every other traced golden runs over the BVH when the variable is set.
 
 ## The estimator
 

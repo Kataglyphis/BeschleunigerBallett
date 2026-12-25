@@ -1,4 +1,5 @@
 import path_integrator;
+import trace_constants;
 
 // What the traced shaders ask of a scene's rays, whether the hardware walks them (ray_queries.slang) or bvh_rays.slang.
 
@@ -17,14 +18,28 @@ struct RayHit
     bool front_face;
 };
 
+// A shadow ray's segment, which leaves the surface at `origin`. It reads no texture as wide as its cone.
+TracedSegment shadow_segment(float3 origin, float3 direction, float reach, uint blends)
+{
+    TracedSegment towards;
+    towards.origin = origin;
+    towards.tmin = TRACE_TMIN;
+    towards.direction = direction;
+    towards.tmax = reach;
+    towards.cone.width = 0.0;
+    towards.cone.spread = 0.0;
+    towards.blends = blends;
+    return towards;
+}
+
 interface IShadowRays
 {
-    // Whether anything lies on the segment, MASK cut-outs alpha-tested; the first hit found ends the search.
+    // Whether the segment's ray meets anything, MASK cut-outs alpha-tested; the first hit found ends the search.
     bool any_hit(TracedSegment segment);
 }
 
 interface IRayTraversal : IShadowRays
 {
-    // The closest triangle on the segment, MASK cut-outs alpha-tested; false, with `hit` empty, when there is none.
+    // The closest triangle that the segment's ray meets; false, with `hit` empty, when there is none.
     bool closest_hit(TracedSegment segment, out RayHit hit);
 }

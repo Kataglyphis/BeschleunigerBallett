@@ -1,6 +1,7 @@
 import scene_types;
 import ambient;
 import ambient_maps;
+import blend_chance;
 import camera_ray;
 import cloud_shadow_map;
 import denoise;
@@ -101,14 +102,10 @@ struct EnginePathScene : ITracedScene
         s = found ? traced_surface(hit, segment.direction, segment.cone) : no_surface();
         return found;
     }
-    bool visible(TracedSurface s, float3 l, float distance)
+    bool visible(TracedSurface s, float3 l, float distance, uint blends)
     {
-        TracedSegment towards;
-        towards.origin = s.position + s.face_normal * TRACE_SURFACE_OFFSET;
-        towards.tmin = TRACE_TMIN;
-        towards.direction = l;
-        towards.tmax = min(distance, TRACE_TMAX);
-        return !rays.any_hit(towards);
+        float3 origin = s.position + s.face_normal * TRACE_SURFACE_OFFSET;
+        return !rays.any_hit(shadow_segment(origin, l, min(distance, TRACE_TMAX), blends));
     }
     float3 camera_sky(float3 dir)
     {
@@ -249,6 +246,8 @@ void path_tracing_main(uint3 tid : SV_DispatchThreadID)
         segment.direction = camera.direction;
         segment.tmax = camera.length;
         segment.cone = cone;
+        // trace_path draws each ray's own choice.
+        segment.blends = MEETS_MOST_BLENDS;
         // One NaN or Inf sample would poison the running mean until the next reset.
         float3 radiance = clamp_sample(hdr_safe(trace_path(scene, segment, pc_ray.max_bounces, rngState, probe)),
             pc_ray.clamp_sample);

@@ -345,7 +345,7 @@ void SkyBox::createGraphicsPipelines(vk::Format in_color_format, vk::Format in_d
 
     rasterPipeline = createRasterPipeline(vk::SampleCountFlagBits::e1);
     ShaderStagePair stages{ device, kSkyVertexShader, kSkyFragmentShader };
-    // No depth to test: the traced target's alpha says where a primary ray hit.
+    // No depth to test: the traced target's alpha says how much of a pixel the primary ray's surfaces cover.
     tracedPipeline = PipelineBuilder()
                        .setShaderStages({ stages.stages().begin(), stages.stages().end() })
                        .setVertexInput({}, {})
