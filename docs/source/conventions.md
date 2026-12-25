@@ -140,6 +140,9 @@ VSync is on by default (Fifo); the golden harness turns it off.
   ([post-processing](post-processing.md#the-scene-targets)).
 - Memory goes through VMA. `VulkanBuffer` and `VulkanImage` are move-only and release in the destructor;
   `cleanUp()` is idempotent, for early teardown. Only a graceful shutdown writes the pipeline cache file.
+- Save a cache file with `writeCacheFile` (`Src/shared/util/CacheFile.hpp`): it renames a temporary file
+  over the old one, so a crash leaves that whole. `readCacheFile` takes the size above which a file is not
+  read.
 - Slang emits `"main"` as the SPIR-V entry point, so every `pName` is `"main"`.
 - Clip-space y points down in Vulkan and up in WebGPU. A fullscreen pass inverts its uv with
   `fullscreen_uv_to_ndc` (`third_party/OxidANT/shaders/common/fullscreen.slang`), never by hand.

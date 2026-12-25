@@ -29,6 +29,12 @@ the GitHub releases themselves.
 - Every path in the log, the editor and the startup notice is UTF-8 from `utf8_path.hpp`. An umlaut in a model's name
   showed as a broken character. A row in `quality-report.toml` refuses `path::string()` in `Src/`.
 
+### Fixed (2026-12-25, a crash while saving the pipeline cache)
+
+- **The pipeline cache is saved through a temporary file that is renamed**, as the sky's baked light already was. A crash
+  or a second instance could leave half a file. Both caches use one helper, `Src/shared/util/CacheFile.hpp`.
+- A saved pipeline cache over 256 MiB is damaged, so the start warns and begins with an empty one instead of reading it.
+
 ### Added (2026-12-24, specular anti-aliasing)
 
 - **Highlights no longer sparkle on small or distant round and bumpy surfaces** in the forward and the deferred path. The

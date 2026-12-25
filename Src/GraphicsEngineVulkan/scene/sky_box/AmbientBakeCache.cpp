@@ -2,26 +2,16 @@
 
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
-#include <functional>
 #include <optional>
 #include <span>
 #include <string>
-#include <system_error>
-#include <thread>
 #include <utility>
 #include <vector>
 
-#ifdef _WIN32
-#include <process.h>
-#else
-#include <unistd.h>
-#endif
-
+#include "shared/util/CacheFile.hpp"
 #include "shared/util/environment.hpp"
 #include "shared/util/file_read.hpp"
 // The header, not the utf8_path module: GCC 16 mangled its vector-iterator == twice beside textual includes.
@@ -61,19 +51,6 @@ namespace {
         load.status = AmbientBakeCacheStatus::Rejected;
         load.reason = std::move(reason);
         return load;
-    }
-
-    // The process, the thread and the clock: two processes writing one key never share a temporary file.
-    std::string temporarySuffix()
-    {
-#ifdef _WIN32
-        const auto process = static_cast<long long>(_getpid());
-#else
-        const auto process = static_cast<long long>(getpid());
-#endif
-        const std::size_t threadHash = std::hash<std::thread::id>{}(std::this_thread::get_id());
-        const auto now = std::chrono::steady_clock::now().time_since_epoch().count();
-        return ".tmp-" + std::to_string(process) + "-" + std::to_string(threadHash) + "-" + std::to_string(now);
     }
 }// namespace
 
@@ -227,34 +204,8 @@ auto writeAmbientBakeCache(const std::filesystem::path &directory,
     const std::filesystem::path path = ambientBakeCachePath(directory, key);
     AmbientBakeCacheWrite write;
     write.file = antfrastructure::utf8_paths::utf8_text(path);
-    std::error_code error;
-    (void)std::filesystem::create_directories(directory, error);
-    if (error) {
-        write.reason = "cannot create its folder: " + error.message();
-        return write;
-    }
-
-    std::filesystem::path temporary = path;
-    temporary += temporarySuffix();
-    const std::vector<std::byte> bytes = encodeAmbientBakeCache(key, payload);
-    {
-        std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
-        out.write(reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-        out.close();
-        if (!out) {
-            (void)std::filesystem::remove(temporary, error);
-            write.reason = "cannot write its temporary file";
-            return write;
-        }
-    }
-    std::filesystem::rename(temporary, path, error);
-    if (error) {
-        write.reason = "cannot rename its temporary file: " + error.message();
-        std::error_code ignored;
-        (void)std::filesystem::remove(temporary, ignored);
-        return write;
-    }
-    write.written = true;
+    write.reason = Shared::writeCacheFile(path, encodeAmbientBakeCache(key, payload));
+    write.written = write.reason.empty();
     return write;
 }
 
