@@ -265,10 +265,9 @@ the host, builds the `linux-riscv64-cross` preset (Debug,
 - **What a request runs:** the CPU tests, against the image's riscv64 Vulkan loader, GLFW and Rust
   cxx bridge (about 32 min end to end). The GUI input sweep is excluded everywhere and two goldens
   are disabled.
-- **No sanitizers, coverage or cargo suite.** The cross clang has no riscv64 compiler-rt. That is
-  why `VulkanEngineCore`'s hard-wired Linux Debug `-fsanitize=address` skips a cross build
-  (`CMAKE_CROSSCOMPILING`); the fuzz suite runs its seeds in unit mode without one. OxidANT's own
-  riscv64 lane tests its crates.
+- **No sanitizers, coverage or cargo suite.** The cross clang has no riscv64 compiler-rt. So the preset
+  turns ASan and UBSan off, and the fuzz suite runs its seeds in unit mode. OxidANT's own riscv64 lane
+  tests its crates.
 - **The Vulkan hook is off.** `source_vulkan_env` would source the x86_64 SDK's `setup-env.sh` and
   undo `riscv64_cross_env`'s `/opt/vulkan/active` paths.
 

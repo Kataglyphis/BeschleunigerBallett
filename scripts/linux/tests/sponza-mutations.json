@@ -172,7 +172,7 @@
     "target": "quality-report.toml",
     "find": "include = [\"Src/*\"]\nmax = 0",
     "replace": "include = [\"Src/*\"]\nmax = 1",
-    "test": "bash scripts/linux/tests/test-filesystem-pattern.sh",
+    "test": "bash scripts/linux/tests/test-pattern-limits.sh",
     "why": "A throwing std::filesystem overload in Src/ must fail the lint gates, not be counted."
   },
   {
@@ -180,8 +180,16 @@
     "target": "quality-report.toml",
     "find": "pattern = '(\\.|->)(generic_)?string\\(\\)'",
     "replace": "pattern = '\\.string\\(\\)'",
-    "test": "bash scripts/linux/tests/test-filesystem-pattern.sh",
+    "test": "bash scripts/linux/tests/test-pattern-limits.sh",
     "why": "path::string() is the ANSI code page on Windows and ends the program for a name it cannot hold; the arrow and generic_string() do the same."
+  },
+  {
+    "id": "lint.own-sanitizer-flags-limit",
+    "target": "quality-report.toml",
+    "find": "include = [\"*CMakeLists.txt\", \"*.cmake\", \"CMakePresets.json\"]",
+    "replace": "include = [\"CMakeLists.txt\"]",
+    "test": "bash scripts/linux/tests/test-pattern-limits.sh",
+    "why": "A sanitizer flag set by hand anywhere in the build ignores the preset that turns the sanitizer off."
   },
   {
     "id": "gpu-timing.restart-arms-load-frame",

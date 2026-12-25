@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# quality-report.toml's two pattern rows on a planted tree; run-lint-gates.sh grades the real Src/.
+# quality-report.toml's pattern rows on a planted tree; run-lint-gates.sh grades the real one.
 set -u
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -12,14 +12,17 @@ gate="$(antfrastructure_path linux/scripts/verify_pattern_limits.py)" || exit 1
 work="$(mktemp -d)" || exit 1
 trap 'rm -rf "${work}"' EXIT
 cp "${here}/../../../quality-report.toml" "${work}/" || exit 1
-mkdir -p "${work}/Src/engine" || exit 1
+mkdir -p "${work}/Src/engine" "${work}/cmake" || exit 1
 git -C "${work}" init -q || exit 1
 
-# Usage: grade LINE; the rows' verdict on a tree whose one source under a nested Src/ directory holds LINE.
+# Usage: grade LINE [FILE]; the rows' verdict on a tree whose FILE, else a source under a nested Src/ directory, holds LINE.
 grade() {
-  printf 'void load() {\n  %s\n}\n' "$1" > "${work}/Src/engine/load.cpp"
+  local file="${work}/${2:-Src/engine/load.cpp}" rc=0
+  printf '# planted\n  %s\n' "$1" > "${file}"
   git -C "${work}" add -A
-  python3 "${gate}" --root "${work}" > "${work}/out" 2>&1
+  python3 "${gate}" --root "${work}" > "${work}/out" 2>&1 || rc=$?
+  : > "${file}"
+  return "${rc}"
 }
 
 t_case 'a throwing overload under a nested Src/ directory fails the lint gates'
@@ -45,5 +48,14 @@ for call in 'auto text = Shared::utf8PathText(path);' 'auto text = path.u8string
   'open(path.native());' 'return std::string();'; do
   t_assert_rc 0 grade "${call}"
 done
+
+t_case 'a sanitizer flag set by hand in the build fails the lint gates'
+for file in CMakeLists.txt Src/engine/CMakeLists.txt cmake/Extra.cmake CMakePresets.json; do
+  t_assert_rc 1 grade 'target_compile_options(engine PUBLIC -fsanitize=address)' "${file}"
+done
+
+t_case "a sanitizer option and a source's mention of the flag pass"
+t_assert_rc 0 grade '"myproject_ENABLE_SANITIZER_ADDRESS": "ON"' CMakePresets.json
+t_assert_rc 0 grade '// Built with -fsanitize=address.'
 
 t_summary

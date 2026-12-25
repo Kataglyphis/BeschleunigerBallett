@@ -73,7 +73,9 @@ private to it.
   ([Windows compile failures](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/windows-compile-failures.md#static_assert-failed-unexpected-size-from-stdfind-under-clang-cl)).
   Use `find_if` with a predicate until the image's VC Tools carry microsoft/STL#6298.
 - The sanitizer modules are [the hub's](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/cmake/README.md#sanitizers-what-the-modules-actually-do).
-  `cmake/ProjectOptions.cmake` applies them for every build type on purpose.
+  `cmake/ProjectOptions.cmake` applies them for every build type on purpose. Only a preset's
+  `myproject_ENABLE_SANITIZER_*` options turn one on or off: `quality-report.toml` refuses a hand-set
+  `-fsanitize=` in the build files.
 - Only `linux-debug-tsan-clang` and `linux-debug-tsan-GNU` detect data races. There is no Windows
   ThreadSanitizer.
 - With ASan on, two places move the clang-cl Debug build to the release CRT: the hub's

@@ -23,3 +23,12 @@ pattern = '(\.|->)(generic_)?string\(\)'
 include = ["Src/*"]
 exclude = ["Src/shared/util/utf8_path.hpp"]
 max = 0
+
+[[metric]]
+name = "own_sanitizer_flags"
+kind = "pattern"
+unit = "lines"
+# The hub's Sanitizers.cmake follows the preset's options; a flag set here stays on when a preset turns it off.
+pattern = 'fsanitize='
+include = ["*CMakeLists.txt", "*.cmake", "CMakePresets.json"]
+max = 0

@@ -35,6 +35,12 @@ the GitHub releases themselves.
   or a second instance could leave half a file. Both caches use one helper, `Src/shared/util/CacheFile.hpp`.
 - A saved pipeline cache over 256 MiB is damaged, so the start warns and begins with an empty one instead of reading it.
 
+### Fixed (2026-12-25, a Linux Debug build can go without the address sanitizer)
+
+- **`myproject_ENABLE_SANITIZER_ADDRESS` counts for the engine too.** Its `CMakeLists.txt` set `-fsanitize=address` by hand
+  and never read the option. Only the hub's sanitizer module sets the flag now, and a row in `quality-report.toml` refuses
+  one in the build files.
+
 ### Added (2026-12-24, specular anti-aliasing)
 
 - **Highlights no longer sparkle on small or distant round and bumpy surfaces** in the forward and the deferred path. The
