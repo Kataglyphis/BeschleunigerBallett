@@ -12,6 +12,15 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Fixed (2026-12-25, a restart on one of two identical cards)
+
+- **"Use" in the adapter list starts the program on the card you picked, also when the driver has changed its order.** Two
+  identical cards are still `#1` and `#2` in the list. The restart now names the card by its PCI bus id, as in
+  `--adapter "NVIDIA GeForce RTX 4090 (Vulkan) [0000:41:00.0]"`. Old names with `#2` still work, and so does the bus id alone.
+- If the named card is gone, an identical one takes its place, with a warning in the log. Before, the choice was automatic.
+- The rows and the choice are OxidANT's `kataglyphis_render_core::adapter_list` now, through the bridge's `adapters`.
+  `AdapterChoices.ixx` no longer holds a copy of the rule.
+
 ### Added (2026-12-25, the white furnace under the Sun)
 
 - A golden checks that the Sun sends no light into the path tracer's white furnace. The furnace goldens had it off, so

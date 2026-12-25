@@ -23,7 +23,7 @@ struct AppOptions
 struct AppOutcome
 {
     int exitCode = 0;
-    /// The Renderer tab's Use: the entry label of the adapter to start again on; empty for none.
+    /// The Renderer tab's Use: the relaunch name of the adapter to start again on; empty for none.
     std::string restartAdapter{};
 };
 
