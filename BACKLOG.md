@@ -275,12 +275,6 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
   changes `brdf_direct`/`brdf_sampled` and adds bindings to two OxidANT and five BB pipelines; Slang's
   `var<private>` table cost lavapipe 2.3-2.9x. Only if the spline shows up on a device profile.
 
-- **[P3] The arm64 lib tests still crash at 128-bit llvmpipe** (S). `kataglyphis_webgpu_renderer --lib` died of
-  SIGSEGV after its first `ADAPTER:` line (`LLVM 21.1.8, 128 bits`) with no failed test in 3 of 5 parallel runs of the
-  orbit clone on 2026-12-02 (the bright, web and notice workers saw it too); `--test-threads=1` passes 482/482. Loop
-  it at `--test-threads 4` under gdb and record the stack. OxidANT's `BACKLOG.md` holds the sibling, "An amd64 crash
-  of the GPU tests is unreproduced".
-
 ## Testing and performance
 
 - **[P3] F12's resizes on a GPU host** (XS): on llvmpipe the 1920x1080 shot's two resizes take 13-25 ms against a
