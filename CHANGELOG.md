@@ -45,6 +45,9 @@ the GitHub releases themselves.
 
 - The top `CMakeLists.txt` alone pins the Windows runtime of every target. `third_party/CMakeLists.txt` pinned Abseil's a
   second time, to the same value.
+- Windows targets no longer all get `NOMINMAX`. Only FuzzTest needed it, and the hub sets it there. A source that includes
+  `windows.h` defines it itself.
+- The ClangCL presets no longer name coverage: it is off unless a preset turns it on.
 
 ### Added (2026-12-24, specular anti-aliasing)
 
