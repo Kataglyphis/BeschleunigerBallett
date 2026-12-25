@@ -138,7 +138,7 @@ struct GUI::StudioState
     std::string oxidantVersion;
     std::uint32_t apiVersion = 0;
     bool cpuDevice = false;
-    // Set by the Renderer tab's Use; App::run hands it to main, which starts the program again on it.
+    // The relaunch name set by the Renderer tab's Use; App::run hands it to main, which starts the program again on it.
     std::string restartAdapter;
     ImGuiTextFilter modelFilter;
 
@@ -1904,7 +1904,7 @@ void GUI::renderAdapterRows()
         } else {
             studioBeginDisabled(!entry.usable());
             if (ImGui::Button("Use")) {
-                studio->restartAdapter = entry.entryLabel;
+                studio->restartAdapter = entry.relaunchName;
                 glfwSetWindowShouldClose(window->get_window(), GLFW_TRUE);
             }
             studioEndDisabled();

@@ -44,6 +44,24 @@ auto pipelineCacheFilePath() -> std::filesystem::path
     return *directory / "kataglyphis_pipeline.cache";
 }
 
+// Empty without VK_EXT_pci_bus_info, whose properties need no enabled extension.
+auto readPciBusId(vk::PhysicalDevice device) -> std::string
+{
+    const auto [listed, extensions] =
+      Kataglyphis::vkEnumerate<vk::ExtensionProperties>([&](std::uint32_t *count, vk::ExtensionProperties *entries) {
+          return device.enumerateDeviceExtensionProperties(nullptr, count, entries);
+      });
+    if (listed != vk::Result::eSuccess
+        || !Kataglyphis::supportsExtension(extensions, VK_EXT_PCI_BUS_INFO_EXTENSION_NAME)) {
+        return {};
+    }
+    vk::PhysicalDevicePCIBusInfoPropertiesEXT pci{};
+    vk::PhysicalDeviceProperties2 properties{};
+    properties.pNext = &pci;
+    device.getProperties2(&properties);
+    return Kataglyphis::pciBusId(pci);
+}
+
 }// namespace
 
 const std::vector<const char *> device_extensions = { VK_KHR_SWAPCHAIN_EXTENSION_NAME };
@@ -202,23 +220,22 @@ void Kataglyphis::VulkanDevice::get_physical_device()
         AdapterEntry entry{};
         // Vulkan has no driver name in the core properties; a nameless device is labelled by its PCI ids alone.
         entry.label = adapterLabel(properties.deviceName.data(), properties.vendorID, properties.deviceID, {});
-        entry.entryLabel = adapterEntryLabel(entry.label);
+        entry.pciBusId = readPciBusId(device_list[index]);
         entry.type = adapterClassOf(properties.deviceType);
         entry.score = scorePhysicalDevice(properties);
         entry.unusableReason = unusable_reason(device_list[index]);
         adapter_list.push_back(std::move(entry));
     }
-    std::vector<std::string> entries;
-    for (const AdapterEntry &entry : adapter_list) { entries.push_back(entry.entryLabel); }
-    entries = distinguishAdapterEntries(entries);
+    nameAdapterEntries(adapter_list);
     for (std::size_t index = 0; index < adapter_list.size(); ++index) {
-        AdapterEntry &entry = adapter_list[index];
-        entry.entryLabel = std::move(entries[index]);
+        const AdapterEntry &entry = adapter_list[index];
         spdlog::log(entry.usable() ? spdlog::level::info : spdlog::level::warn,
-          "Adapter {}: {} [{}]{}{}",
+          "Adapter {}: {} [{}]{}{}{}{}",
           index,
           entry.entryLabel,
           adapterClassName(entry.type),
+          entry.pciBusId.empty() ? "" : ", PCI ",
+          entry.pciBusId,
           entry.usable() ? "" : ", unusable: ",
           entry.unusableReason);
     }
@@ -234,6 +251,9 @@ void Kataglyphis::VulkanDevice::get_physical_device()
     adapter_request_unmatched = choice->unmatchedRequest;
     if (choice->unmatchedRequest) {
         spdlog::warn("No usable adapter matches '{}'; choosing automatically", requested.value_or(std::string{}));
+    } else if (choice->standIn) {
+        spdlog::warn(
+          "The card '{}' names is gone or unusable; taking an identical one", requested.value_or(std::string{}));
     } else if (choice->unmatchedMode) {
         spdlog::warn(
           "No suitable Vulkan GPU matching selection mode '{}' found. Falling back to auto device selection.",

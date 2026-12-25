@@ -291,9 +291,6 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
 - **[P3] F12's resizes on a GPU host** (XS): on llvmpipe the 1920x1080 shot's two resizes take 13-25 ms against a
   2 s Dinosaurs shot, so the renderer keeps them; time them once on a discrete GPU before anyone adds a second set of
   scene targets.
-- **[P3] Name a twin adapter by something stable** (S, both renderers): twins are `#1`/`#2` in the order the driver
-  lists them, so a driver that reorders identical GPUs would restart on the other one; Vulkan's `deviceUUID` or the
-  PCI bus id (wgpu's `device_pci_bus_id`) would pin it, at the cost of a less readable entry.
 - **[P3] A `vulkan.hpp` assert under ctest load** (S): `Integration.SceneTargetsAreOneSetOfTheDrawnRasterPath`
   aborted once in `resultCheck` right after the BLAS compaction during a full `run-ctest.sh --virtual-display` on
   llvmpipe (wave 6's local run), and passed six repeats alone; find which call returned the unexpected result.

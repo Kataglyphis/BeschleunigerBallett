@@ -1000,7 +1000,7 @@ TEST(BuildIntegrity, TheKeyTableIsTheRustEditors)
       << "Rust's ESC row changed: say the C++ one's way too";
 }
 
-// AdapterChoices.ixx is adapter.rs in Vulkan terms: its names, texts, label shape, matching and relaunch, and its cases.
+// AdapterChoices.ixx is adapter.rs in Vulkan terms: its names, texts, label shape and relaunch, and its cases.
 TEST(BuildIntegrity, AdapterChoicesFollowRustsAdapterRs)
 {
     const fs::path renderer = repoRoot() / "third_party" / "OxidANT" / "crates" / "webgpu_renderer" / "src";
@@ -1048,10 +1048,7 @@ TEST(BuildIntegrity, AdapterChoicesFollowRustsAdapterRs)
     // The rules the header restates; a change to any of them must reach AdapterChoices.ixx and its suite.
     for (const char *rule : { R"x(format!("{} ({})", label(info, None), api_name(info.backend)))x",
            R"x(wgpu::Backend::Vulkan => "Vulkan")x",
-           "let wanted = name.trim().to_lowercase();",
-           "let whole = best(&|entry| entry == wanted);",
-           "whole.or_else(|| best(&|entry| entry.contains(&wanted)))",
-           R"x(format!("{entry} #{n}"))x",
+           "id: info.device_pci_bus_id.clone(),",
            "if arg == FLAG_TERMINATOR {",
            "let (adapter, rest) = split_value_arg(args, ADAPTER_FLAG);",
            "} else if arg == flag {",
@@ -1065,10 +1062,6 @@ TEST(BuildIntegrity, AdapterChoicesFollowRustsAdapterRs)
     }
     // Rust's cases that adapterChoicesSuite.cpp repeats, by their inputs and expected results.
     const std::vector<std::pair<std::string, std::string>> cases = {
-        { R"x(assert_eq!(pick("uhd").index, 1);)x", R"x(pick(adapters, "uhd"), AdapterChoice{ .index = 1 })x" },
-        { R"x(pick("Intel(R) UHD Graphics (Direct3D 12)").index, 3)x",
-          R"x(pick(adapters, "Intel(R) UHD Graphics (Direct3D 12)").index, 3U)x" },
-        { R"x(pick("basic render").index,)x", R"x(pick(adapters, "basic render").index, 0U)x" },
         { R"x(["scene.glb", "--adapter", "uhd", "--adapter=old"])x",
           R"x({ "scene.glb", "--adapter", "uhd", "--adapter=old" })x" },
         { R"x(assert_eq!(adapter.as_deref(), Some("old"), "the last one wins");)x",
@@ -1077,11 +1070,10 @@ TEST(BuildIntegrity, AdapterChoicesFollowRustsAdapterRs)
           R"x(adapterLabel("", 0xabcd, 0x9a49, ""), "vendor 0xabcd 0x9a49")x" },
         { R"x("Intel 0x9a49 (Intel open-source Mesa driver)")x",
           R"x("Intel 0x9a49 (Intel open-source Mesa driver)")x" },
-        { R"x("NVIDIA GeForce RTX 4090 (Vulkan) #2",)x", R"x("NVIDIA GeForce RTX 4090 (Vulkan) #2",)x" },
+        { R"x("NVIDIA GeForce RTX 4090 (Vulkan) [0000:41:00.0]")x",
+          R"x("NVIDIA GeForce RTX 4090 (Vulkan) [0000:41:00.0]")x" },
         { R"x(["--adapter=uhd", "--", "--adapter", "scene.glb"])x",
           R"x({ "--adapter=uhd", "--", "--adapter", "scene.glb" })x" },
-        { R"x(assert_eq!(pick("Radeon Graphics (Vulkan)"), Some(1), "the whole entry");)x",
-          R"x(EXPECT_EQ(pick(adapters, "Radeon Graphics (Vulkan)").index, 1U) << "the whole entry";)x" },
     };
     for (const auto &[rust_case, cpp_case] : cases) {
         EXPECT_NE(rust->find(rust_case), std::string::npos) << "adapter.rs's tests no longer hold: " << rust_case;
@@ -1098,6 +1090,7 @@ TEST(BuildIntegrity, AdapterChoicesFollowRustsAdapterRs)
            R"x("Restarts the viewer on this adapter")x" }) {
         EXPECT_NE(gui->find(text), std::string::npos) << "the C++ ADAPTER rows do not say " << text;
     }
+    EXPECT_NE(gui->find("restartAdapter = entry.relaunchName;"), std::string::npos) << "Use names a twin by its number";
     EXPECT_NE(guide->find("[--adapter=<name>]"), std::string::npos) << "getting_started.md does not list --adapter";
 }
 

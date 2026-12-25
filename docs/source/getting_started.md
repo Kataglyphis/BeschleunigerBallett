@@ -129,8 +129,10 @@ BeschleunigerBallett [model] [--view=<file>#<name>] [--adapter=<name>] [--gpu=au
   `#<name>` it is the file's first. A view that cannot be read ends the start with the reason and exit code 1.
 - `--adapter=<name>`: the Vulkan device whose Renderer-tab entry (`llvmpipe (LLVM 21.1.8, 256 bits) (Vulkan)`)
   is `<name>`, else the best-ranked usable one that contains it, ignoring case; `KATAGLYPHIS_ADAPTER=<name>` does the same, and the
-  flag wins. Two devices with the same entry are `... (Vulkan) #1` and `#2`, in the order Vulkan lists them. A name
-  no usable device matches is logged and the choice goes on as without it.
+  flag wins. A name no usable device matches is logged and the choice goes on as without it.
+- Two identical cards are `... (Vulkan) #1` and `#2`, in the order Vulkan lists them, which can change. `--adapter` also
+  takes a card's PCI bus id, `0000:41:00.0`, which the log's adapter lines show. If a card named by its number or id is
+  gone, an identical one takes its place, and the log says so.
 - `--gpu`: without `--adapter`, or when it matches nothing, the best usable device of that type, else
   the best usable one. Automatically a CPU device such as llvmpipe or lavapipe comes last; `--adapter`
   can still pick it.
@@ -138,6 +140,7 @@ BeschleunigerBallett [model] [--view=<file>#<name>] [--adapter=<name>] [--gpu=au
   use, what it lacks. **Use** closes the program and starts it again with the same arguments and
   `--adapter <entry>` (before a `--`), as the Rust viewer does, but after the old one has written its
   pipeline cache: a start that fails therefore ends the program with an error, where Rust's stays open.
+  For one of two identical cards it passes `... (Vulkan) [0000:41:00.0]`, so the right one starts in any order.
 - Dropping a `.gltf`, `.glb` or `.obj` on the window replaces the scene; it loads in the background,
   after a load still running.
 - A source build runs from the repository root, which holds `Resources/`; an installed one finds its

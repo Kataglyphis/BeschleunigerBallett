@@ -62,7 +62,7 @@ class GUI
     [[nodiscard]] std::optional<VulkanRendererInternals::FrontendShared::NoticeTone> drawnNoticeTone() const;
     // The viewport chip's text as the last frame drew it: the load in flight, else the render mode; empty undrawn.
     [[nodiscard]] std::string_view drawnChip() const;
-    // The Renderer tab's Use, which also closed the window: the adapter's entry label, empty for none.
+    // The Renderer tab's Use, which also closed the window: the adapter's relaunch name, empty for none.
     [[nodiscard]] const std::string &restartAdapter() const;
 
     void cleanUp();
