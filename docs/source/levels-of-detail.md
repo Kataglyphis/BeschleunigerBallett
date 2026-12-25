@@ -46,6 +46,8 @@ goes to the shader (`PushConstantRasterizer::firstTriangle`, `CulledDraw::first_
 - Rays that start on a level's surface, for traced shadows or AO over a raster frame, meet the whole mesh. The two lie up
   to a pixel apart.
 - A mesh without normals gets one per triangle. Its levels then shade differently, so they set in far away or never.
+- The error is a length and bounds no brightness. On a strongly waved, lit test sheet a level changed some 380 of 65,536
+  pixels by more than 40 of 255 when it set in; on a gently waved one, none.
 - It has not been timed on a real GPU.
 
 `GoldenRender.AFarMeshIsDrawnWithFewerTrianglesAndMovesNoEdgeByAPixel` holds each level against the whole mesh at the
