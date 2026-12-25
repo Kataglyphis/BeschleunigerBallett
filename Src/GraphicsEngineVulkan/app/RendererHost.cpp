@@ -79,7 +79,7 @@ NamedDevice RendererHost::makeDevice(const std::shared_ptr<VulkanInstance> &inst
     return VulkanDevice::createOn(instance, vk::SurfaceKHR(surface), relaunchName);
 }
 
-void RendererHost::release(std::shared_ptr<VulkanDevice> device)
+void RendererHost::release(std::shared_ptr<VulkanDevice> device)// DEVICE_SINK_OK: the device ends here
 {
     if (!device) { return; }
     device->makeCurrent();

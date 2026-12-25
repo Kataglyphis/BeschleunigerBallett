@@ -190,7 +190,7 @@ TEST(Integration, AMoveToAnotherDeviceKeepsThePictureToTheBit)
 
     auto app = std::make_unique<HostedApp>(movingParts());
     ASSERT_EQ(app->scene->getModelCount(), 1U) << "the fixture did not load";
-    if (!app->renderer().supportsFrameCapture()) { GTEST_SKIP() << "Frame capture is unsupported on this surface."; }
+    SKIP_WITHOUT_FRAME_CAPTURE(app->renderer());
     editEverything(*app);
     const std::vector<Picture> before = app->pictures();
     ASSERT_FALSE(before.front().rgba.empty());
@@ -233,7 +233,7 @@ TEST(Integration, AMoveBringsEveryModelBackToItsPlace)
     SKIP_WITHOUT_GPU();
 
     auto app = std::make_unique<HostedApp>(SHADOW_RIG_MODEL);
-    if (!app->renderer().supportsFrameCapture()) { GTEST_SKIP() << "Frame capture is unsupported on this surface."; }
+    SKIP_WITHOUT_FRAME_CAPTURE(app->renderer());
     const std::vector<Picture> alone = app->pictures();
     const glm::mat4 place = glm::translate(glm::mat4(1.0F), glm::vec3(0.5F, 1.0F, 0.0F));
     ASSERT_TRUE(app->renderer().addModel(TWO_PRIMITIVE_MODEL, place).has_value());
@@ -255,7 +255,7 @@ TEST(Integration, AMoveKeepsTheEditor)
     SKIP_WITHOUT_GPU();
 
     auto app = std::make_unique<HostedApp>(movingParts());
-    if (!app->renderer().supportsFrameCapture()) { GTEST_SKIP() << "Frame capture is unsupported on this surface."; }
+    SKIP_WITHOUT_FRAME_CAPTURE(app->renderer());
     // Inside the SCENE dock, whose rows show neither a time nor a frame count.
     const auto dock = [](const Picture &picture) {
         std::vector<std::uint8_t> pixels;
@@ -334,7 +334,7 @@ TEST(Integration, ARefusedAdapterLeavesTheRendererAsItWas)
     SKIP_WITHOUT_GPU();
 
     auto app = std::make_unique<HostedApp>(movingParts());
-    if (!app->renderer().supportsFrameCapture()) { GTEST_SKIP() << "Frame capture is unsupported on this surface."; }
+    SKIP_WITHOUT_FRAME_CAPTURE(app->renderer());
     const std::vector<Picture> before = app->pictures();
     const Kataglyphis::VulkanRenderer *const drawing = &app->renderer();
     const std::string entry = app->entry();
@@ -388,7 +388,7 @@ TEST(Integration, AWindowThatRefusesTheNewSwapchainReturnsToTheOldAdapter)
     SKIP_WITHOUT_GPU();
 
     auto app = std::make_unique<HostedApp>(movingParts());
-    if (!app->renderer().supportsFrameCapture()) { GTEST_SKIP() << "Frame capture is unsupported on this surface."; }
+    SKIP_WITHOUT_FRAME_CAPTURE(app->renderer());
     editEverything(*app);
     const std::vector<Picture> before = app->pictures();
     const std::weak_ptr<Kataglyphis::VulkanDevice> old_device = app->renderer().deviceLifetime();
@@ -440,7 +440,7 @@ TEST(Integration, ALostDeviceIsBuiltAgainOnceAndASecondLossEndsTheRun)
     SKIP_WITHOUT_GPU();
 
     auto app = std::make_unique<HostedApp>(movingParts());
-    if (!app->renderer().supportsFrameCapture()) { GTEST_SKIP() << "Frame capture is unsupported on this surface."; }
+    SKIP_WITHOUT_FRAME_CAPTURE(app->renderer());
     editEverything(*app);
     const std::vector<Picture> before = app->pictures();
     const glm::mat4 view = app->camera->calculate_viewmatrix();

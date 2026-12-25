@@ -39,11 +39,21 @@ float4 sample_material_texture(Sampler2D own, int slot, float2 uv, float bias)
     return textures[material_texture_index(slot)].SampleBias(textureSamplers[material_texture_index(slot)], uv, bias);
 }
 
-// A ray's sample of the arrays' texture at `slot`, its gradients given: compute and closest-hit shaders have none.
+// A ray's sample of the arrays' texture at `slot`, over the ellipse it covers: a ray has no pixels beside it to ask.
 [ForceInline]
 float4 sample_material_texture_over(int slot, float2 uv, float2 across, float2 along)
 {
-    return textures[material_texture_index(slot)].SampleGrad(textureSamplers[material_texture_index(slot)], uv, across, along);
+    uint width;
+    uint height;
+    textures[material_texture_index(slot)].GetDimensions(width, height);
+    ConeTaps taps = cone_taps(across, along, float2(width, height));
+    float4 sum = float4(0.0);
+    for (uint i = 0u; i < taps.count; i++)
+    {
+        float2 at = uv + taps.first + taps.step * float(i);
+        sum += textures[material_texture_index(slot)].SampleLevel(textureSamplers[material_texture_index(slot)], at, taps.level);
+    }
+    return sum / float(taps.count);
 }
 
 float4 sample_base_color(ObjectDescription obj, ObjMaterial material, float4 texCoords, float bias)
