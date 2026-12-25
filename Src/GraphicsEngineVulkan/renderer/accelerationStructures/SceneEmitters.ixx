@@ -28,8 +28,7 @@ class SceneEmitters
 
     // Whether anything in `scene` glows.
     [[nodiscard]] static bool holds(const Kataglyphis::Scene &scene);
-    // Brings the image's buffers to where the models stand; call only once the image's last frame is done.
-    // `firstInstances` names each mesh's first instance in what the rays walk; empty for a frame that draws nothing.
+    // Call only once the image's last frame is done; without `firstInstances`, one a mesh, the frame draws nothing.
     [[nodiscard]] bool
       build(uint32_t imageIndex, const Kataglyphis::Scene &scene, std::span<const uint32_t> firstInstances);
     // How many places the last build's frame draws from; 0 for none.

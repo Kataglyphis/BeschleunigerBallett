@@ -41,8 +41,7 @@ struct EmitterPlaces
     // Per object what a hit's instance is added to for its place in `placed`; the sum may wrap around.
     std::vector<std::uint32_t> objects{};
 
-    // Adds the scene's next model; `firstInstances` holds each of its meshes' first instance, `headBase` its cells'
-    // first among the scene's, and `placesOf(mesh)` gives the transforms a mesh is repeated at, none for one place.
+    // Adds the scene's next model; `placesOf(mesh)` gives the transforms a mesh is repeated at, none for one place.
     template<typename PlacesOf>
     void addModel(const ModelEmitters *emitters,
       std::uint32_t headBase,
