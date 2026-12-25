@@ -294,12 +294,6 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
 - **[P3] Name a twin adapter by something stable** (S, both renderers): twins are `#1`/`#2` in the order the driver
   lists them, so a driver that reorders identical GPUs would restart on the other one; Vulkan's `deviceUUID` or the
   PCI bus id (wgpu's `device_pci_bus_id`) would pin it, at the cost of a less readable entry.
-- **[P3] A `vulkan.hpp` assert under ctest load** (S): `Integration.SceneTargetsAreOneSetOfTheDrawnRasterPath`
-  aborted once in `resultCheck` right after the BLAS compaction during a full `run-ctest.sh --virtual-display` on
-  llvmpipe (wave 6's local run), and passed six repeats alone; find which call returned the unexpected result.
-  Seen again on 2026-12-02, in a full Integration run and as the first run of a repeat after one, always right after
-  "compacted 1 BLAS" in the first forward frames; it passed 12/12 alone. The CI image has no gdb (lldb only), and
-  gtest-discovered tests ignore `CMAKE_TEST_LAUNCHER`, so a backtrace needs an lldb wrapper.
 - **[P3] The mobile view on a real phone** (S): OxidANT's lane proves the compact editor, the gestures and the PWA
   under Chrome's device emulation only; check them once on Android Chrome and iOS Safari (no
   `devicePixelContentBoxSize`, so winit's size path differs), with Add to Home Screen and an offline start.
