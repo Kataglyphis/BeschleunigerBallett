@@ -230,7 +230,7 @@ The Slang modules under `common/` that entry points import and never emit direct
   both of the next two. Spirv only.
 - `third_party/OxidANT/shaders/common/ray_cone.slang` — how wide a traced ray is: `camera_cone` from the next pixel's ray,
   `bounced_cone` past a surface, and `cone_footprint`, the ellipse it cuts from a triangle in UV. Both renderers; its
-  vectors are `scripts/shader_vectors_ray_cone.py` in OxidANT.
+  vectors come from OxidANT's `shader_vectors_ray_cone.py`.
 - `Resources/ShadersSlang/common/ray_queries.slang` — `IRayTraversal` over the device's acceleration structures.
   `commit_unmasked_candidates` is the ray queries' MASK test, which an any-hit stage does for the ray-tracing pipeline.
   Spirv only.
