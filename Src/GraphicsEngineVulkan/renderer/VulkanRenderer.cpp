@@ -27,6 +27,7 @@ module;
 #include "renderer/pushConstants/PushConstantPost.hpp"
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
 #include "renderer/pushConstants/PushConstantRayTracing.hpp"
+#include "scene/MeshInstances.hpp"
 #include "scene/TextureFit.hpp"
 #include "scene/atmospheric_effects/clouds/CloudShadowKey.hpp"
 #include "scene/light/punctual_light/TileLightGrid.hpp"
@@ -112,6 +113,7 @@ import kataglyphis.vulkan.swapchain;
 import kataglyphis.vulkan.volume_texture;
 import kataglyphis.vulkan.window;
 import kataglyphis.vulkan.color_attachment;
+import kataglyphis.vulkan.mesh;
 import kataglyphis.vulkan.model;
 import kataglyphis.vulkan.model_file_kind;
 import kataglyphis.shared.frontend.camera_controller;
@@ -2301,8 +2303,15 @@ void Kataglyphis::VulkanRenderer::updateDebugLines(uint32_t image_index)
         for (uint32_t m = 0; m < scene->getModelCount(); ++m) {
             const glm::mat4 model = scene->getModelMatrix(m);
             for (uint32_t k = 0; k < scene->getMeshCount(m); ++k) {
-                const AABB bounds = transformAABB(model, scene->getMeshBounds(m, k));
-                mesh_boxes.push_back({ bounds.min, bounds.max });
+                const Mesh *mesh = scene->findMesh(m, k);
+                if (mesh == nullptr) { continue; }
+                // Culling tests each place of a shared mesh by itself.
+                const std::span<const glm::mat4> places = mesh->getInstances().places;
+                for (std::size_t place = 0; place < std::max<std::size_t>(places.size(), 1); ++place) {
+                    const glm::mat4 placed = places.empty() ? model : model * places[place];
+                    const AABB bounds = transformAABB(placed, mesh->getOwnBounds());
+                    mesh_boxes.push_back({ bounds.min, bounds.max });
+                }
             }
         }
     }
@@ -2320,7 +2329,8 @@ void Kataglyphis::VulkanRenderer::updateDebugLines(uint32_t image_index)
         .exposureEv = showsDebugView() ? 0.0F : picture,
         .sceneBox = { scene_bounds.min, scene_bounds.max },
         .meshBoxes = mesh_boxes,
-        .lightRows = cpuLightRows,
+        // The first row is the lights' number.
+        .lightRows = std::span<const glm::vec4>(cpuLightRows).subspan(cpuLightRows.empty() ? 0U : 1U),
         .cascades = cascades }));
 }
 

@@ -41,7 +41,7 @@ inline auto sharedRenderBindings(RayTraversal traversal, bool indexedTextures) -
     vk::ShaderStageFlags sky_visibility_stages = Stage::eFragment;
 
     if (traversal == RayTraversal::Hardware) {
-        global_ubo_stages |= Stage::eRaygenKHR;
+        global_ubo_stages |= Stage::eRaygenKHR | Stage::eClosestHitKHR;
         scene_ubo_stages |= Stage::eRaygenKHR | Stage::eClosestHitKHR;
         object_description_stages |= Stage::eClosestHitKHR | Stage::eAnyHitKHR | Stage::eCompute;
         texture_stages |= Stage::eClosestHitKHR | Stage::eAnyHitKHR | Stage::eCompute;
