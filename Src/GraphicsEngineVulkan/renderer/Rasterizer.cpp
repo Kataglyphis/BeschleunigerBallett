@@ -80,9 +80,9 @@ vk::Pipeline buildForwardOverPicture(const std::shared_ptr<Kataglyphis::VulkanDe
 
     vk::VertexInputBindingDescription binding_description;
     binding_description.binding = 0;
-    binding_description.stride = sizeof(Kataglyphis::Vertex);
+    binding_description.stride = sizeof(Vertex);
     binding_description.inputRate = vk::VertexInputRate::eVertex;
-    const auto attribute_descriptions = Kataglyphis::vertex::getVertexInputAttributeDesc();
+    const auto attribute_descriptions = vertex::getVertexInputAttributeDesc();
 
     Kataglyphis::PipelineBuilder pipeline_builder;
     return pipeline_builder.setShaderStages({ stages.stages().begin(), stages.stages().end() })
