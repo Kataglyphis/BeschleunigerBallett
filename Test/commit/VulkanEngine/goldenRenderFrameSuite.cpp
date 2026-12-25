@@ -2772,6 +2772,10 @@ TEST(GoldenRender, OcclusionCulledFramesAreFreeOfSyncHazards)
     draw_still_and_sliding();
     EXPECT_TRUE(harness.renderer->forwardDepthWasResolved());
     EXPECT_GT(harness.feedback.visibility.occlusion_considered, 0U) << "nothing was culled at four samples";
+    // SSAO's prepass culls by one sample a pixel and the forward pass by four: two pyramids and two late lists a frame.
+    renderer_vars.ssao_strength = 0.7F;
+    draw_still_and_sliding();
+    renderer_vars.ssao_strength = 0.0F;
     renderer_vars.msaaMode = MsaaMode::Off;
     draw_still_and_sliding();
     renderer_vars.ssao_strength = 0.7F;

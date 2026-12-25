@@ -2644,6 +2644,7 @@ void Kataglyphis::VulkanRenderer::recordMainStage(const RenderStageFrame &frame)
         output.visibility.meshes_total = 0;
         output.visibility.occlusion_drawn = 0;
         output.visibility.occlusion_considered = 0;
+        output.visibility.prepass_drawn = 0;
         output.visibility.mesh_draw_calls = 0;
     }
 
@@ -3152,9 +3153,7 @@ void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuf
         Kataglyphis::debug::ScopedCmdLabel const label(passes, "ssao", { 0.50F, 0.50F, 0.55F, 1.0F });
         gpuTiming.writeTimestamp(passes, GpuTimedPass::Ssao, true);
         if (forward) {
-            // What one sample hides another may show, so a multisampled pass culls by its own depth and this one draws all.
-            rasterizer.recordDepthPrepass(
-              passes, scene, rasterizer_descriptor_sets, camera_frustum, forwardDepthIsPrepass() ? culler : nullptr);
+            rasterizer.recordDepthPrepass(passes, scene, rasterizer_descriptor_sets, camera_frustum, culler);
         }
         ssaoStage.recordCommands(passes,
           image_index,
@@ -3217,9 +3216,11 @@ void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuf
     // The GPU's own count comes a swapchain cycle late; until the first, the last numbers stand.
     if (culler == nullptr || occlusionCounts.has_value()) {
         const auto gpu = culler != nullptr ? *occlusionCounts : Kataglyphis::VulkanRendererInternals::CullCounts{};
-        output.visibility.meshes_drawn = cpu_drawn + gpu.drawn;
-        output.visibility.occlusion_drawn = gpu.drawn;
+        output.visibility.meshes_drawn = cpu_drawn + gpu.drawn + gpu.rest;
+        output.visibility.occlusion_drawn = gpu.drawn + gpu.rest;
         output.visibility.occlusion_considered = gpu.considered;
+        // A multisampled forward pass alone draws the rest.
+        output.visibility.prepass_drawn = forward && ssao ? rasterizer.getPrepassMeshesDrawn() + gpu.drawn : 0U;
     }
     output.visibility.meshes_total =
       forward ? rasterizer.getMeshesConsidered() : deferredRasterizer.getMeshesConsidered();

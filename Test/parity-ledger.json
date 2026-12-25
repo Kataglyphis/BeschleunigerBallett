@@ -101,6 +101,7 @@
   {"test": "GoldenRender.OcclusionCulledFramesAreFreeOfSyncHazards", "reason": "Vulkan only: sync validation of the culling's shared lists and pyramid and of a raster pass's two halves"},
   {"test": "GoldenRender.OcclusionCullingDrawsTheSamePictureWithoutWhatAWallHides", "twin": "indirect_draws.rs::occlusion_culls_hidden_draws_but_never_changes_a_pixel"},
   {"test": "GoldenRender.OcclusionCullingKeepsWhatOneOfFourSamplesShows", "reason": "gap: a box that shows in one sample of a pixel; Rust tests boxes against the nearest sample's depth"},
+  {"test": "GoldenRender.CullingSsaosPrepassKeepsTheOcclusionWhileTheCameraTurns", "reason": "gap: SSAO's prepass under occlusion culling, at one sample and beside a multisampled forward pass"},
   {"test": "GoldenRender.OcclusionCullingMissesNothingWhileTheCameraTurns", "reason": "gap: what a turn uncovers is drawn in its first frame; Rust draws by the last frame's test"},
   {"test": "GoldenRender.ACardBehindAWallIsDrawnInTheFrameTheWallLeaves", "reason": "gap: what a moved wall uncovers is drawn in its first frame; Rust draws by the last frame's test"},
   {"test": "GoldenRender.OcclusionCullingDrawsTheSameOnDevicesThatLackAFeature", "reason": "Vulkan only: devices without drawIndirectCount or without indirect draws"},

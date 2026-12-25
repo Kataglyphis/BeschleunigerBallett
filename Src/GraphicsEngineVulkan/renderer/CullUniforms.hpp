@@ -47,16 +47,17 @@ struct CullFrame
     uint draw_count;
 };
 
-// occlusion_cull.slang's lists: the draws the last frame showed, those its depth did not hide besides, and both.
-enum class DrawList : uint32_t { Early, Late, All };
-inline constexpr uint32_t kDrawLists = 3;
+// occlusion_cull.slang's lists: the draws the last frame showed, those its depth did not hide, both, a second depth's.
+enum class DrawList : uint32_t { Early, Late, All, Rest };
+inline constexpr uint32_t kDrawLists = 4;
 
-// occlusion_cull.slang's tally of the last late_main.
+// occlusion_cull.slang's tally of a frame.
 struct CullCounts
 {
-    // The GPU-driven draws in the frustum, and those of them that ran.
+    // The GPU-driven draws in the frustum, those of them on the All list, and those on the Rest list.
     uint32_t considered = 0;
     uint32_t drawn = 0;
+    uint32_t rest = 0;
 };
 
 }// namespace Kataglyphis::VulkanRendererInternals
