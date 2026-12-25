@@ -392,7 +392,7 @@ TEST(GoldenRender, OcclusionCullingLeavesTheCpuWhatTheDeviceHasNoMemoryFor)
     look_from(harness, 0.0F);
     // The first ten cards stand behind the wall; how many vertices one takes is the loader's to say.
     constexpr unsigned int FIT = 10;
-    const Mesh *const card = harness.scene->findMesh(0, 0);
+    const Kataglyphis::Mesh *const card = harness.scene->findMesh(0, 0);
     ASSERT_NE(card, nullptr);
     const std::string ten_cards = std::to_string(FIT * card->getVertexCount() * sizeof(Vertex));
     const auto &visibility = harness.feedback.visibility;
