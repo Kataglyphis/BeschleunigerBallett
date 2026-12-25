@@ -2,11 +2,13 @@ module;
 #include "common/FormatHelper.hpp"
 #include "common/PipelineLayoutHelper.hpp"
 #include "common/Utilities.hpp"
+#include "renderer/FrameRetireQueue.hpp"
 #include "scene/atmospheric_effects/clouds/CloudDispatch.hpp"
 #include "scene/atmospheric_effects/clouds/CloudShadowKey.hpp"
 #include <array>
 #include <memory>
 #include <span>
+#include <utility>
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
@@ -22,21 +24,15 @@ namespace Kataglyphis {
 
 using VulkanRendererInternals::createStorageTexture;
 
-namespace {
-    // The set of `stage` that reads `variant`: the variants' sets follow one another, kCloudStageCount apart.
-    uint32_t cloudSet(uint32_t stage, Clouds::DepthVariant variant)
-    { return static_cast<uint32_t>(variant) * kCloudStageCount + stage; }
-}// namespace
-
 void Clouds::init(const std::shared_ptr<VulkanDevice> &in_device,
   vk::CommandPool commandPool,
   vk::DescriptorSetLayout sharedLayout,
-  uint32_t in_width,
-  uint32_t in_height)
+  vk::Extent2D sceneExtent,
+  uint32_t in_imageCount)
 {
     device = in_device;
-    width = in_width;
-    height = in_height;
+    extent = sceneExtent;
+    imageCount = in_imageCount;
     createTextures(commandPool);
     createDescriptorSets();
     createComputePipelines(sharedLayout);
@@ -58,54 +54,66 @@ void Clouds::createTextures(vk::CommandPool commandPool)
     shadowBakes.forget();
 }
 
-void Clouds::createFrameTargets(vk::CommandPool commandPool)
-{
-    createFrameTextures(commandPool);
-    writeFrameTextureDescriptors();
-}
-
-void Clouds::createFrameTextures(vk::CommandPool commandPool)
+void Clouds::createOutput(vk::CommandBuffer commandBuffer)
 {
     // Full resolution: one cloud texel per scene pixel, matching the scene depth it reads.
-    cloudOutputTexture = createStorageTexture(device, commandPool, "clouds", { .extent = { width, height, 1 } });
-    // Both exist while the clouds draw, so switching half resolution rewrites no descriptor.
-    cloudHalfTexture = createStorageTexture(
-      device, commandPool, "clouds half", { .extent = { cloudHalfExtent(width), cloudHalfExtent(height), 1 } });
+    cloudOutputTexture =
+      createStorageTexture(device, commandBuffer, "clouds", { .extent = { extent.width, extent.height, 1 } });
 }
 
-void Clouds::writeFrameTextureDescriptors()
+void Clouds::createHalfTarget(vk::CommandBuffer commandBuffer)
 {
-    const vk::ImageView output_view = cloudOutputTexture->getImageView();
-    const vk::ImageView half_view = cloudHalfTexture->getImageView();
-    for (const DepthVariant variant : { DepthVariant::DrawnPath, DepthVariant::ForwardPrepass }) {
-        cloudDescriptors.writeImage(cloudSet(kCloudFullMarchSet, variant), 0, output_view, vk::ImageLayout::eGeneral);
-        cloudDescriptors.writeImage(cloudSet(kCloudHalfMarchSet, variant), 0, half_view, vk::ImageLayout::eGeneral);
-        cloudDescriptors.writeImage(cloudSet(kCloudUpsampleSet, variant), 0, output_view, vk::ImageLayout::eGeneral);
+    cloudHalfTexture = createStorageTexture(device,
+      commandBuffer,
+      "clouds half",
+      { .extent = { cloudHalfExtent(extent.width), cloudHalfExtent(extent.height), 1 } });
+}
+
+vk::DescriptorSet
+  Clouds::writeFrameSet(uint32_t imageIndex, uint32_t stage, const SceneDepth &depth, vk::ImageView target)
+{
+    const uint32_t set = imageIndex * kCloudSetsPerImage + stage;
+    if (set >= cloudDescriptors.sets().size() || !depth.view || !target) {
+        spdlog::error("Clouds: no set, scene depth or target for image {}; drawing no clouds.", imageIndex);
+        return {};
     }
-    for (uint32_t set = 0; set < kCloudDescriptorSetCount; ++set) {
-        cloudDescriptors.writeImage(set, 3, half_view, vk::ImageLayout::eGeneral);
+    cloudDescriptors.writeImage(set, 0, target, vk::ImageLayout::eGeneral);
+    cloudDescriptors.writeImage(set, 2, depth.view, depth.layout);
+    // The depth as its own spread says no sample lies farther, so the march stays single.
+    cloudDescriptors.writeImage(set, 4, depth.spread ? depth.spread : depth.view, depth.layout);
+    // Only the upsample reads the half-resolution march; without one the target fills the binding nothing reads.
+    const vk::ImageView march = cloudHalfTexture ? cloudHalfTexture->getImageView() : target;
+    cloudDescriptors.writeImage(set, 3, march, vk::ImageLayout::eGeneral);
+    return cloudDescriptors.sets()[set];
+}
+
+void Clouds::createFrameSets()
+{
+    cloudDescriptors.cleanUp();
+    cloudDescriptors.addBinding(0, vk::DescriptorType::eStorageImage, 1, vk::ShaderStageFlagBits::eCompute)
+      .addBinding(1, vk::DescriptorType::eCombinedImageSampler, 1, vk::ShaderStageFlagBits::eCompute)
+      .addBinding(2, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eCompute)
+      .addBinding(3, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eCompute)
+      .addBinding(4, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eCompute);
+    if (!cloudDescriptors.create(device, "clouds", imageCount * kCloudSetsPerImage)) {
+        spdlog::error("Failed to create cloud descriptor resources!");
+        return;
+    }
+    for (uint32_t set = 0; set < cloudDescriptors.sets().size(); ++set) {
+        cloudDescriptors.writeImage(
+          set, 1, cloudNoiseTexture->getImageView(), vk::ImageLayout::eGeneral, cloudNoiseTexture->getSampler());
     }
 }
 
 void Clouds::createDescriptorSets()
 {
-    cloudDescriptors.addBinding(0, vk::DescriptorType::eStorageImage, 1, vk::ShaderStageFlagBits::eCompute)
-      .addBinding(1, vk::DescriptorType::eCombinedImageSampler, 1, vk::ShaderStageFlagBits::eCompute)
-      .addBinding(2, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eCompute)
-      .addBinding(3, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eCompute);
-    if (!cloudDescriptors.create(device, "clouds", kCloudDescriptorSetCount)) {
-        spdlog::error("Failed to create cloud descriptor resources!");
-    }
+    createFrameSets();
 
     noiseDescriptors.addBinding(0, vk::DescriptorType::eStorageImage, 1, vk::ShaderStageFlagBits::eCompute);
     if (!noiseDescriptors.create(device, "cloud noise", 1)) {
         spdlog::error("Failed to create noise descriptor resources!");
     }
 
-    for (uint32_t set = 0; set < kCloudDescriptorSetCount; ++set) {
-        cloudDescriptors.writeImage(
-          set, 1, cloudNoiseTexture->getImageView(), vk::ImageLayout::eGeneral, cloudNoiseTexture->getSampler());
-    }
     noiseDescriptors.writeImage(0, 0, cloudNoiseTexture->getImageView(), vk::ImageLayout::eGeneral);
 
     shadowDescriptors.addBinding(0, vk::DescriptorType::eStorageImage, 1, vk::ShaderStageFlagBits::eCompute)
@@ -200,16 +208,18 @@ void Clouds::shaderHotReload(vk::DescriptorSetLayout sharedLayout)
 
 void Clouds::recordComputeCommands(vk::CommandBuffer &commandBuffer,
   std::span<const vk::DescriptorSet> descriptorSets,
-  bool halfResolution,
-  DepthVariant variant)
+  uint32_t imageIndex,
+  const SceneDepth &depth)
 {
     if (descriptorSets.empty()) {
         spdlog::error("Clouds::recordComputeCommands called with an empty shared descriptor set span");
         return;
     }
 
+    Kataglyphis::Texture *const target = cloudHalfTexture ? cloudHalfTexture.get() : cloudOutputTexture.get();
     const vk::DescriptorSet cloudDescriptorSet =
-      cloudDescriptors.sets()[cloudSet(halfResolution ? kCloudHalfMarchSet : kCloudFullMarchSet, variant)];
+      writeFrameSet(imageIndex, kCloudMarchSet, depth, target != nullptr ? target->getImageView() : vk::ImageView{});
+    if (!cloudDescriptorSet) { return; }
     commandBuffer.bindPipeline(vk::PipelineBindPoint::eCompute, cloudComputePipeline);
     commandBuffer.bindDescriptorSets(
       vk::PipelineBindPoint::eCompute, cloudPipelineLayout, 0, 1, &cloudDescriptorSet, 0, nullptr);
@@ -218,8 +228,8 @@ void Clouds::recordComputeCommands(vk::CommandBuffer &commandBuffer,
     commandBuffer.bindDescriptorSets(
       vk::PipelineBindPoint::eCompute, cloudPipelineLayout, 1, 1, &descriptorSets[0], 0, nullptr);
 
-    const uint32_t march_width = halfResolution ? cloudHalfExtent(width) : width;
-    const uint32_t march_height = halfResolution ? cloudHalfExtent(height) : height;
+    const uint32_t march_width = cloudHalfTexture ? cloudHalfExtent(extent.width) : extent.width;
+    const uint32_t march_height = cloudHalfTexture ? cloudHalfExtent(extent.height) : extent.height;
     commandBuffer.dispatch((march_width + kCloudWorkgroupSize - 1) / kCloudWorkgroupSize,
       (march_height + kCloudWorkgroupSize - 1) / kCloudWorkgroupSize,
       1);
@@ -227,22 +237,30 @@ void Clouds::recordComputeCommands(vk::CommandBuffer &commandBuffer,
 
 void Clouds::recordUpsampleCommands(vk::CommandBuffer &commandBuffer,
   std::span<const vk::DescriptorSet> descriptorSets,
-  DepthVariant variant)
+  uint32_t imageIndex,
+  const SceneDepth &depth)
 {
     if (descriptorSets.empty()) {
         spdlog::error("Clouds::recordUpsampleCommands called with an empty shared descriptor set span");
         return;
     }
 
-    const vk::DescriptorSet upsampleDescriptorSet = cloudDescriptors.sets()[cloudSet(kCloudUpsampleSet, variant)];
+    if (!cloudHalfTexture || !cloudOutputTexture) {
+        spdlog::error("Clouds::recordUpsampleCommands: no half-resolution march to fill the output from");
+        return;
+    }
+
+    const vk::DescriptorSet upsampleDescriptorSet =
+      writeFrameSet(imageIndex, kCloudUpsampleSet, depth, cloudOutputTexture->getImageView());
+    if (!upsampleDescriptorSet) { return; }
     commandBuffer.bindPipeline(vk::PipelineBindPoint::eCompute, upsampleComputePipeline);
     commandBuffer.bindDescriptorSets(
       vk::PipelineBindPoint::eCompute, upsamplePipelineLayout, 0, 1, &upsampleDescriptorSet, 0, nullptr);
     commandBuffer.bindDescriptorSets(
       vk::PipelineBindPoint::eCompute, upsamplePipelineLayout, 1, 1, &descriptorSets[0], 0, nullptr);
 
-    commandBuffer.dispatch((width + kCloudWorkgroupSize - 1) / kCloudWorkgroupSize,
-      (height + kCloudWorkgroupSize - 1) / kCloudWorkgroupSize,
+    commandBuffer.dispatch((extent.width + kCloudWorkgroupSize - 1) / kCloudWorkgroupSize,
+      (extent.height + kCloudWorkgroupSize - 1) / kCloudWorkgroupSize,
       1);
 }
 
@@ -266,23 +284,21 @@ void Clouds::recordShadowBakeCommands(vk::CommandBuffer &commandBuffer,
     shadowBakes.record(key);
 }
 
-void Clouds::setSceneDepth(vk::ImageView sceneDepthView, vk::ImageLayout layout, DepthVariant variant)
+void Clouds::recreateFrameResources(const RetireSink &retire,
+  vk::CommandBuffer commandBuffer,
+  vk::Extent2D sceneExtent,
+  uint32_t new_imageCount)
 {
-    for (uint32_t stage = 0; stage < kCloudStageCount; ++stage) {
-        cloudDescriptors.writeImage(cloudSet(stage, variant), 2, sceneDepthView, layout);
+    extent = sceneExtent;
+    if (std::exchange(imageCount, new_imageCount) != new_imageCount) { createFrameSets(); }
+    if (cloudOutputTexture) {
+        retireInto(retire, takeOutput());
+        createOutput(commandBuffer);
     }
-}
-
-void Clouds::recreateFrameResources(vk::CommandPool commandPool, uint32_t new_width, uint32_t new_height)
-{
-    width = new_width;
-    height = new_height;
-    if (!hasFrameTargets()) { return; }
-
-    cloudOutputTexture->cleanUp();
-    if (cloudHalfTexture) { cloudHalfTexture->cleanUp(); }
-
-    createFrameTargets(commandPool);
+    if (cloudHalfTexture) {
+        retireInto(retire, takeHalfTarget());
+        createHalfTarget(commandBuffer);
+    }
 }
 
 void Clouds::cleanUp()

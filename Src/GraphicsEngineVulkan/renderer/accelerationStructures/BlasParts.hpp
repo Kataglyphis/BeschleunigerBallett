@@ -8,7 +8,7 @@
 
 namespace Kataglyphis {
 
-// One BLAS and the TLAS instance over it: a run of one model's meshes.
+// One BLAS and the TLAS instances over it, one per place its meshes are drawn at: a run of one model's meshes.
 struct BlasPart
 {
     uint32_t model = 0;
@@ -18,16 +18,27 @@ struct BlasPart
     bool posed = false;
 };
 
-// A model's still meshes, then its posed ones, the last, so a pose updates no still geometry; it has at least one part.
-[[nodiscard]] inline auto blasPartsOf(std::span<const uint32_t> meshCounts, std::span<const uint32_t> posedCounts)
-  -> std::vector<BlasPart>
+// At least one part a model: its still meshes, cut where `stillRuns` says their places change, then its posed ones.
+[[nodiscard]] inline auto blasPartsOf(std::span<const uint32_t> meshCounts,
+  std::span<const uint32_t> posedCounts,
+  std::span<const std::vector<uint32_t>> stillRuns = {}) -> std::vector<BlasPart>
 {
     std::vector<BlasPart> parts;
     for (std::size_t model = 0; model < meshCounts.size(); ++model) {
         const auto index = static_cast<uint32_t>(model);
         const uint32_t posed = model < posedCounts.size() ? std::min(posedCounts[model], meshCounts[model]) : 0U;
         const uint32_t still = meshCounts[model] - posed;
-        if (still > 0U || posed == 0U) { parts.push_back(BlasPart{ index, 0U, still, false }); }
+        uint32_t first = 0;
+        const std::span<const uint32_t> runs =
+          model < stillRuns.size() ? std::span<const uint32_t>(stillRuns[model]) : std::span<const uint32_t>{};
+        for (const uint32_t run : runs) {
+            const uint32_t held = std::min(run, still - first);
+            if (held > 0U) { parts.push_back(BlasPart{ index, first, held, false }); }
+            first += held;
+        }
+        if (first < still || (still == 0U && posed == 0U)) {
+            parts.push_back(BlasPart{ index, first, still - first, false });
+        }
         if (posed > 0U) { parts.push_back(BlasPart{ index, still, posed, true }); }
     }
     return parts;

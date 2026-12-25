@@ -1,41 +1,28 @@
 import scene_types;
-import alpha_test;
 import base_color;
 import material_fetch;
 import material_textures;
 import gltf_material;
 import path_integrator;
+import ray_traversal;
 import surface_lighting;
 import vertex_pose;
 
-// The C++ ray-traced hit as both raytrace.rchit.slang and path_tracing.slang shade it, and the ray queries' MASK test.
+// The C++ ray-traced hit as both the ray-traced mode and path_tracing.slang shade it, whichever way its ray was traced.
 
-// Commits every candidate triangle a MASK cut-out keeps: with no any-hit stage, a ray query alpha-tests its candidates here.
-void commit_unmasked_candidates(inout RayQuery<0> query)
+// A hit's surface at level 0, as a ray along `rayDirection` meets it.
+TracedSurface traced_surface(RayHit hit, float3 rayDirection)
 {
-    while (query.Proceed())
-    {
-        if (query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE)
-        {
-            uint candidateObjIndex = query.CandidateInstanceID() + query.CandidateGeometryIndex();
-            ObjectDescription candidateObj = fetch_object_description(candidateObjIndex);
-            if (!ray_hit_masked_out(candidateObj, query.CandidatePrimitiveIndex(), query.CandidateTriangleBarycentrics()))
-            {
-                query.CommitNonOpaqueTriangleHit();
-            }
-        }
-    }
-}
-
-// A committed hit's surface at level 0; objIndex must add the geometry index, or a multi-mesh hit reads mesh 0.
-TracedSurface traced_surface(uint objIndex, uint primitiveID, float2 bary, float3x4 objToWorld, float3x4 worldToObject,
-    bool frontFace, float3 rayDirection)
-{
-    ObjectDescription obj = fetch_object_description(objIndex);
+    ObjectDescription obj = fetch_object_description(hit.object);
+    uint primitiveID = hit.primitive;
+    float2 bary = hit.barycentrics;
+    float3x4 objToWorld = hit.object_to_world;
+    float3x4 worldToObject = hit.world_to_object;
+    bool frontFace = hit.front_face;
     // The trace told the side by the posed vertices' winding, which a mirroring pose turns over; raster flips its state.
     frontFace = frontFace != (obj.winding == WINDING_REVERSED);
-    Vertices* vertices = (Vertices*)obj.vertex_address;
-    Indices* indices = (Indices*)obj.index_address;
+    Vertices* vertices = obj.vertex_address;
+    Indices* indices = obj.index_address;
 
     int3 tri = indices->i[primitiveID];
     Vertex v0 = vertices->v[tri.x];
@@ -48,9 +35,11 @@ TracedSurface traced_surface(uint objIndex, uint primitiveID, float2 bary, float
     // float3x4 is 3 rows × 4 cols; mul(float3x4, float4) = float3.
     float3 hitWorldPosition = mul(objToWorld, float4(objectPos, 1.0));
 
-    float3 normalHit = v0.normal * barycentrics.x + v1.normal * barycentrics.y + v2.normal * barycentrics.z;
-    // Inverse-transpose = row-multiply worldToObject: mul(v, M), not mul(M, v).
-    float3 authoredNormal = normalize(mul(normalHit, (float3x3)worldToObject));
+    // Inverse-transpose = row-multiply worldToObject: mul(v, M), not mul(M, v). Unit length first, as raster has them.
+    float3 n0 = normalize_or(mul(v0.normal, (float3x3)worldToObject), float3(0.0));
+    float3 n1 = normalize_or(mul(v1.normal, (float3x3)worldToObject), float3(0.0));
+    float3 n2 = normalize_or(mul(v2.normal, (float3x3)worldToObject), float3(0.0));
+    float3 authoredNormal = normalize(n0 * barycentrics.x + n1 * barycentrics.y + n2 * barycentrics.z);
     frontFace = shows_front(frontFace, obj.winding == WINDING_UNSURE, authoredNormal, -rayDirection);
     // The winding decides the side, as SV_IsFrontFace does in raster; near a silhouette the vertex normal can disagree.
     float3 hitWorldNormal = frontFace ? authoredNormal : -authoredNormal;
@@ -69,10 +58,13 @@ TracedSurface traced_surface(uint objIndex, uint primitiveID, float2 bary, float
     float4 worldTangent = float4(0.0);
     if (material.normalTextureID >= 0 || material.lobes.z > 0.0)
     {
-        float4 tangentHit = v0.tangent * barycentrics.x + v1.tangent * barycentrics.y + v2.tangent * barycentrics.z;
         // A tangent is a surface direction: objToWorld, not the inverse-transpose.
-        worldTangent = float4(normalize(mul(objToWorld, float4(tangentHit.xyz, 0.0))),
-            tangentHit.w * mirror_sign((float3x3)objToWorld));
+        float3 t0 = normalize_or(mul(objToWorld, float4(v0.tangent.xyz, 0.0)), float3(0.0));
+        float3 t1 = normalize_or(mul(objToWorld, float4(v1.tangent.xyz, 0.0)), float3(0.0));
+        float3 t2 = normalize_or(mul(objToWorld, float4(v2.tangent.xyz, 0.0)), float3(0.0));
+        float3 along = normalize_or(t0 * barycentrics.x + t1 * barycentrics.y + t2 * barycentrics.z, float3(0.0));
+        float tangentSign = v0.tangent.w * barycentrics.x + v1.tangent.w * barycentrics.y + v2.tangent.w * barycentrics.z;
+        worldTangent = float4(along, tangentSign * mirror_sign((float3x3)objToWorld));
     }
     // The mapped normal shades as raster's does; the triangle's face normal offsets the next ray and bounds it.
     float3 shadingNormal = hitWorldNormal;

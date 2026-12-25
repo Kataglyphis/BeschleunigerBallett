@@ -16,6 +16,8 @@ module;
 
 #include <glm/glm.hpp>
 
+#include "scene/MeshInstances.hpp"
+#include "scene/ModelPicker.hpp"
 #include "scene/TextureFit.hpp"
 #include "scene/animation/RigTypes.hpp"
 #include "scene/sky_box/SkyVisibility.hpp"
@@ -34,6 +36,7 @@ import kataglyphis.vulkan.obj_material;
 import kataglyphis.vulkan.oxidant_diagnostics;
 import kataglyphis.vulkan.punctual_light;
 import kataglyphis.vulkan.sampler_builder;
+import kataglyphis.vulkan.trace_meshes;
 import kataglyphis.vulkan.vertex;
 
 namespace Kataglyphis {
@@ -185,7 +188,20 @@ namespace {
             range.tri_start,
             range.tri_count,
             range.double_sided,
-            range.alpha_blended };
+            range.alpha_blended,
+            range.first_instance,
+            range.instance_count };
+    }
+
+    glm::mat4 toPlace(const ox::GltfInstance &instance)
+    {
+        glm::mat4 place(1.0F);
+        for (glm::length_t row = 0; row < 3; ++row) {
+            for (glm::length_t column = 0; column < 4; ++column) {
+                place[column][row] = instance.rows[static_cast<std::size_t>((row * 4) + column)];
+            }
+        }
+        return place;
     }
 
     ParsedRig toParsedRig(const ox::GltfModel &model)
@@ -224,14 +240,20 @@ namespace {
     { return Shared::utf8PathBytes(modelPath.stem()); }
 
     rust::Slice<const std::uint8_t> bytes(std::span<const std::uint8_t> text) { return { text.data(), text.size() }; }
+
+    std::string progressText(const std::filesystem::path &modelPath, ox::LoadStage stage)
+    {
+        const std::vector<std::uint8_t> name = loadName(modelPath);
+        // Neither stage counts anything, so the fraction is the bridge's unknown.
+        return std::string(ox::load_progress_text(bytes(name), stage, -1.0F));
+    }
 }// namespace
 
 std::string loadParsingText(const std::filesystem::path &modelPath)
-{
-    const std::vector<std::uint8_t> name = loadName(modelPath);
-    // The worker counts nothing, so the fraction is the bridge's unknown.
-    return std::string(ox::load_progress_text(bytes(name), ox::LoadStage::Parsing, -1.0F));
-}
+{ return progressText(modelPath, ox::LoadStage::Parsing); }
+
+std::string loadUploadingText(const std::filesystem::path &modelPath)
+{ return progressText(modelPath, ox::LoadStage::Uploading); }
 
 std::string loadFailedText(const std::filesystem::path &modelPath, std::string_view error)
 {
@@ -245,8 +267,10 @@ bool GltfLoader::parseWithRust(const std::string &modelFile, const GltfLoadOptio
     const std::vector<std::uint8_t> path = Shared::utf8PathBytes(std::filesystem::path(modelFile));
     const BlockSupport &blocks = options.blocks;
     const ox::GltfLoadOptions bridgeOptions{ .mikktspace_tangents = options.mikktspaceTangents,
-        .blocks = ox::GltfBlockSupport{
-          .bc = blocks.bc, .etc2 = blocks.etc2, .astc = blocks.astc, .max_side = blocks.maxSide } };
+        .blocks =
+          ox::GltfBlockSupport{ .bc = blocks.bc, .etc2 = blocks.etc2, .astc = blocks.astc, .max_side = blocks.maxSide },
+        .share_meshes = options.shareMeshes,
+        .trace_bvh = options.traceBvh };
     auto parsed = std::make_shared<BridgeModel>(
       BridgeModel{ ox::load_gltf_flat_with(rust::Slice<const std::uint8_t>(path.data(), path.size()), bridgeOptions) });
     logOxidantRecords();
@@ -274,11 +298,22 @@ bool GltfLoader::parseWithRust(const std::string &modelFile, const GltfLoadOptio
         textureSrgb.push_back(texture.srgb ? 1 : 0);
     }
     for (const ox::GltfMeshRange &range : model.mesh_ranges) { meshRanges.push_back(toMeshRange(range)); }
+    for (const ox::GltfInstance &instance : model.instances) { instances.push_back(toPlace(instance)); }
+    // A mesh's primitives name one run, which a second sort leaves as it is.
+    for (const MeshRange &range : meshRanges) {
+        if (range.firstInstance > instances.size() || range.instanceCount > instances.size() - range.firstInstance) {
+            parseError = "a mesh names instances the file does not have";
+            return false;
+        }
+        sortByWinding(std::span(instances).subspan(range.firstInstance, range.instanceCount));
+    }
     for (const ox::GltfLight &light : model.lights) { punctualLights.push_back(toPunctualLight(light)); }
     if (model.has_sun) { sun = toSun(model.sun); }
     metadata = toMetadata(model);
     if (!model.clips.empty()) { rig = std::make_shared<const ParsedRig>(toParsedRig(model)); }
     skyOccluders = std::make_shared<const SkyOccluders>(parsed->model);
+    picker = std::make_shared<const ModelPicker>(parsed->model);
+    if (options.traceBvh) { traceMeshes = std::make_shared<const ParsedTraceMeshes>(parsed->model); }
     bridge = std::move(parsed);
     // The engine draws no empty scene, where Rust's would show nothing.
     if (vertices.empty()) { parseError = "it holds no triangles"; }

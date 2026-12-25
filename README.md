@@ -77,8 +77,10 @@ Prerequisites, both platforms, the scenes, packaging and troubleshooting:
 | glTF animation: the clock, the pose pass, the traced modes | [docs/source/animation.md](docs/source/animation.md) |
 | Path tracing | [docs/source/path-tracing.md](docs/source/path-tracing.md) |
 | Render scale, SSAO, exposure, bloom, tonemap | [docs/source/post-processing.md](docs/source/post-processing.md) |
+| Debug views, debug lines, wireframe, GPU memory | [docs/source/debug-views.md](docs/source/debug-views.md) |
 | Volumetric clouds | [docs/source/clouds.md](docs/source/clouds.md) |
 | Height fog and the sun's shafts in it | [docs/source/fog.md](docs/source/fog.md) |
+| Occlusion culling and indirect draws | [docs/source/occlusion-culling.md](docs/source/occlusion-culling.md) |
 | Running the GPU golden tests | [docs/source/gpu-golden-testing.md](docs/source/gpu-golden-testing.md) |
 | Writing a golden test | [docs/source/golden-tests-writing.md](docs/source/golden-tests-writing.md) |
 | Synchronization validation, device loss | [docs/source/gpu-validation.md](docs/source/gpu-validation.md) |

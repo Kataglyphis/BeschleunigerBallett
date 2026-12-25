@@ -161,8 +161,8 @@ TEST(BuildIntegrity, EveryShaderDerivesTheLightVectorByNegation)
       << " - update this count if a consumer was intentionally added or removed, and confirm the new "
          "site also negates the field";
     EXPECT_EQ(ambient_readers,
-      (std::set<std::string>{ "deferred.slang", "path_tracing.slang", "rasterizer.slang", "raytrace.rchit.slang" }))
-      << "the shaders that read the ambient in dirLight.direction.w: forward, deferred and closest-hit add the sky, "
+      (std::set<std::string>{ "deferred.slang", "path_tracing.slang", "rasterizer.slang", "ray_traced.slang" }))
+      << "the shaders that read the ambient in dirLight.direction.w: forward, deferred and ray-traced add the sky, "
          "and "
          "the path tracer scales its bounce sky by it";
 
@@ -622,5 +622,5 @@ TEST(BuildIntegrity, GgxEnergyIsEvaluatedOnceInEachLightingPass)
     EXPECT_EQ(total_calls, std::size_t{ 3 });
     EXPECT_EQ(callers,
       (std::set<std::string>{
-        "deferred/deferred.slang", "rasterizer/rasterizer.slang", "raytracing/raytrace.rchit.slang" }));
+        "deferred/deferred.slang", "rasterizer/rasterizer.slang", "raytracing/ray_traced.slang" }));
 }

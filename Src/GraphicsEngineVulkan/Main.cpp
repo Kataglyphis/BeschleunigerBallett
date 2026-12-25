@@ -15,6 +15,7 @@
 #include <string_view>
 #include <system_error>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "absl/flags/flag.h"
@@ -23,6 +24,7 @@
 #include "absl/flags/usage_config.h"
 #include "absl/strings/string_view.h"
 #include "app/LogPolicy.hpp"
+#include "common/SavedViews.hpp"
 #include "shared/util/InstallPaths.hpp"
 #include "shared/util/environment.hpp"
 #include "spdlog/common.h"
@@ -64,6 +66,7 @@ ABSL_FLAG(std::string,
   "",
   "The usable adapter whose Renderer-tab entry contains this, ignoring case, as \"llvmpipe\"; over "
   "KATAGLYPHIS_ADAPTER, and --gpu decides when none matches");
+ABSL_FLAG(std::string, view, "", "A saved view to start at, as FILE#NAME; without a name the file's first");
 ABSL_FLAG(bool,
   check_resources,
   false,
@@ -326,6 +329,19 @@ auto main(int argc, char **argv) -> int
     }
     if (!model.note.empty()) { spdlog::warn("Starting without the command line's model: {}", model.note); }
 
+    std::optional<Kataglyphis::SavedView> startup_view;
+    if (const std::string address = absl::GetFlag(FLAGS_view); !address.empty()) {
+        Kataglyphis::LoadedView loaded = Kataglyphis::loadView(address);
+        // A start at another view than the one asked for would look like the right one.
+        if (!loaded.view.has_value()) {
+            spdlog::error("--view: {}", loaded.problem);
+            showFatalMessage();
+            spdlog::shutdown();
+            return EXIT_FAILURE;
+        }
+        startup_view = std::move(loaded.view);
+    }
+
     const std::string gpu_mode = absl::GetFlag(FLAGS_gpu);
     if (!gpu_mode.empty()) {
         const std::string normalized_mode = normalize_gpu_mode(gpu_mode);
@@ -348,8 +364,9 @@ auto main(int argc, char **argv) -> int
     spdlog::info("OxidANT {}", Kataglyphis::oxidantVersion());
 
     // No try/catch: exceptions are disabled project-wide and vkCheck aborts on fatal failures.
-    const Kataglyphis::AppOutcome outcome = Kataglyphis::App::run(
-      Kataglyphis::AppOptions{ .startupModel = model.model, .startupNotice = Kataglyphis::startupNotice(model) });
+    const Kataglyphis::AppOutcome outcome = Kataglyphis::App::run(Kataglyphis::AppOptions{ .startupModel = model.model,
+      .startupNotice = Kataglyphis::startupNotice(model),
+      .startupView = std::move(startup_view) });
     int result = outcome.exitCode;
     if (!outcome.restartAdapter.empty() && !restartOnAdapter(arguments, outcome.restartAdapter)) {
         result = EXIT_FAILURE;

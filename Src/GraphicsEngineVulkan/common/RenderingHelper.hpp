@@ -6,7 +6,7 @@
 
 namespace Kataglyphis {
 
-// Single-sample and unresolved; a pass that resolves or multisamples builds its own and says why.
+// Unresolved; buildResolvingAttachmentInfo is the multisampled colour's.
 inline vk::RenderingAttachmentInfo buildRenderingAttachmentInfo(vk::ImageView image_view,
   vk::ImageLayout layout,
   vk::AttachmentLoadOp load_op = vk::AttachmentLoadOp::eClear,
@@ -20,6 +20,23 @@ inline vk::RenderingAttachmentInfo buildRenderingAttachmentInfo(vk::ImageView im
     attachment.loadOp = load_op;
     attachment.storeOp = store_op;
     attachment.clearValue = clear_value;
+    return attachment;
+}
+
+// Cleared samples whose mean ends in resolve_view, both in eColorAttachmentOptimal; stored only for a later reader.
+inline vk::RenderingAttachmentInfo buildResolvingAttachmentInfo(vk::ImageView samples_view,
+  vk::ImageView resolve_view,
+  vk::ClearValue clear_value,
+  vk::AttachmentStoreOp samples_store_op = vk::AttachmentStoreOp::eDontCare)
+{
+    vk::RenderingAttachmentInfo attachment = buildRenderingAttachmentInfo(samples_view,
+      vk::ImageLayout::eColorAttachmentOptimal,
+      vk::AttachmentLoadOp::eClear,
+      samples_store_op,
+      clear_value);
+    attachment.resolveMode = vk::ResolveModeFlagBits::eAverage;
+    attachment.resolveImageView = resolve_view;
+    attachment.resolveImageLayout = vk::ImageLayout::eColorAttachmentOptimal;
     return attachment;
 }
 

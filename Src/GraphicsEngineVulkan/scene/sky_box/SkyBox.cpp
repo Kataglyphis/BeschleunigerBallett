@@ -46,6 +46,10 @@ namespace {
     constexpr uint32_t kSkySamplerBinding = 2;
     constexpr uint32_t kSkyTableBinding = 3;
     constexpr uint32_t kSkyFogVolumeBinding = 4;
+
+    // OxidANT's sky.slang, emitted by Build-SlangShaders.ps1; the paths resolve from the repo root.
+    constexpr const char *kSkyVertexShader = "Resources/ShadersSlang/build/spirv/sky/sky.vs_vulkan_main.spv";
+    constexpr const char *kSkyFragmentShader = "Resources/ShadersSlang/build/spirv/sky/sky.fs_main.spv";
 }// namespace
 
 void SkyBox::init(const std::shared_ptr<VulkanDevice> &in_device,
@@ -309,14 +313,29 @@ void SkyBox::writeCubeMapDescriptors()
     }
 }
 
+vk::Pipeline SkyBox::createRasterPipeline(vk::SampleCountFlagBits samples) const
+{
+    ShaderStagePair stages{ device, kSkyVertexShader, kSkyFragmentShader };
+    // A fullscreen triangle from the vertex index: no vertex buffer.
+    return PipelineBuilder()
+      .setShaderStages({ stages.stages().begin(), stages.stages().end() })
+      .setVertexInput({}, {})
+      .setCullMode(vk::CullModeFlagBits::eNone)
+      .setDepthWrite(false)
+      .setDepthCompareOp(kNearerOrLevel)
+      .setSampleCount(samples)
+      .setRenderingFormats({ colorFormat }, depthFormat)
+      .setDebugName("raster sky")
+      .build(device->getLogicalDevice(),
+        pipelineLayout,
+        device->getPipelineCache(),
+        "Failed to create the raster sky pipeline!");
+}
+
 void SkyBox::createGraphicsPipelines(vk::Format in_color_format, vk::Format in_depth_format)
 {
     colorFormat = in_color_format;
     depthFormat = in_depth_format;
-
-    // OxidANT's sky.slang, emitted by Build-SlangShaders.ps1; the paths resolve from the repo root.
-    std::string const slang_spv_dir = "Resources/ShadersSlang/build/spirv/sky/";
-    ShaderStagePair stages{ device, slang_spv_dir + "sky.vs_vulkan_main.spv", slang_spv_dir + "sky.fs_main.spv" };
 
     const std::array<vk::DescriptorSetLayout, 1> layouts = { descriptors.getLayout() };
     vk::PipelineLayoutCreateInfo pipelineLayoutInfo = buildPipelineLayoutCreateInfo(layouts);
@@ -324,19 +343,8 @@ void SkyBox::createGraphicsPipelines(vk::Format in_color_format, vk::Format in_d
       device->getLogicalDevice().createPipelineLayout(pipelineLayoutInfo), "Failed to create sky pipeline layout!");
     debug::nameObject(device->getLogicalDevice(), pipelineLayout, "sky layout");
 
-    // A fullscreen triangle from the vertex index: no vertex buffer.
-    rasterPipeline = PipelineBuilder()
-                       .setShaderStages({ stages.stages().begin(), stages.stages().end() })
-                       .setVertexInput({}, {})
-                       .setCullMode(vk::CullModeFlagBits::eNone)
-                       .setDepthWrite(false)
-                       .setDepthCompareOp(kNearerOrLevel)
-                       .setRenderingFormats({ colorFormat }, depthFormat)
-                       .setDebugName("raster sky")
-                       .build(device->getLogicalDevice(),
-                         pipelineLayout,
-                         device->getPipelineCache(),
-                         "Failed to create the raster sky pipeline!");
+    rasterPipeline = createRasterPipeline(vk::SampleCountFlagBits::e1);
+    ShaderStagePair stages{ device, kSkyVertexShader, kSkyFragmentShader };
     // No depth to test: the traced target's alpha says where a primary ray hit.
     tracedPipeline = PipelineBuilder()
                        .setShaderStages({ stages.stages().begin(), stages.stages().end() })
@@ -353,17 +361,18 @@ void SkyBox::createGraphicsPipelines(vk::Format in_color_format, vk::Format in_d
                          "Failed to create the traced sky pipeline!");
 }
 
-void SkyBox::destroyTracedPipeline()
+void SkyBox::destroyDerivedPipelines()
 {
-    if (tracedPipeline) {
-        device->getLogicalDevice().destroyPipeline(tracedPipeline);
-        tracedPipeline = nullptr;
+    for (vk::Pipeline *pipeline : { &tracedPipeline, &multisampledPipeline }) {
+        if (!*pipeline) { continue; }
+        device->getLogicalDevice().destroyPipeline(*pipeline);
+        *pipeline = nullptr;
     }
 }
 
 void SkyBox::shaderHotReload()
 {
-    destroyTracedPipeline();
+    destroyDerivedPipelines();
     Kataglyphis::destroyPipelineAndLayout(device->getLogicalDevice(), rasterPipeline, pipelineLayout);
     createGraphicsPipelines(colorFormat, depthFormat);
 }
@@ -380,8 +389,12 @@ void SkyBox::recordDraw(vk::CommandBuffer commandBuffer, vk::Pipeline pipeline, 
     commandBuffer.draw(3, 1, 0, 0);
 }
 
-void SkyBox::recordRasterDraw(vk::CommandBuffer commandBuffer, uint32_t imageIndex) const
-{ recordDraw(commandBuffer, rasterPipeline, imageIndex); }
+void SkyBox::recordRasterDraw(vk::CommandBuffer commandBuffer, uint32_t imageIndex, vk::SampleCountFlagBits samples)
+{
+    const bool multisampled = samples != vk::SampleCountFlagBits::e1;
+    if (multisampled && !multisampledPipeline) { multisampledPipeline = createRasterPipeline(samples); }
+    recordDraw(commandBuffer, multisampled ? multisampledPipeline : rasterPipeline, imageIndex);
+}
 
 void SkyBox::recordTracedDraw(vk::CommandBuffer commandBuffer,
   uint32_t imageIndex,
@@ -394,7 +407,7 @@ void SkyBox::recordTracedDraw(vk::CommandBuffer commandBuffer,
       buildImageMemoryBarrier(target,
         vk::ImageLayout::eGeneral,
         vk::ImageLayout::eColorAttachmentOptimal,
-        vk::PipelineStageFlagBits2::eRayTracingShaderKHR,
+        device->tracingStages(),
         vk::AccessFlagBits2::eShaderStorageWrite,
         vk::PipelineStageFlagBits2::eColorAttachmentOutput,
         vk::AccessFlagBits2::eColorAttachmentRead | vk::AccessFlagBits2::eColorAttachmentWrite));
@@ -423,7 +436,7 @@ void SkyBox::cleanUp()
     // Idempotent: the destructor calls it again as a safety net.
     if (!device) { return; }
 
-    destroyTracedPipeline();
+    destroyDerivedPipelines();
     Kataglyphis::destroyPipelineAndLayout(device->getLogicalDevice(), rasterPipeline, pipelineLayout);
     descriptors.cleanUp();
     for (VulkanBuffer &buffer : uniformBuffers) { buffer.cleanUp(); }

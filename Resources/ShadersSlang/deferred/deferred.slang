@@ -13,6 +13,7 @@ import fullscreen;
 import gbuffer;
 import hdr_safe;
 import punctual_lights;
+import scene_debug;
 import scene_depth;
 import scene_fog;
 import screen_occlusion;
@@ -25,6 +26,12 @@ import vertex_pose;
 export static const bool kUniformTextureIndex = true;
 #else
 export static const bool kUniformTextureIndex = false;
+#endif
+// Defined by deferred_draw_textures.slang, the build for a device that cannot index a texture array.
+#if defined(KATAGLYPHIS_DRAW_TEXTURE_SET)
+export static const bool kDrawTextureSet = true;
+#else
+export static const bool kDrawTextureSet = false;
 #endif
 
 // Deferred geometry pass (writes the G-buffer) and lighting pass.
@@ -51,15 +58,33 @@ RasterVsOut geometry_vs_main(
     float4 color : COLOR,
     float2 tex_coords : TEXCOORD0,
     float4 tangent : TANGENT,
-    float2 tex_coords1 : TEXCOORD1)
+    float2 tex_coords1 : TEXCOORD1,
+    uint instance : SV_VulkanInstanceID)
 {
-    return raster_geometry_vs(globalUBO, pc_raster, positions, normal, color, tex_coords, tangent, tex_coords1);
+    return raster_geometry_vs(globalUBO, pc_raster, instance, positions, normal, color, tex_coords, tangent, tex_coords1);
 }
 
-[shader("fragment")]
-GBufferOut geometry_fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, bool isFrontFace : SV_IsFrontFace)
+// For an indirect call's draws, as rasterizer.slang's vs_indirect.
+[shader("vertex")]
+IndirectVsOut geometry_vs_indirect(
+    float3 positions : POSITION,
+    float3 normal : NORMAL,
+    float4 color : COLOR,
+    float2 tex_coords : TEXCOORD0,
+    float4 tangent : TANGENT,
+    float2 tex_coords1 : TEXCOORD1,
+    uint record : SV_VulkanInstanceID)
 {
-    ObjectDescription obj = fetch_object_description(pc_raster.objectIndex);
+    PushConstantRasterizer own = culled_draw_constants(pc_raster, record);
+    IndirectVsOut o;
+    o.surface = raster_geometry_vs(globalUBO, own, 0u, positions, normal, color, tex_coords, tangent, tex_coords1);
+    o.objectIndex = own.objectIndex;
+    return o;
+}
+
+GBufferOut packed_surface(RasterVsOut In, uint objectIndex, uint primitiveID, bool isFrontFace)
+{
+    ObjectDescription obj = fetch_object_description(objectIndex);
     ObjMaterial material = fetch_material(obj, primitiveID);
 
     // Only doubleSided materials and an unsure winding disable culling; the lighting pass has no SV_IsFrontFace.
@@ -81,8 +106,7 @@ GBufferOut geometry_fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, b
     float4 texColor;
     if (material.textureID >= 0)
     {
-        int textureId = resolve_texture_slot(obj, material);
-        texColor = textures[material_texture_index(textureId)].SampleBias(textureSamplers[material_texture_index(textureId)], base_color_uv(In.texCoords, material), mipBias);
+        texColor = sample_base_color(obj, material, In.texCoords, mipBias);
         if (material_masked_out(material, texColor.a * In.fragmentColor.a * alphaTexSample)) discard;
         texColor = float4(base_color(material, texColor.rgb), texColor.a);
     }
@@ -114,6 +138,18 @@ GBufferOut geometry_fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, b
     g.outMaterial = t.roughnessEmissive;
     g.outDielectric = t.dielectric;
     return g;
+}
+
+[shader("fragment")]
+GBufferOut geometry_fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, bool isFrontFace : SV_IsFrontFace)
+{
+    return packed_surface(In, pc_raster.objectIndex, primitiveID, isFrontFace);
+}
+
+[shader("fragment")]
+GBufferOut geometry_fs_indirect(IndirectVsOut In, uint primitiveID : SV_PrimitiveID, bool isFrontFace : SV_IsFrontFace)
+{
+    return packed_surface(In.surface, In.objectIndex, primitiveID, isFrontFace);
 }
 
 // --- Deferred lighting pass ---
@@ -148,6 +184,12 @@ float4 lighting_fs_main(FullscreenVsOut In) : SV_Target
     GBufferTexels t;
     t.normalMetallic = inNormal.Load(texel);
     t.albedoOcclusion = inAlbedo.Load(texel);
+    if (scene_debug_view(sceneUBO) != DEBUG_VIEW_OFF)
+    {
+        t.roughnessEmissive = inMaterial.Load(texel);
+        t.dielectric = inDielectric.Load(texel);
+        return float4(hdr_safe(scene_debug_color(sceneUBO, gbuffer_unpack(t, worldPos.xyz))), 1.0);
+    }
     // KHR_materials_unlit: skip lighting, shadowing and emissive alike.
     if (gbuffer_unlit(t.normalMetallic))
         return float4(through_fog(sceneUBO, hdr_safe(t.albedoOcclusion.rgb), worldPos.xyz), 1.0);

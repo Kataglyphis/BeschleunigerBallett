@@ -60,7 +60,7 @@ struct SlangStructDef
     std::string relative_file;// relative to Resources/ShadersSlang, forward slashes
 };
 
-// `struct` always precedes the type name, so no brace or paren bookkeeping is needed.
+// `struct` or `interface` always precedes the type name, so no brace or paren bookkeeping is needed.
 void collect_structs_from_file(const std::vector<std::string> &stripped_lines,
   const std::string &relative_file,
   std::vector<SlangStructDef> &out)
@@ -72,7 +72,8 @@ void collect_structs_from_file(const std::vector<std::string> &stripped_lines,
     }
     const std::vector<SlangToken> tokens = tokenize_slang(text);
     for (std::size_t t = 0; t + 1 < tokens.size(); ++t) {
-        if (tokens[t].is_identifier && tokens[t].text == "struct" && tokens[t + 1].is_identifier) {
+        const bool names_type = tokens[t].text == "struct" || tokens[t].text == "interface";
+        if (tokens[t].is_identifier && names_type && tokens[t + 1].is_identifier) {
             out.push_back({ tokens[t + 1].text, relative_file });
         }
     }

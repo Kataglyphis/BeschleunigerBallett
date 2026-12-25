@@ -23,6 +23,7 @@
 #include "renderer/PathTracingHistory.hpp"
 #include "renderer/pushConstants/PushConstantPathTracing.hpp"
 #include "shared/util/environment.hpp"
+#include "vulkan_base/PhysicalDeviceChoices.hpp"
 
 module kataglyphis.vulkan.path_tracing;
 
@@ -199,7 +200,7 @@ void Kataglyphis::VulkanRendererInternals::PathTracing::recordCommands(vk::Comma
 
 void Kataglyphis::VulkanRendererInternals::PathTracing::cleanUp()
 {
-    // Idempotent, and a no-op when init() never ran (no hardware ray tracing).
+    // Idempotent, and a no-op when init() never ran (the device traces no rays).
     if (!device) { return; }
 
     Kataglyphis::destroyPipelineAndLayout(device->getLogicalDevice(), pipeline, pipeline_layout);
@@ -222,7 +223,10 @@ void Kataglyphis::VulkanRendererInternals::PathTracing::createPipeline(
     // Relative path: the engine runs from the repo root.
     std::string const slang_spv_dir = "Resources/ShadersSlang/build/spirv/path_tracing/";
 
-    std::string const pathTracing_spv = "path_tracing.path_tracing_main.spv";
+    // One kernel, whose rays the hardware walks or OxidANT's BVH.
+    std::string const pathTracing_spv = device->rayTraversal() == Kataglyphis::RayTraversal::Hardware
+                                          ? "path_tracing.path_tracing_main.spv"
+                                          : "path_tracing_bvh.path_tracing_main.spv";
 
     Kataglyphis::ComputePipelineHandles handles = Kataglyphis::createComputePipeline(device,
       slang_spv_dir + pathTracing_spv,

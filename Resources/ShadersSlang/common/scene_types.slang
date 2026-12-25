@@ -61,22 +61,22 @@ struct ObjMaterial
 static const uint WINDING_REVERSED = 1u;
 static const uint WINDING_UNSURE = 2u;
 
-// Matches ObjectDescription.hpp; the uint64_t fields are buffer device addresses.
-struct ObjectDescription
-{
-    uint64_t vertex_address;
-    uint64_t index_address;
-    uint64_t material_index_address;
-    uint64_t material_address;
-    uint texture_offset;
-    uint winding; // WINDING_REVERSED or WINDING_UNSURE while a pose mirrors the mesh or some of its joints
-};
-
 // Buffer-reference types: Slang T* maps to SPIR-V PhysicalStorageBuffer.
 struct Vertices { Vertex v[]; }
 struct Indices { int3 i[]; }
 struct MaterialIDs { int i[]; }
 struct Materials { ObjMaterial m[]; }
+
+// Matches ObjectDescription.hpp. Pointers, not uint64_t: an integer address needs shaderInt64, which v3dv lacks.
+struct ObjectDescription
+{
+    Vertices* vertex_address;
+    Indices* index_address;
+    MaterialIDs* material_index_address;
+    Materials* material_address;
+    uint texture_offset;
+    uint winding; // WINDING_REVERSED or WINDING_UNSURE while a pose mirrors the mesh or some of its joints
+};
 
 // Clamped: a model past MAX_TEXTURE_COUNT samples a wrong slot rather than out of bounds.
 int resolve_texture_slot(ObjectDescription obj, int textureID)
@@ -136,4 +136,5 @@ struct SceneUBO
     float4 skyGround; // rgb: the sunlit ground's radiance under a photo sky, 0 where the bake holds a ground
     FogParams fog;
     SkyVisibilityGrid skyVisibility;
+    float4 debugView; // x: debug_view.slang's DEBUG_VIEW_*, 0 for the lit picture, y: how far the depth view reaches
 };

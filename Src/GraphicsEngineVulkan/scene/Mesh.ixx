@@ -8,6 +8,9 @@
 #include <utility>
 #include <vulkan/vulkan.hpp>
 
+#include "scene/DrawTextureSlots.hpp"
+#include "scene/MeshInstances.hpp"
+
 export module kataglyphis.vulkan.mesh;
 
 import kataglyphis.vulkan.obj_material;
@@ -24,16 +27,19 @@ export namespace Kataglyphis {
 class Mesh
 {
   public:
-    /// `indices` count from vertex `firstVertex` of the array `vertices` was cut from; the upload re-bases them. With a
-    /// `batch` the four buffers' copies are only recorded, and written once the batch is finished.
+    /// `indices` count from vertex `firstVertex` of the array `vertices` was cut from; the upload re-bases them. A
+    /// `batch` only records the copies until it is finished. `materialsStart` is where the model holds `materials`.
+    /// The buffers' names carry `index`, the mesh's place in its model.
     Mesh(const std::shared_ptr<VulkanDevice> &device,
       vk::CommandPool transfer_command_pool,
       std::span<const Vertex> vertices,
       std::span<const uint32_t> indices,
       std::span<const unsigned int> materialIndex,
       std::span<const ObjMaterial> materials,
+      vk::DeviceAddress materialsStart,
       uint32_t firstVertex = 0,
-      UploadBatch *batch = nullptr);
+      UploadBatch *batch = nullptr,
+      std::size_t index = 0);
 
     Mesh();
     Mesh(const Mesh &) = delete;
@@ -49,11 +55,17 @@ class Mesh
     vk::Buffer &getVertexBuffer() { return vertexBuffer.getBuffer(); };
     vk::Buffer &getIndexBuffer() { return indexBuffer.getBuffer(); };
 
-    /// Object-space bounds, computed from the vertex positions at
-    /// construction. Left invalid (min > max) for an empty mesh, which
+    /// Bounds in the model's space, computed from the vertex positions at
+    /// construction and, for a shared mesh, around all its places. Left invalid (min > max) for an empty mesh, which
     /// Kataglyphis::isVisible deliberately treats as "always visible" rather
     /// than culling something whose size is unknown.
     const AABB &getBounds() const { return bounds; };
+
+    /// The places the mesh is drawn at, which its model holds; its vertices then lie in the mesh's own space.
+    void setInstances(const MeshInstances &places);
+    const MeshInstances &getInstances() const { return instances; }
+    /// The box of the vertices as they are stored, which each place moves; getBounds() for a mesh drawn once.
+    const AABB &getOwnBounds() const { return instances.places.empty() ? bounds : own_bounds; }
 
     /// The box a clip's pose gives the mesh, and how the pose winds its front faces.
     void setPose(const AABB &posedBounds, MeshWinding winding)
@@ -90,10 +102,19 @@ class Mesh
     /// Whether one of its triangles has a coat, a sheen or a stretched highlight, which deferred lights forward.
     bool hasLayeredMaterial() const { return has_layered_material; }
 
+    /// The textures its material names, as slots of the model's own; filled in only where a draw brings its own set.
+    const DrawTextureSlots &getDrawTextureSlots() const { return draw_texture_slots; };
+    /// Their set, which the model owns (Model::createDrawTextureSets); null where shaders index an array.
+    vk::DescriptorSet getDrawTextureSet() const { return draw_texture_set; };
+    void setDrawTextureSet(vk::DescriptorSet set) { draw_texture_set = set; };
+
     ~Mesh();
 
   private:
     AABB bounds{ glm::vec3(1.0F), glm::vec3(-1.0F) };
+    // Set with the places; see getOwnBounds.
+    AABB own_bounds{ glm::vec3(1.0F), glm::vec3(-1.0F) };
+    MeshInstances instances;
     VulkanBufferManager vulkanBufferManager;
 
     static constexpr uint64_t INVALID_ADDR = ~uint64_t(0);
@@ -107,7 +128,6 @@ class Mesh
     VulkanBuffer vertexBuffer;
     VulkanBuffer indexBuffer;
     VulkanBuffer materialIdsBuffer;
-    VulkanBuffer materialsBuffer;
 
     static constexpr uint32_t INVALID_COUNT = ~uint32_t(0);
     uint32_t vertex_count{ INVALID_COUNT };
@@ -125,20 +145,25 @@ class Mesh
     // See hasLayeredMaterial().
     bool has_layered_material{ false };
 
+    DrawTextureSlots draw_texture_slots{};
+    vk::DescriptorSet draw_texture_set{};
+
     std::shared_ptr<VulkanDevice> device{ nullptr };
     // Only during the constructor: the batch the buffers stage through, or none for a submit each.
     UploadBatch *uploadBatch{ nullptr };
 
-    void createVertexBuffer(vk::CommandPool transfer_command_pool, std::span<const Vertex> vertices);
+    void createVertexBuffer(vk::CommandPool transfer_command_pool, std::span<const Vertex> vertices, std::size_t index);
 
-    void
-      createIndexBuffer(vk::CommandPool transfer_command_pool, std::span<const uint32_t> indices, uint32_t firstVertex);
+    void createIndexBuffer(vk::CommandPool transfer_command_pool,
+      std::span<const uint32_t> indices,
+      uint32_t firstVertex,
+      std::size_t index);
 
-    void createMaterialIDBuffer(vk::CommandPool transfer_command_pool, std::span<const unsigned int> materialIndex);
+    void createMaterialIDBuffer(vk::CommandPool transfer_command_pool,
+      std::span<const unsigned int> materialIndex,
+      std::size_t index);
 
-    void createMaterialBuffer(vk::CommandPool transfer_command_pool, std::span<const ObjMaterial> materials);
-
-    // Shared body of the four create*Buffer uploads: a device-local buffer,
+    // Shared body of the three create*Buffer uploads: a device-local buffer,
     // eTransferDst plus the caller's `baseUsage` bit(s), and - when the device
     // supports it - the buffer-device-address / ray-tracing-input usage and the
     // matching allocate flag, so the buffer's address can be fetched afterwards.
@@ -146,7 +171,7 @@ class Mesh
     template<typename Fill>
     bool uploadDeviceLocalBuffer(vk::CommandPool transfer_command_pool,
       VulkanBuffer &targetBuffer,
-      const char *name,
+      const debug::ObjectName &name,
       vk::BufferUsageFlags baseUsage,
       vk::DeviceSize byteCount,
       Fill &&fill);
@@ -154,7 +179,7 @@ class Mesh
     template<typename T>
     bool uploadDeviceLocalBuffer(vk::CommandPool transfer_command_pool,
       VulkanBuffer &targetBuffer,
-      const char *name,
+      const debug::ObjectName &name,
       vk::BufferUsageFlags baseUsage,
       std::span<const T> data)
     {
@@ -168,7 +193,7 @@ class Mesh
 template<typename Fill>
 inline bool Mesh::uploadDeviceLocalBuffer(vk::CommandPool transfer_command_pool,
   VulkanBuffer &targetBuffer,
-  const char *name,
+  const debug::ObjectName &name,
   vk::BufferUsageFlags baseUsage,
   vk::DeviceSize byteCount,
   Fill &&fill)

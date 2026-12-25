@@ -16,6 +16,7 @@ module;
 #include "common/RenderingHelper.hpp"
 #include "common/Utilities.hpp"
 #include "common/ViewportHelper.hpp"
+#include "renderer/FrameRetireQueue.hpp"
 #include "renderer/SsaoUniforms.hpp"
 #include <glm/glm.hpp>
 #include <spdlog/spdlog.h>
@@ -29,7 +30,6 @@ import kataglyphis.vulkan.descriptor_set_group;
 import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.pipeline_builder;
 import kataglyphis.vulkan.shader_helper;
-import kataglyphis.vulkan.swapchain;
 import kataglyphis.vulkan.texture;
 
 namespace {
@@ -37,7 +37,10 @@ namespace {
 constexpr uint32_t kDepthBinding = 0;
 constexpr uint32_t kUniformsBinding = 1;
 constexpr uint32_t kOcclusionBinding = 2;
-constexpr uint32_t kSourceCount = 2;
+// Each image's sets, one after the other.
+constexpr uint32_t kOcclusionSet = 0;
+constexpr uint32_t kBlurSet = 1;
+constexpr uint32_t kSetsPerImage = 2;
 
 constexpr vk::PipelineStageFlags2 kFragment = vk::PipelineStageFlagBits2::eFragmentShader;
 constexpr vk::PipelineStageFlags2 kColorOutput = vk::PipelineStageFlagBits2::eColorAttachmentOutput;
@@ -50,7 +53,7 @@ vk::ImageMemoryBarrier2 toTarget(vk::Image image)
     return Kataglyphis::buildImageMemoryBarrier(image,
       vk::ImageLayout::eUndefined,
       vk::ImageLayout::eColorAttachmentOptimal,
-      kColorOutput | kFragment | vk::PipelineStageFlagBits2::eTransfer,
+      kColorOutput | kFragment,
       kColorWrite,
       kColorOutput,
       kColorWrite);
@@ -72,35 +75,40 @@ vk::ImageMemoryBarrier2 toSampled(vk::Image image)
 Kataglyphis::VulkanRendererInternals::SsaoStage::SsaoStage() = default;
 
 void Kataglyphis::VulkanRendererInternals::SsaoStage::init(const std::shared_ptr<VulkanDevice> &in_device,
-  VulkanSwapChain *swap_chain,
   vk::CommandPool commandPool,
-  vk::Extent2D sceneExtent)
+  uint32_t in_imageCount)
 {
     device = in_device;
-    vulkanSwapChain = swap_chain;
 
-    createFrameResources(commandPool, sceneExtent);
+    unoccluded = std::make_unique<Texture>();
+    createColorAttachment(*unoccluded,
+      device,
+      vk::Extent2D{ 1, 1 },
+      kFormat,
+      vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferDst,
+      "ssao white");
+    const std::array<vk::Image, 1> white = { unoccluded->getImage() };
+    clearToShaderRead(
+      device, commandPool, white, vk::ClearColorValue{ std::array<float, 4>{ 1.0F, 1.0F, 1.0F, 1.0F } });
+
+    createSets(in_imageCount);
     createPipelines();
 }
 
-void Kataglyphis::VulkanRendererInternals::SsaoStage::createFrameResources(vk::CommandPool commandPool,
-  vk::Extent2D sceneExtent)
+void Kataglyphis::VulkanRendererInternals::SsaoStage::createTargets(vk::Extent2D sceneExtent)
 {
     extent = postHalfExtent(sceneExtent);
-    imageCount = vulkanSwapChain->getNumberSwapChainImages();
+    const vk::ImageUsageFlags usage = vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled;
+    targets.raw = std::make_unique<Texture>();
+    createColorAttachment(*targets.raw, device, extent, kFormat, usage, "ssao raw");
+    targets.blurred = std::make_unique<Texture>();
+    createColorAttachment(*targets.blurred, device, extent, kFormat, usage, "ssao");
+}
 
-    const vk::ImageUsageFlags usage = vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled
-                                      | vk::ImageUsageFlagBits::eTransferDst;
-    raw = std::make_unique<Texture>();
-    createColorAttachment(*raw, device, extent, kFormat, usage, "ssao raw");
-    blurred = std::make_unique<Texture>();
-    createColorAttachment(*blurred, device, extent, kFormat, usage, "ssao");
-
-    // The lit passes bind the occlusion every frame, so it starts white (unoccluded) and sampleable.
-    const std::array<vk::Image, 2> targets = { raw->getImage(), blurred->getImage() };
-    clearToShaderRead(
-      device, commandPool, targets, vk::ClearColorValue{ std::array<float, 4>{ 1.0F, 1.0F, 1.0F, 1.0F } });
-
+void Kataglyphis::VulkanRendererInternals::SsaoStage::createSets(uint32_t in_imageCount)
+{
+    imageCount = in_imageCount;
+    descriptors.cleanUp();
     uniforms.clear();
     uniforms.resize(imageCount);
     for (std::size_t i = 0; i < uniforms.size(); ++i) {
@@ -114,60 +122,36 @@ void Kataglyphis::VulkanRendererInternals::SsaoStage::createFrameResources(vk::C
     descriptors.addBinding(kDepthBinding, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eFragment)
       .addBinding(kUniformsBinding, vk::DescriptorType::eUniformBuffer, 1, vk::ShaderStageFlagBits::eFragment)
       .addBinding(kOcclusionBinding, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eFragment);
-    if (!descriptors.create(device, "ssao", kSourceCount * imageCount + kSourceCount)) {
+    if (!descriptors.create(device, "ssao", kSetsPerImage * imageCount)) {
         spdlog::error("Failed to create the SSAO descriptor resources!");
         return;
     }
-    for (const SsaoDepthSource source : { SsaoDepthSource::ForwardPrepass, SsaoDepthSource::Deferred }) {
-        // The occlusion pass reads no occlusion; the blurred target is sampleable while it runs.
-        for (uint32_t i = 0; i < imageCount; ++i) {
-            const uint32_t set = occlusionSet(source, i);
-            descriptors.writeBuffer(set, kUniformsBinding, uniforms[i].getBuffer(), sizeof(SsaoUniforms));
-            descriptors.writeImage(
-              set, kOcclusionBinding, blurred->getImageView(), vk::ImageLayout::eShaderReadOnlyOptimal);
-        }
-        // The blur reads the raw occlusion and nothing else of the layout; image 0's uniforms stand in.
-        descriptors.writeBuffer(blurSet(source), kUniformsBinding, uniforms[0].getBuffer(), sizeof(SsaoUniforms));
-        descriptors.writeImage(
-          blurSet(source), kOcclusionBinding, raw->getImageView(), vk::ImageLayout::eShaderReadOnlyOptimal);
+    for (uint32_t set = 0; set < kSetsPerImage * imageCount; ++set) {
+        descriptors.writeBuffer(set, kUniformsBinding, uniforms[set / kSetsPerImage].getBuffer(), sizeof(SsaoUniforms));
     }
 }
 
-uint32_t Kataglyphis::VulkanRendererInternals::SsaoStage::occlusionSet(SsaoDepthSource source,
-  uint32_t imageIndex) const
-{ return static_cast<uint32_t>(source) * imageCount + imageIndex; }
-
-uint32_t Kataglyphis::VulkanRendererInternals::SsaoStage::blurSet(SsaoDepthSource source) const
-{ return kSourceCount * imageCount + static_cast<uint32_t>(source); }
-
-void Kataglyphis::VulkanRendererInternals::SsaoStage::bindDepth(SsaoDepthSource source, vk::ImageView depthView)
+void Kataglyphis::VulkanRendererInternals::SsaoStage::writeSets(uint32_t imageIndex, vk::ImageView depthView)
 {
-    if (descriptors.sets().size() < kSourceCount * imageCount + kSourceCount) {
-        spdlog::error("SsaoStage::bindDepth: the sets do not exist");
-        return;
+    const uint32_t first = imageIndex * kSetsPerImage;
+    for (const uint32_t set : { first + kOcclusionSet, first + kBlurSet }) {
+        descriptors.writeImage(set, kDepthBinding, depthView, vk::ImageLayout::eShaderReadOnlyOptimal);
     }
-    for (uint32_t i = 0; i < imageCount; ++i) {
-        descriptors.writeImage(
-          occlusionSet(source, i), kDepthBinding, depthView, vk::ImageLayout::eShaderReadOnlyOptimal);
-    }
-    descriptors.writeImage(blurSet(source), kDepthBinding, depthView, vk::ImageLayout::eShaderReadOnlyOptimal);
+    // The occlusion pass reads no occlusion, so the white texel fills its binding; the blur reads the raw one.
+    descriptors.writeImage(
+      first + kOcclusionSet, kOcclusionBinding, unoccluded->getImageView(), vk::ImageLayout::eShaderReadOnlyOptimal);
+    descriptors.writeImage(
+      first + kBlurSet, kOcclusionBinding, targets.raw->getImageView(), vk::ImageLayout::eShaderReadOnlyOptimal);
 }
 
-void Kataglyphis::VulkanRendererInternals::SsaoStage::releaseFrameResources()
+void Kataglyphis::VulkanRendererInternals::SsaoStage::recreateFrameResources(const RetireSink &retire,
+  vk::Extent2D sceneExtent,
+  uint32_t in_imageCount)
 {
-    descriptors.cleanUp();
-    uniforms.clear();
-    if (raw) { raw->cleanUp(); }
-    if (blurred) { blurred->cleanUp(); }
-    raw.reset();
-    blurred.reset();
-}
-
-void Kataglyphis::VulkanRendererInternals::SsaoStage::recreateFrameResources(vk::CommandPool commandPool,
-  vk::Extent2D sceneExtent)
-{
-    releaseFrameResources();
-    createFrameResources(commandPool, sceneExtent);
+    if (in_imageCount != imageCount) { createSets(in_imageCount); }
+    if (!hasTargets()) { return; }
+    retireInto(retire, takeTargets());
+    createTargets(sceneExtent);
 }
 
 void Kataglyphis::VulkanRendererInternals::SsaoStage::createPipelines()
@@ -220,22 +204,23 @@ void Kataglyphis::VulkanRendererInternals::SsaoStage::shaderHotReload()
 
 bool Kataglyphis::VulkanRendererInternals::SsaoStage::ready(uint32_t imageIndex) const
 {
-    return imageIndex < imageCount && descriptors.sets().size() >= kSourceCount * imageCount + kSourceCount && raw
-           && blurred && static_cast<bool>(occlusionPipeline) && static_cast<bool>(blurPipeline);
+    return imageIndex < imageCount && descriptors.sets().size() >= kSetsPerImage * imageCount && targets.raw
+           && targets.blurred && static_cast<bool>(occlusionPipeline) && static_cast<bool>(blurPipeline);
 }
 
 void Kataglyphis::VulkanRendererInternals::SsaoStage::recordCommands(vk::CommandBuffer commandBuffer,
   uint32_t imageIndex,
-  SsaoDepthSource source,
+  vk::ImageView depthView,
   const glm::mat4 &projection,
   float radius,
   const glm::vec4 &sun)
 {
     if (!ready(imageIndex)) {
-        spdlog::error("SsaoStage::recordCommands: no set or pipeline for image {}", imageIndex);
+        spdlog::error("SsaoStage::recordCommands: no set, target or pipeline for image {}", imageIndex);
         return;
     }
-    // The image's last frame is done, so nothing reads its uniforms.
+    // The image's last frame is done, so nothing reads its sets or uniforms.
+    writeSets(imageIndex, depthView);
     const SsaoUniforms values{ projection, glm::inverse(projection), glm::vec4(radius, 0.0F, 0.0F, 0.0F), sun };
     std::memcpy(uniforms[imageIndex].getMappedData(), &values, sizeof(values));
 
@@ -253,16 +238,16 @@ void Kataglyphis::VulkanRendererInternals::SsaoStage::recordCommands(vk::Command
         commandBuffer.endRendering();
     };
 
-    recordImageBarrier(commandBuffer, toTarget(raw->getImage()));
-    draw(occlusionPipeline, occlusionSet(source, imageIndex), *raw);
+    recordImageBarrier(commandBuffer, toTarget(targets.raw->getImage()));
+    draw(occlusionPipeline, imageIndex * kSetsPerImage + kOcclusionSet, *targets.raw);
 
     // The blur overwrites the occlusion the last frame's lit passes sampled.
-    const std::array<vk::ImageMemoryBarrier2, 2> to_blur = { toSampled(raw->getImage()),
-        toTarget(blurred->getImage()) };
+    const std::array<vk::ImageMemoryBarrier2, 2> to_blur = { toSampled(targets.raw->getImage()),
+        toTarget(targets.blurred->getImage()) };
     recordImageBarriers(commandBuffer, to_blur);
-    draw(blurPipeline, blurSet(source), *blurred);
+    draw(blurPipeline, imageIndex * kSetsPerImage + kBlurSet, *targets.blurred);
 
-    recordImageBarrier(commandBuffer, toSampled(blurred->getImage()));
+    recordImageBarrier(commandBuffer, toSampled(targets.blurred->getImage()));
 }
 
 void Kataglyphis::VulkanRendererInternals::SsaoStage::cleanUp()
@@ -271,7 +256,10 @@ void Kataglyphis::VulkanRendererInternals::SsaoStage::cleanUp()
     if (!device) { return; }
 
     destroyPipelines();
-    releaseFrameResources();
+    descriptors.cleanUp();
+    uniforms.clear();
+    targets = {};
+    unoccluded.reset();
 
     device.reset();
 }

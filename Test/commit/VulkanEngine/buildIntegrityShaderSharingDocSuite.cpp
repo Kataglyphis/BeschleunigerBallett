@@ -529,6 +529,7 @@ TEST(BuildIntegrity, ShaderSharingDocCoversEveryObjMaterialFieldPerShadingPath)
           { "Resources/ShadersSlang/deferred/deferred.slang" },
           // Both traced columns read their hit through traced_hit.slang's one fetch.
           { "Resources/ShadersSlang/raytracing/raytrace.rchit.slang",
+            "Resources/ShadersSlang/raytracing/ray_traced.slang",
             "Resources/ShadersSlang/common/traced_hit.slang" },
           { "Resources/ShadersSlang/path_tracing/path_tracing.slang",
             "Resources/ShadersSlang/common/traced_hit.slang" },
@@ -570,6 +571,7 @@ TEST(BuildIntegrity, ShaderSharingDocCoversEveryObjMaterialFieldPerShadingPath)
         { "base_color", { "diffuse" } },
         { "transform_uv", { "uv_transform_row0", "uv_transform_row1" } },
         { "base_color_uv", { "uv_transform_row0", "uv_transform_row1", "uv1SlotMask" } },
+        { "sample_base_color", { "uv_transform_row0", "uv_transform_row1", "uv1SlotMask" } },
         { "slot_uv", { "uv1SlotMask" } },
         { "blend_coverage", { "alphaMode", "dissolve" } },
         { "material_metallic_roughness", { "metallic" } },

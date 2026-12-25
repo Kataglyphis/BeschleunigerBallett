@@ -65,8 +65,10 @@ emit, so sharing goes through Slang's module system, not textual `#include`:
   `third_party/OxidANT/shaders/forward/forward_lighting.slang` is the WebGPU forward and G-buffer lighting.
   `third_party/OxidANT/shaders/forward/frame_sun.slang` is the frame, cascades and clouds it shares with the fog's
   volume. The compute tracers have `third_party/OxidANT/shaders/tracer/bvh_traverse.slang` and
-  `third_party/OxidANT/shaders/tracer/trace_shading.slang`. Slang finds them in the importer's own directory. They
-  compile to WGSL only, and the reachable-function gate follows those imports as it does `common/`.
+  `third_party/OxidANT/shaders/tracer/trace_shading.slang`. They compile to WGSL only.
+  `Resources/ShadersSlang/raytracing/ray_traced.slang` is the light of this engine's ray-traced mode, for the closest-hit
+  shader and the compute pass, SPIR-V only. Slang finds them in the importer's own directory, and the reachable-function
+  gate follows those imports as it does `common/`.
 
 ## What is wired today
 
@@ -86,7 +88,10 @@ tonemap: the C++ engine compiles only its `fs_main`, behind `post.slang`'s
 bytes). `third_party/OxidANT/shaders/histogram/histogram.slang` is auto exposure: the C++ engine dispatches its three kernels as they are,
 over the same two-float exposure buffer `post.slang` reads, and `third_party/OxidANT/shaders/bloom/bloom.slang` is bloom, whose three fragment
 entries the C++ engine compiles behind `post.slang`'s vertex, as `third_party/OxidANT/shaders/ssao/ssao.slang`'s occlusion and blur
-and `third_party/OxidANT/shaders/taa/taa.slang`'s two resolves, of the scene alone and under its clouds.
+and `third_party/OxidANT/shaders/taa/taa.slang`'s four resolves.
+Two read the scene alone and two read it under its clouds. One of each pair reads MSAA samples.
+`third_party/OxidANT/shaders/depth_resolve/depth_resolve.slang`'s fragment runs behind the same vertex while the forward
+path multisamples; its SPIR-V row is this repository's.
 `third_party/OxidANT/shaders/motion/motion.slang`'s fragment shades the motion picture behind
 `Resources/ShadersSlang/motion/moved_mesh.slang`'s vertices, which the C++ engine has posed already
 ([`post-processing.md`](post-processing.md)). Every other source compiles to one target. `third_party/OxidANT/shaders/tonemap/tonemap.slang` (WGSL) and `Resources/ShadersSlang/post/post.slang` (SPIR-V) look
@@ -105,9 +110,13 @@ tonemap shader.
 | `Resources/ShadersSlang/compute/fog_volume_pass.slang` | spirv |
 | `Resources/ShadersSlang/compute/noise_volume.slang` | spirv |
 | `Resources/ShadersSlang/compute/pose_vertices.slang` | spirv |
+| `Resources/ShadersSlang/culling/hi_z_build.slang` | spirv |
+| `Resources/ShadersSlang/culling/occlusion_cull.slang` | spirv |
 | `Resources/ShadersSlang/deferred/deferred.slang` | spirv |
+| `Resources/ShadersSlang/deferred/deferred_draw_textures.slang` | spirv |
 | `Resources/ShadersSlang/deferred/deferred_uniform_index.slang` | spirv |
-| `third_party/OxidANT/shaders/depth_resolve/depth_resolve.slang` | wgsl |
+| `third_party/OxidANT/shaders/debug_lines/debug_lines.slang` | both |
+| `third_party/OxidANT/shaders/depth_resolve/depth_resolve.slang` | both |
 | `third_party/OxidANT/shaders/draw_cull/draw_cull.slang` | wgsl |
 | `third_party/OxidANT/shaders/forward/fog_volume.slang` | wgsl |
 | `third_party/OxidANT/shaders/forward/forward.slang` | wgsl |
@@ -121,11 +130,15 @@ tonemap shader.
 | `third_party/OxidANT/shaders/occlusion_bbox/occlusion_bbox.slang` | wgsl |
 | `Resources/ShadersSlang/path_tracing/denoise_show.slang` | spirv |
 | `Resources/ShadersSlang/path_tracing/path_tracing.slang` | spirv |
+| `Resources/ShadersSlang/path_tracing/path_tracing_bvh.slang` | spirv |
 | `Resources/ShadersSlang/post/post.slang` | spirv |
 | `Resources/ShadersSlang/rasterizer/rasterizer.slang` | spirv |
+| `Resources/ShadersSlang/rasterizer/rasterizer_draw_textures.slang` | spirv |
 | `Resources/ShadersSlang/rasterizer/rasterizer_uniform_index.slang` | spirv |
 | `Resources/ShadersSlang/rasterizer/shadows/shadow_map.slang` | spirv |
+| `Resources/ShadersSlang/rasterizer/shadows/shadow_map_draw_textures.slang` | spirv |
 | `Resources/ShadersSlang/rasterizer/shadows/shadow_map_uniform_index.slang` | spirv |
+| `Resources/ShadersSlang/raytracing/ray_traced_bvh.slang` | spirv |
 | `Resources/ShadersSlang/raytracing/raytrace.rahit.slang` | spirv |
 | `Resources/ShadersSlang/raytracing/raytrace.rchit.slang` | spirv |
 | `Resources/ShadersSlang/raytracing/raytrace.rgen.slang` | spirv |
@@ -188,8 +201,11 @@ so a module that only its vector kernel imports still shows both targets.
 | `third_party/OxidANT/shaders/common/anisotropy.slang` | both |
 | `Resources/ShadersSlang/common/base_color.slang` | spirv |
 | `third_party/OxidANT/shaders/common/bloom_filter.slang` | both |
+| `third_party/OxidANT/shaders/common/box_cull.slang` | both |
 | `third_party/OxidANT/shaders/common/brdf.slang` | both |
 | `third_party/OxidANT/shaders/common/brdf_energy_fit.slang` | both |
+| `Resources/ShadersSlang/common/bvh_rays.slang` | spirv |
+| `third_party/OxidANT/shaders/common/bvh_walk.slang` | both |
 | `third_party/OxidANT/shaders/common/camera_ray.slang` | both |
 | `third_party/OxidANT/shaders/common/cascade_visibility.slang` | both |
 | `Resources/ShadersSlang/common/cascaded_shadow.slang` | spirv |
@@ -197,13 +213,10 @@ so a module that only its vector kernel imports still shows both targets.
 | `Resources/ShadersSlang/common/cloud_shadow_map.slang` | spirv |
 | `third_party/OxidANT/shaders/common/cloud_upsample.slang` | both |
 | `third_party/OxidANT/shaders/common/color_lut.slang` | both |
-| `third_party/OxidANT/shaders/common/debug_view.slang` | both |
-| `third_party/OxidANT/shaders/common/layered_bounce.slang` | both |
-| `third_party/OxidANT/shaders/common/layered_brdf.slang` | both |
-| `third_party/OxidANT/shaders/common/sheen.slang` | both |
-| `third_party/OxidANT/shaders/common/sky_visibility.slang` | both |
 | `third_party/OxidANT/shaders/common/constants.slang` | both |
 | `third_party/OxidANT/shaders/common/contact_shadow.slang` | both |
+| `Resources/ShadersSlang/common/culled_draw.slang` | spirv |
+| `third_party/OxidANT/shaders/common/debug_view.slang` | both |
 | `third_party/OxidANT/shaders/common/denoise.slang` | both |
 | `third_party/OxidANT/shaders/common/drawn_sky.slang` | both |
 | `Resources/ShadersSlang/common/emission.slang` | spirv |
@@ -215,29 +228,37 @@ so a module that only its vector kernel imports still shows both targets.
 | `third_party/OxidANT/shaders/common/gtao.slang` | both |
 | `third_party/OxidANT/shaders/common/hdr_display.slang` | both |
 | `third_party/OxidANT/shaders/common/hdr_safe.slang` | both |
+| `third_party/OxidANT/shaders/common/layered_bounce.slang` | both |
+| `third_party/OxidANT/shaders/common/layered_brdf.slang` | both |
 | `third_party/OxidANT/shaders/common/light_tiles.slang` | both |
 | `third_party/OxidANT/shaders/common/limits.slang` | both |
 | `Resources/ShadersSlang/common/material_fetch.slang` | spirv |
 | `Resources/ShadersSlang/common/material_rules.slang` | spirv |
 | `Resources/ShadersSlang/common/material_textures.slang` | spirv |
+| `Resources/ShadersSlang/common/mesh_instances.slang` | spirv |
 | `third_party/OxidANT/shaders/common/motion_picture.slang` | both |
 | `third_party/OxidANT/shaders/common/noise.slang` | both |
 | `third_party/OxidANT/shaders/common/path_estimator.slang` | both |
 | `third_party/OxidANT/shaders/common/path_integrator.slang` | both |
 | `third_party/OxidANT/shaders/common/photo_sky.slang` | both |
 | `third_party/OxidANT/shaders/common/punctual_light.slang` | both |
-| `third_party/OxidANT/shaders/common/punctual_shadow.slang` | both |
 | `Resources/ShadersSlang/common/punctual_lights.slang` | spirv |
+| `third_party/OxidANT/shaders/common/punctual_shadow.slang` | both |
 | `Resources/ShadersSlang/common/push_constants.slang` | spirv |
 | `Resources/ShadersSlang/common/raster_geometry.slang` | spirv |
+| `Resources/ShadersSlang/common/ray_queries.slang` | spirv |
+| `Resources/ShadersSlang/common/ray_traversal.slang` | spirv |
+| `Resources/ShadersSlang/common/scene_debug.slang` | spirv |
 | `third_party/OxidANT/shaders/common/scene_depth.slang` | both |
 | `Resources/ShadersSlang/common/scene_fog.slang` | spirv |
 | `Resources/ShadersSlang/common/scene_types.slang` | spirv |
 | `Resources/ShadersSlang/common/screen_occlusion.slang` | spirv |
-| `Resources/ShadersSlang/common/shared_constants.slang` | spirv |
 | `third_party/OxidANT/shaders/common/shadow_pcf.slang` | both |
+| `Resources/ShadersSlang/common/shared_constants.slang` | spirv |
+| `third_party/OxidANT/shaders/common/sheen.slang` | both |
 | `third_party/OxidANT/shaders/common/sky_model.slang` | both |
 | `third_party/OxidANT/shaders/common/sky_view.slang` | both |
+| `third_party/OxidANT/shaders/common/sky_visibility.slang` | both |
 | `third_party/OxidANT/shaders/common/soft_shadow.slang` | both |
 | `third_party/OxidANT/shaders/common/specular_aa.slang` | both |
 | `third_party/OxidANT/shaders/common/sun_disk.slang` | both |
@@ -306,8 +327,8 @@ being rediscovered one field at a time:
 | `dissolve` | `material_masked_out()` | `material_masked_out()` | not read — the MASK cut-out for ray-traced hits runs in the any-hit shader (`raytrace.rahit.slang`, via `alpha_test.slang`) | not read — candidates are alpha-tested earlier, by `alpha_test.slang`'s `ray_hit_masked_out()` | `material_masked_out()` |
 | `textureID` | `material.textureID` | `material.textureID` | `material.textureID` | `material.textureID` | `material.textureID` |
 | `alphaCutoff` | `material_masked_out()` | `material_masked_out()` | not read — see `dissolve` | not read — see `dissolve` | `material_masked_out()` |
-| `uv_transform_row0` | `base_color_uv()` | `base_color_uv()` | `base_color_uv()` | `base_color_uv()` | `base_color_uv()` |
-| `uv_transform_row1` | `base_color_uv()` | `base_color_uv()` | `base_color_uv()` | `base_color_uv()` | `base_color_uv()` |
+| `uv_transform_row0` | `sample_base_color()` | `sample_base_color()` | `base_color_uv()` | `base_color_uv()` | `sample_base_color()` |
+| `uv_transform_row1` | `sample_base_color()` | `sample_base_color()` | `base_color_uv()` | `base_color_uv()` | `sample_base_color()` |
 | `metallic` | `resolved_metallic_roughness()` | `resolved_metallic_roughness()` | `resolved_metallic_roughness_lod0()` | `resolved_metallic_roughness_lod0()` | not read — no lighting |
 | `roughness` | `resolved_metallic_roughness()` | `resolved_metallic_roughness()` | `resolved_metallic_roughness_lod0()` | `resolved_metallic_roughness_lod0()` | not read — no lighting |
 | `emissiveTextureID` | `resolved_emission()` | `resolved_emission()` | `resolved_emission_lod0()` | `resolved_emission_lod0()` | not read — no lighting |

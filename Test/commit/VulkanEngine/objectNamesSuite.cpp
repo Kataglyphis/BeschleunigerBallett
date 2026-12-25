@@ -1,10 +1,12 @@
 // Every object a rendered frame creates carries a name, so a capture and a validation message say what it is.
 
 #include <vk_mem_alloc.h>
+#include <vulkan/vulkan.hpp>
 
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <set>
 #include <string>
@@ -17,6 +19,9 @@
 #include "GoldenRenderHarness.hpp"
 
 import kataglyphis.vulkan.debug;
+import kataglyphis.vulkan.device;
+import kataglyphis.vulkan.gltf_loader;
+import kataglyphis.vulkan.model;
 import kataglyphis.vulkan.renderer;
 
 using namespace Kataglyphis::TestSupport::GoldenRender;
@@ -93,7 +98,7 @@ void renderEveryMode(EngineHarness &engine)
     engine.render_frames(WARMUP_FRAMES);
     renderer_vars.rasterizationMode = RasterizationMode::Deferred;
     engine.render_frames(SETTLE_FRAMES);
-    if (!engine.renderer->supportsHardwareRaytracing()) { return; }
+    if (!engine.renderer->tracesRays()) { return; }
     renderer_vars.raytracing = true;
     engine.render_frames(SETTLE_FRAMES);
     // One path per pixel and bounce: the frame's objects are measured, not its image.
@@ -176,6 +181,87 @@ TEST(Integration, EveryObjectOfARenderedFrameCarriesAName)
     collectUnnamedAllocations(map, allocations, unnamed);
     EXPECT_GT(allocations, 20U) << "the walk found almost no allocations, so it no longer reads VMA's map";
     for (const std::string &allocation : unnamed) { ADD_FAILURE() << "an unnamed allocation: " << allocation; }
+}
+
+// The backend creates its objects itself and names none, so a capture showed the editor's draws without a word.
+TEST(Integration, TheEditorsOwnObjectsCarryNames)
+{
+    SKIP_WITHOUT_GPU();
+
+    NameRecorder recorder;
+    const Kataglyphis::debug::ScopedObjectNameObserver observing(&recorder);
+    const ScopedModelOverride card(MASK_CARD_MODEL);
+    EngineHarness engine;
+    // The vertex and index buffers exist once the editor drew, and a font size's texture once it is needed.
+    engine.gui->setOverlayVisible(true);
+    engine.render_frames(SETTLE_FRAMES);
+    if (!Kataglyphis::debug::namesAvailable()) { GTEST_SKIP() << "no device loaded vkSetDebugUtilsObjectNameEXT"; }
+
+    std::set<std::pair<vk::ObjectType, std::string>> given;
+    for (const auto &[key, name] : recorder.recorded()) { given.emplace(key.first, name); }
+    const std::vector<std::pair<vk::ObjectType, std::string>> expected = {
+        { vk::ObjectType::eBuffer, "imgui vertices" },
+        { vk::ObjectType::eBuffer, "imgui indices" },
+        { vk::ObjectType::eBuffer, "imgui upload" },
+        { vk::ObjectType::eDeviceMemory, "imgui" },
+        { vk::ObjectType::eImage, "imgui texture" },
+        { vk::ObjectType::eImageView, "imgui texture" },
+        { vk::ObjectType::eSampler, "imgui linear" },
+        { vk::ObjectType::eSampler, "imgui nearest" },
+        { vk::ObjectType::eShaderModule, "imgui" },
+        { vk::ObjectType::eDescriptorSetLayout, "imgui" },
+        { vk::ObjectType::eDescriptorSet, "imgui" },
+        { vk::ObjectType::ePipelineLayout, "imgui layout" },
+        { vk::ObjectType::ePipeline, "imgui" },
+        { vk::ObjectType::eCommandPool, "imgui uploads" },
+        { vk::ObjectType::eCommandBuffer, "imgui uploads" },
+    };
+    for (const auto &[type, name] : expected) {
+        EXPECT_TRUE(given.contains({ type, name })) << "no " << vk::to_string(type) << " is called \"" << name << '"';
+    }
+}
+
+// Every mesh's buffers shared four names, so a capture could not tell which mesh a draw read.
+TEST(Integration, AMeshsBuffersAreNamedByItsPlaceInTheModel)
+{
+    SKIP_WITHOUT_GPU();
+
+    constexpr std::size_t kMeshes = 3;
+    const auto cubes = write_gltf_variant(
+      "Models/GltfTest/cube_textured.gltf", "kataglyphis_three_mesh_cube.gltf", [](nlohmann::json &gltf) {
+          const nlohmann::json primitive = gltf["meshes"][0]["primitives"][0];
+          for (std::size_t copy = 1; copy < kMeshes; ++copy) { gltf["meshes"][0]["primitives"].push_back(primitive); }
+      });
+    ASSERT_TRUE(cubes.has_value()) << "could not write the three-mesh cube";
+
+    const ScopedModelOverride rig(SHADOW_RIG_MODEL);
+    EngineHarness engine;
+    if (!Kataglyphis::debug::namesAvailable()) { GTEST_SKIP() << "no device loaded vkSetDebugUtilsObjectNameEXT"; }
+    const std::shared_ptr<Kataglyphis::VulkanDevice> device = engine.renderer->sharedDevice();
+    vk::CommandPoolCreateInfo pool_info{};
+    pool_info.flags = vk::CommandPoolCreateFlagBits::eResetCommandBuffer;
+    pool_info.queueFamilyIndex = static_cast<uint32_t>(device->getQueueFamilies().graphics_family);
+    auto [pool_result, pool] = device->getLogicalDevice().createCommandPoolUnique(pool_info);
+    ASSERT_EQ(pool_result, vk::Result::eSuccess);
+
+    NameRecorder recorder;
+    const Kataglyphis::debug::ScopedObjectNameObserver observing(&recorder);
+    Kataglyphis::GltfLoader loader(device, pool.get());
+    const std::shared_ptr<Kataglyphis::Model> model = loader.loadModel(cubes->string());
+    ASSERT_NE(model, nullptr) << "the three-mesh cube did not load";
+    ASSERT_EQ(model->getMeshCount(), kMeshes);
+    const auto names = recorder.recorded();
+    const auto name_of = [&names](vk::Buffer buffer) {
+        const auto named =
+          names.find({ vk::ObjectType::eBuffer, reinterpret_cast<std::uint64_t>(static_cast<VkBuffer>(buffer)) });
+        return named == names.end() ? std::string("nothing") : named->second;
+    };
+    for (std::size_t mesh = 0; mesh < kMeshes; ++mesh) {
+        const std::string index = std::to_string(mesh);
+        EXPECT_EQ(name_of(model->getMesh(mesh)->getVertexBuffer()), "mesh vertices " + index);
+        EXPECT_EQ(name_of(model->getMesh(mesh)->getIndexBuffer()), "mesh indices " + index);
+    }
+    model->cleanUp();
 }
 
 // The enhanced setDebugUtilsObjectNameEXT asserted on a failure, so a name the driver refused aborted a Debug build.

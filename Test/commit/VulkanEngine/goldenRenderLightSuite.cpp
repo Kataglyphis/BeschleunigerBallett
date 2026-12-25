@@ -893,7 +893,7 @@ bool frame_punctual_scene(EngineHarness &harness, PunctualMode mode, bool lightS
 {
     if (!frameCaptureAvailable(harness)) { return false; }
     const bool traced = mode == PunctualMode::Raytracing || mode == PunctualMode::PathTracing;
-    if (traced && !harness.renderer->supportsHardwareRaytracing()) { return false; }
+    if (traced && !harness.renderer->tracesRays()) { return false; }
     harness.camera->set_camera_position(glm::vec3(0.0F, 6.0F, 7.0F));
     harness.camera->set_orientation(-90.0F, -40.0F);
     harness.settings.scene.directional_light_radiance = 0.0F;
@@ -1044,7 +1044,7 @@ void expect_light_count_changes_without_a_drain(PunctualMode mode)
         harness.renderer->updateStateDueToUserInput(harness.settings, harness.feedback);
         EXPECT_EQ(harness.renderer->deviceIdleWaitCount(), drains) << "the move that changed the light count drained";
         EXPECT_GE(harness.renderer->retiredSceneResourceCount(), 1U) << "the move retired nothing behind its frames";
-        if (mode == PunctualMode::Raytracing) {
+        if (mode == PunctualMode::Raytracing && harness.renderer->supportsHardwareRaytracing()) {
             EXPECT_EQ(harness.renderer->topLevelBuildCount(), builds + 1U) << "the move did not build the TLAS again";
         }
         if (has_cubes) {
@@ -1650,7 +1650,7 @@ TEST(GoldenRender, BlendSlabCastsAnOpaqueShadowInEveryMode)
     };
     std::vector<Mode> modes = { Mode{ "forward", RasterizationMode::Forward, false, false },
         Mode{ "deferred", RasterizationMode::Deferred, false, false } };
-    if (harness.renderer->supportsHardwareRaytracing()) {
+    if (harness.renderer->tracesRays()) {
         modes.push_back(Mode{ "ray traced", RasterizationMode::Forward, true, false });
         modes.push_back(Mode{ "path traced", RasterizationMode::Forward, false, true });
     }
@@ -2042,7 +2042,7 @@ std::vector<SunEdgeMode> sun_edge_modes(const EngineHarness &harness)
 {
     std::vector<SunEdgeMode> modes = { SunEdgeMode{ "forward", RasterizationMode::Forward, false, false },
         SunEdgeMode{ "deferred", RasterizationMode::Deferred, false, false } };
-    if (harness.renderer->supportsHardwareRaytracing()) {
+    if (harness.renderer->tracesRays()) {
         modes.push_back(SunEdgeMode{ "ray traced", RasterizationMode::Forward, true, false });
         modes.push_back(SunEdgeMode{ "path traced", RasterizationMode::Forward, false, true });
     }

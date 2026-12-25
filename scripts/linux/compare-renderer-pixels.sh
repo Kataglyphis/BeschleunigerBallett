@@ -12,6 +12,7 @@ RUST_PROJECT_DIR="${RUST_PROJECT_DIR:-${REPO_ROOT}/third_party/OxidANT}"
 BUILD_DIR="build"
 OUT_DIR="logs/renderer-pixels"
 MODE="forward"
+VIEW=""
 # The golden harness's window, so both frames have one size.
 WIDTH=1200
 HEIGHT=768
@@ -21,14 +22,17 @@ require_frames=0
 
 usage() {
   cat <<'EOF'
-Usage: compare-renderer-pixels.sh [--mode MODE] [--build-dir DIR] [--out-dir DIR] [--skip-cpp] [--skip-rust] [--require-frames]
+Usage: compare-renderer-pixels.sh [--mode MODE] [--view FILE#NAME] [--build-dir DIR] [--out-dir DIR] [--skip-cpp]
+                                  [--skip-rust] [--require-frames]
 
 Renders Dinosaurs with the C++ golden harness (GoldenRender.RendersNonBlankFrame, through run-ctest.sh
 --virtual-display) and with OxidANT's headless_render from the golden's view, then grades both PNGs with
 compareRendererFrames:
 GoldenMetrics.hpp's structural verdict, then pixel by pixel, with the difference in difference.png (red: Rust is
 brighter, blue: C++ is). --mode is forward (the default), deferred, raytraced or pathtraced; both path tracers take
-64 samples per pixel. Every mode but forward keeps its frames in a folder of its name. A skipped renderer's frame already in --out-dir is graded as found.
+64 samples per pixel. --view leaves the golden's view for a saved view's camera and sun; the mode stays --mode's, and
+a relative FILE counts from the repo root. Every mode but forward keeps its frames in a folder of its name. A skipped
+renderer's frame already in --out-dir is graded as found.
 
 Exit codes, as Compare-RendererPixels.ps1's: 0 passed, 1 a check or a capture failed, 2 no frame at all (never a pass).
 --require-frames: a Vulkan device is there (CI's llvmpipe), so a missing frame fails, as the Windows lane fails
@@ -39,6 +43,7 @@ EOF
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --mode) MODE="${2:?--mode needs a value}"; shift 2 ;;
+    --view) VIEW="${2:?--view needs a value}"; shift 2 ;;
     --build-dir) BUILD_DIR="${2:?--build-dir needs a value}"; shift 2 ;;
     --out-dir) OUT_DIR="${2:?--out-dir needs a value}"; shift 2 ;;
     --skip-cpp) skip_cpp=1; shift ;;
@@ -52,6 +57,7 @@ done
 # Absolute: the captures run from the repo root and from OxidANT's directory.
 [[ "${BUILD_DIR}" == /* ]] || BUILD_DIR="${REPO_ROOT}/${BUILD_DIR}"
 [[ "${OUT_DIR}" == /* ]] || OUT_DIR="${REPO_ROOT}/${OUT_DIR}"
+[[ -z "${VIEW}" || "${VIEW}" == /* ]] || VIEW="${REPO_ROOT}/${VIEW}"
 case "${MODE}" in
   forward) ;;
   deferred|raytraced|pathtraced) OUT_DIR="${OUT_DIR}/${MODE}" ;;
@@ -68,7 +74,8 @@ grader="${BUILD_DIR}/compareRendererFrames"
 capture_cpp() {
   info "== C++/Vulkan (golden harness, RendersNonBlankFrame) =="
   # A coverage build's profile goes beside the frames, not into the repo root the suite runs from.
-  KATAGLYPHIS_GRADED_FRAME_PNG="${cpp_png}" KATAGLYPHIS_GRADED_FRAME_MODE="${MODE}" LLVM_PROFILE_FILE="${OUT_DIR}/cpp-%p.profraw" \
+  KATAGLYPHIS_GRADED_FRAME_PNG="${cpp_png}" KATAGLYPHIS_GRADED_FRAME_MODE="${MODE}" \
+    KATAGLYPHIS_FRAME_VIEW="${VIEW}" LLVM_PROFILE_FILE="${OUT_DIR}/cpp-%p.profraw" \
     bash "${SCRIPT_DIR}/run-ctest.sh" --virtual-display --build-dir "${BUILD_DIR}" \
     -- -R '^GoldenRender\.RendersNonBlankFrame$' --no-tests=error
 }
@@ -89,6 +96,8 @@ capture_rust() {
   if [[ "$(uname -m)" == aarch64 ]]; then vector_width=(LP_NATIVE_VECTOR_WIDTH=128 MESA_SHADER_CACHE_DISABLE=true); fi
   # The golden's view, post and sun, so the means compare the renderers: frame_golden_view and the harness's settings.
   local -a golden_view=(--eye "0,6,26" --yaw -90 --pitch -10 --fov 45 --near 0.1 --far 150 --plain-post --sun-size 0)
+  # Before --mode, as a later option goes over the view's.
+  if [[ -n "${VIEW}" ]]; then golden_view+=(--view "${VIEW}"); fi
   golden_view+=(--mode "${MODE}")
   # RendersNonBlankFrame's GRADED_SAMPLES and the engine's default bounce cap.
   if [[ "${MODE}" == pathtraced ]]; then golden_view+=(--samples 64 --bounces 8); fi

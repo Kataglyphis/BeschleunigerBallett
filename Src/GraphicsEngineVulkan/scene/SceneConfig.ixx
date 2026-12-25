@@ -23,6 +23,8 @@ int addModelRowForTesting(const std::string &path);
 void removeModelRowForTesting(std::string_view path);
 // OxidANT's library tooltip: the path, the credit when known, and the double-click unless the row is loaded.
 std::string libraryRowTooltip(std::string_view path, std::string_view credit, bool loaded);
+// A display name without the shared Models/ prefix; its suffix, so .data() stays null-terminated.
+std::string_view belowModelsFolder(std::string_view displayName);
 std::string resolveModelPath(const std::string &relativeModelPath);
 std::string_view defaultModelRelativePath();
 // The library row holding relativePath, or -1 when none does: nothing loaded, or a path the scan does not list.

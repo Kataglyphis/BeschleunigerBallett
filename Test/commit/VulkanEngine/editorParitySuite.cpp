@@ -204,6 +204,8 @@ TEST(LoadNoticeUnit, TheLoadLinesAreOxidantsForTheFilesStem)
     EXPECT_EQ(
       Kataglyphis::loadParsingText("Models/GltfTest/two_primitives.gltf"), "Loading two_primitives  \xC2\xB7  parsing");
     EXPECT_EQ(Kataglyphis::loadParsingText("/abs/Dinosaurs/dinosaurs.obj"), "Loading dinosaurs  \xC2\xB7  parsing");
+    EXPECT_EQ(Kataglyphis::loadUploadingText("Models/GltfTest/two_primitives.gltf"),
+      "Loading two_primitives  \xC2\xB7  uploading");
     EXPECT_EQ(Kataglyphis::loadFailedText("Models/broken.gltf", "EOF while parsing a value at line 1 column 12"),
       "Could not load broken: EOF while parsing a value at line 1 column 12");
     // A dropped name no code page holds arrives as a path, whose stem the bridge reads as UTF-8.
@@ -547,6 +549,14 @@ TEST(FlySpeedUnit, TheSpeedSetsTheCamerasTravelPerSecond)
         EXPECT_NEAR(glm::length(camera.get_camera_position() - start), speed, speed * 1e-4F)
           << "a second of W at " << speed << " units per second";
     }
+}
+
+// A row of the library leaves out the folder that all of them share.
+TEST(ModelNameUnit, ALibraryRowLeavesOutTheModelsFolder)
+{
+    EXPECT_EQ(sceneConfig::belowModelsFolder("Models/Dinosaurs/dinosaurs"), "Dinosaurs/dinosaurs");
+    EXPECT_EQ(sceneConfig::belowModelsFolder("Models\\Dinosaurs/dinosaurs"), "Dinosaurs/dinosaurs");
+    EXPECT_EQ(sceneConfig::belowModelsFolder("Scenes/Models/a"), "Scenes/Models/a");
 }
 
 // OxidANT's library tooltip, a_tooltip_names_the_path_the_credit_and_the_double_click, word for word.

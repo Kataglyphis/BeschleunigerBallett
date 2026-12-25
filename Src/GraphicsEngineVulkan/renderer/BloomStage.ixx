@@ -7,6 +7,8 @@ module;
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
+#include "renderer/FrameRetireQueue.hpp"
+
 export module kataglyphis.vulkan.bloom_stage;
 
 import kataglyphis.vulkan.buffer;
@@ -24,7 +26,11 @@ constexpr vk::Extent2D postHalfExtent(vk::Extent2D extent)
         extent.height / 2U > 0U ? extent.height / 2U : 1U };
 }
 
-// A one-off submit that clears `images` to `color` and leaves them for fragment reads, before any pass writes them.
+// Clears `images` to `color` and leaves them for fragment reads, before any pass writes them.
+void recordClearToShaderRead(vk::CommandBuffer commandBuffer,
+  std::span<const vk::Image> images,
+  vk::ClearColorValue color);
+// The same through a submit of its own, which it waits for.
 void clearToShaderRead(const std::shared_ptr<VulkanDevice> &device,
   vk::CommandPool commandPool,
   std::span<const vk::Image> images,
@@ -41,17 +47,16 @@ class BloomStage
     BloomStage(const BloomStage &) = delete;
     BloomStage &operator=(const BloomStage &) = delete;
 
-    // The pool records the one-off clear that leaves both targets sampleable and black before any frame blooms.
+    // `commandBuffer` takes the clear that leaves both targets sampleable and black before any frame blooms.
     void init(const std::shared_ptr<VulkanDevice> &in_device,
       VulkanSwapChain *swap_chain,
-      vk::CommandPool commandPool,
-      vk::Extent2D sceneExtent);
-    // The targets at half the scene extent, the bright pass's sets and buffers at the swapchain's image count.
-    void recreateFrameResources(vk::CommandPool commandPool, vk::Extent2D sceneExtent);
-    // The bright pass's inputs for one swapchain image but the clouds: its HDR target and the exposure buffer.
-    void bindInputs(uint32_t imageIndex, vk::ImageView hdrView, vk::Buffer exposure);
-    // The clouds in `cloudLayout`, apart, as a clouds switch rewrites them alone: bindInputs also writes shared sets.
-    void bindClouds(uint32_t imageIndex, vk::ImageView cloudView, vk::ImageLayout cloudLayout);
+      vk::CommandBuffer commandBuffer,
+      vk::Extent2D pictureExtent,
+      vk::Buffer in_exposure);
+    // The targets at half the picture's extent, the bright pass's sets and buffers at the swapchain's image count.
+    void recreateFrameResources(const RetireSink &retire, vk::CommandBuffer commandBuffer, vk::Extent2D pictureExtent);
+    // The bright pass's inputs for one swapchain image, whose last frame must be done: the HDR target and the clouds.
+    void bindInputs(uint32_t imageIndex, vk::ImageView hdrView, vk::ImageView cloudView, vk::ImageLayout cloudLayout);
     void shaderHotReload();
 
     // Leaves the blurred result in eShaderReadOnlyOptimal for post's fragment shader.
@@ -75,6 +80,8 @@ class BloomStage
 
     vk::Extent2D extent{};
     uint32_t imageCount{ 0 };
+    // The exposure stage's, one for good.
+    vk::Buffer exposure{};
     std::unique_ptr<Kataglyphis::Texture> output{};
     std::unique_ptr<Kataglyphis::Texture> scratch{};
     std::vector<VulkanBuffer> uniforms{};
@@ -87,7 +94,7 @@ class BloomStage
     vk::Pipeline blurHorizontalPipeline{};
     vk::Pipeline blurVerticalPipeline{};
 
-    void createFrameResources(vk::CommandPool commandPool, vk::Extent2D sceneExtent);
+    void createFrameResources(vk::CommandBuffer commandBuffer, vk::Extent2D pictureExtent);
     void releaseFrameResources();
     void createPipelines();
     void destroyPipelines();

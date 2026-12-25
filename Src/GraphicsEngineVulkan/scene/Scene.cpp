@@ -109,6 +109,12 @@ void Scene::startModelParse(std::string modelPath, bool replacesScene)
 
 bool Scene::isModelLoadPending() const { return modelLoadPending; }
 
+bool Scene::isModelParsed() const
+{
+    return modelLoadPending && !queuedReplacePath.has_value() && pendingModelParse.isFinished()
+           && pendingModelParse.wasSuccessful();
+}
+
 std::string_view Scene::pendingModelLoadPath() const
 {
     if (!modelLoadPending) { return {}; }
@@ -159,6 +165,7 @@ bool Scene::pollModelLoad(const std::shared_ptr<VulkanDevice> &device, vk::Comma
         model_list.clear();
         object_descriptions.clear();
         loadedModelPath.clear();
+        picked.reset();
     }
     const std::optional<uint32_t> model_index = add_model(new_model);
     if (model_index) {
