@@ -332,6 +332,27 @@ TEST(SceneConfigUnit, ScanSkipsAModelWhoseNameTheCodePageCannotHold)
     }
 }
 
+// The library's row and its tooltip are Dear ImGui text, which is UTF-8; the path beside them keeps the narrow name.
+TEST(SceneConfigUnit, AModelsRowAndTooltipAreUtf8)
+{
+    const Kataglyphis::TestSupport::ScopedTempDir root("scan-umlaut-model-name");
+    ASSERT_FALSE(root.path().empty()) << "could not create a temp folder";
+    const std::filesystem::path relative = std::filesystem::path("Models") / std::filesystem::path(u8"\u00fcber.gltf");
+    const std::optional<std::string> narrow = Kataglyphis::Shared::narrowPath(relative);
+    if (!narrow.has_value()) { GTEST_SKIP() << "this code page has no umlaut"; }
+    std::filesystem::create_directories(root.path() / "Models");
+    std::ofstream(root.path() / relative).close();
+
+    const auto result = sceneConfig::scanModelsUnder(root.path());
+    ASSERT_EQ(result.paths.size(), 1U);
+    EXPECT_EQ(result.paths.front(), *narrow);
+    ASSERT_EQ(result.displayNames.size(), 1U);
+    EXPECT_EQ(result.displayNames.front(),
+      "Models/\xC3\xBC"
+      "ber");
+    EXPECT_EQ(sceneConfig::libraryRowTooltip(*narrow, {}, true), Kataglyphis::Shared::utf8PathText(relative));
+}
+
 TEST(CameraSceneConfigUnit, ModelMatrixIsIdentityInEveryConfiguration)
 {
     // Identity in every build configuration, asserted directly so neither can regress silently.

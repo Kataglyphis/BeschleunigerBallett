@@ -249,8 +249,8 @@ pwsh -ExecutionPolicy Bypass -File .\scripts\windows\Build-Windows-Container.ps1
   `_FORTIFY_SOURCE`. `Build-Windows.ps1` runs `Assert-PeHardening` over every `.exe` and `.dll` of the
   portable bundle (ASLR, DEP, high-entropy VA, CFG).
 - Every package installs the third-party licence texts under `share/licenses/BeschleunigerBallett/`.
-  `licenses/third-party-licenses.txt` maps each shipped library to its original file; GSL's and abseil's
-  come from their FetchContent checkouts. A new linked library or shipped asset needs its row in the same
+  `licenses/third-party-licenses.txt` maps each shipped library to its original file; abseil's
+  comes from its FetchContent checkout. A new linked library or shipped asset needs its row in the same
   change.
 - The bridge's crate texts come from the hub's `stage-cargo-licenses.py` with OxidANT's reviewed policy
   (`cmake/CargoLicenses.cmake`). Never write a notice for a crate that lacks one: add the original text
@@ -262,7 +262,7 @@ pwsh -ExecutionPolicy Bypass -File .\scripts\windows\Build-Windows-Container.ps1
 ### Linux release packages
 
 The DEB layout gate requires the complete project `LICENSE` in `/usr/share/licenses/BeschleunigerBallett/`,
-every third-party text listed in `licenses/third-party-licenses.txt` beside it, GSL's and abseil's,
+every third-party text listed in `licenses/third-party-licenses.txt` beside it, abseil's,
 and the C++ bridge's crate texts with their `manifest.json` ([licences](LICENSES-README.md#what-every-package-ships)).
 It does not inventory the C and C++ runtime the package carries for older hosts.
 
@@ -297,7 +297,7 @@ The Windows release workflow can produce an MSIX package. It is signed when a PF
 When MSIX creation is selected, packaging failures are fatal.
 
 The build compares the bundle with the source of each license text: the project's, the Crytek Sponza CC BY 3.0 text and
-its provenance notice, every mapped third-party text, GSL's, abseil's and each crate's. ANTfrastructure's driver then
+its provenance notice, every mapped third-party text, abseil's and each crate's. ANTfrastructure's driver then
 reads the finished ZIP, MSI, setup and MSIX and wants every text of the bundle in each.
 
 CI fetches the certificate over WebDAV instead of committing it. The "Build, test, package (x64)" job of `.github/workflows/windows-x64.yml` sets `WEBDAV_HOSTNAME`, `WEBDAV_USERNAME`, `WEBDAV_PASSWORD` and `REMOTE_BASE_PATH` from secrets. With them `Build-Windows.ps1` drives ANTfrastructure's `third_party/ANTfrastructure/windows/scripts/certificates/download_webdav_files.py` through the `WindowsWebDav.Common` module (`--extension .pfx`). Generating and importing certificates: ANTfrastructure `third_party/ANTfrastructure/windows/scripts/certificates/README.md`.

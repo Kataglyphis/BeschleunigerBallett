@@ -1,6 +1,7 @@
 #include "fuzztest/fuzztest.h"
 #include "gtest/gtest.h"
 #include <cstddef>
+#include <cstdint>
 #include <string>
 
 // An example function we want to fuzz test
@@ -26,3 +27,9 @@ void ReversingAndAppendingCreatesPalindrome(const std::string &input)
 }
 
 FUZZ_TEST(PalindromeFuzzTest, ReversingAndAppendingCreatesPalindrome);
+
+TEST(MyTestSuite, OnePlustTwoIsTwoPlusOne) { EXPECT_EQ(1 + 2, 2 + 1); }
+
+// In 64 bits: two ints can overflow an int sum, which UBSan rightly stops under ctest.
+void IntegerAdditionCommutes(int a, int b) { EXPECT_EQ(std::int64_t{ a } + b, std::int64_t{ b } + a); }
+FUZZ_TEST(MyTestSuite, IntegerAdditionCommutes);

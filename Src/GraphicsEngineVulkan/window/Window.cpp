@@ -19,6 +19,7 @@ module;
 module kataglyphis.vulkan.window;
 
 import kataglyphis.shared.frontend.window_input_callbacks;
+import kataglyphis.shared.util.utf8_path;
 
 using namespace Kataglyphis::Frontend;
 // GLFW Callback functions
@@ -192,9 +193,7 @@ void Window::drop_callback(GLFWwindow *window, int count, const char **paths)
 {
     auto *the_window = static_cast<Window *>(glfwGetWindowUserPointer(window));
     for (int index = 0; index < count; ++index) {
-        // GLFW hands over UTF-8, which a narrow path would read in the Windows code page.
-        const std::string_view utf8(paths[index]);
-        the_window->dropped_paths.emplace_back(std::u8string(utf8.begin(), utf8.end()));
+        the_window->dropped_paths.push_back(Kataglyphis::Shared::pathFromUtf8(paths[index]));
     }
 }
 

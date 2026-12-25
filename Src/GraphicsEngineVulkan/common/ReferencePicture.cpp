@@ -12,6 +12,8 @@
 
 #include "oxidant_bridge/reference.h"
 
+import kataglyphis.shared.util.utf8_path;
+
 namespace Kataglyphis {
 
 namespace reference = kataglyphis::oxidant::reference;
@@ -33,9 +35,8 @@ auto saveRadianceHdr(const std::filesystem::path &path,
             rgb.push_back(glm::unpackHalf1x16(static_cast<std::uint16_t>(rgba16f[at] | (rgba16f[at + 1U] << 8U))));
         }
     }
-    const std::u8string name = path.u8string();
-    const std::vector<std::uint8_t> bytes(name.begin(), name.end());
-    return std::string(reference::save_hdr({ bytes.data(), bytes.size() }, width, height, { rgb.data(), rgb.size() }));
+    const std::vector<std::uint8_t> name = Shared::utf8PathBytes(path);
+    return std::string(reference::save_hdr({ name.data(), name.size() }, width, height, { rgb.data(), rgb.size() }));
 }
 
 }// namespace Kataglyphis

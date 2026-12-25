@@ -110,23 +110,16 @@
 		},
 		{
 			"name": "x64-ClangCL-Windows-RelWithDebInfo",
-			"inherits": "kataglyphis-windows-relwithdebinfo-clang-cl",
-			"cacheVariables": {
-				"myproject_ENABLE_COVERAGE": "OFF"
-			}
+			"inherits": "kataglyphis-windows-relwithdebinfo-clang-cl"
 		},
 		{
 			"name": "x64-ClangCL-Windows-Profile",
-			"inherits": "kataglyphis-windows-profile-clang-cl",
-			"cacheVariables": {
-				"myproject_ENABLE_COVERAGE": "OFF"
-			}
+			"inherits": "kataglyphis-windows-profile-clang-cl"
 		},
 		{
 			"name": "x64-ClangCL-Windows-Debug",
 			"inherits": "kataglyphis-windows-debug-clang-cl",
 			"cacheVariables": {
-				"myproject_ENABLE_COVERAGE": "OFF",
 				"CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
 			}
 		},
@@ -137,7 +130,6 @@
 			"binaryDir": "${sourceDir}/build-clangcl-asan/",
 			"installDir": "${sourceDir}/build-clangcl-asan/",
 			"cacheVariables": {
-				"myproject_ENABLE_COVERAGE": "OFF",
 				"CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
 				"myproject_ENABLE_SANITIZER_THREAD": "OFF",
 				"myproject_ENABLE_SANITIZER_ADDRESS": "ON",
@@ -146,10 +138,7 @@
 		},
 		{
 			"name": "x64-ClangCL-Windows-Release",
-			"inherits": "kataglyphis-windows-release-clang-cl",
-			"cacheVariables": {
-				"myproject_ENABLE_COVERAGE": "OFF"
-			}
+			"inherits": "kataglyphis-windows-release-clang-cl"
 		}
 	],
 	"buildPresets": [

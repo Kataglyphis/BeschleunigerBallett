@@ -1,18 +1,5 @@
-# The pins of Abseil, googletest, GSL and Corrosion are the hub's.
+# The pins of Abseil, googletest and Corrosion are the hub's.
 include(FamilyDependencies)
-
-function(_myproject_collect_targets_recursive dir out_var)
-  get_property(_dir_targets DIRECTORY "${dir}" PROPERTY BUILDSYSTEM_TARGETS)
-  set(_targets ${_dir_targets})
-
-  get_property(_subdirs DIRECTORY "${dir}" PROPERTY SUBDIRECTORIES)
-  foreach(_subdir IN LISTS _subdirs)
-    _myproject_collect_targets_recursive("${_subdir}" _subdir_targets)
-    list(APPEND _targets ${_subdir_targets})
-  endforeach()
-
-  set(${out_var} "${_targets}" PARENT_SCOPE)
-endfunction()
 
 function(_myproject_add_system_interface_library target)
   add_library(${target} INTERFACE)
@@ -29,24 +16,6 @@ endfunction()
 
 function(_myproject_force_cache_string variable value description)
   set(${variable} "${value}" CACHE STRING "${description}" FORCE)
-endfunction()
-
-function(_myproject_collect_external_targets out_var)
-  _myproject_collect_targets_recursive("${CMAKE_CURRENT_BINARY_DIR}" _external_targets)
-  set(${out_var} "${_external_targets}" PARENT_SCOPE)
-endfunction()
-
-function(_myproject_set_msvc_runtime_if_linkable target runtime_library)
-  if(NOT TARGET "${target}")
-    return()
-  endif()
-
-  get_target_property(_target_type "${target}" TYPE)
-  if(_target_type STREQUAL "INTERFACE_LIBRARY")
-    return()
-  endif()
-
-  set_property(TARGET "${target}" PROPERTY MSVC_RUNTIME_LIBRARY "${runtime_library}")
 endfunction()
 
 function(_myproject_resolve_kompute_vulkan_version out_var)
@@ -123,19 +92,6 @@ set(BUILD_TESTING OFF)
 FetchContent_MakeAvailable(abseil-cpp)
 set(BUILD_TESTING "${BUILD_TESTING_OLD}")
 
-if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang"
-   AND MSVC
-   AND myproject_ENABLE_SANITIZER_ADDRESS)
-  # Abseil overrides the MSVC runtime selection in its own CMakeLists.
-  # Force it back to /MD so its STL mode matches the rest of the Windows ASan build.
-  _myproject_collect_external_targets(_external_targets)
-  foreach(_external_target IN LISTS _external_targets)
-    if(_external_target MATCHES "^absl_")
-      _myproject_set_msvc_runtime_if_linkable("${_external_target}" "MultiThreadedDLL")
-    endif()
-  endforeach()
-endif()
-
 if(BUILD_TESTING)
   # include google test to project
   kataglyphis_declare_dependencies(googletest)
@@ -152,12 +108,6 @@ _myproject_set_cache_bool(BENCHMARK_INSTALL_DOCS OFF "Disable benchmark testing 
 _myproject_set_cache_bool(BENCHMARK_ENABLE_INSTALL OFF "Disable benchmark install to avoid overwriting vendor install.")
 _myproject_set_cache_bool(BENCHMARK_USE_BUNDLED_GTEST OFF "Disable the bundled GTest usage.")
 
-if(myproject_DISABLE_EXCEPTIONS)
-  _myproject_force_cache_bool(BENCHMARK_ENABLE_EXCEPTIONS OFF "Disable benchmark exceptions to match project configuration.")
-else()
-  _myproject_force_cache_bool(BENCHMARK_ENABLE_EXCEPTIONS ON "Enable benchmark exceptions to match project configuration.")
-endif()
-
 # SYSTEM, like the suites' other foreign headers: the perf suite builds with the project's warnings.
 add_subdirectory(GOOGLE_BENCHMARK SYSTEM)
 
@@ -165,9 +115,6 @@ kataglyphis_fuzztest_enabled(_myproject_fuzz)
 if(_myproject_fuzz)
   kataglyphis_add_fuzztest("${CMAKE_CURRENT_SOURCE_DIR}/FUZZTEST")
 endif()
-
-kataglyphis_declare_dependencies(GSL)
-FetchContent_MakeAvailable(GSL)
 
 # set all glfw dependencies
 _myproject_force_cache_bool(GLFW_BUILD_DOCS OFF "")
@@ -187,6 +134,10 @@ _myproject_add_system_interface_library(vma VULKAN_MEMORY_ALLOCATOR/include)
 add_subdirectory(GLFW SYSTEM)
 
 _myproject_force_cache_bool(SPDLOG_NO_EXCEPTIONS ON "Disable SPDLOG exceptions (required when exceptions are disabled globally)")
+if(WIN32)
+  # A user folder may have a name that the ANSI code page cannot hold, and the log file lies below it.
+  _myproject_force_cache_bool(SPDLOG_WCHAR_FILENAMES ON "Open SPDLOG's files by their wide names")
+endif()
 
 # SYSTEM: their headers' 124 and 12 GCC warnings (job 135983570345) are not this project's (hub CON295 (c)).
 add_subdirectory(SPDLOG SYSTEM)

@@ -14,7 +14,7 @@ module;
 #include <utility>
 #include <vector>
 
-#include "shared/util/environment.hpp"
+#include "environment.hpp"
 #include "spdlog/spdlog.h"
 
 module kataglyphis.vulkan.scene_config;
@@ -40,25 +40,26 @@ auto resolveModelPath(const std::string &relativeModelPath) -> std::string
     const std::filesystem::path current_path = std::filesystem::current_path(filesystem_error);
     if (filesystem_error) { return relativeModelPath; }
 
-    const std::optional<std::string> narrow_current = Kataglyphis::Shared::narrowPath(current_path);
-    if (!narrow_current.has_value()) {
-        spdlog::warn("The working directory '{}' is not representable in the ANSI code page; the model stays relative.",
-          Kataglyphis::Shared::utf8PathText(current_path));
-        return relativeModelPath;
-    }
-    return (std::filesystem::path(*narrow_current + RELATIVE_RESOURCE_PATH) / relativeModelPath).string();
+    std::filesystem::path candidate = current_path;
+    candidate += RELATIVE_RESOURCE_PATH;
+    candidate /= relativeModelPath;
+    if (const auto narrow = Kataglyphis::Shared::narrowPath(candidate); narrow.has_value()) { return *narrow; }
+    spdlog::warn("The working directory '{}' is not representable in the ANSI code page; the model stays relative.",
+      Kataglyphis::Shared::utf8PathText(current_path));
+    return relativeModelPath;
 }
 
 namespace {
     auto findResourcesBasePath() -> std::filesystem::path { return Kataglyphis::Shared::resourcesRootOrEmpty(); }
 
+    // UTF-8, as Dear ImGui reads text; the path itself keeps the narrow name the loaders take.
     auto computeModelDisplayName(const std::string &relativePath) -> std::string
     {
         const std::filesystem::path path(relativePath);
-        std::string display = path.stem().string();
+        std::string display = Kataglyphis::Shared::utf8PathText(path.stem());
         const std::filesystem::path parent = path.parent_path();
         if (parent.has_relative_path() && parent != "." && !parent.empty()) {
-            display = parent.string() + "/" + display;
+            display = Kataglyphis::Shared::utf8PathText(parent) + "/" + display;
         }
         return display;
     }
@@ -97,7 +98,7 @@ auto scanModelsUnder(const std::filesystem::path &resourcesRoot) -> ModelScanRes
     for (; !ec && it != end; it.increment(ec)) {
         std::error_code entry_ec;
         if (!it->is_regular_file(entry_ec) || entry_ec) { continue; }
-        if (!Kataglyphis::isSupportedModelPath(Kataglyphis::Shared::utf8PathText(it->path()))) { continue; }
+        if (!Kataglyphis::isSupportedModelPath(it->path())) { continue; }
 
         std::error_code rel_ec;
         const std::filesystem::path rel = std::filesystem::relative(it->path(), resourcesRoot, rel_ec);
@@ -174,7 +175,7 @@ void removeModelRowForTesting(std::string_view path)
 
 auto libraryRowTooltip(std::string_view path, std::string_view credit, bool loaded) -> std::string
 {
-    std::string text(path);
+    std::string text = Kataglyphis::Shared::utf8PathText(path);
     if (!credit.empty()) {
         text += '\n';
         text += credit;
@@ -191,9 +192,9 @@ auto modelIndexOf(std::span<const std::string> availablePaths, std::string_view 
     const auto normalised = [](std::string_view path) {
         std::string slashed(path);
         std::replace(slashed.begin(), slashed.end(), '\\', '/');
-        return std::filesystem::path(slashed).lexically_normal().generic_string();
+        return std::filesystem::path(slashed).lexically_normal();
     };
-    const std::string wanted = normalised(relativePath);
+    const std::filesystem::path wanted = normalised(relativePath);
     for (size_t i = 0; i < availablePaths.size(); ++i) {
         if (normalised(availablePaths[i]) == wanted) { return static_cast<int>(i); }
     }

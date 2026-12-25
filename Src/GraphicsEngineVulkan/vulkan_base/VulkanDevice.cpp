@@ -5,17 +5,19 @@ module;
 
 #include "common/ExtensionSupport.hpp"
 #include "common/Utilities.hpp"
+#include "environment.hpp"
+#include "file_read.hpp"
 #include "scene/TextureFit.hpp"
-#include "shared/util/environment.hpp"
+#include "shared/util/CacheFile.hpp"
 #include "spdlog/spdlog.h"
 #include "vulkan_base/PhysicalDeviceChoices.hpp"
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
-#include <fstream>
 #include <limits>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -24,6 +26,7 @@ module;
 module kataglyphis.vulkan.device;
 
 import kataglyphis.shared.util.resource_paths;
+import kataglyphis.shared.util.utf8_path;
 import kataglyphis.vulkan.adapter_choices;
 import kataglyphis.vulkan.debug;
 import kataglyphis.vulkan.upload_route;
@@ -40,6 +43,9 @@ auto pipelineCacheFilePath() -> std::filesystem::path
     if (!directory.has_value()) { return {}; }
     return *directory / "kataglyphis_pipeline.cache";
 }
+
+// Far more than a driver writes for these pipelines: only a damaged file is larger, and it must not fill the memory.
+constexpr std::uintmax_t kMaxPipelineCacheBytes = std::uintmax_t{ 256 } * 1024U * 1024U;
 
 }// namespace
 
@@ -87,25 +93,13 @@ void Kataglyphis::VulkanDevice::create_pipeline_cache()
     const std::filesystem::path cache_file = pipelineCacheFilePath();
     if (cache_file.empty()) {
         spdlog::warn("No per-user cache directory (HOME/LOCALAPPDATA unset); the pipeline cache is not kept.");
-    }
-
-    std::error_code file_error;
-    if (!cache_file.empty() && std::filesystem::exists(cache_file, file_error) && !file_error) {
-        std::ifstream cache_stream(cache_file, std::ios::binary | std::ios::ate);
-        if (cache_stream) {
-            const std::streamsize cache_size = cache_stream.tellg();
-            if (cache_size > 0) {
-                initial_data.resize(static_cast<std::size_t>(cache_size));
-                cache_stream.seekg(0, std::ios::beg);
-                if (!cache_stream.read(initial_data.data(), cache_size)) {
-                    spdlog::warn("Failed to read pipeline cache file '{}'; starting with an empty pipeline cache.",
-                      cache_file.string());
-                    initial_data.clear();
-                }
-            }
+    } else if (antfrastructure::file_read::file_exists(cache_file)) {
+        if (auto saved = Shared::readCacheFile(cache_file, kMaxPipelineCacheBytes); saved.has_value()) {
+            initial_data = std::move(*saved);
         } else {
-            spdlog::warn(
-              "Could not open pipeline cache file '{}'; starting with an empty pipeline cache.", cache_file.string());
+            spdlog::warn("The pipeline cache file '{}' is unreadable or over {} bytes; starting with an empty cache.",
+              Shared::utf8PathText(cache_file),
+              kMaxPipelineCacheBytes);
         }
     }
 
@@ -119,7 +113,7 @@ void Kataglyphis::VulkanDevice::create_pipeline_cache()
     if (cache_result != vk::Result::eSuccess && !initial_data.empty()) {
         // Stale on-disk data (say, after a driver update) must never be fatal: retry once empty.
         spdlog::warn("Creating the pipeline cache from '{}' failed (result {}); retrying with an empty cache.",
-          cache_file.string(),
+          Shared::utf8PathText(cache_file),
           static_cast<int>(cache_result));
         pipeline_cache_create_info.initialDataSize = 0;
         pipeline_cache_create_info.pInitialData = nullptr;
@@ -136,10 +130,12 @@ void Kataglyphis::VulkanDevice::create_pipeline_cache()
     pipeline_cache = created;
     debug::nameObject(logical_device, pipeline_cache, "pipeline cache");
     if (initial_data.empty()) {
-        spdlog::info("Created an empty Vulkan pipeline cache (no cache file at '{}').", cache_file.string());
-    } else {
         spdlog::info(
-          "Created Vulkan pipeline cache seeded with {} bytes from '{}'.", initial_data.size(), cache_file.string());
+          "Created an empty Vulkan pipeline cache (no cache file at '{}').", Shared::utf8PathText(cache_file));
+    } else {
+        spdlog::info("Created Vulkan pipeline cache seeded with {} bytes from '{}'.",
+          initial_data.size(),
+          Shared::utf8PathText(cache_file));
     }
 }
 
@@ -153,23 +149,14 @@ void Kataglyphis::VulkanDevice::save_and_destroy_pipeline_cache()
     const bool cache_data_ok = cache_data_result == vk::Result::eSuccess;
     const std::filesystem::path cache_file = pipelineCacheFilePath();
     if (cache_data_ok && !cache_bytes.empty() && !cache_file.empty()) {
-        std::error_code dir_error;
-        std::filesystem::create_directories(cache_file.parent_path(), dir_error);
-        if (dir_error) {
-            spdlog::warn("Could not create pipeline cache directory '{}': {}. Pipeline cache not persisted.",
-              cache_file.parent_path().string(),
-              dir_error.message());
+        const std::string failure =
+          Shared::writeCacheFile(cache_file, std::as_bytes(std::span(cache_bytes.data(), cache_bytes.size())));
+        if (failure.empty()) {
+            spdlog::info("Persisted Vulkan pipeline cache ({} bytes) to '{}'.",
+              cache_bytes.size(),
+              Shared::utf8PathText(cache_file));
         } else {
-            std::ofstream cache_stream(cache_file, std::ios::binary | std::ios::trunc);
-            if (cache_stream
-                && cache_stream.write(reinterpret_cast<const char *>(cache_bytes.data()),
-                  static_cast<std::streamsize>(cache_bytes.size()))) {
-                spdlog::info(
-                  "Persisted Vulkan pipeline cache ({} bytes) to '{}'.", cache_bytes.size(), cache_file.string());
-            } else {
-                spdlog::warn(
-                  "Failed to write pipeline cache file '{}'. Pipeline cache not persisted.", cache_file.string());
-            }
+            spdlog::warn("Pipeline cache not persisted to '{}': {}.", Shared::utf8PathText(cache_file), failure);
         }
     } else if (cache_data_result != vk::Result::eSuccess) {
         spdlog::warn("vkGetPipelineCacheData failed (result {}). Pipeline cache not persisted.",

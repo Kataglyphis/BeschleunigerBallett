@@ -27,11 +27,11 @@
 
 
 #include "common/SceneUboMarshal.hpp"
+#include "environment.hpp"
 #include "oxidant_bridge/frame_math.h"
 #include "oxidant_bridge/gltf.h"
 #include "oxidant_bridge/settings.h"
 #include "scene/light/punctual_light/TileLightGrid.hpp"
-#include "shared/util/environment.hpp"
 
 import kataglyphis.vulkan.camera;
 import kataglyphis.vulkan.scene_config;
