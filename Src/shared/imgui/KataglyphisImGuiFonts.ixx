@@ -5,6 +5,7 @@ module;
 #include <imgui.h>
 
 #include "../util/InstallPaths.hpp"
+#include "../util/utf8_path.hpp"
 
 export module kataglyphis.shared.imgui.fonts;
 
@@ -47,7 +48,7 @@ inline auto addKataglyphisFontIfAvailable(ImFontAtlas *fonts, const std::filesys
 {
     std::error_code ec;
     if (!std::filesystem::exists(fontPath, ec) || ec) { return nullptr; }
-    return fonts->AddFontFromFileTTF(fontPath.string().c_str(), sizePixels);
+    return fonts->AddFontFromFileTTF(antfrastructure::utf8_paths::utf8_text(fontPath).c_str(), sizePixels);
 }
 
 // The installed tree beside the executable first; the working directory only finds a source tree.

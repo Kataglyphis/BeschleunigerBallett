@@ -125,6 +125,10 @@ VSync is on by default (Fifo); the golden harness turns it off.
   allocation calls, `x = vkCheck(device.createX(info), "msg")` unwraps a `ResultValue`, and
   `vkCheck(result, "msg")` checks a bare result (`Src/GraphicsEngineVulkan/common/Utilities.hpp`). Both log
   and abort. `ASSERT_VULKAN` is retired.
+- A path becomes text through `Src/shared/util/utf8_path.hpp` or its module (`Shared::utf8PathText`), because
+  the log, Dear ImGui and OxidANT read UTF-8. Never call `path::string()`: on Windows it is the ANSI code
+  page, and a name that page cannot hold ends the program. `quality-report.toml` refuses the call. Open a
+  file by the path itself. A model's path is a narrow name (`narrowPath`), since its loaders take one.
 - Build graphics pipelines with `kataglyphis.vulkan.pipeline_builder`, naming the pass's attachment
   formats (`setRenderingFormats`, `setViewMask`). Never hand-roll a create-info chain.
 - Every pass uses dynamic rendering (`Src/GraphicsEngineVulkan/common/RenderingHelper.hpp`) and sync2

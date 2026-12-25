@@ -187,6 +187,10 @@ _myproject_add_system_interface_library(vma VULKAN_MEMORY_ALLOCATOR/include)
 add_subdirectory(GLFW SYSTEM)
 
 _myproject_force_cache_bool(SPDLOG_NO_EXCEPTIONS ON "Disable SPDLOG exceptions (required when exceptions are disabled globally)")
+if(WIN32)
+  # A user folder may have a name that the ANSI code page cannot hold, and the log file lies below it.
+  _myproject_force_cache_bool(SPDLOG_WCHAR_FILENAMES ON "Open SPDLOG's files by their wide names")
+endif()
 
 # SYSTEM: their headers' 124 and 12 GCC warnings (job 135983570345) are not this project's (hub CON295 (c)).
 add_subdirectory(SPDLOG SYSTEM)

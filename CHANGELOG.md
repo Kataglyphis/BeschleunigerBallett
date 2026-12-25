@@ -19,6 +19,16 @@ the GitHub releases themselves.
 - Clang compiles `vulkan.hpp` once, as a header module (`Src/VulkanHeaderModule`). As text it counted anew in each of 49
   modules, and the units that import the renderer ran out of clang-cl's 2 GB of source locations (run 51508797544).
 
+### Fixed (2026-12-25, folders with any name on Windows)
+
+- **The program starts for an account whose folder name the system's code page cannot hold.** The log file opened by its
+  narrow name, before the crash handler was in place, so the program ended without a message. spdlog now opens its files by
+  their wide names.
+- Shaders, fonts and `--check_resources` work in such a folder too: the file readers and `resolveSpirvPath` take the path
+  itself.
+- Every path in the log, the editor and the startup notice is UTF-8 from `utf8_path.hpp`. An umlaut in a model's name
+  showed as a broken character. A row in `quality-report.toml` refuses `path::string()` in `Src/`.
+
 ### Added (2026-12-24, specular anti-aliasing)
 
 - **Highlights no longer sparkle on small or distant round and bumpy surfaces** in the forward and the deferred path. The

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# quality-report.toml's throwing_filesystem_calls row on a planted tree; run-lint-gates.sh grades the real Src/.
+# quality-report.toml's two pattern rows on a planted tree; run-lint-gates.sh grades the real Src/.
 set -u
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -15,7 +15,7 @@ cp "${here}/../../../quality-report.toml" "${work}/" || exit 1
 mkdir -p "${work}/Src/engine" || exit 1
 git -C "${work}" init -q || exit 1
 
-# Usage: grade LINE; the row's verdict on a tree whose one source under a nested Src/ directory holds LINE.
+# Usage: grade LINE; the rows' verdict on a tree whose one source under a nested Src/ directory holds LINE.
 grade() {
   printf 'void load() {\n  %s\n}\n' "$1" > "${work}/Src/engine/load.cpp"
   git -C "${work}" add -A
@@ -31,6 +31,18 @@ done
 t_case 'the error_code overloads and a default-constructed end iterator pass'
 for call in 'std::filesystem::create_directories(dir, ec);' 'std::filesystem::directory_iterator it(root, ec);' \
   'auto cwd = std::filesystem::current_path(ec);' 'const std::filesystem::directory_iterator end;'; do
+  t_assert_rc 0 grade "${call}"
+done
+
+t_case 'a path as text in the ANSI code page fails the lint gates'
+for call in 'spdlog::info("Saved {}", path.string());' 'out << it->path().string();' 'open(path->string());' \
+  'auto text = path.generic_string();'; do
+  t_assert_rc 1 grade "${call}"
+done
+
+t_case 'a UTF-8 or wide name and a plain string pass'
+for call in 'auto text = Shared::utf8PathText(path);' 'auto text = path.u8string();' 'open(path.wstring());' \
+  'open(path.native());' 'return std::string();'; do
   t_assert_rc 0 grade "${call}"
 done
 

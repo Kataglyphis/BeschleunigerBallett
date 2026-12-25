@@ -176,6 +176,14 @@
     "why": "A throwing std::filesystem overload in Src/ must fail the lint gates, not be counted."
   },
   {
+    "id": "lint.narrow-path-text-limit",
+    "target": "quality-report.toml",
+    "find": "pattern = '(\\.|->)(generic_)?string\\(\\)'",
+    "replace": "pattern = '\\.string\\(\\)'",
+    "test": "bash scripts/linux/tests/test-filesystem-pattern.sh",
+    "why": "path::string() is the ANSI code page on Windows and ends the program for a name it cannot hold; the arrow and generic_string() do the same."
+  },
+  {
     "id": "gpu-timing.restart-arms-load-frame",
     "target": "Src/GraphicsEngineVulkan/renderer/GpuTimingExportTotals.hpp",
     "find": "        slice_holds_load.assign(slice_holds_load.size(), false);\n        load_frame_pending = true;",

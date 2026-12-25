@@ -37,10 +37,19 @@ auto resolveFromWorkingDirectory(std::string_view relative)
 
 }// namespace
 
-TEST(FileReaderUnit, FileExistsFalseForMissingPath)
+TEST(FileReaderUnit, AMissingPathReadsAsNothing)
 {
     const auto missing = fresh_path("filereader-missing", ".txt");
-    EXPECT_FALSE(fileExists(missing.string()));
+    EXPECT_FALSE(fileExists(missing));
+    EXPECT_TRUE(readTextFile(missing).empty());
+    EXPECT_TRUE(readBinaryFile(missing).empty());
+}
+
+TEST(FileReaderUnit, AFolderReadsAsNothing)
+{
+    const ScopedTempDir dir("filereader-dir");
+    EXPECT_TRUE(readTextFile(dir.path()).empty());
+    EXPECT_TRUE(readBinaryFile(dir.path()).empty());
 }
 
 TEST(FileReaderUnit, FileExistsFalseNotCrashForUnstattablePath)
@@ -50,18 +59,6 @@ TEST(FileReaderUnit, FileExistsFalseNotCrashForUnstattablePath)
     const std::string unstattable = (std::filesystem::temp_directory_path() / overlong_component).string();
 
     EXPECT_FALSE(fileExists(unstattable));
-}
-
-TEST(FileReaderUnit, ReadTextFileEmptyForMissingPath)
-{
-    const auto missing = fresh_path("filereader-missing", ".txt");
-    EXPECT_TRUE(readTextFile(missing.string()).empty());
-}
-
-TEST(FileReaderUnit, ReadTextFileEmptyForDirectoryPath)
-{
-    const ScopedTempDir dir("filereader-text-dir");
-    EXPECT_TRUE(readTextFile(dir.path().string()).empty());
 }
 
 // Opening a DOS device name such as "con" on Windows attaches the console and blocks the reader forever.
@@ -106,18 +103,6 @@ TEST(FileReaderUnit, ReadersRefuseCharacterDevicesInsteadOfBlocking)
 }
 #endif
 
-TEST(FileReaderUnit, ReadBinaryFileEmptyForMissingPath)
-{
-    const auto missing = fresh_path("filereader-missing", ".bin");
-    EXPECT_TRUE(readBinaryFile(missing.string()).empty());
-}
-
-TEST(FileReaderUnit, ReadBinaryFileEmptyForDirectoryPath)
-{
-    const ScopedTempDir dir("filereader-binary-dir");
-    EXPECT_TRUE(readBinaryFile(dir.path().string()).empty());
-}
-
 TEST(FileReaderUnit, ReadBinaryFileRoundTripsEmbeddedNulAndCrlfBytes)
 {
     const std::vector<char> contents = { 'A', '\0', '\r', '\n', 'B', '\r', '\n', '\0' };
@@ -151,13 +136,25 @@ TEST(FileReaderUnit, ReadTextFilePreservesEmbeddedNulByte)
     EXPECT_EQ(text, expected) << "embedded NUL byte was dropped or truncated by a text-mode read";
 }
 
-TEST(FileReaderUnit, GetBaseDirSlashOnly) { EXPECT_EQ(getBaseDir("a/b/c.txt"), "a/b"); }
+// An installed tree below a user folder that no ANSI code page holds: the readers take the path, never its narrow name.
+TEST(FileReaderUnit, ReadersOpenAFileInAFolderTheCodePageCannotHold)
+{
+    const ScopedTempDir dir(std::filesystem::path(u8"filereader-\U0001F600"));
+    const std::filesystem::path file = dir.path() / "shader.spv";
+    ASSERT_TRUE(antfrastructure::temp_files::write_file(file, "abc"));
 
-TEST(FileReaderUnit, GetBaseDirBackslashOnly) { EXPECT_EQ(getBaseDir("a\\b\\c.txt"), "a\\b"); }
+    EXPECT_TRUE(fileExists(file));
+    EXPECT_EQ(readBinaryFile(file), (std::vector<char>{ 'a', 'b', 'c' }));
+    EXPECT_EQ(readTextFile(file), "abc\n");
+}
 
-TEST(FileReaderUnit, GetBaseDirMixedSeparators) { EXPECT_EQ(getBaseDir("a/b\\c.txt"), "a/b"); }
-
-TEST(FileReaderUnit, GetBaseDirNoSeparatorReturnsEmpty) { EXPECT_TRUE(getBaseDir("c.txt").empty()); }
+TEST(FileReaderUnit, GetBaseDirCutsAtTheLastSeparatorOfEitherKind)
+{
+    EXPECT_EQ(getBaseDir("a/b/c.txt"), "a/b");
+    EXPECT_EQ(getBaseDir("a\\b\\c.txt"), "a\\b");
+    EXPECT_EQ(getBaseDir("a/b\\c.txt"), "a/b");
+    EXPECT_TRUE(getBaseDir("c.txt").empty());
+}
 
 // Texture::loadTextureData is static and device-free, so it is tested here rather than in a GPU suite.
 TEST(TextureLoadUnit, FailedDecodeZeroesAllOutputs)

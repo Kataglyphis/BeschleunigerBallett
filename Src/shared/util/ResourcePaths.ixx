@@ -105,8 +105,9 @@ inline auto userLogDirectory() -> std::optional<std::filesystem::path>
 inline auto workingDirectoryRoots(const std::filesystem::path &cwd) -> std::vector<std::filesystem::path>
 {
     std::vector<std::filesystem::path> roots;
-    std::filesystem::path build_relative =
-      std::filesystem::path(cwd.string() + RELATIVE_RESOURCE_PATH).lexically_normal();
+    std::filesystem::path build_relative = cwd;
+    build_relative += RELATIVE_RESOURCE_PATH;
+    build_relative = build_relative.lexically_normal();
     if (!build_relative.has_filename()) { build_relative = build_relative.parent_path(); }
     roots.push_back(build_relative.parent_path());
     // A miss then costs one probe per Resources directory instead of one per ancestor.

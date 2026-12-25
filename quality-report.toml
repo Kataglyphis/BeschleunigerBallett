@@ -13,3 +13,13 @@ unit = "lines"
 pattern = '(std::filesystem|\bfs)::((exists|absolute|canonical|weakly_canonical|proximate|relative|is_directory|is_regular_file|is_empty|is_symlink|create_directory|create_directories|file_size|hard_link_count|last_write_time|remove|remove_all|read_symlink|status|symlink_status|space|(recursive_)?directory_iterator(\s+\w+)?)\([^,()]*\)|(current_path|temp_directory_path)\(\s*\))'
 include = ["Src/*"]
 max = 0
+
+[[metric]]
+name = "narrow_path_text"
+kind = "pattern"
+unit = "lines"
+# On Windows path::string() is the ANSI code page, and a name that page cannot hold ends the program.
+pattern = '(\.|->)(generic_)?string\(\)'
+include = ["Src/*"]
+exclude = ["Src/shared/util/utf8_path.hpp"]
+max = 0

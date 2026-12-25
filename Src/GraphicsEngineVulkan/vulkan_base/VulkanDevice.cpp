@@ -24,6 +24,7 @@ module;
 module kataglyphis.vulkan.device;
 
 import kataglyphis.shared.util.resource_paths;
+import kataglyphis.shared.util.utf8_path;
 import kataglyphis.vulkan.adapter_choices;
 import kataglyphis.vulkan.debug;
 import kataglyphis.vulkan.upload_route;
@@ -99,13 +100,13 @@ void Kataglyphis::VulkanDevice::create_pipeline_cache()
                 cache_stream.seekg(0, std::ios::beg);
                 if (!cache_stream.read(initial_data.data(), cache_size)) {
                     spdlog::warn("Failed to read pipeline cache file '{}'; starting with an empty pipeline cache.",
-                      cache_file.string());
+                      Shared::utf8PathText(cache_file));
                     initial_data.clear();
                 }
             }
         } else {
-            spdlog::warn(
-              "Could not open pipeline cache file '{}'; starting with an empty pipeline cache.", cache_file.string());
+            spdlog::warn("Could not open pipeline cache file '{}'; starting with an empty pipeline cache.",
+              Shared::utf8PathText(cache_file));
         }
     }
 
@@ -119,7 +120,7 @@ void Kataglyphis::VulkanDevice::create_pipeline_cache()
     if (cache_result != vk::Result::eSuccess && !initial_data.empty()) {
         // Stale on-disk data (say, after a driver update) must never be fatal: retry once empty.
         spdlog::warn("Creating the pipeline cache from '{}' failed (result {}); retrying with an empty cache.",
-          cache_file.string(),
+          Shared::utf8PathText(cache_file),
           static_cast<int>(cache_result));
         pipeline_cache_create_info.initialDataSize = 0;
         pipeline_cache_create_info.pInitialData = nullptr;
@@ -136,10 +137,12 @@ void Kataglyphis::VulkanDevice::create_pipeline_cache()
     pipeline_cache = created;
     debug::nameObject(logical_device, pipeline_cache, "pipeline cache");
     if (initial_data.empty()) {
-        spdlog::info("Created an empty Vulkan pipeline cache (no cache file at '{}').", cache_file.string());
-    } else {
         spdlog::info(
-          "Created Vulkan pipeline cache seeded with {} bytes from '{}'.", initial_data.size(), cache_file.string());
+          "Created an empty Vulkan pipeline cache (no cache file at '{}').", Shared::utf8PathText(cache_file));
+    } else {
+        spdlog::info("Created Vulkan pipeline cache seeded with {} bytes from '{}'.",
+          initial_data.size(),
+          Shared::utf8PathText(cache_file));
     }
 }
 
@@ -157,18 +160,19 @@ void Kataglyphis::VulkanDevice::save_and_destroy_pipeline_cache()
         std::filesystem::create_directories(cache_file.parent_path(), dir_error);
         if (dir_error) {
             spdlog::warn("Could not create pipeline cache directory '{}': {}. Pipeline cache not persisted.",
-              cache_file.parent_path().string(),
+              Shared::utf8PathText(cache_file.parent_path()),
               dir_error.message());
         } else {
             std::ofstream cache_stream(cache_file, std::ios::binary | std::ios::trunc);
             if (cache_stream
                 && cache_stream.write(reinterpret_cast<const char *>(cache_bytes.data()),
                   static_cast<std::streamsize>(cache_bytes.size()))) {
-                spdlog::info(
-                  "Persisted Vulkan pipeline cache ({} bytes) to '{}'.", cache_bytes.size(), cache_file.string());
+                spdlog::info("Persisted Vulkan pipeline cache ({} bytes) to '{}'.",
+                  cache_bytes.size(),
+                  Shared::utf8PathText(cache_file));
             } else {
-                spdlog::warn(
-                  "Failed to write pipeline cache file '{}'. Pipeline cache not persisted.", cache_file.string());
+                spdlog::warn("Failed to write pipeline cache file '{}'. Pipeline cache not persisted.",
+                  Shared::utf8PathText(cache_file));
             }
         }
     } else if (cache_data_result != vk::Result::eSuccess) {

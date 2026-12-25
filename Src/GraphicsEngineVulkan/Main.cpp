@@ -28,7 +28,6 @@
 #include "spdlog/common.h"
 #include "spdlog/logger.h"
 #include "spdlog/sinks/base_sink.h"
-#include "spdlog/sinks/basic_file_sink.h"
 #include "spdlog/sinks/stdout_color_sinks.h"
 #include "spdlog/spdlog.h"
 #include <string>
@@ -45,6 +44,7 @@ extern char **environ;
 #endif
 
 // After the includes: GCC 16 redefines the standard library when a textual include follows an import that has it.
+import kataglyphis.shared.util.utf8_path;
 import kataglyphis.vulkan.adapter_choices;
 import kataglyphis.vulkan.app;
 import kataglyphis.vulkan.command_line;
@@ -129,7 +129,7 @@ auto openLogFile(std::string &problem) -> std::filesystem::path
     const std::filesystem::path file =
       *directory / (std::string(Kataglyphis::Shared::kApplicationDirectoryName) + ".log");
     if (error || !std::ofstream(file, std::ios::app)) {
-        problem = "cannot write " + file.string();
+        problem = "cannot write " + Kataglyphis::Shared::utf8PathText(file);
         return {};
     }
     return file;
@@ -153,9 +153,7 @@ void initialize_logging()
 
     std::string problem;
     log_file_path = openLogFile(problem);
-    if (!log_file_path.empty()) {
-        sinks.push_back(std::make_shared<spdlog::sinks::basic_file_sink_mt>(log_file_path.string(), true));
-    }
+    if (!log_file_path.empty()) { sinks.push_back(Kataglyphis::logFileSink(log_file_path)); }
 
     auto logger = std::make_shared<spdlog::logger>("GraphicsEngineVulkan", sinks.begin(), sinks.end());
     logger->set_level(kKeptLevel);
@@ -163,7 +161,8 @@ void initialize_logging()
     logger->set_pattern("[%Y-%m-%d %H:%M:%S.%e] [%^%l%$] %v");
     spdlog::set_default_logger(logger);
     if (!problem.empty()) { spdlog::warn("Logging to the console only: {}", problem); }
-    spdlog::info("Logger initialized ({}).", log_file_path.empty() ? std::string("no file") : log_file_path.string());
+    spdlog::info("Logger initialized ({}).",
+      log_file_path.empty() ? std::string("no file") : Kataglyphis::Shared::utf8PathText(log_file_path));
 }
 
 #if defined(_WIN32)
