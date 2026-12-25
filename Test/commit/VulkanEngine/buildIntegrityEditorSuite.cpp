@@ -388,7 +388,7 @@ TEST(BuildIntegrity, GpuTimingMatchesTheRustRenderersTaxonomy)
     ASSERT_GE(rust_names.size(), 10U) << "parsed only " << rust_names.size() << " Rust pass names - the scan broke";
 
     // The C++ renderer's own scopes; other passes carry Rust's name for the same work. Rust poses in vertex shaders.
-    static const std::set<std::string> kCppOnly = { "Post", "CloudUpsample", "Pose" };
+    static const std::set<std::string> kCppOnly = { "Post", "CloudUpsample", "Pose", "TracedOcclusion" };
     for (const char *name : FrontendShared::GPU_TIMED_PASS_EXPORT_NAMES) {
         if (kCppOnly.contains(name)) {
             EXPECT_FALSE(rust_names.contains(name)) << name << " is a Rust pass too: drop it from kCppOnly";
@@ -496,6 +496,41 @@ TEST(BuildIntegrity, PostSettingsTakeTheRustRenderersDefaultsAndRanges)
     EXPECT_EQ(FrontendShared::sanitizePostSetting(-std::numeric_limits<float>::infinity(), -4.0F, 4.0F, 0.5F), 0.5F);
     EXPECT_EQ(FrontendShared::sanitizePostSetting(9.0F, -4.0F, 4.0F, 0.5F), 4.0F);
     EXPECT_EQ(FrontendShared::sanitizePostSetting(-1.5F, -4.0F, 4.0F, 0.5F), -1.5F);
+}
+
+// Rays replace the maps and SSAO only where they can run and only when asked; the editor says why not elsewhere.
+TEST(BuildIntegrity, TracedShadowsAndAoAreOffUntilPickedAndSayWhatTheyNeed)
+{
+    namespace FrontendShared = Kataglyphis::VulkanRendererInternals::FrontendShared;
+    using FrontendShared::RasterizationMode;
+    FrontendShared::GUIRendererSharedVars vars{};
+    EXPECT_FALSE(vars.traced_shadows);
+    EXPECT_FALSE(vars.traced_ao);
+    EXPECT_EQ(FrontendShared::frameTracedRays(vars), 1U);
+    vars.traced_rays_per_pixel = -3;
+    EXPECT_EQ(FrontendShared::frameTracedRays(vars), 1U);
+    vars.traced_rays_per_pixel = 1000;
+    EXPECT_EQ(FrontendShared::frameTracedRays(vars), static_cast<unsigned>(FrontendShared::kMaxTracedRaysPerPixel));
+
+    EXPECT_EQ(FrontendShared::tracedOcclusionHint(true, 0, RasterizationMode::Deferred), nullptr);
+    const auto hint = [](bool rays, int mode, RasterizationMode path) {
+        const char *text = FrontendShared::tracedOcclusionHint(rays, mode, path);
+        return std::string(text != nullptr ? text : "");
+    };
+    EXPECT_NE(hint(false, 0, RasterizationMode::Deferred).find("hardware ray tracing"), std::string::npos);
+    EXPECT_NE(hint(true, 0, RasterizationMode::Forward).find("deferred"), std::string::npos);
+    EXPECT_NE(hint(true, 2, RasterizationMode::Deferred).find("path tracing"), std::string::npos);
+
+    const auto gui = readFileText(repoRoot() / "Src" / "GraphicsEngineVulkan" / "gui" / "GUI.cpp");
+    ASSERT_TRUE(gui.has_value()) << "could not read GUI.cpp";
+    // Each pick stands between a disabled block that asks for the reason and its end.
+    for (const char *pick : { "##shadow_source", "##occlusion_source" }) {
+        const std::size_t row = gui->find(pick);
+        ASSERT_NE(row, std::string::npos) << "the editor has no " << pick;
+        const std::size_t block = gui->rfind("studioBeginDisabled(", row);
+        ASSERT_NE(block, std::string::npos);
+        EXPECT_EQ(gui->compare(block, 40, "studioBeginDisabled(no_rays != nullptr);"), 0) << pick << " is never greyed";
+    }
 }
 
 // The tonemapper pick is OxidANT's: its names in the editor's order, tonemappers.slang's indices and its defaults.

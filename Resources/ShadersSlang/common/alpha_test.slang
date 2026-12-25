@@ -4,7 +4,7 @@ import material_fetch;
 import material_rules;
 import material_textures;
 
-// glTF MASK alpha test shared by raytrace.rahit.slang and path_tracing.slang's ray-query loop (no any-hit stage).
+// glTF MASK alpha test shared by raytrace.rahit.slang, bvh_rays.slang and the ray queries, which have no any-hit stage.
 
 // True when the hit is a MASK material whose alpha falls below its cutoff; OPAQUE and BLEND never are.
 bool ray_hit_masked_out(ObjectDescription obj, uint primitiveID, float2 bary)
@@ -42,4 +42,22 @@ bool ray_hit_masked_out(ObjectDescription obj, uint primitiveID, float2 bary)
     }
 
     return material_masked_out(material, sampledAlpha);
+}
+
+// Commits every candidate a MASK cut-out keeps: with no any-hit stage, a ray query alpha-tests its candidates here.
+void commit_unmasked_candidates(inout RayQuery<0> query)
+{
+    while (query.Proceed())
+    {
+        if (query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE)
+        {
+            uint candidateObjIndex = query.CandidateInstanceID() + query.CandidateGeometryIndex();
+            ObjectDescription candidateObj = fetch_object_description(candidateObjIndex);
+            if (!ray_hit_masked_out(candidateObj, query.CandidatePrimitiveIndex(),
+                query.CandidateTriangleBarycentrics()))
+            {
+                query.CommitNonOpaqueTriangleHit();
+            }
+        }
+    }
 }

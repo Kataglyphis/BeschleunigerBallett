@@ -1845,7 +1845,6 @@ void look_closely(EngineHarness &harness)
 // Under the sun alone a card sends what the vectors' layered_direct gives, and without its layers something else.
 void expect_the_vectors_lobes(const char *file_name, const std::vector<std::string> &names)
 {
-    SKIP_WITHOUT_GPU();
     const std::vector<LayeredCase> cases = layered_cases(names);
     ASSERT_EQ(cases.size(), names.size()) << "a case left OxidANT's layered_brdf.json";
     std::vector<nlohmann::json> materials;
@@ -1899,6 +1898,7 @@ void expect_the_vectors_lobes(const char *file_name, const std::vector<std::stri
 // Clearcoat and sheen: each lobe over what the layers above it leave, in every mode as the vectors have it.
 TEST(GoldenRender, ACoatAndASheenAddTheirOwnLobesUnderTheSunInEveryMode)
 {
+    SKIP_WITHOUT_GPU();
     expect_the_vectors_lobes("kataglyphis_coats_and_sheens.gltf",
       { "a rough coat over gold",
         "seeded layers 2",
@@ -1911,6 +1911,7 @@ TEST(GoldenRender, ACoatAndASheenAddTheirOwnLobesUnderTheSunInEveryMode)
 // Anisotropy: the round highlight is three times as bright here, and a turned or mirrored stretch differs again.
 TEST(GoldenRender, AStretchedHighlightFollowsItsRotationInEveryMode)
 {
+    SKIP_WITHOUT_GPU();
     expect_the_vectors_lobes("kataglyphis_stretched_highlights.gltf",
       { "brushed steel",
         "brushed steel, turned by a third of a circle",
@@ -2060,6 +2061,9 @@ TEST(GoldenRender, DeferredDrawsLayeredSurfacesAsForwardDoes)
         // Drawn by indirect calls, whose fragments find their material through entry points of their own.
         std::vector<float> forward_culled;
         std::vector<float> deferred_culled;
+        // Beside the rays that light deferred's other surfaces, and without any occlusion.
+        std::vector<float> deferred_traced;
+        std::vector<float> deferred_open;
     };
     const auto draw = [&write_scene](const char *file_name, bool layered) -> std::optional<Frames> {
         const auto scene = write_scene(file_name, layered);
@@ -2071,6 +2075,7 @@ TEST(GoldenRender, DeferredDrawsLayeredSurfacesAsForwardDoes)
         ScopedValidationErrorCounter validation_errors;
         set_sun(harness.settings.scene, glm::normalize(glm::vec3(0.4F, 0.5F, 0.8F)));
         harness.settings.renderer.ssao_strength = 0.7F;
+        harness.settings.renderer.ssao_radius = 1.0F;
         harness.camera->set_camera_position(glm::vec3(0.0F, 0.0F, 4.5F));
         harness.camera->set_orientation(-90.0F, 0.0F);
         auto &renderer_vars = harness.useForwardRaster();
@@ -2090,6 +2095,15 @@ TEST(GoldenRender, DeferredDrawsLayeredSurfacesAsForwardDoes)
             frames.forward_culled = capture(RasterizationMode::Forward, true);
             frames.deferred_culled = capture(RasterizationMode::Deferred, true);
         }
+        if (layered && harness.feedback.offersTracedOcclusion) {
+            renderer_vars.traced_shadows = true;
+            renderer_vars.traced_ao = true;
+            frames.deferred_traced = capture(RasterizationMode::Deferred, false);
+            renderer_vars.traced_shadows = false;
+            renderer_vars.traced_ao = false;
+            renderer_vars.ssao_strength = 0.0F;
+            frames.deferred_open = capture(RasterizationMode::Deferred, false);
+        }
         EXPECT_FALSE(harness.renderer->hasDeviceLost());
         EXPECT_EQ(validation_errors.errorCount(), 0) << file_name << " logged a validation error";
         return frames;
@@ -2106,9 +2120,27 @@ TEST(GoldenRender, DeferredDrawsLayeredSurfacesAsForwardDoes)
     EXPECT_LT(off, 0.002) << "deferred draws the layered surfaces unlike forward";
     EXPECT_LT(plain_off, 0.002) << "the paths differ without layers already";
     EXPECT_GT(layers, 0.2) << "the layers hardly show, so the test measures nothing";
-    if (layered->forward_culled.empty()) { return; }
-    EXPECT_EQ(differing_share(layered->forward, layered->forward_culled), 0.0) << "forward's indirect draws differ";
-    EXPECT_EQ(differing_share(layered->deferred, layered->deferred_culled), 0.0) << "deferred's indirect draws differ";
+    if (!layered->forward_culled.empty()) {
+        EXPECT_EQ(differing_share(layered->forward, layered->forward_culled), 0.0) << "forward's indirect draws differ";
+        EXPECT_EQ(differing_share(layered->deferred, layered->deferred_culled), 0.0)
+          << "deferred's indirect draws differ";
+    }
+    if (layered->deferred_traced.empty()) { return; }
+    // Black but where the layers show: the rays light the other surfaces, whose picture may change.
+    const auto on_layers = [&](std::vector<float> frame) {
+        for (std::size_t i = 0; i + 3U < frame.size(); i += 4U) {
+            float change = 0.0F;
+            for (std::size_t c = i; c < i + 3U; ++c) {
+                change = std::max(change, std::abs(layered->deferred[c] - plain->deferred[c]));
+            }
+            if (change < 0.01F) { std::fill_n(frame.begin() + static_cast<std::ptrdiff_t>(i), 4, 0.0F); }
+        }
+        return frame;
+    };
+    const std::vector<float> with_maps = on_layers(layered->deferred);
+    EXPECT_GT(differing_share(with_maps, on_layers(layered->deferred_open)), 0.0) << "SSAO does not reach the layers";
+    EXPECT_EQ(differing_share(with_maps, on_layers(layered->deferred_traced)), 0.0)
+      << "layered surfaces lose SSAO or their shadows beside the traced ones";
 }
 
 // Every texture paid a staging buffer and a fence-waited submit of its own; a model's now share the staging ring's one.

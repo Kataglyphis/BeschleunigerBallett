@@ -112,6 +112,9 @@ inline auto gbufferBindings() -> LayoutBindings
         bindings.push_back(
           layoutBinding(binding, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eFragment));
     }
+    // The traced occlusion's shares, or a few unused bytes in their place.
+    bindings.push_back(layoutBinding(
+      GBUFFER_OCCLUSION_BINDING, vk::DescriptorType::eStorageBuffer, 1, vk::ShaderStageFlagBits::eFragment));
     return bindings;
 }
 

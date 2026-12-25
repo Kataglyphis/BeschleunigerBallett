@@ -110,6 +110,15 @@
       ]
     },
     {
+      "_comment": "The rays of the traced shadows and occlusion, before OxidANT's tracer/occlusion_passes.slang (SPIR-V only).",
+      "file": "raytracing/occlusion_rays.slang",
+      "entry": "occlusion_rays_main",
+      "stage": "compute",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
       "_comment": "Compute noise volume (SPIR-V only).",
       "file": "compute/noise_volume.slang",
       "entry": "noise_main",
