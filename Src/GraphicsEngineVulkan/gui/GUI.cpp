@@ -1927,7 +1927,9 @@ void GUI::renderDebugLineRows()
         }
         endStudioProperties();
     }
-    if (sets != 0 && displayedRenderMode() != 0) { mutedWrappedText("The traced modes show no lines."); }
+    if (hasLines(sets, DebugLineSet::CullingFrustum) && displayedRenderMode() != 0) {
+        mutedWrappedText("The traced modes cull nothing, so nothing is left out.");
+    }
 }
 
 // Rust's ADAPTER section, every physical device listed: Use restarts the program on one, as Rust's viewer does.

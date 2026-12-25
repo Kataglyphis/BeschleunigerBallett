@@ -678,36 +678,6 @@ TEST(GoldenRender, ATracedModeRastersADebugView)
     EXPECT_FALSE(harness.renderer->hasDeviceLost());
 }
 
-// The lines go into the rasteriser's pass, so a traced picture stays as it is and the editor says why.
-TEST(GoldenRender, ATracedFrameHasNoDebugLines)
-{
-    SKIP_WITHOUT_GPU();
-
-    const ScopedModelOverride rig(SHADOW_RIG_MODEL);
-    EngineHarness harness;
-    SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
-    auto &renderer_vars = harness.useForwardRaster();
-    renderer_vars.raytracing = true;
-    harness.render_frames(WARMUP_FRAMES);
-    uint32_t width = 0;
-    uint32_t height = 0;
-    const std::vector<uint8_t> traced = harness.capture_frame(width, height);
-    ASSERT_FALSE(traced.empty());
-    ASSERT_EQ(harness.gui->displayedRenderMode(), 1);
-    ASSERT_TRUE(harness.capture_frame(width, height) == traced) << "the trace is not settled";
-    const ScopedValidationErrorCounter validation;
-    // Every bit, also those of no switch.
-    renderer_vars.debug_lines = 0xFF;
-    EXPECT_TRUE(harness.capture_frame(width, height) == traced) << "the lines changed a traced picture";
-    renderer_vars.raytracing = false;
-    const std::vector<uint8_t> lined = harness.capture_frame(width, height);
-    renderer_vars.debug_lines = 0;
-    EXPECT_FALSE(harness.capture_frame(width, height) == lined) << "the raster frame had no line either";
-    EXPECT_EQ(validation.errorCount(), 0) << "the lines behind a trace raised a validation error";
-    EXPECT_FALSE(harness.renderer->hasDeviceLost());
-}
-
 // F5 swaps the path-tracing kernel for another estimator, so its samples must not average into the old mean.
 TEST(GoldenRender, ShaderHotReloadRestartsThePathTracedMean)
 {

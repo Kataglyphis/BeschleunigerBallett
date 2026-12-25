@@ -52,9 +52,9 @@ own shadow rays. The
 RT mode skips both too. For the clouds, which march to the scene depth, the
 kernel also traces one ray through each pixel centre and writes that primary
 hit's NDC depth to `tracedDepth` (`TRACED_DEPTH_IMAGE_BINDING`, `FAR_DEPTH` on a
-miss); see [`clouds.md`](clouds.md). That ray runs only while clouds are on
-(the push constants' `trace_cloud_depth`, set from the frame's
-`clouds_enabled`); until 2026-11 every frame paid for it. It is the first
+miss); see [`clouds.md`](clouds.md). That ray runs only while clouds or debug
+lines are on (the push constants' `keeps_depth`, which the renderer sets for
+each frame); until 2026-11 every frame paid for it. It is the first
 sample's first loop pass (`PathDepth`), not a traversal of its own: each kernel
 has one closest-hit and one shadow-ray call site, because SwiftShader inlines a
 whole traversal per call site. OxidANT's `cs_path_trace` fell from 8640 to 7443
