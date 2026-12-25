@@ -29,6 +29,10 @@ Every package (DEB, TGZ, AppImage, ZIP, MSI, NSIS, MSIX) installs these under
   links and of Dear ImGui's fonts, as `licenses/third-party-licenses.txt` maps them;
   `cmake/ThirdPartyLicenses.cmake` installs that list and fails the configure on a
   missing or empty source. Abseil's comes from its FetchContent checkout.
+- `third_party/gcc-runtime/` and `third_party/glibc/`, in the Linux packages only: the texts of the C and C++ runtime
+  that they carry for older hosts. `licenses/linux-runtime.json` names both by their `id` in ANTfrastructure's
+  [license catalogue](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/native-license-catalogue.md).
+  `check-deb-layout.sh` refuses a bundled library without a row there.
 - `cargo/`: the original texts of every crate in `kataglyphis_cxx_bridge`'s normal graph
   for the Rust target Corrosion builds, plus any text OxidANT's policy adds to a crate for
   code it follows (meshoptimizer's with `kataglyphis_assets`), with a `manifest.json` of
@@ -38,12 +42,11 @@ Every package (DEB, TGZ, AppImage, ZIP, MSI, NSIS, MSIX) installs these under
   `policy source SHA-256 mismatch`; re-checkout `third_party/OxidANT/LICENSE`.
 
 Dear ImGui carries no texts for its fonts, so `licenses/fonts/` holds the ones each
-font's name table names, copied unchanged; `licenses/imgui-fonts.NOTICE` records each
-font's copyright, its license and the source and SHA-256 of every text. The Sponza scene's
+font's name table names, copied unchanged. The Apache text is the one of the hub's license catalogue.
+`licenses/imgui-fonts.NOTICE` records each font's copyright, its license and the source and SHA-256 of every text. The Sponza scene's
 texts sit beside the model. The skybox, AssetANT's `kloofendal_43d_clear_puresky` (Greg Zaal, Poly Haven, CC0 1.0),
 carries its `ATTRIBUTION.txt` and `LICENSES/` in `Resources/Textures/Skybox/kloofendal_43d_clear_puresky`, and
-`licenses/CC0-1.0.txt` and `licenses/kloofendal_43d_clear_puresky.NOTICE` (the same files) go under `share/licenses/` too. Not covered yet: the GCC runtime and glibc copy that the Linux packages carry
-for older hosts; that belongs to ANTfrastructure's closure helpers. For the MSVC runtime DLLs,
+`licenses/CC0-1.0.txt` and `licenses/kloofendal_43d_clear_puresky.NOTICE` (the same files) go under `share/licenses/` too. For the MSVC runtime DLLs,
 every Windows package (ZIP, MSI, NSIS, the portable bundle and the MSIX staged from it) carries
 licenses/msvc-runtime/Redist.txt (generated, not in the tree) and `README.txt` at the install root beside `bin/`, not under
 `share/licenses/BeschleunigerBallett/`. ANTfrastructure's `CPackCommon` installs both and appends the
@@ -116,7 +119,7 @@ third-party works beside it that no package carries:
 |---|---|---|
 | Colosseum (`Colosseum-web.glb`, AssetANT's release in OxidANT's `resources/scenes/scenes.lock`): Colosseum by Sulo456 (https://github.com/Sulo456), converted to glTF by AssetANT and its meshes compressed with gltfpack | CC BY 4.0 (AssetANT's assets/Colosseum-web/asset.json (not in the tree)) | the archive's `ATTRIBUTION.txt` and `LICENSES/` (`CC-BY-4.0.txt`, `NOTICE.txt` listing both steps' changes), copied to `webgpu-demo/Colosseum-web/` |
 | The skybox (`kloofendal_43d_clear_puresky`, AssetANT's release in the same lock): six cube faces from Greg Zaal's Poly Haven HDRI, which the demo fetches beside its page | CC0 1.0 (AssetANT's assets/kloofendal_43d_clear_puresky/asset.json (not in the tree)) | the archive's `ATTRIBUTION.txt` and `LICENSES/` (`CC0-1.0.txt`, `NOTICE.txt`), copied with the faces to `webgpu-demo/kloofendal_43d_clear_puresky/`; the packages install the same texts from `licenses/` |
-| Roboto Medium, Cousine Regular (embedded in the wasm by `third_party/OxidANT/crates/webgpu_renderer/src/ui/fonts.rs`) | Apache-2.0 and OFL-1.1, per each font's name table | OxidANT's `crates/webgpu_renderer/assets/fonts/{NOTICE,Apache-2.0.txt,OFL-1.1.txt}`, copied to `webgpu-demo/fonts/`; the same texts as `licenses/fonts/` |
+| Roboto Medium, Cousine Regular (embedded in the wasm by `third_party/OxidANT/crates/webgpu_renderer/src/ui/fonts.rs`) | Apache-2.0 and OFL-1.1, per each font's name table | OxidANT's `crates/webgpu_renderer/assets/fonts/{NOTICE,Apache-2.0.txt,OFL-1.1.txt}`, copied to `webgpu-demo/fonts/`; the packages ship the same texts |
 | Noto Emoji and emoji-icon-font symbol subsets (`NotoEmoji-Subset.ttf`, `EmojiIcon-Subset.ttf`, embedded by the same `fonts.rs`), cut from egui's `epaint_default_fonts` | OFL-1.1 (Noto Emoji, a Modified Version keeping its name) and MIT (emoji-icon-font) | the same `NOTICE`, which names the crate's version and carries the MIT text, and `OFL-1.1.txt`, copied to `webgpu-demo/fonts/` |
 
 `licenses/third-party-licenses.txt` lists what the packages install, so the Colosseum and the fonts' demo copies have no row there; the skybox's row is the packages' own.

@@ -16,7 +16,15 @@ repo="$(cd "${here}/../../.." && pwd)"
 licenses=usr/share/licenses/BeschleunigerBallett
 bridge="${licenses}/cargo/kataglyphis_cxx_bridge@3.0.0/workspace/LICENSE"
 third_party=("${licenses}/third_party/abseil/LICENSE" "${licenses}/cargo/manifest.json" "${bridge}")
-while IFS='=' read -r installed _; do third_party+=("${licenses}/third_party/${installed}"); done < "${repo}/licenses/third-party-licenses.txt"
+# The C and C++ runtime for older hosts, with the texts that the build takes from the hub's catalogue.
+private=usr/lib/beschleunigerballett
+runtime=("${private}/BeschleunigerBallett" "${private}/libstdc++.so.6" "${private}/libgcc_s.so.1" "${private}/ld-linux-x86-64.so.2" "${private}/glibc/libc.so.6")
+python3 -I "$(antfrastructure_path linux/scripts/06-packaging/third_party_notices_catalogue.py)" \
+  "${repo}/licenses/linux-runtime.json" "${work}/runtime" --platform linux > /dev/null || exit 1
+# <component>/<file>=<source> for every text.
+sed "s|=|=${repo}/|" "${repo}/licenses/third-party-licenses.txt" > "${work}/texts"
+find "${work}/runtime" -type f -printf "%P=${work}/runtime/%P\n" >> "${work}/texts"
+while IFS='=' read -r installed _; do third_party+=("${licenses}/third_party/${installed}"); done < "${work}/texts"
 
 # Builds <name>.deb from the good layout plus extra paths (+path) minus removed ones (-path).
 make_deb() {
@@ -28,9 +36,10 @@ make_deb() {
     usr/share/metainfo/de.jonasheinle.BeschleunigerBallett.appdata.xml usr/share/icons/hicolor/256x256/apps/BeschleunigerBallett.png \
     usr/share/licenses/BeschleunigerBallett/LICENSE usr/Resources/Models/crytek-sponza/CC-BY-3.0.txt \
     usr/Resources/Models/crytek-sponza/crytek-sponza.NOTICE \
-    usr/lib/beschleunigerballett/BeschleunigerBallett "${third_party[@]}" "$@"; do
+    "${runtime[@]}" "${third_party[@]}" "$@"; do
     case "${entry}" in
       -*) rm -f "${root}/${entry#-}" ;;
+      "${private}"/* | "+${private}"/*) mkdir -p "$(dirname "${root}/${entry#+}")" && printf '\177ELF' > "${root}/${entry#+}" ;;
       *) mkdir -p "$(dirname "${root}/${entry#+}")" && printf 'x' > "${root}/${entry#+}" ;;
     esac
   done
@@ -44,9 +53,9 @@ make_deb() {
   done
   while IFS='=' read -r installed source; do
     if [[ -f "${root}/${licenses}/third_party/${installed}" ]]; then
-      cp "${repo}/${source}" "${root}/${licenses}/third_party/${installed}"
+      cp "${source}" "${root}/${licenses}/third_party/${installed}"
     fi
-  done < "${repo}/licenses/third-party-licenses.txt"
+  done < "${work}/texts"
   if [[ -f "${root}/${bridge}" ]]; then cp "${repo}/third_party/OxidANT/LICENSE" "${root}/${bridge}"; fi
   dpkg-deb --root-owner-group -b "${root}" "${work}/${name}.deb" > /dev/null || exit 1
 }
@@ -68,6 +77,8 @@ make_deb no-font-license "-${licenses}/third_party/imgui-fonts/OFL-1.1.txt"
 make_deb no-abseil-license "-${licenses}/third_party/abseil/LICENSE"
 make_deb no-cargo-manifest "-${licenses}/cargo/manifest.json"
 make_deb no-bridge-license "-${bridge}"
+make_deb no-glibc-license "-${licenses}/third_party/glibc/LICENSES"
+make_deb unlisted-library "+${private}/libfoo.so.1"
 make_deb wrong-imgui-license
 printf 'incorrect license\n' > "${work}/wrong-imgui-license/${licenses}/third_party/imgui/LICENSE.txt"
 dpkg-deb --root-owner-group -b "${work}/wrong-imgui-license" "${work}/wrong-imgui-license.deb" > /dev/null || exit 1
@@ -101,4 +112,12 @@ for case in no-glfw-license no-font-license no-abseil-license no-cargo-manifest 
   t_case "a package without its third-party text fails (${case})"
   t_assert_rc 1 bash "${gate}" "${work}/${case}.deb"
 done
+t_case "a package without a text of the C library it carries fails"
+out="$(bash "${gate}" "${work}/no-glibc-license.deb" 2>&1)"
+t_assert_contains "${out}" "FAIL  missing or altered ${licenses}/third_party/glibc/LICENSES"
+t_assert_contains "${out}" '1 layout check(s) failed'
+t_case "a bundled library without a row fails"
+out="$(bash "${gate}" "${work}/unlisted-library.deb" 2>&1)"
+t_assert_contains "${out}" 'libfoo.so.1'
+t_assert_contains "${out}" '1 layout check(s) failed'
 t_summary

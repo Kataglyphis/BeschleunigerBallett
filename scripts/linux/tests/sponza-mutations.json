@@ -112,6 +112,30 @@
     "why": "The staged crate texts reach the package."
   },
   {
+    "id": "third-party.runtime-install",
+    "target": "cmake/ThirdPartyLicenses.cmake",
+    "find": "  install(DIRECTORY \"${_myproject_runtime_licenses}/\" DESTINATION \"${_myproject_third_party_license_dir}\")",
+    "replace": "  # removed for mutation proof",
+    "test": "bash scripts/linux/tests/test-third-party-package-licenses.sh",
+    "why": "The Linux packages carry the C and C++ runtime, so they carry its texts."
+  },
+  {
+    "id": "third-party.runtime-linux-only",
+    "target": "cmake/ThirdPartyLicenses.cmake",
+    "find": "if(CMAKE_SYSTEM_NAME STREQUAL \"Linux\")",
+    "replace": "if(TRUE)",
+    "test": "bash scripts/linux/tests/test-third-party-package-licenses.sh",
+    "why": "A Windows package has no glibc, so it must not name one."
+  },
+  {
+    "id": "third-party.font-text-recorded",
+    "target": "licenses/third-party-licenses.txt",
+    "find": "imgui-fonts/Apache-2.0.txt=third_party/ANTfrastructure/shared/licenses/texts/standard/Apache-2.0.txt",
+    "replace": "imgui-fonts/Apache-2.0.txt=third_party/ANTfrastructure/shared/licenses/texts/onnxruntime-ep-amdgpu/LICENSES/Apache-2.0.txt",
+    "test": "bash scripts/linux/tests/test-third-party-package-licenses.sh",
+    "why": "The font notice records the SHA-256 of each text, so another edition may not ship."
+  },
+  {
     "id": "deb.third-party-check",
     "target": "scripts/linux/check-deb-layout.sh",
     "find": "if ! python3 \"${license_verifier}\" \"${deb}\" \"${third_party_rules[@]}\"; then",
@@ -126,6 +150,22 @@
     "replace": "; do",
     "test": "bash scripts/linux/tests/test-check-deb-layout.sh",
     "why": "The DEB gate requires the crate manifest."
+  },
+  {
+    "id": "deb.runtime-texts",
+    "target": "scripts/linux/check-deb-layout.sh",
+    "find": "    if ! cmp -s \"${runtime_texts}/third-party/${text}\" \"${tree}/${licenses}/third_party/${text}\"; then",
+    "replace": "    if false; then",
+    "test": "bash scripts/linux/tests/test-check-deb-layout.sh",
+    "why": "A package with the C library needs the C library's texts."
+  },
+  {
+    "id": "deb.runtime-rows",
+    "target": "scripts/linux/check-deb-layout.sh",
+    "find": "  printf 'FAIL  a bundled library has no row in licenses/linux-runtime.json\\n'\n  fails=$((fails + 1))\n",
+    "replace": "  :\n",
+    "test": "bash scripts/linux/tests/test-check-deb-layout.sh",
+    "why": "A newly bundled library must bring its license."
   },
   {
     "id": "deb.install-tree-rule",

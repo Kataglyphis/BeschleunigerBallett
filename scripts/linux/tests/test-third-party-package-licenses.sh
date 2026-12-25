@@ -57,6 +57,34 @@ while IFS='=' read -r installed source; do
 done < "${root}/licenses/third-party-licenses.txt"
 t_assert_ok "${python}" "${verifier}" "${work}/tp/dist/third-party.zip" "${rules[@]}"
 
+t_case 'only a Linux package carries the texts of the C and C++ runtime'
+t_assert_ok "${python}" -I "$(antfrastructure_path linux/scripts/06-packaging/third_party_notices_catalogue.py)" \
+  "${root}/licenses/linux-runtime.json" "${work}/runtime" --platform linux
+rules=()
+while IFS= read -r text; do
+  rules+=(--require "${licenses}/third_party/${text}=${work}/runtime/${text}")
+done < <(find "${work}/runtime" -type f -printf '%P\n')
+for system in Linux Windows; do
+  fixture "${work}/${system}" "${root}/cmake/ThirdPartyLicenses.cmake"
+  t_assert_ok configure "${work}/${system}" "-DCMAKE_SYSTEM_NAME=${system}" "-DPython3_EXECUTABLE=${python}"
+  t_assert_ok cpack --config "${work}/${system}/build/CPackConfig.cmake" -G ZIP -B "${work}/${system}/dist"
+done
+t_assert_ok "${python}" "${verifier}" "${work}/Linux/dist/third-party.zip" "${rules[@]}"
+names() { "${python}" -c 'import sys, zipfile; print(*zipfile.ZipFile(sys.argv[1]).namelist(), sep="\n")' "$1"; }
+t_assert_contains "$(names "${work}/Linux/dist/third-party.zip")" 'third_party/gcc-runtime/COPYING.RUNTIME'
+t_assert_eq "$(names "${work}/Windows/dist/third-party.zip" | grep -cE 'third_party/(gcc-runtime|glibc)/')" 0
+
+t_case "nothing here repeats an answer or a text of the hub's license catalogue"
+t_assert_ok "${python}" "$(antfrastructure_path linux/scripts/verify_native_licenses.py)" "${root}/licenses/linux-runtime.json" \
+  --texts "${root}/licenses"
+
+t_case 'each font text is the one that the notice records'
+while IFS='=' read -r installed source; do
+  if [[ "${installed}" != imgui-fonts/*.txt ]]; then continue; fi
+  recorded="$(grep -A1 "^${installed#*/}: " "${root}/licenses/imgui-fonts.NOTICE" | sed -n 's/^  SHA-256: //p')"
+  t_assert_eq "$(sha256sum < "${root}/${source}" | cut -d' ' -f1)" "${recorded}"
+done < "${root}/licenses/third-party-licenses.txt"
+
 t_case 'a missing FetchContent license fails the configure'
 fixture "${work}/no-abseil" "${root}/cmake/ThirdPartyLicenses.cmake"
 rm "${work}/no-abseil/abseil/LICENSE"
@@ -70,7 +98,7 @@ for line in 'glfw/LICENSE=third_party/GLFW/LICENSE.md' 'glfw/LICENSE.md=third_pa
   mkdir -p "${work}/map/third_party/GLFW"
   printf 'zlib\n' >"${work}/map/third_party/GLFW/LICENSE.md"
   fixture "${work}/map/project-${#line}" "${work}/map/cmake/ThirdPartyLicenses.cmake"
-  t_assert_fails configure "${work}/map/project-${#line}"
+  t_assert_fails configure "${work}/map/project-${#line}" -DCMAKE_SYSTEM_NAME=Windows
 done
 
 t_case 'the C++ bridge crate texts reach a real package'

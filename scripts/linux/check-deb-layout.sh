@@ -61,6 +61,21 @@ dpkg-deb -x "${deb}" "${tree}"
 if ! bash "$(antfrastructure_path linux/scripts/06-packaging/check-install-tree.sh)" "${tree}"; then
   fails=$((fails + 1))
 fi
+# The hub's reader refuses a bundled library without a row and writes each row's texts, which the package has to carry.
+runtime_texts="${tree}/usr/runtime-notices"
+if python3 -I "$(antfrastructure_path linux/scripts/06-packaging/third_party_notices_tree.py)" \
+  --manifest "${repo_root}/licenses/linux-runtime.json" --root "${tree}/usr" --dest "${runtime_texts}" --platform linux \
+  --repo "${repo_root}" --project BeschleunigerBallett --project-license "${licenses#usr/}/LICENSE"; then
+  while IFS= read -r text; do
+    if ! cmp -s "${runtime_texts}/third-party/${text}" "${tree}/${licenses}/third_party/${text}"; then
+      printf 'FAIL  missing or altered %s\n' "${licenses}/third_party/${text}"
+      fails=$((fails + 1))
+    fi
+  done < <(find "${runtime_texts}/third-party" -type f -printf '%P\n')
+else
+  printf 'FAIL  a bundled library has no row in licenses/linux-runtime.json\n'
+  fails=$((fails + 1))
+fi
 
 if [[ "${fails}" -gt 0 ]]; then
   printf '%s: %d layout check(s) failed\n' "${deb##*/}" "${fails}"
