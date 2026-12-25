@@ -1,8 +1,9 @@
 import shared_constants;
-import brdf;
+import layered_brdf;
 import light_tiles;
 import punctual_light;
 import punctual_shadow;
+import surface_lighting;
 
 // Owns the punctual-light binding: row 0 holds the count in x, then punctual_light.slang's four rows per light.
 
@@ -61,7 +62,7 @@ struct SceneTileGrid : ITileLightGrid
 
 // The lights the fragment's tile lists (all while `tiles` is 0); one with a cube among `shadowCubes` is shadowed.
 float3 punctual_lighting(float3 worldPos, float3 n, float3 v, float3 albedo, float metallic, float roughness,
-    float4 reflectance, float2 energy, uint shadowCubes, float2 fragCoord, uint2 tiles)
+    float4 reflectance, float2 energy, SurfaceLayers layers, uint shadowCubes, float2 fragCoord, uint2 tiles)
 {
     float3 total = float3(0.0);
     SceneTileGrid grid;
@@ -71,7 +72,7 @@ float3 punctual_lighting(float3 worldPos, float3 n, float3 v, float3 albedo, flo
         uint i = tile_light_index(grid, tile, j);
         PunctualLight light = fetch_punctual_light(i);
         PunctualIncidence incidence = punctual_incidence(light, worldPos);
-        if (incidence.attenuation <= 0.0 || dot(n, incidence.l) <= 0.0)
+        if (incidence.attenuation <= 0.0 || !layers_face(layers, n, incidence.l))
             continue;
         float visibility = 1.0;
         PunctualShadow shadow = fetch_light_shadow(i);
@@ -83,8 +84,8 @@ float3 punctual_lighting(float3 worldPos, float3 n, float3 v, float3 albedo, flo
             visibility =
                 punctual_shadow_visibility(taps, shadow, light.position, worldPos, n, incidence.l, float(width));
         }
-        total += brdf_direct(n, v, incidence.l, albedo, metallic, roughness, reflectance,
-            light.radiance * incidence.attenuation * visibility, energy);
+        total += layered_direct(n, v, incidence.l, albedo, metallic, roughness, reflectance,
+            light.radiance * incidence.attenuation * visibility, energy, layers);
     }
     return total;
 }

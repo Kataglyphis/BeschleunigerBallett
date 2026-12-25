@@ -137,9 +137,11 @@ BeschleunigerBallett [model] [--view=<file>#<name>] [--adapter=<name>] [--gpu=au
   the best usable one. Automatically a CPU device such as llvmpipe or lavapipe comes last; `--adapter`
   can still pick it.
 - The Renderer tab's ADAPTER section lists every device with its type and, for one the renderer cannot
-  use, what it lacks. **Use** closes the program and starts it again with the same arguments and
-  `--adapter <entry>` (before a `--`), as the Rust viewer does, but after the old one has written its
-  pipeline cache: a start that fails therefore ends the program with an error, where Rust's stays open.
+  use, what it lacks. **Use** moves the renderer there while the program runs. The scene, the camera, the
+  clip's time and every setting stay. The scene's files are read once more while the old adapter draws on.
+  An adapter that refuses leaves the old one drawing, and the status bar says why in red.
+  The Rust viewer restarts instead. The C++ program does so only when the old adapter does not come back either:
+  the same arguments, with `--adapter <entry>` before a `--` ([how a move works](async-model-loading.md#a-move-to-another-device)).
   For one of two identical cards it passes `... (Vulkan) [0000:41:00.0]`, so the right one starts in any order.
 - Dropping a `.gltf`, `.glb` or `.obj` on the window replaces the scene; it loads in the background,
   after a load still running.

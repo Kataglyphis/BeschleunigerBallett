@@ -530,7 +530,7 @@ TEST(BuildIntegrity, AppRunStartsAtTheAdaptersPresetAsRustsViewerDoes)
     ASSERT_FALSE(repo_root.empty()) << "could not locate the repository root";
     const auto app = readFileText(repo_root / "Src" / "GraphicsEngineVulkan" / "app" / "App.cpp");
     ASSERT_TRUE(app.has_value()) << "could not open App.cpp";
-    const std::size_t renderer = app->find("Kataglyphis::VulkanRenderer vulkan_renderer{");
+    const std::size_t renderer = app->find("Kataglyphis::RendererHost renderer_host{");
     const std::size_t start = app->find("applyStartupQualityPreset(");
     const std::size_t loop = app->find("while (!window->get_should_close())");
     ASSERT_NE(renderer, std::string::npos) << "App.cpp builds no renderer - the scan broke";

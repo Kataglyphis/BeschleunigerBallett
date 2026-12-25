@@ -27,6 +27,8 @@ SkyOccluders::~SkyOccluders() = default;
 struct SkyVisibilityBake::State
 {
     rust::Box<ox::SkyVisibilityBake> bake;
+    // OxidANT gives the grid away; this copy is what a later renderer takes.
+    std::optional<BakedSkyVisibility> baked{};
     bool taken = false;
 };
 
@@ -39,14 +41,19 @@ SkyVisibilityBake::~SkyVisibilityBake() = default;
 std::optional<BakedSkyVisibility> SkyVisibilityBake::poll()
 {
     if (state->taken) { return std::nullopt; }
-    const ox::SkyVisibilityBaked baked = state->bake->poll();
-    if (!baked.done) { return std::nullopt; }
+    if (!state->baked.has_value()) {
+        const ox::SkyVisibilityBaked baked = state->bake->poll();
+        if (!baked.done) { return std::nullopt; }
+        state->baked = BakedSkyVisibility{ .width = baked.width,
+            .height = baked.height,
+            .depth = baked.depth,
+            .texels = { baked.texels.begin(), baked.texels.end() } };
+    }
     state->taken = true;
-    return BakedSkyVisibility{ .width = baked.width,
-        .height = baked.height,
-        .depth = baked.depth,
-        .texels = { baked.texels.begin(), baked.texels.end() } };
+    return state->baked;
 }
+
+void SkyVisibilityBake::handOverAgain() { state->taken = false; }
 
 std::array<glm::vec4, 4> SkyVisibilityBake::gridRows(const glm::mat4 &root) const
 {

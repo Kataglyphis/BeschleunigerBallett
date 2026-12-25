@@ -5,6 +5,7 @@ import material_textures;
 import gltf_material;
 import path_integrator;
 import ray_traversal;
+import surface_lighting;
 import vertex_pose;
 
 // The C++ ray-traced hit as both the ray-traced mode and path_tracing.slang shade it, whichever way its ray was traced.
@@ -53,20 +54,23 @@ TracedSurface traced_surface(RayHit hit, float3 rayDirection)
 
     ObjMaterial material = fetch_material(obj, primitiveID);
 
-    // The mapped normal shades as raster's does; the triangle's face normal offsets the next ray and bounds it.
-    float3 shadingNormal = hitWorldNormal;
-    if (material.normalTextureID >= 0)
+    // Only a normal map and a stretched highlight have a direction along the surface.
+    float4 worldTangent = float4(0.0);
+    if (material.normalTextureID >= 0 || material.lobes.z > 0.0)
     {
         // A tangent is a surface direction: objToWorld, not the inverse-transpose.
         float3 t0 = normalize_or(mul(objToWorld, float4(v0.tangent.xyz, 0.0)), float3(0.0));
         float3 t1 = normalize_or(mul(objToWorld, float4(v1.tangent.xyz, 0.0)), float3(0.0));
         float3 t2 = normalize_or(mul(objToWorld, float4(v2.tangent.xyz, 0.0)), float3(0.0));
-        float3 worldTangent = normalize_or(t0 * barycentrics.x + t1 * barycentrics.y + t2 * barycentrics.z, float3(0.0));
+        float3 along = normalize_or(t0 * barycentrics.x + t1 * barycentrics.y + t2 * barycentrics.z, float3(0.0));
         float tangentSign = v0.tangent.w * barycentrics.x + v1.tangent.w * barycentrics.y + v2.tangent.w * barycentrics.z;
-        // Explicit LOD: see the base-colour sample below for why.
-        float handedness = tangentSign * mirror_sign((float3x3)objToWorld);
-        shadingNormal = resolved_normal_lod0(authoredNormal, float4(worldTangent, handedness), frontFace, obj, material, texCoords);
+        worldTangent = float4(along, tangentSign * mirror_sign((float3x3)objToWorld));
     }
+    // The mapped normal shades as raster's does; the triangle's face normal offsets the next ray and bounds it.
+    float3 shadingNormal = hitWorldNormal;
+    // Explicit LOD: see the base-colour sample below for why.
+    if (material.normalTextureID >= 0)
+        shadingNormal = resolved_normal_lod0(authoredNormal, worldTangent, frontFace, obj, material, texCoords);
 
     float3 albedo;
     if (material.textureID >= 0)
@@ -97,5 +101,6 @@ TracedSurface traced_surface(RayHit hit, float3 rayDirection)
     s.occlusion = resolved_occlusion_lod0(obj, material, texCoords);
     // KHR_materials_unlit ends shading at its albedo, before metallic can darken it.
     s.unlit = material.unlit != 0;
+    s.layers = material_layers(material.lobes, material.sheen, authoredNormal, worldTangent, frontFace);
     return s;
 }

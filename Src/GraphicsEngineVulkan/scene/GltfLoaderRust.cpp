@@ -85,6 +85,8 @@ namespace {
 
     glm::vec3 toVec3(const std::array<float, 3> &value) { return { value[0], value[1], value[2] }; }
 
+    glm::vec4 toVec4(const std::array<float, 4> &value) { return { value[0], value[1], value[2], value[3] }; }
+
     SceneMetadata toMetadata(const ox::GltfModel &model)
     {
         SceneMetadata metadata{ .cameras = {},
@@ -132,8 +134,9 @@ namespace {
             .occlusionStrength = material.occlusion_strength,
             .occlusion_uv_transform_row0 = toVec3(material.occlusion_uv_row0),
             .occlusion_uv_transform_row1 = toVec3(material.occlusion_uv_row1),
-            .dielectric =
-              glm::vec4(material.dielectric[0], material.dielectric[1], material.dielectric[2], material.dielectric[3]),
+            .dielectric = toVec4(material.dielectric),
+            .lobes = toVec4(material.lobes),
+            .sheen = toVec4(material.sheen),
         };
     }
 

@@ -46,6 +46,12 @@ TEST(SkyVisibilityUnit, AParsedModelBakesItsGridOnceAndPlacesItWithTheModel)
     ASSERT_GT(baked->width, 1U);
     EXPECT_EQ(baked->texels.size(), std::size_t{ 4 } * baked->width * baked->height * baked->depth);
     EXPECT_FALSE(bake.poll().has_value()) << "the grid is handed over once";
+    // A renderer on another device takes the same grid without a second bake.
+    bake.handOverAgain();
+    const std::optional<Kataglyphis::BakedSkyVisibility> again = bake.poll();
+    ASSERT_TRUE(again.has_value()) << "the grid was gone after its first renderer";
+    EXPECT_EQ(again->texels, baked->texels);
+    EXPECT_FALSE(bake.poll().has_value()) << "and once more only";
 
     // The grid's middle is the model's, wherever the model stands.
     const glm::mat4 root = glm::translate(glm::mat4(1.0F), glm::vec3(3.0F, -2.0F, 7.0F));

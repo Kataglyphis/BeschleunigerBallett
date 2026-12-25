@@ -1069,7 +1069,14 @@ TEST(BuildIntegrity, AdapterChoicesFollowRustsAdapterRs)
         return std::regex_replace(literal[1].str(), std::regex(R"x(\\\r?\n\s*)x"), "");
     };
     EXPECT_EQ(hint_field("text"), Kataglyphis::nativeIntegratedHint().text);
-    EXPECT_EQ(hint_field("tooltip"), Kataglyphis::nativeIntegratedHint().tooltip);
+    // Rust's Use restarts the program and C++'s does not, so only the names of the other ways are the same.
+    EXPECT_NE(hint_field("tooltip").find("Use restarts the viewer on it"), std::string::npos)
+      << "Rust's Use restarts nothing any more: take its text";
+    for (const char *way :
+      { "A discrete GPU is available: Renderer > Adapter > Use ", "--adapter <name> or KATAGLYPHIS_ADAPTER=<name>" }) {
+        EXPECT_NE(hint_field("tooltip").find(way), std::string::npos) << way;
+        EXPECT_NE(std::string(Kataglyphis::nativeIntegratedHint().tooltip).find(way), std::string::npos) << way;
+    }
 
     // `0x1002 | 0x1022 => "AMD",` in vendor_name().
     static const std::regex kVendor(R"x((0x[0-9a-f]+)(?:\s*\|\s*(0x[0-9a-f]+))?\s*=>\s*"(\w+)",)x");
@@ -1127,10 +1134,10 @@ TEST(BuildIntegrity, AdapterChoicesFollowRustsAdapterRs)
     for (const char *text : { R"x(sectionHeader("ADAPTER"))x",
            R"x(mutedText("In use"))x",
            R"x(ImGui::Button("Use"))x",
-           R"x("Restarts the viewer on this adapter")x" }) {
+           R"x("Moves the renderer to this adapter")x" }) {
         EXPECT_NE(gui->find(text), std::string::npos) << "the C++ ADAPTER rows do not say " << text;
     }
-    EXPECT_NE(gui->find("restartAdapter = entry.relaunchName;"), std::string::npos) << "Use names a twin by its number";
+    EXPECT_NE(gui->find("adapterRequest = entry.relaunchName;"), std::string::npos) << "Use names a twin by its number";
     EXPECT_NE(guide->find("[--adapter=<name>]"), std::string::npos) << "getting_started.md does not list --adapter";
 }
 

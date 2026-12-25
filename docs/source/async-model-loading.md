@@ -164,3 +164,34 @@ them into the staging memory. A sub-object is:
 
 A single-primitive glTF or single-run OBJ yields exactly one range
 spanning everything.
+
+## A move to another device
+
+The Renderer tab's **Use** builds the renderer again on another adapter. `RendererHost`
+(`Src/GraphicsEngineVulkan/app/RendererHost.cpp`) owns the `VulkanRenderer` and replaces it as a whole. No class has a
+second, recreating path through its resources.
+
+Three owners hold the device: the renderer, the scene's models and the editor's ImGui backend. The window, the camera,
+the settings and the editor's own state belong to `App::run`, so they stay.
+
+1. `VulkanDevice::createOn` makes the new device and its surface, on the instance both share. The old renderer draws on.
+2. `Scene::prepareRestore` parses the models' files on workers, for what the new device needs (`LoadTarget`: its block
+   formats, and the BVH where a compute pass traces). The scene keeps no copy of what it uploaded.
+3. The old renderer goes. `GUI::detachRenderer` and `Scene::releaseDevice` let go of the old device. The scene notes each
+   model's place and its baked sky visibility. The host keeps the saved views and the flight for the next renderer.
+4. The new swapchain and the new renderer are made. The first frame uploads the models (`Scene::pollRestore`). No load
+   has landed then, so the camera, the clip and the inspector are not reset.
+5. The old device goes last. Until step 4 is through it is the way back.
+
+A refusal in step 1 or 2 changes nothing. A window that gives no swapchain in step 4 brings the old adapter back. If that
+fails too, the program restarts on the old adapter. A failed `vkCheck` while the new renderer is built also restarts it
+(`Src/GraphicsEngineVulkan/common/FatalHandler.hpp`), since it ends the process.
+
+`VULKAN_HPP_DEFAULT_DISPATCHER` holds one device's functions at a time. With two devices alive, call
+`VulkanDevice::makeCurrent` before using or destroying one.
+
+A new renderer starts its means anew: temporal anti-aliasing, the path tracer's samples, the traced shadows and AO, and the
+adapted exposure. Stages from `addRenderStage` do not come along; the program adds none.
+
+`Test/commit/VulkanEngine/adapterSwitchSuite.cpp` moves to the same adapter, since CI lists one. The picture afterwards
+equals the one before to the bit, and each refusal is injected.
