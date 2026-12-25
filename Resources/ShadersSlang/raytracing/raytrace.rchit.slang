@@ -1,3 +1,4 @@
+import camera_ray;
 import scene_types;
 import rt_types;
 import path_integrator;
@@ -9,6 +10,7 @@ import traced_hit;
 export static const bool kUniformTextureIndex = false;
 export static const bool kDrawTextureSet = false;
 
+[vk::binding(globalUBO_BINDING, 0)] ConstantBuffer<GlobalUBO> globalUBO;
 [vk::binding(sceneUBO_BINDING, 0)] ConstantBuffer<SceneUBO> sceneUBO;
 
 [vk::binding(TLAS_BINDING, 1)] RaytracingAccelerationStructure TLAS;
@@ -48,11 +50,16 @@ void rchit_main(
     hit.object_to_world = ObjectToWorld3x4();
     hit.world_to_object = WorldToObject3x4();
     hit.front_face = HitKind() == HIT_KIND_TRIANGLE_FRONT_FACE;
-    TracedSurface s = traced_surface(hit, WorldRayDirection());
+    float2 middle = float2(DispatchRaysIndex().xy) + 0.5;
+    float2 size = float2(DispatchRaysDimensions().xy);
+    // rgen's ray, whose length the hit has overwritten.
+    CameraRay camera = camera_ray_through_pixel(clip_to_world(globalUBO), middle, size);
+    TracedSurface s = traced_surface(hit, WorldRayDirection(), ray_traced_cone(globalUBO, sceneUBO, camera, middle, size));
 
     // The clouds' depth needs every primary hit's distance, an unlit one's too.
     payload.hit_t = hit.distance;
     payload.is_hit = 1.0;
+    payload.coverage = s.coverage;
     PipelineShadowRays rays;
     payload.hit_value = ray_traced_light(rays, sceneUBO, s, WorldRayDirection(), DispatchRaysIndex().xy);
 }

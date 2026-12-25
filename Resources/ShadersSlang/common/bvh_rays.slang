@@ -75,11 +75,17 @@ struct SceneBvh : IBvhScene
         BvhCorners c = { found.p0, found.p1, found.p2, (found.range & TRIANGLE_MASKED) != 0u };
         return c;
     }
-    bool cut_out(uint triangle, float2 barycentrics)
+    bool lets_through(BvhCandidate candidate, TraceRay ray)
     {
-        TraceTriangle found = triangles[triangle];
-        ObjectDescription obj = fetch_object_description(first_object + (found.range & ~TRIANGLE_MASKED));
-        return ray_hit_masked_out(obj, found.primitive, barycentrics);
+        TraceTriangle found = triangles[candidate.triangle];
+        AlphaCandidate at;
+        at.object = first_object + (found.range & ~TRIANGLE_MASKED);
+        at.primitive = found.primitive;
+        at.barycentrics = candidate.barycentrics;
+        at.front_face = candidate.front;
+        // The parse for these hierarchies bakes every copy of a mesh, so each is an object of its own.
+        at.place = 0u;
+        return alpha_lets_through(at, ray.blends);
     }
 };
 
@@ -87,7 +93,7 @@ struct BvhRays : IRayTraversal
 {
     TraceHit walk(TracedSegment segment, bool any_hit)
     {
-        TraceRay ray = { segment.origin, segment.tmin, segment.direction, segment.tmax };
+        TraceRay ray = { segment.origin, segment.tmin, segment.direction, segment.tmax, segment.blends };
         // Not null pointers, whose constants would ask the device for 64-bit integers.
         SceneBvh scene;
         scene.turn_to(traceInstances[0]);

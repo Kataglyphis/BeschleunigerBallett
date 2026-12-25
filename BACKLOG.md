@@ -109,9 +109,7 @@ Loader:
 New in both:
 
 - [ ] `Shared` **Better path-tracer sampling** (XL, plan N8; the shared integrator, the Sobol sampler and light picks by
-  contribution are in). Emitter NEE with MIS (L), environment importance sampling (M-L), ray cones (M),
-  stochastic BLEND (S-M). One GPU-free alias-table
-  builder in kataglyphis_assets that survives NaN and zero-sum weights.
+  contribution are in, and so is environment importance sampling). Emitter NEE with MIS (L).
 
 ### P3: low
 
@@ -151,9 +149,6 @@ New in both:
 - [b] `C++` **Time occlusion culling on the host** (S; **waits for a host run**). Off by default until a frame of the
   larger scenes is measured with it and without it ([the page](docs/source/occlusion-culling.md)). The limit of 1024
   places a mesh is a guess for a real GPU too: `DISABLED_PlacesSweepTimesRecordsAgainstAnInstancedDraw` times it.
-- [ ] `C++` **Cull SSAO's prepass under MSAA** (S). It has one sample a pixel, which hides what one of four shows, so it
-  draws everything in the frustum. Cull it by a pyramid of its own and the forward pass by a second one over the four
-  samples. Done when a hidden mesh costs neither pass a vertex and the picture stays.
 - [ ] `Assets` **A many-light showcase scene** (S, follows C13; owner 2026-12-13). An AssetANT release with
   more punctual lights than a tile lists, so the tiled lighting has a scene to show and to time on the host.
 - [b] `C++` **The compute BVH on a device without ray tracing** (S, rest of plan C14 step 2). Both traced modes run over
@@ -170,13 +165,11 @@ New in both:
   layer error, and the frame time decides what the Pi's defaults should be.
 - [b] `Shared` **HDR output on a real display** (S, plan N2; both renderers have it since 2026-12-24). Look at it on an
   HDR monitor under Windows and Linux: paper white, the peak and the editor's colours. HDR10 surfaces stay SDR.
-- [b] `Shared` **Preferences** (M, plan N6; saved views and flights are in).
 - [ ] `Shared` **The rest of the KHR_materials extensions** (XL, plan N10; ior, specular, clearcoat, sheen and
   anisotropy are in). Open: transmission, volume, iridescence and dispersion, and the textures of all of them, which
   need slots of their own in the texture budget; a coat's normal map is one of these.
-- [ ] `Shared` **Editor scene tools: the inspectors and the outline** (L, plan N11). Picking, the handles and Rust's undo
-  are in. Left: undo here, after the settings schema; an inspector for the picked part's material and one for the lights;
-  an outline in place of the box.
+- [ ] `Shared` **Editor scene tools: the inspectors and the outline** (L, plan N11). Picking, the handles and undo
+  are in. Left: an inspector for the picked part's material and one for the lights; an outline in place of the box.
 - [ ] `Rust` **Ray-traced shadows and AO in the WebGPU deferred path** (M, plan N14; the C++ engine has them since
   2026-12-24). `traced_occlusion.slang` and `occlusion_passes.slang` are ready; missing are the rays' kernel over the
   compute BVH, the pass, the picks in the editor and the goldens.
@@ -186,8 +179,6 @@ New in both:
   pyramid would be a second `HiZPyramid`, of the nearest depths).
 - [b] `Shared` **GPU particles** (XL, plan N16; parked behind the P2 work). The Rust half first, as the
   roadmap's compute-playground row.
-- [b] `Assets` **The full Rust settings schema as cxx shared structs** (L, plan B10; when the preferences
-  need it). A saved view did without: it holds the camera, the sun and the render mode.
 - [b] `C++` **`GltfLoader`'s index views back to `std::span` members** (S; **waits for ANTfrastructure
   CON281**). GCC 16.2 crashed on two `std::span<const unsigned int>` data members (f7e9c7fc keeps a pointer
   and a count). Restore the span members once the image's GCC compiles them, checked first under a 4 GB

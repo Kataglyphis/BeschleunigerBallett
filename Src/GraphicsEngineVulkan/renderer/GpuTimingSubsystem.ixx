@@ -10,8 +10,8 @@ module;
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
+#include "environment.hpp"
 #include "renderer/GpuTimingExportTotals.hpp"
-#include "shared/util/environment.hpp"
 #include "spdlog/spdlog.h"
 
 export module kataglyphis.vulkan.gpu_timing;

@@ -142,6 +142,47 @@ TEST(GoldenRender, BothTraversalsTraceCutOutsOnMovedInstances)
     });
 }
 
+// Lit panes one behind the other: a path meets the same ones by chance, in whatever order a traversal finds them.
+TEST(GoldenRender, BothTraversalsTraceGlassOnMovedInstances)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto panes = write_gltf_variant(EMISSIVE_CARD_MODEL, "kataglyphis_traced_glass.gltf", [](auto &gltf) {
+        const auto glass = [](const std::array<double, 4> &color, bool double_sided) {
+            nlohmann::json material;
+            material["pbrMetallicRoughness"] = { { "baseColorFactor", color }, { "metallicFactor", 0.0 } };
+            material["alphaMode"] = "BLEND";
+            material["doubleSided"] = double_sided;
+            return material;
+        };
+        const glm::vec3 across(1.0F, 0.0F, 0.0F);
+        const glm::vec3 up(0.0F, 1.0F, 0.0F);
+        // A mesh each: only the hardware shares one mesh's places, whose chances the compute pass draws otherwise.
+        make_card_scene(gltf,
+          { glass({ 0.9, 0.3, 0.2, 0.4 }, true),
+            glass({ 0.2, 0.8, 0.3, 0.6 }, false),
+            glass({ 0.2, 0.3, 0.9, 0.5 }, false) },
+          { { 0U, card_node(glm::vec3(0.0F), across, up) },
+            { 1U, card_node(glm::vec3(0.2F, 0.1F, -0.3F), across, up) },
+            { 2U, card_node(glm::vec3(-0.2F, 0.1F, -0.6F), -across, up) } });
+    });
+    ASSERT_TRUE(panes.has_value()) << "could not write the panes";
+    const std::string panes_path = panes->string();
+    expect_the_same_frames("glass", SHADOW_RIG_MODEL, [&panes_path](EngineHarness &harness) {
+        const glm::mat4 lying = glm::rotate(glm::translate(glm::mat4(1.0F), glm::vec3(-3.0F, 3.0F, 10.0F)),
+          glm::radians(-40.0F),
+          glm::vec3(1.0F, 0.2F, 0.0F));
+        const glm::mat4 mirrored = glm::scale(lying, glm::vec3(-3.0F, 5.0F, 1.0F));
+        for (const glm::mat4 &placement : { panel_free_card_placement(), mirrored }) {
+            ASSERT_TRUE(harness.renderer->addModel(panes_path, placement).has_value()) << "adding the panes failed";
+        }
+        harness.render_frames(SETTLE_FRAMES);
+        harness.settings.scene.selected_model_index = 0;
+        harness.settings.scene.model_position[1] += 1.5F;
+        harness.settings.scene.model_transform_changed = true;
+    });
+}
+
 // A clip's skinned, morphed and mirrored meshes, which the compute pass poses on the CPU, lit by the clip's own lamp.
 TEST(GoldenRender, BothTraversalsTraceAPosedModel)
 {

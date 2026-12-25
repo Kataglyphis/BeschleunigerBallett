@@ -17,9 +17,9 @@ module;
 
 #include <glm/glm.hpp>
 
+#include "environment.hpp"
 #include "scene/MeshInstances.hpp"
 #include "scene/TextureFit.hpp"
-#include "shared/util/environment.hpp"
 #include "spdlog/spdlog.h"
 #include <stb_image.h>
 

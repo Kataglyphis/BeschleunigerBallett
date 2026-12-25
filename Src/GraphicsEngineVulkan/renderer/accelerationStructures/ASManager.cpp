@@ -1014,8 +1014,9 @@ void Kataglyphis::VulkanRendererInternals::ASManager::objectToVkGeometryKHR(cons
 
     acceleration_structure_geometry.geometryType = vk::GeometryTypeKHR::eTriangles;
     acceleration_structure_geometry.geometry = acceleration_structure_geometry_data;
-    // eOpaque unless a MASK material needs raytrace.rahit.slang's any-hit alpha test.
-    acceleration_structure_geometry.flags = Kataglyphis::blasGeometryFlags(mesh->hasMaskedMaterial());
+    // eOpaque unless a material's alpha may let a ray through.
+    acceleration_structure_geometry.flags =
+      Kataglyphis::blasGeometryFlags(mesh->hasMaskedMaterial(), mesh->isAlphaBlended());
 
     acceleration_structure_build_range_info.primitiveCount = limits.primitiveCount;
     acceleration_structure_build_range_info.primitiveOffset = 0;

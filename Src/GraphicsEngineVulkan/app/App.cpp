@@ -32,6 +32,7 @@ import kataglyphis.vulkan.render_settings;
 import kataglyphis.vulkan.renderer;
 import kataglyphis.vulkan.renderer_host;
 import kataglyphis.vulkan.scene;
+import kataglyphis.vulkan.user_settings;
 import kataglyphis.vulkan.window;
 
 Kataglyphis::App::App() = default;
@@ -64,6 +65,11 @@ auto Kataglyphis::App::run(const AppOptions &options) -> AppOutcome
       std::make_unique<Kataglyphis::Frontend::GUI>(window.get(), settings, feedback);
     std::unique_ptr<Camera> const camera = std::make_unique<Camera>();
 
+    // The file the Rust viewer keeps them in too.
+    Kataglyphis::UserPreferences preferences{ Kataglyphis::userSettingsFolder() };
+    // The renderer's constructor begins the start-up scene's load, before the kept settings go on screen.
+    scene->setLevelChains(options.takeUserDefaults && preferences.wantLevelsOfDetail());
+
     // Declared last, so destroyed first: it drains the GPU, and the scene and GUI keep the device alive past it.
     Kataglyphis::RendererHost renderer_host{
         window.get(), scene.get(), camera.get(), gui.get(), settings, feedback, options.restart
@@ -79,6 +85,8 @@ auto Kataglyphis::App::run(const AppOptions &options) -> AppOutcome
         std::ignore = Kataglyphis::applyStartupQualityPreset(
           device->adapters(), device->adapterInUse(), settings.renderer, settings.scene);
     }
+    // The kept settings go over the preset.
+    Kataglyphis::startWithPreferences(preferences, options.takeUserDefaults, settings, *gui, renderer_host.renderer());
     // The app steers the scale, as Rust's does; the renderer only reads it.
     Kataglyphis::AutoRenderScale auto_render_scale;
 
@@ -98,6 +106,7 @@ auto Kataglyphis::App::run(const AppOptions &options) -> AppOutcome
 
         //// retrieve updates from the UI
         Kataglyphis::renderEditor(*gui, *scene, *camera, *window);
+        Kataglyphis::keepPreferences(preferences, settings, *gui, vulkan_renderer);
         // After the editor, so a clip picked or a time dragged this frame is what plays on.
         settings.scene.animation =
           Kataglyphis::advancedClock(settings.scene.animation, feedback.animationClips, delta_time);

@@ -67,8 +67,8 @@ class PipelineBuilder
     // With alpha blending, alpha becomes src.a + dst.a * (1 - src.a) instead of
     // src.a, so a translucent layer over an opaque pixel leaves it opaque.
     PipelineBuilder &setCoverageAccumulation(bool enable);
-    // Writes the source where the attachment's alpha is 0 and keeps it where alpha is 1:
-    // src * (1 - dst.a) + dst * dst.a, alpha src.a. Overrides setAlphaBlending.
+    // Lays the source behind the attachment, whose colour is premultiplied by its alpha:
+    // src * (1 - dst.a) + dst, alpha src.a. Overrides setAlphaBlending.
     PipelineBuilder &setFillUncovered(bool enable);
     // The pass's attachment formats, in vkCmdBeginRendering's order: one blend
     // state per colour format, and none at all (no pColorBlendState) for a

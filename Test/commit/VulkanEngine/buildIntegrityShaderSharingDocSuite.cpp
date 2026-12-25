@@ -547,7 +547,7 @@ TEST(BuildIntegrity, ShaderSharingDocCoversEveryObjMaterialFieldPerShadingPath)
         }
     }
 
-    // Helpers and the fields they read, so naming a helper counts; substring matching covers the _lod0 forms.
+    // Helpers and the fields they read, so naming a helper counts; substring matching covers the _over forms.
     const std::vector<std::pair<std::string, std::vector<std::string>>> kHelperFields{
         { "resolved_emission",
           { "emission", "emissiveTextureID", "emissive_uv_transform_row0", "emissive_uv_transform_row1" } },
@@ -575,7 +575,7 @@ TEST(BuildIntegrity, ShaderSharingDocCoversEveryObjMaterialFieldPerShadingPath)
         { "slot_uv", { "uv1SlotMask" } },
         { "blend_coverage", { "alphaMode", "dissolve" } },
         { "material_metallic_roughness", { "metallic" } },
-        { "sample_metallic_roughness_lod0",
+        { "sample_metallic_roughness_over",
           { "metallic_roughness_uv_transform_row0", "metallic_roughness_uv_transform_row1" } },
     };
 

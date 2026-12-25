@@ -1,5 +1,6 @@
 module;
 
+#include <filesystem>
 #include <fstream>
 #include <optional>
 #include <string>
@@ -13,17 +14,17 @@ export module kataglyphis.shared.util.file_reader;
 // This project's names for the hub's file_read.hpp, whose guards shader_file_reader_fuzz_test found.
 export namespace Kataglyphis::Shared {
 
-inline bool isWindowsReservedDeviceName(const std::string &file_location)
+inline bool isWindowsReservedDeviceName(const std::filesystem::path &file_location)
 { return antfrastructure::file_read::is_windows_reserved_device_name(file_location); }
 
-inline bool isReadableRegularFile(const std::string &file_location)
+inline bool isReadableRegularFile(const std::filesystem::path &file_location)
 { return antfrastructure::file_read::is_readable_regular_file(file_location); }
 
-inline bool fileExists(const std::string &file_location)
+inline bool fileExists(const std::filesystem::path &file_location)
 { return antfrastructure::file_read::file_exists(file_location); }
 
 // Text mode, every line ending in '\n': the shader and config parsers see the same text on every platform.
-inline std::string readTextFile(const std::string &file_location)
+inline std::string readTextFile(const std::filesystem::path &file_location)
 {
     if (!antfrastructure::file_read::is_readable_regular_file(file_location)) { return {}; }
     std::ifstream file_stream(file_location, std::ios::in);
@@ -34,7 +35,7 @@ inline std::string readTextFile(const std::string &file_location)
     return content;
 }
 
-inline std::vector<char> readBinaryFile(const std::string &file_location)
+inline std::vector<char> readBinaryFile(const std::filesystem::path &file_location)
 {
     std::optional<std::vector<char>> bytes = antfrastructure::file_read::read_bytes(file_location);
     if (!bytes) { return {}; }

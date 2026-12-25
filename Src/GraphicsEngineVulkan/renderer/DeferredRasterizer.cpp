@@ -465,9 +465,10 @@ void DeferredRasterizer::recordCommands(vk::CommandBuffer &commandBuffer,
             .direct = geometryPipeline,
             .indirect = geometryPipelineIndirect };
         draw_stats =
-          culler->recordDraws(commandBuffer, DrawList::Early, drawn_with, *scene, cameraFrustum, lod, pushConstant);
+          culler->recordDraws(commandBuffer, culler->firstList(), drawn_with, *scene, cameraFrustum, lod, pushConstant);
         commandBuffer.endRendering();
-        culler->cullAgainst(commandBuffer, depth_image, depthBufferImage->getImageView(), depth_aspect);
+        const DrawList second_list =
+          culler->cullAgainst(commandBuffer, depth_image, depthBufferImage->getImageView(), depth_aspect);
 
         std::array<vk::ImageMemoryBarrier2, 4> to_second_half{};
         std::array<vk::RenderingAttachmentInfo, 4> gbuffer_kept = gbuffer_attachments;
@@ -486,8 +487,7 @@ void DeferredRasterizer::recordCommands(vk::CommandBuffer &commandBuffer,
         depth_kept.loadOp = vk::AttachmentLoadOp::eLoad;
         commandBuffer.beginRendering(buildRenderingInfo(targetExtent, gbuffer_kept, &depth_kept));
         draw_stats.calls +=
-          culler->recordDraws(commandBuffer, DrawList::Late, drawn_with, *scene, cameraFrustum, lod, pushConstant)
-            .calls;
+          culler->recordDraws(commandBuffer, second_list, drawn_with, *scene, cameraFrustum, lod, pushConstant).calls;
     }
     meshesDrawn = draw_stats.drawn;
     meshesConsidered = draw_stats.considered;

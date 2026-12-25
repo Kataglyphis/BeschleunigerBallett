@@ -55,6 +55,7 @@ import kataglyphis.vulkan.oxidant_diagnostics;
 import kataglyphis.vulkan.quality_preset;
 import kataglyphis.vulkan.queue_family_indices;
 import kataglyphis.vulkan.render_scale;
+import kataglyphis.vulkan.user_settings;
 import kataglyphis.vulkan.window;
 import kataglyphis.vulkan.scene_config;
 
@@ -65,13 +66,7 @@ namespace Kataglyphis::Frontend::gui_detail {
 enum class InspectorTab : std::uint8_t { Model, Sun, Camera, Sky, Renderer };
 enum class SceneObject : std::uint8_t { Model, Sun, Camera, Skybox, Clouds, Renderer };
 
-// Dock extents at UI scale 1. The splitters move them; the window caps them, so the scene keeps the most.
-inline constexpr float kDefaultSceneDockWidth = 248.0F;
-inline constexpr float kDefaultInspectorDockWidth = 336.0F;
-inline constexpr float kDefaultProfilerDockHeight = 172.0F;
-inline constexpr float kMinSceneDockWidth = 180.0F;
-inline constexpr float kMinInspectorDockWidth = 260.0F;
-inline constexpr float kMinProfilerDockHeight = 116.0F;
+// The splitters move the docks; the window caps them, so the scene keeps the most.
 inline constexpr float kMaxSceneDockShare = 0.3F;
 inline constexpr float kMaxInspectorDockShare = 0.4F;
 inline constexpr float kMaxProfilerDockShare = 0.45F;
@@ -88,7 +83,8 @@ struct GUI::StudioState
     KataglyphisFonts fonts{};
     // 0 makes the first render() apply the theme at the window's real content scale.
     float appliedScale = 0.0F;
-    float userScale = 1.0F;
+    // What the user set, at UI scale 1.
+    EditorLayout layout = defaultEditorLayout();
     float previousDeltaTime = 0.0F;
 
     // The status bar's notice as the last frame drew it, for the tests.
@@ -97,17 +93,11 @@ struct GUI::StudioState
     // The viewport chip's text alike.
     std::string drawnChip;
 
-    bool showScene = true;
-    bool showInspector = true;
-    bool showProfiler = true;
     bool showStyleEditor = false;
     bool showMetrics = false;
     bool openAbout = false;
     bool releaseFocus = true;
 
-    float sceneWidth = gui_detail::kDefaultSceneDockWidth;
-    float inspectorWidth = gui_detail::kDefaultInspectorDockWidth;
-    float profilerHeight = gui_detail::kDefaultProfilerDockHeight;
     StudioSplitterDrag sceneDrag;
     StudioSplitterDrag inspectorDrag;
     StudioSplitterDrag profilerDrag;
@@ -144,16 +134,9 @@ struct GUI::StudioState
     std::string adapterRequest;
     ImGuiTextFilter modelFilter;
 
-    void resetLayout()
-    {
-        showScene = true;
-        showInspector = true;
-        showProfiler = true;
-        sceneWidth = gui_detail::kDefaultSceneDockWidth;
-        inspectorWidth = gui_detail::kDefaultInspectorDockWidth;
-        profilerHeight = gui_detail::kDefaultProfilerDockHeight;
-        userScale = 1.0F;
-    }
+    SettingsHistory steps;
+    // The View menu's, until App::run takes it.
+    PreferencesRequest preferencesRequest = PreferencesRequest::None;
 
     void recordFrameTime(float milliseconds)
     {
@@ -572,8 +555,8 @@ auto culledPercent(unsigned int drawn, unsigned int total) -> double
 }// namespace
 
 GUI::GUI(Window *in_window, RenderSettings &settings, const RendererFeedback &feedback)
-  : window(in_window), guiSceneSharedVars(settings.scene), guiRendererSharedVars(settings.renderer),
-    rendererFeedback(feedback), studio(std::make_unique<StudioState>())
+  : window(in_window), renderSettings(settings), guiSceneSharedVars(settings.scene),
+    guiRendererSharedVars(settings.renderer), rendererFeedback(feedback), studio(std::make_unique<StudioState>())
 {}
 
 void GUI::initializeVulkanContext(const std::shared_ptr<VulkanDevice> &vulkan_device,
@@ -642,7 +625,7 @@ void GUI::render()
 {
     // The style may only change between frames, so following the monitor's DPI happens before NewFrame().
     const float content_scale = ImGui_ImplGlfw_GetContentScaleForWindow(window->get_window());
-    const float ui_scale = std::clamp(content_scale * studio->userScale, 0.5F, 4.0F);
+    const float ui_scale = std::clamp(content_scale * studio->layout.uiScale, 0.5F, 4.0F);
     if (std::abs(ui_scale - studio->appliedScale) > 0.001F) {
         applyKataglyphisImGuiDarkTheme(ui_scale);
         studio->appliedScale = ui_scale;
@@ -662,6 +645,11 @@ void GUI::render()
     studio->recordFrameTime(io.DeltaTime * 1000.0F);
     // Checked at frame start too: a menu-bar click takes focus at EndFrame and the bar returns it before the rows.
     if (ImGui::GetFocusID() != studio->libraryPickId) { studio->libraryPickFrame = -1; }
+
+    // Before anything writes a setting: what the last frame left, so a value the renderer clamps is one step, not two.
+    if (rendererFeedback.publishedModelIndex.has_value()) { studio->steps.forget(); }
+    studio->steps.observe(renderSettings, ImGui::IsAnyMouseDown() || ImGui::IsAnyItemActive());
+    if (!io.WantTextInput) { takeSteps(); }
 
     // Read before the hidden early-out, or F1 could hide the editor but never bring it back.
     if (!io.WantTextInput && ImGui::IsKeyPressed(imguiKeyOf(Control::ToggleEditor), false)) {
@@ -718,27 +706,41 @@ void GUI::render()
     if (ImGui::IsMouseClicked(imguiButtonOf(Control::Look)) && !io.WantCaptureMouse) { ImGui::SetWindowFocus(nullptr); }
 }
 
+void GUI::takeSteps()
+{
+    // Without repeats: at a few frames a second one press would take two steps.
+    const bool back = ImGui::IsKeyPressed(imguiKeyOf(Control::Undo), false);
+    const bool again = ImGui::IsKeyPressed(imguiKeyOf(Control::Redo), false);
+    const ImGuiKeyChord modifiers = ImGui::GetIO().KeyMods;
+    if (modifiers == ImGuiMod_Ctrl && back) { studio->steps.undo(renderSettings); }
+    // Ctrl+Shift+Z is the redo of other programs.
+    if ((modifiers == ImGuiMod_Ctrl && again) || (modifiers == (ImGuiMod_Ctrl | ImGuiMod_Shift) && back)) {
+        studio->steps.redo(renderSettings);
+    }
+}
+
 void GUI::renderDocks(float uiScale)
 {
     const ImRect inner = studioSceneRect();
+    const EditorLayout &docks = studio->layout;
     const float min_view_width = kMinSceneViewWidth * uiScale;
     const float min_view_height = kMinSceneViewHeight * uiScale;
     const float scene_dock =
-      dockExtent(studio->sceneWidth, kMinSceneDockWidth, inner.GetWidth() * kMaxSceneDockShare, uiScale);
+      dockExtent(docks.sceneWidth, kMinSceneDockWidth, inner.GetWidth() * kMaxSceneDockShare, uiScale);
     const float inspector_dock =
-      dockExtent(studio->inspectorWidth, kMinInspectorDockWidth, inner.GetWidth() * kMaxInspectorDockShare, uiScale);
+      dockExtent(docks.inspectorWidth, kMinInspectorDockWidth, inner.GetWidth() * kMaxInspectorDockShare, uiScale);
     const float profiler_dock =
-      dockExtent(studio->profilerHeight, kMinProfilerDockHeight, inner.GetHeight() * kMaxProfilerDockShare, uiScale);
+      dockExtent(docks.profilerHeight, kMinProfilerDockHeight, inner.GetHeight() * kMaxProfilerDockShare, uiScale);
 
     // Extents are whole pixels, so a dock dragged to its splitter's stop may round half a pixel past the limit.
     const float room_x = inner.GetWidth() + 0.5F;
     const float room_y = inner.GetHeight() + 0.5F;
     // A narrow window drops the scene dock first, then the inspector; a low one drops the profiler.
-    const bool show_inspector = studio->showInspector && inspector_dock + min_view_width <= room_x;
+    const bool show_inspector = studio->layout.showInspector && inspector_dock + min_view_width <= room_x;
     const float inspector_share = show_inspector ? inspector_dock : 0.0F;
-    const bool show_scene = studio->showScene && scene_dock + inspector_share + min_view_width <= room_x;
+    const bool show_scene = studio->layout.showScene && scene_dock + inspector_share + min_view_width <= room_x;
     const float scene_share = show_scene ? scene_dock : 0.0F;
-    const bool show_profiler = studio->showProfiler && profiler_dock + min_view_height <= room_y;
+    const bool show_profiler = studio->layout.showProfiler && profiler_dock + min_view_height <= room_y;
     if (show_scene) { renderSceneDock(scene_dock); }
     if (show_inspector) { renderInspectorDock(inspector_dock); }
     if (show_profiler) { renderProfilerDock(profiler_dock); }
@@ -758,7 +760,7 @@ void GUI::renderDocks(float uiScale)
               kMinSceneDockWidth * uiScale,
               std::min(inner.GetWidth() * kMaxSceneDockShare, inner.GetWidth() - inspector_share - min_view_width),
               &studio->sceneDrag)) {
-            studio->sceneWidth = width / uiScale;
+            studio->layout.sceneWidth = width / uiScale;
         }
     }
     if (show_inspector) {
@@ -770,7 +772,7 @@ void GUI::renderDocks(float uiScale)
               kMinInspectorDockWidth * uiScale,
               std::min(inner.GetWidth() * kMaxInspectorDockShare, inner.GetWidth() - scene_share - min_view_width),
               &studio->inspectorDrag)) {
-            studio->inspectorWidth = width / uiScale;
+            studio->layout.inspectorWidth = width / uiScale;
         }
     }
     if (show_profiler) {
@@ -782,7 +784,7 @@ void GUI::renderDocks(float uiScale)
               kMinProfilerDockHeight * uiScale,
               std::min(inner.GetHeight() * kMaxProfilerDockShare, inner.GetHeight() - min_view_height),
               &studio->profilerDrag)) {
-            studio->profilerHeight = height / uiScale;
+            studio->layout.profilerHeight = height / uiScale;
         }
     }
 
@@ -864,22 +866,31 @@ void GUI::renderMenuBar()
         if (ImGui::MenuItem("Quit", "Esc")) { glfwSetWindowShouldClose(window->get_window(), GLFW_TRUE); }
         ImGui::EndMenu();
     }
+    if (ImGui::BeginMenu("Edit")) {
+        if (ImGui::MenuItem("Undo", "Ctrl+Z", false, studio->steps.canUndo())) { studio->steps.undo(renderSettings); }
+        if (ImGui::MenuItem("Redo", "Ctrl+Y", false, studio->steps.canRedo())) { studio->steps.redo(renderSettings); }
+        ImGui::EndMenu();
+    }
     if (ImGui::BeginMenu("View")) {
-        ImGui::MenuItem("Scene", nullptr, &studio->showScene);
-        ImGui::MenuItem("Inspector", nullptr, &studio->showInspector);
-        ImGui::MenuItem("Profiler", nullptr, &studio->showProfiler);
+        ImGui::MenuItem("Scene", nullptr, &studio->layout.showScene);
+        ImGui::MenuItem("Inspector", nullptr, &studio->layout.showInspector);
+        ImGui::MenuItem("Profiler", nullptr, &studio->layout.showProfiler);
         if (ImGui::MenuItem("Hide editor", "F1")) { overlayVisible = false; }
         ImGui::Separator();
         if (ImGui::BeginMenu("UI scale")) {
             for (std::size_t step = 0; step < kUiScaleSteps.size(); ++step) {
-                const bool current = std::abs(studio->userScale - kUiScaleSteps[step]) < 0.01F;
+                const bool current = std::abs(studio->layout.uiScale - kUiScaleSteps[step]) < 0.01F;
                 if (ImGui::MenuItem(kUiScaleLabels[step], nullptr, current)) {
-                    studio->userScale = kUiScaleSteps[step];
+                    studio->layout.uiScale = kUiScaleSteps[step];
                 }
             }
             ImGui::EndMenu();
         }
-        if (ImGui::MenuItem("Reset layout")) { studio->resetLayout(); }
+        if (ImGui::MenuItem("Reset layout")) { studio->layout = defaultEditorLayout(); }
+        if (ImGui::MenuItem("Save as my defaults")) { studio->preferencesRequest = PreferencesRequest::Save; }
+        ImGui::SetItemTooltip("The next start takes every setting and the layout as they are now");
+        if (ImGui::MenuItem("Forget my defaults")) { studio->preferencesRequest = PreferencesRequest::Forget; }
+        ImGui::SetItemTooltip("The next start takes the program's own settings again");
         if (ImGui::MenuItem("Frame scene")) { guiSceneSharedVars.frame_scene_requested = true; }
         ImGui::SetItemTooltip("Back to the scene's start view: its active camera, else its bounds");
         ImGui::Separator();
@@ -912,7 +923,7 @@ void GUI::renderMenuBar()
         if (ImGui::MenuItem("Key bindings")) {
             studio->selection = SceneObject::Camera;
             studio->selectionChanged = true;
-            studio->showInspector = true;
+            studio->layout.showInspector = true;
         }
         if (ImGui::MenuItem("About")) { studio->openAbout = true; }
         ImGui::EndMenu();
@@ -1044,7 +1055,7 @@ void GUI::renderSceneDock(float width)
             if (listRow(info.name, spec).clicked) {
                 studio->selection = object;
                 studio->selectionChanged = true;
-                studio->showInspector = true;
+                studio->layout.showInspector = true;
             }
         };
         // A tighter pitch than the property grid, so the highlights of adjacent rows nearly touch.
@@ -1839,6 +1850,9 @@ void GUI::renderRenderInspector()
           "Focus distance", "From the camera to what stays sharp, in scene units; it needs a lens radius");
         studioSlider("##focus_distance", &guiRendererSharedVars.pathTracingFocusDistance, 0.1F, 100.0F, "%.2f");
         studioPropertyLabel(
+          "Sample the sky", "Light from the bright parts of the sky: the same picture with less noise");
+        studioToggle("##sample_sky", &guiRendererSharedVars.pathTracingSampleSky);
+        studioPropertyLabel(
           "White furnace", "A white surface everywhere under a uniform sky of radiance 1, without the sun");
         studioToggle("##white_furnace", &guiRendererSharedVars.pathTracingFurnace);
         studioPropertyLabel("Accumulated", "Samples per pixel in the running mean");
@@ -1933,7 +1947,9 @@ void GUI::renderDebugLineRows()
         }
         endStudioProperties();
     }
-    if (sets != 0 && displayedRenderMode() != 0) { mutedWrappedText("The traced modes show no lines."); }
+    if (hasLines(sets, DebugLineSet::CullingFrustum) && displayedRenderMode() != 0) {
+        mutedWrappedText("The traced modes cull nothing, so nothing is left out.");
+    }
 }
 
 // Rust's ADAPTER section, every physical device listed; Use moves the renderer to one, where Rust's viewer restarts.
@@ -1978,6 +1994,13 @@ void GUI::renderAdapterRows()
 }
 
 auto GUI::takeAdapterRequest() -> std::string { return std::exchange(studio->adapterRequest, {}); }
+
+auto GUI::layout() const -> const EditorLayout & { return studio->layout; }
+
+void GUI::setLayout(const EditorLayout &wanted) { studio->layout = wanted; }
+
+auto GUI::takePreferencesRequest() -> PreferencesRequest
+{ return std::exchange(studio->preferencesRequest, PreferencesRequest::None); }
 
 auto GUI::drawnNotice() const -> std::string_view { return studio->drawnNotice; }
 

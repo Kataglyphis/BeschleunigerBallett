@@ -21,11 +21,63 @@ the GitHub releases themselves.
   meshes take about twice the memory.
 - OxidANT makes the levels and picks them, for both renderers ([Levels of detail](docs/source/levels-of-detail.md)).
 
+### Changed (2026-12-25, a switch that never switched)
+
+- `third_party/CMakeLists.txt` no longer asks for `myproject_DISABLE_EXCEPTIONS`, an option this project never had. Google
+  Benchmark is built as before.
+
+### Removed (2026-12-25, the placeholder licence text)
+
+- `LICENSE.rtf` held one sentence and no licence, and nothing read it. The MSI makes its RTF from `LICENSE`.
+
+### Removed (2026-12-25, a library without a user)
+
+- Microsoft GSL is no longer fetched, linked or shipped with its licence. No source here includes one of its headers.
+
+### Fixed (2026-12-25, IWYU reads every file again)
+
+- The nightly's IWYU report reads the units that include `vulkan.hpp`. Since the header is a Clang module, its older clang
+  stopped at the module file, and 20 of 82 units went ungraded (run 51704710091). It reads the header as text now.
+
+### Added (2026-12-25, light from the bright parts of the sky in the path tracer)
+
+- **A window of light in a photo sky and the glow around a low sun no longer make the path-traced picture noisy.** Every
+  surface asks the bright parts of the sky for light now, as in the Rust renderer. The mean stays the same.
+- "Sample the sky" in the Renderer tab's PATH TRACING section switches it, on by default. An even sky, the white furnace and
+  paths of one segment look exactly as before.
+- OxidANT builds the table (`sky_table.rs`) and shares its shader. It works with ray-tracing hardware and without
+  ([Path tracing](docs/source/path-tracing.md#light-from-the-bright-parts-of-the-sky)).
+
+### Added (2026-12-25, glass in the traced modes)
+
+- **The ray tracer and the path tracer show what lies behind a transparent surface.** Until now both drew glTF `BLEND`
+  as solid. The ray tracer lays up to eight such surfaces over each other, and the path tracer's mean comes to the same
+  picture. The sky and the fog behind glass are the ones raster shows.
+- Transparent surfaces still cast a full shadow in every mode, traced shadows and AO included.
+- OxidANT's `blend_chance.slang` holds the rule for both renderers ([Path tracing](docs/source/path-tracing.md#glass)).
+
+### Added (2026-12-25, your own defaults and undo)
+
+- **"Save as my defaults" in the View menu keeps the settings for the next start**, with the docks and the UI's scale;
+  "Forget my defaults" removes them. Nothing is saved by itself. The Rust viewer reads and writes the same
+  `kataglyphis/preferences.json`, and a setting only one of the two has stays in it. `--no-preferences` starts without
+  the file ([Your own defaults and undo](docs/source/getting_started.md#your-own-defaults-and-undo)).
+- **Ctrl+Z and Ctrl+Y take a change of the settings or of the model's place back and make it again**, as in the Rust
+  editor and with its code. The new Edit menu does the same. A drag is one step.
+- A flag may be written with dashes, as the Rust viewer's are: `--no-preferences` is `--no_preferences`.
+
+### Changed (2026-12-25, traced textures as sharp as their rays)
+
+- **The ray tracer and the path tracer read a texture at the level its ray is wide, not always at the finest one.** A far
+  floor no longer sparkles, a path-traced picture settles sooner, and near textures stay as sharp as raster shows them.
+- At a render scale below 1 with temporal AA the ray tracer now keeps the textures' detail as raster does.
+- The width comes from OxidANT's `ray_cone.slang`, which both renderers share ([Path tracing](docs/source/path-tracing.md)).
+
 ### Added (2026-12-25, debug lines over the scene)
 
 - **The Renderer tab's DEBUG section has four new switches that draw lines over the picture**: the boxes of the scene and
   its meshes, the ranges of the point and spot lights, the shadow cascades' boxes and the culling frustum. A line behind
-  the scene is fainter. All are off by default, and then cost nothing.
+  the scene is fainter. All are off by default, and then cost nothing. The ray-traced and path-traced modes show them too.
 - The culling frustum stays where the camera was when its switch went on, and it still culls. So one can fly out and look
   at what it leaves out.
 - OxidANT's `debug_lines.rs` collects the lines for both renderers ([Debug views](docs/source/debug-views.md)).
@@ -44,7 +96,8 @@ the GitHub releases themselves.
 ### Added (2026-12-25, occlusion culling with MSAA)
 
 - **"Occlusion" works with MSAA too.** A mesh that shows in one of a pixel's four samples is drawn, and the picture stays
-  as it is without culling. SSAO's prepass still draws everything in the frustum then.
+  as it is without culling. SSAO's prepass skips what is hidden as well: it culls by its one sample a pixel, and the
+  forward pass by its four.
 
 ### Added (2026-12-24, traced modes without ray-tracing hardware)
 
@@ -254,6 +307,53 @@ the GitHub releases themselves.
 - Clang compiles `vulkan.hpp` once, as a header module (`Src/VulkanHeaderModule`). As text it counted anew in each of 49
   modules, and the units that import the renderer ran out of clang-cl's 2 GB of source locations (run 51508797544).
 
+### Changed (2026-12-25, one source for the shared headers and the gates' switches)
+
+- The six C++ headers this project copied from ANTfrastructure are gone. The engine, its suites and the fuzz suite include
+  them from the submodule (`kataglyphis_native_headers`). Seven tests of those headers went with them: the hub now runs
+  its own on Linux and Windows.
+- A restart on another adapter and a dropped file use the same headers for the program's path and for UTF-8 names.
+- The lint gates' switches stand once, in `quality-report.toml`. CI, the hooks and a run by hand read them there.
+
+### Fixed (2026-12-25, folders with any name on Windows)
+
+- **The program starts for an account whose folder name the system's code page cannot hold.** The log file opened by its
+  narrow name, before the crash handler was in place, so the program ended without a message. spdlog now opens its files by
+  their wide names.
+- Shaders, fonts and `--check_resources` work in such a folder too: the file readers and `resolveSpirvPath` take the path
+  itself.
+- Every path in the log, the editor and the startup notice is UTF-8 from `utf8_path.hpp`. An umlaut in a model's name
+  showed as a broken character. A row in `quality-report.toml` refuses `path::string()` in `Src/`.
+
+### Fixed (2026-12-25, a crash while saving the pipeline cache)
+
+- **The pipeline cache is saved through a temporary file that is renamed**, as the sky's baked light already was. A crash
+  or a second instance could leave half a file. Both caches use one helper, `Src/shared/util/CacheFile.hpp`.
+- A saved pipeline cache over 256 MiB is damaged, so the start warns and begins with an empty one instead of reading it.
+
+### Fixed (2026-12-25, a Linux Debug build can go without the address sanitizer)
+
+- **`myproject_ENABLE_SANITIZER_ADDRESS` counts for the engine too.** Its `CMakeLists.txt` set `-fsanitize=address` by hand
+  and never read the option. Only the hub's sanitizer module sets the flag now, and a row in `quality-report.toml` refuses
+  one in the build files.
+
+### Changed (2026-12-25, less build code of our own)
+
+- The top `CMakeLists.txt` alone pins the Windows runtime of every target. `third_party/CMakeLists.txt` pinned Abseil's a
+  second time, to the same value.
+- Windows targets no longer all get `NOMINMAX`. Only FuzzTest needed it, and the hub sets it there. A source that includes
+  `windows.h` defines it itself.
+- The ClangCL presets no longer name coverage: it is off unless a preset turns it on.
+- `.github/actionlint.yaml` and `.github/FUNDING.yml` are gone. The hub's linter brings the runner labels, and GitHub takes
+  the funding links from the account's `.github` repository.
+
+### Changed (2026-12-25, the licence page names no commits)
+
+- `docs/source/LICENSES-README.md` named old commits of eight submodules and old versions of nine crates. It names the place
+  that holds each pin now. Its log of pin moves is in git.
+- Every licence was read again at the pinned commits. New on the page are FuzzTest's BSD-3-Clause notice for its generated
+  parser, the parts of other projects in nlohmann/json, and all direct crates of the bridge and the renderer.
+
 ### Added (2026-12-24, specular anti-aliasing)
 
 - **Highlights no longer sparkle on small or distant round and bumpy surfaces** in the forward and the deferred path. The
@@ -280,7 +380,6 @@ the GitHub releases themselves.
   strongly, and in the tint, their file says. Every dielectric reflected a plain 4 % before, which stays the default.
   OxidANT reads both extensions. Their textures are not read yet.
 - The G-buffer has a fourth target, RGBA8 (28 bytes a pixel with its depth). `ObjMaterial` is 224 bytes.
-
 
 ### Fixed (2026-12-24, joints that mirror)
 

@@ -69,7 +69,7 @@ struct ObjMaterial
     // TEXCOORD_1 slots, a bit each: 0 base colour (and map_d), 1 metallic-roughness, 2 normal, 3 emissive, 4 occlusion.
     int uv1SlotMask{ 0 };
 
-    // glTF alphaMode; BLEND draws after the opaque meshes, sorted and alpha-composited, and the tracers keep it opaque.
+    // glTF alphaMode; BLEND draws after the opaque meshes, sorted and alpha-composited, and a traced ray may pass it.
     int alphaMode{ ALPHA_OPAQUE };
 
     // glTF occlusionTexture slot, uploaded linear; its R darkens the ambient term only. -1 = none.

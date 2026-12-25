@@ -2,6 +2,7 @@ module;
 #include <memory>
 
 #include <array>
+#include <filesystem>
 #include <span>
 #include <string>
 #include <vulkan/vulkan.hpp>
@@ -20,7 +21,7 @@ export namespace Kataglyphis {
 auto validateSpirvBlob(std::span<const char> code) -> bool;
 
 // The file loadSpirvShaderModule reads for spvPath: a relative path resolved beside the executable first, then the cwd.
-auto resolveSpirvPath(const std::string &spvPath) -> std::string;
+auto resolveSpirvPath(const std::string &spvPath) -> std::filesystem::path;
 
 // Reads spvPath, validates it with validateSpirvBlob, and creates the
 // vk::ShaderModule. A missing file or a blob that fails validation logs

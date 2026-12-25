@@ -6,7 +6,6 @@ include(CrashDump)
 function(kataglyphis_configure_common_test_sources test_target)
   set_target_properties(${test_target} PROPERTIES CXX_SCAN_FOR_MODULES ${MYPROJECT_CXX_SCAN_FOR_MODULES}
                                                   COMPILE_WARNING_AS_ERROR ON)
-  target_include_directories(${test_target} PRIVATE ${CMAKE_SOURCE_DIR}/Test/shared)
 endfunction()
 
 function(kataglyphis_configure_common_test_target test_target)

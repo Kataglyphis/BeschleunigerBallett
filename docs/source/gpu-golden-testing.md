@@ -17,7 +17,7 @@ pixels. They catch what the CPU tests cannot: a broken render pass, barrier or d
 3. If the picture changes on purpose, also run the engine for ten seconds and search its output for validation errors.
 4. If every test passes, the refactor draws the same frames.
 
-<!-- golden-counts: defined=247 runnable=244 integration=86 total=330 excluded=3 -->
+<!-- golden-counts: defined=259 runnable=256 integration=88 total=344 excluded=3 -->
 
 The line above this one is a marker that `BuildIntegrity.GoldenTestCountsInDocsMatchTheSuite` compares with the suite.
 

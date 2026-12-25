@@ -175,7 +175,7 @@ namespace {
         if (fill_uncovered) {
             color_state.blendEnable = VK_TRUE;
             color_state.srcColorBlendFactor = vk::BlendFactor::eOneMinusDstAlpha;
-            color_state.dstColorBlendFactor = vk::BlendFactor::eDstAlpha;
+            color_state.dstColorBlendFactor = vk::BlendFactor::eOne;
             color_state.colorBlendOp = vk::BlendOp::eAdd;
             color_state.srcAlphaBlendFactor = vk::BlendFactor::eOne;
             color_state.dstAlphaBlendFactor = vk::BlendFactor::eZero;

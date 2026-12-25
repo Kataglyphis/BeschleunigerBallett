@@ -6,7 +6,8 @@ OxidANT's, so both renderers draw the same triangles.
 
 ## Where the levels come from
 
-A scene gets its levels while it loads, and only if the switch is on then: load it again after switching it on. OxidANT's
+A scene gets its levels while it loads, and only if the switch is on then: load it again after switching it on. The
+switch is part of [your own defaults](getting_started.md#your-own-defaults-and-undo), which the start-up scene follows. OxidANT's
 `third_party/OxidANT/crates/assets/src/qem.rs` collapses edges until 1/2, 1/4, 1/8 and 1/16 of the triangles are left. A
 mesh of fewer than 32 triangles gets none, and a level that saves less than a fifth of the one before is left out. A
 million triangles take seconds.

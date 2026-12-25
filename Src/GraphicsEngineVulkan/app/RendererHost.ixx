@@ -76,7 +76,7 @@ class RendererHost
     [[nodiscard]] bool minimized() const;
     void attachEditor();
     // The dispatcher has to hold a device's own functions while it goes.
-    void release(std::shared_ptr<VulkanDevice> device);
+    void release(std::shared_ptr<VulkanDevice> device);// DEVICE_SINK_OK: the device ends here
     [[nodiscard]] ScopedFatalHandler restartOnFatal(const std::string &relaunchName) const;
 
     Frontend::Window *window;

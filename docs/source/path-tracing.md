@@ -52,9 +52,9 @@ own shadow rays. The
 RT mode skips both too. For the clouds, which march to the scene depth, the
 kernel also traces one ray through each pixel centre and writes that primary
 hit's NDC depth to `tracedDepth` (`TRACED_DEPTH_IMAGE_BINDING`, `FAR_DEPTH` on a
-miss); see [`clouds.md`](clouds.md). That ray runs only while clouds are on
-(the push constants' `trace_cloud_depth`, set from the frame's
-`clouds_enabled`); until 2026-11 every frame paid for it. It is the first
+miss); see [`clouds.md`](clouds.md). That ray runs only while clouds or debug
+lines are on (the push constants' `keeps_depth`, which the renderer sets for
+each frame); until 2026-11 every frame paid for it. It is the first
 sample's first loop pass (`PathDepth`), not a traversal of its own: each kernel
 has one closest-hit and one shadow-ray call site, because SwiftShader inlines a
 whole traversal per call site. OxidANT's `cs_path_trace` fell from 8640 to 7443
@@ -68,13 +68,44 @@ against, and dispatching anyway used to consume never-written descriptor sets.
 A playing clip restarts the mean on every frame ([Animation](animation.md)).
 
 Neither the bounce ray nor the NEE shadow ray traces `RAY_FLAG_FORCE_OPAQUE`.
-A ray query has no any-hit stage, so glTF MASK cut-outs are alpha-tested in
-the queries' one candidate loop, `commit_unmasked_candidates`, via the `ray_hit_masked_out`
-helper shared with `Resources/ShadersSlang/raytracing/raytrace.rahit.slang` (both in `Resources/ShadersSlang/common/alpha_test.slang`).
+A ray query has no any-hit stage, so glTF MASK and BLEND triangles are tested in
+the queries' one candidate loop, `commit_unmasked_candidates`. It asks `alpha_lets_through`, as
+`Resources/ShadersSlang/raytracing/raytrace.rahit.slang` does. Both functions are in
+`Resources/ShadersSlang/common/alpha_test.slang`.
 A candidate triangle is committed with `CommitNonOpaqueTriangleHit()` only when
-the test passes; not committing is the discard. The shadow ray keeps
+it stops the ray; not committing is the discard. The shadow ray keeps
 `RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH`: it ends the search at the first
-*committed* hit, so a masked-out candidate does not end it early.
+*committed* hit, so a triangle the ray passes does not end it early.
+
+## Glass
+
+Both traced modes show what lies behind a glTF BLEND surface, as raster does. OxidANT's
+`third_party/OxidANT/shaders/common/blend_chance.slang` decides for both renderers which of them a ray meets. Each
+`TracedSegment` carries that choice in `blends`:
+
+| Ray | BLEND surfaces it meets |
+| --- | --- |
+| A shadow ray of the sun or a lamp, a ray of the [traced shadows and AO](traced-occlusion.md) | Every one, as in the shadow maps (owner, 2026-11-19) |
+| The path tracer's camera and bounce rays | Each with the chance of its alpha, `blend_choice(rng, 0u)` |
+| The shadow ray of the sky table's sample | The same with `blend_choice(rng, 1u)`, or the two halves of the sky's estimate would not add up |
+| The ray tracer's camera ray | Each that raster draws, up to `BLEND_LAYERS` (8) one behind the other |
+| The ray that finds a pixel's depth for the clouds and the denoiser | Those that cover more than half |
+
+- The chance is a hash of the ray's choice and the triangle. It is the same in whatever order a traversal finds the
+  triangles, so the hardware and the compute hierarchy agree. A scene without glass draws the numbers it drew before.
+- A mesh with several places is one object. Its hash takes the TLAS instance as well (`ObjectDescription::many_places`),
+  or a ray that passed one pane would pass its twins too. The compute hierarchy copies such a mesh for each place, so
+  its noise differs there and its mean does not.
+- `ray_traced_pixel` lights each surface, lays it under those before it and goes on behind it. The target holds
+  the colour times the share the surfaces cover, and that share as its alpha. The sky pass then fills the rest
+  (`PipelineBuilder::setFillUncovered`), so the sky behind glass is the sky beside it, fog included.
+- Raster culls the back of glass with one side, so the rays pass it (`blend_faces_away`).
+- A BLEND mesh's BLAS is not opaque, and each ray tests the triangles it finds there. Frames of the compute pass split
+  into smaller tiles when the scene has such a mesh, since a pixel may light eight surfaces.
+
+`GoldenRender.GlassShowsWhatLiesBehindItInEveryMode`, `...GlassBeforeTheSkyShowsTheDrawnSkyInEveryMode`,
+`...TheBackOfOneSidedGlassCoversNothingInEveryMode` and `...GlassThatCoversNothingChangesNoLightButTheSuns` run over
+both traversals. `...BlendSlabCastsAnOpaqueShadowInEveryMode` holds the shadow rule.
 
 ## Without ray-tracing hardware
 
@@ -100,10 +131,10 @@ Limits: a buffer holds at most 1 GiB, about 22 million triangles of one model. A
 it. Moving meshes keep a second copy on the CPU and one per swapchain image. Where two triangles lie in one plane,
 the two ways may show different ones.
 
-`GoldenRender.BothTraversalsTraceTheDefaultScene`, `...TraceCutOutsOnMovedInstances` and `...TraceAPosedModel` draw one scene
-both ways in both modes. At most 0.1 % of the ray-traced pixels and 0.5 % of the path-traced ones may lie more than 1 %
-apart: a ray through the very edge of a triangle may hit it one way and miss it the other. Every other traced golden runs over
-the BVH when the variable is set.
+`GoldenRender.BothTraversalsTraceTheDefaultScene`, `...TraceCutOutsOnMovedInstances`,
+`...TraceGlassOnMovedInstances` and `...TraceAPosedModel` draw one scene both ways in both modes. At most 0.1 % of the
+ray-traced pixels and 0.5 % of the path-traced ones may lie more than 1 % apart: a ray through the very edge of a
+triangle may hit it one way and miss it the other. Every other traced golden runs over the BVH when the variable is set.
 
 ## The estimator
 
@@ -128,11 +159,15 @@ first sample's index and let the chunk continue that stream.
   pixel's unit square (a box filter) instead of always through the exact centre,
   so `samples_per_pixel` and the temporal running mean anti-alias geometric edges
   rather than just denoise a point-sampled image.
+- Texture levels: a ray carries a `RayCone`. The camera's is a quarter of its pixel (`PATH_PIXEL_SHARE`), because
+  the paths of a pixel average the rest themselves. A bounce widens it by an eighth of the lobe it was drawn from
+  (`PATH_LOBE_SHARE`). The ray tracer, with one ray a pixel, takes the whole pixel and raster's mip bias.
+  `GoldenRender.TracedModesReadATextureAsWideAsTheirRays` holds both to raster's far and near checks.
 - **Hit**: `traced_surface` (`Resources/ShadersSlang/common/traced_hit.slang`), the one fetch
   `raytrace.rchit.slang` reads too: the albedo (texture, or `material.diffuse` when `textureID` is
   -1, times the vertex colour), metallic and roughness as every raster path
   reads them: the factors times the metallic-roughness texture's B and G
-  channels (`resolved_metallic_roughness_lod0`), the roughness product
+  channels (`resolved_metallic_roughness_over`), the roughness product
   floored at 0.045 like the factor. Until 2026-11 a texel with G = 0 made
   GGX alpha 0, the visible-normal density 0/0 and the sample's weight NaN or
   1e6 times too large. Until 2026-11 only the
@@ -178,7 +213,8 @@ first sample's index and let the chunk continue that stream.
   add unshadowed (resampled importance sampling over at most 16 candidates; past
   16 lights each stands for a stretch of them), weighted so the estimate stays
   unbiased; an unoccluded light adds `throughput * layered_direct(n, v, l, ..., radiance)`,
-  what forward shades for that hit before its shadows. NEE is the only
+  what forward shades for that hit before its shadows. A third ray goes to a bright part of the sky
+  ([below](#light-from-the-bright-parts-of-the-sky)). NEE is the only
   connection to the GUI light; before it, the mode's sole light source was an
   accidental radiance-1 "white furnace" on miss.
 - **Bounce**: the sampler (an Owen-scrambled Sobol sequence per pixel), its seed, Russian roulette and the bounce
@@ -310,6 +346,7 @@ The history resets whenever its premises die:
 | Camera moved or projection changed (view and projection compare: FOV, docks, F1) | `PathTracingHistoryKey`, PT branch of `recordRaytracingOrPathTracing` |
 | Light direction, colour or radiance changed | same |
 | Quality sliders or the firefly clamp changed (different estimator = biased mean) | same |
+| "Sample the sky" switched (the mean is the same, but its noise is not) | same |
 | White furnace toggled, or its radiance or surface changed | same |
 | The editor's Restart accumulation | `updateStateDueToUserInput` |
 | Swapchain resize or a new render scale (extent-sized image is recreated) | `recreateSwapChain`, `applyRenderScale` |
@@ -342,6 +379,23 @@ the pixels at edges back to their own mean, and the result goes to the HDR targe
 A camera move alone keeps the last view (`onlyTheCameraMoved`), whose random numbers the new one goes on with. The
 stage's buffers take 96 bytes a pixel and exist only while it runs. Where the device cannot bind them whole
 (`maxStorageBufferRange`), the raw mean shows and the log says so.
+
+### Light from the bright parts of the sky
+
+"Sample the sky" (`pathTracingSampleSky`, on by default) lets each surface ask the bright parts of the sky for light, which
+a bounce finds only by chance. The picture stays the same, with less noise. OxidANT's
+`third_party/OxidANT/shaders/common/sky_table.slang` does it for both renderers, over a cube map of 64 by 64 cells a face.
+A cell counts as far as it outshines three times the sky's mean, so an even sky has none and draws no numbers.
+
+- The cells come from OxidANT's CPU code (`kataglyphis_assets::sky_table`), over the bridge. `ComputedSky` gives those
+  of its last sky, `SkyBox` those of the loaded photo without its sun, over the sunlit ground. The analytic sky has none.
+- `SkyCells` keeps them until the sky is another: another computed sky, or another light on the ground under a photo.
+  Only a path-traced frame asks for them, and none in the furnace or without ambient light or baked maps.
+- The `sky_bake` stage copies new cells into a texture before the frame's rays (`UploadedTable`, which holds the computed
+  sky's table too). Nothing waits for the device. The shader reads them at `SKY_CELLS_BINDING` and turns them by
+  `iblParams.z`, as `bounce_sky` turns the maps.
+- The push constants' `sky_table_edge` is 0 for a frame without cells. Its paths are then those without the switch, number for
+  number. Hardware rays and the compute BVH share all of this.
 
 "Save as .hdr" works in any mode. It writes the scene target before exposure and tonemap, beside the F12 screenshots.
 OxidANT's `assets::hdr_export` encodes it. EXR is left out: it needs a new crate, and the bridge's budget is full.
@@ -496,6 +550,15 @@ instance's bitangent follows the determinant's sign), and
 `cube_textured.gltf` and finds its green and magenta checker: the metal card
 it reloaded before went black without a lobe, and the frame still changed,
 because the shadow rig vanished.
+
+Five goldens in `goldenRenderSkySuite.cpp` cover the sky's table, each picture with the switch against one without it:
+
+- `TheSkyTableQuietsASmallBrightPatchAndKeepsTheMean`: ten times less noise on plastic and four times less on rough metal
+  under a patch of 3 degrees, and one mean under a wider one, within four standard errors.
+- `TheSkyTableTurnsWithTheSky`: the same where the photo's sun turns the sky by a quarter.
+- `TheSkyTableKeepsTheMeanOverSeveralBounces`: past the shadow rig's box, over a sunlit ground.
+- `NothingChangesWhereTheSkyTableHasNoPart`: one segment, the furnace, no ambient light and a hidden skybox, equal to the bit.
+- `TheSkyTableFollowsTheSkyThatShows`: a low sun's glow, and each sky's own cells in the first frame after a switch.
 
 The instrument cautions these goldens were built on are in
 [`golden-tests-writing.md`](golden-tests-writing.md).

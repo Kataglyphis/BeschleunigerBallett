@@ -1,5 +1,7 @@
 import scene_types;
 import ambient_maps;
+import blend_chance;
+import camera_ray;
 import cloud_shadow_map;
 import hdr_safe;
 import layered_brdf;
@@ -7,6 +9,7 @@ import noise;
 import path_integrator;
 import punctual_light;
 import punctual_lights;
+import ray_cone;
 import ray_traversal;
 import scene_depth;
 import scene_fog;
@@ -25,12 +28,8 @@ float sun_share<R : IShadowRays>(R rays, float tan_radius, uint2 pixel, float3 o
     uint lit = 0u;
     while (traced < count && !sun_rays_agree(traced, lit))
     {
-        TracedSegment towards;
-        towards.origin = origin;
-        towards.tmin = TRACE_TMIN;
-        towards.direction = tan_radius > 0.0 ? sun_disk_direction(l, tan_radius, sun_ray_point(traced, turn)) : l;
-        towards.tmax = TRACE_TMAX;
-        lit += rays.any_hit(towards) ? 0u : 1u;
+        float3 direction = tan_radius > 0.0 ? sun_disk_direction(l, tan_radius, sun_ray_point(traced, turn)) : l;
+        lit += rays.any_hit(shadow_segment(origin, direction, TRACE_TMAX, MEETS_EVERY_BLEND)) ? 0u : 1u;
         traced++;
     }
     return float(lit) / float(traced);
@@ -74,8 +73,8 @@ float3 ray_traced_light<R : IShadowRays>(R rays, SceneUBO ubo, TracedSurface s, 
         PunctualIncidence incidence = punctual_incidence(punctual, s.position);
         if (incidence.attenuation <= 0.0 || !layers_face(layers, N, incidence.l))
             continue;
-        TracedSegment towards = { shadowOrigin, TRACE_TMIN, incidence.l, incidence.distance * TRACE_LIGHT_SPAN };
-        if (rays.any_hit(towards))
+        float reach = incidence.distance * TRACE_LIGHT_SPAN;
+        if (rays.any_hit(shadow_segment(shadowOrigin, incidence.l, reach, MEETS_EVERY_BLEND)))
             continue;
         light += layered_direct(N, V, incidence.l, s.albedo, s.metallic, s.roughness, reflectance,
             punctual.radiance * incidence.attenuation, energy, layers);
@@ -90,25 +89,62 @@ float3 ray_traced_light<R : IShadowRays>(R rays, SceneUBO ubo, TracedSurface s, 
     return light + s.emissive * coat_transmission(layers);
 }
 
-// One pixel of the traced picture, its alpha 1 where a ray hit, and its NDC depth for the clouds.
+// The cone of `ray`, the camera's through `at` in a frame of `size` pixels: a pixel, or less where a larger picture comes of it.
+RayCone ray_traced_cone(GlobalUBO camera, SceneUBO ubo, CameraRay ray, float2 at, float2 size)
+{
+    return camera_cone(ray, camera_ray_through_pixel(clip_to_world(camera), at + float2(0.0, 1.0), size), exp2(ubo.screenOcclusion.w));
+}
+
+// What a camera ray met: the surface's light towards the eye, before the fog, and how much it covers of what is behind.
+struct RayTracedHit
+{
+    float3 light;
+    float coverage;
+    // From the ray's start on the near plane.
+    float distance;
+    bool found;
+};
+
+// Who finds and lights the surfaces on a camera ray: the pipeline's closest-hit stage, or the compute pass itself.
+interface ICameraRays
+{
+    // The closest surface that raster draws there, no nearer than `from`; `found` is false when there is none.
+    RayTracedHit closest_lit(CameraRay ray, float from);
+}
+
+// One pixel of the traced picture, its alpha the share that surfaces cover, and its NDC depth for the clouds.
 struct RayTracedPixel
 {
     float4 color;
     float depth;
 };
 
-// `color` is the hit's light at `position`, or on a miss what the sky then covers: the sky brings its own fog.
-RayTracedPixel ray_traced_pixel(GlobalUBO camera, SceneUBO ubo, float3 color, bool found, float3 position)
+// What `ray` sees. The sky pass fills the share its surfaces leave uncovered, behind glass too, in the sky's own fog.
+RayTracedPixel ray_traced_pixel<R : ICameraRays>(GlobalUBO camera, SceneUBO ubo, CameraRay ray, R rays)
 {
     RayTracedPixel pixel;
-    // The far plane's on a miss, like a cleared depth buffer.
+    // The far plane's until a surface covers most of the pixel, like a depth buffer that nothing wrote.
     pixel.depth = FAR_DEPTH;
-    if (found)
+    float3 color = float3(0.0);
+    float left = 1.0;
+    float from = 0.0;
+    // Front to back through the blended surfaces, as raster lays them over each other back to front.
+    for (uint layer = 0u; layer < BLEND_LAYERS && left > 0.0; layer++)
     {
-        color = through_fog(ubo, color, position);
-        float4 clip = mul(camera.projection, mul(camera.view, float4(position, 1.0)));
-        pixel.depth = clip.z / clip.w;
+        RayTracedHit hit = rays.closest_lit(ray, from);
+        if (!hit.found)
+            break;
+        float covered = layer + 1u < BLEND_LAYERS ? hit.coverage : 1.0;
+        float3 position = ray.origin + ray.direction * hit.distance;
+        color += left * covered * through_fog(ubo, hit.light, position);
+        if (pixel.depth == FAR_DEPTH && covered > 0.5)
+        {
+            float4 clip = mul(camera.projection, mul(camera.view, float4(position, 1.0)));
+            pixel.depth = clip.z / clip.w;
+        }
+        left *= 1.0 - covered;
+        from = behind_blend(hit.distance);
     }
-    pixel.color = float4(hdr_safe(color), found ? 1.0 : 0.0);
+    pixel.color = float4(hdr_safe(color), 1.0 - left);
     return pixel;
 }

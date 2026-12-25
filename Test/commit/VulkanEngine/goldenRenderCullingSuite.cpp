@@ -41,6 +41,8 @@ using Kataglyphis::VulkanRendererInternals::OcclusionCuller;
 
 namespace {
 
+bool draws_a_prepass(const RasterPath &path) { return path.mode == RasterizationMode::Forward && path.ssao > 0.0F; }
+
 constexpr std::size_t HIDDEN_COLUMNS = 6;
 constexpr std::size_t HIDDEN_ROWS = 4;
 constexpr std::size_t HIDDEN_CARDS = HIDDEN_COLUMNS * HIDDEN_ROWS;
@@ -48,32 +50,38 @@ constexpr unsigned int OPAQUE_CARDS = HIDDEN_CARDS + 3U;
 constexpr float WALL_DISTANCE = 10.0F;
 
 // A wall with a card on either side, 24 cards behind it and glass before it; every other hidden card has one side.
-std::optional<GltfVariant> write_wall_scene(bool with_wall = true)
+std::optional<GltfVariant> write_wall_scene(bool with_wall = true, bool lit = false)
 {
-    return write_gltf_variant(EMISSIVE_CARD_MODEL,
-      with_wall ? "kataglyphis_cull_wall.gltf" : "kataglyphis_cull_cards.gltf",
-      [with_wall](auto &gltf) {
-          gltf["extensionsUsed"] = nlohmann::json::array({ "KHR_materials_unlit" });
-          std::vector<nlohmann::json> materials;
-          std::vector<std::pair<std::size_t, nlohmann::json>> nodes;
-          const auto add = [&](const glm::dvec4 &color, const nlohmann::json &node) {
-              nodes.emplace_back(materials.size(), node);
-              materials.push_back(unlit_material(color));
-          };
-          for (std::size_t card = 0; card < HIDDEN_CARDS; ++card) {
-              const auto column = static_cast<float>(card % HIDDEN_COLUMNS);
-              const auto row = static_cast<float>(card / HIDDEN_COLUMNS);
-              const double shade = 0.2 + 0.03 * static_cast<double>(card);
-              const glm::vec3 centre(column - 2.5F, row - 1.5F, -4.0F);
-              add(glm::dvec4(shade, 0.9 - shade, 0.1, 1.0), upright_card(centre, 0.6F));
-              if (card % 2U == 1U) { materials.back()["doubleSided"] = false; }
-          }
-          if (with_wall) { add(glm::dvec4(0.1, 0.2, 0.7, 1.0), upright_card(glm::vec3(0.0F), 6.0F)); }
-          add(glm::dvec4(0.8, 0.2, 0.2, 1.0), upright_card(glm::vec3(-4.5F, 0.0F, 0.0F), 1.5F));
-          add(glm::dvec4(0.2, 0.8, 0.2, 1.0), upright_card(glm::vec3(4.5F, 0.0F, 0.0F), 1.5F));
-          add(glm::dvec4(0.9, 0.9, 0.1, 0.5), upright_card(glm::vec3(0.0F, 1.0F, 3.0F), 0.5F));
-          make_card_scene(gltf, materials, nodes);
-      });
+    const std::string file =
+      std::string("kataglyphis_cull_") + (lit ? "lit_" : "") + (with_wall ? "wall" : "cards") + ".gltf";
+    return write_gltf_variant(EMISSIVE_CARD_MODEL, file.c_str(), [with_wall, lit](auto &gltf) {
+        gltf["extensionsUsed"] = nlohmann::json::array({ "KHR_materials_unlit" });
+        std::vector<nlohmann::json> materials;
+        std::vector<std::pair<std::size_t, nlohmann::json>> nodes;
+        const auto add = [&](const glm::dvec4 &color, const nlohmann::json &node) {
+            nodes.emplace_back(materials.size(), node);
+            materials.push_back(unlit_material(color));
+            if (!lit) { return; }
+            materials.back().erase("extensions");
+            materials.back()["pbrMetallicRoughness"]["metallicFactor"] = 0.0;
+        };
+        for (std::size_t card = 0; card < HIDDEN_CARDS; ++card) {
+            const auto column = static_cast<float>(card % HIDDEN_COLUMNS);
+            const auto row = static_cast<float>(card / HIDDEN_COLUMNS);
+            const double shade = 0.2 + 0.03 * static_cast<double>(card);
+            const glm::vec3 centre(column - 2.5F, row - 1.5F, -4.0F);
+            // Each lit card stands close before a plate, whose rim it darkens by SSAO.
+            const glm::vec3 behind = centre - glm::vec3(0.0F, 0.0F, 0.15F);
+            if (lit) { add(glm::dvec4(0.8, 0.8, 0.8, 1.0), upright_card(behind, 0.85F)); }
+            add(glm::dvec4(shade, 0.9 - shade, 0.1, 1.0), upright_card(centre, 0.6F));
+            if (card % 2U == 1U) { materials.back()["doubleSided"] = false; }
+        }
+        if (with_wall) { add(glm::dvec4(0.1, 0.2, 0.7, 1.0), upright_card(glm::vec3(0.0F), 6.0F)); }
+        add(glm::dvec4(0.8, 0.2, 0.2, 1.0), upright_card(glm::vec3(-4.5F, 0.0F, 0.0F), 1.5F));
+        add(glm::dvec4(0.2, 0.8, 0.2, 1.0), upright_card(glm::vec3(4.5F, 0.0F, 0.0F), 1.5F));
+        add(glm::dvec4(0.9, 0.9, 0.1, 0.5), upright_card(glm::vec3(0.0F, 1.0F, 3.0F), 0.5F));
+        make_card_scene(gltf, materials, nodes);
+    });
 }
 
 // On a circle round the wall's middle, looking at it; at 0 degrees the wall hides its 24 cards.
@@ -228,6 +236,7 @@ TEST(GoldenRender, OcclusionCullingDrawsTheSamePictureWithoutWhatAWallHides)
         harness.settings.renderer.occlusion_culling_enabled = false;
         harness.render_frames(SETTLE_FRAMES);
         EXPECT_EQ(harness.feedback.visibility.meshes_drawn, OPAQUE_CARDS + 1U);
+        EXPECT_EQ(harness.feedback.visibility.prepass_drawn, draws_a_prepass(path) ? OPAQUE_CARDS : 0U);
         EXPECT_EQ(harness.renderer->sceneTargetFootprint().cullingBytes, 0U) << "held without the switch";
 
         expect_the_same_picture(harness, path.name);
@@ -235,6 +244,7 @@ TEST(GoldenRender, OcclusionCullingDrawsTheSamePictureWithoutWhatAWallHides)
         EXPECT_EQ(visibility.occlusion_considered, OPAQUE_CARDS) << "the glass has no place in the GPU's draws";
         EXPECT_EQ(visibility.occlusion_drawn, 3U) << "only the wall and the cards beside it show";
         EXPECT_EQ(visibility.meshes_drawn, 4U) << "those and the glass";
+        EXPECT_EQ(visibility.prepass_drawn, draws_a_prepass(path) ? 3U : 0U) << "SSAO's prepass draws what is hidden";
         EXPECT_EQ(visibility.meshes_total, OPAQUE_CARDS + 1U);
 
         // The counts come from the shader that culls; these are the words the device drew by.
@@ -314,6 +324,22 @@ TEST(GoldenRender, OcclusionCullingKeepsWhatOneOfFourSamplesShows)
         EXPECT_EQ(harness.feedback.visibility.occlusion_considered, CARDS + 1U);
         EXPECT_EQ(harness.feedback.visibility.occlusion_drawn, sampled ? CARDS + 1U : 1U)
           << "one depth a pixel hides the cards, and four do not";
+
+        // From the left the wall covers the cards whole, so the first frame from the middle has not shown them before.
+        const auto step_to_the_middle = [&](bool culling) {
+            harness.settings.renderer.occlusion_culling_enabled = culling;
+            harness.camera->set_camera_position(glm::vec3(-0.6F, 0.0F, WALL_DISTANCE));
+            harness.render_frames(COUNTED_FRAMES);
+            look_from(harness, 0.0F);
+            return frame_of(harness);
+        };
+        const std::vector<uint8_t> all = step_to_the_middle(false);
+        EXPECT_EQ(pixels_apart(all, step_to_the_middle(true)), 0U) << "a card came a frame late";
+        if (sampled && draws_a_prepass(path)) {
+            EXPECT_EQ(drawn_of(draws_told(harness, DrawList::All)), 1U) << "the prepass drew cards it cannot show";
+            EXPECT_EQ(drawn_of(draws_told(harness, DrawList::Rest)), CARDS)
+              << "the forward pass took the prepass's word for what its four samples show";
+        }
     }
     EXPECT_FALSE(harness.renderer->hasDeviceLost());
     EXPECT_EQ(validation.errorCount(), 0);
@@ -357,6 +383,60 @@ TEST(GoldenRender, OcclusionCullingMissesNothingWhileTheCameraTurns)
         EXPECT_EQ(harness.feedback.visibility.occlusion_drawn, 3U);
     }
     EXPECT_FALSE(harness.renderer->hasDeviceLost());
+}
+
+// SSAO reads a depth without the hidden cards and must darken what a turn uncovers as if they had all been drawn.
+TEST(GoldenRender, CullingSsaosPrepassKeepsTheOcclusionWhileTheCameraTurns)
+{
+    SKIP_WITHOUT_GPU();
+
+    constexpr bool LIT = true;
+    const auto wall = write_wall_scene(true, LIT);
+    ASSERT_TRUE(wall.has_value()) << "could not write the lit wall scene";
+    const std::string wall_path = wall->string();
+    const ScopedModelOverride model_override(wall_path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    const ScopedValidationErrorCounter validation;
+    // The sky's light alone, all of which SSAO may take.
+    harness.settings.scene.shadows_enabled = false;
+    harness.settings.scene.directional_light_radiance = 0.0F;
+    harness.settings.scene.directional_light_ambient = 1.0F;
+    constexpr std::array<float, 5> TURNS = { 12.0F, 35.0F, 60.0F, 20.0F, 0.0F };
+    constexpr std::size_t WIDEST = 2;
+    constexpr unsigned int CARDS_AND_PLATES = OPAQUE_CARDS + HIDDEN_CARDS;
+    const auto &visibility = harness.feedback.visibility;
+
+    for (const RasterPath &path : RASTER_PATHS) {
+        if (path.ssao == 0.0F) { continue; }
+        SCOPED_TRACE(path.name);
+        draw_by(harness, path);
+        const auto turn = [&](bool culling, float ssao) {
+            harness.settings.renderer.occlusion_culling_enabled = culling;
+            harness.settings.renderer.ssao_strength = ssao;
+            look_from(harness, 0.0F);
+            harness.render_frames(COUNTED_FRAMES);
+            if (ssao > 0.0F) {
+                EXPECT_EQ(visibility.prepass_drawn, culling ? 3U : CARDS_AND_PLATES)
+                  << (culling ? "the prepass draws what the wall hides" : "the prepass left out a card");
+            }
+            std::vector<std::vector<uint8_t>> frames;
+            for (const float degrees : TURNS) {
+                look_from(harness, degrees);
+                frames.push_back(frame_of(harness));
+            }
+            return frames;
+        };
+        const std::vector<std::vector<uint8_t>> open = turn(false, 0.0F);
+        const std::vector<std::vector<uint8_t>> all = turn(false, 1.0F);
+        const std::vector<std::vector<uint8_t>> culled = turn(true, 1.0F);
+        for (std::size_t step = 0; step < TURNS.size(); ++step) {
+            EXPECT_EQ(pixels_apart(all[step], culled[step]), 0U) << "at " << TURNS[step] << " degrees";
+        }
+        EXPECT_GT(pixels_apart(open[WIDEST], all[WIDEST]), 1000U) << "SSAO darkens nothing that culling could spoil";
+    }
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
+    EXPECT_EQ(validation.errorCount(), 0);
 }
 
 // The wall is a model of its own and is gone from one frame to the next, then back.

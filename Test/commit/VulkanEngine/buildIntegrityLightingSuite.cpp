@@ -232,10 +232,10 @@ TEST(BuildIntegrity, EveryShadingPathDerivesRoughnessFromTheMaterial)
         const auto content = readFileText(path);
         ASSERT_TRUE(content.has_value()) << "missing " << path.string();
         const bool calls_resolved = content->find("resolved_metallic_roughness(") != std::string::npos
-                                    || content->find("resolved_metallic_roughness_lod0(") != std::string::npos;
+                                    || content->find("resolved_metallic_roughness_over(") != std::string::npos;
         EXPECT_TRUE(calls_resolved) << relative
                                     << " must derive roughness via resolved_metallic_roughness()/"
-                                       "resolved_metallic_roughness_lod0(), not its own copy of the mapping";
+                                       "resolved_metallic_roughness_over(), not its own copy of the mapping";
     }
 }
 

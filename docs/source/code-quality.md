@@ -118,7 +118,9 @@ that fixed them is in `.git-blame-ignore-revs`.
 `code_quality_gate_iwyu` over the units of `Src` and `Test` that neither declare
 nor import a module (the image's include-what-you-use is built on clang 19 and
 reads no clang 23 module file), and writes `logs/code-quality/iwyu.txt`. The
-`static-analysis` job runs it after the debug build.
+`static-analysis` job runs it after the debug build. The build's flags name the
+`vulkan.hpp` module file for every unit, so the script turns modules off for
+IWYU (`-Xclang -fno-cxx-modules`). It then reads that header as text.
 
 scan-build is advisory (`continue-on-error`): `--only-scan-build` builds the
 program under the analyzer, in a fresh tree beside the build. The step is red on a
@@ -136,7 +138,7 @@ and the options itself.
 `cmake --compile-no-warning-as-error` lifts the errors for one configure, say to try a compiler the image does not
 ship yet. The Kompute playground links no warning set and keeps the compiler's defaults.
 
-**Foreign headers are SYSTEM, so their warnings stay theirs.** GLM, ImGui, STB, VMA, GSL, spdlog, nlohmann_json and
+**Foreign headers are SYSTEM, so their warnings stay theirs.** GLM, ImGui, STB, VMA, spdlog, nlohmann_json and
 the Vulkan SDK; GLFW (`add_subdirectory(GLFW SYSTEM)`), cxx's generated bridge headers (`oxidant_bridge`'s `SYSTEM`
 property) and Abseil, which `Main.cpp` and FuzzTest include; and for the tests GoogleTest
 (`FetchContent_Declare(... SYSTEM)`), Google Benchmark and FuzzTest with what it fetches (`add_subdirectory(...
@@ -153,7 +155,7 @@ unflagged macro redefinitions, 7 `-Wuseless-cast`, 7 `-Wdouble-promotion`), coun
 were six suites re-defining `GLM_FORCE_*`, which `VulkanEngineCore` already passes; the missing fields were the
 Vulkan structs of `sharedShaderVectorsSuite`'s compute harness, which now name every member. With the project's
 warnings the fuzz targets added `example_fuzz_test.cpp`'s `int` indices. The CRT deprecates `getenv` under
-clang-cl, so the suites' 24 reads go through the hub's `Src/shared/util/environment.hpp`, as the engine's do; with that, the
+clang-cl, so the suites' 24 reads go through the hub's `environment.hpp`, as the engine's do; with that, the
 Windows x64 lane's three clang-cl builds read none (run 45775919309, before the errors).
 
 **Every Linux build and both Windows lanes hold their own warnings in a census.** Each build step of
@@ -176,7 +178,7 @@ own warnings over six flags in both GCC builds (25 `-Wshadow`, 5 `-Wuseless-cast
 macro redefinitions, `-Wclass-memaccess`, `-Wmissing-field-initializers`), 11 in the four clang Debug builds and 13
 in clang's Profile and Release, where `_FORTIFY_SOURCE` made the `snprintf` of `CommonGuiPanels.ixx`'s inline
 functions a TU-local entity they exposed (`-WTU-local-entity-exposure`). clang-cl added the CRT's deprecation of
-`getenv` at eight sites, which the hub's `Src/shared/util/environment.hpp` now reads through `getenv_s`.
+`getenv` at eight sites, which the hub's `environment.hpp` now reads through `getenv_s`.
 
 **riscv64 has the errors, not the census.** The lane cross-builds the same CMake, so its product, suites and fuzz suite
 build with `-Werror` too. Its Debug tree has no sanitizer, so the fuzz suite builds there too and runs its
@@ -184,11 +186,11 @@ seeds in unit mode, as AccelerANTgine's riscv64 lane does.
 
 ## Known state (2026-10-06)
 
-<!-- format-drift-denominator: 480 -->
+<!-- format-drift-denominator: 483 -->
 
-**0 of 480** own sources under `Src/` and `Test/` differ from `.clang-format`
-(0 of 481 with `scripts/riscv64/fp16_helpers.c`; clang-format 23.1.5,
-2026-12-23), since the sweep in commit
+**0 of 483** own sources under `Src/` and `Test/` differ from `.clang-format`
+(0 of 484 with `scripts/riscv64/fp16_helpers.c`; clang-format 23.1.8,
+2026-12-25), since the sweep in commit
 `fb246fbcdae20e0d513c3133455c180f2faecd40`. It ran clang-format **23.1.1** (LLVM
 commit `6dfe1677ab8dffbc6ec13d53a1e0215d75147689`, `/usr/local/llvm-target/bin`
 in `:latest`, the version `:winamd64` ships as `C:\llvm-patched`) over the 217

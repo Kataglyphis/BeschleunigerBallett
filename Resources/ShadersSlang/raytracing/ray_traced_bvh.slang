@@ -1,7 +1,9 @@
 import scene_types;
+import blend_chance;
 import bvh_rays;
 import camera_ray;
 import path_integrator;
+import ray_cone;
 import ray_traced;
 import ray_traversal;
 import traced_hit;
@@ -31,6 +33,29 @@ struct PushConstantRaytracingBvh
 
 [[vk::push_constant]] PushConstantRaytracingBvh pc_ray;
 
+// The pass's camera rays, whose surfaces it lights in place.
+struct ComputeCameraRays : ICameraRays
+{
+    uint2 at;
+    RayCone cone;
+
+    RayTracedHit closest_lit(CameraRay ray, float from)
+    {
+        TracedSegment segment = { ray.origin, from, ray.direction, ray.length, cone, MEETS_SEEN_BLENDS };
+        BvhRays rays;
+        RayHit hit;
+        RayTracedHit lit = {};
+        if (!rays.closest_hit(segment, hit))
+            return lit;
+        TracedSurface s = traced_surface(hit, segment.direction, cone);
+        lit.light = ray_traced_light(rays, sceneUBO, s, segment.direction, at);
+        lit.coverage = s.coverage;
+        lit.distance = hit.distance;
+        lit.found = true;
+        return lit;
+    }
+};
+
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void ray_traced_bvh_main(uint3 tid : SV_DispatchThreadID)
@@ -41,22 +66,11 @@ void ray_traced_bvh_main(uint3 tid : SV_DispatchThreadID)
     uint2 at = uint2(pc_ray.tile_x, pc_ray.tile_y) + tid.xy;
 
     // From the near plane through the pixel centre to the far plane, where raster clips.
-    CameraRay camera = camera_ray_through_pixel(clip_to_world(globalUBO), float2(at) + 0.5,
-        float2(uint2(pc_ray.width, pc_ray.height)));
-    TracedSegment segment = { camera.origin, 0.0, camera.direction, camera.length };
-    BvhRays rays;
-    RayHit hit;
-    bool found = rays.closest_hit(segment, hit);
-    // Black on a miss, which the sky pass covers.
-    float3 color = float3(0.0);
-    float3 position = camera.origin;
-    if (found)
-    {
-        TracedSurface s = traced_surface(hit, segment.direction);
-        color = ray_traced_light(rays, sceneUBO, s, segment.direction, at);
-        position = camera.origin + camera.direction * hit.distance;
-    }
-    RayTracedPixel pixel = ray_traced_pixel(globalUBO, sceneUBO, color, found, position);
+    float2 middle = float2(at) + 0.5;
+    float2 size = float2(uint2(pc_ray.width, pc_ray.height));
+    CameraRay camera = camera_ray_through_pixel(clip_to_world(globalUBO), middle, size);
+    ComputeCameraRays rays = { at, ray_traced_cone(globalUBO, sceneUBO, camera, middle, size) };
+    RayTracedPixel pixel = ray_traced_pixel(globalUBO, sceneUBO, camera, rays);
     image[at] = pixel.color;
     tracedDepth[at] = pixel.depth;
 }

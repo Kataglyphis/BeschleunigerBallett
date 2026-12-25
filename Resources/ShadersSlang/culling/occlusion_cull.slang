@@ -26,20 +26,21 @@ struct DrawArguments
 
 [vk::binding(0, 0)] ConstantBuffer<CullFrame> frame;
 [vk::binding(1, 0)] StructuredBuffer<CulledDraw> draws;
-// One word a draw: whether the last frame's late_main saw it.
+// One word a draw: whether a depth of the last frame showed it.
 [vk::binding(2, 0)] RWStructuredBuffer<uint> shown;
-// Three lists of every draw: the early ones, the late ones, and both.
+// Four lists of every draw: the early ones, the late ones, both, and the rest that a second depth shows.
 [vk::binding(3, 0)] RWStructuredBuffer<DrawArguments> arguments;
 // For each run, how far each list's part of it has to be read; zeroed before.
 [vk::binding(4, 0)] RWStructuredBuffer<uint> counts;
-// The draws in the frustum, those of them that run and the triangles of these; zeroed before.
+// The draws in the frustum, those of them in LIST_ALL, those in LIST_REST, and the triangles of both; zeroed before.
 [vk::binding(5, 0)] RWStructuredBuffer<uint> tally;
 [vk::binding(6, 0)] Texture2D<float> pyramid;
 
 static const uint LIST_EARLY = 0u;
 static const uint LIST_LATE = 1u;
 static const uint LIST_ALL = 2u;
-static const uint LISTS = 3u;
+static const uint LIST_REST = 3u;
+static const uint LISTS = 4u;
 
 bool in_frustum(CulledDraw draw)
 {
@@ -104,6 +105,26 @@ void late_main(uint3 id : SV_DispatchThreadID)
     if (now || early)
     {
         InterlockedAdd(tally[1], 1u);
-        InterlockedAdd(tally[2], draw.index_count / 3u);
+        InterlockedAdd(tally[3], draw.index_count / 3u);
+    }
+}
+
+// After late_main, by the depth of a second pass that LIST_ALL drew: its samples may show what one a pixel hid.
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void rest_main(uint3 id : SV_DispatchThreadID)
+{
+    uint index = id.x;
+    if (index >= frame.draw_count) return;
+    CulledDraw draw = draws[index];
+    bool now = in_frustum(draw) && !hidden(draw);
+    bool rest = now && arguments[LIST_ALL * frame.draw_count + index].instance_count == 0u;
+    // Beside what late_main saw, so in a still view the next frame's first halves draw all that either pass needs.
+    if (now) shown[index] = 1u;
+    list_draw(LIST_REST, index, draw, rest);
+    if (rest)
+    {
+        InterlockedAdd(tally[2], 1u);
+        InterlockedAdd(tally[3], draw.index_count / 3u);
     }
 }

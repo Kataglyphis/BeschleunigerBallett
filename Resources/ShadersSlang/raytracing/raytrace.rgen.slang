@@ -12,36 +12,45 @@ import rt_types;
 
 [[vk::push_constant]] PushConstantRaytracing pc_ray;
 
+// The pipeline's camera rays, whose surfaces the closest-hit stage lights.
+struct PipelineCameraRays : ICameraRays
+{
+    RayTracedHit closest_lit(CameraRay camera, float from)
+    {
+        HitPayload payload;
+        payload.hit_value = float3(0);
+        payload.is_hit = 0.0;
+        payload.hit_t = 0.0;
+        payload.coverage = 0.0;
+
+        RayDesc ray;
+        ray.Origin = camera.origin;
+        ray.Direction = camera.direction;
+        ray.TMin = from;
+        ray.TMax = camera.length;
+
+        // Not RAY_FLAG_FORCE_OPAQUE: that would skip raytrace.rahit.slang's alpha test for primary rays.
+        TraceRay(TLAS,
+            RAY_FLAG_NONE,
+            0xFFu,      // cull mask
+            0u,         // sbt record offset
+            0u,         // record stride
+            0u,         // miss index
+            ray,
+            payload);
+        RayTracedHit lit = { payload.hit_value, payload.coverage, payload.hit_t, payload.is_hit > 0.5 };
+        return lit;
+    }
+};
+
 [shader("raygeneration")]
 void rgen_main()
 {
     // From the near plane through the pixel centre to the far plane, where raster clips.
     CameraRay camera = camera_ray_through_pixel(clip_to_world(globalUBO), float2(DispatchRaysIndex().xy) + 0.5,
         float2(DispatchRaysDimensions().xy));
-
-    HitPayload payload;
-    payload.hit_value = float3(0);
-    payload.is_hit = 0.0;
-    payload.hit_t = 0.0;
-
-    RayDesc ray;
-    ray.Origin = camera.origin;
-    ray.Direction = camera.direction;
-    ray.TMin = 0.0;
-    ray.TMax = camera.length;
-
-    // Not RAY_FLAG_FORCE_OPAQUE: that would skip raytrace.rahit.slang's MASK alpha test for primary rays.
-    TraceRay(TLAS,
-        RAY_FLAG_NONE,
-        0xFFu,      // cull mask
-        0u,         // sbt record offset
-        0u,         // record stride
-        0u,         // miss index
-        ray,
-        payload);
-
-    RayTracedPixel pixel = ray_traced_pixel(globalUBO, sceneUBO, payload.hit_value, payload.is_hit > 0.5,
-        ray.Origin + ray.Direction * payload.hit_t);
+    PipelineCameraRays rays;
+    RayTracedPixel pixel = ray_traced_pixel(globalUBO, sceneUBO, camera, rays);
     image[DispatchRaysIndex().xy] = pixel.color;
     tracedDepth[DispatchRaysIndex().xy] = pixel.depth;
 }

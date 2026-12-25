@@ -23,7 +23,7 @@ struct RayQueries : IRayTraversal
     {
         RayQuery<0> query;
         query.TraceRayInline(TLAS, 0, 0xFFu, ray_desc(segment));
-        commit_unmasked_candidates(query);
+        commit_unmasked_candidates(query, segment.blends);
         hit = {};
         if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
             return false;
@@ -42,7 +42,7 @@ struct RayQueries : IRayTraversal
         // Not forced opaque: the search ends at the first committed hit, so masked-out candidates are skipped.
         RayQuery<0> query;
         query.TraceRayInline(TLAS, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xFFu, ray_desc(segment));
-        commit_unmasked_candidates(query);
+        commit_unmasked_candidates(query, segment.blends);
         return query.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
     }
 };

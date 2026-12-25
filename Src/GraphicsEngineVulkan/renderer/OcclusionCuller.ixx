@@ -33,8 +33,8 @@ struct CulledPass
     vk::Pipeline indirect;
 };
 
-/// Draws a scene without what nearer surfaces hide. A raster pass draws the Early list, hands its depth to cullAgainst,
-/// and draws the Late list over it. BLEND meshes and those a clip moves stay with the CPU.
+/// Draws a scene without what nearer surfaces hide. A raster pass draws firstList(), hands its depth to cullAgainst,
+/// and draws the list that returns over it. BLEND meshes and those a clip moves stay with the CPU.
 class OcclusionCuller
 {
   public:
@@ -71,15 +71,18 @@ class OcclusionCuller
       const std::optional<FrustumPlanes> &frustum,
       const std::optional<LodView> &lod);
 
-    /// Between a pass's two halves, outside rendering: the Late and the All list from the depth the Early one left.
-    /// The depth, of `samples` a pixel, is an attachment before and after.
-    void cullAgainst(vk::CommandBuffer commandBuffer,
+    /// What the next pass draws first: Early, or All after another pass of this frame, which has drawn just that.
+    [[nodiscard]] DrawList firstList() const { return passCulled ? DrawList::All : DrawList::Early; }
+
+    /// Between a pass's two halves, outside rendering: the list of the second one, from the depth the first one left,
+    /// which is an attachment before and after. Two passes at most cull in a frame, by one sample and then by several.
+    [[nodiscard]] DrawList cullAgainst(vk::CommandBuffer commandBuffer,
       vk::Image depth,
       vk::ImageView depthView,
       vk::ImageAspectFlags depthAspect,
       vk::SampleCountFlagBits samples = vk::SampleCountFlagBits::e1);
 
-    /// Inside rendering, the pass's sets bound. The CPU's own meshes go with Early and All, in the scene's order, and
+    /// Inside rendering, the pass's sets bound. The CPU's own meshes go with firstList(), in the scene's order, and
     /// only they count as drawn here: the GPU's are in readCounts().
     MeshDrawStats recordDraws(vk::CommandBuffer commandBuffer,
       DrawList list,
@@ -100,7 +103,7 @@ class OcclusionCuller
 
     [[nodiscard]] vk::DeviceSize targetBytes() const;
 
-    /// Test instrumentation: what the GPU was told to draw, three lists of drawCount() records, and the pyramid.
+    /// Test instrumentation: what the GPU was told to draw, kDrawLists of drawCount() records, and the pyramid.
     [[nodiscard]] vk::Buffer drawArguments() const { return draws ? draws->arguments.getBuffer() : vk::Buffer{}; }
     [[nodiscard]] uint32_t drawCount() const { return draws ? static_cast<uint32_t>(draws->records.size()) : 0; }
     [[nodiscard]] uint32_t callCount() const { return draws ? draws->runs : 0; }
@@ -189,6 +192,7 @@ class OcclusionCuller
 
     /// Between beginFrame and the submit.
     uint32_t frameImage{ 0 };
+    bool passCulled{ false };
     bool fillRecorded{ false };
     bool countsRecorded{ false };
 
@@ -196,6 +200,8 @@ class OcclusionCuller
     vk::Pipeline earlyPipeline{};
     vk::PipelineLayout lateLayout{};
     vk::Pipeline latePipeline{};
+    vk::PipelineLayout restLayout{};
+    vk::Pipeline restPipeline{};
 
     [[nodiscard]] uint32_t imageCount() const { return static_cast<uint32_t>(frames.size()); }
     void createFrameResources(uint32_t swapchainImages);

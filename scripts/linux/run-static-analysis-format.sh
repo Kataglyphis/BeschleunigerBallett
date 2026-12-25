@@ -30,6 +30,8 @@ CPP_SOURCE_ROOTS=(Src Test)
 FORMAT_SOURCE_ROOTS=(Src Test scripts/riscv64)
 # Without Src/KomputePlayground: the analysis build leaves it off, so its units have no compile-DB entry.
 IWYU_SOURCE_ROOTS=(Src/GraphicsEngineVulkan Src/shared Test)
+# IWYU's older clang cannot load the build's vulkan.hpp module; without modules it reads the header as text.
+CODE_QUALITY_IWYU_ARGS+=(-Xclang -fno-cxx-modules)
 
 run_format_check() {
   code_quality_gate_clang_format "${FORMAT_SOURCE_ROOTS[@]}"

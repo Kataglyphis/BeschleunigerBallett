@@ -110,17 +110,17 @@ class Mesh
     MeshWinding getWinding() const { return static_cast<MeshWinding>(object_description.winding); }
 
     /// Whether the raster passes draw its back faces too: glTF asks for it, or the winding does not tell them.
-    bool drawsBothSides() const { return double_sided || getWinding() == MeshWinding::Unsure; }
+    bool drawsBothSides() const { return isDoubleSided() || getWinding() == MeshWinding::Unsure; }
 
     /// glTF `material.doubleSided`: when true this mesh must render both faces
     /// (the raster pass sets a dynamic cull mode of NONE per draw). Default
     /// false = back-face culled, matching every OBJ mesh and single-sided glTF.
     /// Set after construction by the loader, so the Mesh constructor is unchanged.
-    void setDoubleSided(bool value) { double_sided = value; };
-    bool isDoubleSided() const { return double_sided; };
+    void setDoubleSided(bool value) { object_description.double_sided = value ? 1U : 0U; };
+    bool isDoubleSided() const { return object_description.double_sided != 0U; };
 
     /// glTF `alphaMode` BLEND: the raster passes skip this mesh and composite it
-    /// afterwards, sorted back to front; the tracers keep it opaque. Set by the
+    /// afterwards, sorted back to front; a traced ray may pass it. Set by the
     /// loader like setDoubleSided, from the primitive's one material.
     void setAlphaBlended(bool value) { alpha_blended = value; };
     bool isAlphaBlended() const { return alpha_blended; };
@@ -128,7 +128,7 @@ class Mesh
     /// Whether any material this mesh references is a glTF MASK material
     /// (ObjMaterial::alphaMode ALPHA_MASK). Derived once in the constructor from
     /// the material vector the constructor already receives - unlike
-    /// double_sided this needs no setter, since every loader already hands
+    /// setDoubleSided this needs no setter, since every loader already hands
     /// the constructor its full materials, so deriving it here can never go
     /// stale the way a loader-set flag could.
     bool hasMaskedMaterial() const { return has_masked_material; };
@@ -157,7 +157,9 @@ class Mesh
         .material_index_address = INVALID_ADDR,
         .material_address = INVALID_ADDR,
         .texture_offset = 0,
-        .winding = static_cast<uint32_t>(MeshWinding::Kept) };
+        .winding = static_cast<uint32_t>(MeshWinding::Kept),
+        .double_sided = 0,
+        .many_places = 0 };
 
     VulkanBuffer vertexBuffer;
     VulkanBuffer indexBuffer;
@@ -170,9 +172,6 @@ class Mesh
     uint32_t stored_index_count{ INVALID_COUNT };
     std::vector<MeshSlice> level_slices;
     std::vector<float> level_errors;
-
-    // glTF material.doubleSided; see setDoubleSided.
-    bool double_sided{ false };
 
     // glTF alphaMode BLEND; see setAlphaBlended.
     bool alpha_blended{ false };

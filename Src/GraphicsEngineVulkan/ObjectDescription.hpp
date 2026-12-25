@@ -22,6 +22,10 @@ struct ObjectDescription
     uint32_t texture_offset;
     // A MeshWinding.
     uint32_t winding;
+    // 1 where glTF's doubleSided shows the back faces too, else 0.
+    uint32_t double_sided;
+    // 1 where more than one TLAS instance shows the mesh, else 0.
+    uint32_t many_places;
 };
 
 #endif

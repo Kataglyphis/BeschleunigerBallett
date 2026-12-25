@@ -1,17 +1,19 @@
 import scene_types;
 import base_color;
 import material_fetch;
+import material_rules;
 import material_textures;
 import gltf_material;
 import path_integrator;
+import ray_cone;
 import ray_traversal;
 import surface_lighting;
 import vertex_pose;
 
 // The C++ ray-traced hit as both the ray-traced mode and path_tracing.slang shade it, whichever way its ray was traced.
 
-// A hit's surface at level 0, as a ray along `rayDirection` meets it.
-TracedSurface traced_surface(RayHit hit, float3 rayDirection)
+// A hit's surface as a ray along `rayDirection` meets it, its textures read as wide as `cone` is there.
+TracedSurface traced_surface(RayHit hit, float3 rayDirection, RayCone cone)
 {
     ObjectDescription obj = fetch_object_description(hit.object);
     uint primitiveID = hit.primitive;
@@ -48,9 +50,13 @@ TracedSurface traced_surface(RayHit hit, float3 rayDirection)
     float3 faceNormal = dot(triangleNormal, triangleNormal) > 1e-30 ? normalize(triangleNormal) : hitWorldNormal;
     faceNormal = dot(faceNormal, rayDirection) <= 0.0 ? faceNormal : -faceNormal;
 
-    float4 texCoords = uv_sets(v0.texture_coords, v0.texture_coords1) * barycentrics.x
-                     + uv_sets(v1.texture_coords, v1.texture_coords1) * barycentrics.y
-                     + uv_sets(v2.texture_coords, v2.texture_coords1) * barycentrics.z;
+    float4 firstUv = uv_sets(v0.texture_coords, v0.texture_coords1);
+    float4 uvEdge1 = uv_sets(v1.texture_coords, v1.texture_coords1) - firstUv;
+    float4 uvEdge2 = uv_sets(v2.texture_coords, v2.texture_coords1) - firstUv;
+    float4 texCoords = firstUv + uvEdge1 * barycentrics.y + uvEdge2 * barycentrics.z;
+    UvFootprint reach = cone_footprint(cone, hit.distance, rayDirection,
+        mul(objToWorld, float4(v1.position - v0.position, 0.0)), mul(objToWorld, float4(v2.position - v0.position, 0.0)),
+        uvEdge1, uvEdge2);
 
     ObjMaterial material = fetch_material(obj, primitiveID);
 
@@ -68,37 +74,39 @@ TracedSurface traced_surface(RayHit hit, float3 rayDirection)
     }
     // The mapped normal shades as raster's does; the triangle's face normal offsets the next ray and bounds it.
     float3 shadingNormal = hitWorldNormal;
-    // Explicit LOD: see the base-colour sample below for why.
     if (material.normalTextureID >= 0)
-        shadingNormal = resolved_normal_lod0(authoredNormal, worldTangent, frontFace, obj, material, texCoords);
+        shadingNormal = resolved_normal_over(authoredNormal, worldTangent, frontFace, obj, material, texCoords, reach);
 
+    float4 vertexColor = v0.color * barycentrics.x + v1.color * barycentrics.y + v2.color * barycentrics.z;
+    float alpha = vertexColor.a;
     float3 albedo;
     if (material.textureID >= 0)
     {
-        int textureId = resolve_texture_slot(obj, material);
-        // Explicit LOD: compute and closesthit have no derivatives, so an implicit-LOD .Sample() fails SPIR-V validation.
-        albedo = base_color(material, textures[material_texture_index(textureId)].SampleLevel(textureSamplers[material_texture_index(textureId)], base_color_uv(texCoords, material), 0.0).xyz);
+        float4 sampled = sample_base_color_over(obj, material, texCoords, reach);
+        alpha *= sampled.a;
+        albedo = base_color(material, sampled.rgb);
     }
     else
     {
         albedo = material.diffuse;
     }
-    float4 vertexColor = v0.color * barycentrics.x + v1.color * barycentrics.y + v2.color * barycentrics.z;
     albedo *= vertexColor.rgb;
 
-    // Factor times texture, as raster reads them; explicit LOD as above.
-    float2 metallicRoughness = resolved_metallic_roughness_lod0(obj, material, texCoords);
+    // Factor times texture, as raster reads them.
+    float2 metallicRoughness = resolved_metallic_roughness_over(obj, material, texCoords, reach);
 
     TracedSurface s;
     s.position = hitWorldPosition;
     s.face_normal = faceNormal;
     s.normal = shadingNormal;
     s.albedo = albedo;
-    s.emissive = resolved_emission_lod0(obj, material, texCoords);
+    s.emissive = resolved_emission_over(obj, material, texCoords, reach);
     s.metallic = metallicRoughness.x;
     s.roughness = metallicRoughness.y;
     s.dielectric = material.dielectric;
-    s.occlusion = resolved_occlusion_lod0(obj, material, texCoords);
+    s.occlusion = resolved_occlusion_over(obj, material, texCoords, reach);
+    // An opacity map makes its material a MASK one, so no blended surface has one to read.
+    s.coverage = blend_coverage(material, alpha);
     // KHR_materials_unlit ends shading at its albedo, before metallic can darken it.
     s.unlit = material.unlit != 0;
     s.layers = material_layers(material.lobes, material.sheen, authoredNormal, worldTangent, frontFace);

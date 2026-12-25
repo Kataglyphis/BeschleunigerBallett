@@ -18,6 +18,7 @@ kataglyphis_add_fuzz_suite(
   glm
   stb
   spdlog::spdlog
+  kataglyphis_native_headers
   WORKING_DIRECTORY
   ${CMAKE_SOURCE_DIR})
 kataglyphis_configure_common_test_target(fuzzTestSuite)
@@ -37,8 +38,6 @@ target_sources(
          ${CMAKE_SOURCE_DIR}/Src/shared/util/ResourcePaths.ixx
          ${CMAKE_SOURCE_DIR}/Src/shared/util/Utf8Path.ixx
          ${CMAKE_SOURCE_DIR}/Src/shared/util/FileReader.ixx)
-# SceneConfig.cpp names shared/util/environment.hpp from Src.
-target_include_directories(fuzzTestSuite PRIVATE ${CMAKE_SOURCE_DIR}/Src)
 # Same values kataglyphis_apply_runtime_compile_definitions gives the engine, so paths and clip conventions match.
 target_compile_definitions(fuzzTestSuite PRIVATE GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_FORCE_RADIANS
                                                  RELATIVE_RESOURCE_PATH="/../Resources/")

@@ -258,6 +258,9 @@ MeshDrawStats recordSceneMeshDraws(vk::CommandBuffer commandBuffer,
 /// Whether MeshChoice::Layered would draw anything, wherever the camera looks.
 bool sceneHasLayeredMesh(Kataglyphis::Scene *scene);
 
+/// Whether a glTF BLEND mesh is in the scene, wherever the camera looks.
+bool sceneHasBlendedMesh(Kataglyphis::Scene *scene);
+
 /// One glTF BLEND mesh the camera sees, or one place of a shared one, keyed for the back-to-front sort.
 struct BlendDraw
 {

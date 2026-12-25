@@ -845,7 +845,9 @@ TEST(GoldenRender, MeshesSharedByTheirPlacesDrawAsTheirCopiesInEveryMode)
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
     look_at_the_props(harness);
     harness.render_frames(SETTLE_FRAMES);
-    const std::vector<NamedMode> modes = drawable_modes(harness);
+    std::vector<NamedMode> modes = drawable_modes(harness);
+    // Which paths meet glass goes with the mesh's number, and a copy has another: the path tracer gets solid panes.
+    std::erase_if(modes, [](const NamedMode &drawn) { return drawn.mode == DrawnMode::PathTraced; });
     ScopedValidationErrorCounter validation_errors;
 
     struct Moment
@@ -871,6 +873,19 @@ TEST(GoldenRender, MeshesSharedByTheirPlacesDrawAsTheirCopiesInEveryMode)
         }
         return frames;
     };
+    const auto expect_alike = [&moments](std::span<const NamedMode> drawn_modes,
+                                const std::vector<std::vector<float>> &places,
+                                const std::vector<std::vector<float>> &copies) {
+        for (std::size_t m = 0; m < moments.size(); ++m) {
+            for (std::size_t i = 0; i < drawn_modes.size(); ++i) {
+                const std::size_t frame = (m * drawn_modes.size()) + i;
+                const double off = differing_share(places[frame], copies[frame]);
+                const std::string what = std::string(drawn_modes[i].name) + ", " + moments[m].name;
+                GTEST_LOG_(INFO) << what << ": " << off << " of the pixels differ";
+                EXPECT_LT(off, 0.004) << what << ": shared places draw unlike copies";
+            }
+        }
+    };
 
     ASSERT_EQ(harness.scene->getMeshCount(0), 12U) << "the scene's repeated meshes were not shared";
     const auto shared = capture_all(modes, moments);
@@ -879,14 +894,7 @@ TEST(GoldenRender, MeshesSharedByTheirPlacesDrawAsTheirCopiesInEveryMode)
       replace_scene(harness, Kataglyphis::TestSupport::oxidantGltfFixture("copied_props.gltf"), false);
     ASSERT_EQ(harness.scene->getMeshCount(0), 21U) << "the control shares its meshes too";
     const auto copied = capture_all(modes, moments);
-    for (std::size_t m = 0; m < moments.size(); ++m) {
-        for (std::size_t i = 0; i < modes.size(); ++i) {
-            const std::size_t frame = (m * modes.size()) + i;
-            const double off = differing_share(shared[frame], copied[frame]);
-            GTEST_LOG_(INFO) << modes[i].name << ", " << moments[m].name << ": " << off << " of the pixels differ";
-            EXPECT_LT(off, 0.004) << modes[i].name << ", " << moments[m].name << ": shared places draw unlike copies";
-        }
-    }
+    expect_alike(modes, shared, copied);
 
     // Why the view is kept: other planes and another shadow distance move every cascade's texels, which no ray sees.
     GTEST_LOG_(INFO) << "planes " << view.nearPlane << " to " << view.farPlane << ", shadows to " << view.shadowDistance
@@ -912,6 +920,26 @@ TEST(GoldenRender, MeshesSharedByTheirPlacesDrawAsTheirCopiesInEveryMode)
     GTEST_LOG_(INFO) << "without one mirror " << other_place << ", at another time " << other_pose;
     EXPECT_GT(other_place, 0.01) << "a wrong place would not show";
     EXPECT_GT(other_pose, 0.01) << "a wrong pose would not show";
+
+    if (harness.renderer->tracesRays()) {
+        const auto without_glass = [](nlohmann::json &gltf) {
+            for (nlohmann::json &material : gltf["materials"]) {
+                if (material.value("alphaMode", "") == "BLEND") { material.erase("alphaMode"); }
+            }
+        };
+        const std::optional<GltfVariant> solid =
+          GltfVariant::create(instanced_props(), "solid_props.gltf", without_glass);
+        const std::optional<GltfVariant> solid_copies = GltfVariant::create(
+          Kataglyphis::TestSupport::oxidantGltfFixture("copied_props.gltf"), "solid_copies.gltf", without_glass);
+        ASSERT_TRUE(solid.has_value() && solid_copies.has_value()) << "could not write the twins with solid panes";
+        const std::array<NamedMode, 1> paths{ { { DrawnMode::PathTraced, "path traced" } } };
+        replace_scene(harness, solid->string(), true);
+        ASSERT_EQ(harness.scene->getMeshCount(0), 12U) << "the solid twin's repeated meshes were not shared";
+        const auto shared_paths = capture_all(paths, moments);
+        replace_scene(harness, solid_copies->string(), false);
+        ASSERT_EQ(harness.scene->getMeshCount(0), 21U) << "the solid control shares its meshes too";
+        expect_alike(paths, shared_paths, capture_all(paths, moments));
+    }
     EXPECT_FALSE(harness.renderer->hasDeviceLost());
     EXPECT_EQ(validation_errors.errorCount(), 0) << "a shared mesh's draws or builds logged an error";
 }
@@ -1453,6 +1481,7 @@ TEST(GoldenRender, GuiInputSweepNeverCrashesOrLosesTheDevice)
         r.pathTracingLensRadius = rng.uf(0.0F, 1.0F);
         r.pathTracingFocusDistance = rng.uf(0.1F, 100.0F);
         r.pathTracingDenoise = rng.ub();
+        r.pathTracingSampleSky = rng.ub();
         r.fxaaMode = static_cast<FxaaMode>(rng.ui(0, 2));
         r.temporal_aa = rng.ub();
         r.traced_shadows = rng.ub();

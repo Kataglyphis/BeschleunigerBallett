@@ -43,6 +43,9 @@ t_assert_ok analyse --only-iwyu
 t_assert_eq "Src/GraphicsEngineVulkan/engine.cpp Src/shared/log.cpp Test/engine_test.cpp" "$(analysis_files iwyu_tool)"
 t_assert_contains "$(cat "${ANALYSIS_TREE}/logs/code-quality/iwyu.txt")" "has correct #includes"
 
+t_case "IWYU reads vulkan.hpp as text, not the build's module file"
+t_assert_contains "$(calls | sed -n 's/^iwyu_tool .* -- //p')" "-Xclang -fno-cxx-modules"
+
 t_case "scan-build analyses the program in a tree of its own from the Clang debug preset, and a finding fails"
 t_assert_ok analyse --only-scan-build
 t_assert_contains "$(calls)" "cmake --preset linux-debug-clang -B build-scan-build "

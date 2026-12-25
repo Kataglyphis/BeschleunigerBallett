@@ -119,8 +119,8 @@ class Rasterizer
     /// `sceneColor` is the HDR target every frame in flight shares, so its barrier waits out the last frame's reads.
     /// `depthFromPrepass` draws over SSAO's prepass depth, read-only, instead of this pass's own depth buffer:
     /// recordDepthPrepass wrote the same opaque and MASK depth, so the pass tests against it and never writes.
-    /// `culler`, whose beginFrame said yes, draws the opaque meshes in two halves, without what nearer ones hide; over
-    /// the prepass depth, which it has drawn like that, the pass draws what the prepass did.
+    /// `culler`, whose beginFrame said yes, draws the opaque meshes in two halves, without what nearer ones hide. After
+    /// a prepass drawn like that the first half is what the prepass drew, and over the prepass depth that is all.
     /// Multisampled targets refuse the prepass's one depth a pixel, and a culler unless they were made for one.
     /// `depthIsRead` says whether a later pass reads getDepthImageView(); without a reader no samples are resolved.
     /// `samplesAreRead` says the same of getColorSamplesImageView(), whose samples are else dropped after their mean.
@@ -162,6 +162,8 @@ class Rasterizer
     /// The draws that took: a shared mesh's visible instances in a row are one.
     unsigned int getDrawCalls() const { return drawCalls; }
     std::uint64_t getTrianglesDrawn() const { return trianglesDrawn; }
+    /// Meshes drawn by the most recent recordDepthPrepass call, counted like getMeshesDrawn().
+    unsigned int getPrepassMeshesDrawn() const { return prepassMeshesDrawn; }
 
     // At a new scene extent; a released path stays released, and so does a released prepass depth.
     void recreateFrameResources(const RetireSink &retire, vk::Extent2D extent, uint32_t imageCount);
@@ -187,6 +189,7 @@ class Rasterizer
     unsigned int meshesConsidered{ 0 };
     unsigned int drawCalls{ 0 };
     std::uint64_t trianglesDrawn{ 0 };
+    unsigned int prepassMeshesDrawn{ 0 };
     std::shared_ptr<VulkanDevice> device{ nullptr };
 
     std::unique_ptr<Kataglyphis::Texture> depthBufferImage;
@@ -215,7 +218,7 @@ class Rasterizer
     vk::Pipeline transparent_pipeline{};
     // SSAO's depth prepass; shares pipeline_layout.
     vk::Pipeline prepass_pipeline{};
-    // The three opaque ones for indirect calls, null until createIndirectPipelines; they share pipeline_layout.
+    // The three opaque ones for indirect calls, null until createIndirectPipelines needs them; share pipeline_layout.
     vk::Pipeline graphics_pipeline_indirect{};
     vk::Pipeline graphics_pipeline_prepass_depth_indirect{};
     vk::Pipeline prepass_pipeline_indirect{};

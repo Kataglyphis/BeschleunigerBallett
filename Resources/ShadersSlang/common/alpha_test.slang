@@ -1,23 +1,49 @@
 import scene_types;
 import base_color;
+import blend_chance;
 import material_fetch;
 import material_rules;
 import material_textures;
+import path_estimator;
 
-// glTF MASK alpha test shared by raytrace.rahit.slang, bvh_rays.slang and the ray queries, which have no any-hit stage.
+// Which triangles a ray passes by their alpha, for raytrace.rahit.slang, bvh_rays.slang and the queries' own loop.
 
-// True when the hit is a MASK material whose alpha falls below its cutoff; OPAQUE and BLEND never are.
-bool ray_hit_masked_out(ObjectDescription obj, uint primitiveID, float2 bary)
+// A triangle a traversal came to, before it counts as a hit.
+struct AlphaCandidate
 {
-    ObjMaterial material = fetch_material(obj, primitiveID);
+    // The ObjectDescription's index.
+    uint object;
+    uint primitive;
+    float2 barycentrics;
+    // By the winding in the mesh's own space, as RayHit has it.
+    bool front_face;
+    // The instance, which tells the places of a shared mesh apart; 0 where nothing is left to chance.
+    uint place;
+};
 
-    if (material.alphaMode != ALPHA_MASK) { return false; }
+// Whether raster culls the blended triangle, which shows the ray a back that its material does not have.
+bool blend_faces_away(ObjectDescription obj, bool front_face)
+{
+    bool front = front_face != (obj.winding == WINDING_REVERSED);
+    return obj.double_sided == 0u && obj.winding != WINDING_UNSURE && !front;
+}
+
+// Whether a ray passes the triangle: a MASK one below its cutoff, a BLEND one as `blends`, blend_chance's choice, says.
+bool alpha_lets_through(AlphaCandidate at, uint blends)
+{
+    ObjectDescription obj = fetch_object_description(at.object);
+    ObjMaterial material = fetch_material(obj, at.primitive);
+
+    bool blended = material.alphaMode == ALPHA_BLEND && blends != MEETS_EVERY_BLEND;
+    if (material.alphaMode != ALPHA_MASK && !blended) { return false; }
+    // A closed glass with one side would cover twice.
+    if (blended && blend_faces_away(obj, at.front_face)) { return true; }
 
     Vertices* vertices = obj.vertex_address;
     Indices* indices = obj.index_address;
-    int3 ind = indices->i[primitiveID];
+    int3 ind = indices->i[at.primitive];
 
-    float3 barycentrics = float3(1.0 - bary.x - bary.y, bary.x, bary.y);
+    float3 barycentrics = float3(1.0 - at.barycentrics.x - at.barycentrics.y, at.barycentrics.x, at.barycentrics.y);
 
     float vertexAlpha = vertices->v[ind.x].color.a * barycentrics.x
                        + vertices->v[ind.y].color.a * barycentrics.y
@@ -41,20 +67,26 @@ bool ray_hit_masked_out(ObjectDescription obj, uint primitiveID, float2 bary)
         }
     }
 
-    return material_masked_out(material, sampledAlpha);
+    if (!blended) { return material_masked_out(material, sampledAlpha); }
+    // One draw for each place, or a ray that passed one pane would pass its twins too.
+    uint mesh = obj.many_places != 0u ? at.object ^ mix_bits(at.place + 1u) : at.object;
+    return passes_blend(blends, mesh, at.primitive, blend_coverage(material, sampledAlpha));
 }
 
-// Commits every candidate a MASK cut-out keeps: with no any-hit stage, a ray query alpha-tests its candidates here.
-void commit_unmasked_candidates(inout RayQuery<0> query)
+// Commits every candidate the ray meets: with no any-hit stage, a ray query alpha-tests its candidates here.
+void commit_unmasked_candidates(inout RayQuery<0> query, uint blends)
 {
     while (query.Proceed())
     {
         if (query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE)
         {
-            uint candidateObjIndex = query.CandidateInstanceID() + query.CandidateGeometryIndex();
-            ObjectDescription candidateObj = fetch_object_description(candidateObjIndex);
-            if (!ray_hit_masked_out(candidateObj, query.CandidatePrimitiveIndex(),
-                query.CandidateTriangleBarycentrics()))
+            AlphaCandidate candidate;
+            candidate.object = query.CandidateInstanceID() + query.CandidateGeometryIndex();
+            candidate.primitive = query.CandidatePrimitiveIndex();
+            candidate.barycentrics = query.CandidateTriangleBarycentrics();
+            candidate.front_face = query.CandidateTriangleFrontFace();
+            candidate.place = query.CandidateInstanceIndex();
+            if (!alpha_lets_through(candidate, blends))
             {
                 query.CommitNonOpaqueTriangleHit();
             }

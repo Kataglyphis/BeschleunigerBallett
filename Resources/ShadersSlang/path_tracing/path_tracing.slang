@@ -1,6 +1,7 @@
 import scene_types;
 import ambient;
 import ambient_maps;
+import blend_chance;
 import camera_ray;
 import cloud_shadow_map;
 import denoise;
@@ -13,6 +14,7 @@ import path_integrator;
 import photo_sky;
 import punctual_light;
 import punctual_lights;
+import ray_cone;
 import scene_depth;
 import sky_model;
 import sky_view;
@@ -52,8 +54,8 @@ struct PushConstantPathTracing
     // Furnace mode's white surface: its metallic and roughness, for the dielectric and the metal furnace alike.
     float furnace_metallic;
     float furnace_roughness;
-    // Nonzero when the clouds read this frame's traced depth.
-    uint trace_cloud_depth;
+    // Nonzero when the clouds or the debug lines read this frame's traced depth.
+    uint keeps_depth;
     // drawn_sky's mode: a camera ray that misses sees the cube map, the disabled sky's navy or the computed sky.
     float sky_mode;
     // The photo sky's yaw about up: a camera miss turns its cube map lookup by it.
@@ -65,6 +67,8 @@ struct PushConstantPathTracing
     float focus_distance;
     // 0 without the denoiser, else 1 + the samples of the views before: a kept view's numbers go on from theirs.
     uint denoise;
+    // sky_table.slang's cells a side of a cube face; 0 leaves the sky to the bounces.
+    uint sky_table_edge;
 };
 
 [vk::binding(globalUBO_BINDING, 0)] ConstantBuffer<GlobalUBO> globalUBO;
@@ -75,6 +79,7 @@ struct PushConstantPathTracing
 [vk::binding(TRACED_DEPTH_IMAGE_BINDING, 1)] RWTexture2D<float> tracedDepth;
 [vk::binding(SKYBOX_CUBEMAP_BINDING, 1)] SamplerCube skyboxCubemap;
 [vk::binding(SKY_VIEW_BINDING, 1)] Texture2D<float4> skyView;
+[vk::binding(SKY_CELLS_BINDING, 1)] Texture2D<float4> skyCells;
 // The mean with the depth, then denoise.slang's guide in two pictures behind it.
 [vk::binding(DENOISE_TRACED_BINDING, 1)] RWStructuredBuffer<float4> denoiseTraced;
 
@@ -97,17 +102,13 @@ struct EnginePathScene : ITracedScene
     {
         RayHit hit;
         bool found = rays.closest_hit(segment, hit);
-        s = found ? traced_surface(hit, segment.direction) : no_surface();
+        s = found ? traced_surface(hit, segment.direction, segment.cone) : no_surface();
         return found;
     }
-    bool visible(TracedSurface s, float3 l, float distance)
+    bool visible(TracedSurface s, float3 l, float distance, uint blends)
     {
-        TracedSegment towards;
-        towards.origin = s.position + s.face_normal * TRACE_SURFACE_OFFSET;
-        towards.tmin = TRACE_TMIN;
-        towards.direction = l;
-        towards.tmax = min(distance, TRACE_TMAX);
-        return !rays.any_hit(towards);
+        float3 origin = s.position + s.face_normal * TRACE_SURFACE_OFFSET;
+        return !rays.any_hit(shadow_segment(origin, l, min(distance, TRACE_TMAX), blends));
     }
     float3 camera_sky(float3 dir)
     {
@@ -173,18 +174,19 @@ struct EnginePathScene : ITracedScene
     {
         return float2(pc_ray.furnace_metallic, pc_ray.furnace_roughness);
     }
-    // No sky table here yet, so only a bounce finds what stands out in the sky.
+    // The cells SkyCells.hpp keeps, turned as the maps bounce_sky() reads.
     uint sky_table_edge()
     {
-        return 0u;
+        return pc_ray.sky_table_edge;
     }
     float4 sky_table_cell(uint index)
     {
-        return float4(0.0);
+        uint edge = pc_ray.sky_table_edge;
+        return skyCells.Load(int3(int(index % edge), int(index / edge), 0));
     }
     float sky_table_yaw()
     {
-        return 0.0;
+        return sceneUBO.iblParams.z;
     }
 }
 
@@ -204,7 +206,7 @@ void path_tracing_main(uint3 tid : SV_DispatchThreadID)
 
     // The clouds' and the denoiser's depth: the unjittered centre ray, through the frame's first sample's pass.
     bool denoises = pc_ray.denoise != 0u && pc_ray.samples > 0u;
-    bool depthWanted = (pc_ray.trace_cloud_depth != 0u || denoises) && pc_ray.first_sample == 0u;
+    bool depthWanted = (pc_ray.keeps_depth != 0u || denoises) && pc_ray.first_sample == 0u;
     CameraRay centre = camera_ray_through_pixel(clipToWorld, float2(pixel) + 0.5, float2(resolution));
     PathDepth probe = no_depth();
     probe.wanted = depthWanted;
@@ -212,6 +214,8 @@ void path_tracing_main(uint3 tid : SV_DispatchThreadID)
     probe.ray.tmin = 0.0;
     probe.ray.direction = centre.direction;
     probe.ray.tmax = centre.length;
+    probe.ray.cone = camera_cone(centre,
+        camera_ray_through_pixel(clipToWorld, float2(pixel) + float2(0.5, 1.5), float2(resolution)), PATH_PIXEL_SHARE);
     if (denoises && !depthWanted)
     {
         // A frame's later dispatches take the pixel's middle from what its first one found.
@@ -224,7 +228,7 @@ void path_tracing_main(uint3 tid : SV_DispatchThreadID)
     float3 summedColor = float3(0.0);
     DenoiseGuide seen = denoise_no_guide();
     uint stream = max(pc_ray.denoise, 1u) - 1u + pc_ray.accumulated;
-    // A done picture adds no sample, but the clouds still read its depth: one probe path, whose light is dropped.
+    // A done picture adds no sample, but its depth may still be read: one probe path, whose light is dropped.
     uint paths = max(pc_ray.samples, depthWanted ? 1u : 0u);
     for (uint sampleIdx = 0u; sampleIdx < paths; sampleIdx++)
     {
@@ -234,6 +238,9 @@ void path_tracing_main(uint3 tid : SV_DispatchThreadID)
         float2 pixelCenter = float2(pixel) + rng_next_pair(rngState);
         // The camera segment runs from the near plane to the far plane, as raster sees; later ones leave a surface.
         CameraRay camera = camera_ray_through_pixel(clipToWorld, pixelCenter, float2(resolution));
+        // Its textures' width is the pinhole's, a part of the pixel that the samples share.
+        RayCone cone = camera_cone(camera,
+            camera_ray_through_pixel(clipToWorld, pixelCenter + float2(0.0, 1.0), float2(resolution)), PATH_PIXEL_SHARE);
         // A pinhole draws no numbers for its lens, so its picture is the one without this branch.
         if (pc_ray.lens_radius > 0.0)
             camera = thin_lens_ray(clipToWorld, camera, pc_ray.lens_radius, pc_ray.focus_distance, rng_next_pair(rngState));
@@ -242,6 +249,9 @@ void path_tracing_main(uint3 tid : SV_DispatchThreadID)
         segment.tmin = 0.0;
         segment.direction = camera.direction;
         segment.tmax = camera.length;
+        segment.cone = cone;
+        // trace_path draws each ray's own choice.
+        segment.blends = MEETS_MOST_BLENDS;
         // One NaN or Inf sample would poison the running mean until the next reset.
         float3 radiance = clamp_sample(hdr_safe(trace_path(scene, segment, pc_ray.max_bounces, rngState, probe)),
             pc_ray.clamp_sample);
@@ -260,7 +270,7 @@ void path_tracing_main(uint3 tid : SV_DispatchThreadID)
         float4 clip = mul(globalUBO.projection, mul(globalUBO.view, float4(probe.position, 1.0)));
         depth = clip.z / clip.w;
     }
-    if (depthWanted && pc_ray.trace_cloud_depth != 0u)
+    if (depthWanted && pc_ray.keeps_depth != 0u)
         tracedDepth[pixel] = depth;
 
     // The running mean weighs every sample alike, however the frames and their dispatches split them.

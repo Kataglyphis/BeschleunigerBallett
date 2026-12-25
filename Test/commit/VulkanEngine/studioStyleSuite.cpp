@@ -8,10 +8,13 @@
 #include <functional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 
 #include "RepoFiles.hpp"
+#include "ScopedTempDir.hpp"
 
+import kataglyphis.shared.imgui.fonts;
 import kataglyphis.shared.imgui.style;
 import kataglyphis.shared.imgui.widgets;
 
@@ -116,6 +119,19 @@ TEST(StudioStyleUnit, TheStepsBetweenTheRolesKeepRustsBytes)
     EXPECT_EQ(hexOf(pal::kScrollbar), "#32423a");
     EXPECT_EQ(hexOf(pal::kScrollbarHover), "#405148");
     EXPECT_EQ(hexOf(pal::kScrollbarActive), "#4e5f56");
+}
+
+// Dear ImGui reads the font's name as UTF-8, so an umlaut in the ANSI code page's name hid the fonts of an install.
+TEST(StudioStyleUnit, AFontInAFolderTheCodePageCannotHoldLoads)
+{
+    const Kataglyphis::TestSupport::ScopedTempDir dir(std::filesystem::path(u8"fonts-\U0001F600"));
+    ASSERT_FALSE(dir.path().empty()) << "could not create a temp folder";
+    const std::filesystem::path font = dir.path() / "Cousine-Regular.ttf";
+    std::error_code error;
+    std::filesystem::copy_file(Kataglyphis::Frontend::kataglyphisImGuiFontDirectory() / font.filename(), font, error);
+    ASSERT_FALSE(error) << error.message();
+    ImFontAtlas atlas;
+    EXPECT_NE(Kataglyphis::Frontend::addKataglyphisFontIfAvailable(&atlas, font, 15.0F), nullptr);
 }
 
 TEST(StudioStyleUnit, EveryCornerIsSquareAtEveryScale)

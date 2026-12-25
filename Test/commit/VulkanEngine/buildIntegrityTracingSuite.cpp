@@ -231,8 +231,9 @@ TEST(BuildIntegrity, TracedModesShareOneHitFetchAndOneIntegrator)
     EXPECT_NE(traced_hit.find("TracedSurface traced_surface("), std::string::npos)
       << "traced_hit.slang no longer defines the one hit fetch, traced_surface()";
     const std::string alpha_test = read(slang_root / "common" / "alpha_test.slang");
-    EXPECT_NE(alpha_test.find("void commit_unmasked_candidates(inout RayQuery<0> query)"), std::string::npos)
-      << "alpha_test.slang no longer owns the ray queries' one MASK candidate loop";
+    EXPECT_NE(
+      alpha_test.find("void commit_unmasked_candidates(inout RayQuery<0> query, uint blends)"), std::string::npos)
+      << "alpha_test.slang no longer owns the ray queries' one alpha candidate loop";
 
     for (const char *relative :
       { "raytracing/raytrace.rchit.slang", "raytracing/ray_traced_bvh.slang", "path_tracing/path_tracing.slang" }) {
@@ -318,13 +319,14 @@ TEST(BuildIntegrity, TracedObjectIndexReadsTheInstanceCustomIndex)
          "InstanceID() may have regressed to InstanceIndex(), or the compiled .spv is stale (recompile "
          "with Build-SlangShaders.ps1)";
 
+    // A candidate reads both, as the instance tells a shared mesh's places apart; a hit needs the custom one alone.
+    const std::size_t custom_index_count = custom_index_it == counts->end() ? 0 : custom_index_it->second;
     const auto instance_id_it = counts->find(kOpRayQueryGetIntersectionInstanceIdKHR);
     const std::size_t instance_id_count = (instance_id_it == counts->end()) ? 0 : instance_id_it->second;
-    EXPECT_EQ(instance_id_count, 0U)
+    EXPECT_LT(instance_id_count, custom_index_count)
       << path_tracing_spv.string()
-      << ": expected no OpRayQueryGetIntersectionInstanceIdKHR - it reads the TLAS instance index, not "
-         "the host-written instanceCustomIndex, found "
-      << instance_id_count << " occurrence(s)";
+      << ": an object index reads OpRayQueryGetIntersectionInstanceIdKHR, the TLAS instance index, instead of "
+         "the host-written instanceCustomIndex";
 }
 
 // The dispatch constants have no compiler link to [numthreads]; a mismatch under-covers the image every frame.
@@ -352,6 +354,18 @@ TEST(BuildIntegrity, RayTracedDispatchCountsTheSunRaysTheShaderSends)
     EXPECT_NE(text->find("static const uint SUN_RAYS = " + std::to_string(Kataglyphis::kRayTracedSunRays) + "u;"),
       std::string::npos)
       << "PathTracingDispatch.hpp's kRayTracedSunRays is no longer sun_disk.slang's SUN_RAYS";
+}
+
+// It counts the surfaces a camera ray lights behind glass as well.
+TEST(BuildIntegrity, RayTracedDispatchCountsTheLayersTheShaderLights)
+{
+    const fs::path path = sharedSlangRoot() / "common" / "blend_chance.slang";
+    const auto text = readFileText(path);
+    ASSERT_TRUE(text.has_value()) << "missing " << path.string();
+    EXPECT_NE(
+      text->find("static const uint BLEND_LAYERS = " + std::to_string(Kataglyphis::kRayTracedBlendLayers) + "u;"),
+      std::string::npos)
+      << "PathTracingDispatch.hpp's kRayTracedBlendLayers is no longer blend_chance.slang's BLEND_LAYERS";
 }
 
 // These modules are for devices without either extension, whose drivers refuse a module that declares one.

@@ -24,8 +24,8 @@ struct PushConstantPathTracing
     // Furnace mode's white surface (clearColor.w > 0.5): a dielectric at metallic 0, a white metal at 1.
     float furnace_metallic;
     float furnace_roughness;
-    // Nonzero when the clouds read this frame's traced depth; otherwise its extra primary ray is skipped.
-    uint trace_cloud_depth;
+    // Nonzero when the clouds or the debug lines read this frame's traced depth; otherwise its extra ray is skipped.
+    uint keeps_depth;
     // drawn_sky.slang's mode: a camera ray that misses sees the cube map, the disabled sky's navy or the computed sky.
     float sky_mode;
     // The photo sky's yaw about up: a camera miss turns its cube map lookup by it.
@@ -37,6 +37,8 @@ struct PushConstantPathTracing
     float focus_distance;
     // 0 without the denoiser, else 1 + the samples of the views before: a kept view's numbers go on from theirs.
     uint denoise;
+    // sky_table.slang's cells a side of a cube face; 0 leaves the sky to the bounces.
+    uint sky_table_edge;
 };
 
 }// namespace Kataglyphis::VulkanRendererInternals

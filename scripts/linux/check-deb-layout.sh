@@ -41,7 +41,7 @@ if ! python3 "${license_verifier}" "${deb}" "${third_party_rules[@]}"; then
   printf 'FAIL  an installed third-party license text is missing or altered\n'
   fails=$((fails + 1))
 fi
-for required in "./${licenses}/third_party/gsl/LICENSE" "./${licenses}/third_party/abseil/LICENSE" "./${licenses}/cargo/manifest.json"; do
+for required in "./${licenses}/third_party/abseil/LICENSE" "./${licenses}/cargo/manifest.json"; do
   if ! grep -qxF "${required}" <<< "${listing}"; then
     printf 'FAIL  missing %s\n' "${required}"
     fails=$((fails + 1))

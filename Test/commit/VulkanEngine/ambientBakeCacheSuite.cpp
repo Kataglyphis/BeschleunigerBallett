@@ -1,10 +1,11 @@
-// The IBL bake's disk cache: its key and file format on the CPU, and a cached bake loading the bytes a bake drew.
+// The IBL bake's disk cache: its key, format and saving on the CPU, and a cached bake loading the bytes a bake drew.
 
 #include "GpuTestGuard.hpp"
 #include "ScopedEnvVar.hpp"
 #include "ScopedTempDir.hpp"
 #include "common/Utilities.hpp"
 #include "scene/sky_box/AmbientBakeCache.hpp"
+#include "shared/util/CacheFile.hpp"
 #include <gtest/gtest.h>
 #include <vulkan/vulkan.hpp>
 #define GLFW_INCLUDE_NONE
@@ -36,6 +37,8 @@ namespace {
 
 using Kataglyphis::AmbientBakeCacheStatus;
 using Kataglyphis::AmbientBakeKey;
+using Kataglyphis::Shared::readCacheFile;
+using Kataglyphis::Shared::writeCacheFile;
 using Kataglyphis::TestSupport::ScopedEnvVar;
 using Kataglyphis::TestSupport::ScopedTempDir;
 
@@ -133,21 +136,15 @@ TEST(AmbientBakeCacheUnit, EveryInputOfTheBakeChangesTheKey)
     }
 }
 
-TEST(AmbientBakeCacheUnit, AnEncodedFileDecodesToItsPayload)
+TEST(AmbientBakeCacheUnit, AnEncodedFileDecodesToItsPayloadUnlessTruncatedOrPadded)
 {
     const AmbientBakeKey key = sampleKey();
     const std::vector<std::byte> payload = samplePayload(1000);
     const std::vector<std::byte> file = Kataglyphis::encodeAmbientBakeCache(key, payload);
-    const Kataglyphis::AmbientBakeCacheLoad load = Kataglyphis::decodeAmbientBakeCache(file, key, payload.size());
-    ASSERT_EQ(load.status, AmbientBakeCacheStatus::Loaded) << load.reason;
-    EXPECT_EQ(load.payload, payload);
-}
+    const Kataglyphis::AmbientBakeCacheLoad whole = Kataglyphis::decodeAmbientBakeCache(file, key, payload.size());
+    ASSERT_EQ(whole.status, AmbientBakeCacheStatus::Loaded) << whole.reason;
+    EXPECT_EQ(whole.payload, payload);
 
-TEST(AmbientBakeCacheUnit, ATruncatedOrPaddedFileIsRejected)
-{
-    const AmbientBakeKey key = sampleKey();
-    const std::vector<std::byte> payload = samplePayload(1000);
-    const std::vector<std::byte> file = Kataglyphis::encodeAmbientBakeCache(key, payload);
     for (const std::size_t length : { std::size_t{ 0 },
            std::size_t{ 7 },
            std::size_t{ 16 },
@@ -202,7 +199,7 @@ TEST(AmbientBakeCacheUnit, AnotherVersionKeyOrSizeIsRejectedWithItsReason)
     EXPECT_NE(wrongVersion.reason.find("version"), std::string::npos) << wrongVersion.reason;
 }
 
-TEST(AmbientBakeCacheUnit, AWrittenFileReadsBackAndLeavesNoTemporaryFile)
+TEST(AmbientBakeCacheUnit, AWrittenFileReadsBackAndATruncatedOneIsRejected)
 {
     const ScopedTempDir temp("ibl-cache-unit");
     ASSERT_FALSE(temp.path().empty());
@@ -228,21 +225,52 @@ TEST(AmbientBakeCacheUnit, AWrittenFileReadsBackAndLeavesNoTemporaryFile)
     other.skyboxFaceSize = 1024;
     EXPECT_EQ(
       Kataglyphis::readAmbientBakeCache(directory, other, payload.size()).status, AmbientBakeCacheStatus::Missing);
+
+    const std::vector<std::byte> file = Kataglyphis::encodeAmbientBakeCache(key, payload);
+    writeBytes(Kataglyphis::ambientBakeCachePath(directory, key), std::span(file).first(file.size() / 2));
+    const Kataglyphis::AmbientBakeCacheLoad torn = Kataglyphis::readAmbientBakeCache(directory, key, payload.size());
+    EXPECT_EQ(torn.status, AmbientBakeCacheStatus::Rejected);
+    EXPECT_TRUE(torn.payload.empty());
+    EXPECT_FALSE(torn.file.empty());
 }
 
-TEST(AmbientBakeCacheUnit, ATruncatedFileOnDiskIsRejected)
+// A crash leaves the disk as it is at that moment, so no byte may go into the old file: a hard link keeps it in sight.
+TEST(CacheFileUnit, ACrashWhileSavingLeavesTheOldFileWhole)
 {
-    const ScopedTempDir temp("ibl-cache-truncated");
+    const ScopedTempDir temp("cache-file-save");
     ASSERT_FALSE(temp.path().empty());
-    const AmbientBakeKey key = sampleKey();
-    const std::vector<std::byte> payload = samplePayload(4096);
-    const std::vector<std::byte> file = Kataglyphis::encodeAmbientBakeCache(key, payload);
-    writeBytes(Kataglyphis::ambientBakeCachePath(temp.path(), key), std::span(file).first(file.size() / 2));
+    const std::filesystem::path file = temp.path() / "cache" / "pipeline.cache";
+    ASSERT_EQ(writeCacheFile(file, samplePayload(4096)), "");
+    const std::optional<std::vector<char>> before = readCacheFile(file, 4096);
+    ASSERT_TRUE(before.has_value());
+    const std::filesystem::path link = temp.path() / "the-old-file";
+    std::error_code error;
+    std::filesystem::create_hard_link(file, link, error);
+    ASSERT_FALSE(error) << error.message();
 
-    const Kataglyphis::AmbientBakeCacheLoad load = Kataglyphis::readAmbientBakeCache(temp.path(), key, payload.size());
-    EXPECT_EQ(load.status, AmbientBakeCacheStatus::Rejected);
-    EXPECT_TRUE(load.payload.empty());
-    EXPECT_FALSE(load.file.empty());
+    ASSERT_EQ(writeCacheFile(file, samplePayload(100)), "");
+    EXPECT_EQ(readCacheFile(file, 4096).value_or(std::vector<char>{}).size(), 100U);
+    EXPECT_EQ(readCacheFile(link, 4096), before) << "the save wrote into the old file";
+    EXPECT_EQ(filesIn(file.parent_path()), std::vector{ file }) << "a temporary file was left beside the cache file";
+
+    // A folder in the file's place refuses the rename: the save says so and takes its temporary file with it.
+    const std::filesystem::path blocked = temp.path() / "blocked" / "pipeline.cache";
+    std::filesystem::create_directories(blocked, error);
+    ASSERT_FALSE(error) << error.message();
+    EXPECT_NE(writeCacheFile(blocked, samplePayload(100)), "");
+    EXPECT_EQ(filesIn(blocked.parent_path()), std::vector{ blocked });
+}
+
+// A damaged file must not fill the memory of a start, whatever its size says.
+TEST(CacheFileUnit, AFileOverTheLimitIsNotRead)
+{
+    const ScopedTempDir temp("cache-file-limit");
+    ASSERT_FALSE(temp.path().empty());
+    const std::filesystem::path file = temp.path() / "pipeline.cache";
+    EXPECT_FALSE(readCacheFile(file, 64).has_value()) << "there is no file yet";
+    writeBytes(file, samplePayload(64));
+    EXPECT_EQ(readCacheFile(file, 64).value_or(std::vector<char>{}).size(), 64U);
+    EXPECT_FALSE(readCacheFile(file, 63).has_value());
 }
 
 TEST(AmbientBakeCacheUnit, TheFolderComesFromTheEnvironmentAndEmptyMeansNone)

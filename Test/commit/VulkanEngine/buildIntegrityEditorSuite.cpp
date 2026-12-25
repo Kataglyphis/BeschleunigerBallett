@@ -188,7 +188,6 @@ TEST(BuildIntegrity, EveryGuiSceneVarIsComparedWithOxidantsSettingsOrExempt)
         { "selected_model_index", "the model picker's selection, not a setting" },
         { "available_shadow_map_resolutions",
           "the combo's labels; the texels are compared through kShadowMapResolutions" },
-        { "skybox_enabled", "OxidANT's settings carry no skybox toggle yet" },
         { "camera_fov", "the camera, which OxidANT's settings do not carry" },
         { "camera_fly_speed", "the camera; TheFlySpeedTakesOxidantsDefaultAndRange compares it with render_core's" },
         { "model_position",
@@ -212,6 +211,40 @@ TEST(BuildIntegrity, EveryGuiRendererSharedVarHasAControl)
       "guiRendererSharedVars.",
       8,
       {});
+}
+
+// A setting UserSettings.cpp does not map is lost by "Save as my defaults" and by undo, and nothing else would say so.
+TEST(BuildIntegrity, EverySettingIsKeptAndTakenBackOrExempt)
+{
+    const std::string mapping = "Src/GraphicsEngineVulkan/gui/UserSettings.cpp";
+    const std::map<std::string, std::string> kSceneExempt{
+        { "model_reload_requested", "a latch the model picker raises, not a setting" },
+        { "frame_scene_requested", "a latch the Frame the scene button raises, not a setting" },
+        { "view_request", "a latch the Camera tab's VIEWS raise, not a setting" },
+        { "selected_model_index", "the model picker's selection; another scene starts the steps over" },
+        { "available_shadow_map_resolutions", "the combo's labels" },
+        { "camera_fov", "the camera, which a saved view keeps" },
+        { "camera_fly_speed", "the camera; a load fits the speed to its scene" },
+    };
+    expect_every_member_has_a_gui_control("GUISceneSharedVars",
+      "Src/GraphicsEngineVulkan/scene/GUISceneSharedVars.ixx",
+      "scene.",
+      20,
+      kSceneExempt,
+      mapping);
+    const std::map<std::string, std::string> kRendererExempt{
+        { "scene_viewport", "where the editor leaves room for the scene, from the docks" },
+        { "shader_hot_reload_triggered", "a latch of a key, not a setting" },
+        { "screenshot_requested", "a latch of a key, not a setting" },
+        { "hdr_save_requested", "a latch of a button, not a setting" },
+        { "pathTracingRestartRequested", "a latch of a button, not a setting" },
+    };
+    expect_every_member_has_a_gui_control("GUIRendererSharedVars",
+      "Src/GraphicsEngineVulkan/renderer/GUIRendererSharedVars.ixx",
+      "renderer.",
+      20,
+      kRendererExempt,
+      mapping);
 }
 
 // The renderer reports through RendererFeedback alone; a field the editor never shows is output nobody reads.
@@ -672,7 +705,8 @@ TEST(BuildIntegrity, PathTracingTakesTheRustTracersPlanDefaultsAndRows)
         EXPECT_TRUE(std::regex_search(*gui, cpp_row)) << "the editor's PATH TRACING has no '" << label
                                                       << "' row with the Rust hover text '" << (*it)[2].str() << "'";
     }
-    EXPECT_EQ(rows_found, 9U) << "renderer.rs's path_tracing() changed its rows - the scan or this list needs updating";
+    EXPECT_EQ(rows_found, 10U)
+      << "renderer.rs's path_tracing() changed its rows - the scan or this list needs updating";
     ASSERT_TRUE(
       std::regex_search(*settings, match, std::regex(R"(CLAMP_SAMPLE: RangeInclusive<f32> = ([\d.]+)\.\.=([\d.]+);)")))
       << "settings.rs has no CLAMP_SAMPLE - the scan broke";
@@ -700,6 +734,10 @@ TEST(BuildIntegrity, PathTracingTakesTheRustTracersPlanDefaultsAndRows)
     EXPECT_EQ(defaults.pathTracingTargetSamples, 0);
     EXPECT_FLOAT_EQ(defaults.pathTracingClampSample, 0.0F);
     EXPECT_FALSE(defaults.pathTracingDenoise) << "TraceSettings::default() starts without the denoiser";
+    ASSERT_TRUE(std::regex_search(
+      *settings, match, std::regex(R"(impl Default for TraceSettings[\s\S]*?\n\s*sample_sky: (true|false),)")))
+      << "TraceSettings::default() sets no sample_sky - the scan broke";
+    EXPECT_EQ(defaults.pathTracingSampleSky, match[1].str() == "true") << "the Sample the sky switch's start";
     EXPECT_NE(inspector->find("Button::new(\"Save as .hdr\")"), std::string::npos) << "the Rust save button moved";
     EXPECT_NE(gui->find("ImGui::Button(\"Save as .hdr\""), std::string::npos) << "the editor cannot save an .hdr file";
     ASSERT_NE(rows.find("Button::new(\"Restart accumulation\")"), std::string::npos) << "the Rust restart button moved";
@@ -920,6 +958,38 @@ TEST(BuildIntegrity, TheQualityRowIsTheRustEditors)
     EXPECT_LT(rust->find("quality(ui, cx);"), rust->find("render_scale(ui, cx);"));
 }
 
+// Save and Forget my defaults, and the steps back and forth: Rust's labels, hover texts and place in the menus.
+TEST(BuildIntegrity, TheMenusKeepTheUsersDefaultsAndUndoAsTheRustEditors)
+{
+    const fs::path menus =
+      repoRoot() / "third_party" / "OxidANT" / "crates" / "webgpu_renderer" / "src" / "ui" / "editor" / "menu_bar.rs";
+    if (!sourceExists(menus)) { GTEST_SKIP() << "the OxidANT submodule is not checked out here"; }
+    const auto rust = readFileText(menus);
+    const auto gui = readFileText(repoRoot() / "Src" / "GraphicsEngineVulkan" / "gui" / "GUI.cpp");
+    ASSERT_TRUE(rust && gui) << "could not read the editors' sources";
+
+    // `.button("Save as my defaults")\n .on_hover_text("The next start ...")`
+    static const std::regex kEntry(R"re(\.button\("(\w+(?: as)? my defaults)"\)\s*\.on_hover_text\("([^"]+)"\))re");
+    std::size_t entries = 0;
+    for (auto it = std::sregex_iterator(rust->begin(), rust->end(), kEntry); it != std::sregex_iterator(); ++it) {
+        ++entries;
+        const std::string row = R"re(ImGui::MenuItem\(")re" + (*it)[1].str()
+                                + R"re("\)\) \{[^}]*\}\s*ImGui::SetItemTooltip\(")re" + (*it)[2].str() + R"re("\);)re";
+        EXPECT_TRUE(std::regex_search(*gui, std::regex(row)))
+          << "the View menu has no '" << (*it)[1].str() << "' with the hover text '" << (*it)[2].str() << "'";
+    }
+    EXPECT_EQ(entries, 2U) << "menu_bar.rs changed its two entries - the scan or the C++ menu needs updating";
+    EXPECT_LT(gui->find(R"(MenuItem("Reset layout"))"), gui->find(R"(MenuItem("Save as my defaults"))"));
+
+    for (const auto &[label, keys] : { std::pair{ "Undo", "Ctrl+Z" }, std::pair{ "Redo", "Ctrl+Y" } }) {
+        const std::string row = "\"" + std::string(label) + "\", \"" + keys + "\"";
+        EXPECT_NE(rust->find("(" + row), std::string::npos) << "Rust's Edit menu has no " << label;
+        EXPECT_NE(gui->find("MenuItem(" + row), std::string::npos) << "the Edit menu has no " << label;
+    }
+    EXPECT_LT(gui->find(R"(BeginMenu("File"))"), gui->find(R"(BeginMenu("Edit"))"));
+    EXPECT_LT(gui->find(R"(BeginMenu("Edit"))"), gui->find(R"(BeginMenu("View"))"));
+}
+
 // Rust's forward pass always takes four samples and has no row; C++'s row offers one, its default, and those four.
 TEST(BuildIntegrity, TheMsaaRowOffersRustsSampleCountOnTheForwardPathAlone)
 {
@@ -1032,13 +1102,6 @@ TEST(BuildIntegrity, TheKeyTableIsTheRustEditors)
         }
         rust_rows.emplace_back(labels, (*it)[2].str());
     }
-    // Undo and redo are Rust's alone until the settings are one struct both share (BACKLOG.md, plan N11).
-    const auto rust_only = std::ranges::remove_if(rust_rows, [](const auto &row) {
-        return row.first == std::vector<std::string>{ "Ctrl", "Z" }
-               || row.first == std::vector<std::string>{ "Ctrl", "Y" };
-    });
-    EXPECT_EQ(rust_only.size(), 2U) << "keys.rs lost its undo rows, or C++ has them too: drop this exception";
-    rust_rows.erase(rust_only.begin(), rust_only.end());
     ASSERT_EQ(rust_rows.size(), Kataglyphis::Frontend::kKeyBindings.size()) << "keys.rs and KeyBindings.ixx list "
                                                                                "different rows";
     for (std::size_t row = 0; row < rust_rows.size(); ++row) {

@@ -32,6 +32,7 @@ module;
 #include "scene/atmospheric_effects/clouds/CloudShadowKey.hpp"
 #include "scene/light/punctual_light/TileLightGrid.hpp"
 #include "scene/sky_box/SkyBaker.hpp"
+#include "scene/sky_box/SkyCells.hpp"
 #include "scene/sky_box/SkyUniforms.hpp"
 #include "scene/sky_box/SkyVisibility.hpp"
 #include "spdlog/spdlog.h"
@@ -234,8 +235,10 @@ Kataglyphis::VulkanRenderer::VulkanRenderer(Kataglyphis::Frontend::Window *in_wi
       materialPassLayouts(),
       Kataglyphis::VulkanRendererInternals::Rasterizer::OFFSCREEN_FORMAT,
       rasterizer.getDepthFormat());
-    debugLinePass.init(
-      device, Kataglyphis::VulkanRendererInternals::Rasterizer::OFFSCREEN_FORMAT, rasterizer.getDepthFormat());
+    debugLinePass.init(device,
+      Kataglyphis::VulkanRendererInternals::Rasterizer::OFFSCREEN_FORMAT,
+      rasterizer.getDepthFormat(),
+      vulkanSwapChain.getNumberSwapChainImages());
     createSceneColor();
     // The drawn raster path's targets only; a switch to the other path frees them.
     std::ignore = allocateRasterPathTargets();
@@ -286,6 +289,8 @@ Kataglyphis::VulkanRenderer::VulkanRenderer(Kataglyphis::Frontend::Window *in_wi
 
     const uint32_t image_count = vulkanSwapChain.getNumberSwapChainImages();
     computedSky.init(device, graphics_command_pool.get(), image_count);
+    skyCellsTable.init(
+      device, graphics_command_pool.get(), "sky cells", vk::Extent2D{ kSkyCellsEdge, kSkyCellsHeight }, image_count);
     skyBox.init(device, graphics_command_pool.get(), image_count, computedSky.getTableView());
     // One raster sky pipeline serves both paths, so their depth buffers must share a format.
     if (rasterizer.getDepthFormat() != deferredRasterizer.getDepthFormat()) {
@@ -450,6 +455,9 @@ void Kataglyphis::VulkanRenderer::updateUniforms(Scene *scene_data, Camera *came
       ambientMaps.prefilteredTopMip(),
       computed_sky ? ComputedSky::bakedYaw(sun_travel) : skyBox.skyYaw(sun_travel),
       computed_sky ? glm::vec3(0.0F) : skyBox.groundLight(sun_travel, glm::vec3(sun_light) * sun_light.w));
+    followSkyCells(
+      drawn_mode == 2 && settings.renderer.pathTracingSampleSky
+      && !Kataglyphis::VulkanRendererInternals::resolvePathTracingFurnace(settings.renderer.pathTracingFurnace).on);
     // By how far a depth lies above infinity's, 1 / distance, the lit fragments tell their surface's SSAO from another's.
     sceneUBO.screenOcclusion =
       glm::vec4(frameSsaoStrength(settings.renderer), -globalUBO.projection[2][2], contactReach(), mip_bias);
@@ -476,6 +484,22 @@ void Kataglyphis::VulkanRenderer::updateUniforms(Scene *scene_data, Camera *came
       .towardsSun = -sun_travel,
       .sun = glm::vec3(sun_light) * sun_light.w,
       .farAir = computed_sky ? computedSky.farAir(sceneSettings.atmosphere_distance) : FarAir{} });
+}
+
+// Only a frame whose paths can find light there reads the sky: none without ambient light or baked maps.
+void Kataglyphis::VulkanRenderer::followSkyCells(bool samplesSky)
+{
+    if (!samplesSky || sceneUBO.dirLight.direction.w <= 0.0F || sceneUBO.iblParams.x <= 0.5F) {
+        skyCells.rest();
+        return;
+    }
+    if (skyMode == kSkyModeComputed) {
+        skyCells.follow(
+          { .computed = true, .revision = computedSky.revision() }, [this] { return computedSky.skyCells(); });
+        return;
+    }
+    const glm::vec3 ground(sceneUBO.skyGround);
+    skyCells.follow({ .ground = ground }, [this, &ground] { return skyBox.skyCells(ground); });
 }
 
 void Kataglyphis::VulkanRenderer::updateSceneExtent()
@@ -1601,7 +1625,7 @@ void Kataglyphis::VulkanRenderer::registerBuiltInStages()
     built_in[12].name = "sky_bake";
     built_in[12].order = RenderStageOrder::SkyBake;
     built_in[12].labelColor = std::array{ 0.35F, 0.60F, 0.95F, 1.0F };
-    built_in[12].enabled = [this](const RenderStageFrame &) { return skyBakePending && skyMode == kSkyModeComputed; };
+    built_in[12].enabled = [this](const RenderStageFrame &) { return skyBakeDue() || skyCells.uploadDue(); };
     built_in[12].record = [this](const RenderStageFrame &frame) { recordSkyBakeStage(frame); };
 
     built_in[0].name = "shadow_cascades";
@@ -1678,6 +1702,7 @@ void Kataglyphis::VulkanRenderer::registerBuiltInStages()
             }
             createTracedDepthResources(resize.commands);
         }
+        debugLinePass.recreateFrameResources(resize.imageCount);
         tracedOcclusionStage.recreateFrameResources(resize.retire, resize.sceneExtent, resize.imageCount);
         if (tracesRays()) { denoiseStage.recreateFrameResources(resize.retire, resize.sceneExtent, resize.imageCount); }
     };
@@ -2115,7 +2140,8 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
     posedBlasStale = (posedBlasStale || posePending) && !tracesScene(raytracingOwnsFrame(image_index));
     posePending = false;
     // A frame that showed another sky left the computed one as it was.
-    skyBakePending = skyBakePending && skyMode != kSkyModeComputed;
+    skyBakePending = skyBakePending && !skyBakeDue();
+    skyCells.frameSubmitted();
 
     // takeCapturedFrame() waits on this frame's in-flight fence.
     frameCapture.bindSubmitFence(frameSync.inFlightFence());
@@ -2175,6 +2201,7 @@ void Kataglyphis::VulkanRenderer::reprovisionPerImageResources()
     }
 
     computedSky.createFrameResources(vulkanSwapChain.getNumberSwapChainImages());
+    skyCellsTable.createFrameResources(vulkanSwapChain.getNumberSwapChainImages());
     skyBox.createFrameResources(vulkanSwapChain.getNumberSwapChainImages());
 }
 
@@ -2266,7 +2293,7 @@ void Kataglyphis::VulkanRenderer::updateDebugLines(uint32_t image_index)
     const std::uint8_t sets = frameSettings.renderer.debug_lines;
     const glm::mat4 view_projection = globalUBO.projection * globalUBO.view;
     cullingViewProjection = heldCullingView.ofFrame(sets, view_projection);
-    if (sets == 0 || drawnRenderMode() != 0 || scene == nullptr) {
+    if (sets == 0 || scene == nullptr) {
         debugLinePass.setLines(image_index, {});
         return;
     }
@@ -2470,6 +2497,10 @@ void Kataglyphis::VulkanRenderer::writeRaytracingDescriptorsForImage(uint32_t im
         raytracingDescriptors.writeImage(
           image_index, SKY_VIEW_BINDING, sky_table, vk::ImageLayout::eShaderReadOnlyOptimal);
     }
+    if (const vk::ImageView cells = skyCellsTable.getView()) {
+        raytracingDescriptors.writeImage(
+          image_index, SKY_CELLS_BINDING, cells, vk::ImageLayout::eShaderReadOnlyOptimal);
+    }
 }
 
 bool Kataglyphis::VulkanRenderer::bindTraceTopLevel(uint32_t image_index)
@@ -2655,6 +2686,7 @@ void Kataglyphis::VulkanRenderer::recordMainStage(const RenderStageFrame &frame)
         output.visibility.meshes_total = 0;
         output.visibility.occlusion_drawn = 0;
         output.visibility.occlusion_considered = 0;
+        output.visibility.prepass_drawn = 0;
         output.visibility.mesh_draw_calls = 0;
         output.visibility.mesh_triangles = 0;
     }
@@ -2664,8 +2696,11 @@ void Kataglyphis::VulkanRenderer::recordMainStage(const RenderStageFrame &frame)
 
 void Kataglyphis::VulkanRenderer::recordSkyBakeStage(const RenderStageFrame &frame)
 {
-    computedSky.recordUpload(frame.commandBuffer, frame.imageIndex);
-    ambientMaps.recordComputedSkyBake(frame.commandBuffer, computedSky.getTableView());
+    if (skyBakeDue()) {
+        computedSky.recordUpload(frame.commandBuffer, frame.imageIndex);
+        ambientMaps.recordComputedSkyBake(frame.commandBuffer, computedSky.getTableView());
+    }
+    if (skyCells.uploadDue()) { skyCellsTable.recordUpload(frame.commandBuffer, frame.imageIndex, skyCells.cells()); }
 }
 
 // Before the main stage, whose lit passes read the map; both barriers name every pass that samples it.
@@ -3169,13 +3204,7 @@ void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuf
         Kataglyphis::debug::ScopedCmdLabel const label(passes, "ssao", { 0.50F, 0.50F, 0.55F, 1.0F });
         gpuTiming.writeTimestamp(passes, GpuTimedPass::Ssao, true);
         if (forward) {
-            // What one sample hides another may show, so a multisampled pass culls by its own depth and this one draws all.
-            rasterizer.recordDepthPrepass(passes,
-              scene,
-              rasterizer_descriptor_sets,
-              camera_frustum,
-              lod,
-              forwardDepthIsPrepass() ? culler : nullptr);
+            rasterizer.recordDepthPrepass(passes, scene, rasterizer_descriptor_sets, camera_frustum, lod, culler);
         }
         ssaoStage.recordCommands(passes,
           image_index,
@@ -3242,10 +3271,12 @@ void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuf
     // The GPU's own count comes a swapchain cycle late; until the first, the last numbers stand.
     if (culler == nullptr || occlusionCounts.has_value()) {
         const auto gpu = culler != nullptr ? *occlusionCounts : Kataglyphis::VulkanRendererInternals::CullCounts{};
-        output.visibility.meshes_drawn = cpu_drawn + gpu.drawn;
+        output.visibility.meshes_drawn = cpu_drawn + gpu.drawn + gpu.rest;
         output.visibility.mesh_triangles = cpu_triangles + gpu.triangles;
-        output.visibility.occlusion_drawn = gpu.drawn;
+        output.visibility.occlusion_drawn = gpu.drawn + gpu.rest;
         output.visibility.occlusion_considered = gpu.considered;
+        // A multisampled forward pass alone draws the rest.
+        output.visibility.prepass_drawn = forward && ssao ? rasterizer.getPrepassMeshesDrawn() + gpu.drawn : 0U;
     }
     output.visibility.meshes_total =
       forward ? rasterizer.getMeshesConsidered() : deferredRasterizer.getMeshesConsidered();
@@ -3336,9 +3367,10 @@ void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffe
               sceneColor.getVulkanImage(),
               sceneExtent(),
               raytracing_descriptor_sets,
-              Kataglyphis::rayTracedRaysPerPixel(sceneUBO.sunDisk.x > 0.0F, punctual_lights));
+              Kataglyphis::rayTracedRaysPerPixel(
+                sceneUBO.sunDisk.x > 0.0F, punctual_lights, VulkanRendererInternals::sceneHasBlendedMesh(scene)));
         }
-        // Where the primary ray missed, tracedDepth is FAR_DEPTH and the target's alpha 0: the sky fills those pixels.
+        // The target's alpha is what the primary ray's surfaces cover, 0 where it missed: the sky fills the rest.
         skyBox.recordTracedDraw(
           commandBuffer, image_index, sceneColor.getImage(), sceneColor.getImageView(), sceneExtent());
         gpuTiming.writeTimestamp(commandBuffer, GpuTimedPass::RayTrace, false);
@@ -3362,6 +3394,7 @@ void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffe
             rendererSettings.pathTracingClampSample,
             rendererSettings.pathTracingLensRadius,
             rendererSettings.pathTracingFocusDistance,
+            rendererSettings.pathTracingSampleSky,
             { .mode = skyMode, .revision = computedSky.revision() },
             furnace,
             denoiseStage.hasTargets(),
@@ -3388,13 +3421,14 @@ void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffe
               static_cast<uint32_t>(std::max(rendererSettings.pathTracingTargetSamples, 0))),
             .max_bounces = static_cast<uint32_t>(std::max(rendererSettings.pathTracingMaxBounces, 1)),
             .furnace = furnace,
-            .trace_cloud_depth = clouds_enabled,
+            .keeps_depth = clouds_enabled || debugLinePass.lineCount(image_index) > 0,
             .sky_mode = skyMode,
             .skybox_yaw = skyBox.skyYaw(glm::vec3(sceneUBO.dirLight.direction)),
             .clamp_sample = std::max(rendererSettings.pathTracingClampSample, 0.0F),
             .lens_radius = std::max(rendererSettings.pathTracingLensRadius, 0.0F),
             .focus_distance = std::max(rendererSettings.pathTracingFocusDistance, 0.1F),
             .denoise = denoiseStage.stream(),
+            .sky_table_edge = skyCells.edge(),
         };
         gpuTiming.writeTimestamp(commandBuffer, GpuTimedPass::PathTrace, true);
         pathTracing.recordCommands(commandBuffer,
@@ -3414,6 +3448,25 @@ void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffe
         pathTracingAccumulatedSamples += frame.samples_per_pixel;
         output.pathTracingAccumulatedSamples = pathTracingAccumulatedSamples;
     }
+    recordTracedDebugLines(commandBuffer, image_index);
+}
+
+void Kataglyphis::VulkanRenderer::recordTracedDebugLines(vk::CommandBuffer commandBuffer, uint32_t image_index)
+{
+    if (debugLinePass.lineCount(image_index) == 0) { return; }
+    Kataglyphis::debug::ScopedCmdLabel const label(commandBuffer, "debug lines", { 0.95F, 0.80F, 0.20F, 1.0F });
+    recordGeneralImageBarrier(commandBuffer,
+      tracedDepth.getImage(),
+      device->tracingStages(),
+      vk::PipelineStageFlagBits2::eFragmentShader,
+      vk::AccessFlagBits2::eShaderStorageWrite,
+      vk::AccessFlagBits2::eShaderSampledRead);
+    debugLinePass.recordOverTrace(commandBuffer,
+      image_index,
+      sceneColor.getImage(),
+      sceneColor.getImageView(),
+      tracedDepth.getImageView(),
+      sceneExtent());
 }
 
 auto Kataglyphis::VulkanRenderer::supportsFrameCapture() const -> bool
@@ -3626,6 +3679,7 @@ void Kataglyphis::VulkanRenderer::createRaytracingDescriptorResources()
       .addBinding(
         SKYBOX_CUBEMAP_BINDING, vk::DescriptorType::eCombinedImageSampler, 1, vk::ShaderStageFlagBits::eCompute)
       .addBinding(SKY_VIEW_BINDING, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eCompute)
+      .addBinding(SKY_CELLS_BINDING, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eCompute)
       .addBinding(DENOISE_TRACED_BINDING, vk::DescriptorType::eStorageBuffer, 1, vk::ShaderStageFlagBits::eCompute);
 
     if (!raytracingDescriptors.create(device, "raytracing", vulkanSwapChain.getNumberSwapChainImages())) {

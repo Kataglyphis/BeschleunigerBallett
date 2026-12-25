@@ -20,6 +20,8 @@ struct AppOptions
     std::function<bool(const std::string &)> restart;
     /// The view to show once the startup model is in; without one the scene's start view.
     std::optional<SavedView> startupView;
+    /// Start from the defaults the user saved; without, as shipped, and saving them still works.
+    bool takeUserDefaults = true;
 };
 
 /// How a run ended.

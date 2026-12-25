@@ -24,6 +24,7 @@
 
 #include "RepoFiles.hpp"
 #include "ScopedEnvVar.hpp"
+#include "ScopedLogCapture.hpp"
 #include "ScopedTempDir.hpp"
 #include "common/SceneUboMarshal.hpp"
 #include <stb_image.h>
@@ -79,6 +80,14 @@ std::optional<DecodedPng> readPng(const std::filesystem::path &path)
     return png;
 }
 
+// A name an argument or a variable can hold in the ANSI code page, whose bytes differ from its UTF-8; none in some.
+std::optional<std::string> narrowUmlautName()
+{ return Kataglyphis::Shared::narrowPath(std::filesystem::path(u8"\u00fcber.glb")); }
+
+constexpr std::string_view kUmlautNameUtf8 =
+  "\xC3\xBC"
+  "ber.glb";
+
 }// namespace
 
 // Rust's viewer takes the model as its first argument; no argument leaves the startup chain to the environment.
@@ -102,6 +111,32 @@ TEST(CommandLineUnit, AnExistingModelIsTheStartupModel)
     EXPECT_TRUE(std::filesystem::path(given.model).is_absolute()) << "outside Resources/ the model stays absolute";
 }
 
+// Rust's viewer spells its flags with dashes, abseil's names cannot: both spellings reach the same flag.
+TEST(CommandLineUnit, AFlagMayBeSpeltWithDashes)
+{
+    std::vector<std::string> arguments = { "my-program",
+        "--no-preferences",
+        "--check_resources",
+        "--view=my-views/the-scene.json#a-b",
+        "my-scene.glb",
+        "-v",
+        "--",
+        "--no-flag" };
+    std::vector<char *> given;
+    given.reserve(arguments.size());
+    for (std::string &argument : arguments) { given.push_back(argument.data()); }
+    Kataglyphis::takeDashedFlags(given);
+    EXPECT_EQ(arguments,
+      (std::vector<std::string>{ "my-program",
+        "--no_preferences",
+        "--check_resources",
+        "--view=my-views/the-scene.json#a-b",
+        "my-scene.glb",
+        "-v",
+        "--",
+        "--no-flag" }));
+}
+
 // A file that is not there, or not a model, is reported and the start goes on without it, as Rust's chain does.
 TEST(CommandLineUnit, AMissingOrUnusableFileIsReportedAndNotLoaded)
 {
@@ -114,6 +149,10 @@ TEST(CommandLineUnit, AMissingOrUnusableFileIsReportedAndNotLoaded)
     EXPECT_TRUE(missing.model.empty());
     EXPECT_FALSE(missing.tooMany);
     EXPECT_NE(missing.note.find("gone.glb does not exist"), std::string::npos) << missing.note;
+    if (const auto umlaut = narrowUmlautName(); umlaut.has_value()) {
+        EXPECT_EQ(parse({ *umlaut }).note, std::string(kUmlautNameUtf8) + " does not exist")
+          << "the log and Dear ImGui read UTF-8";
+    }
 
     const Kataglyphis::StartupModelArgument folder = parse({ dir.path().string() });
     EXPECT_TRUE(folder.model.empty());
@@ -170,6 +209,10 @@ TEST(CommandLineUnit, TheStartupNoticeNamesWhatTheChainCouldNotUse)
     EXPECT_EQ(Kataglyphis::startupNotice(none, std::string("Models/Cards/card.glb"), exists), "");
     EXPECT_EQ(Kataglyphis::startupNotice(missing, std::string("Models/gone.obj"), exists),
       "gone.glb does not exist  \xC2\xB7  KATAGLYPHIS_MODEL_OVERRIDE=Models/gone.obj names no file");
+    if (const auto umlaut = narrowUmlautName(); umlaut.has_value()) {
+        EXPECT_EQ(Kataglyphis::startupNotice(none, umlaut, exists),
+          "KATAGLYPHIS_MODEL_OVERRIDE=" + std::string(kUmlautNameUtf8) + " names no file");
+    }
 
     // The scenes are not fetched: Rust's FETCH_HINT, behind the command line's note, and none for a model given.
     present = { "Models/Cards/card.glb" };
@@ -304,9 +347,7 @@ TEST(CommandLineUnit, ANameTheCodePageCannotHoldIsRefusedOrNamedExactly)
 #endif
     EXPECT_EQ(
       Kataglyphis::Shared::narrowPath(std::filesystem::path("Models/card.glb")).value_or(""), "Models/card.glb");
-    EXPECT_EQ(Kataglyphis::Shared::utf8PathText(std::filesystem::path(u8"\u00fcber.glb")),
-      "\xC3\xBC"
-      "ber.glb");
+    EXPECT_EQ(Kataglyphis::Shared::utf8PathText(std::filesystem::path(u8"\u00fcber.glb")), kUmlautNameUtf8);
 }
 
 // --help lists main's flags: abseil's default filter looked for a file named after the program and printed none.
@@ -385,6 +426,21 @@ TEST(ScreenshotWriterUnit, AFailedSaveWritesNothingAndTheWorkerJoins)
     writer.write(dir.path() / "async", pixel, 1, 1);
     writer.wait();
     EXPECT_TRUE(std::filesystem::exists(dir.path() / "async" / "screenshot-000.png"));
+}
+
+TEST(ScreenshotWriterUnit, AShotInAFolderTheCodePageCannotHoldIsSavedAndNamedInUtf8)
+{
+    const ScopedTempDir dir("screenshot-odd-folder");
+    ASSERT_FALSE(dir.path().empty());
+    const Kataglyphis::TestSupport::ScopedLogCapture log;
+    const std::optional<std::filesystem::path> saved = Kataglyphis::saveScreenshotPng(
+      dir.path() / std::filesystem::path(u8"shots-\U0001F600"), std::vector<std::uint8_t>{ 1, 2, 3, 4 }, 1, 1);
+    ASSERT_TRUE(saved.has_value());
+    EXPECT_TRUE(std::filesystem::exists(*saved));
+    const bool named = std::ranges::any_of(log.records(), [](const auto &record) {
+        return record.text.starts_with("Saved ") && record.text.find("shots-\xF0\x9F\x98\x80") != std::string::npos;
+    });
+    EXPECT_TRUE(named) << "the log does not name the shot";
 }
 
 // A second shot queues behind the first's encode instead of joining it on the frame thread; both land in order.

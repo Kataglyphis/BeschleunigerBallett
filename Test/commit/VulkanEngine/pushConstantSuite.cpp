@@ -74,13 +74,15 @@ TEST(PushConstantPathTracingUnit, MatchesTheSlangTwinLayout)
     EXPECT_EQ(offsetof(PushConstantPathTracing, max_bounces), 52U);
     EXPECT_EQ(offsetof(PushConstantPathTracing, furnace_metallic), 56U);
     EXPECT_EQ(offsetof(PushConstantPathTracing, furnace_roughness), 60U);
-    EXPECT_EQ(offsetof(PushConstantPathTracing, trace_cloud_depth), 64U);
+    EXPECT_EQ(offsetof(PushConstantPathTracing, keeps_depth), 64U);
     EXPECT_EQ(offsetof(PushConstantPathTracing, sky_mode), 68U);
     EXPECT_EQ(offsetof(PushConstantPathTracing, skybox_yaw), 72U);
     EXPECT_EQ(offsetof(PushConstantPathTracing, clamp_sample), 76U);
     EXPECT_EQ(offsetof(PushConstantPathTracing, lens_radius), 80U);
     EXPECT_EQ(offsetof(PushConstantPathTracing, focus_distance), 84U);
-    EXPECT_GE(sizeof(PushConstantPathTracing), 88U);
+    EXPECT_EQ(offsetof(PushConstantPathTracing, denoise), 88U);
+    EXPECT_EQ(offsetof(PushConstantPathTracing, sky_table_edge), 92U);
+    EXPECT_GE(sizeof(PushConstantPathTracing), 96U);
     EXPECT_LE(sizeof(PushConstantPathTracing), 128U);
 }
 

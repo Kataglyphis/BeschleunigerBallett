@@ -99,6 +99,16 @@ std::optional<vk::DeviceSize> numberIn(const char *variable)
 vk::DeviceSize atMost(vk::DeviceSize bytes, const char *variable)
 { return std::min(bytes, numberIn(variable).value_or(bytes)); }
 
+// All passes and frames in flight share the lists: this waits out what last drew from them or copied their counts.
+void recordListsReused(vk::CommandBuffer commandBuffer)
+{
+    Kataglyphis::recordMemoryBarrier(commandBuffer,
+      kIndirect | kCompute | kTransfer,
+      kStorageWrite | vk::AccessFlagBits2::eTransferWrite,
+      kCompute | kTransfer,
+      kStorageReadWrite | vk::AccessFlagBits2::eTransferWrite);
+}
+
 uint32_t clampedToU32(vk::DeviceSize number)
 { return static_cast<uint32_t>(std::min<vk::DeviceSize>(number, std::numeric_limits<uint32_t>::max())); }
 
@@ -186,10 +196,14 @@ void Kataglyphis::VulkanRendererInternals::OcclusionCuller::createPipelines()
       createComputePipeline(device, slang_spv_dir + "occlusion_cull.early_main.spv", layouts);
     const ComputePipelineHandles late =
       createComputePipeline(device, slang_spv_dir + "occlusion_cull.late_main.spv", layouts);
+    const ComputePipelineHandles rest =
+      createComputePipeline(device, slang_spv_dir + "occlusion_cull.rest_main.spv", layouts);
     earlyLayout = early.layout;
     earlyPipeline = early.pipeline;
     lateLayout = late.layout;
     latePipeline = late.pipeline;
+    restLayout = rest.layout;
+    restPipeline = rest.pipeline;
 }
 
 void Kataglyphis::VulkanRendererInternals::OcclusionCuller::destroyPipelines()
@@ -197,6 +211,7 @@ void Kataglyphis::VulkanRendererInternals::OcclusionCuller::destroyPipelines()
     const vk::Device logical = device->getLogicalDevice();
     Kataglyphis::destroyPipelineAndLayout(logical, earlyPipeline, earlyLayout);
     Kataglyphis::destroyPipelineAndLayout(logical, latePipeline, lateLayout);
+    Kataglyphis::destroyPipelineAndLayout(logical, restPipeline, restLayout);
 }
 
 void Kataglyphis::VulkanRendererInternals::OcclusionCuller::shaderHotReload()
@@ -501,6 +516,7 @@ bool Kataglyphis::VulkanRendererInternals::OcclusionCuller::beginFrame(vk::Comma
 {
     if (!active() || imageIndex >= imageCount() || imageIndex >= descriptors.sets().size()) { return false; }
     frameImage = imageIndex;
+    passCulled = false;
     debug::ScopedCmdLabel const label(commandBuffer, "occlusion cull", { 0.35F, 0.55F, 0.35F, 1.0F });
 
     updateRecords(scene, lod);
@@ -523,12 +539,7 @@ bool Kataglyphis::VulkanRendererInternals::OcclusionCuller::beginFrame(vk::Comma
         recordFill(commandBuffer);
         fillRecorded = true;
     }
-    // The frames in flight share the lists: the last one drew from them after its passes wrote them.
-    recordMemoryBarrier(commandBuffer,
-      kIndirect | kCompute | kTransfer,
-      kStorageWrite | vk::AccessFlagBits2::eTransferWrite,
-      kCompute | kTransfer,
-      kStorageReadWrite | vk::AccessFlagBits2::eTransferWrite);
+    recordListsReused(commandBuffer);
     commandBuffer.fillBuffer(draws->counts.getBuffer(), 0, vk::WholeSize, 0);
     commandBuffer.fillBuffer(draws->tally.getBuffer(), 0, vk::WholeSize, 0);
     recordMemoryBarrier(commandBuffer, kTransfer, vk::AccessFlagBits2::eTransferWrite, kCompute, kStorageReadWrite);
@@ -537,12 +548,13 @@ bool Kataglyphis::VulkanRendererInternals::OcclusionCuller::beginFrame(vk::Comma
     return true;
 }
 
-void Kataglyphis::VulkanRendererInternals::OcclusionCuller::cullAgainst(vk::CommandBuffer commandBuffer,
+auto Kataglyphis::VulkanRendererInternals::OcclusionCuller::cullAgainst(vk::CommandBuffer commandBuffer,
   vk::Image depth,
   vk::ImageView depthView,
   vk::ImageAspectFlags depthAspect,
-  vk::SampleCountFlagBits samples)
+  vk::SampleCountFlagBits samples) -> DrawList
 {
+    const bool second_pass = std::exchange(passCulled, true);
     debug::ScopedCmdLabel const label(commandBuffer, "occlusion cull", { 0.35F, 0.55F, 0.35F, 1.0F });
     const vk::PipelineStageFlags2 depth_tests =
       vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests;
@@ -557,9 +569,8 @@ void Kataglyphis::VulkanRendererInternals::OcclusionCuller::cullAgainst(vk::Comm
         depthAspect));
     pyramid.recordBuild(commandBuffer, frameImage, depthView, samples);
 
-    // The first half of the pass drew from the early list, beside which this writes the other two.
-    recordMemoryBarrier(commandBuffer, kIndirect | kCompute, kStorageWrite, kCompute, kStorageReadWrite);
-    recordDispatch(commandBuffer, latePipeline, lateLayout);
+    recordListsReused(commandBuffer);
+    recordDispatch(commandBuffer, second_pass ? restPipeline : latePipeline, second_pass ? restLayout : lateLayout);
     recordMemoryBarrier(commandBuffer,
       kCompute,
       kStorageWrite,
@@ -586,6 +597,7 @@ void Kataglyphis::VulkanRendererInternals::OcclusionCuller::cullAgainst(vk::Comm
         depth_tests,
         vk::AccessFlagBits2::eDepthStencilAttachmentRead | vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
         depthAspect));
+    return second_pass ? DrawList::Rest : DrawList::Late;
 }
 
 void Kataglyphis::VulkanRendererInternals::OcclusionCuller::recordIndirectCall(vk::CommandBuffer commandBuffer,
@@ -635,7 +647,7 @@ auto Kataglyphis::VulkanRendererInternals::OcclusionCuller::recordDraws(vk::Comm
             ++stats.calls;
             continue;
         }
-        if (list == DrawList::Late) { continue; }
+        if (list == DrawList::Late || list == DrawList::Rest) { continue; }
         const SceneMesh &place = draws->meshes[step.first];
         Mesh *const mesh = scene.findMesh(place.model, place.mesh);
         if (mesh == nullptr) { continue; }

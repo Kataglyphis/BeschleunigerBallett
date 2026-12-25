@@ -85,7 +85,9 @@ TEST(KeyBindingsUnit, EveryControlHasExactlyOneInput)
     std::array<int, Kataglyphis::Frontend::kControlCount> bound{};
     for (const KeyBinding &binding : kKeyBindings) {
         for (const BoundInput &input : binding.inputs) {
-            if (input.label != nullptr) { ++bound.at(static_cast<std::size_t>(input.control)); }
+            if (input.label != nullptr && input.kind != InputKind::Modifier) {
+                ++bound.at(static_cast<std::size_t>(input.control));
+            }
         }
     }
     for (std::size_t control = 0; control < bound.size(); ++control) {
@@ -114,6 +116,10 @@ TEST(KeyBindingsUnit, TheEditorsKeysAndButtonsReachImGuiAsBound)
         EXPECT_STREQ(ImGui::GetKeyName(key), Kataglyphis::Frontend::inputOf(control).label);
     }
     EXPECT_EQ(Kataglyphis::Frontend::imguiKeyOf(Control::Quit), ImGuiKey_Escape);
+    EXPECT_EQ(Kataglyphis::Frontend::imguiKeyOf(Control::Undo), ImGuiKey_Z) << "Ctrl Z";
+    EXPECT_EQ(Kataglyphis::Frontend::imguiKeyOf(Control::Redo), ImGuiKey_Y) << "Ctrl Y";
+    EXPECT_TRUE(Kataglyphis::Frontend::needsCtrl(Control::Undo) && Kataglyphis::Frontend::needsCtrl(Control::Redo));
+    EXPECT_FALSE(Kataglyphis::Frontend::needsCtrl(Control::MoveForward));
     EXPECT_EQ(Kataglyphis::Frontend::imguiKeyOf(Control::MoveForward), ImGuiKey_None)
       << "W is the camera's, not ImGui's";
     // ImGui's GLFW backend passes a button's GLFW index through.
@@ -128,6 +134,6 @@ TEST(KeyBindingsUnit, TheControlsListDrawsExactlyTheTablesRows)
 {
     const std::vector<std::string> drawn = drawn_cells();
     const std::vector<std::string> table = table_cells();
-    ASSERT_GE(table.size(), 18U) << "the table lost rows";
+    ASSERT_GE(table.size(), 24U) << "the table lost rows";
     EXPECT_EQ(drawn, table);
 }

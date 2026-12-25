@@ -41,6 +41,17 @@ namespace {
         bindDrawTextures(commandBuffer, pipelineLayout, draw.mesh);
     }
 
+    template<typename Predicate> bool anyMeshOf(const Kataglyphis::Scene &scene, Predicate predicate)
+    {
+        for (uint32_t m = 0; m < scene.getModelCount(); m++) {
+            for (uint32_t k = 0; k < scene.getMeshCount(m); k++) {
+                const Mesh *mesh = scene.findMesh(m, k);
+                if (mesh != nullptr && predicate(*mesh)) { return true; }
+            }
+        }
+        return false;
+    }
+
 }// namespace
 }// namespace Kataglyphis::VulkanRendererInternals
 
@@ -174,13 +185,12 @@ Kataglyphis::VulkanRendererInternals::MeshDrawStats Kataglyphis::VulkanRendererI
 
 bool Kataglyphis::VulkanRendererInternals::sceneHasLayeredMesh(Kataglyphis::Scene *scene)
 {
-    for (uint32_t m = 0; m < scene->getModelCount(); m++) {
-        for (uint32_t k = 0; k < scene->getMeshCount(m); k++) {
-            const Mesh *mesh = scene->findMesh(m, k);
-            if (mesh != nullptr && !mesh->isAlphaBlended() && mesh->hasLayeredMaterial()) { return true; }
-        }
-    }
-    return false;
+    return anyMeshOf(*scene, [](const Mesh &mesh) { return !mesh.isAlphaBlended() && mesh.hasLayeredMaterial(); });
+}
+
+bool Kataglyphis::VulkanRendererInternals::sceneHasBlendedMesh(Kataglyphis::Scene *scene)
+{
+    return anyMeshOf(*scene, [](const Mesh &mesh) { return mesh.isAlphaBlended(); });
 }
 
 void Kataglyphis::VulkanRendererInternals::sortBackToFront(std::vector<BlendDraw> &draws)

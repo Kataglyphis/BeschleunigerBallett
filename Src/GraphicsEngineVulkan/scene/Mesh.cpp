@@ -84,7 +84,7 @@ Mesh::Mesh(const std::shared_ptr<VulkanDevice> &in_device,
         bounds = AABB{ minimum, maximum };
     }
 
-    has_masked_material = Kataglyphis::blasGeometryNeedsAnyHit(materials);
+    has_masked_material = Kataglyphis::anyMaterialCutsOut(materials);
     has_layered_material = anyTriangleHasLayers(materialIndex, materials);
     if (device->materialTextureIndexing() == MaterialTextureIndexing::DrawSet) {
         draw_texture_slots = drawTextureSlots(materialIndex, materials);
@@ -124,6 +124,7 @@ Mesh::~Mesh() = default;
 void Mesh::setInstances(const MeshInstances &places)
 {
     instances = places;
+    object_description.many_places = places.places.size() > 1U ? 1U : 0U;
     own_bounds = bounds;
     if (places.places.empty() || !own_bounds.isValid()) { return; }
     bounds = transformAABB(places.places.front(), own_bounds);

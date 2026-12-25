@@ -240,6 +240,8 @@ struct VisibilityStats
     /// What occlusion culling drew of the meshes it found in the frustum, counted by the GPU a swapchain cycle ago.
     unsigned int occlusion_drawn = 0;
     unsigned int occlusion_considered = 0;
+    /// Meshes SSAO's depth prepass drew ahead of the forward pass, which meshes_drawn leaves out; 0 without one.
+    unsigned int prepass_drawn = 0;
 };
 
 /// The renderer's GPU memory in bytes, over every heap: VMA's allocations and the blocks it took from the driver.
@@ -328,6 +330,8 @@ struct GUIRendererSharedVars
     float pathTracingFocusDistance = 5.0F;
     // OxidANT's denoiser over the mean, along the surfaces, while it holds few samples.
     bool pathTracingDenoise = false;
+    // OxidANT's sample_sky: surfaces also ask the bright parts of the sky for light, for the same mean with less noise.
+    bool pathTracingSampleSky = true;
     // The Rust editor's White furnace: one white surface under a uniform sky of radiance 1, without the sun.
     bool pathTracingFurnace = false;
     // One-shot, spent by applyRendererFeedback: the next path-traced frame starts the running mean over.

@@ -134,7 +134,10 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::shaderHotReload(
 
 void Kataglyphis::VulkanRendererInternals::Rasterizer::createIndirectPipelines()
 {
-    // SSAO's prepass has one sample, so above that the culler draws the forward pass alone.
+    // SSAO's prepass has one sample a pixel whatever the forward pass has.
+    if (!prepass_pipeline_indirect) {
+        prepass_pipeline_indirect = buildOpaquePipeline(OpaquePass::DepthPrepass, true, "depth prepass, indirect");
+    }
     if (multisampled()) {
         if (!multisampled_pipeline_indirect) {
             multisampled_pipeline_indirect =
@@ -146,7 +149,6 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::createIndirectPipelines()
     graphics_pipeline_indirect = buildOpaquePipeline(OpaquePass::Forward, true, "forward, indirect");
     graphics_pipeline_prepass_depth_indirect =
       buildOpaquePipeline(OpaquePass::ForwardOverPrepass, true, "forward over the prepass depth, indirect");
-    prepass_pipeline_indirect = buildOpaquePipeline(OpaquePass::DepthPrepass, true, "depth prepass, indirect");
 }
 
 auto Kataglyphis::VulkanRendererInternals::Rasterizer::recordOpaque(vk::CommandBuffer commandBuffer,
@@ -189,6 +191,7 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordDepthPrepass(vk::Co
   const std::optional<LodView> &lod,
   OcclusionCuller *culler)
 {
+    prepassMeshesDrawn = 0;
     if (descriptorSets.empty()) {
         spdlog::error("Rasterizer::recordDepthPrepass called with an empty shared descriptor set span");
         return;
@@ -222,14 +225,16 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordDepthPrepass(vk::Co
             vk::ClearValue{ vk::ClearDepthStencilValue{ FAR_DEPTH, 0 } });
         commandBuffer.beginRendering(buildRenderingInfo(extent, {}, &depth_attachment));
         setFullExtentViewportAndScissor(commandBuffer, extent);
-        std::ignore = recordOpaque(
-          commandBuffer, OpaquePass::DepthPrepass, list, scene, descriptorSets, cameraFrustum, lod, culler);
+        prepassMeshesDrawn +=
+          recordOpaque(commandBuffer, OpaquePass::DepthPrepass, list, scene, descriptorSets, cameraFrustum, lod, culler)
+            .drawn;
         commandBuffer.endRendering();
     };
-    draw(vk::AttachmentLoadOp::eClear, DrawList::Early);
+    draw(vk::AttachmentLoadOp::eClear, culler != nullptr ? culler->firstList() : DrawList::All);
     if (culler != nullptr) {
-        culler->cullAgainst(commandBuffer, depth_image, prepassDepthImage->getImageView(), depth_aspect);
-        draw(vk::AttachmentLoadOp::eLoad, DrawList::Late);
+        const DrawList second_list =
+          culler->cullAgainst(commandBuffer, depth_image, prepassDepthImage->getImageView(), depth_aspect);
+        draw(vk::AttachmentLoadOp::eLoad, second_list);
     }
 
     // SSAO's occlusion pass reads it in its fragment shader.
@@ -381,17 +386,14 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
     // Kept over both halves and their pipelines, which all take it dynamically.
     setFaceDepthBias(commandBuffer, underWireframe);
     const OpaquePass pass = depthFromPrepass ? OpaquePass::ForwardOverPrepass : OpaquePass::Forward;
-    MeshDrawStats draw_stats = recordOpaque(commandBuffer,
-      pass,
-      in_halves ? DrawList::Early : DrawList::All,
-      scene,
-      descriptorSets,
-      cameraFrustum,
-      lod,
-      culler);
+    // The Early list, or after SSAO's prepass, which culled by its own depth, all that it drew.
+    const DrawList first_list = culler != nullptr ? culler->firstList() : DrawList::All;
+    MeshDrawStats draw_stats =
+      recordOpaque(commandBuffer, pass, first_list, scene, descriptorSets, cameraFrustum, lod, culler);
     if (in_halves) {
         commandBuffer.endRendering();
-        culler->cullAgainst(commandBuffer, depth_image, pass_depth.getImageView(), depth_aspect, getSamples());
+        const DrawList second_list =
+          culler->cullAgainst(commandBuffer, depth_image, pass_depth.getImageView(), depth_aspect, getSamples());
         recordImageBarrier(commandBuffer,
           buildImageMemoryBarrier(resolves ? colorSamplesImage->getImage() : offscreen_image,
             vk::ImageLayout::eColorAttachmentOptimal,
@@ -407,7 +409,7 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::recordCommands(vk::Comman
         commandBuffer.beginRendering(
           buildRenderingInfo(targetExtent, std::span<const vk::RenderingAttachmentInfo>(&color_kept, 1), &depth_kept));
         draw_stats.calls +=
-          recordOpaque(commandBuffer, pass, DrawList::Late, scene, descriptorSets, cameraFrustum, lod, culler).calls;
+          recordOpaque(commandBuffer, pass, second_list, scene, descriptorSets, cameraFrustum, lod, culler).calls;
     }
     meshesDrawn = draw_stats.drawn;
     meshesConsidered = draw_stats.considered;
