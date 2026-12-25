@@ -26,6 +26,8 @@ constexpr glm::dvec4 NEAR_PANE(0.9, 0.45, 0.2, 0.3);
 constexpr glm::dvec4 FAR_PANE(0.2, 0.8, 0.3, 0.6);
 constexpr double RASTER_ROOM = 0.003;
 constexpr double PATH_ROOM = 0.006;
+// The G-buffer keeps an opaque colour in eight bits of sRGB, whose steps are this wide at the wall's 0.5.
+constexpr double DEFERRED_ROOM = 0.006;
 
 using Nodes = std::vector<std::pair<std::size_t, nlohmann::json>>;
 // The means of a picture's quarters: upper left, upper right, lower left, lower right.
@@ -51,6 +53,12 @@ std::optional<GltfVariant>
 // `glass` over what lies behind it.
 glm::dvec3 over(const glm::dvec4 &glass, const glm::dvec3 &behind)
 { return glm::mix(behind, glm::dvec3(glass), glass.a); }
+
+double room_of(const SkyLitMode &mode)
+{
+    if (mode.pathTracing) { return PATH_ROOM; }
+    return !mode.raytracing && mode.raster == RasterizationMode::Deferred ? DEFERRED_ROOM : RASTER_ROOM;
+}
 
 // Runs `check` on `model` seen from +z, once with the device's own traversal and once with the compute BVH.
 void with_both_traversals(const GltfVariant &model, const std::function<void(EngineHarness &)> &check)
@@ -161,8 +169,7 @@ TEST(GoldenRender, GlassShowsWhatLiesBehindItInEveryMode)
     };
     with_both_traversals(*model, [&expected](EngineHarness &harness) {
         for (const SkyLitMode &mode : every_mode(harness)) {
-            expect_quarters(
-              mode.name, show_quarters(harness, mode), expected, mode.pathTracing ? PATH_ROOM : RASTER_ROOM);
+            expect_quarters(mode.name, show_quarters(harness, mode), expected, room_of(mode));
         }
     });
 }
@@ -219,8 +226,7 @@ TEST(GoldenRender, TheBackOfOneSidedGlassCoversNothingInEveryMode)
         expected.fill(double_sided ? over(FAR_PANE, once) : once);
         with_both_traversals(*model, [&expected](EngineHarness &harness) {
             for (const SkyLitMode &mode : every_mode(harness)) {
-                expect_quarters(
-                  mode.name, show_quarters(harness, mode), expected, mode.pathTracing ? PATH_ROOM : RASTER_ROOM);
+                expect_quarters(mode.name, show_quarters(harness, mode), expected, room_of(mode));
             }
         });
         if (IsSkipped() || HasFatalFailure()) { return; }
