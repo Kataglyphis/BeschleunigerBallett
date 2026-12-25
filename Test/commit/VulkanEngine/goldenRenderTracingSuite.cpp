@@ -650,7 +650,7 @@ TEST(GoldenRender, ATracedModeRastersADebugView)
     const ScopedModelOverride rig(SHADOW_RIG_MODEL);
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
+    if (!harness.renderer->tracesRays()) { GTEST_SKIP() << "No ray tracing on this device."; }
     auto &renderer_vars = harness.useForwardRaster();
     renderer_vars.pathTracingSamplesPerPixel = 1;
     renderer_vars.pathTracingMaxBounces = 1;
@@ -1085,7 +1085,7 @@ TEST(GoldenRender, PathTracingStartsAgainWithTheDenoiserAfterTheRayTracer)
     ScopedModelOverride rig(SHADOW_RIG_MODEL);
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) {
+    if (!harness.renderer->tracesRays()) {
         GTEST_SKIP() << "Hardware raytracing unsupported; path tracing unavailable.";
     }
     auto &renderer_vars = harness.settings.renderer;

@@ -1183,7 +1183,7 @@ TEST(GoldenRender, MsaaSwitchesAtRunTimeWithoutAnError)
     renderer_vars.rasterizationMode = RasterizationMode::Forward;
     harness.render_frames(SETTLE_FRAMES);
     expect_forward_targets(true, "back from deferred");
-    if (harness.renderer->supportsHardwareRaytracing()) {
+    if (harness.renderer->tracesRays()) {
         renderer_vars.raytracing = true;
         harness.render_frames(SETTLE_FRAMES);
         expect_forward_targets(false, "ray traced");
