@@ -25,6 +25,8 @@ auto loadSkyboxFaces(const std::filesystem::path &dir) -> LoadedSkybox
     return loaded;
 }
 
+auto skyboxFolderText(const std::filesystem::path &dir) -> std::string { return Shared::utf8PathText(dir); }
+
 auto photoSkyYaw(glm::vec3 photoSun, glm::vec3 lightTowards) -> float
 {
     const kataglyphis::oxidant::skybox::PhotoSun sun{ true, photoSun.x, photoSun.y, photoSun.z };

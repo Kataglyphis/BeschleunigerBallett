@@ -15,7 +15,7 @@ trap 'rm -rf "${work}"' EXIT
 repo="$(cd "${here}/../../.." && pwd)"
 licenses=usr/share/licenses/BeschleunigerBallett
 bridge="${licenses}/cargo/kataglyphis_cxx_bridge@3.0.0/workspace/LICENSE"
-third_party=("${licenses}/third_party/gsl/LICENSE" "${licenses}/third_party/abseil/LICENSE" "${licenses}/cargo/manifest.json" "${bridge}")
+third_party=("${licenses}/third_party/abseil/LICENSE" "${licenses}/cargo/manifest.json" "${bridge}")
 while IFS='=' read -r installed _; do third_party+=("${licenses}/third_party/${installed}"); done < "${repo}/licenses/third-party-licenses.txt"
 
 # Builds <name>.deb from the good layout plus extra paths (+path) minus removed ones (-path).

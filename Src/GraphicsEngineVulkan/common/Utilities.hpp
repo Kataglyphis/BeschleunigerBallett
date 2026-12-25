@@ -7,8 +7,8 @@
 #include <vector>
 
 #include "common/FatalHandler.hpp"
+#include "environment.hpp"
 #include "host_device_shared_vars.hpp"
-#include "shared/util/environment.hpp"
 #include <spdlog/spdlog.h>
 #include <vulkan/vulkan.hpp>
 

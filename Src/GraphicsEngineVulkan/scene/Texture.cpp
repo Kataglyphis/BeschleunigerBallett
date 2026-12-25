@@ -23,6 +23,7 @@ module;
 
 module kataglyphis.vulkan.texture;
 
+import kataglyphis.shared.util.utf8_path;
 import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.upload_route;
 import kataglyphis.vulkan.buffer;
@@ -89,7 +90,7 @@ auto Kataglyphis::Texture::createFromFile(const std::shared_ptr<VulkanDevice> &i
     std::unique_ptr<unsigned char, decltype(&stbi_image_free)> image_data_ptr(image_data, stbi_image_free);
 
     if (!image_data || width == 0 || height == 0) {
-        spdlog::warn("Texture file could not be loaded, skipping creation: {}", fileName);
+        spdlog::warn("Texture file could not be loaded, skipping creation: {}", Shared::utf8PathText(fileName));
         return false;
     }
 

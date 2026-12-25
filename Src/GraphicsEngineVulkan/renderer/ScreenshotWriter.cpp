@@ -25,6 +25,8 @@ module;
 
 module kataglyphis.vulkan.screenshot_writer;
 
+import kataglyphis.shared.util.utf8_path;
+
 namespace {
 void appendToStream(void *context, void *data, int size)
 { static_cast<std::ofstream *>(context)->write(static_cast<const char *>(data), static_cast<std::streamsize>(size)); }
@@ -61,7 +63,8 @@ auto saveScreenshotPng(const std::filesystem::path &directory,
     std::error_code error;
     std::filesystem::create_directories(directory, error);
     if (error) {
-        spdlog::error("Failed to save screenshot: cannot create {}: {}", directory.string(), error.message());
+        spdlog::error(
+          "Failed to save screenshot: cannot create {}: {}", Shared::utf8PathText(directory), error.message());
         return std::nullopt;
     }
     const std::filesystem::path path = nextScreenshotPath(directory);
@@ -78,11 +81,11 @@ auto saveScreenshotPng(const std::filesystem::path &directory,
                               != 0;
     out.close();
     if (!encoded || !out) {
-        spdlog::error("Failed to save screenshot: cannot write {}", path.string());
+        spdlog::error("Failed to save screenshot: cannot write {}", Shared::utf8PathText(path));
         std::ignore = std::filesystem::remove(path, error);
         return std::nullopt;
     }
-    spdlog::info("Saved {}", path.string());
+    spdlog::info("Saved {}", Shared::utf8PathText(path));
     return path;
 }
 
@@ -99,7 +102,7 @@ auto saveScreenshotHdr(const std::filesystem::path &directory,
         spdlog::error("Failed to save the .hdr file: {}", failure);
         return std::nullopt;
     }
-    spdlog::info("Saved {}", path.string());
+    spdlog::info("Saved {}", Shared::utf8PathText(path));
     return path;
 }
 

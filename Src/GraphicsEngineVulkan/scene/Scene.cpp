@@ -20,6 +20,7 @@ module;
 
 module kataglyphis.vulkan.scene;
 
+import kataglyphis.shared.util.utf8_path;
 import kataglyphis.vulkan.gltf_loader;
 import kataglyphis.vulkan.model;
 import kataglyphis.vulkan.device;
@@ -40,7 +41,7 @@ Scene::Scene(GltfLoadOptions in_gltfLoadOptions, std::string startupModel)
 void Scene::loadModel(const std::shared_ptr<VulkanDevice> &device, vk::CommandPool commandPool)
 {
     std::string const modelFileName = sceneConfig::getModelFile();
-    spdlog::info("Loading model: {}", modelFileName);
+    spdlog::info("Loading model: {}", Shared::utf8PathText(modelFileName));
     const std::shared_ptr<UploadQueue> queue = uploadQueue.lock();
     GltfLoader loader(device, commandPool);
     loader.setUploadQueue(queue.get());
@@ -56,7 +57,7 @@ void Scene::loadModel(const std::shared_ptr<VulkanDevice> &device, vk::CommandPo
             loadedModelPath = sceneConfig::startupModelRelativePath();
         }
     } else {
-        spdlog::error("Failed to load model: {}", modelFileName);
+        spdlog::error("Failed to load model: {}", Shared::utf8PathText(modelFileName));
         return;
     }
 }
@@ -68,13 +69,13 @@ std::optional<uint32_t> Scene::loadAdditionalModel(const std::shared_ptr<VulkanD
 {
     // Paths are relative to Resources/, and the app and tests run from different working directories.
     const std::string resolved = sceneConfig::resolveModelPath(modelPath);
-    spdlog::info("Loading additional model: {}", resolved);
+    spdlog::info("Loading additional model: {}", Shared::utf8PathText(resolved));
     const std::shared_ptr<UploadQueue> queue = uploadQueue.lock();
     GltfLoader loader(device, commandPool);
     loader.setUploadQueue(queue.get());
     std::shared_ptr<Model> const new_model = loader.loadModel(resolved, gltfLoadOptions);
     if (!new_model) {
-        spdlog::error("Failed to load additional model: {}", modelPath);
+        spdlog::error("Failed to load additional model: {}", Shared::utf8PathText(modelPath));
         return std::nullopt;
     }
 
@@ -107,7 +108,7 @@ void Scene::startModelParse(std::string modelPath, bool replacesScene)
     // Kept as given, relative where the library lists it: the editor marks the loaded model by this path.
     pendingModelPath = std::move(modelPath);
     const std::string modelFileName = sceneConfig::resolveModelPath(pendingModelPath);
-    spdlog::info("Loading model asynchronously: {}", modelFileName);
+    spdlog::info("Loading model asynchronously: {}", Shared::utf8PathText(modelFileName));
     pendingModelParse.start(modelFileName, gltfLoadOptions);
     modelLoadPending = true;
     pendingLoadReplacesScene = replacesScene;
@@ -131,7 +132,9 @@ bool Scene::pollModelLoad(const std::shared_ptr<VulkanDevice> &device, vk::Comma
 {
     if (!modelLoadPending || !pendingModelParse.isFinished()) { return false; }
     if (queuedReplacePath.has_value()) {
-        spdlog::info("Discarding the parse of {}: {} replaces it.", pendingModelPath, *queuedReplacePath);
+        spdlog::info("Discarding the parse of {}: {} replaces it.",
+          Shared::utf8PathText(pendingModelPath),
+          Shared::utf8PathText(*queuedReplacePath));
         std::string next = std::move(*queuedReplacePath);
         queuedReplacePath.reset();
         startModelParse(std::move(next), true);
@@ -146,7 +149,8 @@ bool Scene::pollModelLoad(const std::shared_ptr<VulkanDevice> &device, vk::Comma
     std::string parse_error = pendingModelParse.error();
     std::unique_ptr<GltfLoader> parsed = pendingModelParse.takeResult();
     if (!parsed) {
-        spdlog::error("Asynchronous model parse of {} failed; the scene keeps what it holds.", pendingModelPath);
+        spdlog::error("Asynchronous model parse of {} failed; the scene keeps what it holds.",
+          Shared::utf8PathText(pendingModelPath));
         loadFailure = ModelLoadFailure{ .modelPath = pendingModelPath,
             .error = parse_error.empty() ? std::string("the parse failed") : std::move(parse_error),
             .replacesScene = replaces_scene };

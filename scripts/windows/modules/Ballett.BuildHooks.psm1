@@ -80,7 +80,6 @@ function Assert-BallettBundleLicenses {
     "$licenses/LICENSE" = Join-Path $workspace 'LICENSE'
     'Resources/Models/crytek-sponza/CC-BY-3.0.txt' = Join-Path $workspace 'licenses/CC-BY-3.0.txt'
     'Resources/Models/crytek-sponza/crytek-sponza.NOTICE' = Join-Path $workspace 'licenses/crytek-sponza.NOTICE'
-    "$licenses/third_party/gsl/LICENSE" = Join-Path $build '_deps/gsl-src/LICENSE'
     "$licenses/third_party/abseil/LICENSE" = Join-Path $build '_deps/abseil-cpp-src/LICENSE'
     "$licenses/cargo" = Join-Path $build 'cargo-licenses'
   }

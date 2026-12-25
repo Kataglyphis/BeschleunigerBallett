@@ -23,6 +23,9 @@ struct LoadedSkybox
 // Decodes the six faces in `dir` through OxidANT's skybox bridge; defined in SkyboxFaces.cpp.
 auto loadSkyboxFaces(const std::filesystem::path &dir) -> LoadedSkybox;
 
+// `dir` as UTF-8: GCC 16 lets no unit that includes CubemapFaces.hpp import utf8_path; defined in SkyboxFaces.cpp.
+auto skyboxFolderText(const std::filesystem::path &dir) -> std::string;
+
 // The yaw about up that turns the photo's sun under lightTowards; defined in SkyboxFaces.cpp.
 auto photoSkyYaw(glm::vec3 photoSun, glm::vec3 lightTowards) -> float;
 

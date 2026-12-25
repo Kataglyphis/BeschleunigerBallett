@@ -27,6 +27,8 @@ TEST(SkyBoxUnit, AMissingFolderIsRefusedWithItsReason)
     EXPECT_FALSE(skybox.ok);
     EXPECT_NE(skybox.error.find("cannot read"), std::string::npos) << skybox.error;
     EXPECT_TRUE(skybox.rgba8.empty());
+    EXPECT_EQ(Kataglyphis::skyboxFolderText(std::filesystem::path(u8"sky-\U0001F600")), "sky-\xF0\x9F\x98\x80")
+      << "the log line about it names the folder in UTF-8";
 }
 
 TEST(SkyBoxUnit, TheSkyboxDirectoryOverrideIsReadAtUse)

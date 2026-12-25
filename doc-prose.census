@@ -11,7 +11,7 @@ docs/source/README.md | avg-sentence | 16.4
 docs/source/README.md | long-share | 16.7
 docs/source/README.md | ids-per-k | 0.0
 docs/source/README.md | bold-per-k | 0.0
-docs/source/ci.md | avg-sentence | 17.8
+docs/source/ci.md | avg-sentence | 17.7
 docs/source/ci.md | long-share | 8.4
 docs/source/ci.md | ids-per-k | 0.3
 docs/source/ci.md | bold-per-k | 5.8
@@ -19,10 +19,10 @@ docs/source/clouds.md | avg-sentence | 26.5
 docs/source/clouds.md | long-share | 32.2
 docs/source/clouds.md | ids-per-k | 1.5
 docs/source/clouds.md | bold-per-k | 4.0
-docs/source/code-quality.md | avg-sentence | 22.3
-docs/source/code-quality.md | long-share | 21.5
-docs/source/code-quality.md | ids-per-k | 10.2
-docs/source/code-quality.md | bold-per-k | 7.9
+docs/source/code-quality.md | avg-sentence | 22.1
+docs/source/code-quality.md | long-share | 21.0
+docs/source/code-quality.md | ids-per-k | 10.0
+docs/source/code-quality.md | bold-per-k | 7.8
 docs/source/container-build-caching.md | avg-sentence | 19.5
 docs/source/container-build-caching.md | long-share | 18.2
 docs/source/container-build-caching.md | ids-per-k | 1.0
@@ -35,7 +35,7 @@ docs/source/documentation_workflow.md | avg-sentence | 12.4
 docs/source/documentation_workflow.md | long-share | 2.8
 docs/source/documentation_workflow.md | ids-per-k | 0.0
 docs/source/documentation_workflow.md | bold-per-k | 0.0
-docs/source/getting_started.md | avg-sentence | 15.6
+docs/source/getting_started.md | avg-sentence | 15.5
 docs/source/getting_started.md | long-share | 5.6
 docs/source/getting_started.md | ids-per-k | 0.0
 docs/source/getting_started.md | bold-per-k | 0.3

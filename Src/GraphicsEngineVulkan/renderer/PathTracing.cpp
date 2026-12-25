@@ -19,10 +19,10 @@
 
 #include "common/ImageBarrierHelper.hpp"
 #include "common/PipelineLayoutHelper.hpp"
+#include "environment.hpp"
 #include "renderer/PathTracingDispatch.hpp"
 #include "renderer/PathTracingHistory.hpp"
 #include "renderer/pushConstants/PushConstantPathTracing.hpp"
-#include "shared/util/environment.hpp"
 #include "vulkan_base/PhysicalDeviceChoices.hpp"
 
 module kataglyphis.vulkan.path_tracing;

@@ -17,7 +17,6 @@ function(_myproject_install_third_party_license name)
   install(FILES ${ARGN} DESTINATION "${_myproject_third_party_license_dir}/${name}")
 endfunction()
 
-FetchContent_GetProperties(GSL SOURCE_DIR _myproject_gsl_source)
 FetchContent_GetProperties(abseil-cpp SOURCE_DIR _myproject_abseil_source)
 
 # One mapping, <component>/<file>=<source>, that the DEB and MSIX gates read back too.
@@ -38,5 +37,4 @@ foreach(_entry IN LISTS _myproject_license_map)
   endif()
   _myproject_install_third_party_license(${CMAKE_MATCH_1} "${_myproject_license_root}/${CMAKE_MATCH_3}")
 endforeach()
-_myproject_install_third_party_license(gsl "${_myproject_gsl_source}/LICENSE")
 _myproject_install_third_party_license(abseil "${_myproject_abseil_source}/LICENSE")

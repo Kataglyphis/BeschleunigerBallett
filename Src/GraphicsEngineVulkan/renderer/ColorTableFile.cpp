@@ -4,8 +4,8 @@
 #include <string>
 #include <vector>
 
+#include "environment.hpp"
 #include "oxidant_bridge/color_lut.h"
-#include "shared/util/environment.hpp"
 
 import kataglyphis.shared.util.utf8_path;
 

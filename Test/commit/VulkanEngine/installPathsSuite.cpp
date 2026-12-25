@@ -151,15 +151,33 @@ TEST(InstallPathsUnit, ASpirvPathResolvesToTheFileTheLoaderReads)
     source.file(relative);
 
     const ScopedWorkingDirectory cwd(source.path());
-    const std::string resolved = Kataglyphis::resolveSpirvPath(relative);
-    EXPECT_TRUE(fs::path(resolved).is_absolute()) << resolved;
+    const fs::path resolved = Kataglyphis::resolveSpirvPath(relative);
+    EXPECT_TRUE(resolved.is_absolute()) << resolved;
     std::error_code error;
     EXPECT_TRUE(fs::equivalent(resolved, source.path(relative), error)) << resolved;
 
     const std::string absolute = source.path(relative).string();
-    EXPECT_EQ(Kataglyphis::resolveSpirvPath(absolute), absolute);
+    EXPECT_EQ(Kataglyphis::resolveSpirvPath(absolute), fs::path(absolute));
     const std::string missing = "Resources/ShadersSlang/build/spirv/ibl/ibl.kat_no_such_probe.spv";
-    EXPECT_EQ(Kataglyphis::resolveSpirvPath(missing), missing);
+    EXPECT_EQ(Kataglyphis::resolveSpirvPath(missing), fs::path(missing));
+}
+
+// The narrow name of such a folder does not exist, and asking for it ended the program.
+TEST(InstallPathsUnit, ATreeInAFolderTheCodePageCannotHoldIsFound)
+{
+    const ScratchTree scratch("kat_install_odd_folder");
+    const fs::path tree(u8"tree-\U0001F600");
+    const std::string shader = "Resources/ShadersSlang/build/spirv/ibl/ibl.kat_resolve_probe.spv";
+    scratch.file(tree / "Resources/Models/scene.obj");
+    scratch.file(tree / shader);
+
+    const ScopedWorkingDirectory cwd(scratch.path(tree));
+    const auto model = resolveResourceRelativePathFrom(std::nullopt, "Models/scene.obj");
+    ASSERT_TRUE(model.has_value());
+    EXPECT_TRUE(fs::equivalent(*model, scratch.path(tree / "Resources/Models/scene.obj")));
+    std::error_code error;
+    EXPECT_TRUE(fs::equivalent(Kataglyphis::resolveSpirvPath(shader), scratch.path(tree / shader), error))
+      << error.message();
 }
 
 TEST(InstallPathsUnit, TheRunningExecutableHasADirectory)
