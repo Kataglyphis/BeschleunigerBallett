@@ -12,6 +12,11 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Changed (2026-12-25, a switch that never switched)
+
+- `third_party/CMakeLists.txt` no longer asks for `myproject_DISABLE_EXCEPTIONS`, an option this project never had. Google
+  Benchmark is built as before.
+
 ### Removed (2026-12-25, the placeholder licence text)
 
 - `LICENSE.rtf` held one sentence and no licence, and nothing read it. The MSI makes its RTF from `LICENSE`.
@@ -106,7 +111,6 @@ the GitHub releases themselves.
   strongly, and in the tint, their file says. Every dielectric reflected a plain 4 % before, which stays the default.
   OxidANT reads both extensions. Their textures are not read yet.
 - The G-buffer has a fourth target, RGBA8 (28 bytes a pixel with its depth). `ObjMaterial` is 224 bytes.
-
 
 ### Fixed (2026-12-24, joints that mirror)
 

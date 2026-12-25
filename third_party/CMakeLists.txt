@@ -108,12 +108,6 @@ _myproject_set_cache_bool(BENCHMARK_INSTALL_DOCS OFF "Disable benchmark testing 
 _myproject_set_cache_bool(BENCHMARK_ENABLE_INSTALL OFF "Disable benchmark install to avoid overwriting vendor install.")
 _myproject_set_cache_bool(BENCHMARK_USE_BUNDLED_GTEST OFF "Disable the bundled GTest usage.")
 
-if(myproject_DISABLE_EXCEPTIONS)
-  _myproject_force_cache_bool(BENCHMARK_ENABLE_EXCEPTIONS OFF "Disable benchmark exceptions to match project configuration.")
-else()
-  _myproject_force_cache_bool(BENCHMARK_ENABLE_EXCEPTIONS ON "Enable benchmark exceptions to match project configuration.")
-endif()
-
 # SYSTEM, like the suites' other foreign headers: the perf suite builds with the project's warnings.
 add_subdirectory(GOOGLE_BENCHMARK SYSTEM)
 
