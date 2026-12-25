@@ -1097,8 +1097,7 @@ double channel_mean(const std::vector<float> &rgba, std::size_t channel)
     return sum / static_cast<double>(std::max<std::size_t>(rgba.size() / 4U, 1U));
 }
 
-// Both pictures have one mean, to four standard errors by their pixels' own differences and a thousandth for the half
-// floats; those errors stay below `most` of the picture, or the comparison says nothing.
+// One mean, to four standard errors by the pixels' own differences and a thousandth for the half floats.
 void expect_one_mean(const TablePictures &pictures, double most)
 {
     ASSERT_FALSE(pictures.with.empty());

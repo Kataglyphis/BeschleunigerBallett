@@ -11,8 +11,7 @@
 
 namespace Kataglyphis {
 
-// sky_table.slang's cells a side of a cube face, OxidANT's SKY_TABLE_EDGE; SkyCellsUnit holds the bridge to it.
-// Four floats a cell, the faces below each other.
+// sky_table.slang's cells a side of a cube face, OxidANT's SKY_TABLE_EDGE; the faces lie below each other.
 inline constexpr std::uint32_t kSkyCellsEdge = 64;
 inline constexpr std::uint32_t kSkyCellsHeight = 6 * kSkyCellsEdge;
 inline constexpr std::size_t kSkyCellsFloats = std::size_t{ 4 } * kSkyCellsEdge * kSkyCellsHeight;

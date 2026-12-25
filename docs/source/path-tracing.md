@@ -352,9 +352,9 @@ a bounce finds only by chance. The picture stays the same, with less noise. Oxid
 `third_party/OxidANT/shaders/common/sky_table.slang` does it for both renderers, over a cube map of 64 by 64 cells a face.
 A cell counts as far as it outshines three times the sky's mean, so an even sky has none and draws no numbers.
 
-- **The cells come from OxidANT's CPU code** (`kataglyphis_assets::sky_table`), over the bridge. `ComputedSky` gives those
+- The cells come from OxidANT's CPU code (`kataglyphis_assets::sky_table`), over the bridge. `ComputedSky` gives those
   of its last sky, `SkyBox` those of the loaded photo without its sun, over the sunlit ground. The analytic sky has none.
-- **`SkyCells` keeps them until the sky is another**: another computed sky, or another light on the ground under a photo.
+- `SkyCells` keeps them until the sky is another: another computed sky, or another light on the ground under a photo.
   Only a path-traced frame asks for them, and none in the furnace or without ambient light or baked maps.
 - The `sky_bake` stage copies new cells into a texture before the frame's rays (`UploadedTable`, which holds the computed
   sky's table too). Nothing waits for the device. The shader reads them at `SKY_CELLS_BINDING` and turns them by
