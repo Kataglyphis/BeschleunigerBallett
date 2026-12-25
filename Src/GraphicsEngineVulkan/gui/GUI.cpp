@@ -1923,10 +1923,8 @@ void GUI::renderViewportOverlay(float sceneX0, float sceneY0, float sceneX1, flo
 
     // The background list draws above the scene and below every window, and takes no input.
     ImDrawList *drawList = ImGui::GetBackgroundDrawList();
-    const float rounding = chip_height * 0.5F;
-    drawList->AddRectFilled(
-      chip_min, chip_max, ImGui::GetColorU32(studioWithAlpha(studio_palette::kPanel, 0.86F)), rounding);
-    drawList->AddRect(chip_min, chip_max, ImGui::GetColorU32(studio_palette::kBorder), rounding);
+    drawList->AddRectFilled(chip_min, chip_max, ImGui::GetColorU32(studioWithAlpha(studio_palette::kPanel, 0.86F)));
+    drawList->AddRect(chip_min, chip_max, ImGui::GetColorU32(studio_palette::kBorder));
     float x = chip_min.x + style.FramePadding.x;
     const float text_y = chip_min.y + (chip_height - label_size.y) * 0.5F;
     drawList->AddCircleFilled(ImVec2(x + dot * 0.5F, chip_min.y + chip_height * 0.5F),
