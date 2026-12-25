@@ -273,6 +273,35 @@ TEST(BuildIntegrity, UnsubmittedRecordingIsCalledOnlyByBenchmarks)
       << "no benchmark calls the seam any more; delete it from VulkanRenderer";
 }
 
+// The user's own defaults change a picture, so only the program finds their folder: a test names one of its own.
+TEST(BuildIntegrity, OnlyTheProgramsStartReadsTheUsersOwnDefaults)
+{
+    const fs::path repo_root = repoRoot();
+    ASSERT_FALSE(repo_root.empty()) << "could not locate the repository root";
+
+    const std::string call = std::string("userSettings") + "Folder(";
+    std::set<std::string> callers;
+    for (const char *const root : { "Src", "Test" }) {
+        std::error_code error;
+        for (fs::recursive_directory_iterator it(repo_root / root, error), end; it != end; it.increment(error)) {
+            if (error) { break; }
+            if (!it->is_regular_file(error)) { continue; }
+            const auto contents = readFileText(it->path());
+            if (contents && contents->find(call) != std::string::npos) {
+                callers.insert(fs::relative(it->path(), repo_root).generic_string());
+            }
+        }
+    }
+    const std::string engine = "Src/GraphicsEngineVulkan/";
+    EXPECT_EQ(callers,
+      (std::set<std::string>{
+        engine + "app/App.cpp", engine + "gui/UserSettings.cpp", engine + "gui/UserSettings.ixx" }));
+
+    const auto app = readFileText(repo_root / engine / "app" / "App.cpp");
+    ASSERT_TRUE(app.has_value()) << "could not read App.cpp";
+    EXPECT_NE(app->find("options.takeUserDefaults"), std::string::npos) << "--no-preferences changes nothing";
+}
+
 // abseil is the one CLI front end, so no dead hand-rolled parser can come back.
 TEST(BuildIntegrity, MainHasOneCommandLineParser)
 {

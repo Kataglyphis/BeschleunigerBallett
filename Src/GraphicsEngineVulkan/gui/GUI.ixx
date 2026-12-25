@@ -14,6 +14,7 @@ export module kataglyphis.vulkan.gui;
 import kataglyphis.vulkan.command_buffer_manager;
 import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.render_settings;
+import kataglyphis.vulkan.user_settings;
 import kataglyphis.vulkan.window;
 
 export namespace Kataglyphis::Frontend {
@@ -41,6 +42,12 @@ class GUI
     void showPicked(const std::optional<PickedPart> &part);
 
     void render();
+
+    /// The docks and the UI's scale as the user has them, which their own defaults keep.
+    [[nodiscard]] const EditorLayout &layout() const;
+    void setLayout(const EditorLayout &wanted);
+    /// What the View menu asked to do with those defaults in the last frame, once.
+    [[nodiscard]] PreferencesRequest takePreferencesRequest();
 
     /// The ray of a click on the scene in the last frame, once.
     [[nodiscard]] std::optional<PickRay> takePick();
@@ -84,6 +91,9 @@ class GUI
     // Both render-mode controls: one rule for what they show and what a press picks.
     void renderModeSwitch(const char *id, float width);
 
+    // Undo and redo by their keys; the Edit menu takes the same steps.
+    void takeSteps();
+
     void renderDocks(float uiScale);
     void renderMenuBar();
     void renderStatusBar();
@@ -114,6 +124,8 @@ class GUI
     Window *window{ nullptr };
     vk::DescriptorPool gui_descriptor_pool{};
 
+    RenderSettings &renderSettings;
+    // Its two parts, by the names the controls use.
     GUISceneSharedVars &guiSceneSharedVars;
     Kataglyphis::VulkanRendererInternals::FrontendShared::GUIRendererSharedVars &guiRendererSharedVars;
     const RendererFeedback &rendererFeedback;

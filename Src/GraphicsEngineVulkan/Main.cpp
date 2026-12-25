@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cctype>
 #include <csignal>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -71,6 +72,10 @@ ABSL_FLAG(bool,
   check_resources,
   false,
   "Find and read every file a start needs, print where each was found, and exit (0 when all are there)");
+ABSL_FLAG(bool,
+  no_preferences,
+  false,
+  "Start with the program's own settings, not with the defaults the View menu saved; also --no-preferences");
 #if defined(__clang__)
 #pragma clang diagnostic pop
 #endif
@@ -314,6 +319,7 @@ auto main(int argc, char **argv) -> int
     usage_config.contains_help_flags = in_main;
     absl::SetFlagsUsageConfig(usage_config);
     const std::vector<std::string> arguments = commandLineArguments(argc, argv);
+    Kataglyphis::takeDashedFlags(std::span<char *const>(argv, static_cast<std::size_t>(argc)));
     const std::vector<char *> positional = absl::ParseCommandLine(argc, argv);
 
     if (absl::GetFlag(FLAGS_check_resources)) { return Kataglyphis::checkInstalledResources(std::cout); }
@@ -367,7 +373,8 @@ auto main(int argc, char **argv) -> int
     const Kataglyphis::AppOutcome outcome = Kataglyphis::App::run(Kataglyphis::AppOptions{ .startupModel = model.model,
       .startupNotice = Kataglyphis::startupNotice(model),
       .restart = [&arguments](const std::string &entry) { return restartOnAdapter(arguments, entry); },
-      .startupView = std::move(startup_view) });
+      .startupView = std::move(startup_view),
+      .takeUserDefaults = !absl::GetFlag(FLAGS_no_preferences) });
     int result = outcome.exitCode;
     if (!outcome.restartAdapter.empty() && !restartOnAdapter(arguments, outcome.restartAdapter)) {
         result = EXIT_FAILURE;

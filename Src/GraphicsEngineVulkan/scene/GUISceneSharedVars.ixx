@@ -5,6 +5,7 @@ module;
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
+#include <optional>
 
 export module kataglyphis.vulkan.gui_scene_shared_vars;
 
@@ -83,6 +84,15 @@ constexpr uint32_t shadowResolutionForIndex(int index)
     if (index < 0) index = 0;
     if (index >= kShadowMapResolutionCount) index = kShadowMapResolutionCount - 1;
     return kShadowMapResolutions[index];
+}
+
+/// The combo's index of `texels`; none for a resolution it does not list.
+constexpr std::optional<int> shadowResolutionIndex(uint32_t texels)
+{
+    for (int index = 0; index < kShadowMapResolutionCount; ++index) {
+        if (kShadowMapResolutions[index] == texels) { return index; }
+    }
+    return std::nullopt;
 }
 
 // The speed the camera flies at: the Camera tab's range, the default for NaN and the infinities.
