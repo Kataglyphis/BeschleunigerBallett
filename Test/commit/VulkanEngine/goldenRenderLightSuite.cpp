@@ -7,6 +7,7 @@
 #include "scene/light/punctual_light/TileLightGrid.hpp"
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <iterator>
 
 #include "GoldenRenderHarness.hpp"
@@ -1315,6 +1316,42 @@ TEST(GoldenRender, TiledPunctualLightsMatchEveryLightInDeferred)
 {
     SKIP_WITHOUT_GPU();
     expect_tiled_lights_match_every_light(PunctualMode::Deferred);
+}
+
+// AssetANT's LanternMarket, 193 lights of short range over a night market: what the grid is for, in a whole scene.
+TEST(GoldenRender, TheLanternMarketsTilesShadeAsEveryLight)
+{
+    SKIP_WITHOUT_GPU();
+    const std::string market = sceneConfig::resolveModelPath("Models/LanternMarket/LanternMarket.glb");
+    if (!std::filesystem::exists(market)) { GTEST_SKIP() << "the LanternMarket is not fetched"; }
+    ScopedModelOverride scene(market.c_str());
+    EngineHarness harness;
+    if (!frame_punctual_scene(harness, PunctualMode::Forward, false)) { GTEST_SKIP() << "no frame capture"; }
+    harness.resize_window(WINDOW_WIDTH / 2, WINDOW_HEIGHT / 2);
+    harness.settings.scene.skybox_enabled = false;
+    harness.render_frames(WARMUP_FRAMES);
+    ASSERT_GT(harness.scene->packPunctualLights().front().x, 4.0F * static_cast<float>(MAX_LIGHTS_PER_TILE));
+    // The file's "Overview" camera.
+    harness.camera->set_camera_position(glm::vec3(-15.5F, 9.5F, 10.5F));
+    harness.camera->set_orientation(-38.4F, -24.9F);
+    ScopedValidationErrorCounter validation_errors;
+    for (const RasterizationMode path : { RasterizationMode::Forward, RasterizationMode::Deferred }) {
+        SCOPED_TRACE(path == RasterizationMode::Deferred ? "deferred" : "forward");
+        harness.settings.renderer.rasterizationMode = path;
+        const TiledFrame tiled = capture_tiled_frame(harness, false, SETTLE_FRAMES);
+        const TiledFrame untiled = capture_tiled_frame(harness, true, SETTLE_FRAMES);
+        const TiledFrame dark = capture_blanked_frame(harness, SETTLE_FRAMES);
+        GTEST_LOG_(INFO) << tiled.stats.listing << " tiles list lights, " << tiled.stats.empty << " are empty, "
+                         << tiled.stats.overflowing << " overflow";
+        EXPECT_GT(tiled.stats.listing, 0U) << "no tile lists its lights";
+        EXPECT_GT(tiled.stats.empty, 0U) << "no tile is empty, so the lists cut nothing";
+        EXPECT_EQ(untiled.stats.tilesX, 0U) << "the reference frame still binned";
+        EXPECT_EQ(hdr_pixels_apart(tiled.radiance, untiled.radiance, 1e-3F), 0U)
+          << "the tiled frame shades other lights than the all-lights loop";
+        EXPECT_GT(hdr_pixels_apart(tiled.radiance, dark.radiance, 0.05F), 500U) << "the lights lit almost nothing";
+    }
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
+    EXPECT_EQ(validation_errors.errorCount(), 0);
 }
 
 namespace {

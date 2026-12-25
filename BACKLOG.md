@@ -150,8 +150,6 @@ New in both:
 - [b] `C++` **Time occlusion culling on the host** (S; **waits for a host run**). Off by default until a frame of the
   larger scenes is measured with it and without it ([the page](docs/source/occlusion-culling.md)). The limit of 1024
   places a mesh is a guess for a real GPU too: `DISABLED_PlacesSweepTimesRecordsAgainstAnInstancedDraw` times it.
-- [ ] `Assets` **A many-light showcase scene** (S, follows C13; owner 2026-12-13). An AssetANT release with
-  more punctual lights than a tile lists, so the tiled lighting has a scene to show and to time on the host.
 - [b] `C++` **The compute BVH on a device without ray tracing** (S, rest of plan C14 step 2). Both traced modes run over
   OxidANT's BVH there since 2026-12-24, checked on llvmpipe by `KATAGLYPHIS_FORCE_COMPUTE_BVH=1`. Run them on a real one
   under the validation layer, and time the RX 9070 XT both ways.

@@ -12,6 +12,11 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Added (2026-12-25, a scene with many lights)
+
+- **LanternMarket**, a night market under 193 short-range lights, comes from AssetANT with every configure. It shows the
+  lighting by screen tiles; `GoldenRender.TheLanternMarketsTilesShadeAsEveryLight` compares it with the loop over all lights.
+
 ### Fixed (2026-12-25, "Sample the sky" is kept)
 
 - PATH TRACING's "Sample the sky" is saved with the user's defaults, and undo takes it back. The file handed the WebGPU

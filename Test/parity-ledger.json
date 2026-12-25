@@ -146,6 +146,7 @@
   {"test": "GoldenRender.ALightCountChangeOnAMoveRetiresInsteadOfDrainingWhenRaytraced", "reason": "Vulkan only: light buffer and TLAS retire behind the frames in flight, not a device drain"},
   {"test": "GoldenRender.TiledPunctualLightsMatchEveryLightInForward", "twin": "headless.rs::tiled_lights_match_the_all_lights_loop"},
   {"test": "GoldenRender.TiledPunctualLightsMatchEveryLightInDeferred", "twin": "headless.rs::tiled_lights_match_the_all_lights_loop"},
+  {"test": "GoldenRender.TheLanternMarketsTilesShadeAsEveryLight", "twin": "headless.rs::tiled_lights_match_the_all_lights_loop"},
   {"test": "GoldenRender.AGltfDirectionalLightBecomesTheSunInsteadOfAPunctualLight", "reason": "gap: glTF directional light becomes the Sun, not a punctual light"},
   {"test": "GoldenRender.PunctualLightShadowsTheCardOntoThePlaneInForward", "twin": "punctual_shadows.rs::a_card_shadows_the_point_light_onto_the_ground_in_forward"},
   {"test": "GoldenRender.PunctualLightShadowsTheCardOntoThePlaneInDeferred", "twin": "punctual_shadows.rs::a_card_shadows_the_point_light_onto_the_ground_in_deferred"},

@@ -53,13 +53,13 @@ inside a container that already has a new enough CMake.
 
 The scenes are not in the repository: `Resources/assets.lock` pins each one as an
 [AssetANT](https://github.com/Kataglyphis/AssetANT) release archive by URL and SHA-256, and a
-configure extracts the two the code, the tests and the packages read (`crytek-sponza` and
-`Dinosaurs`, about 33 MB) into `Resources/Models` through a per-user cache
+configure extracts the three the code, the tests and the packages read (`crytek-sponza`, `Dinosaurs`
+and `LanternMarket`, about 35 MB) into `Resources/Models` through a per-user cache
 (`KATAGLYPHIS_ASSET_CACHE`, else `%LOCALAPPDATA%\kataglyphis-assets` or
 `~/.cache/kataglyphis-assets`). The fetcher is ANTfrastructure's Python script, so the configure
 needs Python 3.12 or newer on `PATH` (`python` on Windows, `python3` elsewhere).
 
-- `-DKATAGLYPHIS_FETCH_ALL_ASSETS=ON` fetches every locked scene (all seventeen), for the model picker.
+- `-DKATAGLYPHIS_FETCH_ALL_ASSETS=ON` fetches every locked scene (all eighteen), for the model picker.
 - `cmake -P cmake/FetchAssets.cmake` fetches without configuring (add the same `-D` before `-P` for all).
 - The skybox comes the same way: `Resources/skyboxes.lock` pins AssetANT's CC0 `kloofendal_43d_clear_puresky`, which every
   fetch extracts into `Resources/Textures/Skybox`. Without it the engine draws OxidANT's procedural sky
