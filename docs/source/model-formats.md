@@ -107,7 +107,7 @@ smaller level is scaled until as much of it passes the cut as of level 0. An OBJ
 levels that a file brings along stay as they are.
 
 What a load asks beyond the file is a `GltfLoadOptions` (`mikktspaceTangents`,
-`shareMeshes` and the device's `blocks`), which `parseCpu`, `loadModel`, `AsyncModelParse::start`
+`shareMeshes`, `levelChains` for the [levels of detail](levels-of-detail.md) and the device's `blocks`), which `parseCpu`, `loadModel`, `AsyncModelParse::start`
 and `Scene` hand to `load_gltf_flat_with`. The bridge's zero for each field is its
 default, RGBA8 for every texture; the engine sets `shareMeshes`. The
 loader reads no environment: `App::run` turns `KATAGLYPHIS_MIKKTSPACE_TANGENTS`

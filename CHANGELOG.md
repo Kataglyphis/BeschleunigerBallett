@@ -12,6 +12,15 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Added (2026-12-25, levels of detail)
+
+- **The Renderer tab's new switch "LEVELS OF DETAIL" draws far meshes with fewer triangles**, down to a sixteenth, where
+  that changes less than a pixel. It works with shared meshes, occlusion culling, MSAA and the wireframe view. Shadows
+  and ray tracing keep every triangle. It is off by default until it is measured.
+- A scene gets its levels as it loads, so load it again after switching this on. The load then takes longer, and the
+  meshes take about twice the memory.
+- OxidANT makes the levels and picks them, for both renderers ([Levels of detail](docs/source/levels-of-detail.md)).
+
 ### Added (2026-12-25, debug lines over the scene)
 
 - **The Renderer tab's DEBUG section has four new switches that draw lines over the picture**: the boxes of the scene and
