@@ -455,7 +455,7 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
             { "max_bounces", offsetof(PushConstantPathTracing, max_bounces) },
             { "furnace_metallic", offsetof(PushConstantPathTracing, furnace_metallic) },
             { "furnace_roughness", offsetof(PushConstantPathTracing, furnace_roughness) },
-            { "trace_cloud_depth", offsetof(PushConstantPathTracing, trace_cloud_depth) },
+            { "keeps_depth", offsetof(PushConstantPathTracing, keeps_depth) },
             { "sky_mode", offsetof(PushConstantPathTracing, sky_mode) },
             { "skybox_yaw", offsetof(PushConstantPathTracing, skybox_yaw) },
             { "clamp_sample", offsetof(PushConstantPathTracing, clamp_sample) },

@@ -461,19 +461,18 @@ TEST(BuildIntegrity, PathTracedDepthIsProbedOnlyForTheCloudsAndTheDenoiser)
     const auto shader = readFileText(shader_path);
     ASSERT_TRUE(shader.has_value()) << "could not open " << shader_path.string();
     // The depth probe rides the frame's first sample's closest-hit pass.
-    EXPECT_NE(
-      shader->find("bool depthWanted = (pc_ray.trace_cloud_depth != 0u || denoises) && pc_ray.first_sample == 0u;"),
+    EXPECT_NE(shader->find("bool depthWanted = (pc_ray.keeps_depth != 0u || denoises) && pc_ray.first_sample == 0u;"),
       std::string::npos)
       << shader_path.string() << " probes the depth although nothing reads it, or in every sample chunk";
     EXPECT_NE(shader->find("probe.wanted = depthWanted;"), std::string::npos)
       << shader_path.string() << " no longer gates its depth probe on depthWanted";
-    const std::size_t gate = shader->find("if (depthWanted && pc_ray.trace_cloud_depth != 0u)");
+    const std::size_t gate = shader->find("if (depthWanted && pc_ray.keeps_depth != 0u)");
     const std::size_t write = shader->find("tracedDepth[pixel] = depth;");
     ASSERT_NE(write, std::string::npos) << shader_path.string() << " no longer writes the probed depth";
     ASSERT_NE(gate, std::string::npos) << shader_path.string()
                                        << " writes the cloud depth whether or not clouds are on";
     EXPECT_TRUE(gate < write && write - gate < 240U)
-      << shader_path.string() << " does not guard its depth write with trace_cloud_depth";
+      << shader_path.string() << " does not guard its depth write with keeps_depth";
 
     const fs::path renderer_path = repo_root / "Src/GraphicsEngineVulkan/renderer/VulkanRenderer.cpp";
     const auto renderer = readFileText(renderer_path);
