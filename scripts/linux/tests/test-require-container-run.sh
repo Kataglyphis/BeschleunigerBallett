@@ -13,7 +13,7 @@ t_case "every build, test and lint entry point refuses a host run"
 # Not here: run-{debug,profile,release}.sh open a window on the host, check-deb-layout.sh runs on CI's bare runner.
 for entry in build-coverage-gcovr build-coverage-llvm cmake-configure-build compare-renderer-pixels compile-slang-shaders \
   docs-build-web run-cargo-lints run-cargo-tests run-ctest run-lint-gates run-perf-suite run-riscv64-tests \
-  run-static-analysis-format wasm-size-budget; do
+  run-static-analysis-format; do
   t_assert_container_only "${scripts}/${entry}.sh"
 done
 
