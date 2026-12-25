@@ -44,6 +44,7 @@ void rchit_main(
     // InstanceID() is the model's first-mesh index (ASManager::createTLAS); GeometryIndex() the mesh within it.
     RayHit hit;
     hit.object = InstanceID() + GeometryIndex();
+    hit.place = InstanceIndex();
     hit.primitive = PrimitiveIndex();
     hit.barycentrics = attribs.barycentrics;
     hit.distance = RayTCurrent();

@@ -6,6 +6,7 @@ import camera_ray;
 import cloud_shadow_map;
 import denoise;
 import drawn_sky;
+import emitters;
 import fog;
 import fullscreen;
 import hdr_safe;
@@ -16,6 +17,7 @@ import punctual_light;
 import punctual_lights;
 import ray_cone;
 import scene_depth;
+import scene_emitters;
 import sky_model;
 import sky_view;
 import thin_lens;
@@ -69,6 +71,8 @@ struct PushConstantPathTracing
     uint denoise;
     // sky_table.slang's cells a side of a cube face; 0 leaves the sky to the bounces.
     uint sky_table_edge;
+    // The places of glowing meshes that emitters.slang draws from; 0 leaves their light to the bounces.
+    uint emitter_places;
 };
 
 [vk::binding(globalUBO_BINDING, 0)] ConstantBuffer<GlobalUBO> globalUBO;
@@ -103,6 +107,11 @@ struct EnginePathScene : ITracedScene
         RayHit hit;
         bool found = rays.closest_hit(segment, hit);
         s = found ? traced_surface(hit, segment.direction, segment.cone) : no_surface();
+        if (found && pc_ray.emitter_places > 0u && any(s.emissive > 0.0))
+        {
+            uint place = emitter_place_of(hit);
+            s.emitter_density = place < pc_ray.emitter_places ? emitter_density(this, place, hit.primitive) : 0.0;
+        }
         return found;
     }
     bool visible(TracedSurface s, float3 l, float distance, uint blends)
@@ -187,6 +196,26 @@ struct EnginePathScene : ITracedScene
     float sky_table_yaw()
     {
         return sceneUBO.iblParams.z;
+    }
+    TracedSurface emitter_surface(TracedSegment segment, EmitterPoint drawn)
+    {
+        return scene_emitter_surface(segment, drawn);
+    }
+    uint emitter_instances()
+    {
+        return pc_ray.emitter_places;
+    }
+    EmitterCell emitter_instance(uint index)
+    {
+        return emitterPlaces[index].cell;
+    }
+    EmitterCell emitter_triangle(uint index)
+    {
+        return emitterCells[index];
+    }
+    EmitterCorners emitter_corners(uint instance, uint triangle)
+    {
+        return scene_emitter_corners(instance, triangle);
     }
 }
 

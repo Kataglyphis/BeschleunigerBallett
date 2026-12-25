@@ -168,9 +168,8 @@ New in both:
   need slots of their own in the texture budget; a coat's normal map is one of these.
 - [ ] `Shared` **Editor scene tools: the inspectors and the outline** (L, plan N11). Picking, the handles and undo
   are in. Left: an inspector for the picked part's material and one for the lights; an outline in place of the box.
-- [ ] `Rust` **Ray-traced shadows and AO in the WebGPU deferred path** (M, plan N14; the C++ engine has them since
-  2026-12-24). `traced_occlusion.slang` and `occlusion_passes.slang` are ready; missing are the rays' kernel over the
-  compute BVH, the pass, the picks in the editor and the goldens.
+- [ ] `C++` **Look at "Sample glowing surfaces" on a real GPU** (S). Time the path tracer with the switch on and off in a scene
+  with many lamps, by hardware rays and by the compute BVH: each surface casts one more shadow ray.
 - [ ] `C++` **Look at the traced shadows and AO on a real GPU** (S). Only llvmpipe has run them. Measure the
   `TracedOcclusion` scope against `Shadow` and `Ssao`, and look at a moving camera and a playing clip.
 - [ ] `Shared` **Bent normals from the GTAO; SSR with Hi-Z pyramids** (M + L, plan N15; the GTAO is in; the

@@ -421,7 +421,7 @@ TEST(BuildIntegrity, GpuTimingMatchesTheRustRenderersTaxonomy)
     ASSERT_GE(rust_names.size(), 10U) << "parsed only " << rust_names.size() << " Rust pass names - the scan broke";
 
     // The C++ renderer's own scopes; other passes carry Rust's name for the same work. Rust poses in vertex shaders.
-    static const std::set<std::string> kCppOnly = { "Post", "CloudUpsample", "Pose", "TracedOcclusion" };
+    static const std::set<std::string> kCppOnly = { "Post", "CloudUpsample", "Pose" };
     for (const char *name : FrontendShared::GPU_TIMED_PASS_EXPORT_NAMES) {
         if (kCppOnly.contains(name)) {
             EXPECT_FALSE(rust_names.contains(name)) << name << " is a Rust pass too: drop it from kCppOnly";
@@ -708,7 +708,7 @@ TEST(BuildIntegrity, PathTracingTakesTheRustTracersPlanDefaultsAndRows)
         EXPECT_TRUE(std::regex_search(*gui, cpp_row)) << "the editor's PATH TRACING has no '" << label
                                                       << "' row with the Rust hover text '" << (*it)[2].str() << "'";
     }
-    EXPECT_EQ(rows_found, 10U)
+    EXPECT_EQ(rows_found, 11U)
       << "renderer.rs's path_tracing() changed its rows - the scan or this list needs updating";
     ASSERT_TRUE(
       std::regex_search(*settings, match, std::regex(R"(CLAMP_SAMPLE: RangeInclusive<f32> = ([\d.]+)\.\.=([\d.]+);)")))
@@ -741,6 +741,10 @@ TEST(BuildIntegrity, PathTracingTakesTheRustTracersPlanDefaultsAndRows)
       *settings, match, std::regex(R"(impl Default for TraceSettings[\s\S]*?\n\s*sample_sky: (true|false),)")))
       << "TraceSettings::default() sets no sample_sky - the scan broke";
     EXPECT_EQ(defaults.pathTracingSampleSky, match[1].str() == "true") << "the Sample the sky switch's start";
+    ASSERT_TRUE(std::regex_search(
+      *settings, match, std::regex(R"(impl Default for TraceSettings[\s\S]*?\n\s*sample_emitters: (true|false),)")))
+      << "TraceSettings::default() sets no sample_emitters - the scan broke";
+    EXPECT_EQ(defaults.pathTracingSampleEmitters, match[1].str() == "true") << "the glowing surfaces' switch's start";
     EXPECT_NE(inspector->find("Button::new(\"Save as .hdr\")"), std::string::npos) << "the Rust save button moved";
     EXPECT_NE(gui->find("ImGui::Button(\"Save as .hdr\""), std::string::npos) << "the editor cannot save an .hdr file";
     ASSERT_NE(rows.find("Button::new(\"Restart accumulation\")"), std::string::npos) << "the Rust restart button moved";

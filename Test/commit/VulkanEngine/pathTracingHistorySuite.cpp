@@ -23,8 +23,10 @@ using Kataglyphis::VulkanRendererInternals::PathTracingSky;
 constexpr float kSunTanRadius = 0.004625F;
 
 // The renderer's own key for `light`, so the tests hold whatever the key keeps of it.
-auto key_for(const DirectionalLightData &light, float sunTanRadius = kSunTanRadius, bool sampleSky = true)
-  -> PathTracingHistoryKey
+auto key_for(const DirectionalLightData &light,
+  float sunTanRadius = kSunTanRadius,
+  bool sampleSky = true,
+  bool sampleEmitters = true) -> PathTracingHistoryKey
 {
     return makePathTracingHistoryKey(glm::mat4(1.0F),
       glm::mat4(1.0F),
@@ -36,6 +38,7 @@ auto key_for(const DirectionalLightData &light, float sunTanRadius = kSunTanRadi
       0.0F,
       5.0F,
       sampleSky,
+      sampleEmitters,
       PathTracingSky{},
       PathTracingFurnace{},
       false,
@@ -121,15 +124,17 @@ TEST(PathTracingHistoryUnit, AnotherSkyInvalidatesTheHistory)
     EXPECT_TRUE(a != baked_again);
 }
 
-// Rust's settings are its key, so its switch starts the mean over too, and both editors show the noise it saves.
-TEST(PathTracingHistoryUnit, TheSkysSwitchStartsTheMeanOver)
+// Rust's settings are its key, so its switches start the mean over too, and both editors show the noise they save.
+TEST(PathTracingHistoryUnit, TheLightSwitchesStartTheMeanOver)
 {
     const DirectionalLightData light{ .direction = glm::vec4(0.0F, -1.0F, 0.0F, 0.35F),
         .color = glm::vec4(1.0F, 1.0F, 1.0F, 2.0F) };
-    const PathTracingHistoryKey drawn = key_for(light, kSunTanRadius, true);
-    const PathTracingHistoryKey found = key_for(light, kSunTanRadius, false);
-    EXPECT_TRUE(drawn != found);
-    EXPECT_FALSE(onlyTheCameraMoved(drawn, found));
+    const PathTracingHistoryKey drawn = key_for(light, kSunTanRadius, true, true);
+    for (const PathTracingHistoryKey &found :
+      { key_for(light, kSunTanRadius, false, true), key_for(light, kSunTanRadius, true, false) }) {
+        EXPECT_TRUE(drawn != found);
+        EXPECT_FALSE(onlyTheCameraMoved(drawn, found));
+    }
 }
 
 // Every camera ray ends in the fog, so a mean across a change of it would hold the old air.
@@ -265,6 +270,7 @@ auto key_with_clouds(const std::optional<CloudShadowKey> &clouds) -> PathTracing
       0.0F,
       0.0F,
       5.0F,
+      true,
       true,
       PathTracingSky{},
       PathTracingFurnace{},

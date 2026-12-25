@@ -332,6 +332,8 @@ struct GUIRendererSharedVars
     bool pathTracingDenoise = false;
     // OxidANT's sample_sky: surfaces also ask the bright parts of the sky for light, for the same mean with less noise.
     bool pathTracingSampleSky = true;
+    // OxidANT's sample_emitters: the same for lamps and other glowing surfaces.
+    bool pathTracingSampleEmitters = true;
     // The Rust editor's White furnace: one white surface under a uniform sky of radiance 1, without the sun.
     bool pathTracingFurnace = false;
     // One-shot, spent by applyRendererFeedback: the next path-traced frame starts the running mean over.

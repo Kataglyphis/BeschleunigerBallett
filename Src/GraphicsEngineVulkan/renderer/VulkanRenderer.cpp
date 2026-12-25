@@ -24,6 +24,7 @@ module;
 #include "renderer/SwapChainDetails.hpp"
 #include "renderer/TemporalScene.hpp"
 #include "renderer/TemporalView.hpp"
+#include "renderer/accelerationStructures/EmitterTables.hpp"
 #include "renderer/accelerationStructures/TlasInstance.hpp"
 #include "renderer/pushConstants/PushConstantPost.hpp"
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
@@ -98,6 +99,7 @@ import kataglyphis.vulkan.scene_config;
 import kataglyphis.vulkan.texture;
 import kataglyphis.vulkan.as_manager;
 import kataglyphis.vulkan.compute_bvh;
+import kataglyphis.vulkan.scene_emitters;
 import kataglyphis.vulkan.raytracing_compute;
 import kataglyphis.vulkan.buffer_manager;
 import kataglyphis.vulkan.buffer;
@@ -282,6 +284,7 @@ Kataglyphis::VulkanRenderer::VulkanRenderer(Kataglyphis::Frontend::Window *in_wi
             raytracingComputeStage.init(device, layouts);
             computeBvh.init(device, vulkanSwapChain.getNumberSwapChainImages());
         }
+        sceneEmitters.init(device, vulkanSwapChain.getNumberSwapChainImages());
         pathTracing.init(device, layouts);
         denoiseStage.init(device, vulkanSwapChain.getNumberSwapChainImages());
     }
@@ -2200,6 +2203,7 @@ void Kataglyphis::VulkanRenderer::reprovisionPerImageResources()
         raytracingDescriptors.cleanUp();
         createRaytracingDescriptorResources();
         computeBvh.recreateFrameResources(vulkanSwapChain.getNumberSwapChainImages());
+        sceneEmitters.recreateFrameResources(vulkanSwapChain.getNumberSwapChainImages());
     }
 
     computedSky.createFrameResources(vulkanSwapChain.getNumberSwapChainImages());
@@ -2522,6 +2526,37 @@ bool Kataglyphis::VulkanRenderer::bindTraceTopLevel(uint32_t image_index)
     return true;
 }
 
+std::vector<uint32_t> Kataglyphis::VulkanRenderer::firstInstancesOfMeshes() const
+{
+    if (device->rayTraversal() == RayTraversal::Hardware) { return asManager.firstInstances(scene); }
+    // The parse for the compute pass bakes every copy of a mesh, so each stands at one place.
+    std::vector<uint32_t> firsts;
+    for (const std::shared_ptr<Kataglyphis::Model> &model : scene->get_model_list()) {
+        firsts.insert(firsts.end(),
+          model->getMeshCount(),
+          model->hasTraceMeshes() ? 0U : Kataglyphis::VulkanRendererInternals::kNoInstance);
+    }
+    return firsts;
+}
+
+bool Kataglyphis::VulkanRenderer::bindSceneEmitters(uint32_t image_index)
+{
+    using Kataglyphis::VulkanRendererInternals::SceneEmitters;
+    const auto &renderer_settings = frameSettings.renderer;
+    const bool draws =
+      renderer_settings.pathTracingSampleEmitters && SceneEmitters::holds(*scene)
+      && !Kataglyphis::VulkanRendererInternals::resolvePathTracingFurnace(renderer_settings.pathTracingFurnace).on;
+    const std::vector<uint32_t> firsts = draws ? firstInstancesOfMeshes() : std::vector<uint32_t>{};
+    if (!sceneEmitters.build(image_index, *scene, firsts)) { return false; }
+    raytracingDescriptors.writeBuffer(
+      image_index, EMITTER_PLACES_BINDING, sceneEmitters.placeBuffer(image_index), vk::WholeSize);
+    raytracingDescriptors.writeBuffer(
+      image_index, EMITTER_OBJECTS_BINDING, sceneEmitters.objectBuffer(image_index), vk::WholeSize);
+    raytracingDescriptors.writeBuffer(
+      image_index, EMITTER_CELLS_BINDING, sceneEmitters.cellBuffer(image_index), vk::WholeSize);
+    return true;
+}
+
 bool Kataglyphis::VulkanRenderer::record_commands(uint32_t image_index,
   const Kataglyphis::VulkanRendererInternals::OutputTarget *offscreen)
 {
@@ -2541,6 +2576,10 @@ bool Kataglyphis::VulkanRenderer::record_commands(uint32_t image_index,
     if (device->rayTraversal() == RayTraversal::ComputeBvh && raytracingOwnsFrame(image_index)
         && !bindTraceTopLevel(image_index)) {
         spdlog::error("The scene's BVH could not be built, so this frame cannot be traced.");
+        return false;
+    }
+    if (drawnRenderMode() == 2 && raytracingOwnsFrame(image_index) && !bindSceneEmitters(image_index)) {
+        spdlog::error("The scene's glowing surfaces have no buffer, so this frame cannot be path traced.");
         return false;
     }
 
@@ -3405,6 +3444,7 @@ void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffe
             rendererSettings.pathTracingLensRadius,
             rendererSettings.pathTracingFocusDistance,
             rendererSettings.pathTracingSampleSky,
+            rendererSettings.pathTracingSampleEmitters,
             { .mode = skyMode, .revision = computedSky.revision() },
             furnace,
             denoiseStage.hasTargets(),
@@ -3439,6 +3479,7 @@ void Kataglyphis::VulkanRenderer::recordRaytracingOrPathTracing(vk::CommandBuffe
             .focus_distance = std::max(rendererSettings.pathTracingFocusDistance, 0.1F),
             .denoise = denoiseStage.stream(),
             .sky_table_edge = skyCells.edge(),
+            .emitter_places = sceneEmitters.places(),
         };
         gpuTiming.writeTimestamp(commandBuffer, GpuTimedPass::PathTrace, true);
         pathTracing.recordCommands(commandBuffer,
@@ -3690,6 +3731,9 @@ void Kataglyphis::VulkanRenderer::createRaytracingDescriptorResources()
         SKYBOX_CUBEMAP_BINDING, vk::DescriptorType::eCombinedImageSampler, 1, vk::ShaderStageFlagBits::eCompute)
       .addBinding(SKY_VIEW_BINDING, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eCompute)
       .addBinding(SKY_CELLS_BINDING, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eCompute)
+      .addBinding(EMITTER_PLACES_BINDING, vk::DescriptorType::eStorageBuffer, 1, vk::ShaderStageFlagBits::eCompute)
+      .addBinding(EMITTER_OBJECTS_BINDING, vk::DescriptorType::eStorageBuffer, 1, vk::ShaderStageFlagBits::eCompute)
+      .addBinding(EMITTER_CELLS_BINDING, vk::DescriptorType::eStorageBuffer, 1, vk::ShaderStageFlagBits::eCompute)
       .addBinding(DENOISE_TRACED_BINDING, vk::DescriptorType::eStorageBuffer, 1, vk::ShaderStageFlagBits::eCompute);
 
     if (!raytracingDescriptors.create(device, "raytracing", vulkanSwapChain.getNumberSwapChainImages())) {

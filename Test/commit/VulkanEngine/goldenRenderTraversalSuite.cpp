@@ -183,6 +183,39 @@ TEST(GoldenRender, BothTraversalsTraceGlassOnMovedInstances)
     });
 }
 
+// Lamps drawn by the scene's cells: the same places in the same order, or the two ways would draw other numbers.
+TEST(GoldenRender, BothTraversalsDrawTheSameLamps)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto lamps = write_gltf_variant(EMISSIVE_CARD_MODEL, "kataglyphis_traced_lamps.gltf", [](auto &gltf) {
+        const auto lamp = [](const std::array<double, 3> &color) {
+            nlohmann::json material;
+            material["emissiveFactor"] = color;
+            material["doubleSided"] = true;
+            return material;
+        };
+        const glm::vec3 up(0.0F, 1.0F, 0.0F);
+        // A mesh each: the compute pass's parse bakes a shared mesh's places, whose corners it may turn.
+        make_card_scene(gltf,
+          { lamp({ 1.0, 0.4, 0.2 }), lamp({ 0.2, 0.6, 1.0 }) },
+          { { 0U, card_node(glm::vec3(0.0F), glm::vec3(1.0F, 0.0F, 0.0F), up) },
+            { 1U, card_node(glm::vec3(2.0F, 0.5F, 0.0F), glm::vec3(0.5F, 0.0F, 0.5F), 2.0F * up) } });
+    });
+    ASSERT_TRUE(lamps.has_value()) << "could not write the lamps";
+    const std::string lamps_path = lamps->string();
+    expect_the_same_frames("lamps", SHADOW_RIG_MODEL, [&lamps_path](EngineHarness &harness) {
+        const glm::mat4 raised = glm::translate(glm::mat4(1.0F), glm::vec3(-3.0F, 3.0F, 10.0F));
+        for (const glm::mat4 &placement : { panel_free_card_placement(), glm::scale(raised, glm::vec3(3.0F)) }) {
+            ASSERT_TRUE(harness.renderer->addModel(lamps_path, placement).has_value()) << "adding the lamps failed";
+        }
+        harness.render_frames(SETTLE_FRAMES);
+        harness.settings.scene.selected_model_index = 0;
+        harness.settings.scene.model_position[1] += 1.5F;
+        harness.settings.scene.model_transform_changed = true;
+    });
+}
+
 // A clip's skinned, morphed and mirrored meshes, which the compute pass poses on the CPU, lit by the clip's own lamp.
 TEST(GoldenRender, BothTraversalsTraceAPosedModel)
 {

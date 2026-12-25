@@ -51,10 +51,10 @@ docs/source/model-loading.md | avg-sentence | 19.8
 docs/source/model-loading.md | long-share | 20.8
 docs/source/model-loading.md | ids-per-k | 0.5
 docs/source/model-loading.md | bold-per-k | 4.0
-docs/source/path-tracing.md | avg-sentence | 24.0
-docs/source/path-tracing.md | long-share | 24.9
-docs/source/path-tracing.md | ids-per-k | 3.1
-docs/source/path-tracing.md | bold-per-k | 2.2
+docs/source/path-tracing.md | avg-sentence | 23.3
+docs/source/path-tracing.md | long-share | 22.6
+docs/source/path-tracing.md | ids-per-k | 2.9
+docs/source/path-tracing.md | bold-per-k | 2.1
 docs/source/post-processing.md | avg-sentence | 20.1
 docs/source/post-processing.md | long-share | 13.9
 docs/source/post-processing.md | ids-per-k | 0.0

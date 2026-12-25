@@ -34,8 +34,8 @@ with "Soft edges" off, which steers the maps' filter alone.
 
 OxidANT's `traced_occlusion.slang` holds the rays, the packing and how many samples a pixel keeps, behind
 `IOcclusionScene`: one function that says whether a ray is blocked and one that finds the nearest hit. Steps 2 to 4 are
-OxidANT's `occlusion_passes.slang`, which knows nothing of ray query. The WebGPU renderer can use both over its own BVH;
-only its rays' kernel is missing.
+OxidANT's `occlusion_passes.slang`, which knows nothing of ray query. The WebGPU renderer uses both over its own BVH, and
+its profiler has the same scope.
 
 The filter is the path tracer's (`denoise.slang`): the same surfaces, moments and passes. Its kernels
 (`denoise_passes.slang`) are not reused. They keep three full colours a pixel and start a mean over when the camera moves.

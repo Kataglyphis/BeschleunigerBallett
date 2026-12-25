@@ -43,6 +43,8 @@ struct PathTracingFrame
     uint32_t denoise = 0;
     // SkyCells::edge(): 0 leaves the sky to the bounces.
     uint32_t sky_table_edge = 0;
+    // SceneEmitters::places(): 0 leaves glowing surfaces to the bounces.
+    uint32_t emitter_places = 0;
 };
 
 // The editor's White furnace, unless KATAGLYPHIS_PT_FURNACE names a radiance; _METALLIC and _ROUGHNESS pick its surface.

@@ -8,6 +8,7 @@ module;
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
+#include "scene/ModelEmitters.hpp"
 #include "scene/ModelPicker.hpp"
 #include "scene/sky_box/SkyVisibility.hpp"
 
@@ -107,6 +108,9 @@ class Model
     const SceneMetadata &getMetadata() const { return metadata; }
     void setMetadata(SceneMetadata newMetadata) { metadata = std::move(newMetadata); }
     void setPicker(std::shared_ptr<const ModelPicker> newPicker) { picker = std::move(newPicker); }
+    void setEmitters(std::shared_ptr<const ModelEmitters> newEmitters) { emitters = std::move(newEmitters); }
+    /// What the path tracer draws the glowing triangles by; null for a model without one.
+    [[nodiscard]] const std::shared_ptr<const ModelEmitters> &getEmitters() const { return emitters; }
     /// What `ray` meets first in the model as it stands and is posed; none without a parse.
     [[nodiscard]] std::optional<PickedMesh> pick(const PickRay &ray) const
     { return picker != nullptr ? picker->pick(ray, model, poseForPicks()) : std::nullopt; }
@@ -165,6 +169,7 @@ class Model
     std::optional<PunctualLight> sun;
     SceneMetadata metadata;
     std::shared_ptr<const ModelPicker> picker;
+    std::shared_ptr<const ModelEmitters> emitters;
     std::shared_ptr<const SkyOccluders> skyOccluders;
     std::shared_ptr<SkyVisibilityBake> skyVisibilityBake;
     std::unique_ptr<ModelRig> rig;

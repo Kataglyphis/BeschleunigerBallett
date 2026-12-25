@@ -8,6 +8,8 @@ struct RayHit
 {
     // The ObjectDescription's index: the mesh among the whole scene's.
     uint object;
+    // The instance, which tells the places of a shared mesh apart; 0 from the BVH, whose parse bakes every copy.
+    uint place;
     uint primitive;
     float2 barycentrics;
     // Along the segment's direction.

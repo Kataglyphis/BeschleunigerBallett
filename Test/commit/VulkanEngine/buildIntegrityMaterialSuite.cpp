@@ -416,8 +416,10 @@ TEST(BuildIntegrity, EmissiveIsConsumedByEveryShadingPath)
     const fs::path integrator_path = sharedSlangRoot() / "common" / "path_integrator.slang";
     const auto integrator_text_opt = readFileText(integrator_path);
     ASSERT_TRUE(integrator_text_opt.has_value()) << "could not open " << integrator_path.string();
-    for (const char *step : { "float3 own = s.unlit ? s.albedo : s.emissive * coat_transmission(layers);",
-           "radiance += throughput * own + " }) {
+    for (const char *step :
+      { "float3 own = s.unlit ? s.albedo : s.emissive * (coat_transmission(layers) * emission_share(s, ray, bounce, "
+        "bounce_pdf));",
+        "radiance += throughput * own + " }) {
         EXPECT_NE(integrator_text_opt->find(step), std::string::npos)
           << "path_integrator.slang no longer adds throughput * the hit's emission. " << kFailureMessage;
     }

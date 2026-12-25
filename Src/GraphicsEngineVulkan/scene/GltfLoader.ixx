@@ -15,6 +15,7 @@ module;
 
 #include <glm/glm.hpp>
 
+#include "scene/ModelEmitters.hpp"
 #include "scene/ModelPicker.hpp"
 #include "scene/TextureFit.hpp"
 #include "scene/sky_box/SkyVisibility.hpp"
@@ -113,6 +114,8 @@ struct ParsedGltf
     std::shared_ptr<const SkyOccluders> skyOccluders;
     std::shared_ptr<const ParsedTraceMeshes> traceMeshes;
     std::shared_ptr<const ModelPicker> picker;
+    // Null for a file in which nothing glows.
+    std::shared_ptr<const ModelEmitters> emitters;
     std::thread::id textureDecodeThread;
 };
 
@@ -215,6 +218,8 @@ class GltfLoader : private ParsedGltf
     /// What hides the sky from places in the model; null before a parse.
     const std::shared_ptr<const SkyOccluders> &getSkyOccluders() const { return skyOccluders; }
     const std::shared_ptr<const ModelPicker> &getPicker() const { return picker; }
+    /// What the path tracer draws the model's glowing triangles by; null without one, and before a parse.
+    const std::shared_ptr<const ModelEmitters> &getEmitters() const { return emitters; }
 
     /// The thread whose parseCpu decoded the textures, so a test sees the device thread decodes none.
     std::thread::id getTextureDecodeThread() const { return textureDecodeThread; }

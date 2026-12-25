@@ -152,7 +152,8 @@ tonemap shader.
 | `third_party/OxidANT/shaders/tex_quad/tex_quad.slang` | wgsl |
 | `third_party/OxidANT/shaders/tonemap/tonemap.slang` | wgsl |
 | `third_party/OxidANT/shaders/tracer/denoise_passes.slang` | both |
-| `third_party/OxidANT/shaders/tracer/occlusion_passes.slang` | spirv |
+| `third_party/OxidANT/shaders/tracer/occlusion_passes.slang` | both |
+| `third_party/OxidANT/shaders/tracer/occlusion_rays.slang` | wgsl |
 | `third_party/OxidANT/shaders/tracer/trace_debug.slang` | wgsl |
 | `third_party/OxidANT/shaders/tracer/trace_resolve.slang` | wgsl |
 | `third_party/OxidANT/shaders/tracer/traced.slang` | wgsl |
@@ -224,6 +225,7 @@ so a module that only its vector kernel imports still shows both targets.
 | `third_party/OxidANT/shaders/common/denoise.slang` | both |
 | `third_party/OxidANT/shaders/common/drawn_sky.slang` | both |
 | `Resources/ShadersSlang/common/emission.slang` | spirv |
+| `third_party/OxidANT/shaders/common/emitters.slang` | both |
 | `third_party/OxidANT/shaders/common/exposure.slang` | both |
 | `third_party/OxidANT/shaders/common/fog.slang` | both |
 | `third_party/OxidANT/shaders/common/fullscreen.slang` | both |
@@ -255,6 +257,7 @@ so a module that only its vector kernel imports still shows both targets.
 | `Resources/ShadersSlang/common/ray_traversal.slang` | spirv |
 | `Resources/ShadersSlang/common/scene_debug.slang` | spirv |
 | `third_party/OxidANT/shaders/common/scene_depth.slang` | both |
+| `Resources/ShadersSlang/common/scene_emitters.slang` | spirv |
 | `Resources/ShadersSlang/common/scene_fog.slang` | spirv |
 | `Resources/ShadersSlang/common/scene_types.slang` | spirv |
 | `Resources/ShadersSlang/common/screen_occlusion.slang` | spirv |

@@ -104,6 +104,9 @@ class ASManager
     // Updates the posed meshes' BLAS, then the TLAS around them, in place; false when canUpdateTLAS is not.
     bool recordPoseUpdate(vk::CommandBuffer commandBuffer, Kataglyphis::Scene *scene);
 
+    // The TLAS instance that is each mesh's first place, by the mesh's flat index; empty when canUpdateTLAS is not.
+    [[nodiscard]] std::vector<uint32_t> firstInstances(const Kataglyphis::Scene *scene) const;
+
     // What the builds since the last call replaced, for the caller to release once no frame in flight reads it.
     [[nodiscard]] Retired takeRetired() { return std::exchange(retired, {}); }
 

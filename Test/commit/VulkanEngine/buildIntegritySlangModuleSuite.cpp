@@ -426,6 +426,9 @@ TEST(BuildIntegrity, NoShaderCopiesASharedLeafModule)
         { "common/sky_table.slang",
           std::regex(kDefines + R"((cube_direction|cube_place|sky_cell_density|sky_table_pdf|draw_sky))" + kGeneric),
           "a cube map's direction or a draw from the sky's table" },
+        { "common/emitters.slang",
+          std::regex(kDefines + R"((emitter_density|draw_emitter))" + kGeneric),
+          "a draw from the glowing triangles" },
         { "common/cloud_shadow.slang",
           std::regex(kDefines
                      + R"((cloud_shadow_space|cloud_shadow_texel_position|cloud_shadow_bake|cloud_shadow_bilinear)"

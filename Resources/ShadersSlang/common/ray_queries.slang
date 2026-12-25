@@ -29,6 +29,7 @@ struct RayQueries : IRayTraversal
             return false;
         // The instance's id is its model's first mesh; without the geometry index a multi-mesh hit reads mesh 0.
         hit.object = query.CommittedInstanceID() + query.CommittedGeometryIndex();
+        hit.place = query.CommittedInstanceIndex();
         hit.primitive = query.CommittedPrimitiveIndex();
         hit.barycentrics = query.CommittedTriangleBarycentrics();
         hit.distance = query.CommittedRayT();

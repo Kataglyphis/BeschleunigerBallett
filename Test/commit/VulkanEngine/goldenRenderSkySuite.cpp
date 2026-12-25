@@ -5,7 +5,7 @@
 #include <glm/gtc/type_ptr.hpp>
 
 // Last: it imports the engine.
-#include "GoldenRenderHarness.hpp"
+#include "PathTracedPictures.hpp"
 
 import kataglyphis.vulkan.renderer;
 
@@ -1059,88 +1059,9 @@ void path_trace_the_skys_light(EngineHarness &harness)
     harness.settings.scene.directional_light_ambient = 1.0F;
 }
 
-// The mean of `frames` frames from its start.
-std::vector<float> path_traced_from_the_start(EngineHarness &harness, int frames, uint32_t &width)
-{
-    auto &renderer_vars = harness.settings.renderer;
-    renderer_vars.pathTracingRestartRequested = true;
-    // The capture draws one frame more, which must not add to the mean.
-    renderer_vars.pathTracingTargetSamples = frames * renderer_vars.pathTracingSamplesPerPixel;
-    harness.render_frames(frames);
-    uint32_t height = 0;
-    return harness.capture_hdr_frame(width, height);
-}
-
 // The path-traced picture with the sky's table, then without it, of as many samples.
-struct TablePictures
-{
-    std::vector<float> with;
-    std::vector<float> without;
-    uint32_t width = 0;
-};
-
-TablePictures with_and_without_the_table(EngineHarness &harness, int frames)
-{
-    TablePictures pictures;
-    harness.settings.renderer.pathTracingSampleSky = true;
-    pictures.with = path_traced_from_the_start(harness, frames, pictures.width);
-    harness.settings.renderer.pathTracingSampleSky = false;
-    pictures.without = path_traced_from_the_start(harness, frames, pictures.width);
-    harness.settings.renderer.pathTracingSampleSky = true;
-    return pictures;
-}
-
-double channel_mean(const std::vector<float> &rgba, std::size_t channel)
-{
-    double sum = 0.0;
-    for (std::size_t i = channel; i < rgba.size(); i += 4U) { sum += double{ rgba[i] }; }
-    return sum / static_cast<double>(std::max<std::size_t>(rgba.size() / 4U, 1U));
-}
-
-// One mean, to four standard errors by the pixels' own differences and a thousandth for the half floats.
-void expect_one_mean(const TablePictures &pictures, double most)
-{
-    ASSERT_FALSE(pictures.with.empty());
-    ASSERT_EQ(pictures.with.size(), pictures.without.size());
-    ASSERT_NE(pictures.with, pictures.without) << "no table took part";
-    const auto pixels = static_cast<double>(pictures.with.size() / 4U);
-    for (std::size_t channel = 0; channel < 3U; ++channel) {
-        const double level = channel_mean(pictures.without, channel);
-        const double offset = channel_mean(pictures.with, channel) - level;
-        double squares = 0.0;
-        for (std::size_t i = channel; i < pictures.with.size(); i += 4U) {
-            const double apart = double{ pictures.with[i] } - double{ pictures.without[i] } - offset;
-            squares += apart * apart;
-        }
-        const double tolerance = 4.0 * std::sqrt(squares) / pixels + 1e-3 * level;
-        GTEST_LOG_(INFO) << "channel " << channel << ": " << level << " without the table, " << offset
-                         << " more with it, to " << tolerance;
-        EXPECT_LT(tolerance, most * level) << "the noise hides a wrong mean";
-        EXPECT_LT(std::abs(offset), tolerance) << "the table moves the mean of channel " << channel;
-    }
-}
-
-// How far a pixel's red strays, from what its neighbour shows: all noise on a wall under a distant sky.
-double wall_noise(const std::vector<float> &rgba, uint32_t width)
-{
-    double squares = 0.0;
-    std::size_t pairs = 0;
-    for (std::size_t pixel = 0; pixel + 1U < rgba.size() / 4U; ++pixel) {
-        if (pixel % width + 1U == width) { continue; }
-        const double step = double{ rgba[pixel * 4U] } - double{ rgba[(pixel + 1U) * 4U] };
-        squares += step * step;
-        ++pairs;
-    }
-    return std::sqrt(squares / (2.0 * static_cast<double>(std::max<std::size_t>(pairs, 1U))));
-}
-
-void expect_less_noise(const TablePictures &pictures, double gain)
-{
-    const double quiet = wall_noise(pictures.with, pictures.width);
-    const double loud = wall_noise(pictures.without, pictures.width);
-    GTEST_LOG_(INFO) << "a pixel strays " << quiet << " with the table, " << loud << " without";
-    EXPECT_LT(quiet * gain, loud) << "the table does not find the sky's light";
-}
+PicturePair with_and_without_the_table(EngineHarness &harness, int frames)
+{ return with_and_without(harness, harness.settings.renderer.pathTracingSampleSky, frames); }
 
 }// namespace
 
@@ -1170,7 +1091,7 @@ TEST(GoldenRender, TheSkyTableQuietsASmallBrightPatchAndKeepsTheMean)
           { std::tuple{ "plastic", 0.0F, 10.0 }, std::tuple{ "metal", 90.0F, 4.0 } }) {
             SCOPED_TRACE(name);
             face_wall(harness, azimuth);
-            const TablePictures pictures = with_and_without_the_table(harness, 8);
+            const PicturePair pictures = with_and_without_the_table(harness, 8);
             ASSERT_FALSE(harness.renderer->hasDeviceLost());
             EXPECT_EQ(harness.feedback.pathTracingAccumulatedSamples, 128U) << "the means hold other sample counts";
             if (radius < 5.0F) {
@@ -1210,7 +1131,7 @@ TEST(GoldenRender, TheSkyTableTurnsWithTheSky)
     harness.render_frames(WARMUP_FRAMES);
     ASSERT_TRUE(harness.feedback.tracingReady) << "nothing was path traced";
     face_wall(harness, 0.0F);
-    const TablePictures pictures = with_and_without_the_table(harness, 8);
+    const PicturePair pictures = with_and_without_the_table(harness, 8);
     ASSERT_FALSE(harness.renderer->hasDeviceLost());
     expect_less_noise(pictures, 10.0);
     // Drawn elsewhere, the patch would be lost: a bounce that finds it leaves its light to the table.
@@ -1235,7 +1156,7 @@ TEST(GoldenRender, TheSkyTableKeepsTheMeanOverSeveralBounces)
     harness.camera->set_camera_position(glm::vec3(0.0F, 6.0F, 26.0F));
     harness.render_frames(WARMUP_FRAMES);
     ASSERT_TRUE(harness.feedback.tracingReady) << "nothing was path traced";
-    const TablePictures pictures = with_and_without_the_table(harness, 8);
+    const PicturePair pictures = with_and_without_the_table(harness, 8);
     ASSERT_FALSE(harness.renderer->hasDeviceLost());
     expect_one_mean(pictures, 0.05);
 }
@@ -1267,11 +1188,11 @@ TEST(GoldenRender, NothingChangesWhereTheSkyTableHasNoPart)
     face_wall(harness, 0.0F);
 
     const auto expect_unmoved = [&harness](const char *name) {
-        const TablePictures pictures = with_and_without_the_table(harness, 2);
+        const PicturePair pictures = with_and_without_the_table(harness, 2);
         EXPECT_GT(channel_mean(pictures.with, 0U), 0.01) << name << ": black";
         EXPECT_TRUE(pictures.with == pictures.without) << name << ": the table changes the picture";
     };
-    const TablePictures drawn = with_and_without_the_table(harness, 2);
+    const PicturePair drawn = with_and_without_the_table(harness, 2);
     EXPECT_TRUE(drawn.with != drawn.without) << "the table changes nothing at all";
     renderer_vars.pathTracingMaxBounces = 1;
     expect_unmoved("one segment");
@@ -1330,7 +1251,7 @@ TEST(GoldenRender, TheSkyTableFollowsTheSkyThatShows)
     EXPECT_TRUE(first_frame(true) == computed) << "the computed sky's cells are gone";
     EXPECT_EQ(harness.renderer->deviceIdleWaitCount(), drains) << "another sky's cells drained the device";
 
-    const TablePictures pictures = with_and_without_the_table(harness, 8);
+    const PicturePair pictures = with_and_without_the_table(harness, 8);
     ASSERT_FALSE(harness.renderer->hasDeviceLost());
     // OxidANT measures a third of the noise there.
     expect_less_noise(pictures, 1.5);

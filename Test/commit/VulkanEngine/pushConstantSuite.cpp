@@ -82,7 +82,8 @@ TEST(PushConstantPathTracingUnit, MatchesTheSlangTwinLayout)
     EXPECT_EQ(offsetof(PushConstantPathTracing, focus_distance), 84U);
     EXPECT_EQ(offsetof(PushConstantPathTracing, denoise), 88U);
     EXPECT_EQ(offsetof(PushConstantPathTracing, sky_table_edge), 92U);
-    EXPECT_GE(sizeof(PushConstantPathTracing), 96U);
+    EXPECT_EQ(offsetof(PushConstantPathTracing, emitter_places), 96U);
+    EXPECT_GE(sizeof(PushConstantPathTracing), 100U);
     EXPECT_LE(sizeof(PushConstantPathTracing), 128U);
 }
 

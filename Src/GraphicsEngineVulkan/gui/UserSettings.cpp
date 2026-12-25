@@ -229,6 +229,7 @@ ox::TraceSettings tracingOf(const FrontendShared::GUIRendererSharedVars &rendere
         .lens_radius = renderer.pathTracingLensRadius,
         .focus_distance = renderer.pathTracingFocusDistance,
         .sample_sky = renderer.pathTracingSampleSky,
+        .sample_emitters = renderer.pathTracingSampleEmitters,
         .denoise = renderer.pathTracingDenoise,
     };
 }
@@ -242,6 +243,7 @@ void takeTracing(const ox::TraceSettings &trace, FrontendShared::GUIRendererShar
     renderer.pathTracingLensRadius = trace.lens_radius;
     renderer.pathTracingFocusDistance = trace.focus_distance;
     renderer.pathTracingSampleSky = trace.sample_sky;
+    renderer.pathTracingSampleEmitters = trace.sample_emitters;
     renderer.pathTracingDenoise = trace.denoise;
 }
 

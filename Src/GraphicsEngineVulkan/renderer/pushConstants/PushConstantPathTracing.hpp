@@ -39,6 +39,8 @@ struct PushConstantPathTracing
     uint denoise;
     // sky_table.slang's cells a side of a cube face; 0 leaves the sky to the bounces.
     uint sky_table_edge;
+    // The places of glowing meshes that emitters.slang draws from; 0 leaves their light to the bounces.
+    uint emitter_places;
 };
 
 }// namespace Kataglyphis::VulkanRendererInternals

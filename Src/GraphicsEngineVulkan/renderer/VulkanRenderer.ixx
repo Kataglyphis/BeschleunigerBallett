@@ -33,6 +33,7 @@ export module kataglyphis.vulkan.renderer;
 
 import kataglyphis.vulkan.as_manager;
 import kataglyphis.vulkan.compute_bvh;
+import kataglyphis.vulkan.scene_emitters;
 import kataglyphis.vulkan.buffer_manager;
 import kataglyphis.vulkan.buffer;
 import kataglyphis.vulkan.camera;
@@ -795,6 +796,12 @@ class VulkanRenderer
     Kataglyphis::VulkanRendererInternals::ASManager asManager;
     // Its stand-in on a device without ray tracing.
     Kataglyphis::VulkanRendererInternals::ComputeBvh computeBvh;
+    // The glowing meshes the path tracer draws light from, whichever way its rays go.
+    Kataglyphis::VulkanRendererInternals::SceneEmitters sceneEmitters;
+    // Each mesh's first instance in what this frame's rays walk, by its place among the scene's; empty without one.
+    [[nodiscard]] std::vector<uint32_t> firstInstancesOfMeshes() const;
+    // Brings the image's tables to this frame and binds them; false when they could not be written.
+    [[nodiscard]] bool bindSceneEmitters(uint32_t image_index);
     // Whether a ray can hit something, which a traced frame needs: a TLAS, or a model with a BVH.
     [[nodiscard]] bool sceneTraceable() const;
     // Builds the image's top level for the compute passes and binds it; false when it could not be built.

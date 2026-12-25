@@ -4,7 +4,6 @@ module;
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <memory>
 #include <span>
 #include <vector>
@@ -18,9 +17,9 @@ module;
 
 module kataglyphis.vulkan.compute_bvh;
 
-import kataglyphis.vulkan.buffer;
 import kataglyphis.vulkan.debug;
 import kataglyphis.vulkan.device;
+import kataglyphis.vulkan.mapped_array;
 import kataglyphis.vulkan.model;
 import kataglyphis.vulkan.scene;
 import kataglyphis.vulkan.trace_meshes;
@@ -79,29 +78,10 @@ auto Kataglyphis::VulkanRendererInternals::ComputeBvh::build(uint32_t imageIndex
     // Without a root the kernel would walk whatever the buffers held before.
     if (top.nodes.empty()) { return false; }
     FrameTopLevel &frame = frames[imageIndex];
-    return write(frame.nodes, debug::ObjectName("trace top nodes", imageIndex), { top.nodes.data(), top.nodes.size() })
-           && write(frame.instances,
-             debug::ObjectName("trace instances", imageIndex),
-             { top.instances.data(), top.instances.size() });
-}
-
-auto Kataglyphis::VulkanRendererInternals::ComputeBvh::write(MappedArray &target,
-  const debug::ObjectName &name,
-  std::span<const std::uint8_t> bytes) -> bool
-{
-    if (target.capacity < bytes.size()) {
-        target.buffer.create(device,
-          name,
-          bytes.size(),
-          vk::BufferUsageFlagBits::eStorageBuffer,
-          vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent,
-          {},
-          vk::MemoryPropertyFlagBits::eDeviceLocal);
-        target.capacity = bytes.size();
-    }
-    if (target.buffer.getMappedData() == nullptr) { return false; }
-    std::memcpy(target.buffer.getMappedData(), bytes.data(), bytes.size());
-    return true;
+    return frame.nodes.write(
+             device, debug::ObjectName("trace top nodes", imageIndex), { top.nodes.data(), top.nodes.size() })
+           && frame.instances.write(
+             device, debug::ObjectName("trace instances", imageIndex), { top.instances.data(), top.instances.size() });
 }
 
 void Kataglyphis::VulkanRendererInternals::ComputeBvh::cleanUp()

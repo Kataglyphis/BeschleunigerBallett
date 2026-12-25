@@ -346,7 +346,7 @@ The history resets whenever its premises die:
 | Camera moved or projection changed (view and projection compare: FOV, docks, F1) | `PathTracingHistoryKey`, PT branch of `recordRaytracingOrPathTracing` |
 | Light direction, colour or radiance changed | same |
 | Quality sliders or the firefly clamp changed (different estimator = biased mean) | same |
-| "Sample the sky" switched (the mean is the same, but its noise is not) | same |
+| "Sample the sky" or "Sample glowing surfaces" switched (the mean is the same, but its noise is not) | same |
 | White furnace toggled, or its radiance or surface changed | same |
 | The editor's Restart accumulation | `updateStateDueToUserInput` |
 | Swapchain resize or a new render scale (extent-sized image is recreated) | `recreateSwapChain`, `applyRenderScale` |
@@ -396,6 +396,28 @@ A cell counts as far as it outshines three times the sky's mean, so an even sky 
   `iblParams.z`, as `bounce_sky` turns the maps.
 - The push constants' `sky_table_edge` is 0 for a frame without cells. Its paths are then those without the switch, number for
   number. Hardware rays and the compute BVH share all of this.
+
+### Light from glowing surfaces
+
+"Sample glowing surfaces" (`pathTracingSampleEmitters`, on by default) does the same for lamps and other surfaces that glow.
+OxidANT's `third_party/OxidANT/shaders/common/emitters.slang` picks a glowing mesh by the light it sends into the scene, then
+one of its triangles, then an even point on it. A bounce that meets the lamp shares its light with the draw.
+
+- The parse weighs each mesh's glowing triangles (`kataglyphis_assets::glowing`). They come over the bridge as
+  `GltfModel::emitter_cells`, and the model keeps them (`ModelEmitters`).
+- `SceneEmitters` places the meshes where the models stand, one record a place, by OxidANT's `emitter_table`. It works for
+  path-traced frames only and writes an image's buffers when a model or a transform is another.
+- A hit finds its place by its object and its TLAS instance. A mesh of the compute BVH stands at one place, as the parse bakes
+  the copies.
+- `scene_emitters.slang` reads a triangle's corners from the mesh itself, posed or not. So a clip needs no new weights: the
+  shares are those of the file's pose, and the density counts the size a triangle has now. Levels of detail do not matter,
+  since rays always meet the full mesh.
+- The push constants' `emitter_places` is 0 where nothing glows, in the furnace and with the switch off. Those paths are the
+  ones of before, number for number.
+
+Limits: a model draws from its 262,144 strongest triangles. A block-compressed emissive picture counts as white in the weights,
+which costs noise and moves no mean. Two triangles in one place are left to the bounces, but only within a model: a lamp
+loaded twice in one place is too bright.
 
 "Save as .hdr" works in any mode. It writes the scene target before exposure and tonemap, beside the F12 screenshots.
 OxidANT's `assets::hdr_export` encodes it. EXR is left out: it needs a new crate, and the bridge's budget is full.
@@ -559,6 +581,15 @@ Five goldens in `goldenRenderSkySuite.cpp` cover the sky's table, each picture w
 - `TheSkyTableKeepsTheMeanOverSeveralBounces`: past the shadow rig's box, over a sunlit ground.
 - `NothingChangesWhereTheSkyTableHasNoPart`: one segment, the furnace, no ambient light and a hidden skybox, equal to the bit.
 - `TheSkyTableFollowsTheSkyThatShows`: a low sun's glow, and each sky's own cells in the first frame after a switch.
+
+Six goldens cover the glowing surfaces, five in `goldenRenderEmitterSuite.cpp`:
+
+- `DrawingASmallLampQuietsAWallAndKeepsItsMean`: a fifth of the noise under a lamp a tenth across, and one mean under a wide one.
+- `ALampOfAnyMaterialAndPlaceSendsWhatABounceFinds`: cut-outs, glass, and one mesh turned, mirrored and stretched.
+- `LampsAreDrawnWhereTheirModelsStand`: lamps in added models, one of them mirrored, and a moved model before them.
+- `APosedLampIsDrawnWhereItsClipPutsIt`: skinned, morphed, moved and mirrored lamps of a clip.
+- `NothingChangesWhereTheLampDrawsHaveNoPart`: one segment, the furnace and a scene without a lamp, equal to the bit.
+- `BothTraversalsDrawTheSameLamps` (`goldenRenderTraversalSuite.cpp`): hardware rays and the compute BVH draw one picture.
 
 The instrument cautions these goldens were built on are in
 [`golden-tests-writing.md`](golden-tests-writing.md).

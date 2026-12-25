@@ -17,6 +17,7 @@ module;
 #include <glm/glm.hpp>
 
 #include "scene/MeshInstances.hpp"
+#include "scene/ModelEmitters.hpp"
 #include "scene/ModelPicker.hpp"
 #include "scene/TextureFit.hpp"
 #include "scene/animation/RigTypes.hpp"
@@ -236,6 +237,17 @@ namespace {
         return rig;
     }
 
+    std::shared_ptr<const ModelEmitters> toEmitters(const ox::GltfModel &model)
+    {
+        if (model.emitter_cells.empty()) { return nullptr; }
+        auto emitters = std::make_shared<ModelEmitters>();
+        emitters->cells.assign(model.emitter_cells.begin(), model.emitter_cells.end());
+        for (const ox::RangeEmitters &range : model.range_emitters) {
+            emitters->meshes.push_back(MeshEmitters{ .head = range.head, .light = range.light });
+        }
+        return emitters;
+    }
+
     // What GltfLoader::bridge keeps alive, local to this file so the module interface names no bridge type.
     struct BridgeModel
     { ox::GltfModel model; };
@@ -331,6 +343,7 @@ bool GltfLoader::parseWithRust(const std::string &modelFile, const GltfLoadOptio
     if (!model.clips.empty()) { rig = std::make_shared<const ParsedRig>(toParsedRig(model)); }
     skyOccluders = std::make_shared<const SkyOccluders>(parsed->model);
     picker = std::make_shared<const ModelPicker>(parsed->model);
+    emitters = toEmitters(model);
     if (options.traceBvh) { traceMeshes = std::make_shared<const ParsedTraceMeshes>(parsed->model); }
     bridge = std::move(parsed);
     // The engine draws no empty scene, where Rust's would show nothing.

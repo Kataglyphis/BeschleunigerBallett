@@ -59,6 +59,10 @@ static const int TRACE_NODES_BINDING = 7;
 static const int TRACE_INSTANCES_BINDING = 8;
 // The cells the path tracer draws the sky by (OxidANT's sky_table.slang), black until a sky with a bright part shows.
 static const int SKY_CELLS_BINDING = 9;
+// The glowing meshes where they stand, each object's first of those, and their triangles (scene_emitters.slang).
+static const int EMITTER_PLACES_BINDING = 10;
+static const int EMITTER_OBJECTS_BINDING = 11;
+static const int EMITTER_CELLS_BINDING = 12;
 
 // G-buffer textures (set 1), sampled by the deferred lighting pass.
 static const int GBUFFER_NORMAL_BINDING = 0;

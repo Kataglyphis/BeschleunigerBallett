@@ -1853,6 +1853,9 @@ void GUI::renderRenderInspector()
           "Sample the sky", "Light from the bright parts of the sky: the same picture with less noise");
         studioToggle("##sample_sky", &guiRendererSharedVars.pathTracingSampleSky);
         studioPropertyLabel(
+          "Sample glowing surfaces", "Light from lamps and other glowing surfaces: the same picture with less noise");
+        studioToggle("##sample_emitters", &guiRendererSharedVars.pathTracingSampleEmitters);
+        studioPropertyLabel(
           "White furnace", "A white surface everywhere under a uniform sky of radiance 1, without the sun");
         studioToggle("##white_furnace", &guiRendererSharedVars.pathTracingFurnace);
         studioPropertyLabel("Accumulated", "Samples per pixel in the running mean");

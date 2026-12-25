@@ -143,8 +143,8 @@ The Slang modules under `common/` that entry points import and never emit direct
 - `third_party/OxidANT/shaders/common/traced_occlusion.slang` — the deferred path's
   [traced shadows and AO](traced-occlusion.md): a pixel's rays to the sun's disk and into the sky behind an
   `IOcclusionScene` (`occlusion_found`), what it joins with the last frame's (`occlusion_joined`, `occlusion_kept`) and the
-  words both are packed in. The engine's rays are `Resources/ShadersSlang/raytracing/occlusion_rays.slang`. SPIR-V only so
-  far.
+  words both are packed in. The engine's rays are `Resources/ShadersSlang/raytracing/occlusion_rays.slang`, the WebGPU
+  renderer's `third_party/OxidANT/shaders/tracer/occlusion_rays.slang`. Both.
 - `third_party/OxidANT/shaders/common/specular_aa.slang` — specular anti-aliasing: the roughness that also spans the normals
   within a pixel (`roughness_over_pixel`), which the forward and geometry passes shade and store. Both.
 - `third_party/OxidANT/shaders/common/contact_shadow.slang` — the shadows the maps' texels are too coarse for: a walk over
@@ -224,6 +224,12 @@ The Slang modules under `common/` that entry points import and never emit direct
   of an alias table over a cube map, `draw_sky` picks one and `sky_table_pdf` gives the density of any direction. The path
   tracers' scenes implement it, `EnginePathScene` over the texture `SkyCells` fills. `cube_direction` and `cube_place` are a
   cube map's two mappings, which `ibl.slang`'s bake shares. Both.
+- `third_party/OxidANT/shaders/common/emitters.slang` — a point drawn on the scene's glowing triangles. `IEmitters` hands out
+  the alias tables' cells and a triangle's corners, `draw_emitter` picks a point and `emitter_density` says how likely one
+  that a bounce met was. Both.
+- `Resources/ShadersSlang/common/scene_emitters.slang` — this engine's side of it for `EnginePathScene`: the buffers
+  `SceneEmitters` fills, the place a hit belongs to (`emitter_place_of`), and a drawn point shaded as a ray would find it
+  (`scene_emitter_surface`). Spirv only.
 - `third_party/OxidANT/shaders/common/photo_sky.slang` — `turn_about_up`, the photo sky's turn about up. It
   puts the photo's sun under the light's azimuth. `sky.slang` turns by `mode.y`, the path tracer's camera
   miss by the `skybox_yaw` push constant, and `ambient.slang` and the path tracer's bounce misses turn what they

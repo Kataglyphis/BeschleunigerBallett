@@ -101,6 +101,8 @@ TracedSurface traced_surface(RayHit hit, float3 rayDirection, RayCone cone)
     s.normal = shadingNormal;
     s.albedo = albedo;
     s.emissive = resolved_emission_over(obj, material, texCoords, reach);
+    // The path tracer's to fill, as only it draws the surfaces that glow.
+    s.emitter_density = 0.0;
     s.metallic = metallicRoughness.x;
     s.roughness = metallicRoughness.y;
     s.dielectric = material.dielectric;

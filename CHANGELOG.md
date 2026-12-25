@@ -12,6 +12,14 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Added (2026-12-25, "Sample glowing surfaces")
+
+- **The path tracer aims at lamps and other glowing surfaces**, which a bounce finds only by chance. The picture is the same
+  with less noise, by hardware rays and by the compute BVH. PATH TRACING has the switch "Sample glowing surfaces", on by
+  default and saved with the user's defaults. Without a glowing surface nothing changes.
+- OxidANT weighs and draws the triangles for both renderers ([Path Tracing](docs/source/path-tracing.md#light-from-glowing-surfaces)).
+- The pin brings the WebGPU renderer's traced shadows and ambient occlusion on the deferred path.
+
 ### Fixed (2026-12-25, relief that was upside down)
 
 - **A normal map on a model without tangents of its own no longer has its relief upside down**, glTF and OBJ alike: OxidANT's

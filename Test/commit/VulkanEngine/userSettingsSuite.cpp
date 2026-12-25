@@ -103,6 +103,7 @@ ox::SceneSettings everySettingChanged()
           .lens_radius = 0.125F,
           .focus_distance = 3.0F,
           .sample_sky = false,
+          .sample_emitters = false,
           .denoise = true },
         .traced_occlusion = { .shadows = true, .ambient = true, .rays_per_pixel = 4 },
         .layout = { .scene_width = 200.0F,
