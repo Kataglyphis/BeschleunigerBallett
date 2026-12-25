@@ -83,6 +83,7 @@ module;
 module kataglyphis.vulkan.renderer;
 
 import kataglyphis.vulkan.device;
+import kataglyphis.vulkan.mesh_draw_recorder;
 import kataglyphis.vulkan.motion_pass;
 import kataglyphis.vulkan.object_description;
 import kataglyphis.vulkan.queue_family_indices;
@@ -866,8 +867,9 @@ bool Kataglyphis::VulkanRenderer::ssaoDrawsFrame() const
 
 bool Kataglyphis::VulkanRenderer::ssaoRuns() const
 {
-    // Rays find the sky's share without the depth's horizons.
-    const bool darkens = frameSsaoStrength(frameSettings.renderer) > 0.0F && !tracedShares().sky;
+    // Rays find the sky's share without the depth's horizons, but not for the layered meshes that forward's shader draws.
+    const bool darkens = frameSsaoStrength(frameSettings.renderer) > 0.0F
+                         && (!tracedShares().sky || VulkanRendererInternals::sceneHasLayeredMesh(scene));
     return darkens || contactReach() > 0.0F;
 }
 

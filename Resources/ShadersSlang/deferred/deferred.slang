@@ -130,6 +130,8 @@ GBufferOut packed_surface(RasterVsOut In, uint objectIndex, uint primitiveID, bo
     surface.occlusion = resolved_occlusion(obj, material, In.texCoords, mipBias);
     // The float16 format keeps emissive strength above 1.0, short of +Inf.
     surface.emissive = hdr_safe(resolved_emission(obj, material, In.texCoords, mipBias));
+    // The texels have no room for layers: DeferredRasterizer draws such a mesh again over the lit picture, with fs_main.
+    surface.layers = no_layers();
     GBufferTexels t = gbuffer_pack(surface, material.unlit != 0);
     GBufferOut g;
     g.outNormal = t.normalMetallic;
@@ -228,7 +230,7 @@ float4 lighting_fs_main(FullscreenVsOut In) : SV_Target
 
     // The cascades shadow the sun only; the first point and spot lights have their own cubes.
     float3 punctual = punctual_lighting(s.position, s.n, V, s.albedo, s.metallic, s.roughness, reflectance, energy,
-                                        sceneUBO.punctualShadowCount, In.svPosition.xy,
+                                        s.layers, sceneUBO.punctualShadowCount, In.svPosition.xy,
                                         sceneUBO.lightTiles.xy);
     float skyOpen;
     if (sceneUBO.sunDisk.z > 0.5)
@@ -240,7 +242,7 @@ float4 lighting_fs_main(FullscreenVsOut In) : SV_Target
                      * skyOpen
                      * scene_cloud_ambient(sceneUBO, s.position, s.n)
                      * scene_sky_ambient(sceneUBO, s.position, s.n, V, s.albedo, s.metallic, s.roughness, reflectance,
-                                         energy);
+                                         energy, s.layers);
 
     // Emitted light is not shadowed.
     return float4(through_fog(sceneUBO, surface_lighting(sunDirect, sunVisibility,

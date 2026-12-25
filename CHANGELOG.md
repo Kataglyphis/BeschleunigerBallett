@@ -176,6 +176,14 @@ the GitHub releases themselves.
 - OxidANT finds the part and holds the handles for both renderers (`GltfModel::picker`, `scene_tools.rs`). Here
   `ModelPicker` keeps the one, and `gui/SceneTools` draws the other in ImGui.
 
+### Added (2026-12-24, clearcoat, sheen and anisotropy)
+
+- **Car paint, cloth and brushed metal look as their glTF files say**, in all four modes: `KHR_materials_clearcoat`,
+  `KHR_materials_sheen` and `KHR_materials_anisotropy`. The numbers of the extensions are read, their textures are not.
+  OxidANT's `layered_brdf.slang` shades them for both renderers. A material without them looks as before.
+- The G-buffer has no room for the layers, so deferred draws a mesh that has them a second time after the lighting pass.
+  Other meshes cost nothing more there.
+
 ### Added (2026-12-24, moving to another adapter without a restart)
 
 - **The Renderer tab's Use moves the picture to another adapter while the program runs.** The scene, the camera, the

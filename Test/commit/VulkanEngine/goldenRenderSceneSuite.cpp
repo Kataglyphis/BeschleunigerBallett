@@ -547,19 +547,6 @@ std::vector<float> capture_at(EngineHarness &harness, DrawnMode mode, const Anim
     return harness.capture_hdr_frame(width, height);
 }
 
-// The share of pixels whose radiance is further apart than a rounded vertex or a shadow texel's edge moves it.
-double differing_share(const std::vector<float> &a, const std::vector<float> &b)
-{
-    if (a.empty() || a.size() != b.size()) { return 1.0; }
-    std::size_t differing = 0;
-    for (std::size_t i = 0; i + 3U < a.size(); i += 4U) {
-        const float x = a[i] + a[i + 1U] + a[i + 2U];
-        const float y = b[i] + b[i + 1U] + b[i + 2U];
-        if (std::abs(x - y) > 0.05F * std::max({ x, y, 0.1F })) { ++differing; }
-    }
-    return static_cast<double>(differing) / static_cast<double>(a.size() / 4U);
-}
-
 // How far two pictures lie apart as the display shows them, over all pixels.
 double shown_distance(const std::vector<float> &a, const std::vector<float> &b)
 {

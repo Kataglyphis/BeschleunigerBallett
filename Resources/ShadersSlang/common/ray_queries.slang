@@ -1,7 +1,7 @@
-import scene_types;
 import alpha_test;
 import path_integrator;
 import ray_traversal;
+import shared_constants;
 
 // The rays of a device with VK_KHR_ray_query: the hardware walks the acceleration structures.
 
