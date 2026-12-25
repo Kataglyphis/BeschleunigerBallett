@@ -139,7 +139,7 @@ tonemap shader.
 | `Resources/ShadersSlang/rasterizer/shadows/shadow_map.slang` | spirv |
 | `Resources/ShadersSlang/rasterizer/shadows/shadow_map_draw_textures.slang` | spirv |
 | `Resources/ShadersSlang/rasterizer/shadows/shadow_map_uniform_index.slang` | spirv |
-| `Resources/ShadersSlang/raytracing/occlusion_rays.slang` | spirv |
+| `Resources/ShadersSlang/raytracing/ray_query_occlusion.slang` | spirv |
 | `Resources/ShadersSlang/raytracing/ray_traced_bvh.slang` | spirv |
 | `Resources/ShadersSlang/raytracing/raytrace.rahit.slang` | spirv |
 | `Resources/ShadersSlang/raytracing/raytrace.rchit.slang` | spirv |

@@ -319,11 +319,11 @@ TEST(BuildIntegrity, TracedObjectIndexReadsTheInstanceCustomIndex)
          "InstanceID() may have regressed to InstanceIndex(), or the compiled .spv is stale (recompile "
          "with Build-SlangShaders.ps1)";
 
-    // A candidate reads both, as the instance tells a shared mesh's places apart; a hit needs the custom one alone.
+    // A candidate and a hit read both, as the instance tells a shared mesh's places apart; none reads the TLAS index alone.
     const std::size_t custom_index_count = custom_index_it == counts->end() ? 0 : custom_index_it->second;
     const auto instance_id_it = counts->find(kOpRayQueryGetIntersectionInstanceIdKHR);
     const std::size_t instance_id_count = (instance_id_it == counts->end()) ? 0 : instance_id_it->second;
-    EXPECT_LT(instance_id_count, custom_index_count)
+    EXPECT_LE(instance_id_count, custom_index_count)
       << path_tracing_spv.string()
       << ": an object index reads OpRayQueryGetIntersectionInstanceIdKHR, the TLAS instance index, instead of "
          "the host-written instanceCustomIndex";

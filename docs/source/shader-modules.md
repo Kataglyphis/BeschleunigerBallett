@@ -143,7 +143,7 @@ The Slang modules under `common/` that entry points import and never emit direct
 - `third_party/OxidANT/shaders/common/traced_occlusion.slang` — the deferred path's
   [traced shadows and AO](traced-occlusion.md): a pixel's rays to the sun's disk and into the sky behind an
   `IOcclusionScene` (`occlusion_found`), what it joins with the last frame's (`occlusion_joined`, `occlusion_kept`) and the
-  words both are packed in. The engine's rays are `Resources/ShadersSlang/raytracing/occlusion_rays.slang`, the WebGPU
+  words both are packed in. The engine's rays are `Resources/ShadersSlang/raytracing/ray_query_occlusion.slang`, the WebGPU
   renderer's `third_party/OxidANT/shaders/tracer/occlusion_rays.slang`. Both.
 - `third_party/OxidANT/shaders/common/specular_aa.slang` — specular anti-aliasing: the roughness that also spans the normals
   within a pixel (`roughness_over_pixel`), which the forward and geometry passes shade and store. Both.
@@ -300,7 +300,7 @@ The Slang modules under `common/` that entry points import and never emit direct
   pass, the sky, bloom and the tracer. Both.
 - `Resources/ShadersSlang/common/alpha_test.slang` — `alpha_lets_through`, whether a ray passes a glTF MASK or BLEND
   triangle. It runs in `raytrace.rahit.slang`'s any-hit shader, in
-  `commit_unmasked_candidates`, the ray-query candidate loop that `ray_queries.slang` and `occlusion_rays.slang`
+  `commit_unmasked_candidates`, the ray-query candidate loop that `ray_queries.slang` and `ray_query_occlusion.slang`
   run for want of an any-hit stage, and in `bvh_rays.slang`. Spirv only.
 - `third_party/OxidANT/shaders/common/volumetric_clouds.slang` — the volumetric clouds. It holds the noise volume's texel (`noise_volume_texel`), `cloud_unpack` of the SceneUBO's four
   cloud `vec4`s, the axis-aligned box test, density, the light's optical

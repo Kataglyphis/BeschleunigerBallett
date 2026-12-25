@@ -111,7 +111,7 @@
     },
     {
       "_comment": "The rays of the traced shadows and occlusion, before OxidANT's tracer/occlusion_passes.slang (SPIR-V only).",
-      "file": "raytracing/occlusion_rays.slang",
+      "file": "raytracing/ray_query_occlusion.slang",
       "entry": "occlusion_rays_main",
       "stage": "compute",
       "targets": [

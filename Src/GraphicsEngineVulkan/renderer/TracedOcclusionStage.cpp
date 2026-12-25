@@ -30,7 +30,7 @@ import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.shader_helper;
 
 namespace {
-// occlusion_passes.slang's set, and the scene that occlusion_rays.slang binds behind it.
+// occlusion_passes.slang's set, and the scene that ray_query_occlusion.slang binds behind it.
 constexpr uint32_t kUniformsBinding = 0;
 constexpr uint32_t kDepthBinding = 1;
 constexpr uint32_t kFoundBinding = 2;
@@ -154,7 +154,7 @@ void Kataglyphis::VulkanRendererInternals::TracedOcclusionStage::createPipelines
         pipeline = handles.pipeline;
     };
     const std::span<const vk::DescriptorSetLayout> own = std::span(layouts).last(1);
-    build("raytracing/occlusion_rays.occlusion_rays_main", layouts, raysLayout, raysPipeline);
+    build("raytracing/ray_query_occlusion.occlusion_rays_main", layouts, raysLayout, raysPipeline);
     build("tracer/occlusion_passes.cs_join", own, joinLayout, joinPipeline);
     build("tracer/occlusion_passes.cs_filter", own, filterLayout, filterPipeline);
 }

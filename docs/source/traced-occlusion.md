@@ -17,7 +17,7 @@ shader, which reads the cascades and SSAO. So SSAO runs beside the rays while th
 
 `TracedOcclusionStage` records between the G-buffer and the lighting, in eight compute steps:
 
-1. **Rays.** `Resources/ShadersSlang/raytracing/occlusion_rays.slang` starts from the G-buffer's depth. Each pixel casts
+1. **Rays.** `Resources/ShadersSlang/raytracing/ray_query_occlusion.slang` starts from the G-buffer's depth. Each pixel casts
    one ray to a point on the sun's disk and one into the sky above its surface ("Rays" casts up to eight of each). A MASK
    texel that is cut out lets the ray through. A sky ray that meets something hides light by the distance, with SSAO's own
    falloff.
