@@ -28,8 +28,9 @@ model and the place. A turn of the camera changes no level, and neither does tem
 - A place of a shared mesh has a level of its own. Neighbours at the same level share one instanced draw.
 - With [occlusion culling](occlusion-culling.md) the CPU picks the level of each record, and the GPU then decides which
   records to draw.
-- One view serves all passes of a frame: SSAO's prepass, the forward or G-buffer pass, the transparent meshes, the
-  wireframe and the [motion picture](post-processing.md#temporal-anti-aliasing). They must draw the same triangles.
+- One view serves all passes of a frame: SSAO's prepass, the forward or G-buffer pass, deferred's second draw of
+  clearcoat and sheen, the transparent meshes, the wireframe and the
+  [motion picture](post-processing.md#temporal-anti-aliasing). They must draw the same triangles.
 - The shadow maps, the ray-tracing structures and the path tracer's BVH keep every triangle.
 
 ## In the buffers

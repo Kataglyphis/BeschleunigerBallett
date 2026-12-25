@@ -173,6 +173,19 @@ struct EnginePathScene : ITracedScene
     {
         return float2(pc_ray.furnace_metallic, pc_ray.furnace_roughness);
     }
+    // No sky table here yet, so only a bounce finds what stands out in the sky.
+    uint sky_table_edge()
+    {
+        return 0u;
+    }
+    float4 sky_table_cell(uint index)
+    {
+        return float4(0.0);
+    }
+    float sky_table_yaw()
+    {
+        return 0.0;
+    }
 }
 
 [shader("compute")]

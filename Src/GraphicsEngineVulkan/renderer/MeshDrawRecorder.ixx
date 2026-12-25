@@ -196,6 +196,9 @@ MeshDrawStats walkSceneMeshes(vk::CommandBuffer commandBuffer,
     return stats;
 }
 
+/// Which of the meshes that are not BLEND recordSceneMeshDraws draws: all, or those deferred lights forward.
+enum class MeshChoice : std::uint8_t { All, Layered };
+
 /// The winding a model's front faces have on the screen, before a mesh's places or its pose reverse it.
 vk::FrontFace modelFrontFace(const glm::mat4 &modelMatrix);
 
@@ -249,7 +252,11 @@ MeshDrawStats recordSceneMeshDraws(vk::CommandBuffer commandBuffer,
   Kataglyphis::Scene *scene,
   const std::optional<FrustumPlanes> &cameraFrustum,
   const std::optional<LodView> &lod,
-  PushConstantRasterizer &pushConstant);
+  PushConstantRasterizer &pushConstant,
+  MeshChoice choice = MeshChoice::All);
+
+/// Whether MeshChoice::Layered would draw anything, wherever the camera looks.
+bool sceneHasLayeredMesh(Kataglyphis::Scene *scene);
 
 /// One glTF BLEND mesh the camera sees, or one place of a shared one, keyed for the back-to-front sort.
 struct BlendDraw

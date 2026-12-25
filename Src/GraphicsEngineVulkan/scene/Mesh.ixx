@@ -133,6 +133,9 @@ class Mesh
     /// stale the way a loader-set flag could.
     bool hasMaskedMaterial() const { return has_masked_material; };
 
+    /// Whether one of its triangles has a coat, a sheen or a stretched highlight, which deferred lights forward.
+    bool hasLayeredMaterial() const { return has_layered_material; }
+
     /// The textures its material names, as slots of the model's own; filled in only where a draw brings its own set.
     const DrawTextureSlots &getDrawTextureSlots() const { return draw_texture_slots; };
     /// Their set, which the model owns (Model::createDrawTextureSets); null where shaders index an array.
@@ -176,6 +179,9 @@ class Mesh
 
     // See hasMaskedMaterial().
     bool has_masked_material{ false };
+
+    // See hasLayeredMaterial().
+    bool has_layered_material{ false };
 
     DrawTextureSlots draw_texture_slots{};
     vk::DescriptorSet draw_texture_set{};

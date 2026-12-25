@@ -69,9 +69,8 @@ A playing clip restarts the mean on every frame ([Animation](animation.md)).
 
 Neither the bounce ray nor the NEE shadow ray traces `RAY_FLAG_FORCE_OPAQUE`.
 A ray query has no any-hit stage, so glTF MASK cut-outs are alpha-tested in
-the queries' one candidate loop, `commit_unmasked_candidates`
-(`Resources/ShadersSlang/common/ray_queries.slang`), via the `ray_hit_masked_out`
-helper shared with `Resources/ShadersSlang/raytracing/raytrace.rahit.slang` (`Resources/ShadersSlang/common/alpha_test.slang`).
+the queries' one candidate loop, `commit_unmasked_candidates`, via the `ray_hit_masked_out`
+helper shared with `Resources/ShadersSlang/raytracing/raytrace.rahit.slang` (both in `Resources/ShadersSlang/common/alpha_test.slang`).
 A candidate triangle is committed with `CommitNonOpaqueTriangleHit()` only when
 the test passes; not committing is the discard. The shadow ray keeps
 `RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH`: it ends the search at the first
@@ -172,11 +171,13 @@ first sample's index and let the chunk continue that stream.
   0.901 now. Until 2026-11 the kernel had no specular lobe, so a metal only
   lost its diffuse share and a glTF material at the default `metallicFactor`
   1 rendered black.
+- Clearcoat, sheen and anisotropy lie over that BRDF: `layered_direct` is `brdf_direct` for a material without them.
+  `traced_surface` fills the layers in, and the shared integrator picks a bounce among the coat, the fibres and the base.
 - **Next-event estimation**: two shadow rays per bounce, one toward a random point of the GUI directional
   light's disk (`drawn_sun_direction`; its middle, without a random number, at Size 0) and one toward a punctual light picked by what each would
   add unshadowed (resampled importance sampling over at most 16 candidates; past
   16 lights each stands for a stretch of them), weighted so the estimate stays
-  unbiased; an unoccluded light adds `throughput * brdf_direct(n, v, l, ..., radiance)`,
+  unbiased; an unoccluded light adds `throughput * layered_direct(n, v, l, ..., radiance)`,
   what forward shades for that hit before its shadows. NEE is the only
   connection to the GUI light; before it, the mode's sole light source was an
   accidental radiance-1 "white furnace" on miss.

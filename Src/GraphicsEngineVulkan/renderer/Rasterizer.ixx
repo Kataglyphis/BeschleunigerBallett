@@ -45,6 +45,13 @@ struct ColorSampleUses
     bool operator==(const ColorSampleUses &) const = default;
 };
 
+/// Deferred's pipeline for materials with layers, which the G-buffer has no room for: rasterizer.slang's forward shading
+/// in place of the lit pixel, wherever the mesh is what the G-buffer pass left in the depth.
+[[nodiscard]] vk::Pipeline buildLayeredScenePipeline(const std::shared_ptr<VulkanDevice> &device,
+  vk::PipelineLayout layout,
+  vk::Format color_format,
+  vk::Format depth_format);
+
 class Rasterizer
 {
   public:

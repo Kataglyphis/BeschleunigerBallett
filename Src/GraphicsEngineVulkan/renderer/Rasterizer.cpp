@@ -57,17 +57,27 @@ void Kataglyphis::VulkanRendererInternals::Rasterizer::init(const std::shared_pt
     depthResolvePass.init(device, depth_format, imageCount);
 }
 
-auto Kataglyphis::VulkanRendererInternals::buildTransparentScenePipeline(const std::shared_ptr<VulkanDevice> &device,
+namespace {
+// What draws a mesh with rasterizer.slang's forward shading over a picture that is there, never writing its depth.
+struct ForwardOverPicture
+{
+    const char *name;
+    vk::CompareOp depth_compare;
+    bool blends;
+    vk::SampleCountFlagBits samples;
+};
+
+vk::Pipeline buildForwardOverPicture(const std::shared_ptr<Kataglyphis::VulkanDevice> &device,
   vk::PipelineLayout layout,
   vk::Format color_format,
   vk::Format depth_format,
-  vk::SampleCountFlagBits samples) -> vk::Pipeline
+  const ForwardOverPicture &how)
 {
     // Relative path: the engine runs from the repo root.
     std::string const slang_spv_dir = "Resources/ShadersSlang/build/spirv/rasterizer/";
-    ShaderStagePair stages{ device,
+    Kataglyphis::ShaderStagePair stages{ device,
         slang_spv_dir + "rasterizer.vs_main.spv",
-        materialShaderPath(slang_spv_dir + "rasterizer.fs_main.spv", device->materialTextureIndexing()) };
+        Kataglyphis::materialShaderPath(slang_spv_dir + "rasterizer.fs_main.spv", device->materialTextureIndexing()) };
 
     vk::VertexInputBindingDescription binding_description;
     binding_description.binding = 0;
@@ -75,20 +85,41 @@ auto Kataglyphis::VulkanRendererInternals::buildTransparentScenePipeline(const s
     binding_description.inputRate = vk::VertexInputRate::eVertex;
     const auto attribute_descriptions = vertex::getVertexInputAttributeDesc();
 
-    PipelineBuilder pipeline_builder;
+    Kataglyphis::PipelineBuilder pipeline_builder;
     return pipeline_builder.setShaderStages({ stages.stages().begin(), stages.stages().end() })
       .setVertexInput({ binding_description }, { attribute_descriptions.begin(), attribute_descriptions.end() })
-      .setAlphaBlending(true)
+      .setAlphaBlending(how.blends)
       // Over the opaque pixels and the sky alike the result stays opaque.
-      .setCoverageAccumulation(true)
-      // Tested against the opaque depth, never written: a nearer translucent layer must not hide a farther one.
-      .setDepthCompareOp(kNearer)
+      .setCoverageAccumulation(how.blends)
+      .setDepthCompareOp(how.depth_compare)
       .setDepthWrite(false)
       .setDynamicCulling(true)
-      .setSampleCount(samples)
+      .setSampleCount(how.samples)
       .setRenderingFormats({ color_format }, depth_format)
-      .setDebugName("transparent")
+      .setDebugName(how.name)
       .build(device->getLogicalDevice(), layout, device->getPipelineCache());
+}
+}// namespace
+
+auto Kataglyphis::VulkanRendererInternals::buildTransparentScenePipeline(const std::shared_ptr<VulkanDevice> &device,
+  vk::PipelineLayout layout,
+  vk::Format color_format,
+  vk::Format depth_format,
+  vk::SampleCountFlagBits samples) -> vk::Pipeline
+{
+    // Tested against the opaque depth, never written: a nearer translucent layer must not hide a farther one.
+    return buildForwardOverPicture(
+      device, layout, color_format, depth_format, { "transparent", kNearer, true, samples });
+}
+
+auto Kataglyphis::VulkanRendererInternals::buildLayeredScenePipeline(const std::shared_ptr<VulkanDevice> &device,
+  vk::PipelineLayout layout,
+  vk::Format color_format,
+  vk::Format depth_format) -> vk::Pipeline
+{
+    // Level with the depth its own G-buffer draw left: every vertex Position is Invariant (shader-manifest.json).
+    return buildForwardOverPicture(
+      device, layout, color_format, depth_format, { "layered", kNearerOrLevel, false, vk::SampleCountFlagBits::e1 });
 }
 
 void Kataglyphis::VulkanRendererInternals::Rasterizer::shaderHotReload(

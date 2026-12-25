@@ -91,21 +91,20 @@ Loader:
   and the other ASTC footprints always decode until one has: `BlockSupport::samples` in OxidANT's `levels.rs` admits
   them, and the bridge's `GltfTextureFormat` and `ChainFormat` then need their tags. The bridge sits at its budget (63
   runtime packages on all five targets), so any new runtime crate needs a reviewed raise.
-- [b] `C++` **Restart on another adapter from the editor on a two-adapter host** (S; **waits for a host run**). CI
-  has llvmpipe alone, so no Use button was ever pressed. On a host with an integrated and a discrete GPU, or lavapipe
-  beside a GPU, the Renderer tab must list both, Use must close the window and the new process start on the other
-  device (`Selected Vulkan physical device:`) with the scene argument kept, on Windows (`CreateProcessW`) and Linux
-  (`posix_spawnp` of argv[0], also from the .deb's launcher); the status bar's Integrated GPU hint shows on the
-  integrated one.
-- [ ] `C++` **Switch the adapter in-process** (L: every GPU resource rebuilds). Use restarts the program; rebuilding the device, swapchain and
-  every GPU resource on another adapter would keep the scene and the editor's state, as neither renderer does yet.
+- [b] `C++` **Move to another adapter from the editor on a two-adapter host** (S; **waits for a host run**). CI has
+  llvmpipe alone, so no Use button was ever pressed and every tested move went to the same adapter. On a host with an
+  integrated and a discrete GPU, or lavapipe beside a GPU, the Renderer tab must list both. Use must keep the window, the
+  scene, the camera and the settings, and draw on the other device (`Drawing on` in the log). Try it both ways, on Windows and
+  Linux, with a KTX2 scene and while a clip plays. The status bar's Integrated GPU hint must come and go. The restart
+  (`CreateProcessW`, `posix_spawnp`) is only the way out of a double failure now and needs a forced one.
 - [b] `C++` **See the device-loss breadcrumbs on a marker GPU** (S, follows C10; **waits for a host run**). No CI
   device lists `VK_AMD_buffer_marker`, `VK_NV_device_diagnostic_checkpoints` or `VK_EXT_device_fault`, so the
   marker writes, their readback, the bottom-marker analysis and the fault query never ran. On the RX 9070 XT the
   startup line must read `breadcrumbs VK_AMD_buffer_marker`,
   `Integration.SimulatedDeviceLossLogsTheBreadcrumbsOfEachImagesLastFrameOnce` must log `from VK_AMD_buffer_marker`
   with `completed` frames, and `Invoke-SyncValidation.ps1` must stay free of SYNC-HAZARD and VUID with the markers
-  recorded. An env-gated endless loop in a compute pass would show a real `first unfinished` and the fault info.
+  recorded. An env-gated endless loop in a compute pass would show a real `first unfinished` and the fault info. The program
+  must then build the device again and draw on, which so far only a simulated loss showed.
 
 New in both:
 
@@ -172,13 +171,17 @@ New in both:
 - [b] `Shared` **HDR output on a real display** (S, plan N2; both renderers have it since 2026-12-24). Look at it on an
   HDR monitor under Windows and Linux: paper white, the peak and the editor's colours. HDR10 surfaces stay SDR.
 - [b] `Shared` **Preferences** (M, plan N6; saved views and flights are in).
-- [ ] `Shared` **KHR_materials extensions** (XL, plan N10; N1, ior and specular are in). The specular
-  textures wait for the texture ingest.
+- [ ] `Shared` **The rest of the KHR_materials extensions** (XL, plan N10; ior, specular, clearcoat, sheen and
+  anisotropy are in). Open: transmission, volume, iridescence and dispersion, and the textures of all of them, which
+  need slots of their own in the texture budget; a coat's normal map is one of these.
 - [ ] `Shared` **Editor scene tools: the inspectors and the outline** (L, plan N11). Picking, the handles and Rust's undo
   are in. Left: undo here, after the settings schema; an inspector for the picked part's material and one for the lights;
   an outline in place of the box.
-- [b] `Shared` **Ray-traced shadows and AO in the deferred raster path** (L, plan N14; after the TLAS
-  update; the denoiser is in).
+- [ ] `Rust` **Ray-traced shadows and AO in the WebGPU deferred path** (M, plan N14; the C++ engine has them since
+  2026-12-24). `traced_occlusion.slang` and `occlusion_passes.slang` are ready; missing are the rays' kernel over the
+  compute BVH, the pass, the picks in the editor and the goldens.
+- [ ] `C++` **Look at the traced shadows and AO on a real GPU** (S). Only llvmpipe has run them. Measure the
+  `TracedOcclusion` scope against `Shadow` and `Ssao`, and look at a moving camera and a playing clip.
 - [ ] `Shared` **Bent normals from the GTAO; SSR with Hi-Z pyramids** (M + L, plan N15; the GTAO is in; the
   pyramid would be a second `HiZPyramid`, of the nearest depths).
 - [b] `Shared` **GPU particles** (XL, plan N16; parked behind the P2 work). The Rust half first, as the

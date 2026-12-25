@@ -85,6 +85,7 @@ Mesh::Mesh(const std::shared_ptr<VulkanDevice> &in_device,
     }
 
     has_masked_material = Kataglyphis::blasGeometryNeedsAnyHit(materials);
+    has_layered_material = anyTriangleHasLayers(materialIndex, materials);
     if (device->materialTextureIndexing() == MaterialTextureIndexing::DrawSet) {
         draw_texture_slots = drawTextureSlots(materialIndex, materials);
         if (!drawsOneMaterial(materialIndex)) {

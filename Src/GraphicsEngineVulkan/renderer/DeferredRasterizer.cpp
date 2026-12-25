@@ -149,7 +149,7 @@ DeferredRasterizer::~DeferredRasterizer() { cleanUp(); }
 
 void DeferredRasterizer::destroyDerivedPipelines()
 {
-    for (vk::Pipeline *pipeline : { &transparentPipeline, &geometryPipelineIndirect }) {
+    for (vk::Pipeline *pipeline : { &transparentPipeline, &layeredPipeline, &geometryPipelineIndirect }) {
         if (*pipeline) { device->getLogicalDevice().destroyPipeline(*pipeline); }
         *pipeline = nullptr;
     }
@@ -193,6 +193,7 @@ void DeferredRasterizer::createPipelines(std::span<const vk::DescriptorSetLayout
     // BLEND has no G-buffer encoding: it is shaded forward over the lit result, as the Rust renderer does.
     transparentPipeline = buildTransparentScenePipeline(
       device, geometryPipelineLayout, FINAL_FORMAT, depth_format, vk::SampleCountFlagBits::e1);
+    layeredPipeline = buildLayeredScenePipeline(device, geometryPipelineLayout, FINAL_FORMAT, depth_format);
 
     // Lighting Pipeline (Slang-emitted SPIR-V)
     ShaderStagePair lightStages{
@@ -251,12 +252,13 @@ auto DeferredRasterizer::buildGeometryPipeline(bool indirect, const char *name) 
       .build(device->getLogicalDevice(), geometryPipelineLayout, device->getPipelineCache());
 }
 
-MeshDrawStats DeferredRasterizer::recordSkyAndTransparentPass(vk::CommandBuffer &commandBuffer,
+MeshDrawStats DeferredRasterizer::recordForwardPass(vk::CommandBuffer &commandBuffer,
   Kataglyphis::Texture &sceneColor,
   Kataglyphis::Scene *scene,
   std::span<const vk::DescriptorSet> descriptorSets,
   const std::vector<BlendDraw> &blend_draws,
-  const vk::Extent2D &extent,
+  const std::optional<FrustumPlanes> &cameraFrustum,
+  const std::optional<LodView> &lod,
   vk::ImageAspectFlags depth_aspect,
   const std::function<void(vk::CommandBuffer)> &drawSky,
   const std::function<void(vk::CommandBuffer)> &drawOver)
@@ -264,7 +266,7 @@ MeshDrawStats DeferredRasterizer::recordSkyAndTransparentPass(vk::CommandBuffer 
     const vk::Image offscreen_image = sceneColor.getImage();
     const vk::Image depth_image = depthBufferImage->getImage();
 
-    // The sky and BLEND go onto the lit colour; the depth the lighting pass sampled goes back to an attachment for the test.
+    // All of it goes onto the lit colour; the depth the lighting pass sampled goes back to an attachment for the test.
     const std::array<vk::ImageMemoryBarrier2, 2> to_blend = {
         buildImageMemoryBarrier(offscreen_image,
           vk::ImageLayout::eColorAttachmentOptimal,
@@ -296,9 +298,10 @@ MeshDrawStats DeferredRasterizer::recordSkyAndTransparentPass(vk::CommandBuffer 
       vk::AttachmentStoreOp::eStore,
       vk::ClearValue{});
     commandBuffer.beginRendering(buildRenderingInfo(
-      extent, std::span<const vk::RenderingAttachmentInfo>(&colour_attachment, 1), &depth_attachment));
+      targetExtent, std::span<const vk::RenderingAttachmentInfo>(&colour_attachment, 1), &depth_attachment));
 
-    setFullExtentViewportAndScissor(commandBuffer, extent);
+    setFullExtentViewportAndScissor(commandBuffer, targetExtent);
+    recordLayeredMeshes(commandBuffer, scene, descriptorSets, cameraFrustum, lod);
     // Where the lighting pass discarded, depth is still 1: there the sky fills in, under BLEND.
     if (drawSky) { drawSky(commandBuffer); }
     MeshDrawStats drawn{ 0, 0, 0, 0 };
@@ -324,6 +327,28 @@ MeshDrawStats DeferredRasterizer::recordSkyAndTransparentPass(vk::CommandBuffer 
         vk::AccessFlagBits2::eShaderSampledRead,
         depth_aspect));
     return drawn;
+}
+
+void DeferredRasterizer::recordLayeredMeshes(vk::CommandBuffer commandBuffer,
+  Kataglyphis::Scene *scene,
+  std::span<const vk::DescriptorSet> descriptorSets,
+  const std::optional<FrustumPlanes> &cameraFrustum,
+  const std::optional<LodView> &lod)
+{
+    if (!sceneHasLayeredMesh(scene)) { return; }
+    commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, layeredPipeline);
+    commandBuffer.bindDescriptorSets(
+      vk::PipelineBindPoint::eGraphics, geometryPipelineLayout, 0, 1, &descriptorSets[0], 0, nullptr);
+    // The geometry pass has counted these meshes, not their second draw.
+    const MeshDrawStats draw_stats = recordSceneMeshDraws(commandBuffer,
+      geometryPipelineLayout,
+      vk::ShaderStageFlagBits::eAll,
+      scene,
+      cameraFrustum,
+      lod,
+      pushConstant,
+      MeshChoice::Layered);
+    drawCalls += draw_stats.calls;
 }
 
 void DeferredRasterizer::recordCommands(vk::CommandBuffer &commandBuffer,
@@ -525,8 +550,16 @@ void DeferredRasterizer::recordCommands(vk::CommandBuffer &commandBuffer,
 
     const std::vector<BlendDraw> blend_draws =
       underWireframe ? std::vector<BlendDraw>{} : collectBlendDraws(scene, cameraFrustum, lod, eye);
-    const MeshDrawStats blended = recordSkyAndTransparentPass(
-      commandBuffer, sceneColor, scene, descriptorSets, blend_draws, targetExtent, depth_aspect, drawSky, drawOver);
+    const MeshDrawStats blended = recordForwardPass(commandBuffer,
+      sceneColor,
+      scene,
+      descriptorSets,
+      blend_draws,
+      cameraFrustum,
+      lod,
+      depth_aspect,
+      drawSky,
+      drawOver);
     meshesDrawn += blended.drawn;
     drawCalls += blended.calls;
     trianglesDrawn += blended.triangles;

@@ -251,6 +251,35 @@ void nameAdapterEntries(std::span<AdapterEntry> adapters);
   const std::optional<std::string> &name,
   GpuSelectionMode mode) -> std::optional<AdapterChoice>;
 
+// The adapter a relaunch name means: where it is listed, or why it cannot be had.
+struct NamedAdapter
+{
+    std::optional<std::size_t> index;
+    std::string refusal;
+};
+
+// What Use moves to: the card somebody pressed and never another, so one that went away is not replaced silently.
+inline auto namedAdapter(std::span<const AdapterEntry> adapters, std::string_view relaunchName) -> NamedAdapter
+{
+    const std::optional<AdapterChoice> choice =
+      chooseAdapter(adapters, std::string(relaunchName), GpuSelectionMode::Auto);
+    // A saved name may also mean another card by a part of its label or an identical one; a pressed row may not.
+    if (choice.has_value() && !choice->unmatchedRequest && !choice->standIn
+        && relaunchName.starts_with(adapterEntryLabel(adapters[choice->index].label))) {
+        return { .index = choice->index, .refusal = {} };
+    }
+    const auto listed = std::ranges::find_if(
+      adapters, [relaunchName](const AdapterEntry &entry) { return entry.relaunchName == relaunchName; });
+    if (listed == adapters.end() || listed->usable()) {
+        return { .index = std::nullopt, .refusal = "it is not listed any more" };
+    }
+    return { .index = std::nullopt, .refusal = "the renderer cannot use it: " + listed->unusableReason };
+}
+
+// The editor's error notice after a move that did not happen.
+inline auto adapterRefusedText(std::string_view adapter, std::string_view reason) -> std::string
+{ return "Could not switch to " + std::string(adapter) + ": " + std::string(reason); }
+
 // The status bar's word beside the adapter and the tooltip that explains it.
 struct AdapterHint
 {
@@ -258,13 +287,13 @@ struct AdapterHint
     const char *tooltip;
 };
 
-// Rust's NATIVE_INTEGRATED; a function, since Sphinx's C++ parser rejects this initializer in the API docs.
+// Rust's NATIVE_INTEGRATED, but Use restarts nothing; a function, as Sphinx's C++ parser rejects this initializer.
 constexpr auto nativeIntegratedHint() -> AdapterHint
 {
     return { .text = "Integrated GPU",
         .tooltip =
-          "A discrete GPU is available: Renderer > Adapter > Use restarts the viewer on it, as does --adapter "
-          "<name> or KATAGLYPHIS_ADAPTER=<name>." };
+          "A discrete GPU is available: Renderer > Adapter > Use switches to it, and --adapter <name> or "
+          "KATAGLYPHIS_ADAPTER=<name> starts on it." };
 }
 
 // Rust's native hint: on an integrated adapter while a usable discrete one is listed.

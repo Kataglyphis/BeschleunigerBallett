@@ -547,19 +547,6 @@ std::vector<float> capture_at(EngineHarness &harness, DrawnMode mode, const Anim
     return harness.capture_hdr_frame(width, height);
 }
 
-// The share of pixels whose radiance is further apart than a rounded vertex or a shadow texel's edge moves it.
-double differing_share(const std::vector<float> &a, const std::vector<float> &b)
-{
-    if (a.empty() || a.size() != b.size()) { return 1.0; }
-    std::size_t differing = 0;
-    for (std::size_t i = 0; i + 3U < a.size(); i += 4U) {
-        const float x = a[i] + a[i + 1U] + a[i + 2U];
-        const float y = b[i] + b[i + 1U] + b[i + 2U];
-        if (std::abs(x - y) > 0.05F * std::max({ x, y, 0.1F })) { ++differing; }
-    }
-    return static_cast<double>(differing) / static_cast<double>(a.size() / 4U);
-}
-
 // How far two pictures lie apart as the display shows them, over all pixels.
 double shown_distance(const std::vector<float> &a, const std::vector<float> &b)
 {
@@ -929,6 +916,36 @@ TEST(GoldenRender, MeshesSharedByTheirPlacesDrawAsTheirCopiesInEveryMode)
     EXPECT_EQ(validation_errors.errorCount(), 0) << "a shared mesh's draws or builds logged an error";
 }
 
+// Each place is an instance of the TLAS. The sun is a point here, so its traced shadows hold no noise to compare.
+TEST(GoldenRender, PlacesCastTheTracedShadowsOfTheirCopies)
+{
+    SKIP_WITHOUT_GPU();
+    const ScopedModelOverride scene(instanced_props().c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    if (!harness.renderer->supportsHardwareRaytracing()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
+    look_at_the_props(harness);
+    harness.settings.renderer.traced_shadows = true;
+    auto &shadows = harness.settings.scene.shadows_enabled;
+    ScopedValidationErrorCounter validation_errors;
+    const auto capture = [&](bool shadowed) {
+        shadows = shadowed;
+        return capture_at(harness, DrawnMode::Deferred, kPosed);
+    };
+    const std::vector<float> shared = capture(true);
+    const std::vector<float> unshadowed = capture(false);
+    shadows = true;
+    replace_scene(harness, Kataglyphis::TestSupport::oxidantGltfFixture("copied_props.gltf"), false);
+    const std::vector<float> copied = capture(true);
+    const double in_shadow = differing_share(shared, unshadowed);
+    const double off = differing_share(shared, copied);
+    GTEST_LOG_(INFO) << in_shadow << " of the pixels are in shadow, " << off << " differ from the copies'";
+    EXPECT_GT(in_shadow, 0.01) << "no place's shadow is in view; the test measures nothing";
+    EXPECT_LT(off, 0.004) << "a place casts another shadow than its copy";
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
+    EXPECT_EQ(validation_errors.errorCount(), 0) << "the traced shadows logged an error";
+}
+
 // 1089 places are past what one vkCmdUpdateBuffer holds (1024 instances), so the move takes two.
 TEST(GoldenRender, AMeshOfManyPlacesIsStoredBuiltAndDrawnOnce)
 {
@@ -1199,6 +1216,14 @@ TEST(GoldenRender, OnlyATracedFrameUpdatesThePosedMeshsBlas)
     EXPECT_EQ(structures.getTlasUpdateCount(), top_updates + 3U) << "a pose left the TLAS's boxes behind";
     EXPECT_EQ(structures.getInstanceRewriteCount() - structures.getBlasCompactionCount(), rewrites)
       << "a pose, which moves no place, wrote the instances";
+    // A deferred frame's rays to the sun and the sky meet the posed meshes too.
+    draw_at(DrawnMode::Deferred, 0.5F);
+    EXPECT_EQ(structures.getBlasUpdateCount(), updates + 3U) << "a frame that traces nothing updated the BLAS";
+    harness.settings.renderer.traced_shadows = true;
+    draw_at(DrawnMode::Deferred, 0.5F);
+    EXPECT_EQ(structures.getBlasUpdateCount(), updates + 4U) << "traced shadows fall from an older pose";
+    draw_at(DrawnMode::Deferred, 0.6F);
+    EXPECT_EQ(structures.getBlasUpdateCount(), updates + 5U) << "traced shadows fall from an older pose";
     EXPECT_FALSE(harness.renderer->hasDeviceLost());
     EXPECT_EQ(validation_errors.errorCount(), 0) << "updating the posed BLAS logged a validation error";
 }
@@ -1430,6 +1455,10 @@ TEST(GoldenRender, GuiInputSweepNeverCrashesOrLosesTheDevice)
         r.pathTracingDenoise = rng.ub();
         r.fxaaMode = static_cast<FxaaMode>(rng.ui(0, 2));
         r.temporal_aa = rng.ub();
+        r.traced_shadows = rng.ub();
+        r.traced_ao = rng.ub();
+        r.traced_rays_per_pixel = rng.ui(1, 8);
+        r.ssao_strength = rng.uf(0.0F, 1.0F);
         r.occlusion_culling_enabled = rng.ub();
         r.lod_enabled = !r.lod_enabled;
         r.msaaMode = rng.ub() ? MsaaMode::Four : MsaaMode::Off;

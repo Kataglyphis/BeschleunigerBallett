@@ -138,6 +138,7 @@ tonemap shader.
 | `Resources/ShadersSlang/rasterizer/shadows/shadow_map.slang` | spirv |
 | `Resources/ShadersSlang/rasterizer/shadows/shadow_map_draw_textures.slang` | spirv |
 | `Resources/ShadersSlang/rasterizer/shadows/shadow_map_uniform_index.slang` | spirv |
+| `Resources/ShadersSlang/raytracing/occlusion_rays.slang` | spirv |
 | `Resources/ShadersSlang/raytracing/ray_traced_bvh.slang` | spirv |
 | `Resources/ShadersSlang/raytracing/raytrace.rahit.slang` | spirv |
 | `Resources/ShadersSlang/raytracing/raytrace.rchit.slang` | spirv |
@@ -150,6 +151,7 @@ tonemap shader.
 | `third_party/OxidANT/shaders/tex_quad/tex_quad.slang` | wgsl |
 | `third_party/OxidANT/shaders/tonemap/tonemap.slang` | wgsl |
 | `third_party/OxidANT/shaders/tracer/denoise_passes.slang` | both |
+| `third_party/OxidANT/shaders/tracer/occlusion_passes.slang` | spirv |
 | `third_party/OxidANT/shaders/tracer/trace_debug.slang` | wgsl |
 | `third_party/OxidANT/shaders/tracer/trace_resolve.slang` | wgsl |
 | `third_party/OxidANT/shaders/tracer/traced.slang` | wgsl |
@@ -256,7 +258,9 @@ so a module that only its vector kernel imports still shows both targets.
 | `third_party/OxidANT/shaders/common/shadow_pcf.slang` | both |
 | `Resources/ShadersSlang/common/shared_constants.slang` | spirv |
 | `third_party/OxidANT/shaders/common/sheen.slang` | both |
+| `third_party/OxidANT/shaders/common/skin_stream.slang` | both |
 | `third_party/OxidANT/shaders/common/sky_model.slang` | both |
+| `third_party/OxidANT/shaders/common/sky_table.slang` | both |
 | `third_party/OxidANT/shaders/common/sky_view.slang` | both |
 | `third_party/OxidANT/shaders/common/sky_visibility.slang` | both |
 | `third_party/OxidANT/shaders/common/soft_shadow.slang` | both |
@@ -269,6 +273,7 @@ so a module that only its vector kernel imports still shows both targets.
 | `third_party/OxidANT/shaders/common/tonemappers.slang` | both |
 | `third_party/OxidANT/shaders/common/trace_constants.slang` | both |
 | `Resources/ShadersSlang/common/traced_hit.slang` | spirv |
+| `third_party/OxidANT/shaders/common/traced_occlusion.slang` | both |
 | `Resources/ShadersSlang/common/uv1_slots.slang` | spirv |
 | `third_party/OxidANT/shaders/common/vertex_pose.slang` | both |
 | `third_party/OxidANT/shaders/common/volumetric_clouds.slang` | both |
@@ -290,6 +295,7 @@ and `Vertex`.
 | UV sets beyond TEXCOORD_0 | `uv_set_mask`'s five bits become `ObjMaterial::uv1SlotMask`; `TEXCOORD_1` lands in `Vertex::texture_coords1` (a copy of TEXCOORD_0 when absent) | `uv_set_bit` reads each slot's `texCoord`, which `KHR_texture_transform`'s `texCoord` overrides, into `uv_set_mask`; TEXCOORD_2+ warns and samples TEXCOORD_0; `tangent_uv_set` follows the normal texture | Parity for the five slots both read, the shadow passes included (C++'s `shadow_map.slang` takes TEXCOORD_1 at location 5). |
 | `KHR_materials_unlit` | the flat material's `unlit` becomes `ObjMaterial::unlit`, honoured in all four shading paths (`rasterizer.slang`, `deferred.slang`, `raytrace.rchit.slang`, `path_tracing.slang`) | reads `material.unlit()` into `CpuMaterial::unlit` | Parity: both loaders and every shading path on both sides treat the extension identically. |
 | `occlusionTexture` + `occlusionStrength` | the flat material carries it as a linear slot with its strength and transform (`ObjMaterial::occlusionTextureID`, `occlusionStrength`, `occlusion_uv_transform_row0`/`_row1`, uv1 bit 4); `resolved_occlusion()` scales the ambient term only, in forward, in deferred (through the G-buffer's albedo alpha) and in `raytrace.rchit.slang` | reads `occlusion_texture()`/`occlusion_strength` into `CpuMaterial::occlusion_texture`/`occlusion_strength` | Parity: both take `gltf_material.slang`'s `material_occlusion()` and scale `ambient.slang`'s `sky_ambient()` by it; neither path tracer reads it, as both gather their indirect light. |
+| `KHR_materials_clearcoat`, `_sheen`, `_anisotropy` | the flat material's rows become `ObjMaterial::lobes` and `sheen`; `traced_hit.slang` and `rasterizer.slang` make them `surface_lighting.slang`'s `SurfaceLayers`. Deferred lights such a mesh as a plain one, then draws it again with forward's shader where it is in front | reads the three extensions into `CpuMaterial::layers`; deferred draws it again too | Parity: `layered_brdf.slang` shades them in all modes of both renderers. Neither reads the extensions' textures. |
 | Per-slot `KHR_texture_transform` | the flat material gives every slot its own transform (`uv_transform_row0`/`_row1`, `normal_uv_transform_row0`/`_row1`, `metallic_roughness_uv_transform_row0`/`_row1`, `emissive_uv_transform_row0`/`_row1`, `occlusion_uv_transform_row0`/`_row1`) | the same five slots | Parity. |
 | `alphaMode` `BLEND` | the flat model sets `ObjMaterial::alphaMode` to `ALPHA_BLEND` and `MeshRange::alphaBlended`; forward and deferred skip the mesh, then draw it last, farthest first by its bounds centre's distance to the eye, src-alpha blended with depth test on and writes off (deferred shades it forward after the lighting pass); the tracers render it opaque | `AlphaMode::Blend` drives the same sorted pass (the `alpha_blend` primitive flag and its distance sort), forward and deferred; the tracer carries `ALPHA_BLEND` but shades it opaque too | Parity in raster. Neither renderer sorts within a mesh, so a self-overlapping BLEND mesh composites in index order. |
 | Roughness default when `Pr` is unauthored (OBJ path) | OxidANT's one OBJ reader (`kataglyphis_assets::obj`, `material.rs`) sets `ObjMaterial::roughness` from `Ns` through `roughness_factor()`'s `sqrt(2/(Ns+2))` curve, clamped `[0.045, 1.0]`; without `Pr` and `Ns` it is 1 (owner, 2026-11-19) | the same reader, through the glTF it writes | Parity: one rule for both renderers. |
@@ -349,6 +355,8 @@ being rediscovered one field at a time:
 | `occlusion_uv_transform_row0` | `resolved_occlusion()` | `resolved_occlusion()` | `resolved_occlusion_lod0()` | not read — see `occlusionTextureID` | not read — no lighting |
 | `occlusion_uv_transform_row1` | `resolved_occlusion()` | `resolved_occlusion()` | `resolved_occlusion_lod0()` | not read — see `occlusionTextureID` | not read — no lighting |
 | `dielectric` | `material.dielectric` | `material.dielectric`, over the G-buffer's fourth target | `material.dielectric` | `material.dielectric` | not read — no lighting |
+| `lobes` | `material_layers()` | not read — the G-buffer is full, so `rasterizer.slang` draws a mesh with layers again after the lighting pass | `material_layers()` | `material_layers()` | not read — no lighting |
+| `sheen` | `material_layers()` | not read — see `lobes` | `material_layers()` | `material_layers()` | not read — no lighting |
 
 ## Beyond shaders
 

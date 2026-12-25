@@ -98,14 +98,17 @@ void put_ball_in_mesh(nlohmann::json &gltf, std::size_t mesh)
 nlohmann::json placed_ball(const glm::vec3 &centre, const glm::vec3 &scale)
 { return { { "translation", { centre.x, centre.y, centre.z } }, { "scale", { scale.x, scale.y, scale.z } } }; }
 
-// One white ball, whatever lights it, at each of the places.
-std::optional<GltfVariant> write_balls(const char *file_name, const std::vector<nlohmann::json> &places)
+// One ball at each of the places, white whatever lights it unless `material` says otherwise.
+std::optional<GltfVariant> write_balls(const char *file_name,
+  const std::vector<nlohmann::json> &places,
+  const nlohmann::json &material = unlit_material(glm::dvec4(1.0)))
 {
-    return write_gltf_variant(EMISSIVE_CARD_MODEL, file_name, [&places](auto &gltf) {
-        gltf["extensionsUsed"] = nlohmann::json::array({ "KHR_materials_unlit" });
+    return write_gltf_variant(EMISSIVE_CARD_MODEL, file_name, [&](auto &gltf) {
+        gltf["extensionsUsed"] = nlohmann::json::array();
+        for (const auto &[name, unused] : material["extensions"].items()) { gltf["extensionsUsed"].push_back(name); }
         std::vector<std::pair<std::size_t, nlohmann::json>> nodes;
         for (const nlohmann::json &place : places) { nodes.emplace_back(0U, place); }
-        make_card_scene(gltf, { unlit_material(glm::dvec4(1.0)) }, nodes);
+        make_card_scene(gltf, { material }, nodes);
         put_ball_in_mesh(gltf, 0U);
     });
 }
@@ -340,6 +343,54 @@ TEST(GoldenRender, TheWireframeShowsTheEdgesOfTheLevelDrawn)
         EXPECT_LT(static_cast<double>(brightness(drawn)), 0.9 * static_cast<double>(brightness(whole)))
           << "the level's faces carry the whole mesh's edges";
     }
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
+    EXPECT_EQ(validation.errorCount(), 0);
+}
+
+// The G-buffer holds no sheen, so deferred draws such a mesh again, against the depth of the level it drew before.
+TEST(GoldenRender, DeferredDrawsAFarMeshsSheenOverTheSameLevel)
+{
+    SKIP_WITHOUT_GPU();
+
+    // Black but for the sheen, so a pixel that loses it is black.
+    nlohmann::json cloth;
+    cloth["pbrMetallicRoughness"] = { { "baseColorFactor", { 0.0, 0.0, 0.0, 1.0 } }, { "metallicFactor", 0.0 } };
+    cloth["extensions"]["KHR_materials_specular"] = { { "specularFactor", 0.0 } };
+    cloth["extensions"]["KHR_materials_sheen"] = { { "sheenColorFactor", { 1.0, 1.0, 1.0 } },
+        { "sheenRoughnessFactor", 0.8 } };
+    const auto ball =
+      write_balls("kataglyphis_lod_sheen.gltf", { placed_ball(glm::vec3(0.0F), glm::vec3(1.0F)) }, cloth);
+    ASSERT_TRUE(ball.has_value()) << "could not write the ball";
+    const std::string ball_path = ball->string();
+    const ScopedModelOverride model_override(ball_path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    load_with_levels(harness, ball_path);
+    const ScopedValidationErrorCounter validation;
+    set_sun(harness.settings.scene, glm::normalize(glm::vec3(0.4F, 0.5F, 0.8F)));
+    const Mesh &mesh = *harness.scene->findMesh(0, 0);
+    ASSERT_FALSE(mesh.getLevelErrors().empty());
+    const float focal = look_ahead_from(harness, glm::vec3(0.0F)).focalPx;
+    look_ahead_from(harness, glm::vec3(0.0F, 0.0F, 1.0F + 1.01F * mesh.getLevelErrors()[0] * focal));
+
+    const auto drawn_by = [&harness, &mesh](const RasterPath &path) {
+        draw_by(harness, path);
+        std::vector<uint8_t> frame = frame_with(harness, true);
+        EXPECT_EQ(harness.feedback.visibility.mesh_triangles, mesh.getSlice(1).indexCount / 3U) << path.name;
+        return frame;
+    };
+    const std::vector<uint8_t> forward = drawn_by(RASTER_PATHS.front());
+    const std::vector<uint8_t> deferred = drawn_by(RASTER_PATHS.back());
+    ASSERT_EQ(forward.size(), deferred.size());
+    std::size_t shown = 0;
+    std::size_t apart = 0;
+    for (std::size_t pixel = 0; pixel < forward.size() / 4U; ++pixel) {
+        shown += forward[pixel * 4U] > 20U ? 1U : 0U;
+        apart += channel_delta(forward, deferred, pixel) > 2 ? 1U : 0U;
+    }
+    GTEST_LOG_(INFO) << apart << " of " << shown << " pixels with a sheen differ";
+    EXPECT_GT(shown, 500U) << "no sheen to compare";
+    EXPECT_LT(apart, shown / 100U) << "the sheen is another level's than the depth below it";
     EXPECT_FALSE(harness.renderer->hasDeviceLost());
     EXPECT_EQ(validation.errorCount(), 0);
 }

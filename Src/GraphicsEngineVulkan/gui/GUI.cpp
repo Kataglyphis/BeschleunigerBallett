@@ -140,8 +140,8 @@ struct GUI::StudioState
     std::string oxidantVersion;
     std::uint32_t apiVersion = 0;
     bool cpuDevice = false;
-    // The relaunch name set by the Renderer tab's Use; App::run hands it to main, which starts the program again on it.
-    std::string restartAdapter;
+    // The relaunch name set by the Renderer tab's Use, until RendererHost takes it.
+    std::string adapterRequest;
     ImGuiTextFilter modelFilter;
 
     void resetLayout()
@@ -180,6 +180,7 @@ using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxPaperWhite;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxPeak;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxSsaoRadius;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxSsaoStrength;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxTracedRaysPerPixel;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMinSsaoRadius;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMinAutoExposureSpeed;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMinExposureEv;
@@ -201,6 +202,8 @@ constexpr const char *kRepositoryUrl = "https://github.com/Kataglyphis/Beschleun
 
 constexpr std::array<const char *, 3> kRenderModeLabels = { "Raster", "Ray traced", "Path traced" };
 constexpr std::array<const char *, 2> kRasterPathLabels = { "Forward", "Deferred" };
+constexpr std::array<const char *, 2> kShadowSourceLabels = { "Maps", "Traced" };
+constexpr std::array<const char *, 2> kOcclusionSourceLabels = { "GTAO", "Traced" };
 
 // A saved view's mode as the Renderer tab names it.
 constexpr auto viewModeLabel(Kataglyphis::ViewMode mode) -> const char *
@@ -336,6 +339,13 @@ void mutedText(const char *text)
     ImGui::PushStyleColor(ImGuiCol_Text, studio_palette::kTextMuted);
     ImGui::TextUnformatted(text);
     ImGui::PopStyleColor();
+}
+
+// Two ways to the same share of the light, the second by rays.
+void tracedPick(const char *id, bool &traced, std::span<const char *const> labels)
+{
+    int pick = traced ? 1 : 0;
+    if (studioSegmented(id, &pick, labels, {}, -1.0F)) { traced = pick == 1; }
 }
 
 void mutedWrappedText(const char *text)
@@ -573,7 +583,8 @@ void GUI::initializeVulkanContext(const std::shared_ptr<VulkanDevice> &vulkan_de
 {
     this->device = vulkan_device;
 
-    create_gui_context(window, instance, post_color_format, image_count);
+    if (ImGui::GetCurrentContext() == nullptr) { create_gui_context(); }
+    create_vulkan_backend(instance, post_color_format, image_count);
 }
 
 void GUI::setUserSelectionForRRT(bool rrtCapabilitiesAvailable)
@@ -1299,7 +1310,14 @@ void GUI::renderLightInspector()
 
     sectionHeader("SHADOWS", "##shadows_enabled", &guiSceneSharedVars.shadows_enabled);
     studioBeginDisabled(!guiSceneSharedVars.shadows_enabled);
+    const char *no_rays = tracedOcclusionHint(
+      rendererFeedback.offersTracedOcclusion, displayedRenderMode(), guiRendererSharedVars.rasterizationMode);
     if (beginStudioProperties("##shadows", propertyLabelWidth())) {
+        studioBeginDisabled(no_rays != nullptr);
+        studioPropertyLabel(
+          "Shadows", "The sun's, from the maps below or by rays to its disk; glass, fog and lamps keep their maps");
+        tracedPick("##shadow_source", guiRendererSharedVars.traced_shadows, kShadowSourceLabels);
+        studioEndDisabled();
         studioPropertyLabel("Resolution", "Texels per side of each cascade's map");
         int resolution = guiSceneSharedVars.shadow_map_res_index;
         if (studioSegmented("##resolution",
@@ -1341,11 +1359,14 @@ void GUI::renderLightInspector()
         studioPropertyLabel("Split lambda", "0 splits the cascades evenly, 1 logarithmically");
         studioSlider(
           "##split_lambda", &guiSceneSharedVars.cascade_split_lambda, kMinUnitSetting, kMaxUnitSetting, "%.2f");
+        studioBeginDisabled(no_rays == nullptr && guiRendererSharedVars.traced_shadows);
         studioPropertyLabel("Contact",
           "Shadows where things touch, from the depth: how far off a caster may stand, in scene units; 0 draws none");
         studioSlider("##contact", &guiSceneSharedVars.contact_shadow_length, kMinUnitSetting, kMaxUnitSetting, "%.2f");
+        studioEndDisabled();
         endStudioProperties();
     }
+    if (no_rays != nullptr) { mutedWrappedText(no_rays); }
     studioEndDisabled();
 
     sectionHeader("LIGHT SHADOWS", "##punctual_shadows_enabled", &guiSceneSharedVars.punctual_shadows_enabled);
@@ -1729,6 +1750,17 @@ void GUI::renderRenderInspector()
         studioBeginDisabled(guiRendererSharedVars.ssao_strength <= 0.0F);
         studioPropertyLabel("SSAO radius", "How far away an occluder still darkens a surface, in scene units");
         studioSlider("##ssao_radius", &guiRendererSharedVars.ssao_radius, kMinSsaoRadius, kMaxSsaoRadius, "%.2f");
+        const char *no_rays =
+          tracedOcclusionHint(rendererFeedback.offersTracedOcclusion, mode, guiRendererSharedVars.rasterizationMode);
+        studioBeginDisabled(no_rays != nullptr);
+        studioPropertyLabel("AO", no_rays != nullptr ? no_rays : "From the depth buffer, or by rays into the scene");
+        tracedPick("##occlusion_source", guiRendererSharedVars.traced_ao, kOcclusionSourceLabels);
+        studioEndDisabled();
+        studioEndDisabled();
+        studioBeginDisabled(
+          no_rays != nullptr || !(guiRendererSharedVars.traced_shadows || guiRendererSharedVars.traced_ao));
+        studioPropertyLabel("Rays", "What a pixel casts a frame for traced shadows, and again for traced AO");
+        studioSlider("##traced_rays", &guiRendererSharedVars.traced_rays_per_pixel, 1, kMaxTracedRaysPerPixel);
         studioEndDisabled();
         studioBeginDisabled(guiRendererSharedVars.auto_exposure);
         studioPropertyLabel("Exposure", "In stops; auto exposure overrides it");
@@ -1904,7 +1936,7 @@ void GUI::renderDebugLineRows()
     if (sets != 0 && displayedRenderMode() != 0) { mutedWrappedText("The traced modes show no lines."); }
 }
 
-// Rust's ADAPTER section, every physical device listed: Use restarts the program on one, as Rust's viewer does.
+// Rust's ADAPTER section, every physical device listed; Use moves the renderer to one, where Rust's viewer restarts.
 void GUI::renderAdapterRows()
 {
     sectionHeader("ADAPTER");
@@ -1926,14 +1958,11 @@ void GUI::renderAdapterRows()
             mutedText("In use");
         } else {
             studioBeginDisabled(!entry.usable());
-            if (ImGui::Button("Use")) {
-                studio->restartAdapter = entry.relaunchName;
-                glfwSetWindowShouldClose(window->get_window(), GLFW_TRUE);
-            }
+            if (ImGui::Button("Use")) { studio->adapterRequest = entry.relaunchName; }
             studioEndDisabled();
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled)) {
                 ImGui::SetTooltip(
-                  "%s", entry.usable() ? "Restarts the viewer on this adapter" : "The renderer cannot use it");
+                  "%s", entry.usable() ? "Moves the renderer to this adapter" : "The renderer cannot use it");
             }
         }
         ImGui::SameLine();
@@ -1948,7 +1977,7 @@ void GUI::renderAdapterRows()
     }
 }
 
-auto GUI::restartAdapter() const -> const std::string & { return studio->restartAdapter; }
+auto GUI::takeAdapterRequest() -> std::string { return std::exchange(studio->adapterRequest, {}); }
 
 auto GUI::drawnNotice() const -> std::string_view { return studio->drawnNotice; }
 
@@ -2240,14 +2269,19 @@ void GUI::renderFloatingWindows()
     }
 }
 
+void GUI::detachRenderer()
+{
+    if (!device) { return; }
+    // ImGui keeps its atlas's pixels and uploads them again in the next backend's first frame.
+    ImGui_ImplVulkan_Shutdown();
+    device->getLogicalDevice().destroyDescriptorPool(gui_descriptor_pool);
+    gui_descriptor_pool = nullptr;
+    device.reset();
+}
+
 void GUI::cleanUp()
 {
-    if (device) {
-        ImGui_ImplVulkan_Shutdown();
-        device->getLogicalDevice().destroyDescriptorPool(gui_descriptor_pool);
-        gui_descriptor_pool = nullptr;
-        device.reset();
-    }
+    detachRenderer();
     // Runs even without a device, or a device-lost shutdown leaks the ImGui context; the guard keeps it idempotent.
     if (ImGui::GetCurrentContext() != nullptr) {
         ImGui_ImplGlfw_Shutdown();
@@ -2255,10 +2289,7 @@ void GUI::cleanUp()
     }
 }
 
-void GUI::create_gui_context(Window *frontend_window,
-  const vk::Instance &instance,
-  vk::Format post_color_format,
-  uint32_t image_count)
+void GUI::create_gui_context()
 {
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
@@ -2273,14 +2304,17 @@ void GUI::create_gui_context(Window *frontend_window,
     studio->fonts = Kataglyphis::Frontend::configureKataglyphisImGuiFonts(io);
     // render() rescales the theme on its first frame, once the window's content scale is known.
     Kataglyphis::Frontend::applyKataglyphisImGuiDarkTheme();
+    studio->oxidantVersion = Kataglyphis::oxidantVersion();
 
+    ImGui_ImplGlfw_InitForVulkan(window->get_window(), false);
+}
+
+void GUI::create_vulkan_backend(const vk::Instance &instance, vk::Format post_color_format, uint32_t image_count)
+{
     const vk::PhysicalDeviceProperties properties = device->getPhysicalDevice().getProperties();
     studio->deviceName = std::string(properties.deviceName.data());
-    studio->oxidantVersion = Kataglyphis::oxidantVersion();
     studio->apiVersion = properties.apiVersion;
     studio->cpuDevice = properties.deviceType == vk::PhysicalDeviceType::eCpu;
-
-    ImGui_ImplGlfw_InitForVulkan(frontend_window->get_window(), false);
 
     // Create Descriptor Pool
     std::array<vk::DescriptorPoolSize, 11> gui_pool_sizes = { { { vk::DescriptorType::eSampler, 10 },
