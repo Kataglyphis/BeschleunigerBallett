@@ -13,7 +13,7 @@
 static_assert(Kataglyphis::blasTriangleLimits(100, 300).maxVertex == 99,
   "blasTriangleLimits must be usable in a constant expression");
 
-static_assert(Kataglyphis::blasGeometryFlags(false) == vk::GeometryFlagBitsKHR::eOpaque,
+static_assert(Kataglyphis::blasGeometryFlags(false, false) == vk::GeometryFlagBitsKHR::eOpaque,
   "blasGeometryFlags must be usable in a constant expression");
 
 namespace {
@@ -56,20 +56,21 @@ namespace {
 TEST(BlasGeometryLimitsUnit, MaskMaterialDropsOpaque)
 {
     const std::array<ObjMaterial, 1> materials{ maskMaterial() };
-    EXPECT_TRUE(Kataglyphis::blasGeometryNeedsAnyHit(materials));
-    EXPECT_EQ(Kataglyphis::blasGeometryFlags(Kataglyphis::blasGeometryNeedsAnyHit(materials)), vk::GeometryFlagsKHR{});
+    EXPECT_TRUE(Kataglyphis::anyMaterialCutsOut(materials));
+    EXPECT_EQ(
+      Kataglyphis::blasGeometryFlags(Kataglyphis::anyMaterialCutsOut(materials), false), vk::GeometryFlagsKHR{});
 }
 
 TEST(BlasGeometryLimitsUnit, AllOpaqueMaterialsKeepOpaque)
 {
     const std::array<ObjMaterial, 2> materials{ opaqueMaterial(), opaqueMaterial() };
-    EXPECT_FALSE(Kataglyphis::blasGeometryNeedsAnyHit(materials));
-    EXPECT_EQ(Kataglyphis::blasGeometryFlags(Kataglyphis::blasGeometryNeedsAnyHit(materials)),
+    EXPECT_FALSE(Kataglyphis::anyMaterialCutsOut(materials));
+    EXPECT_EQ(Kataglyphis::blasGeometryFlags(Kataglyphis::anyMaterialCutsOut(materials), false),
       vk::GeometryFlagBitsKHR::eOpaque);
 }
 
-// The alpha mode decides, never the cutoff: an OPAQUE or BLEND material keeps any cutoff it carries out of any-hit.
-TEST(BlasGeometryLimitsUnit, ACutoffWithoutTheMaskModeKeepsOpaque)
+// The alpha mode decides, never the cutoff that an OPAQUE or BLEND material carries: the shadow maps ask this too.
+TEST(BlasGeometryLimitsUnit, ACutoffWithoutTheMaskModeCutsNothingOut)
 {
     ObjMaterial opaque = opaqueMaterial();
     opaque.alphaCutoff = 0.5F;
@@ -77,13 +78,20 @@ TEST(BlasGeometryLimitsUnit, ACutoffWithoutTheMaskModeKeepsOpaque)
     blend.alphaCutoff = 0.5F;
     blend.alphaMode = ALPHA_BLEND;
     const std::array<ObjMaterial, 2> materials{ opaque, blend };
-    EXPECT_FALSE(Kataglyphis::blasGeometryNeedsAnyHit(materials));
+    EXPECT_FALSE(Kataglyphis::anyMaterialCutsOut(materials));
+}
+
+// A ray may pass a blended surface, which cuts nothing out of a shadow map.
+TEST(BlasGeometryLimitsUnit, ABlendedMeshDropsOpaqueWithoutACutOut)
+{
+    EXPECT_EQ(Kataglyphis::blasGeometryFlags(false, true), vk::GeometryFlagsKHR{});
+    EXPECT_EQ(Kataglyphis::blasGeometryFlags(true, true), vk::GeometryFlagsKHR{});
 }
 
 TEST(BlasGeometryLimitsUnit, ASingleMaskMaterialAmongManyOpaqueOnesDropsOpaque)
 {
     const std::array<ObjMaterial, 4> materials{ opaqueMaterial(), opaqueMaterial(), maskMaterial(), opaqueMaterial() };
-    EXPECT_TRUE(Kataglyphis::blasGeometryNeedsAnyHit(materials));
+    EXPECT_TRUE(Kataglyphis::anyMaterialCutsOut(materials));
 }
 
 TEST(BlasCompactionUnit, RejectsEmptyAndZeroSizedResults)

@@ -384,7 +384,7 @@ TEST(PipelineBuilderUnit, MatchesSkyBoxRasterCallSite)
 
 TEST(PipelineBuilderUnit, FillUncoveredKeepsCoveredPixelsAndWritesTheRest)
 {
-    // SkyBox.cpp's traced pipeline: ray tracing writes alpha 1 on a hit and 0 on a miss, where the sky goes.
+    // SkyBox.cpp's traced pipeline: ray tracing writes alpha 1 on a hit, 0 on a miss and glass's own share between.
     const GraphicsPipelineState state = PipelineBuilder()
                                           .setAlphaBlending(true)
                                           .setFillUncovered(true)
@@ -396,9 +396,9 @@ TEST(PipelineBuilderUnit, FillUncoveredKeepsCoveredPixelsAndWritesTheRest)
     ASSERT_EQ(state.color_states.size(), 1U);
     const vk::PipelineColorBlendAttachmentState &attachment = state.color_states[0];
     EXPECT_EQ(attachment.blendEnable, VK_TRUE);
-    // colour = src * (1 - dst.a) + dst * dst.a: the source on a miss, the hit untouched.
+    // colour = src * (1 - dst.a) + dst: the source on a miss, the hit untouched, and glass is premultiplied.
     EXPECT_EQ(attachment.srcColorBlendFactor, vk::BlendFactor::eOneMinusDstAlpha);
-    EXPECT_EQ(attachment.dstColorBlendFactor, vk::BlendFactor::eDstAlpha);
+    EXPECT_EQ(attachment.dstColorBlendFactor, vk::BlendFactor::eOne);
     // alpha = src.a, so the filled target is opaque everywhere.
     EXPECT_EQ(attachment.srcAlphaBlendFactor, vk::BlendFactor::eOne);
     EXPECT_EQ(attachment.dstAlphaBlendFactor, vk::BlendFactor::eZero);

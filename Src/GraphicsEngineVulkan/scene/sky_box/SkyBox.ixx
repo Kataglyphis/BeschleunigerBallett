@@ -47,8 +47,8 @@ class SkyBox
     // Inside a raster pass with its depth attached: level with a cleared one only, so it fills what no surface covered.
     // Samples are the pass's: above one, each no surface covered takes the sky, by a pipeline made at the first use.
     void recordRasterDraw(vk::CommandBuffer commandBuffer, uint32_t imageIndex, vk::SampleCountFlagBits samples);
-    // A ray-traced frame's target in eGeneral, alpha 1 where the primary ray hit and tracedDepth is nearer than the far plane:
-    // fills the misses and leaves the target for post to sample.
+    // A ray-traced frame's target in eGeneral, its alpha what the camera ray's surfaces cover, its colour theirs alone:
+    // fills the rest, behind thin glass too, and leaves the target for post to sample.
     void recordTracedDraw(vk::CommandBuffer commandBuffer,
       uint32_t imageIndex,
       vk::Image target,

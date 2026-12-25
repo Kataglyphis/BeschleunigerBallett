@@ -1,6 +1,7 @@
 import scene_types;
 import base_color;
 import material_fetch;
+import material_rules;
 import material_textures;
 import gltf_material;
 import path_integrator;
@@ -76,16 +77,19 @@ TracedSurface traced_surface(RayHit hit, float3 rayDirection, RayCone cone)
     if (material.normalTextureID >= 0)
         shadingNormal = resolved_normal_over(authoredNormal, worldTangent, frontFace, obj, material, texCoords, reach);
 
+    float4 vertexColor = v0.color * barycentrics.x + v1.color * barycentrics.y + v2.color * barycentrics.z;
+    float alpha = vertexColor.a;
     float3 albedo;
     if (material.textureID >= 0)
     {
-        albedo = base_color(material, sample_base_color_over(obj, material, texCoords, reach));
+        float4 sampled = sample_base_color_over(obj, material, texCoords, reach);
+        alpha *= sampled.a;
+        albedo = base_color(material, sampled.rgb);
     }
     else
     {
         albedo = material.diffuse;
     }
-    float4 vertexColor = v0.color * barycentrics.x + v1.color * barycentrics.y + v2.color * barycentrics.z;
     albedo *= vertexColor.rgb;
 
     // Factor times texture, as raster reads them.
@@ -101,6 +105,8 @@ TracedSurface traced_surface(RayHit hit, float3 rayDirection, RayCone cone)
     s.roughness = metallicRoughness.y;
     s.dielectric = material.dielectric;
     s.occlusion = resolved_occlusion_over(obj, material, texCoords, reach);
+    // An opacity map makes its material a MASK one, so no blended surface has one to read.
+    s.coverage = blend_coverage(material, alpha);
     // KHR_materials_unlit ends shading at its albedo, before metallic can darken it.
     s.unlit = material.unlit != 0;
     s.layers = material_layers(material.lobes, material.sheen, authoredNormal, worldTangent, frontFace);

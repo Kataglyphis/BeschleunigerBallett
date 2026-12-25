@@ -61,11 +61,11 @@ float4 sample_base_color(ObjectDescription obj, ObjMaterial material, float4 tex
     return sample_material_texture(drawBaseColor, resolve_texture_slot(obj, material), base_color_uv(texCoords, material), bias);
 }
 
-float3 sample_base_color_over(ObjectDescription obj, ObjMaterial material, float4 texCoords, UvFootprint reach)
+float4 sample_base_color_over(ObjectDescription obj, ObjMaterial material, float4 texCoords, UvFootprint reach)
 {
     float2 offset = base_color_uv(float4(0.0), material);
     return sample_material_texture_over(resolve_texture_slot(obj, material), base_color_uv(texCoords, material),
-        base_color_uv(reach.across, material) - offset, base_color_uv(reach.along, material) - offset).xyz;
+        base_color_uv(reach.across, material) - offset, base_color_uv(reach.along, material) - offset);
 }
 
 // The shadow casters' cut-out, at the level the shadow map's own derivatives give.

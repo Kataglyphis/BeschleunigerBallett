@@ -27,7 +27,7 @@ class Raytracing
 
     void shaderHotReload(std::span<const vk::DescriptorSetLayout> descriptor_set_layouts);
 
-    // Traces `extent`, the scene's; leaves renderImage in eGeneral, alpha 1 where a ray hit, for the sky to fill.
+    // Traces `extent`, the scene's; leaves renderImage in eGeneral, its alpha what surfaces cover; the sky fills in.
     void recordCommands(vk::CommandBuffer &commandBuffer,
       VulkanImage &renderImage,
       vk::Extent2D extent,

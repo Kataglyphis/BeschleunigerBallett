@@ -5,8 +5,10 @@ struct HitPayload
 {
     float3 hit_value;
     float is_hit;
-    // Primary-hit distance along the ray, for the clouds' depth.
+    // How far the hit lies along the ray: where the next one starts behind it, and the clouds' depth.
     float hit_t;
+    // TracedSurface's: below 1 the next surface shows through.
+    float coverage;
 };
 
 // Push constants for the ray tracing pass.

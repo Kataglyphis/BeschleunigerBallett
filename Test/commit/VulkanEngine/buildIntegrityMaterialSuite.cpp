@@ -106,7 +106,7 @@ TEST(BuildIntegrity, EveryShadingPathAlphaTestsMaskMaterials)
               "ray_queries.slang: still contains RAY_FLAG_FORCE_OPAQUE - ray queries have no any-hit stage, "
               "so this forces MASK cut-outs to be solid again");
         }
-        if (text.find("commit_unmasked_candidates(query)") == std::string::npos) {
+        if (text.find("commit_unmasked_candidates(query, segment.blends)") == std::string::npos) {
             violations.push_back("ray_queries.slang: its queries no longer run commit_unmasked_candidates()");
         }
     }
@@ -116,9 +116,9 @@ TEST(BuildIntegrity, EveryShadingPathAlphaTestsMaskMaterials)
         const auto textOpt = readFileText(path);
         ASSERT_TRUE(textOpt.has_value()) << "missing " << path.string();
 
-        // OxidANT's walk asks cut_out() for every triangle its corners() call masked.
-        if (textOpt->find("return ray_hit_masked_out(obj, found.primitive, barycentrics);") == std::string::npos) {
-            violations.push_back("bvh_rays.slang: does not call the shared ray_hit_masked_out() alpha test");
+        // OxidANT's walk asks lets_through() for every triangle its corners() call masked.
+        if (textOpt->find("return alpha_lets_through(at, ray.blends);") == std::string::npos) {
+            violations.push_back("bvh_rays.slang: does not call the shared alpha_lets_through() alpha test");
         }
     }
 
@@ -128,8 +128,8 @@ TEST(BuildIntegrity, EveryShadingPathAlphaTestsMaskMaterials)
         ASSERT_TRUE(textOpt.has_value()) << "missing " << path.string();
         const std::string &text = *textOpt;
 
-        if (text.find("ray_hit_masked_out(") == std::string::npos) {
-            violations.push_back("raytrace.rahit.slang: does not call the shared ray_hit_masked_out() alpha test");
+        if (text.find("alpha_lets_through(") == std::string::npos) {
+            violations.push_back("raytrace.rahit.slang: does not call the shared alpha_lets_through() alpha test");
         }
     }
 
@@ -139,10 +139,10 @@ TEST(BuildIntegrity, EveryShadingPathAlphaTestsMaskMaterials)
         ASSERT_TRUE(textOpt.has_value()) << "missing " << path.string();
         const std::string &text = *textOpt;
 
-        if (text.find("bool ray_hit_masked_out(") == std::string::npos) {
-            violations.push_back("alpha_test.slang: does not define ray_hit_masked_out()");
+        if (text.find("bool alpha_lets_through(") == std::string::npos) {
+            violations.push_back("alpha_test.slang: does not define alpha_lets_through()");
         }
-        if (text.find("!ray_hit_masked_out(candidateObj") == std::string::npos) {
+        if (text.find("!alpha_lets_through(candidate, blends)") == std::string::npos) {
             violations.push_back("alpha_test.slang: the ray queries' candidate loop does not alpha-test");
         }
         if (text.find("CommitNonOpaqueTriangleHit()") == std::string::npos) {
@@ -294,17 +294,16 @@ TEST(BuildIntegrity, EveryBaseColourSampleAppliesTheUvTransform)
     const fs::path repo_root = repoRoot();
     ASSERT_FALSE(repo_root.empty()) << "could not locate the repository root";
 
-    static const std::array<const char *, 2> kShaders = {
-        "Resources/ShadersSlang/common/traced_hit.slang",
+    static const std::array<const char *, 1> kShaders = {
         "Resources/ShadersSlang/common/alpha_test.slang",
     };
     static const std::string kTextures = "textures[";
     static const std::string kSamplers = "textureSamplers[";
-    // The raster paths sample through this one, which applies the transform for either way of binding the texture.
+    // Every shading path samples through this one, which applies the transform for either way of binding the texture.
     const fs::path owner_path = repo_root / "Resources/ShadersSlang/common/material_textures.slang";
     const auto owner = readFileText(owner_path);
     ASSERT_TRUE(owner.has_value()) << "could not open " << owner_path.string();
-    static const std::regex kSampleBaseColor(R"(float4 sample_base_color\([^)]*\)\s*\{([^}]*)\})");
+    static const std::regex kSampleBaseColor(R"(float4 sample_base_color(?:_over)?\([^)]*\)\s*\{([^}]*)\})");
     std::size_t samplers = 0;
     for (auto it = std::sregex_iterator(owner->begin(), owner->end(), kSampleBaseColor); it != std::sregex_iterator();
       ++it) {
@@ -312,14 +311,16 @@ TEST(BuildIntegrity, EveryBaseColourSampleAppliesTheUvTransform)
         EXPECT_NE((*it)[1].str().find("base_color_uv(texCoords, material)"), std::string::npos)
           << "a sample_base_color overload samples without base_color_uv(";
     }
-    EXPECT_EQ(samplers, 2U) << "sample_base_color has the biased overload and the shadow casters' one";
+    EXPECT_EQ(samplers, 3U) << "sample_base_color has a biased, a shadow casters' and a traced hits' overload";
     for (const char *relative_path : { "Resources/ShadersSlang/rasterizer/rasterizer.slang",
            "Resources/ShadersSlang/deferred/deferred.slang",
-           "Resources/ShadersSlang/rasterizer/shadows/shadow_map.slang" }) {
+           "Resources/ShadersSlang/rasterizer/shadows/shadow_map.slang",
+           "Resources/ShadersSlang/common/traced_hit.slang" }) {
         const auto text = readFileText(repo_root / relative_path);
         ASSERT_TRUE(text.has_value()) << "could not open " << relative_path;
-        EXPECT_NE(text->find("sample_base_color(obj, material, "), std::string::npos)
-          << relative_path << ": no base-colour sample site found - did it move?";
+        const bool samples = text->find("sample_base_color(obj, material, ") != std::string::npos
+                             || text->find("sample_base_color_over(obj, material, ") != std::string::npos;
+        EXPECT_TRUE(samples) << relative_path << ": no base-colour sample site found - did it move?";
         EXPECT_EQ(text->find(kTextures), std::string::npos)
           << relative_path << " indexes the texture array itself, which its *_draw_textures twin does not have";
     }

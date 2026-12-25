@@ -76,6 +76,8 @@ struct ObjectDescription
     Materials* material_address;
     uint texture_offset;
     uint winding; // WINDING_REVERSED or WINDING_UNSURE while a pose mirrors the mesh or some of its joints
+    uint double_sided; // nonzero where glTF has the back faces drawn too
+    uint many_places; // nonzero where more than one instance shows the mesh
 };
 
 // Clamped: a model past MAX_TEXTURE_COUNT samples a wrong slot rather than out of bounds.

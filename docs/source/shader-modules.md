@@ -228,16 +228,19 @@ The Slang modules under `common/` that entry points import and never emit direct
   per load. Both.
 - `third_party/OxidANT/shaders/common/bvh_walk.slang` — the walk over the two-level hierarchy that `kataglyphis_assets::bvh`
   builds. `walk_bvh` finds the closest hit or any hit in an `IBvhScene`, which says where the nodes and triangles lie and
-  whether a masked triangle is cut out there. OxidANT's `bvh_traverse.slang` implements it over WebGPU's storage buffers,
-  `bvh_rays.slang` over this engine's. Both.
+  whether a triangle's alpha lets the ray through. OxidANT's `bvh_traverse.slang` implements it over WebGPU's storage
+  buffers, `bvh_rays.slang` over this engine's. Both.
 - `Resources/ShadersSlang/common/ray_traversal.slang` — what the traced shaders ask of a scene's rays: `IRayTraversal`'s
   `closest_hit` and `any_hit`, and the `RayHit` they return. Shading code calls the interface, so it is written once for
-  both of the next two. Spirv only.
+  both `ray_queries.slang` and `bvh_rays.slang`. Spirv only.
+- `third_party/OxidANT/shaders/common/blend_chance.slang` — which BLEND surfaces a ray meets: `blend_choice` draws a
+  path ray's choice, `passes_blend` applies one to a triangle, and `behind_blend` is where a ray goes on
+  ([Path Tracing](path-tracing.md#glass)). Both.
 - `third_party/OxidANT/shaders/common/ray_cone.slang` — how wide a traced ray is: `camera_cone` from the next pixel's ray,
   `bounced_cone` past a surface, and `cone_footprint`, the ellipse it cuts from a triangle in UV. Both renderers; its
   vectors come from OxidANT's `shader_vectors_ray_cone.py`.
 - `Resources/ShadersSlang/common/ray_queries.slang` — `IRayTraversal` over the device's acceleration structures.
-  Its MASK test is `alpha_test.slang`'s `commit_unmasked_candidates`. Spirv only.
+  Its alpha test is `alpha_test.slang`'s `commit_unmasked_candidates`. Spirv only.
 - `Resources/ShadersSlang/common/bvh_rays.slang` — `IRayTraversal` over `bvh_walk`, for a device without ray tracing
   ([Path Tracing](path-tracing.md#without-ray-tracing-hardware)). Spirv only.
 - `Resources/ShadersSlang/common/traced_hit.slang` — this engine's ray-traced hit. `traced_surface` fetches a hit triangle's
@@ -285,7 +288,8 @@ The Slang modules under `common/` that entry points import and never emit direct
   outputs and the deferred G-buffer's emission, the ray-generation store, and
   the path tracer's per-sample sum and output store. In OxidANT the forward
   pass, the sky, bloom and the tracer. Both.
-- `Resources/ShadersSlang/common/alpha_test.slang` — the glTF MASK alpha test for ray queries, in `raytrace.rahit.slang`'s any-hit shader, in
+- `Resources/ShadersSlang/common/alpha_test.slang` — `alpha_lets_through`, whether a ray passes a glTF MASK or BLEND
+  triangle. It runs in `raytrace.rahit.slang`'s any-hit shader, in
   `commit_unmasked_candidates`, the ray-query candidate loop that `ray_queries.slang` and `occlusion_rays.slang`
   run for want of an any-hit stage, and in `bvh_rays.slang`. Spirv only.
 - `third_party/OxidANT/shaders/common/volumetric_clouds.slang` — the volumetric clouds. It holds the noise volume's texel (`noise_volume_texel`), `cloud_unpack` of the SceneUBO's four

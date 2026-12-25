@@ -12,6 +12,14 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Added (2026-12-25, glass in the traced modes)
+
+- **The ray tracer and the path tracer show what lies behind a transparent surface.** Until now both drew glTF `BLEND`
+  as solid. The ray tracer lays up to eight such surfaces over each other, and the path tracer's mean comes to the same
+  picture. The sky and the fog behind glass are the ones raster shows.
+- Transparent surfaces still cast a full shadow in every mode, traced shadows and AO included.
+- OxidANT's `blend_chance.slang` holds the rule for both renderers ([Path tracing](docs/source/path-tracing.md#glass)).
+
 ### Added (2026-12-25, your own defaults and undo)
 
 - **"Save as my defaults" in the View menu keeps the settings for the next start**, with the docks and the UI's scale;
