@@ -308,8 +308,8 @@ TEST(GoldenRender, NothingChangesWhereTheLampDrawsHaveNoPart)
         // The sun lights the wall where the lamp has no part.
         auto &scene_vars = harness.settings.scene;
         scene_vars.directional_light_radiance = 2.0F;
-        const glm::vec3 light(-0.2F, -0.4F, -0.9F);
-        for (int axis = 0; axis < 3; ++axis) { scene_vars.directional_light_direction[axis] = light[axis]; }
+        const glm::vec3 towards_sun(0.2F, 0.4F, 0.9F);
+        for (int axis = 0; axis < 3; ++axis) { scene_vars.directional_light_direction[axis] = towards_sun[axis]; }
         harness.render_frames(WARMUP_FRAMES);
         ASSERT_TRUE(harness.feedback.tracingReady) << "nothing was path traced";
         if (!lit) {
