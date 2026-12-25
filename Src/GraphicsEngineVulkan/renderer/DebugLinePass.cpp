@@ -40,13 +40,11 @@ void Kataglyphis::VulkanRendererInternals::DebugLinePass::shaderHotReload() { de
 
 void Kataglyphis::VulkanRendererInternals::DebugLinePass::destroyPipelines()
 {
-    for (Pipelines *pipelines : { &singleSampled, &multisampled }) {
-        if (pipelines->before) { device->getLogicalDevice().destroyPipeline(pipelines->before); }
-        if (pipelines->behind) { device->getLogicalDevice().destroyPipeline(pipelines->behind); }
-        *pipelines = {};
+    for (vk::Pipeline *pipeline : { &singleSampled.behind, &multisampled.before, &multisampled.behind }) {
+        if (*pipeline) { device->getLogicalDevice().destroyPipeline(*pipeline); }
+        *pipeline = nullptr;
     }
-    if (pipelineLayout) { device->getLogicalDevice().destroyPipelineLayout(pipelineLayout); }
-    pipelineLayout = nullptr;
+    destroyPipelineAndLayout(device->getLogicalDevice(), singleSampled.before, pipelineLayout);
 }
 
 void Kataglyphis::VulkanRendererInternals::DebugLinePass::ensurePipelines(Pipelines &pipelines,

@@ -43,7 +43,7 @@ TracedFrames trace_scene(const std::string &model, const std::function<void(Engi
     EngineHarness harness;
     TracedFrames frames;
     frames.traversal = harness.renderer->sharedDevice()->rayTraversal();
-    if (!harness.supportsFrameCapture() || !harness.renderer->tracesRays()) { return frames; }
+    if (!Kataglyphis::TestSupport::frameCaptureAvailable(harness) || !harness.renderer->tracesRays()) { return frames; }
 
     auto &vars = harness.useForwardRaster();
     vars.pathTracingSamplesPerPixel = 4;

@@ -258,7 +258,9 @@ so a module that only its vector kernel imports still shows both targets.
 | `third_party/OxidANT/shaders/common/shadow_pcf.slang` | both |
 | `Resources/ShadersSlang/common/shared_constants.slang` | spirv |
 | `third_party/OxidANT/shaders/common/sheen.slang` | both |
+| `third_party/OxidANT/shaders/common/skin_stream.slang` | both |
 | `third_party/OxidANT/shaders/common/sky_model.slang` | both |
+| `third_party/OxidANT/shaders/common/sky_table.slang` | both |
 | `third_party/OxidANT/shaders/common/sky_view.slang` | both |
 | `third_party/OxidANT/shaders/common/sky_visibility.slang` | both |
 | `third_party/OxidANT/shaders/common/soft_shadow.slang` | both |
