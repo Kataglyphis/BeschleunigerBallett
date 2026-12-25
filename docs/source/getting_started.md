@@ -181,8 +181,8 @@ it. The ambient light and the fly speed are no part of a view.
 So does anything that moves the camera: a drag, the wheel, a fly key, a look or the Field of view slider.
 
 Each scene has one JSON file, `views/<scene>.json` (generated, not in the tree) below the working directory. It is named
-after the model's folder and file: `views/sponza-sponza.json` for `Sponza/Sponza.gltf`. The Rust viewer reads and writes
-the same files. In a file, a view without a `sun` or a `mode` leaves that as it is, and
+after the model's folder and file, in small letters: the scene Sponza/Sponza has sponza-sponza.json. The Rust viewer
+reads and writes the same files. In a file, a view without a `sun` or a `mode` leaves that as it is, and
 `seconds` sets how long a flight takes to reach the view. A file that does not read is reported in the status bar and
 never written over.
 
