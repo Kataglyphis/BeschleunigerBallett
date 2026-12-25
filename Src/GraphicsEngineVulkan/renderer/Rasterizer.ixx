@@ -33,6 +33,16 @@ export namespace Kataglyphis::VulkanRendererInternals {
   vk::Format depth_format,
   vk::SampleCountFlagBits samples);
 
+/// What the forward pass's colour samples outlive its one scope for; either costs a tile-based GPU their memory.
+struct ColorSampleUses
+{
+    // A later pass samples them.
+    bool read{ false };
+    // A culler cuts the pass in two.
+    bool inHalves{ false };
+    bool operator==(const ColorSampleUses &) const = default;
+};
+
 class Rasterizer
 {
   public:
@@ -49,12 +59,11 @@ class Rasterizer
     void shaderHotReload(std::span<const vk::DescriptorSetLayout> descriptor_set_layouts);
 
     // The depth at the scene extent, which recordCommands then draws at, and SSAO's prepass depth when asked for.
-    // Above one sample (forwardSampleCount's) also the samples' colour and depth, and the depth's spread; a later pass
-    // can sample that colour only with `sampledSamples`, which costs a tile-based GPU its memory.
+    // Above one sample (forwardSampleCount's) also the samples' colour and depth, and the depth's spread.
     void createFrameTargets(vk::Extent2D extent,
       bool withPrepassDepth,
       vk::SampleCountFlagBits samples,
-      bool sampledSamples = false);
+      ColorSampleUses uses = {});
     // Destroys them, so no frame in flight may read them.
     void releaseFrameTargets() { takeFrameTextures().clear(); }
     [[nodiscard]] bool hasFrameTargets() const { return depthBufferImage != nullptr; }
@@ -63,7 +72,9 @@ class Rasterizer
     { return hasFrameTargets() ? targetSamples : vk::SampleCountFlagBits::e1; }
     // The colour of every sample, which a recordCommands with `samplesAreRead` leaves readable; null where none can be.
     [[nodiscard]] vk::ImageView getColorSamplesImageView() const
-    { return colorSamplesImage && targetSamplesSampled ? colorSamplesImage->getImageView() : vk::ImageView{}; }
+    { return colorSamplesImage && targetSampleUses.read ? colorSamplesImage->getImageView() : vk::ImageView{}; }
+    // What the colour samples were made for, nothing at one sample.
+    [[nodiscard]] ColorSampleUses getColorSampleUses() const { return targetSampleUses; }
     // The textures createFrameTargets made, none while released.
     [[nodiscard]] std::vector<Kataglyphis::Texture *> frameTargetTextures() const;
 
@@ -85,7 +96,7 @@ class Rasterizer
 
     void setPushConstant(PushConstantRasterizer push_constant);
 
-    /// What a frame with an OcclusionCuller draws the opaque meshes with; made once, kept through a hot reload.
+    /// What a frame with an OcclusionCuller draws the opaque meshes with at the targets' samples; made on first use.
     void createIndirectPipelines();
 
     /// `cameraFrustum` culls meshes whose world-space bounds fall entirely
@@ -100,7 +111,7 @@ class Rasterizer
     /// recordDepthPrepass wrote the same opaque and MASK depth, so the pass tests against it and never writes.
     /// `culler`, whose beginFrame said yes, draws the opaque meshes in two halves, without what nearer ones hide; over
     /// the prepass depth, which it has drawn like that, the pass draws what the prepass did.
-    /// Multisampled targets refuse both: the prepass and the culler's pyramid hold one depth a pixel.
+    /// Multisampled targets refuse the prepass's one depth a pixel, and a culler unless they were made for one.
     /// `depthIsRead` says whether a later pass reads getDepthImageView(); without a reader no samples are resolved.
     /// `samplesAreRead` says the same of getColorSamplesImageView(), whose samples are else dropped after their mean.
     /// `underWireframe` draws the opaque faces behind the edges `drawSky` then records, and no BLEND mesh, whose faces
@@ -173,7 +184,7 @@ class Rasterizer
     // The extent the targets were made at, which both passes render at.
     vk::Extent2D targetExtent{};
     vk::SampleCountFlagBits targetSamples{ vk::SampleCountFlagBits::e1 };
-    bool targetSamplesSampled{ false };
+    ColorSampleUses targetSampleUses;
     // Resolved once by init(), before createGraphicsPipeline() and any target, so the
     // pipeline's depth format and the image it renders to cannot diverge.
     vk::Format depth_format{ vk::Format::eUndefined };
@@ -195,6 +206,8 @@ class Rasterizer
     // The forward and BLEND pipelines into multisampled targets, made with the first of those; share pipeline_layout.
     vk::Pipeline multisampled_pipeline{};
     vk::Pipeline multisampled_transparent_pipeline{};
+    // Its twin for indirect calls, null until createIndirectPipelines meets multisampled targets.
+    vk::Pipeline multisampled_pipeline_indirect{};
     vk::PipelineLayout pipeline_layout{};
 
     [[nodiscard]] bool multisampled() const { return getSamples() != vk::SampleCountFlagBits::e1; }

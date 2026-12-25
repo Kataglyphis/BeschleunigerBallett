@@ -19,8 +19,13 @@ eye is always drawn. After a load, nothing counts as shown, and the second half 
 | --- | --- | --- |
 | Forward | Two rendering scopes of the forward pass | The sky and the transparent meshes |
 | Forward with SSAO or contact shadows | Two scopes of the depth prepass | The forward pass draws both halves' meshes, in the scene's order |
-| Forward with MSAA | None: the pyramid needs one depth a pixel, so the switch is grey | |
+| Forward with MSAA | Two scopes of the forward pass, which resolves at the end of the second | As without MSAA |
 | Deferred | Two scopes of the G-buffer pass | SSAO and the lighting |
+
+With MSAA a mesh can show in one sample of a pixel alone, so the pyramid's first level takes the farthest of the four
+(`hi_z_samples_main`). The samples then have to outlive a rendering scope, so on a tile-based GPU their colour takes
+memory that it does not take without culling. SSAO's prepass has one sample a pixel and would hide too much, so with
+MSAA it draws everything in the frustum and only the forward pass culls.
 
 The box test is OxidANT's `box_cull.slang`, which its own culling shares, and has
 [test vectors](shader-sharing.md). Which level to read, how large each level is and how the draws are laid out is
@@ -38,8 +43,9 @@ An indirect draw has no push constants of its own. Its first instance is the num
 holds the model matrix and the object index, and the push constants carry the records' address. The shader reads
 `SV_VulkanInstanceID`, as `SV_InstanceID` would need `shaderDrawParameters`.
 
-A record holds one place, so the CPU draws a mesh with several ([instancing](model-loading.md)) as it does without
-culling: each run of places in the frustum is one draw.
+A record is a mesh at one place. A mesh with several ([instancing](model-loading.md)) has one copy of its geometry and a
+record a place, which names the place's matrix, so a wall hides some of them and not the others. Mirrored places turn the
+front face over and are calls of their own.
 
 | Device | Draws with |
 | --- | --- |
@@ -50,6 +56,10 @@ culling: each run of places in the frustum is one draw.
 `KATAGLYPHIS_NO_DRAW_COUNT=1` and `KATAGLYPHIS_NO_INDIRECT_DRAWS=1` make a device with all of it take the lower rows.
 `KATAGLYPHIS_CULLED_BUFFER_BYTES` and `KATAGLYPHIS_CULLED_GEOMETRY_BYTES` lower what one merged buffer and both together
 may take.
+
+A record costs more than one more place in an instanced draw. A mesh with more than 1024 places therefore stays with the
+CPU, and each run of its places in the frustum is one draw. `KATAGLYPHIS_CULLED_PLACES` sets another number, and
+`GoldenRender.DISABLED_PlacesSweepTimesRecordsAgainstAnInstancedDraw` times both ways.
 
 ## What the CPU still draws
 

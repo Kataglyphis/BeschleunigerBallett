@@ -704,15 +704,18 @@ TEST(BuildIntegrity, SceneChangeObjectUploadsNeverWaitOnTheCpu)
 }
 
 // The forward pass's colour samples end with it: stored or sampled, they could not live in a tile's memory alone.
-TEST(BuildIntegrity, TheForwardColourSamplesAreTransient)
+TEST(BuildIntegrity, TheForwardColourSamplesAreTransientInAPassOfOneScope)
 {
     const auto rasterizer = readFileText(repoRoot() / "Src" / "GraphicsEngineVulkan" / "renderer" / "Rasterizer.cpp");
     ASSERT_TRUE(rasterizer.has_value()) << "could not open Rasterizer.cpp";
     const std::size_t name = rasterizer->find("\"forward colour samples\"");
     ASSERT_NE(name, std::string::npos) << "Rasterizer.cpp makes no colour samples - the scan broke";
-    const std::size_t made = rasterizer->rfind("createColorAttachment(", name);
+    const std::size_t made = rasterizer->rfind("createSampleTextures()", name);
     ASSERT_NE(made, std::string::npos);
-    EXPECT_NE(
-      rasterizer->substr(made, name - made).find("vk::ImageUsageFlagBits::eTransientAttachment"), std::string::npos)
-      << "a tile-based GPU backs the four samples a pixel with memory that nothing reads";
+    const std::string making = rasterizer->substr(made, name - made);
+    EXPECT_NE(making.find("if (targetSampleUses == ColorSampleUses{}) { color_usage |= "
+                          "vk::ImageUsageFlagBits::eTransientAttachment; }"),
+      std::string::npos)
+      << "a tile-based GPU backs the four samples a pixel with memory that nothing reads, or loses those between a "
+         "culled pass's two halves";
 }
