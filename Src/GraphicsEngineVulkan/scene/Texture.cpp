@@ -371,7 +371,7 @@ auto Kataglyphis::UploadBatch::stageBuffer(vk::Buffer target, vk::DeviceSize byt
 }
 
 auto Kataglyphis::UploadBatch::stageStorage(VulkanBuffer &target, const char *name, std::span<const std::byte> data)
-  -> vk::DeviceAddress
+  -> StagedStorage
 {
     const bool addressed = device->supportsBufferDeviceAddress();
     vk::BufferUsageFlags usage = vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eTransferDst;
@@ -385,12 +385,15 @@ auto Kataglyphis::UploadBatch::stageStorage(VulkanBuffer &target, const char *na
     // Empty data still gets a buffer, so its address stays valid.
     const std::span<std::byte> staged =
       data.empty() ? std::span<std::byte>{} : stageBuffer(target.getBuffer(), data.size());
-    if (staged.size() < data.size()) {
+    const bool written = staged.size() >= data.size();
+    if (!written) {
         spdlog::error("UploadBatch: upload failed; {} left unwritten.", name);
     } else if (!data.empty()) {
         std::memcpy(staged.data(), data.data(), data.size());
     }
-    return addressed ? device->getBufferDeviceAddress(vk::BufferDeviceAddressInfo{ target.getBuffer() }) : 0;
+    return { .address =
+               addressed ? device->getBufferDeviceAddress(vk::BufferDeviceAddressInfo{ target.getBuffer() }) : 0,
+        .written = written };
 }
 
 auto Kataglyphis::UploadBatch::reserve(vk::DeviceSize bytes) -> bool

@@ -24,7 +24,7 @@ inline auto layoutBinding(int binding, vk::DescriptorType type, int count, vk::S
 }
 
 // Set 0. Without `indexedTextures` it has no texture arrays, and each draw brings drawTextureBindings' set instead.
-inline auto sharedRenderBindings(bool rayTracing, bool indexedTextures) -> LayoutBindings
+inline auto sharedRenderBindings(RayTraversal traversal, bool indexedTextures) -> LayoutBindings
 {
     using Stage = vk::ShaderStageFlagBits;
     // eFragment: deferred lighting rebuilds positions from depth. eCompute: the clouds' and the fog's compute passes.
@@ -40,7 +40,7 @@ inline auto sharedRenderBindings(bool rayTracing, bool indexedTextures) -> Layou
     vk::ShaderStageFlags fog_volume_stages = Stage::eFragment;
     vk::ShaderStageFlags sky_visibility_stages = Stage::eFragment;
 
-    if (rayTracing) {
+    if (traversal == RayTraversal::Hardware) {
         global_ubo_stages |= Stage::eRaygenKHR;
         scene_ubo_stages |= Stage::eRaygenKHR | Stage::eClosestHitKHR;
         object_description_stages |= Stage::eClosestHitKHR | Stage::eAnyHitKHR | Stage::eCompute;
@@ -52,6 +52,16 @@ inline auto sharedRenderBindings(bool rayTracing, bool indexedTextures) -> Layou
         cloud_shadow_stages |= Stage::eClosestHitKHR;
         fog_volume_stages |= Stage::eRaygenKHR;
         sky_visibility_stages |= Stage::eClosestHitKHR;
+    } else if (traversal == RayTraversal::ComputeBvh) {
+        // ray_traced_bvh.slang does in one pass what the hardware path's stages share out.
+        for (vk::ShaderStageFlags *const stages : { &object_description_stages,
+               &texture_stages,
+               &punctual_light_stages,
+               &ambient_map_stages,
+               &fog_volume_stages,
+               &sky_visibility_stages }) {
+            *stages |= Stage::eCompute;
+        }
     }
 
     using Type = vk::DescriptorType;
@@ -120,7 +130,7 @@ inline auto drawTextureBindings() -> LayoutBindings
 inline auto indexedMaterialPassTextures() -> StageTextures
 {
     constexpr auto kFragment = vk::ShaderStageFlagBits::eFragment;
-    return countStageTextures(sharedRenderBindings(false, true), kFragment)
+    return countStageTextures(sharedRenderBindings(RayTraversal::None, true), kFragment)
            + countStageTextures(gbufferBindings(), kFragment);
 }
 
@@ -128,7 +138,7 @@ inline auto indexedMaterialPassTextures() -> StageTextures
 inline auto drawSetMaterialPassTextures() -> StageTextures
 {
     constexpr auto kFragment = vk::ShaderStageFlagBits::eFragment;
-    return countStageTextures(sharedRenderBindings(false, false), kFragment)
+    return countStageTextures(sharedRenderBindings(RayTraversal::None, false), kFragment)
            + countStageTextures(drawTextureBindings(), kFragment);
 }
 
@@ -136,7 +146,7 @@ inline auto drawSetMaterialPassTextures() -> StageTextures
 inline auto drawSetLightingPassTextures() -> StageTextures
 {
     constexpr auto kFragment = vk::ShaderStageFlagBits::eFragment;
-    return countStageTextures(sharedRenderBindings(false, false), kFragment)
+    return countStageTextures(sharedRenderBindings(RayTraversal::None, false), kFragment)
            + countStageTextures(gbufferBindings(), kFragment);
 }
 

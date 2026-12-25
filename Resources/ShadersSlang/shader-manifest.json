@@ -74,8 +74,26 @@
       ]
     },
     {
+      "_comment": "The ray-traced mode over OxidANT's BVH, for a device without the ray-tracing pipeline (SPIR-V only).",
+      "file": "raytracing/ray_traced_bvh.slang",
+      "entry": "ray_traced_bvh_main",
+      "stage": "compute",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
       "_comment": "Path tracing compute kernel (ray query, SPIR-V only).",
       "file": "path_tracing/path_tracing.slang",
+      "entry": "path_tracing_main",
+      "stage": "compute",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "_comment": "The same over OxidANT's BVH, for a device without ray queries.",
+      "file": "path_tracing/path_tracing_bvh.slang",
       "entry": "path_tracing_main",
       "stage": "compute",
       "targets": [

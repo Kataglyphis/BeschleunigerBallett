@@ -525,6 +525,18 @@ void Kataglyphis::VulkanDevice::create_logical_device()
           "Vulkan 1.3 maintenance4 feature is not supported; disabling hardware ray tracing/path tracing path.");
     }
 
+    // A test and comparison knob: the compute pass on a device that has the hardware path.
+    deviceRayTraversal =
+      rayTraversalFor(RayTraversalOffer{ .hardware = deviceSupportsHardwareAcceleratedRRT,
+                        .textureArrays = hasRequiredDescriptorIndexingFeatures
+                                         && deviceMaterialTextureIndexing != MaterialTextureIndexing::DrawSet,
+                        .bufferDeviceAddress = hasBufferDeviceAddressFeature },
+        antfrastructure::environment::flag("KATAGLYPHIS_FORCE_COMPUTE_BVH"));
+    deviceSupportsHardwareAcceleratedRRT = deviceRayTraversal == RayTraversal::Hardware;
+    spdlog::info("{}", rayTraversalLogLine(deviceRayTraversal));
+    // Vulkan 1.3 has it everywhere; the hardware path below asks for it too.
+    features13.maintenance4 = available_features13.maintenance4;
+
     if (deviceSupportsHardwareAcceleratedRRT) {
         // VMA suballocates, so SBT and AS-scratch address alignment must be requested explicitly.
         vk::PhysicalDeviceAccelerationStructurePropertiesKHR acceleration_structure_properties{};

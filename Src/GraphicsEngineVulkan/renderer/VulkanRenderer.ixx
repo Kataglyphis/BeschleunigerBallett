@@ -29,6 +29,7 @@ module;
 export module kataglyphis.vulkan.renderer;
 
 import kataglyphis.vulkan.as_manager;
+import kataglyphis.vulkan.compute_bvh;
 import kataglyphis.vulkan.buffer_manager;
 import kataglyphis.vulkan.buffer;
 import kataglyphis.vulkan.camera;
@@ -60,6 +61,7 @@ import kataglyphis.vulkan.render_settings;
 import kataglyphis.vulkan.render_stage_registry;
 import kataglyphis.vulkan.deferred_rasterizer;
 import kataglyphis.vulkan.raytracing;
+import kataglyphis.vulkan.raytracing_compute;
 import kataglyphis.vulkan.cascaded_shadow_map;
 import kataglyphis.vulkan.punctual_shadow_map;
 import kataglyphis.vulkan.sky_box;
@@ -190,6 +192,8 @@ class VulkanRenderer
     // Observes the device without extending its life, so a test can see when its last owner lets go.
     [[nodiscard]] std::weak_ptr<VulkanDevice> deviceLifetime() const { return device; }
     bool supportsHardwareRaytracing() const;
+    // Whether the ray-traced mode and the path tracer run here, through the hardware or a compute pass.
+    [[nodiscard]] bool tracesRays() const;
     // What the editor's ImGui Vulkan backend is created against.
     [[nodiscard]] std::shared_ptr<VulkanDevice> sharedDevice() const { return device; }
     /// The queue every scene load uploads through, so a test counts its submits and waits.
@@ -596,7 +600,9 @@ class VulkanRenderer
     std::vector<vk::CommandBuffer> command_buffers;
     void create_command_buffers();
 
+    // The ray-traced mode: the pipeline where the device has one, else the compute pass.
     Kataglyphis::VulkanRendererInternals::Raytracing raytracingStage;
+    Kataglyphis::VulkanRendererInternals::RaytracingCompute raytracingComputeStage;
     Kataglyphis::VulkanRendererInternals::Rasterizer rasterizer;
     Kataglyphis::VulkanRendererInternals::DeferredRasterizer deferredRasterizer;
     Kataglyphis::VulkanRendererInternals::OcclusionCuller occlusionCuller;
@@ -715,6 +721,12 @@ class VulkanRenderer
     RenderStageRegistry renderStages;
 
     Kataglyphis::VulkanRendererInternals::ASManager asManager;
+    // Its stand-in on a device without ray tracing.
+    Kataglyphis::VulkanRendererInternals::ComputeBvh computeBvh;
+    // Whether a ray can hit something, which a traced frame needs: a TLAS, or a model with a BVH.
+    [[nodiscard]] bool sceneTraceable() const;
+    // Builds the image's top level for the compute passes and binds it; false when it could not be built.
+    [[nodiscard]] bool bindTraceTopLevel(uint32_t image_index);
     VulkanBuffer objectDescriptionBuffer;
     // The scene's packed punctual lights; rebuilt with the object descriptions on every scene change.
     VulkanBuffer punctualLightBuffer;

@@ -527,6 +527,7 @@ TEST(BuildIntegrity, ShaderSharingDocCoversEveryObjMaterialFieldPerShadingPath)
           { "Resources/ShadersSlang/deferred/deferred.slang" },
           // Both traced columns read their hit through traced_hit.slang's one fetch.
           { "Resources/ShadersSlang/raytracing/raytrace.rchit.slang",
+            "Resources/ShadersSlang/raytracing/ray_traced.slang",
             "Resources/ShadersSlang/common/traced_hit.slang" },
           { "Resources/ShadersSlang/path_tracing/path_tracing.slang",
             "Resources/ShadersSlang/common/traced_hit.slang" },

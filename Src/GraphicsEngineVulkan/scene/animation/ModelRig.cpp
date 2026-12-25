@@ -43,7 +43,11 @@ std::unique_ptr<ModelRig>
         spdlog::warn("ModelRig: the device has no buffer addresses, so the model keeps its file's pose.");
         return nullptr;
     }
-    rig->verticesStart = batch.stageStorage(rig->vertices, "rig vertices", std::as_bytes(parsed.vertices));
+    const UploadBatch::StagedStorage vertices =
+      batch.stageStorage(rig->vertices, "rig vertices", std::as_bytes(parsed.vertices));
+    // Without them the model keeps its file's pose too.
+    if (!vertices.written) { return nullptr; }
+    rig->verticesStart = vertices.address;
     // Unwritten until the first pose, before which nothing moves.
     rig->lastPositions.create(device,
       "rig last positions",
@@ -55,7 +59,10 @@ std::unique_ptr<ModelRig>
     rig->lastPositionsStart =
       device->getBufferDeviceAddress(vk::BufferDeviceAddressInfo{ rig->lastPositions.getBuffer() });
     if (!parsed.deltas.empty()) {
-        rig->deltasStart = batch.stageStorage(rig->deltas, "rig morph deltas", std::as_bytes(parsed.deltas));
+        const UploadBatch::StagedStorage deltas =
+          batch.stageStorage(rig->deltas, "rig morph deltas", std::as_bytes(parsed.deltas));
+        if (!deltas.written) { return nullptr; }
+        rig->deltasStart = deltas.address;
     }
     return rig;
 }

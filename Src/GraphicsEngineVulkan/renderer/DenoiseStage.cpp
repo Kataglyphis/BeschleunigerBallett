@@ -229,7 +229,7 @@ void Kataglyphis::VulkanRendererInternals::DenoiseStage::recordCommands(vk::Comm
 
 void Kataglyphis::VulkanRendererInternals::DenoiseStage::cleanUp()
 {
-    // Idempotent, and a no-op when init() never ran (no hardware ray tracing).
+    // Idempotent, and a no-op when init() never ran (the device traces no rays).
     if (!device) { return; }
 
     destroyPipelines();

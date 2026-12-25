@@ -17,14 +17,22 @@ import scene_depth;
 import sky_model;
 import sky_view;
 import thin_lens;
+import ray_traversal;
 import trace_constants;
 import traced_hit;
+#ifdef KATAGLYPHIS_COMPUTE_BVH
+import bvh_rays;
+typealias SceneRays = BvhRays;
+#else
+import ray_queries;
+typealias SceneRays = RayQueries;
+#endif
 
 // No twins: a device without non-uniform indexing gets no ray tracing (VulkanDevice.cpp).
 export static const bool kUniformTextureIndex = false;
 export static const bool kDrawTextureSet = false;
 
-// Ray-query path tracer over OxidANT's path_integrator.slang, SPIR-V only (WebGPU has no ray query). See docs/source/path-tracing.md.
+// The engine's path tracer over OxidANT's path_integrator.slang, SPIR-V only. See docs/source/path-tracing.md.
 
 struct PushConstantPathTracing
 {
@@ -62,7 +70,6 @@ struct PushConstantPathTracing
 [vk::binding(globalUBO_BINDING, 0)] ConstantBuffer<GlobalUBO> globalUBO;
 [vk::binding(sceneUBO_BINDING, 0)] ConstantBuffer<SceneUBO> sceneUBO;
 
-[vk::binding(TLAS_BINDING, 1)] RaytracingAccelerationStructure TLAS;
 [vk::binding(OUT_IMAGE_BINDING, 1)] RWTexture2D<float4> image;
 [vk::binding(ACCUMULATION_IMAGE_BINDING, 1)] RWTexture2D<float4> accumulationImage;
 [vk::binding(TRACED_DEPTH_IMAGE_BINDING, 1)] RWTexture2D<float> tracedDepth;
@@ -81,39 +88,26 @@ struct SkyViewTexture : ISkyViewTexels
     }
 };
 
-// The engine's scene for path_integrator.slang: ray queries against the TLAS, the drawn sky, the IBL, the raster's lights.
+// The engine's scene for path_integrator.slang: the device's rays, the drawn sky, the IBL, the raster's lights.
 struct EnginePathScene : ITracedScene
 {
+    SceneRays rays;
+
     bool closest(TracedSegment segment, out TracedSurface s)
     {
-        RayQuery<0> query;
-        RayDesc ray;
-        ray.Origin = segment.origin;
-        ray.Direction = segment.direction;
-        ray.TMin = segment.tmin;
-        ray.TMax = segment.tmax;
-        query.TraceRayInline(TLAS, 0, 0xFFu, ray);
-        commit_unmasked_candidates(query);
-        bool found = query.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
-        s = found
-            ? traced_surface(query.CommittedInstanceID() + query.CommittedGeometryIndex(), query.CommittedPrimitiveIndex(),
-                query.CommittedTriangleBarycentrics(), query.CommittedObjectToWorld3x4(), query.CommittedWorldToObject3x4(),
-                query.CommittedTriangleFrontFace(), segment.direction)
-            : no_surface();
+        RayHit hit;
+        bool found = rays.closest_hit(segment, hit);
+        s = found ? traced_surface(hit, segment.direction) : no_surface();
         return found;
     }
     bool visible(TracedSurface s, float3 l, float distance)
     {
-        // Not forced opaque: the search ends at the first committed hit, so masked-out candidates are skipped.
-        RayQuery<0> query;
-        RayDesc ray;
-        ray.Origin = s.position + s.face_normal * TRACE_SURFACE_OFFSET;
-        ray.Direction = l;
-        ray.TMin = TRACE_TMIN;
-        ray.TMax = min(distance, TRACE_TMAX);
-        query.TraceRayInline(TLAS, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xFFu, ray);
-        commit_unmasked_candidates(query);
-        return query.CommittedStatus() != COMMITTED_TRIANGLE_HIT;
+        TracedSegment towards;
+        towards.origin = s.position + s.face_normal * TRACE_SURFACE_OFFSET;
+        towards.tmin = TRACE_TMIN;
+        towards.direction = l;
+        towards.tmax = min(distance, TRACE_TMAX);
+        return !rays.any_hit(towards);
     }
     float3 camera_sky(float3 dir)
     {

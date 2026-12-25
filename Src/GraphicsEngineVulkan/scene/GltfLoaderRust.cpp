@@ -36,6 +36,7 @@ import kataglyphis.vulkan.obj_material;
 import kataglyphis.vulkan.oxidant_diagnostics;
 import kataglyphis.vulkan.punctual_light;
 import kataglyphis.vulkan.sampler_builder;
+import kataglyphis.vulkan.trace_meshes;
 import kataglyphis.vulkan.vertex;
 
 namespace Kataglyphis {
@@ -265,7 +266,8 @@ bool GltfLoader::parseWithRust(const std::string &modelFile, const GltfLoadOptio
     const ox::GltfLoadOptions bridgeOptions{ .mikktspace_tangents = options.mikktspaceTangents,
         .blocks =
           ox::GltfBlockSupport{ .bc = blocks.bc, .etc2 = blocks.etc2, .astc = blocks.astc, .max_side = blocks.maxSide },
-        .share_meshes = options.shareMeshes };
+        .share_meshes = options.shareMeshes,
+        .trace_bvh = options.traceBvh };
     auto parsed = std::make_shared<BridgeModel>(
       BridgeModel{ ox::load_gltf_flat_with(rust::Slice<const std::uint8_t>(path.data(), path.size()), bridgeOptions) });
     logOxidantRecords();
@@ -308,6 +310,7 @@ bool GltfLoader::parseWithRust(const std::string &modelFile, const GltfLoadOptio
     if (!model.clips.empty()) { rig = std::make_shared<const ParsedRig>(toParsedRig(model)); }
     skyOccluders = std::make_shared<const SkyOccluders>(parsed->model);
     picker = std::make_shared<const ModelPicker>(parsed->model);
+    if (options.traceBvh) { traceMeshes = std::make_shared<const ParsedTraceMeshes>(parsed->model); }
     bridge = std::move(parsed);
     // The engine draws no empty scene, where Rust's would show nothing.
     if (vertices.empty()) { parseError = "it holds no triangles"; }

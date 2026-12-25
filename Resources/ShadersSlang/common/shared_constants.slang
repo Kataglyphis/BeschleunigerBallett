@@ -54,6 +54,9 @@ static const int SKYBOX_CUBEMAP_BINDING = 4;
 static const int SKY_VIEW_BINDING = 5;
 // What the path tracer keeps for its denoiser (OxidANT's denoise.slang); a few unused bytes while nothing is denoised.
 static const int DENOISE_TRACED_BINDING = 6;
+// Where the device has no ray tracing, the top level of the BVH a compute pass walks (OxidANT's bvh_walk.slang).
+static const int TRACE_NODES_BINDING = 7;
+static const int TRACE_INSTANCES_BINDING = 8;
 
 // G-buffer textures (set 1), sampled by the deferred lighting pass.
 static const int GBUFFER_NORMAL_BINDING = 0;

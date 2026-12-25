@@ -45,6 +45,15 @@ class VulkanDevice
     bool graphicsFamilySupportsCompute() const { return graphics_family_supports_compute; };
     Kataglyphis::VulkanRendererInternals::SwapChainDetails getSwapchainDetails();
     bool supportsHardwareAcceleratedRRT() const { return deviceSupportsHardwareAcceleratedRRT; };
+    // Hardware exactly when supportsHardwareAcceleratedRRT(); None leaves the ray-traced mode and the path tracer out.
+    RayTraversal rayTraversal() const { return deviceRayTraversal; };
+    // Where the ray-traced mode and the path tracer run, so what reads or writes for them waits on no stage it lacks.
+    vk::PipelineStageFlags2 tracingStages() const
+    {
+        const vk::PipelineStageFlags2 compute = vk::PipelineStageFlagBits2::eComputeShader;
+        return deviceRayTraversal == RayTraversal::Hardware ? compute | vk::PipelineStageFlagBits2::eRayTracingShaderKHR
+                                                            : compute;
+    }
     bool supportsBufferDeviceAddress() const { return deviceSupportsBufferDeviceAddress; };
     bool supportsDepthClamp() const { return deviceSupportsDepthClamp; };
     bool supportsImageCubeArray() const { return deviceSupportsImageCubeArray; };
@@ -118,6 +127,7 @@ class VulkanDevice
     uint32_t upload_family = 0;
     bool graphics_family_supports_compute = false;
     bool deviceSupportsHardwareAcceleratedRRT = true;
+    RayTraversal deviceRayTraversal = RayTraversal::None;
     bool deviceSupportsBufferDeviceAddress = false;
     bool deviceSupportsDepthClamp = false;
     bool deviceSupportsImageCubeArray = false;

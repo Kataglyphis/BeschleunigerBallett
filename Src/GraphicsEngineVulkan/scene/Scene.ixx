@@ -61,6 +61,8 @@ class Scene
 
     /// The block families every later load may hand a KTX2 over in; the renderer sets its device's before the first.
     void setBlockSupport(const BlockSupport &blocks) { gltfLoadOptions.blocks = blocks; }
+    /// Whether every later load brings what a compute pass traces; the renderer sets it with the block support.
+    void setTraceBvh(bool wanted) { gltfLoadOptions.traceBvh = wanted; }
 
     /// Whether later loads store a mesh that several nodes use once; a test copies it instead, to compare the two.
     void setMeshSharing(bool share) { gltfLoadOptions.shareMeshes = share; }

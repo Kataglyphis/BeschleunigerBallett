@@ -98,7 +98,7 @@ void renderEveryMode(EngineHarness &engine)
     engine.render_frames(WARMUP_FRAMES);
     renderer_vars.rasterizationMode = RasterizationMode::Deferred;
     engine.render_frames(SETTLE_FRAMES);
-    if (!engine.renderer->supportsHardwareRaytracing()) { return; }
+    if (!engine.renderer->tracesRays()) { return; }
     renderer_vars.raytracing = true;
     engine.render_frames(SETTLE_FRAMES);
     // One path per pixel and bounce: the frame's objects are measured, not its image.

@@ -27,6 +27,7 @@ import kataglyphis.vulkan.mesh;
 import kataglyphis.vulkan.model_rig;
 import kataglyphis.vulkan.vertex;
 import kataglyphis.vulkan.sampler_builder;
+import kataglyphis.vulkan.trace_meshes;
 import kataglyphis.vulkan.upload_queue;
 
 using namespace Kataglyphis;
@@ -55,6 +56,7 @@ void Model::cleanUp()
     materialsBuffer.cleanUp();
     instances.clear();
     rig.reset();
+    traceMeshes.reset();
 }
 
 void Model::add_new_mesh(const std::shared_ptr<VulkanDevice> &vulkan_device,
@@ -84,7 +86,7 @@ void Model::add_new_mesh(const std::shared_ptr<VulkanDevice> &vulkan_device,
 }
 
 void Model::setMaterials(std::span<const ObjMaterial> materials, UploadBatch &batch)
-{ materialsStart = batch.stageStorage(materialsBuffer, "model materials", std::as_bytes(materials)); }
+{ materialsStart = batch.stageStorage(materialsBuffer, "model materials", std::as_bytes(materials)).address; }
 
 void Model::setInstances(std::vector<glm::mat4> places, UploadBatch &batch)
 {
@@ -92,7 +94,7 @@ void Model::setInstances(std::vector<glm::mat4> places, UploadBatch &batch)
     std::vector<vk::TransformMatrixKHR> rows;
     rows.reserve(instances.size());
     for (const glm::mat4 &place : instances) { rows.push_back(tlasInstanceTransform(place)); }
-    instanceRowsStart = batch.stageStorage(instanceRows, "mesh instances", std::as_bytes(std::span(rows)));
+    instanceRowsStart = batch.stageStorage(instanceRows, "mesh instances", std::as_bytes(std::span(rows))).address;
 }
 
 void Model::placeLastMesh(std::size_t first, std::size_t count)
@@ -134,6 +136,7 @@ PoseChange Model::pose(const AnimationClock &clock)
                 mesh->setPose(poses[i].bounds, poses[i].winding);
             }
         }
+        if (traceMeshes != nullptr) { traceMeshes->poseChanged(); }
     }
     if (change.lights) { punctualLights = rig->getAnimator().lights(); }
     return change;

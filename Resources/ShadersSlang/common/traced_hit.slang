@@ -1,36 +1,23 @@
 import scene_types;
-import alpha_test;
 import base_color;
 import material_fetch;
 import material_textures;
 import gltf_material;
 import path_integrator;
+import ray_traversal;
 import vertex_pose;
 
-// The C++ ray-traced hit as both raytrace.rchit.slang and path_tracing.slang shade it, and the ray queries' MASK test.
+// The C++ ray-traced hit as both the ray-traced mode and path_tracing.slang shade it, whichever way its ray was traced.
 
-// Commits every candidate triangle a MASK cut-out keeps: with no any-hit stage, a ray query alpha-tests its candidates here.
-void commit_unmasked_candidates(inout RayQuery<0> query)
+// A hit's surface at level 0, as a ray along `rayDirection` meets it.
+TracedSurface traced_surface(RayHit hit, float3 rayDirection)
 {
-    while (query.Proceed())
-    {
-        if (query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE)
-        {
-            uint candidateObjIndex = query.CandidateInstanceID() + query.CandidateGeometryIndex();
-            ObjectDescription candidateObj = fetch_object_description(candidateObjIndex);
-            if (!ray_hit_masked_out(candidateObj, query.CandidatePrimitiveIndex(), query.CandidateTriangleBarycentrics()))
-            {
-                query.CommitNonOpaqueTriangleHit();
-            }
-        }
-    }
-}
-
-// A committed hit's surface at level 0; objIndex must add the geometry index, or a multi-mesh hit reads mesh 0.
-TracedSurface traced_surface(uint objIndex, uint primitiveID, float2 bary, float3x4 objToWorld, float3x4 worldToObject,
-    bool frontFace, float3 rayDirection)
-{
-    ObjectDescription obj = fetch_object_description(objIndex);
+    ObjectDescription obj = fetch_object_description(hit.object);
+    uint primitiveID = hit.primitive;
+    float2 bary = hit.barycentrics;
+    float3x4 objToWorld = hit.object_to_world;
+    float3x4 worldToObject = hit.world_to_object;
+    bool frontFace = hit.front_face;
     // The trace told the side by the posed vertices' winding, which a mirroring pose turns over; raster flips its state.
     frontFace = frontFace != (obj.winding == WINDING_REVERSED);
     Vertices* vertices = obj.vertex_address;

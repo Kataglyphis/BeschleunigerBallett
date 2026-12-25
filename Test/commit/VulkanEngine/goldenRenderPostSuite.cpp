@@ -562,7 +562,7 @@ TEST(GoldenRender, BloomSpreadsABrightCardsEnergyAndConservesIt)
     // The clouds composite before the threshold, and a traced frame blooms too; sync validation watches both.
     scene_vars.clouds_enabled = true;
     harness.render_frames(SETTLE_FRAMES);
-    if (harness.renderer->supportsHardwareRaytracing()) {
+    if (harness.renderer->tracesRays()) {
         renderer_vars.pathTracing = true;
         renderer_vars.pathTracingSamplesPerPixel = 1;
         renderer_vars.pathTracingMaxBounces = 1;
@@ -1301,9 +1301,7 @@ TEST(GoldenRender, HalfRenderScaleDrawsTheFullScalePictureInEveryMode)
     constexpr uint32_t kBlock = 24U;
     std::vector<Mode> modes = { { "forward", RasterizationMode::Forward, false },
         { "deferred", RasterizationMode::Deferred, false } };
-    if (harness.renderer->supportsHardwareRaytracing()) {
-        modes.push_back({ "ray traced", RasterizationMode::Forward, true });
-    }
+    if (harness.renderer->tracesRays()) { modes.push_back({ "ray traced", RasterizationMode::Forward, true }); }
     for (const Mode &mode : modes) {
         renderer_vars.rasterizationMode = mode.path;
         renderer_vars.raytracing = mode.traced;
@@ -1814,7 +1812,7 @@ constexpr ResolvedMode MULTISAMPLED_MODE{ "forward with MSAA", RasterizationMode
 // Settles in `mode` without temporal AA, then turns it on, so the next frame starts a mean. False where the device cannot.
 bool start_a_mean(EngineHarness &harness, const ResolvedMode &mode)
 {
-    if (mode.traced && !harness.renderer->supportsHardwareRaytracing()) { return false; }
+    if (mode.traced && !harness.renderer->tracesRays()) { return false; }
     auto &renderer_vars = harness.settings.renderer;
     renderer_vars.temporal_aa = false;
     renderer_vars.rasterizationMode = mode.path;
@@ -2383,7 +2381,7 @@ TEST(GoldenRender, TheTemporalMeanStartsOverWithAnotherSceneSizeOrMode)
     EXPECT_LE(mean_after(2).second, 2.0F) << "another size kept the mean";
     EXPECT_GE(mean_after(4).second, 4.0F) << "the resized picture's mean does not grow";
 
-    if (!harness.renderer->supportsHardwareRaytracing()) { return; }
+    if (!harness.renderer->tracesRays()) { return; }
     renderer_vars.pathTracingSamplesPerPixel = 1;
     renderer_vars.pathTracingMaxBounces = 1;
     const auto path_traced = [&](bool temporal) {

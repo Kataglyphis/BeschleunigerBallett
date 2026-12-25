@@ -21,6 +21,8 @@ import kataglyphis.vulkan.upload_queue;
 import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.buffer;
 import kataglyphis.vulkan.vertex;
+// Re-exported: placeTraceMeshes returns TracePlacements.
+export import kataglyphis.vulkan.trace_meshes;
 // Re-exported: ModelRig and what its pose changed are the rig accessors' types.
 export import kataglyphis.vulkan.model_rig;
 export import kataglyphis.vulkan.punctual_light;
@@ -88,6 +90,15 @@ class Model
     { return rig != nullptr ? static_cast<uint32_t>(rig->getParts().size()) : 0; }
     /// Brings the lights and the posed meshes' boxes and windings to `clock`; the pose pass brings the vertices.
     PoseChange pose(const AnimationClock &clock);
+    /// What a compute pass traces of the model; none on a device whose hardware does, nor without a triangle.
+    void setTraceMeshes(std::unique_ptr<TraceMeshes> newMeshes) { traceMeshes = std::move(newMeshes); }
+    [[nodiscard]] bool hasTraceMeshes() const { return traceMeshes != nullptr; }
+    /// TraceMeshes::place at the model's pose; call only after `imageIndex`'s fence.
+    [[nodiscard]] std::vector<TracePlacement> placeTraceMeshes(uint32_t imageIndex)
+    {
+        if (traceMeshes == nullptr) { return {}; }
+        return traceMeshes->place(imageIndex, rig != nullptr ? &rig->getAnimator() : nullptr);
+    }
     /// The document's first directional light, which the editor adopts as its Sun; none for an OBJ.
     const std::optional<PunctualLight> &getSun() const { return sun; }
     void setSun(const std::optional<PunctualLight> &newSun) { sun = newSun; }
@@ -142,6 +153,7 @@ class Model
     std::shared_ptr<const SkyOccluders> skyOccluders;
     std::shared_ptr<SkyVisibilityBake> skyVisibilityBake;
     std::unique_ptr<ModelRig> rig;
+    std::unique_ptr<TraceMeshes> traceMeshes;
     UploadTicket uploadTicket;
 
     std::vector<Texture> modelTextures;

@@ -33,6 +33,7 @@ import kataglyphis.vulkan.mesh_range;
 import kataglyphis.vulkan.model_assembly;
 import kataglyphis.vulkan.sampler_builder;
 import kataglyphis.vulkan.texture_decode;
+import kataglyphis.vulkan.trace_meshes;
 import kataglyphis.vulkan.upload_queue;
 
 namespace Kataglyphis {
@@ -103,6 +104,10 @@ std::shared_ptr<Model> GltfLoader::uploadParsed()
         upload_bytes += ModelRig::uploadBytes(*rig);
         uploads += ModelRig::kUploads;
     }
+    if (traceMeshes != nullptr) {
+        upload_bytes += traceMeshes->uploadBytes();
+        uploads += TraceMeshes::kUploads;
+    }
     upload_bytes += static_cast<std::size_t>(UploadBatch::kOffsetAlignment) * uploads;
     std::vector<Texture> staged(textures.size());
     std::vector<unsigned char> recorded(textures.size(), 0);
@@ -128,6 +133,7 @@ std::shared_ptr<Model> GltfLoader::uploadParsed()
         addMeshesForRangesInPlace(
           *model, device, command_pool, vertices, mesh_indices, mesh_material_indices, materials, meshRanges, batch);
         if (rig != nullptr) { model->setRig(ModelRig::upload(device, *rig, batch)); }
+        if (traceMeshes != nullptr) { model->setTraceMeshes(TraceMeshes::upload(device, *traceMeshes, batch)); }
         std::ignore = batch.finish();
         uploadSubmits = batch.submitCount();
         model->setUploadTicket(batch.ticket());

@@ -70,7 +70,7 @@ auto Kataglyphis::App::run(const AppOptions &options) -> AppOutcome
       vulkan_renderer.vulkanInstance(),
       vulkan_renderer.editorFormat(),
       vulkan_renderer.swapChainImageCount());
-    gui->setUserSelectionForRRT(vulkan_renderer.supportsHardwareRaytracing());
+    gui->setUserSelectionForRRT(vulkan_renderer.tracesRays());
     vulkan_renderer.setNotice(options.startupNotice);
     // Below the working directory, as the screenshots and as the Rust viewer keeps them.
     vulkan_renderer.keepViewsIn("views");
