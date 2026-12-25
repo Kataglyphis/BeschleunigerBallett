@@ -119,8 +119,7 @@ target_link_libraries(
          myproject_warnings
          # enable sanitizers
          myproject_options
-         # spdlog/nlohmann_json/GSL need to be PUBLIC because Main.cpp and test files use them
-         GSL
+         # spdlog/nlohmann_json need to be PUBLIC because Main.cpp and test files use them
          spdlog::spdlog
          nlohmann_json::nlohmann_json)
 

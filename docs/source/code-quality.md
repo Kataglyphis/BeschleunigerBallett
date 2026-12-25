@@ -138,7 +138,7 @@ and the options itself.
 `cmake --compile-no-warning-as-error` lifts the errors for one configure, say to try a compiler the image does not
 ship yet. The Kompute playground links no warning set and keeps the compiler's defaults.
 
-**Foreign headers are SYSTEM, so their warnings stay theirs.** GLM, ImGui, STB, VMA, GSL, spdlog, nlohmann_json and
+**Foreign headers are SYSTEM, so their warnings stay theirs.** GLM, ImGui, STB, VMA, spdlog, nlohmann_json and
 the Vulkan SDK; GLFW (`add_subdirectory(GLFW SYSTEM)`), cxx's generated bridge headers (`oxidant_bridge`'s `SYSTEM`
 property) and Abseil, which `Main.cpp` and FuzzTest include; and for the tests GoogleTest
 (`FetchContent_Declare(... SYSTEM)`), Google Benchmark and FuzzTest with what it fetches (`add_subdirectory(...

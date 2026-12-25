@@ -144,12 +144,12 @@
     "why": "The check reads back every mapped third-party text."
   },
   {
-    "id": "bundle.gsl",
+    "id": "bundle.abseil",
     "target": "scripts/windows/modules/Ballett.BuildHooks.psm1",
-    "find": "    \"$licenses/third_party/gsl/LICENSE\" = Join-Path $build '_deps/gsl-src/LICENSE'\n",
+    "find": "    \"$licenses/third_party/abseil/LICENSE\" = Join-Path $build '_deps/abseil-cpp-src/LICENSE'\n",
     "replace": "",
     "test": "pwsh -NoProfile -File scripts/linux/tests/test-bundle-licenses.ps1",
-    "why": "The check reads back GSL's fetched license."
+    "why": "The check reads back abseil's fetched license."
   },
   {
     "id": "bundle.crate-texts",

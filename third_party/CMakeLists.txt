@@ -1,4 +1,4 @@
-# The pins of Abseil, googletest, GSL and Corrosion are the hub's.
+# The pins of Abseil, googletest and Corrosion are the hub's.
 include(FamilyDependencies)
 
 function(_myproject_add_system_interface_library target)
@@ -108,12 +108,6 @@ _myproject_set_cache_bool(BENCHMARK_INSTALL_DOCS OFF "Disable benchmark testing 
 _myproject_set_cache_bool(BENCHMARK_ENABLE_INSTALL OFF "Disable benchmark install to avoid overwriting vendor install.")
 _myproject_set_cache_bool(BENCHMARK_USE_BUNDLED_GTEST OFF "Disable the bundled GTest usage.")
 
-if(myproject_DISABLE_EXCEPTIONS)
-  _myproject_force_cache_bool(BENCHMARK_ENABLE_EXCEPTIONS OFF "Disable benchmark exceptions to match project configuration.")
-else()
-  _myproject_force_cache_bool(BENCHMARK_ENABLE_EXCEPTIONS ON "Enable benchmark exceptions to match project configuration.")
-endif()
-
 # SYSTEM, like the suites' other foreign headers: the perf suite builds with the project's warnings.
 add_subdirectory(GOOGLE_BENCHMARK SYSTEM)
 
@@ -121,9 +115,6 @@ kataglyphis_fuzztest_enabled(_myproject_fuzz)
 if(_myproject_fuzz)
   kataglyphis_add_fuzztest("${CMAKE_CURRENT_SOURCE_DIR}/FUZZTEST")
 endif()
-
-kataglyphis_declare_dependencies(GSL)
-FetchContent_MakeAvailable(GSL)
 
 # set all glfw dependencies
 _myproject_force_cache_bool(GLFW_BUILD_DOCS OFF "")
