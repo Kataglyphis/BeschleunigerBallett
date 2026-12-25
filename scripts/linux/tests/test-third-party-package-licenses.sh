@@ -57,22 +57,61 @@ while IFS='=' read -r installed source; do
 done < "${root}/licenses/third-party-licenses.txt"
 t_assert_ok "${python}" "${verifier}" "${work}/tp/dist/third-party.zip" "${rules[@]}"
 
-t_case 'only a Linux package carries the texts of the C and C++ runtime'
-t_assert_ok "${python}" -I "$(antfrastructure_path linux/scripts/06-packaging/third_party_notices_catalogue.py)" \
-  "${root}/licenses/linux-runtime.json" "${work}/runtime" --platform linux
-rules=()
-while IFS= read -r text; do
-  rules+=(--require "${licenses}/third_party/${text}=${work}/runtime/${text}")
-done < <(find "${work}/runtime" -type f -printf '%P\n')
-for system in Linux Windows; do
-  fixture "${work}/${system}" "${root}/cmake/ThirdPartyLicenses.cmake"
-  t_assert_ok configure "${work}/${system}" "-DCMAKE_SYSTEM_NAME=${system}" "-DPython3_EXECUTABLE=${python}"
-  t_assert_ok cpack --config "${work}/${system}/build/CPackConfig.cmake" -G ZIP -B "${work}/${system}/dist"
-done
-t_assert_ok "${python}" "${verifier}" "${work}/Linux/dist/third-party.zip" "${rules[@]}"
+t_case 'only a Linux package lists the C and C++ runtime, with the source of the shipped version'
+t_assert_eq "$(grep -A1 -xF 'include("${CMAKE_CURRENT_LIST_DIR}/RuntimeNotices.cmake")' "${root}/cmake/CPackOptions.cmake" | tail -n 1)" \
+  'myproject_install_runtime_notices()'
+closure_first() { awk '/^kataglyphis_install_linux_closure/ { seen = 1 } /^myproject_install_runtime_notices/ { exit !seen }' "$1"; }
+t_assert_ok closure_first "${root}/cmake/CPackOptions.cmake"
+# The stand-ins for dpkg know one package; its copyright file is the image's.
+mkdir -p "${work}/distro" "${work}/doc/libc6"
+printf 'terms of libc6\n' > "${work}/doc/libc6/copyright"
+for file in libc.so.6 ld-linux-x86-64.so.2; do printf '\177ELF' > "${work}/distro/${file}"; done
+printf '#!/usr/bin/env bash\nprintf "libc6:amd64: %%s\\n" "$2"\n' > "${work}/fake-dpkg"
+printf '#!/usr/bin/env bash\nprintf "2.43-2ubuntu2.9 glibc 2.43-2ubuntu2.9"\n' > "${work}/fake-dpkg-query"
+chmod +x "${work}/fake-dpkg" "${work}/fake-dpkg-query"
+# runtime_package NAME SYSTEM LIBRARY...: a ZIP with the engine, the libraries and the notices that the install rule writes for them.
+runtime_package() {
+  local dir="${work}/$1" system="$2" file dir_native
+  mkdir -p "${dir}/tree/private"
+  dir_native="$(native "${dir}")"
+  for file in BeschleunigerBallett "${@:3}"; do printf '\177ELF' > "${dir}/tree/private/${file}"; done
+  cat > "${dir}/CMakeLists.txt" <<CMAKE
+cmake_minimum_required(VERSION 3.24)
+project(BeschleunigerBallett NONE)
+install(FILES "$(native "${root}")/LICENSE" DESTINATION ${licenses})
+install(DIRECTORY "${dir_native}/tree/private" DESTINATION lib)
+include("$(native "${root}")/cmake/RuntimeNotices.cmake")
+myproject_install_runtime_notices(--search "$(native "${work}")/distro" --dpkg "$(native "${work}")/fake-dpkg"
+  --dpkg-query "$(native "${work}")/fake-dpkg-query" --doc-root "$(native "${work}")/doc")
+set(CPACK_PACKAGE_FILE_NAME runtime)
+set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY OFF)
+include(CPack)
+CMAKE
+  cmake -S "${dir}" -B "${dir}/build" "-DCMAKE_SYSTEM_NAME=${system}" -DCMAKE_SYSTEM_PROCESSOR=none "-DPython3_EXECUTABLE=${python}" || return 1
+  cpack --config "${dir}/build/CPackConfig.cmake" -G ZIP -B "${dir}/dist"
+}
 names() { "${python}" -c 'import sys, zipfile; print(*zipfile.ZipFile(sys.argv[1]).namelist(), sep="\n")' "$1"; }
-t_assert_contains "$(names "${work}/Linux/dist/third-party.zip")" 'third_party/gcc-runtime/COPYING.RUNTIME'
-t_assert_eq "$(names "${work}/Windows/dist/third-party.zip" | grep -cE 'third_party/(gcc-runtime|glibc)/')" 0
+t_assert_ok runtime_package runtime-linux Linux libstdc++.so.6 libgcc_s.so.1 libc.so.6 ld-linux-x86-64.so.2
+t_assert_ok runtime_package runtime-windows Windows
+t_assert_eq "$(names "${work}/runtime-windows/dist/runtime.zip" | grep -c '/runtime/')" 0
+t_assert_ok "${python}" - "${work}/runtime-linux/dist/runtime.zip" "${licenses}/runtime" <<'PY'
+import json
+import sys
+import zipfile
+
+package = zipfile.ZipFile(sys.argv[1])
+notices = package.read(f"{sys.argv[2]}/THIRD-PARTY-NOTICES.txt").decode()
+listed = {item["id"]: item for item in json.loads(package.read(f"{sys.argv[2]}/third-party-inventory.json"))["components"]}
+assert listed["gcc-runtime"]["files"] == ["lib/private/libgcc_s.so.1", "lib/private/libstdc++.so.6"], listed
+assert listed["deb-libc6"]["files"] == ["lib/private/ld-linux-x86-64.so.2", "lib/private/libc.so.6"], listed
+assert set(listed) == {"deb-libc6", "gcc-runtime"}
+for item in listed.values():
+    assert item["version"] and item["version"] in item["source"], item
+    assert f"  Source: {item['source']}\n" in notices, item
+    assert item["texts"] and all(package.read(text) for text in item["texts"]), item
+PY
+t_case 'a runtime library that no row and no Debian package names stops the package'
+t_assert_fails runtime_package runtime-unknown Linux libmystery.so.1
 
 t_case "nothing here repeats an answer or a text of the hub's license catalogue"
 t_assert_ok "${python}" "$(antfrastructure_path linux/scripts/verify_native_licenses.py)" "${root}/licenses/linux-runtime.json" \

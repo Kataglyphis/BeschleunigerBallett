@@ -113,19 +113,27 @@
   },
   {
     "id": "third-party.runtime-install",
-    "target": "cmake/ThirdPartyLicenses.cmake",
-    "find": "  install(DIRECTORY \"${_myproject_runtime_licenses}/\" DESTINATION \"${_myproject_third_party_license_dir}\")",
-    "replace": "  # removed for mutation proof",
+    "target": "cmake/CPackOptions.cmake",
+    "find": "myproject_install_runtime_notices()",
+    "replace": "# removed for mutation proof",
     "test": "bash scripts/linux/tests/test-third-party-package-licenses.sh",
-    "why": "The Linux packages carry the C and C++ runtime, so they carry its texts."
+    "why": "The Linux packages carry the C and C++ runtime, so they list it."
   },
   {
     "id": "third-party.runtime-linux-only",
-    "target": "cmake/ThirdPartyLicenses.cmake",
-    "find": "if(CMAKE_SYSTEM_NAME STREQUAL \"Linux\")",
-    "replace": "if(TRUE)",
+    "target": "cmake/RuntimeNotices.cmake",
+    "find": "  if(NOT\n     CMAKE_SYSTEM_NAME\n     STREQUAL\n     \"Linux\")",
+    "replace": "  if(FALSE)",
     "test": "bash scripts/linux/tests/test-third-party-package-licenses.sh",
     "why": "A Windows package has no glibc, so it must not name one."
+  },
+  {
+    "id": "third-party.runtime-version",
+    "target": "licenses/linux-runtime.json",
+    "find": "\"version_var\": \"GCC_VERSION\", ",
+    "replace": "\"version\": \"15.1.0\", ",
+    "test": "bash scripts/linux/tests/test-third-party-package-licenses.sh",
+    "why": "The source of another version than the shipped one is refused."
   },
   {
     "id": "third-party.font-text-recorded",
@@ -154,18 +162,26 @@
   {
     "id": "deb.runtime-texts",
     "target": "scripts/linux/check-deb-layout.sh",
-    "find": "    if ! cmp -s \"${runtime_texts}/third-party/${text}\" \"${tree}/${licenses}/third_party/${text}\"; then",
-    "replace": "    if false; then",
+    "find": "    errors += [f\"missing or empty",
+    "replace": "    _ = [f\"missing or empty",
     "test": "bash scripts/linux/tests/test-check-deb-layout.sh",
     "why": "A package with the C library needs the C library's texts."
   },
   {
     "id": "deb.runtime-rows",
     "target": "scripts/linux/check-deb-layout.sh",
-    "find": "  printf 'FAIL  a bundled library has no row in licenses/linux-runtime.json\\n'\n  fails=$((fails + 1))\n",
-    "replace": "  :\n",
+    "find": "        errors.append(f\"{name} is in no list of the package\")",
+    "replace": "        pass",
     "test": "bash scripts/linux/tests/test-check-deb-layout.sh",
     "why": "A newly bundled library must bring its license."
+  },
+  {
+    "id": "deb.runtime-source",
+    "target": "scripts/linux/check-deb-layout.sh",
+    "find": "        errors.append(f\"{item['id']} names no source of its version\")",
+    "replace": "        pass",
+    "test": "bash scripts/linux/tests/test-check-deb-layout.sh",
+    "why": "A recipient of GNU code must learn where the source of the shipped version lies."
   },
   {
     "id": "deb.install-tree-rule",

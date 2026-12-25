@@ -29,10 +29,12 @@ Every package (DEB, TGZ, AppImage, ZIP, MSI, NSIS, MSIX) installs these under
   links and of Dear ImGui's fonts, as `licenses/third-party-licenses.txt` maps them;
   `cmake/ThirdPartyLicenses.cmake` installs that list and fails the configure on a
   missing or empty source. Abseil's comes from its FetchContent checkout.
-- `third_party/gcc-runtime/` and `third_party/glibc/`, in the Linux packages only: the texts of the C and C++ runtime
-  that they carry for older hosts. `licenses/linux-runtime.json` names both by their `id` in ANTfrastructure's
+- `runtime/`, in the Linux packages only: `THIRD-PARTY-NOTICES.txt` lists the C and C++ runtime that they carry for
+  older hosts, with its texts and the source of exactly the shipped version. `cmake/RuntimeNotices.cmake` runs the hub's
+  reader on the finished tree. glibc takes its version, text and source from the image's Debian package. The GCC runtime
+  has a row in `licenses/linux-runtime.json`, named by its `id` in ANTfrastructure's
   [license catalogue](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/native-license-catalogue.md).
-  `check-deb-layout.sh` refuses a bundled library without a row there.
+  A library with neither stops the package, and `check-deb-layout.sh` compares the list with the libraries.
 - `cargo/`: the original texts of every crate in `kataglyphis_cxx_bridge`'s normal graph
   for the Rust target Corrosion builds, plus any text OxidANT's policy adds to a crate for
   code it follows (meshoptimizer's with `kataglyphis_assets`), with a `manifest.json` of

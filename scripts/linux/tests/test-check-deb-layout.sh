@@ -16,14 +16,26 @@ repo="$(cd "${here}/../../.." && pwd)"
 licenses=usr/share/licenses/BeschleunigerBallett
 bridge="${licenses}/cargo/kataglyphis_cxx_bridge@3.0.0/workspace/LICENSE"
 third_party=("${licenses}/third_party/abseil/LICENSE" "${licenses}/cargo/manifest.json" "${bridge}")
-# The C and C++ runtime for older hosts, with the texts that the build takes from the hub's catalogue.
+# The C and C++ runtime for older hosts, with the list that the build writes for it.
 private=usr/lib/beschleunigerballett
 runtime=("${private}/BeschleunigerBallett" "${private}/libstdc++.so.6" "${private}/libgcc_s.so.1" "${private}/ld-linux-x86-64.so.2" "${private}/glibc/libc.so.6")
-python3 -I "$(antfrastructure_path linux/scripts/06-packaging/third_party_notices_catalogue.py)" \
-  "${repo}/licenses/linux-runtime.json" "${work}/runtime" --platform linux > /dev/null || exit 1
+glibc_source=https://launchpad.net/ubuntu/+source/glibc/2.43-2ubuntu2.9
+notices="${licenses}/runtime"
+write_runtime_list() {
+  mkdir -p "$1/${notices}/third-party/deb-libc6"
+  printf 'terms\n' > "$1/${notices}/third-party/deb-libc6/copyright"
+  printf 'libc6\n  Source: %s\nGCC runtime libraries\n  Source: https://gcc.example/gcc-16.2.0.tar.xz\n' "${glibc_source}" > "$1/${notices}/THIRD-PARTY-NOTICES.txt"
+  cat > "$1/${notices}/third-party-inventory.json" <<JSON
+{"version": 1, "components": [
+  {"id": "deb-libc6", "version": "2.43-2ubuntu2.9", "license": "see copyright", "source": "${glibc_source}",
+   "files": ["${private#usr/}/ld-linux-x86-64.so.2", "${private#usr/}/glibc/libc.so.6"], "texts": ["${notices#usr/}/third-party/deb-libc6/copyright"]},
+  {"id": "gcc-runtime", "version": "16.2.0", "license": "GPL-3.0-or-later WITH GCC-exception-3.1", "source": "https://gcc.example/gcc-16.2.0.tar.xz",
+   "files": ["${private#usr/}/libgcc_s.so.1", "${private#usr/}/libstdc++.so.6"], "texts": ["${licenses#usr/}/LICENSE"]}
+]}
+JSON
+}
 # <component>/<file>=<source> for every text.
 sed "s|=|=${repo}/|" "${repo}/licenses/third-party-licenses.txt" > "${work}/texts"
-find "${work}/runtime" -type f -printf "%P=${work}/runtime/%P\n" >> "${work}/texts"
 while IFS='=' read -r installed _; do third_party+=("${licenses}/third_party/${installed}"); done < "${work}/texts"
 
 # Builds <name>.deb from the good layout plus extra paths (+path) minus removed ones (-path).
@@ -56,6 +68,7 @@ make_deb() {
       cp "${source}" "${root}/${licenses}/third_party/${installed}"
     fi
   done < "${work}/texts"
+  write_runtime_list "${root}"
   if [[ -f "${root}/${bridge}" ]]; then cp "${repo}/third_party/OxidANT/LICENSE" "${root}/${bridge}"; fi
   dpkg-deb --root-owner-group -b "${root}" "${work}/${name}.deb" > /dev/null || exit 1
 }
@@ -77,7 +90,18 @@ make_deb no-font-license "-${licenses}/third_party/imgui-fonts/OFL-1.1.txt"
 make_deb no-abseil-license "-${licenses}/third_party/abseil/LICENSE"
 make_deb no-cargo-manifest "-${licenses}/cargo/manifest.json"
 make_deb no-bridge-license "-${bridge}"
-make_deb no-glibc-license "-${licenses}/third_party/glibc/LICENSES"
+# change_list NAME SED: the good package with a changed runtime list.
+change_list() {
+  make_deb "$1"
+  sed -i "$2" "${work}/$1/${notices}/third-party-inventory.json"
+  dpkg-deb --root-owner-group -b "${work}/$1" "${work}/$1.deb" > /dev/null || exit 1
+}
+change_list no-glibc-source "s|\"${glibc_source}\"|\"\"|"
+change_list no-gcc-source 's|"https://gcc.example/gcc-16.2.0.tar.xz"|""|'
+change_list other-source 's|/gcc-16.2.0.tar.xz|/gcc-1.tar.xz|'
+make_deb no-glibc-license
+: > "${work}/no-glibc-license/${notices}/third-party/deb-libc6/copyright"
+dpkg-deb --root-owner-group -b "${work}/no-glibc-license" "${work}/no-glibc-license.deb" > /dev/null || exit 1
 make_deb unlisted-library "+${private}/libfoo.so.1"
 make_deb wrong-imgui-license
 printf 'incorrect license\n' > "${work}/wrong-imgui-license/${licenses}/third_party/imgui/LICENSE.txt"
@@ -114,10 +138,16 @@ for case in no-glfw-license no-font-license no-abseil-license no-cargo-manifest 
 done
 t_case "a package without a text of the C library it carries fails"
 out="$(bash "${gate}" "${work}/no-glibc-license.deb" 2>&1)"
-t_assert_contains "${out}" "FAIL  missing or altered ${licenses}/third_party/glibc/LICENSES"
+t_assert_contains "${out}" "FAIL  missing or empty ${notices#usr/}/third-party/deb-libc6/copyright"
 t_assert_contains "${out}" '1 layout check(s) failed'
-t_case "a bundled library without a row fails"
+for case in no-glibc-source:deb-libc6 no-gcc-source:gcc-runtime other-source:gcc-runtime; do
+  t_case "a GNU library without the source of its version fails (${case%:*})"
+  out="$(bash "${gate}" "${work}/${case%:*}.deb" 2>&1)"
+  t_assert_contains "${out}" "FAIL  ${case#*:} names no source of its version"
+  t_assert_contains "${out}" '1 layout check(s) failed'
+done
+t_case "a bundled library that the list does not name fails"
 out="$(bash "${gate}" "${work}/unlisted-library.deb" 2>&1)"
-t_assert_contains "${out}" 'libfoo.so.1'
+t_assert_contains "${out}" 'libfoo.so.1 is in no list of the package'
 t_assert_contains "${out}" '1 layout check(s) failed'
 t_summary

@@ -2,14 +2,6 @@
   "version": 1,
   "project_binaries": ["BeschleunigerBallett"],
   "components": [
-    { "id": "gcc-runtime", "platforms": ["linux"], "binaries": ["libgcc_s.so.*", "libstdc++.so.*"] },
-    {
-      "id": "glibc",
-      "platforms": ["linux"],
-      "binaries": [
-        "ld-linux*.so.*", "libanl.so.*", "libc.so.*", "libdl.so.*", "libm.so.*", "libmvec.so.*",
-        "libnss_*.so.*", "libpthread.so.*", "libresolv.so.*", "librt.so.*", "libutil.so.*"
-      ]
-    }
+    { "id": "gcc-runtime", "platforms": ["linux"], "version_var": "GCC_VERSION", "binaries": ["libgcc_s.so.*", "libstdc++.so.*"] }
   ]
 }

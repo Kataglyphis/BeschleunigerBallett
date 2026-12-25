@@ -14,9 +14,9 @@ the GitHub releases themselves.
 
 ### Added (2026-12-25, licences of the C and C++ runtime in the Linux packages)
 
-- The Linux packages carry the licence texts of the glibc and the GCC runtime that they bring for older hosts, in
-  `third_party/glibc/` and `third_party/gcc-runtime/` beside the others. They come from the hub's license catalogue.
-- `check-deb-layout.sh` refuses a bundled library that `licenses/linux-runtime.json` does not name.
+- The Linux packages list the glibc and the GCC runtime that they bring for older hosts in
+  `runtime/THIRD-PARTY-NOTICES.txt` beside the other licences: version, licence text and the source of that version.
+- A library that has no licence there stops the package, and `check-deb-layout.sh` refuses it.
 - The Apache text of Dear ImGui's fonts comes from the hub too, byte for byte the same.
 
 ### Changed (2026-12-25, the web demo's site has one build)

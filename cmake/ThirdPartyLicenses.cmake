@@ -38,20 +38,3 @@ foreach(_entry IN LISTS _myproject_license_map)
   _myproject_install_third_party_license(${CMAKE_MATCH_1} "${_myproject_license_root}/${CMAKE_MATCH_3}")
 endforeach()
 _myproject_install_third_party_license(abseil "${_myproject_abseil_source}/LICENSE")
-
-# Only the Linux packages carry the compiler's C++ runtime and a glibc (CPackOptions.cmake); the hub's catalogue has their texts.
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  find_package(
-    Python3
-    COMPONENTS Interpreter
-    REQUIRED)
-  set(_myproject_runtime_licenses "${PROJECT_BINARY_DIR}/runtime-licenses")
-  file(REMOVE_RECURSE "${_myproject_runtime_licenses}")
-  execute_process(
-    COMMAND
-      "${Python3_EXECUTABLE}" -I
-      "${_myproject_license_root}/third_party/ANTfrastructure/linux/scripts/06-packaging/third_party_notices_catalogue.py"
-      "${_myproject_license_root}/licenses/linux-runtime.json" "${_myproject_runtime_licenses}" --platform linux
-      COMMAND_ERROR_IS_FATAL ANY)
-  install(DIRECTORY "${_myproject_runtime_licenses}/" DESTINATION "${_myproject_third_party_license_dir}")
-endif()
