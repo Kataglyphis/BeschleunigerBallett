@@ -6,6 +6,7 @@
 
 #include "common/SavedViews.hpp"
 #include "renderer/DebugView.hpp"
+#include "renderer/Particles.hpp"
 
 import kataglyphis.vulkan.render_settings;
 
@@ -142,6 +143,23 @@ TEST(RenderSettingsUnit, APublishedLoadRestartsTheAnimationClock)
     EXPECT_TRUE(settings.scene.animation.playing);
     EXPECT_FLOAT_EQ(settings.scene.animation.speed, 1.0F);
     EXPECT_FLOAT_EQ(settings.scene.animation.timeS, 0.0F);
+}
+
+// The scene that is gone had them, and the next one has none until the editor adds some.
+TEST(RenderSettingsUnit, APublishedLoadTakesTheEmittersAway)
+{
+    using Kataglyphis::VulkanRendererInternals::ParticleEmitter;
+    RenderSettings settings;
+    EXPECT_EQ(settings.particles.count, 0U) << "the program starts with particles";
+    ASSERT_TRUE(addEmitter(settings.particles, ParticleEmitter{}));
+    settings.particles.playing = false;
+    applyRendererFeedback(settings, RendererFeedback{});
+    EXPECT_EQ(settings.particles.count, 1U);
+    RendererFeedback feedback;
+    feedback.publishedModelIndex = 5;
+    applyRendererFeedback(settings, feedback);
+    EXPECT_EQ(settings.particles.count, 0U);
+    EXPECT_TRUE(settings.particles.playing);
 }
 
 // A load places the model at the identity, so the inspector must restart there on the row the load names.

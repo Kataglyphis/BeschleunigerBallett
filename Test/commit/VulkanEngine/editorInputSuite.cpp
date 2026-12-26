@@ -15,6 +15,7 @@
 #include "gui/LoadSweep.hpp"
 #include "renderer/DebugLines.hpp"
 #include "renderer/DebugView.hpp"
+#include "renderer/Particles.hpp"
 #include <glm/glm.hpp>
 #include <gtest/gtest.h>
 #include <imgui.h>
@@ -124,6 +125,20 @@ struct EditorSession
     EditorEngine engine;
     ImGuiInputDriver input{ engine.window->get_window(), [this] { engine.frame(); } };
 };
+
+// From here on each frame runs the app's editor part too: the camera's input, the look the GUI gets, and the pick.
+void draw_as_the_app(EditorSession &session)
+{
+    session.input.drawWith([&engine = session.engine] {
+        glfwPollEvents();
+        Kataglyphis::Frontend::process_camera_input(engine.window.get(), engine.camera.get(), 0.0F);
+        Kataglyphis::renderEditor(*engine.gui, *engine.scene, *engine.camera, *engine.window);
+        engine.renderer->updateStateDueToUserInput(engine.settings, engine.feedback);
+        applyRendererFeedback(engine.settings, engine.feedback);
+        engine.renderer->updateUniforms(engine.scene.get(), engine.camera.get(), engine.settings);
+        engine.renderer->drawFrame(engine.settings, engine.feedback);
+    });
+}
 
 ImGuiWindow *scene_dock() { return ImGui::FindWindowByName("##studio_scene"); }
 
@@ -1377,6 +1392,64 @@ TEST(Integration, AStartViewWaitsForItsSceneAndAnUnreadableFileIsReported)
     EXPECT_FALSE(engine.renderer->hasDeviceLost());
 }
 
+// Rust's PARTICLES section: its buttons add an emitter where the camera looks, choose, step, restart and remove.
+TEST(Integration, TheModelTabAddsStepsAndRemovesEmitters)
+{
+    SKIP_WITHOUT_GPU();
+
+    EditorSession session(RIG_MODEL);
+    auto &engine = session.engine;
+    auto &input = session.input;
+    ASSERT_TRUE(input.wired()) << "the window installed no GLFW input callbacks";
+    draw_as_the_app(session);
+    input.frames(1);
+    ImGuiWindow *body = activeChildWindow("##studio_inspector", "##inspector_body");
+    ASSERT_NE(body, nullptr) << "the inspector drew no tab body";
+    const auto press = [&](const char *button) {
+        // The section is longer than the tab, so search it from the top; SetScrollY clamps the last step to the end.
+        const float step = body->InnerClipRect.GetHeight() * 0.5F;
+        for (float scroll = 0.0F; scroll < body->ScrollMax.y + step; scroll += step) {
+            ImGui::SetScrollY(body, scroll);
+            input.frames(2);
+            const ImRect &area = body->InnerClipRect;
+            const auto point =
+              input.pointAtOnVertical(ImGui::GetIDWithSeed(button, nullptr, body->ID), area, area.GetCenter().x);
+            if (!point.has_value()) { continue; }
+            input.click(*point);
+            input.frames(1);
+            return true;
+        }
+        return false;
+    };
+    auto &particles = engine.settings.particles;
+    ASSERT_EQ(particles.count, 0U);
+    EXPECT_FALSE(press("Remove emitter")) << "a scene without an emitter shows one's rows";
+    ASSERT_TRUE(press("Add sparks"));
+    ASSERT_EQ(particles.count, 1U);
+    const glm::vec3 target = engine.camera->get_orbit_target();
+    for (int axis = 0; axis < 3; ++axis) {
+        EXPECT_NEAR(particles.emitters[0].position[static_cast<std::size_t>(axis)], target[axis], 1e-3F);
+    }
+    EXPECT_TRUE(particles.emitters[0].additive);
+    ASSERT_TRUE(press("Add smoke"));
+    ASSERT_EQ(particles.count, 2U);
+    EXPECT_FALSE(particles.emitters[1].additive);
+
+    const double before = particles.seconds;
+    ASSERT_TRUE(press("Step particles"));
+    EXPECT_EQ(particles.seconds, before) << "a running clock took a step";
+    particles.playing = false;
+    ASSERT_TRUE(press("Step particles"));
+    EXPECT_DOUBLE_EQ(particles.seconds, before + 1.0 / 60.0);
+    ASSERT_TRUE(press("Restart particles"));
+    EXPECT_EQ(particles.restarts, 1U);
+    // The one added last is the chosen one.
+    ASSERT_TRUE(press("Remove emitter"));
+    ASSERT_EQ(particles.count, 1U);
+    EXPECT_TRUE(particles.emitters[0].additive) << "the wrong one went";
+    EXPECT_FALSE(engine.renderer->hasDeviceLost());
+}
+
 // Rust's ANIMATION section: a press on a clip starts it anew, and the switch, Time and Speed steer the scene's clock.
 TEST(Integration, TheModelTabListsTheClipsAndSteersTheirClock)
 {
@@ -1684,15 +1757,7 @@ TEST(Integration, AClickPicksAPartAndItsHandlesMoveTheModel)
     auto &input = session.input;
     ASSERT_TRUE(input.wired()) << "the window installed no GLFW input callbacks";
     ASSERT_EQ(engine.scene->getModelCount(), 1U) << "the rig did not load";
-    input.drawWith([&engine] {
-        glfwPollEvents();
-        Kataglyphis::Frontend::process_camera_input(engine.window.get(), engine.camera.get(), 0.0F);
-        Kataglyphis::renderEditor(*engine.gui, *engine.scene, *engine.camera, *engine.window);
-        engine.renderer->updateStateDueToUserInput(engine.settings, engine.feedback);
-        applyRendererFeedback(engine.settings, engine.feedback);
-        engine.renderer->updateUniforms(engine.scene.get(), engine.camera.get(), engine.settings);
-        engine.renderer->drawFrame(engine.settings, engine.feedback);
-    });
+    draw_as_the_app(session);
     ASSERT_FALSE(engine.scene->pickedPart().has_value());
 
     const ImVec2 centre = scene_view_centre(engine);

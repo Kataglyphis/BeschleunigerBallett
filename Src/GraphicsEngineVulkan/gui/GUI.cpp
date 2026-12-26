@@ -27,6 +27,7 @@
 #include "renderer/DebugView.hpp"
 #include "renderer/LevelOfDetail.hpp"
 #include "renderer/OcclusionSummary.hpp"
+#include "renderer/Particles.hpp"
 #include "scene/ModelPicker.hpp"
 #include "scene/atmospheric_effects/clouds/CloudDispatch.hpp"
 
@@ -104,6 +105,8 @@ struct GUI::StudioState
 
     SceneTools tools;
     ToolCamera toolCamera;
+    // The emitter whose values the Model tab shows.
+    std::size_t chosenEmitter = 0;
     std::optional<PickedPart> picked;
     ToolRequest toolRequest;
 
@@ -817,8 +820,9 @@ void GUI::renderSceneTools(float sceneX0, float sceneY0, float sceneX1, float sc
     }
 }
 
-void GUI::lookThrough(const glm::vec3 &position, const glm::vec3 &direction)
+void GUI::lookThrough(const glm::vec3 &position, const glm::vec3 &direction, const glm::vec3 &target)
 {
+    studio->toolCamera.target = target;
     studio->toolCamera.position = position;
     studio->toolCamera.direction = direction;
 }
@@ -1475,6 +1479,7 @@ void GUI::renderModelInspector()
     studioEndDisabled();
 
     renderAnimationRows();
+    renderParticleRows();
 
     sectionHeader("SOURCE");
     if (has_model) {
@@ -1525,6 +1530,178 @@ void GUI::renderAnimationRows()
         studioSlider("##animation_speed", &clock.speed, speeds.min, speeds.max, "%.2f\xC3\x97");
         endStudioProperties();
     }
+}
+
+namespace {
+using Kataglyphis::VulkanRendererInternals::ParticleEmitter;
+using Kataglyphis::VulkanRendererInternals::ParticleRange;
+using Kataglyphis::VulkanRendererInternals::ParticleRanges;
+
+// How large a new emitter's fountain is, in shares of the way to what the camera looks at; OxidANT's.
+constexpr float kNewEmitterSize = 0.2F;
+constexpr int kMaxEmitterSeed = 999;
+
+void emitterSlider(const char *label, const char *tooltip, float *value, ParticleRange range, const char *format)
+{
+    studioPropertyLabel(label, tooltip);
+    ImGui::PushID(label);
+    studioSlider("##value", value, range.min, range.max, format);
+    ImGui::PopID();
+}
+
+// The same as a drag field, for a range that spans a table and a town: a pixel is a hundredth of the value.
+void emitterField(const char *label, const char *tooltip, float *value, ParticleRange range)
+{
+    studioPropertyLabel(label, tooltip);
+    ImGui::PushID(label);
+    const float speed = 0.01F * std::max(std::abs(*value), 0.1F);
+    ImGui::DragFloat("##value", value, speed, range.min, range.max, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::PopID();
+}
+
+void emitterBirthRows(ParticleEmitter &emitter, const ParticleRanges &ranges)
+{
+    studioPropertyLabel("Position", "The middle of the ball particles are born in");
+    studioDragAxes("##emitter_position",
+      emitter.position,
+      0.05F,
+      ranges.position.min,
+      ranges.position.max,
+      "%.2f",
+      ImGuiSliderFlags_AlwaysClamp);
+    emitterField("Radius", "The ball's, in scene units", &emitter.radius, ranges.radius);
+    emitterField("Rate", "Births a second", &emitter.rate, ranges.rate);
+    if (const float drawn = Kataglyphis::VulkanRendererInternals::drawnParticleRate(emitter); drawn < emitter.rate) {
+        std::array<char, 64> note{};
+        std::snprintf(note.data(), note.size(), "The budget has room for %.0f a second.", static_cast<double>(drawn));
+        studioPropertyLabel("");
+        mutedWrappedText(note.data());
+    }
+    emitterSlider("Life", "Seconds from birth to death", &emitter.life, ranges.life, "%.2f");
+    emitterSlider(
+      "Life spread", "The share a life may be shorter or longer", &emitter.life_spread, ranges.life_spread, "%.2f");
+    studioPropertyLabel("Budget", "The most that live at once; another one starts all particles over");
+    int budget = static_cast<int>(emitter.budget);
+    if (studioSlider("##budget",
+          &budget,
+          static_cast<int>(ranges.min_budget),
+          static_cast<int>(ranges.max_budget),
+          "%d",
+          ImGuiSliderFlags_Logarithmic)) {
+        emitter.budget = static_cast<std::uint32_t>(budget);
+    }
+    studioPropertyLabel("Seed", "Another one draws other random numbers");
+    int seed = static_cast<int>(emitter.seed);
+    if (studioSlider("##seed", &seed, 0, kMaxEmitterSeed)) { emitter.seed = static_cast<std::uint32_t>(seed); }
+}
+
+void emitterMotionRows(ParticleEmitter &emitter, const ParticleRanges &ranges)
+{
+    studioPropertyLabel("Direction", "The axis of the cone they leave in");
+    studioDragAxes("##emitter_direction", emitter.direction, 0.01F, -1.0F, 1.0F, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    emitterSlider("Cone",
+      "Degrees from the axis to its edge; 180 is every direction",
+      &emitter.cone_deg,
+      ranges.cone_deg,
+      "%.0f\xC2\xB0");
+    emitterField("Speed", "At birth, in scene units a second", &emitter.speed, ranges.speed);
+    emitterSlider(
+      "Speed spread", "The share a speed may be lower or higher", &emitter.speed_spread, ranges.speed_spread, "%.2f");
+    emitterField("Gravity", "Downwards; a negative one lifts", &emitter.gravity, ranges.gravity);
+    emitterSlider("Drag", "The share of its speed the air takes a second", &emitter.drag, ranges.drag, "%.2f");
+}
+
+void emitterLookRows(ParticleEmitter &emitter, const ParticleRanges &ranges)
+{
+    constexpr ImGuiColorEditFlags kColorFlags = ImGuiColorEditFlags_Float | ImGuiColorEditFlags_DisplayHex;
+    emitterField("Start size", "At birth", &emitter.size[0], ranges.size);
+    emitterField("End size", "At death", &emitter.size[1], ranges.size);
+    studioPropertyLabel("Start color");
+    studioColorEdit3("##start_color", emitter.color_start, kColorFlags);
+    studioPropertyLabel("End color");
+    studioColorEdit3("##end_color", emitter.color_end, kColorFlags);
+    emitterSlider("Brightness", "Multiplies both colors", &emitter.brightness, ranges.brightness, "%.1f");
+    emitterSlider("Start opacity", "At birth, after a short fade in", &emitter.opacity[0], ranges.opacity, "%.2f");
+    emitterSlider("End opacity", "At death, before the last fade out", &emitter.opacity[1], ranges.opacity, "%.2f");
+    studioPropertyLabel("Adds light", "As fire does; off covers what is behind, as smoke does");
+    studioToggle("##additive", &emitter.additive);
+    studioPropertyLabel("Lit", "The Sun and the sky light it; no shadow falls on it");
+    studioToggle("##lit", &emitter.lit);
+    emitterField("Softness", "How far before a surface it begins to fade", &emitter.softness, ranges.softness);
+}
+}// namespace
+
+// Rust's PARTICLES section: the scene's emitters, the chosen one's values, and their clock.
+void GUI::renderParticleRows()
+{
+    Kataglyphis::VulkanRendererInternals::ParticleSettings &particles = renderSettings.particles;
+    const ParticleRanges &ranges = Kataglyphis::VulkanRendererInternals::particleRanges();
+    const ImVec2 wide(-FLT_MIN, 0.0F);
+
+    if (particles.count > 0) {
+        sectionHeader("PARTICLES", "##particles_playing", &particles.playing);
+        ImGui::SetItemTooltip("Off holds every particle where it is");
+    } else {
+        sectionHeader("PARTICLES");
+    }
+
+    const glm::vec3 target = studio->toolCamera.target;
+    const float size = kNewEmitterSize * glm::distance(target, studio->toolCamera.position);
+    studioBeginDisabled(particles.count >= ranges.max_emitters);
+    const bool sparks = ImGui::Button("Add sparks", wide);
+    const bool smoke = ImGui::Button("Add smoke", wide);
+    studioEndDisabled();
+    if (sparks || smoke) {
+        studio->chosenEmitter = particles.count;
+        addEmitter(particles,
+          sparks ? Kataglyphis::VulkanRendererInternals::sparksEmitter(target, size)
+                 : Kataglyphis::VulkanRendererInternals::smokeEmitter(target, size));
+    }
+    if (particles.count == 0) {
+        mutedWrappedText("A new emitter stands where the camera looks.");
+        return;
+    }
+    if (renderMode() != 0) { mutedWrappedText("Drawn over the traced picture: no ray meets them."); }
+
+    // Another scene may have taken some.
+    studio->chosenEmitter = std::min<std::size_t>(studio->chosenEmitter, particles.count - 1U);
+    for (std::size_t index = 0; index < particles.count; ++index) {
+        const std::string name = "Emitter " + std::to_string(index + 1);
+        RowSpec spec;
+        spec.name = name;
+        spec.detail = particles.emitters[index].additive ? "Additive" : "Blended";
+        spec.highlighted = index == studio->chosenEmitter;
+        spec.marked = spec.highlighted;
+        ImGui::PushID(static_cast<int>(index));
+        if (listRow("emitter_row", spec).clicked) { studio->chosenEmitter = index; }
+        ImGui::PopID();
+    }
+
+    ParticleEmitter &emitter = particles.emitters[studio->chosenEmitter];
+    // By index, so a drag never goes on in another emitter's field.
+    ImGui::PushID(static_cast<int>(studio->chosenEmitter));
+    if (beginStudioProperties("##emitter", propertyLabelWidth())) {
+        emitterBirthRows(emitter, ranges);
+        emitterMotionRows(emitter, ranges);
+        emitterLookRows(emitter, ranges);
+        endStudioProperties();
+    }
+    ImGui::PopID();
+    if (ImGui::Button("Remove emitter", wide)) {
+        removeEmitter(particles, studio->chosenEmitter);
+        return;
+    }
+
+    if (beginStudioProperties("##particle_clock", propertyLabelWidth())) {
+        emitterSlider("Clock", "Particle seconds per second", &particles.speed, ranges.clock, "%.2f");
+        endStudioProperties();
+    }
+    if (ImGui::Button("Restart particles", wide)) { ++particles.restarts; }
+    studioBeginDisabled(particles.playing);
+    if (ImGui::Button("Step particles", wide)) {
+        particles.seconds += Kataglyphis::VulkanRendererInternals::kParticleStepSeconds;
+    }
+    studioEndDisabled();
 }
 
 void GUI::renderSkyInspector()

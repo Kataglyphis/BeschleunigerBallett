@@ -382,6 +382,29 @@ TEST(PipelineBuilderUnit, MatchesSkyBoxRasterCallSite)
     EXPECT_EQ(state.rendering_create_info.depthAttachmentFormat, kDepth);
 }
 
+TEST(PipelineBuilderUnit, MatchesParticleStageCallSite)
+{
+    const GraphicsPipelineState state = PipelineBuilder()
+                                          .setTopology(vk::PrimitiveTopology::eTriangleStrip)
+                                          .setCullMode(vk::CullModeFlagBits::eNone)
+                                          .setDepthTest(false)
+                                          .setDepthWrite(false)
+                                          .setPremultipliedOver(true)
+                                          .setRenderingFormats({ kColor })
+                                          .buildState();
+    EXPECT_EQ(state.input_assembly.topology, vk::PrimitiveTopology::eTriangleStrip);
+    EXPECT_EQ(state.depth_stencil_create_info.depthTestEnable, VK_FALSE);
+    ASSERT_EQ(state.color_states.size(), 1U);
+    const vk::PipelineColorBlendAttachmentState &attachment = state.color_states[0];
+    EXPECT_EQ(attachment.blendEnable, VK_TRUE);
+    // colour = src + dst * (1 - src.a): alpha 0 adds light, alpha 1 covers.
+    EXPECT_EQ(attachment.srcColorBlendFactor, vk::BlendFactor::eOne);
+    EXPECT_EQ(attachment.dstColorBlendFactor, vk::BlendFactor::eOneMinusSrcAlpha);
+    // The picture keeps its alpha.
+    EXPECT_EQ(attachment.srcAlphaBlendFactor, vk::BlendFactor::eZero);
+    EXPECT_EQ(attachment.dstAlphaBlendFactor, vk::BlendFactor::eOne);
+}
+
 TEST(PipelineBuilderUnit, FillUncoveredKeepsCoveredPixelsAndWritesTheRest)
 {
     // SkyBox.cpp's traced pipeline: ray tracing writes alpha 1 on a hit, 0 on a miss and glass's own share between.

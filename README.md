@@ -81,6 +81,7 @@ Prerequisites, both platforms, the scenes, packaging and troubleshooting:
 | Debug views, debug lines, wireframe, GPU memory | [docs/source/debug-views.md](docs/source/debug-views.md) |
 | Volumetric clouds | [docs/source/clouds.md](docs/source/clouds.md) |
 | Height fog and the sun's shafts in it | [docs/source/fog.md](docs/source/fog.md) |
+| Sparks and smoke | [docs/source/particles.md](docs/source/particles.md) |
 | Occlusion culling and indirect draws | [docs/source/occlusion-culling.md](docs/source/occlusion-culling.md) |
 | Levels of detail: far meshes with fewer triangles | [docs/source/levels-of-detail.md](docs/source/levels-of-detail.md) |
 | Running the GPU golden tests | [docs/source/gpu-golden-testing.md](docs/source/gpu-golden-testing.md) |

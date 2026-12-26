@@ -43,6 +43,7 @@ corrosion_add_cxxbridge(
   hdr_display.rs
   lod.rs
   occlusion.rs
+  particles.rs
   reference.rs
   scene_tools.rs
   views.rs)

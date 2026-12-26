@@ -22,6 +22,12 @@ the GitHub releases themselves.
 - Blended surfaces keep their whole shadow. Raster keeps the whole shadow of glass too, also with traced shadows on.
 - OxidANT holds the rules for both renderers ([Path Tracing](docs/source/path-tracing.md#light-through-glass)).
 
+### Added (2026-12-26, GPU particles)
+
+- **Sparks and smoke, simulated, sorted and drawn on the GPU.** The Model tab's PARTICLES section adds up to four emitters
+  where the camera looks. They show in every render mode. A scene without one has no pass and no buffer.
+- OxidANT holds the kernels, the settings and the clock for both renderers ([Particles](docs/source/particles.md)).
+
 ### Added (2026-12-26, reflections and bent normals)
 
 - **Smooth surfaces mirror what the picture shows**, on the deferred path. POST has the switch "Reflections" and the slider

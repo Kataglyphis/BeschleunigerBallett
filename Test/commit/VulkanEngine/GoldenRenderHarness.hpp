@@ -17,6 +17,7 @@
 #include "common/SceneUboMarshal.hpp"
 #include "common/host_device_shared_vars.hpp"
 #include "environment.hpp"
+#include "renderer/Particles.hpp"
 #include "scene/TextureFit.hpp"
 #include "scene/sky_box/AnalyticSky.hpp"
 #include "scene/sky_box/CloudAmbient.hpp"
@@ -117,6 +118,15 @@ class ScopedModelOverride
 
   private:
     ScopedEnvVar env_;
+};
+
+// The layer reads them at instance creation, so one harness gets sync validation whatever the lane's settings say.
+struct ScopedSyncValidation
+{
+    ScopedEnvVar sync{ "VK_KHRONOS_VALIDATION_VALIDATE_SYNC", "1" };
+    // Both extras default off and hide a whole class: a load op after another pass's store, and a shader's reads.
+    ScopedEnvVar load_ops{ "VK_KHRONOS_VALIDATION_SYNCVAL_LOAD_OP_AFTER_STORE_OP_VALIDATION", "1" };
+    ScopedEnvVar shader_reads{ "VK_KHRONOS_VALIDATION_SYNCVAL_SHADER_ACCESSES_HEURISTIC", "1" };
 };
 
 // The goldens were calibrated on the Debug app's scene and framing, so the harness pins both, whatever the build type.

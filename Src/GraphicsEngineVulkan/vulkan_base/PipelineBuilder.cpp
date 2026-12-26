@@ -55,6 +55,12 @@ Kataglyphis::PipelineBuilder &Kataglyphis::PipelineBuilder::setFillUncovered(boo
     return *this;
 }
 
+Kataglyphis::PipelineBuilder &Kataglyphis::PipelineBuilder::setPremultipliedOver(bool enable)
+{
+    premultiplied_over = enable;
+    return *this;
+}
+
 Kataglyphis::PipelineBuilder &Kataglyphis::PipelineBuilder::setRenderingFormats(
   std::vector<vk::Format> in_color_formats,
   vk::Format in_depth_format)
@@ -166,8 +172,10 @@ namespace {
     }
 
     // Fill-uncovered takes precedence over alpha blending, which it replaces.
-    vk::PipelineColorBlendAttachmentState
-      colorBlendAttachment(bool fill_uncovered, bool alpha_blending, bool coverage_accumulation)
+    vk::PipelineColorBlendAttachmentState colorBlendAttachment(bool fill_uncovered,
+      bool premultiplied_over,
+      bool alpha_blending,
+      bool coverage_accumulation)
     {
         vk::PipelineColorBlendAttachmentState color_state;
         color_state.colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG
@@ -179,6 +187,14 @@ namespace {
             color_state.colorBlendOp = vk::BlendOp::eAdd;
             color_state.srcAlphaBlendFactor = vk::BlendFactor::eOne;
             color_state.dstAlphaBlendFactor = vk::BlendFactor::eZero;
+            color_state.alphaBlendOp = vk::BlendOp::eAdd;
+        } else if (premultiplied_over) {
+            color_state.blendEnable = VK_TRUE;
+            color_state.srcColorBlendFactor = vk::BlendFactor::eOne;
+            color_state.dstColorBlendFactor = vk::BlendFactor::eOneMinusSrcAlpha;
+            color_state.colorBlendOp = vk::BlendOp::eAdd;
+            color_state.srcAlphaBlendFactor = vk::BlendFactor::eZero;
+            color_state.dstAlphaBlendFactor = vk::BlendFactor::eOne;
             color_state.alphaBlendOp = vk::BlendOp::eAdd;
         } else if (alpha_blending) {
             color_state.blendEnable = VK_TRUE;
@@ -221,7 +237,7 @@ Kataglyphis::GraphicsPipelineState Kataglyphis::PipelineBuilder::buildState() co
     state.depth_stencil_create_info.stencilTestEnable = VK_FALSE;
 
     const vk::PipelineColorBlendAttachmentState color_state =
-      colorBlendAttachment(fill_uncovered, alpha_blending, coverage_accumulation);
+      colorBlendAttachment(fill_uncovered, premultiplied_over, alpha_blending, coverage_accumulation);
 
     state.color_states.assign(color_formats.size(), color_state);
 

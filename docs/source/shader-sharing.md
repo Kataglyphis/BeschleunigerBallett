@@ -90,6 +90,8 @@ over the same two-float exposure buffer `post.slang` reads. `third_party/OxidANT
 entries the C++ engine compiles behind `post.slang`'s vertex, as `third_party/OxidANT/shaders/ssao/ssao.slang`'s occlusion and blur
 and `third_party/OxidANT/shaders/taa/taa.slang`'s four resolves.
 Two read the scene alone and two read it under its clouds. One of each pair reads MSAA samples.
+`third_party/OxidANT/shaders/particles/` holds the particles: the C++ engine dispatches the three kernels of `simulate.slang` as
+they are and draws `sprites.slang` from its `vs_vulkan_main` ([Particles](particles.md)).
 The four pyramid steps of `third_party/OxidANT/shaders/reflection_levels/reflection_levels.slang` run behind it too.
 `third_party/OxidANT/shaders/depth_resolve/depth_resolve.slang`'s fragment runs behind the same vertex while the forward
 path multisamples; its SPIR-V row is this repository's.
@@ -130,6 +132,8 @@ tonemap shader.
 | `Resources/ShadersSlang/motion/moved_mesh.slang` | spirv |
 | `third_party/OxidANT/shaders/occlusion_bbox/occlusion_bbox.slang` | wgsl |
 | `third_party/OxidANT/shaders/outline/outline.slang` | wgsl |
+| `third_party/OxidANT/shaders/particles/simulate.slang` | both |
+| `third_party/OxidANT/shaders/particles/sprites.slang` | both |
 | `Resources/ShadersSlang/path_tracing/denoise_show.slang` | spirv |
 | `Resources/ShadersSlang/path_tracing/path_tracing.slang` | spirv |
 | `Resources/ShadersSlang/path_tracing/path_tracing_bvh.slang` | spirv |
@@ -250,6 +254,7 @@ so a module that only its vector kernel imports still shows both targets.
 | `Resources/ShadersSlang/common/mesh_instances.slang` | spirv |
 | `third_party/OxidANT/shaders/common/motion_picture.slang` | both |
 | `third_party/OxidANT/shaders/common/noise.slang` | both |
+| `third_party/OxidANT/shaders/common/particles.slang` | both |
 | `third_party/OxidANT/shaders/common/path_estimator.slang` | both |
 | `third_party/OxidANT/shaders/common/path_integrator.slang` | both |
 | `third_party/OxidANT/shaders/common/photo_sky.slang` | both |
