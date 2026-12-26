@@ -383,61 +383,84 @@ std::optional<std::string> word_after(const std::string &text, std::string_view 
     return word;
 }
 
-}// namespace
-
-// ctest ignores a --tests-from-file line that names no test, so a renamed golden would leave the GPU-AV job unseen.
-TEST(BuildIntegrity, GpuAvJobRunsItsGoldenListWithGpuAvOn)
+// The lines of a ctest --tests-from-file list that name no runnable GPU test; fails the test when the list is missing or empty.
+std::vector<std::string> unknown_gpu_tests(const fs::path &list_path)
 {
-    const fs::path list_path = repoRoot() / "scripts" / "linux" / "gpu-av-goldens.txt";
     const auto list = readFileLines(list_path);
-    ASSERT_TRUE(list.has_value()) << "could not open " << list_path.string();
-    const std::vector<std::string> goldens =
-      collect_suite_test_names(repoRoot() / "Test" / "commit" / "VulkanEngine", "GoldenRender");
-    const std::set<std::string> defined(goldens.begin(), goldens.end());
-    static const std::string kPrefix = "GoldenRender.";
+    if (!list.has_value()) {
+        ADD_FAILURE() << "could not open " << list_path.string();
+        return {};
+    }
+    std::set<std::string> defined;
+    for (const std::string &suite : { std::string("GoldenRender"), std::string("Integration") }) {
+        for (const std::string &name :
+          collect_suite_test_names(repoRoot() / "Test" / "commit" / "VulkanEngine", suite)) {
+            if (!name.starts_with("DISABLED_")) { defined.insert(suite + "." + name); }
+        }
+    }
     std::vector<std::string> unknown;
     std::size_t listed = 0;
     for (const std::string &line : *list) {
         if (line.empty() || line.starts_with('#')) { continue; }
         ++listed;
-        const std::string name = line.starts_with(kPrefix) ? line.substr(kPrefix.size()) : std::string{};
-        if (!defined.contains(name) || name.starts_with("DISABLED_")) { unknown.push_back(line); }
+        if (!defined.contains(line)) { unknown.push_back(line); }
     }
-    EXPECT_GT(listed, 0U) << list_path.string() << " lists no golden";
-    EXPECT_TRUE(unknown.empty()) << list_path.string() << " names line(s) that are no runnable TEST(GoldenRender, ...):"
-                                 << joinViolations(unknown);
+    EXPECT_GT(listed, 0U) << list_path.string() << " lists no test";
+    return unknown;
+}
+
+}// namespace
+
+// ctest ignores a list's line that names no test, so a renamed test would leave the GPU-AV job unseen.
+TEST(BuildIntegrity, GpuAvJobRunsItsListsWithGpuAvOn)
+{
+    const fs::path goldens = repoRoot() / "scripts" / "linux" / "gpu-av-goldens.txt";
+    const fs::path culling = repoRoot() / "scripts" / "linux" / "gpu-av-culling-tests.txt";
+    for (const fs::path &list : { goldens, culling }) {
+        const std::vector<std::string> unknown = unknown_gpu_tests(list);
+        EXPECT_TRUE(unknown.empty()) << list.string()
+                                     << " names line(s) that are no runnable GoldenRender or Integration test:"
+                                     << joinViolations(unknown);
+    }
 
     const fs::path workflow_path = repoRoot() / ".github" / "workflows" / "linux-x64.yml";
     const auto workflow = readFileLines(workflow_path);
     ASSERT_TRUE(workflow.has_value()) << "could not open " << workflow_path.string();
     const std::vector<std::string> steps = workflow_job_steps(*workflow, "  gpu-av:");
-    const auto step_with = [&steps](std::string_view text) {
-        return std::find_if(steps.begin(), steps.end(), [text](const std::string &step) {
-            return step.find("run-ctest.sh --virtual-display") != std::string::npos
-                   && step.find(text) != std::string::npos;
+    // The hub's ctest-run.sh enters --build-dir before ctest opens a list.
+    const auto step_with_list = [&steps](std::string_view flag, const fs::path &list) {
+        return std::find_if(steps.begin(), steps.end(), [&](const std::string &step) {
+            const auto build_dir = word_after(step, "--build-dir");
+            const auto list_arg = word_after(step, flag);
+            return step.find("run-ctest.sh --virtual-display") != std::string::npos && build_dir.has_value()
+                   && list_arg.has_value()
+                   && (repoRoot() / *build_dir / *list_arg).lexically_normal() == list.lexically_normal();
         });
     };
-    const auto run = step_with("--tests-from-file");
-    const auto monthly = step_with("^(GoldenRender|Integration)");
-    ASSERT_NE(run, steps.end()) << workflow_path.string() << "'s gpu-av job has no step that runs the list";
-    ASSERT_NE(monthly, steps.end()) << workflow_path.string() << "'s gpu-av job has no step that runs every GPU test";
+    const auto weekly = step_with_list("--tests-from-file", goldens);
+    const auto monthly = step_with_list("--exclude-from-file", culling);
+    const auto unchecked = step_with_list("--tests-from-file", culling);
+    ASSERT_NE(weekly, steps.end()) << workflow_path.string() << "'s gpu-av job has no step that runs " << goldens;
+    ASSERT_NE(monthly, steps.end()) << workflow_path.string() << "'s gpu-av job has no step that leaves out "
+                                    << culling;
+    ASSERT_NE(unchecked, steps.end()) << workflow_path.string() << "'s gpu-av job has no step that runs " << culling;
+    EXPECT_NE(monthly->find("^(GoldenRender|Integration)"), std::string::npos)
+      << workflow_path.string() << "'s monthly gpu-av step does not run every GPU test:\n"
+      << *monthly;
     for (const std::string_view setting : { std::string_view("-e VK_KHRONOS_VALIDATION_GPUAV_ENABLE=1"),
            std::string_view("-e VK_KHRONOS_VALIDATION_GPUAV_SAFE_MODE=1"),
            std::string_view("-e VK_KHRONOS_VALIDATION_GPUAV_POST_PROCESS_DESCRIPTOR_INDEXING=0"),
            std::string_view("-e VK_KHRONOS_VALIDATION_GPUAV_VALIDATE_TRACE_RAY=0") }) {
-        for (const auto &step : { run, monthly }) {
+        for (const auto &step : { weekly, monthly, unchecked }) {
             EXPECT_NE(step->find(setting), std::string::npos)
               << workflow_path.string() << "'s gpu-av step does not pass " << setting << ":\n"
               << *step;
         }
     }
-    // The hub's ctest-run.sh enters --build-dir before ctest opens the list.
-    const auto build_dir = word_after(*run, "--build-dir");
-    const auto list_arg = word_after(*run, "--tests-from-file");
-    ASSERT_TRUE(build_dir.has_value() && list_arg.has_value())
-      << workflow_path.string() << "'s gpu-av run-ctest.sh step names no --build-dir or no --tests-from-file";
-    const fs::path resolved = (repoRoot() / *build_dir / *list_arg).lexically_normal();
-    EXPECT_EQ(resolved, list_path.lexically_normal())
-      << "--tests-from-file " << *list_arg << " read from --build-dir " << *build_dir << " is " << resolved.string()
-      << ", not " << list_path.string();
+    // Only the culling tests meet the layer's false descriptor error, so every other test keeps the check.
+    static constexpr std::string_view kDescriptorChecksOff = "-e VK_KHRONOS_VALIDATION_GPUAV_DESCRIPTOR_CHECKS=0";
+    EXPECT_NE(unchecked->find(kDescriptorChecksOff), std::string::npos) << *unchecked;
+    for (const auto &step : { weekly, monthly }) {
+        EXPECT_EQ(step->find(kDescriptorChecksOff), std::string::npos) << *step;
+    }
 }

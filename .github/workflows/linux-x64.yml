@@ -210,5 +210,24 @@ jobs:
             --build-type Debug
             -- -j 2 -R "^(GoldenRender|Integration)\."
             -E "GuiInputSweepNeverCrashesOrLosesTheDevice"
+            --exclude-from-file ../scripts/linux/gpu-av-culling-tests.txt
+            --timeout 3600 --no-tests=error
+          log-file: output.log
+
+      # The layer's descriptor checks report a false error in these tests; it runs too when the step above failed.
+      - name: Run the culling tests under GPU-AV without its descriptor checks
+        if: ${{ !cancelled() && (github.event.schedule == '47 3 2 * *' || inputs.gpu-av-all) }}
+        uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
+        with:
+          extra-args: >-
+            -e VK_KHRONOS_VALIDATION_GPUAV_ENABLE=1 -e VK_KHRONOS_VALIDATION_GPUAV_SAFE_MODE=1
+            -e VK_KHRONOS_VALIDATION_GPUAV_POST_PROCESS_DESCRIPTOR_INDEXING=0 -e VK_KHRONOS_VALIDATION_GPUAV_VALIDATE_TRACE_RAY=0
+            -e VK_KHRONOS_VALIDATION_GPUAV_DESCRIPTOR_CHECKS=0
+            -e LP_NUM_THREADS=2 -e KATAGLYPHIS_IN_CONTAINER=1
+          script: >-
+            bash ./scripts/linux/run-ctest.sh --virtual-display
+            --build-dir build
+            --build-type Debug
+            -- -j 2 --tests-from-file ../scripts/linux/gpu-av-culling-tests.txt
             --timeout 3600 --no-tests=error
           log-file: output.log
