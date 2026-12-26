@@ -161,9 +161,11 @@ using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxColorTableStreng
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxExposureEv;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxPaperWhite;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxPeak;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxReflectionRoughness;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxSsaoRadius;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxSsaoStrength;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxTracedRaysPerPixel;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::kMinReflectionRoughness;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMinSsaoRadius;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMinAutoExposureSpeed;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMinExposureEv;
