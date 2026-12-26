@@ -46,8 +46,16 @@ VK_KHRONOS_VALIDATION_GPUAV_POST_PROCESS_DESCRIPTOR_INDEXING=0 VK_KHRONOS_VALIDA
 
 Two of the layer's checks are off there. With the CI image's Mesa 26.2.4 and Vulkan SDK 1.4.363.1, llvmpipe crashes in the
 code they add to a shader. `VALIDATE_TRACE_RAY` does it to every traced frame, and `POST_PROCESS_DESCRIPTOR_INDEXING`
-together with `DESCRIPTOR_CHECKS` to a raster one. The checks of buffer addresses and descriptors stay on. Try both
-again when the image brings a new Mesa or SDK.
+together with `DESCRIPTOR_CHECKS` to a raster one. The checks of buffer addresses and descriptors stay on. The
+cause is llvmpipe's: in a loop that no invocation runs any more, it still reads through a buffer address
+([Mesa issue 16728](https://gitlab.freedesktop.org/mesa/mesa/-/issues/16728)). Turn both on again when the image's Mesa has
+the fix. `VALIDATE_TRACE_RAY` also needs `DESCRIPTOR_CHECKS`: without it the layer itself reads through a null address.
+
+The monthly run has a second step for the culling tests in `scripts/linux/gpu-av-culling-tests.txt`. It also sets
+`VK_KHRONOS_VALIDATION_GPUAV_DESCRIPTOR_CHECKS=0`, because the layer reports a false
+`VUID-vkCmdDrawIndexedIndirectCount-storageBuffers-06936` there. It keeps one record of the bound descriptor sets for the
+whole command buffer. A draw after the culling dispatch is then measured against the dispatch's buffers. A new test that
+draws with occlusion culling belongs in that list.
 
 On a graphics card: `Invoke-SyncValidation.ps1 -GpuAssisted`, with the same names in `-GtestFilter`, joined by `:`.
 
