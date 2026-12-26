@@ -322,7 +322,8 @@ inline auto splitAdapterArgument(std::span<const std::string> args) -> SplitAdap
         const std::string &arg = args[index];
         if (arg == "--") {
             split.terminator = split.rest.size();
-            split.rest.insert(split.rest.end(), args.begin() + static_cast<std::ptrdiff_t>(index), args.end());
+            // One by one: vector::insert here makes GCC 16.2 mangle its iterators twice in an importer.
+            for (const std::string &positional : args.subspan(index)) { split.rest.push_back(positional); }
             break;
         }
         if (arg == kAdapterFlag) {
@@ -340,10 +341,17 @@ inline auto splitAdapterArgument(std::span<const std::string> args) -> SplitAdap
 // A restart's arguments with --adapter replaced, put before a `--` lest it read as two positionals.
 inline auto relaunchArguments(std::span<const std::string> args, std::string_view entry) -> std::vector<std::string>
 {
-    SplitAdapterArgument split = splitAdapterArgument(args);
-    const auto at = split.rest.begin() + static_cast<std::ptrdiff_t>(split.terminator.value_or(split.rest.size()));
-    split.rest.insert(at, { std::string(kAdapterFlag), std::string(entry) });
-    return split.rest;
+    const SplitAdapterArgument split = splitAdapterArgument(args);
+    const std::size_t at = split.terminator.value_or(split.rest.size());
+    std::vector<std::string> relaunch;
+    for (std::size_t index = 0; index <= split.rest.size(); ++index) {
+        if (index == at) {
+            relaunch.emplace_back(kAdapterFlag);
+            relaunch.emplace_back(entry);
+        }
+        if (index < split.rest.size()) { relaunch.push_back(split.rest[index]); }
+    }
+    return relaunch;
 }
 
 // CreateProcessW's command line, which CommandLineToArgvW and the CRT split back into exactly `args`.

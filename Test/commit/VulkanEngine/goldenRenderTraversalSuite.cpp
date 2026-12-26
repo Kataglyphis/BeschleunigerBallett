@@ -6,9 +6,8 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
-
-#include "vulkan_base/PhysicalDeviceChoices.hpp"
 
 #include "GoldenRenderHarness.hpp"
 
@@ -19,7 +18,8 @@ using namespace Kataglyphis::TestSupport::GoldenRender;
 
 namespace {
 
-using Kataglyphis::RayTraversal;
+// Taken from the device: its header beside the imported engine makes GCC 16.2 see the standard operators twice.
+using RayTraversal = decltype(std::declval<const Kataglyphis::VulkanDevice &>().rayTraversal());
 
 constexpr const char *kForceComputeBvh = "KATAGLYPHIS_FORCE_COMPUTE_BVH";
 
