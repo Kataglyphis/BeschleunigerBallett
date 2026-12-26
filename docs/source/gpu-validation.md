@@ -33,14 +33,21 @@ A read one past a mesh's last material falls in there and is reported. Release b
 The gap is an odd number of bytes on purpose. VMA takes a free range as long as the gap for a gap and never merges it.
 With 256 bytes the memory of a device that freed everything still looked used, and VMA aborted the program at its end.
 
-The `gpu-av` job runs it on Sundays and on request over the tests in `scripts/linux/gpu-av-goldens.txt`. It doubles their time.
+The `gpu-av` job runs it on Sundays over the tests in `scripts/linux/gpu-av-goldens.txt`, and on the second of each month
+over every GPU test. It doubles their time. By hand: `gpu-av` or `gpu-av-all` when you start `linux-x64.yml`.
 Locally:
 
 ```bash
 VK_KHRONOS_VALIDATION_GPUAV_ENABLE=1 VK_KHRONOS_VALIDATION_GPUAV_SAFE_MODE=1 \
+VK_KHRONOS_VALIDATION_GPUAV_POST_PROCESS_DESCRIPTOR_INDEXING=0 VK_KHRONOS_VALIDATION_GPUAV_VALIDATE_TRACE_RAY=0 \
   bash ./scripts/linux/run-ctest.sh --virtual-display --build-dir build --build-type Debug \
   -- --tests-from-file ../scripts/linux/gpu-av-goldens.txt --timeout 3600 --no-tests=error
 ```
+
+Two of the layer's checks are off there. With the CI image's Mesa 26.2.4 and Vulkan SDK 1.4.363.1, llvmpipe crashes in the
+code they add to a shader. `VALIDATE_TRACE_RAY` does it to every traced frame, and `POST_PROCESS_DESCRIPTOR_INDEXING`
+together with `DESCRIPTOR_CHECKS` to a raster one. The checks of buffer addresses and descriptors stay on. Try both
+again when the image brings a new Mesa or SDK.
 
 On a graphics card: `Invoke-SyncValidation.ps1 -GpuAssisted`, with the same names in `-GtestFilter`, joined by `:`.
 

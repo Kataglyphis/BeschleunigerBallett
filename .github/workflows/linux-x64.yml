@@ -11,9 +11,10 @@ on:
       - 'docs/**'
   pull_request:
     branches: [main, develop]
-  # The GUI input sweep and the GPU-AV goldens alone, weekly: too slow for a push (docs/source/gpu-golden-testing.md).
+  # Too slow for a push (docs/source/gpu-golden-testing.md): weekly the GUI input sweep and the GPU-AV goldens, monthly every GPU test under GPU-AV.
   schedule:
     - cron: '17 3 * * 0'
+    - cron: '47 3 2 * *'
   # Tests a docs-only fix the suite pins (docs/source/gpu-golden-testing.md's golden counts), which paths-ignore skips.
   workflow_dispatch:
     inputs:
@@ -29,11 +30,15 @@ on:
         description: Run only the GPU-AV goldens, as the weekly schedule does
         type: boolean
         default: false
+      gpu-av-all:
+        description: Run only every GPU test under GPU-AV, as the monthly schedule does (hours)
+        type: boolean
+        default: false
   workflow_call:
 
 # Per lane and caller (github.workflow is the caller's name when called), the weekly jobs in their own; develop's runs are never cancelled.
 concurrency:
-  group: linux-x64-${{ github.ref }}-${{ github.workflow }}${{ github.event.schedule == '17 3 * * 0' && '-weekly' || inputs.gui-sweep && '-gui-sweep' || inputs.gpu-av && '-gpu-av' || '' }}
+  group: linux-x64-${{ github.ref }}-${{ github.workflow }}${{ github.event.schedule == '17 3 * * 0' && '-weekly' || inputs.gui-sweep && '-gui-sweep' || inputs.gpu-av && '-gpu-av' || (github.event.schedule == '47 3 2 * *' || inputs.gpu-av-all) && '-gpu-av-all' || '' }}
   cancel-in-progress: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
 
 permissions:
@@ -41,7 +46,7 @@ permissions:
 
 jobs:
   build-x64:
-    if: ${{ github.event.schedule != '17 3 * * 0' && !inputs.gui-sweep && !inputs.gpu-av }}
+    if: ${{ github.event.schedule != '17 3 * * 0' && github.event.schedule != '47 3 2 * *' && !inputs.gui-sweep && !inputs.gpu-av && !inputs.gpu-av-all }}
     uses: ./.github/workflows/reusable-linux.yml
     # No timeout-minutes: GitHub rejects it on a job that calls a reusable workflow.
     permissions:
@@ -61,7 +66,7 @@ jobs:
   docs:
     needs: build-x64
     # A red test elsewhere in the build must not hold back the site; the site's own steps decide.
-    if: ${{ !cancelled() && github.event.schedule != '17 3 * * 0' && !inputs.gui-sweep && !inputs.gpu-av && github.event_name != 'pull_request' && (github.event_name != 'push' || github.ref == 'refs/heads/main') }}
+    if: ${{ !cancelled() && github.event.schedule != '17 3 * * 0' && github.event.schedule != '47 3 2 * *' && !inputs.gui-sweep && !inputs.gpu-av && !inputs.gpu-av-all && github.event_name != 'pull_request' && (github.event_name != 'push' || github.ref == 'refs/heads/main') }}
     uses: Kataglyphis/ANTfrastructure/.github/workflows/build-docs.yml@develop
     with:
       artifact: bb-docs-site
@@ -143,10 +148,10 @@ jobs:
   # GPU-AV checks every shader's buffer-device-address and descriptor access; robustBufferAccess covers no BDA read.
   gpu-av:
     name: GPU-assisted validation (llvmpipe)
-    if: ${{ github.event.schedule == '17 3 * * 0' || inputs.gpu-av }}
+    if: ${{ github.event.schedule == '17 3 * * 0' || inputs.gpu-av || github.event.schedule == '47 3 2 * *' || inputs.gpu-av-all }}
     runs-on: ubuntu-26.04
     # clang-tests' debug build, then the list's goldens: eight took 607 s with GPU-AV, 319 s without, on 6 aarch64 cores.
-    timeout-minutes: 120
+    timeout-minutes: ${{ (github.event.schedule == '47 3 2 * *' || inputs.gpu-av-all) && 350 || 120 }}
     steps:
       - name: Prepare host
         uses: Kataglyphis/ANTfrastructure/.github/actions/prepare-linux-ci-host@develop
@@ -173,15 +178,37 @@ jobs:
             --build-dir build
           log-file: output.log
 
-      # Safe mode is a precaution: GPU-AV then tries to prevent a crash. ctest runs in --build-dir, where the list path starts.
+      # Safe mode is a precaution; gpu-validation.md says why two checks are off. ctest runs in --build-dir, where the list path starts.
       - name: Run the GPU-AV goldens
+        if: ${{ github.event.schedule != '47 3 2 * *' && !inputs.gpu-av-all }}
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
-          extra-args: -e VK_KHRONOS_VALIDATION_GPUAV_ENABLE=1 -e VK_KHRONOS_VALIDATION_GPUAV_SAFE_MODE=1 -e KATAGLYPHIS_IN_CONTAINER=1
+          extra-args: >-
+            -e VK_KHRONOS_VALIDATION_GPUAV_ENABLE=1 -e VK_KHRONOS_VALIDATION_GPUAV_SAFE_MODE=1
+            -e VK_KHRONOS_VALIDATION_GPUAV_POST_PROCESS_DESCRIPTOR_INDEXING=0 -e VK_KHRONOS_VALIDATION_GPUAV_VALIDATE_TRACE_RAY=0
+            -e KATAGLYPHIS_IN_CONTAINER=1
           script: >-
             bash ./scripts/linux/run-ctest.sh --virtual-display
             --build-dir build
             --build-type Debug
             -- --tests-from-file ../scripts/linux/gpu-av-goldens.txt
+            --timeout 3600 --no-tests=error
+          log-file: output.log
+
+      # The sweep has a weekly job of its own. Two tests at a time, as clang-tests runs them on this runner.
+      - name: Run every GPU test under GPU-AV
+        if: ${{ github.event.schedule == '47 3 2 * *' || inputs.gpu-av-all }}
+        uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
+        with:
+          extra-args: >-
+            -e VK_KHRONOS_VALIDATION_GPUAV_ENABLE=1 -e VK_KHRONOS_VALIDATION_GPUAV_SAFE_MODE=1
+            -e VK_KHRONOS_VALIDATION_GPUAV_POST_PROCESS_DESCRIPTOR_INDEXING=0 -e VK_KHRONOS_VALIDATION_GPUAV_VALIDATE_TRACE_RAY=0
+            -e LP_NUM_THREADS=2 -e KATAGLYPHIS_IN_CONTAINER=1
+          script: >-
+            bash ./scripts/linux/run-ctest.sh --virtual-display
+            --build-dir build
+            --build-type Debug
+            -- -j 2 -R "^(GoldenRender|Integration)\."
+            -E "GuiInputSweepNeverCrashesOrLosesTheDevice"
             --timeout 3600 --no-tests=error
           log-file: output.log

@@ -411,14 +411,25 @@ TEST(BuildIntegrity, GpuAvJobRunsItsGoldenListWithGpuAvOn)
     const auto workflow = readFileLines(workflow_path);
     ASSERT_TRUE(workflow.has_value()) << "could not open " << workflow_path.string();
     const std::vector<std::string> steps = workflow_job_steps(*workflow, "  gpu-av:");
-    const auto run = std::find_if(steps.begin(), steps.end(), [](const std::string &step) {
-        return step.find("run-ctest.sh --virtual-display") != std::string::npos;
-    });
-    ASSERT_NE(run, steps.end()) << workflow_path.string() << "'s gpu-av job has no run-ctest.sh --virtual-display step";
+    const auto step_with = [&steps](std::string_view text) {
+        return std::find_if(steps.begin(), steps.end(), [text](const std::string &step) {
+            return step.find("run-ctest.sh --virtual-display") != std::string::npos
+                   && step.find(text) != std::string::npos;
+        });
+    };
+    const auto run = step_with("--tests-from-file");
+    const auto monthly = step_with("^(GoldenRender|Integration)");
+    ASSERT_NE(run, steps.end()) << workflow_path.string() << "'s gpu-av job has no step that runs the list";
+    ASSERT_NE(monthly, steps.end()) << workflow_path.string() << "'s gpu-av job has no step that runs every GPU test";
     for (const std::string_view setting : { std::string_view("-e VK_KHRONOS_VALIDATION_GPUAV_ENABLE=1"),
-           std::string_view("-e VK_KHRONOS_VALIDATION_GPUAV_SAFE_MODE=1") }) {
-        EXPECT_NE(run->find(setting), std::string::npos)
-          << workflow_path.string() << "'s gpu-av run-ctest.sh step does not pass " << setting;
+           std::string_view("-e VK_KHRONOS_VALIDATION_GPUAV_SAFE_MODE=1"),
+           std::string_view("-e VK_KHRONOS_VALIDATION_GPUAV_POST_PROCESS_DESCRIPTOR_INDEXING=0"),
+           std::string_view("-e VK_KHRONOS_VALIDATION_GPUAV_VALIDATE_TRACE_RAY=0") }) {
+        for (const auto &step : { run, monthly }) {
+            EXPECT_NE(step->find(setting), std::string::npos)
+              << workflow_path.string() << "'s gpu-av step does not pass " << setting << ":\n"
+              << *step;
+        }
     }
     // The hub's ctest-run.sh enters --build-dir before ctest opens the list.
     const auto build_dir = word_after(*run, "--build-dir");

@@ -269,12 +269,6 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
 - **[P3] F12's resizes on a GPU host** (XS): on llvmpipe the 1920x1080 shot's two resizes take 13-25 ms against a
   2 s Dinosaurs shot, so the renderer keeps them; time them once on a discrete GPU before anyone adds a second set of
   scene targets.
-- **[P3] A `vulkan.hpp` assert under ctest load** (S): `Integration.SceneTargetsAreOneSetOfTheDrawnRasterPath`
-  aborted once in `resultCheck` right after the BLAS compaction during a full `run-ctest.sh --virtual-display` on
-  llvmpipe (wave 6's local run), and passed six repeats alone; find which call returned the unexpected result.
-  Seen again on 2026-12-02, in a full Integration run and as the first run of a repeat after one, always right after
-  "compacted 1 BLAS" in the first forward frames; it passed 12/12 alone. The CI image has no gdb (lldb only), and
-  gtest-discovered tests ignore `CMAKE_TEST_LAUNCHER`, so a backtrace needs an lldb wrapper.
 - **[P3] The mobile view on a real phone** (S): OxidANT's lane proves the compact editor, the gestures and the PWA
   under Chrome's device emulation only; check them once on Android Chrome and iOS Safari (no
   `devicePixelContentBoxSize`, so winit's size path differs), with Add to Home Screen and an offline start.
@@ -289,11 +283,6 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
 
 - **[P3] Per-cascade culling** would need one pass per cascade instead of multiview; every Dinosaurs mesh lies in
   every cascade, so measure it only on a scene whose meshes miss the near cascades (Sponza).
-- **[P3] The whole GPU suite under GPU-AV, monthly.** The weekly `gpu-av` job (X6) runs nine goldens. The first
-  eight took 571 s of ctest in CI, 607 s against 319 s without GPU-AV on 6 aarch64 cores. The other GPU tests read the
-  same buffers through other paths (clouds, sky, picking, hot reload); a monthly dispatch over every GPU test with
-  `VK_KHRONOS_VALIDATION_GPUAV_ENABLE=1` would cost about twice clang-tests' GPU run.
-
 - **[P3] The renderer pair on more devices.** The comparison's mean ratio band is 0.9-1.1 since both renderers draw
   the golden's view (116.88 against 117.06 on aarch64 llvmpipe). Measure x64 and Windows lavapipe and the host GPU,
   and tighten further if they hold, at other views too (`--view`).
