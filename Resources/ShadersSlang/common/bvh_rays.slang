@@ -90,17 +90,13 @@ struct SceneBvh : IBvhScene
 
 struct BvhRays : IRayTraversal
 {
-    TraceHit walk(TracedSegment segment, bool any_hit)
+    bool meets(TracedSegment segment, bool any_hit, out RayHit hit)
     {
         TraceRay ray = { segment.origin, segment.tmin, segment.direction, segment.tmax, segment.blends };
         // Not null pointers, whose constants would ask the device for 64-bit integers.
         SceneBvh scene;
         scene.turn_to(traceInstances[0]);
-        return walk_bvh(scene, ray, any_hit);
-    }
-    bool closest_hit(TracedSegment segment, out RayHit hit)
-    {
-        TraceHit found = walk(segment, false);
+        TraceHit found = walk_bvh(scene, ray, any_hit);
         hit = {};
         if (found.instance == TRACE_NO_HIT)
             return false;
@@ -116,9 +112,5 @@ struct BvhRays : IRayTraversal
         float3 normal = cross(triangle.p1 - triangle.p0, triangle.p2 - triangle.p0);
         hit.front_face = dot(normal, mul((float3x3)hit.world_to_object, segment.direction)) < 0.0;
         return true;
-    }
-    bool any_hit(TracedSegment segment)
-    {
-        return walk(segment, true).instance != TRACE_NO_HIT;
     }
 };

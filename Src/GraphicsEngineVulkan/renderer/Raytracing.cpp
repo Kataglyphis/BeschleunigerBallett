@@ -74,7 +74,8 @@ void Kataglyphis::VulkanRendererInternals::Raytracing::recordCommands(vk::Comman
     hit_region.deviceAddress = VULKAN_HPP_DEFAULT_DISPATCHER.vkGetBufferDeviceAddress(
       static_cast<VkDevice>(logical_device), reinterpret_cast<VkBufferDeviceAddressInfo *>(&bufferDeviceAI));
     hit_region.stride = handle_size_aligned;
-    hit_region.size = handle_size_aligned;
+    // Two hit records: 0 the camera's, 1 the shadow ray's.
+    hit_region.size = 2 * handle_size_aligned;
 
     pc.clear_color = { 0.0F, 0.0F, 0.0F, 0.0F };
     pc.sky_mode = sky.mode;
@@ -137,6 +138,8 @@ void Kataglyphis::VulkanRendererInternals::Raytracing::createGraphicsPipeline(
     std::string const raygen_spv = "raytrace.rgen.rgen_main.spv";
     std::string const chit_spv = "raytrace.rchit.rchit_main.spv";
     std::string const ahit_spv = "raytrace.rahit.rahit_main.spv";
+    std::string const shadow_chit_spv = "raytrace.rchit.shadow_rchit_main.spv";
+    std::string const shadow_ahit_spv = "raytrace.rahit.shadow_rahit_main.spv";
     std::string const miss_spv = "raytrace.rmiss.rmiss_main.spv";
     std::string const shadow_spv = "shadow.rmiss.shadow_rmiss_main.spv";
 
@@ -145,24 +148,29 @@ void Kataglyphis::VulkanRendererInternals::Raytracing::createGraphicsPipeline(
     vk::ShaderModule rayahit_shader_module = loadSpirvShaderModule(device, slang_spv_dir + ahit_spv);
     vk::ShaderModule raymiss_shader_module = loadSpirvShaderModule(device, slang_spv_dir + miss_spv);
     vk::ShaderModule shadow_shader_module = loadSpirvShaderModule(device, slang_spv_dir + shadow_spv);
+    vk::ShaderModule shadow_chit_shader_module = loadSpirvShaderModule(device, slang_spv_dir + shadow_chit_spv);
+    vk::ShaderModule shadow_ahit_shader_module = loadSpirvShaderModule(device, slang_spv_dir + shadow_ahit_spv);
 
-    std::array<vk::PipelineShaderStageCreateInfo, 5> shader_stages = {
+    std::array<vk::PipelineShaderStageCreateInfo, 7> shader_stages = {
         buildShaderStageCreateInfo(vk::ShaderStageFlagBits::eRaygenKHR, raygen_shader_module),
         buildShaderStageCreateInfo(vk::ShaderStageFlagBits::eMissKHR, raymiss_shader_module),
         buildShaderStageCreateInfo(vk::ShaderStageFlagBits::eMissKHR, shadow_shader_module),
         buildShaderStageCreateInfo(vk::ShaderStageFlagBits::eClosestHitKHR, raychit_shader_module),
-        buildShaderStageCreateInfo(vk::ShaderStageFlagBits::eAnyHitKHR, rayahit_shader_module)
+        buildShaderStageCreateInfo(vk::ShaderStageFlagBits::eAnyHitKHR, rayahit_shader_module),
+        buildShaderStageCreateInfo(vk::ShaderStageFlagBits::eClosestHitKHR, shadow_chit_shader_module),
+        buildShaderStageCreateInfo(vk::ShaderStageFlagBits::eAnyHitKHR, shadow_ahit_shader_module)
     };
 
-    enum StageIndices { eRaygen, eMiss, eMiss2, eClosestHit, eAnyHit, eShaderGroupCount };
+    enum StageIndices { eRaygen, eMiss, eMiss2, eClosestHit, eAnyHit, eShadowClosestHit, eShadowAnyHit };
 
-    shader_groups.reserve(4);
+    shader_groups.reserve(5);
 
     shader_groups.push_back(buildGeneralShaderGroup(eRaygen));
     shader_groups.push_back(buildGeneralShaderGroup(eMiss));
     shader_groups.push_back(buildGeneralShaderGroup(eMiss2));
-    // Any-hit joins the triangles-hit group, keeping the SBT hit region at one record.
+    // The shadow ray's stages are a group of their own, for its payload is another.
     shader_groups.push_back(buildTrianglesHitGroup(eClosestHit, eAnyHit));
+    shader_groups.push_back(buildTrianglesHitGroup(eShadowClosestHit, eShadowAnyHit));
 
     const std::array<vk::PushConstantRange, 1> push_constant_ranges = { pc_ranges };
     vk::PipelineLayoutCreateInfo pipeline_layout_create_info =
@@ -200,6 +208,8 @@ void Kataglyphis::VulkanRendererInternals::Raytracing::createGraphicsPipeline(
     device->getLogicalDevice().destroyShaderModule(raychit_shader_module);
     device->getLogicalDevice().destroyShaderModule(rayahit_shader_module);
     device->getLogicalDevice().destroyShaderModule(shadow_shader_module);
+    device->getLogicalDevice().destroyShaderModule(shadow_chit_shader_module);
+    device->getLogicalDevice().destroyShaderModule(shadow_ahit_shader_module);
 }
 
 void Kataglyphis::VulkanRendererInternals::Raytracing::createSBT()
@@ -237,7 +247,7 @@ void Kataglyphis::VulkanRendererInternals::Raytracing::createSBT()
       device, "sbt miss", 2 * handle_size_aligned, bufferUsageFlags, memoryPropertyFlags, memoryAllocateFlags);
 
     hitShaderBindingTableBuffer.create(
-      device, "sbt hit", handle_size_aligned, bufferUsageFlags, memoryPropertyFlags, memoryAllocateFlags);
+      device, "sbt hit", 2 * handle_size_aligned, bufferUsageFlags, memoryPropertyFlags, memoryAllocateFlags);
 
     // SBT buffers are host-visible and therefore persistently mapped by VMA.
     void *mapped_raygen = raygenShaderBindingTableBuffer.getMappedData();
@@ -246,7 +256,7 @@ void Kataglyphis::VulkanRendererInternals::Raytracing::createSBT()
 
     void *mapped_rchit = hitShaderBindingTableBuffer.getMappedData();
 
-    // Group layout: 0 raygen, 1 miss, 2 shadow miss, 3 triangles-hit.
+    // Group layout: 0 raygen, 1 miss, 2 shadow miss, 3 triangles-hit, 4 the shadow ray's.
     memcpy(mapped_raygen, handles.data() + sbt_handle_source_offset(0, handle_size), handle_size);
     memcpy(static_cast<uint8_t *>(mapped_miss) + sbt_record_offset(0, handle_size_aligned),
       handles.data() + sbt_handle_source_offset(1, handle_size),
@@ -254,7 +264,12 @@ void Kataglyphis::VulkanRendererInternals::Raytracing::createSBT()
     memcpy(static_cast<uint8_t *>(mapped_miss) + sbt_record_offset(1, handle_size_aligned),
       handles.data() + sbt_handle_source_offset(2, handle_size),
       handle_size);
-    memcpy(mapped_rchit, handles.data() + sbt_handle_source_offset(3, handle_size), handle_size);
+    memcpy(static_cast<uint8_t *>(mapped_rchit) + sbt_record_offset(0, handle_size_aligned),
+      handles.data() + sbt_handle_source_offset(3, handle_size),
+      handle_size);
+    memcpy(static_cast<uint8_t *>(mapped_rchit) + sbt_record_offset(1, handle_size_aligned),
+      handles.data() + sbt_handle_source_offset(4, handle_size),
+      handle_size);
 }
 
 void Kataglyphis::VulkanRendererInternals::Raytracing::recreateSBT()

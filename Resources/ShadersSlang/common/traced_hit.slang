@@ -118,3 +118,24 @@ TracedSurface traced_surface(RayHit hit, float3 rayDirection, RayCone cone)
     lay_film(s.layers, material.film);
     return s;
 }
+
+// What the way to a light leads through, whoever traces it, for path_integrator's light_left.
+struct SceneShadows<R : IRayTraversal> : IShadowScene
+{
+    R rays;
+
+    uint blocker(TracedSegment segment, bool any_hit, out TracedSurface s)
+    {
+        RayHit hit;
+        s = no_surface();
+        if (!rays.meets(segment, any_hit, hit))
+            return BLOCKED_BY_NOTHING;
+        ObjMaterial material = fetch_material(fetch_object_description(hit.object), hit.primitive);
+        // A blended surface keeps its whole shadow, whatever else it is, and an unlit one shows its colour alone.
+        if (material.glass.x <= 0.0 || material.alphaMode == ALPHA_BLEND || material.unlit != 0)
+            return BLOCKED_BY_SOLID;
+        if (!any_hit)
+            s = traced_surface(hit, segment.direction, segment.cone);
+        return BLOCKED_BY_GLASS;
+    }
+};

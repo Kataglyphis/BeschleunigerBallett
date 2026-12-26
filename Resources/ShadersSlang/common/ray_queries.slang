@@ -19,10 +19,11 @@ RayDesc ray_desc(TracedSegment segment)
 
 struct RayQueries : IRayTraversal
 {
-    bool closest_hit(TracedSegment segment, out RayHit hit)
+    bool meets(TracedSegment segment, bool any_hit, out RayHit hit)
     {
+        // Not forced opaque: masked-out candidates are skipped, also where the first committed hit ends the search.
         RayQuery<0> query;
-        query.TraceRayInline(TLAS, 0, 0xFFu, ray_desc(segment));
+        query.TraceRayInline(TLAS, any_hit ? RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH : 0u, 0xFFu, ray_desc(segment));
         commit_unmasked_candidates(query, segment.blends);
         hit = {};
         if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
@@ -37,13 +38,5 @@ struct RayQueries : IRayTraversal
         hit.world_to_object = query.CommittedWorldToObject3x4();
         hit.front_face = query.CommittedTriangleFrontFace();
         return true;
-    }
-    bool any_hit(TracedSegment segment)
-    {
-        // Not forced opaque: the search ends at the first committed hit, so masked-out candidates are skipped.
-        RayQuery<0> query;
-        query.TraceRayInline(TLAS, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xFFu, ray_desc(segment));
-        commit_unmasked_candidates(query, segment.blends);
-        return query.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
     }
 };

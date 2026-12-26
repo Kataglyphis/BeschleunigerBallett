@@ -9,10 +9,8 @@ import hdr_safe;
 import layered_brdf;
 import noise;
 import path_integrator;
-import punctual_light;
 import punctual_lights;
 import ray_cone;
-import ray_traversal;
 import scene_depth;
 import scene_fog;
 import sun_disk;
@@ -22,62 +20,59 @@ import transmission;
 
 // The ray-traced mode's shading, which the ray-tracing pipeline's stages and ray_traced_bvh.slang's compute pass share.
 
-// The share of the sun's disk `origin` sees, as in traced.slang: one ray for a hard sun, else five, more if they split.
-float sun_share<R : IShadowRays>(R rays, float tan_radius, uint2 pixel, float3 origin, float3 l)
+// The sun over its disk and every punctual light on a hit seen along `V`, through the glass on their way and the hit's `medium`.
+float3 direct_light<S : IShadowScene>(S shadows, SceneUBO ubo, TracedSurface s, float3 V, float2 energy, uint2 pixel, float3 medium)
 {
-    uint count = sun_ray_count(tan_radius);
+    // The disk's middle lights the surface; its points only decide how much of it is seen. The clouds dim it at full strength.
+    LightSample sun = sun_sample(s, V, energy, normalize(-ubo.dirLight.direction.xyz),
+        ubo.dirLight.color.rgb * ubo.dirLight.color.w * scene_cloud_transmittance(ubo, s.position));
+    float tan_radius = ubo.sunDisk.x;
     float turn = (float(bayer_rank(pixel)) + 0.5) / 64.0;
+    // One ray for a hard sun, else five, more if they split.
+    uint sun_rays = any(sun.radiance > 0.0) ? sun_ray_count(tan_radius) : 0u;
     uint traced = 0u;
-    uint lit = 0u;
-    while (traced < count && !sun_rays_agree(traced, lit))
+    uint sunlit = 0u;
+    float3 sunshine = float3(0.0);
+    bool tinted = false;
+    float3 lit = float3(0.0);
+    // One shadow-ray call site, as in next_event: a driver inlines a whole traversal and the glass's surface for each.
+    for (uint i = 0u; i < sun_rays + punctual_light_count(); i++)
     {
-        float3 direction = tan_radius > 0.0 ? sun_disk_direction(l, tan_radius, sun_ray_point(traced, turn)) : l;
-        lit += rays.any_hit(shadow_segment(origin, direction, TRACE_TMAX, MEETS_EVERY_BLEND)) ? 0u : 1u;
+        LightSample light = sun;
+        if (i >= sun_rays)
+            light = punctual_sample(s, V, energy, fetch_punctual_light(i - sun_rays));
+        else if (tan_radius > 0.0)
+            light.l = sun_disk_direction(sun.l, tan_radius, sun_ray_point(i, turn));
+        // Frosted glass too, for no bounce finds the light at it.
+        light.glass = PASSES_ALL_GLASS;
+        float3 left = any(light.radiance > 0.0) ? light_left(shadows, s, light, medium) : float3(0.0);
+        if (i >= sun_rays)
+        {
+            lit += light.radiance * left;
+            continue;
+        }
         traced++;
+        sunshine += left;
+        sunlit += any(left > 0.0) ? 1u : 0u;
+        tinted = tinted || (any(left > 0.0) && any(left < 1.0));
+        // On to the punctual lights once the rim has settled the disk, which it cannot do for glass of many colours.
+        if (!tinted && sun_rays_agree(traced, sunlit))
+            i = sun_rays - 1u;
     }
-    return float(lit) / float(traced);
+    return lit + sun.radiance * (sunshine / float(max(traced, 1u)));
 }
 
-// The light a hit that toward_eye has seen sends towards the eye along `V`, its shadow rays traced by `rays`.
-float3 ray_traced_light<R : IShadowRays>(R rays, SceneUBO ubo, TracedSurface s, float3 V, float2 energy, uint2 pixel)
+// The light a hit that toward_eye has seen sends towards the eye along `V` through `medium`, its shadow rays traced by `shadows`.
+float3 ray_traced_light<S : IShadowScene>(S shadows, SceneUBO ubo, TracedSurface s, float3 V, float2 energy, uint2 pixel, float3 medium)
 {
     // KHR_materials_unlit: return before any lighting or shadow ray.
     if (s.unlit)
         return s.albedo;
 
     float3 N = s.normal;
-    float3 L = normalize(-ubo.dirLight.direction.xyz);
     float4 reflectance = hit_reflectance(s);
     SurfaceLayers layers = s.layers;
-
-    float3 light = float3(0.0);
-    if (layers_face(layers, N, L))
-    {
-        // The clouds dim the sun at full strength, as the path tracer's sun_transmittance does.
-        float3 sun = ubo.dirLight.color.rgb * ubo.dirLight.color.w * scene_cloud_transmittance(ubo, s.position);
-        // The disk's middle lights the surface; its points only decide how much of it, if it has any light, is seen.
-        if (any(sun > 0.0))
-        {
-            // Shadow rays leave the triangle's own plane, as the path tracer's do.
-            light += sun_share(rays, ubo.sunDisk.x, pixel, ray_start(s, L), L)
-              * layered_direct(N, V, L, s.albedo, s.metallic, s.roughness, reflectance, sun, energy, layers);
-        }
-    }
-
-    // Each punctual light with its own shadow ray, which stops short of the light.
-    uint punctualCount = punctual_light_count();
-    for (uint i = 0u; i < punctualCount; i++)
-    {
-        PunctualLight punctual = fetch_punctual_light(i);
-        PunctualIncidence incidence = punctual_incidence(punctual, s.position);
-        if (incidence.attenuation <= 0.0 || !layers_face(layers, N, incidence.l))
-            continue;
-        float reach = incidence.distance * TRACE_LIGHT_SPAN;
-        if (rays.any_hit(shadow_segment(ray_start(s, incidence.l), incidence.l, reach, MEETS_EVERY_BLEND)))
-            continue;
-        light += layered_direct(N, V, incidence.l, s.albedo, s.metallic, s.roughness, reflectance,
-            punctual.radiance * incidence.attenuation, energy, layers);
-    }
+    float3 light = direct_light(shadows, ubo, s, V, energy, pixel, medium);
 
     // As the raster passes add it: the sky lights what the sun cannot reach, as far as occlusion and the clouds let it.
     float skyAmbient = ubo.dirLight.direction.w * s.occlusion * scene_cloud_ambient(ubo, s.position, N);
@@ -104,6 +99,8 @@ struct CameraLeg
     RayCone cone;
     // The numbers that turn it in frosted glass.
     float2 turn;
+    // What absorbs on its way, after a body's skin.
+    float3 medium;
     // Whether the surface's light counts, or only the way on.
     bool wants_light;
 };
@@ -125,7 +122,7 @@ struct RayTracedHit
 };
 
 // Lights the surface that `leg` met, as far as the leg asks, and finds the way on through it.
-RayTracedHit lit_hit<R : IShadowRays>(R rays, SceneUBO ubo, TracedSurface s, CameraLeg leg, float distance, uint2 pixel)
+RayTracedHit lit_hit<S : IShadowScene>(S shadows, SceneUBO ubo, TracedSurface s, CameraLeg leg, float distance, uint2 pixel)
 {
     float3 v = -leg.direction;
     float2 energy = toward_eye(s, v);
@@ -135,7 +132,7 @@ RayTracedHit lit_hit<R : IShadowRays>(R rays, SceneUBO ubo, TracedSurface s, Cam
     hit.coverage = s.coverage;
     hit.lit = leg.wants_light && s.layers.bend >= 1.0;
     if (hit.lit)
-        hit.light = ray_traced_light(rays, ubo, s, v, energy, pixel);
+        hit.light = ray_traced_light(shadows, ubo, s, v, energy, pixel, leg.medium);
     hit.glass = looks_through(s);
     if (hit.glass)
     {
@@ -183,9 +180,8 @@ RayTracedPixel ray_traced_pixel<R : ICameraRays>(RayTracedView view, SceneUBO ub
     // A frosted pane's other rays start at the eye again, so there is one place that traces.
     for (uint i = 0u; i < count; i++)
     {
-        CameraLeg leg = { ray.origin, 0.0, ray.direction, ray.length, view.cone, glass_draw(i, turn), i == 0u };
+        CameraLeg leg = { ray.origin, 0.0, ray.direction, ray.length, view.cone, glass_draw(i, turn), float3(0.0), i == 0u };
         float3 left = float3(1.0);
-        float3 medium = float3(0.0);
         // The air's light before the last glass, which through_fog gives what lies behind it once more.
         float3 air = float3(0.0);
         bool through = false;
@@ -202,7 +198,7 @@ RayTracedPixel ray_traced_pixel<R : ICameraRays>(RayTracedView view, SceneUBO ub
                 }
                 break;
             }
-            left *= body_left(medium, hit.distance - leg.from);
+            left *= body_left(leg.medium, hit.distance - leg.from);
             float covered = hit.glass || layer + 1u == BLEND_LAYERS ? 1.0 : hit.coverage;
             float3 position = leg.origin + leg.direction * hit.distance;
             if (hit.lit)
@@ -233,7 +229,7 @@ RayTracedPixel ray_traced_pixel<R : ICameraRays>(RayTracedView view, SceneUBO ub
             air = through_fog(ubo, float3(0.0), position);
             left *= hit.way.left;
             if (hit.way.crossed)
-                medium = hit.way.absorption;
+                leg.medium = hit.way.absorption;
             leg.cone = bounced_cone(leg.cone, hit.distance, CLEAR_DENSITY);
             leg.origin = hit.way.origin;
             leg.direction = hit.way.direction;

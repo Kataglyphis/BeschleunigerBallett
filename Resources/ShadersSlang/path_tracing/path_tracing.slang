@@ -21,7 +21,6 @@ import scene_emitters;
 import sky_model;
 import thin_lens;
 import ray_traversal;
-import trace_constants;
 import traced_hit;
 #ifdef KATAGLYPHIS_COMPUTE_BVH
 import bvh_rays;
@@ -94,7 +93,7 @@ struct EnginePathScene : ITracedScene
     bool closest(TracedSegment segment, out TracedSurface s)
     {
         RayHit hit;
-        bool found = rays.closest_hit(segment, hit);
+        bool found = rays.meets(segment, false, hit);
         s = found ? traced_surface(hit, segment.direction, segment.cone) : no_surface();
         if (found && pc_ray.emitter_places > 0u && any(s.emissive > 0.0))
         {
@@ -103,9 +102,10 @@ struct EnginePathScene : ITracedScene
         }
         return found;
     }
-    bool visible(TracedSurface s, float3 l, float distance, uint blends)
+    uint blocker(TracedSegment segment, bool any_hit, out TracedSurface s)
     {
-        return !rays.any_hit(shadow_segment(ray_start(s, l), l, min(distance, TRACE_TMAX), blends));
+        SceneShadows<SceneRays> shadows = { rays };
+        return shadows.blocker(segment, any_hit, s);
     }
     float3 camera_sky(float3 dir)
     {
