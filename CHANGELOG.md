@@ -12,6 +12,12 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Changed (2026-12-26, the Colosseum's faces no longer lie on each other)
+
+- `Resources/assets.lock` pins AssetANT's `Colosseum-gltf-v2` and `Colosseum-ktx2-v2`. Faces that shared a plane, such
+  as the steps of the two boxes of honour, are a few millimetres apart, so the draw order no longer decides which of
+  them shows. No corner moved farther than 15.1 mm. The demo's `Colosseum-web-v3` comes with OxidANT's lock.
+
 ### Fixed (2026-12-26, the Windows debug build)
 
 - `meshRangeSliceSuite` compiles with clang-cl again: it builds its span directly instead of through `subspan`.

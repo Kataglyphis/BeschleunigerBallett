@@ -298,8 +298,6 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
   the golden's view (116.88 against 117.06 on aarch64 llvmpipe). Measure x64 and Windows lavapipe and the host GPU,
   and tighten further if they hold, at other views too (`--view`).
 - **[P3] Name the surface and the debug messenger** once a device exists. The instance is named now. Under llvmpipe a surface's name leaks (LeakSanitizer), and naming the loader's messenger crashes llvmpipe.
-- **[P3] Coplanar pavilion faces in Colosseum.** Faces on the pavilion steps are coplanar, so which one wins flips with
-  draw order (1,486 px over 64 in Colosseum-web v2, 255 even unquantized). Fix in the export or offset in AssetANT.
 
 ## Recurring validation runs
 
@@ -372,7 +370,7 @@ So the next sweep stops here instead of re-deriving them.
 - Pinch and two-finger pan in the C++ editor (owner 2026-12-05): won't do. GLFW reports no touch events, so Rust's
   `apply_pinch` and `apply_pan` have no input to read; only a platform layer with touches would bring them back.
 
-- Colosseum-web v3 (gltfpack `-cz`, owner 2026-12-01): not published. Against v2 it saves 0.65 MB of GLB and
+- Colosseum-web packed with gltfpack's `-cz` (owner 2026-12-01): not published, and not the v3 AssetANT has. Against v2 it saves 0.65 MB of GLB and
   38 KB of archive with identical frames in both renderers, not worth a release; the decoder costs the wasm 4,274
   bytes, which `KHR_meshopt_compression` in the loader pays anyway.
 - A burst of develop pushes can lose the middle commit's CI verdict, since GitHub keeps one waiting run per

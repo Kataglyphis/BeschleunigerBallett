@@ -31,8 +31,8 @@ You need a browser with WebGPU: Chrome or Edge 113, Firefox 141, Safari 26, or a
   which the demo fetches and draws (`demo_view().skybox`).
 - **The Colosseum** is AssetANT's `Colosseum-web` release. OxidANT's
   `third_party/OxidANT/resources/scenes/scenes.lock` pins it and the sky. `Colosseum-web.glb` sits beside the demo's
-  page, where the picker loads it from. Since v2 its meshes are compressed by gltfpack (`EXT_meshopt_compression`), 25.1 MB
-  against v1's 61.2. Colosseum by [Sulo456](https://github.com/Sulo456), CC BY 4.0, converted to glTF by
+  page, where the picker loads it from. Its meshes are compressed by gltfpack (`EXT_meshopt_compression`). It has 26.9 MB
+  in v3, against 61.2 in v1. Colosseum by [Sulo456](https://github.com/Sulo456), CC BY 4.0, converted to glTF by
   AssetANT; its `ATTRIBUTION.txt` and `LICENSES/` sit in `webgpu-demo/Colosseum-web/`.
 - **Offline**: OxidANT's `third_party/OxidANT/scripts/linux/webgpu-demo-stage.sh` stages the page, `manifest.json`, the icons
   (OxidANT's logo) and `sw.js`, stamped with one content hash of the build. The worker precaches the page, the
