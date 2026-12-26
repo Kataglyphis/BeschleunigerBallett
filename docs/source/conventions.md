@@ -103,7 +103,7 @@ private to it.
   holds 2.5 GB.
 - A test that imports the engine includes `<vulkan/vulkan.hpp>` after the standard headers. GCC 16.2 imports it as a
   header unit, and standard headers after it can fail with "ambiguous overload" or "mangling of … conflicts". Include
-  no `vulkan_base/PhysicalDeviceChoices.hpp` beside `GoldenRenderHarness.hpp` when such an error names the suite.
+  no `PhysicalDeviceChoices.hpp` beside `GoldenRenderHarness.hpp` when such an error names the suite.
 
 ## Shaders
 
