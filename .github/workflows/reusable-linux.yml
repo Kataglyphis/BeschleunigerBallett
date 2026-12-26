@@ -52,8 +52,8 @@ jobs:
   clang-tests:
     name: clang debug + tests
     runs-on: ${{ inputs.runner }}
-    # 47-68 min on x64 and 54-56 on arm64 (last five runs); the rest is room for a cold debug cache.
-    timeout-minutes: 150
+    # 340 GPU tests one at a time ran past 150 min on x64 (run 51904506539), so they run in pairs now.
+    timeout-minutes: 180
     permissions:
       contents: read
       # compiler-cache-save deletes this key's older cache entries.
@@ -97,12 +97,13 @@ jobs:
       - name: Run Unit/Integration tests
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
-          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1
+          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1 -e LP_NUM_THREADS=2
           script: >-
             bash ./scripts/linux/run-ctest.sh --virtual-display
             --build-dir "${{ env.BUILD_DIR }}"
             --build-type "${{ env.BUILD_TYPE }}"
             --ctest-exclude "^GoldenRender\.GuiInputSweepNeverCrashesOrLosesTheDevice$"
+            -- -j 2
           log-file: output.log
 
       # Holds this build's own warnings at scripts/linux/warning-census.txt; last, so a red census skips no test.
