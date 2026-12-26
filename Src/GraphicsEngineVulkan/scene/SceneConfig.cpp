@@ -52,6 +52,14 @@ auto resolveModelPath(const std::string &relativeModelPath) -> std::string
 namespace {
     auto findResourcesBasePath() -> std::filesystem::path { return Kataglyphis::Shared::resourcesRootOrEmpty(); }
 
+    // Forward slashes on every system, as the default model and the override are written, so one file has one name.
+    auto libraryName(const std::filesystem::path &path) -> std::optional<std::string>
+    {
+        // Rewritten before the code page: a backslash byte there may be half of a character.
+        using Char = std::filesystem::path::value_type;
+        return Kataglyphis::Shared::narrowPath(std::filesystem::path(path.generic_string<Char>()));
+    }
+
     // UTF-8, as Dear ImGui reads text; the path itself keeps the narrow name the loaders take.
     auto computeModelDisplayName(const std::string &relativePath) -> std::string
     {
@@ -104,7 +112,7 @@ auto scanModelsUnder(const std::filesystem::path &resourcesRoot) -> ModelScanRes
         const std::filesystem::path rel = std::filesystem::relative(it->path(), resourcesRoot, rel_ec);
         if (rel_ec) { continue; }
         // The loaders take the narrow name: a model the ANSI code page cannot hold is skipped, with a warning.
-        const std::optional<std::string> narrow = Kataglyphis::Shared::narrowPath(rel);
+        const std::optional<std::string> narrow = libraryName(rel);
         if (!narrow.has_value()) {
             spdlog::warn("Skipping the model '{}': its name is not representable in the ANSI code page.",
               Kataglyphis::Shared::utf8PathText(rel));
@@ -196,7 +204,7 @@ auto modelIndexOf(std::span<const std::string> availablePaths, std::string_view 
 {
     if (relativePath.empty()) { return -1; }
 
-    // Scans on Windows come out backslashed, which POSIX paths do not split on, and an override may say "./".
+    // An override may be backslashed, which POSIX paths do not split on, or say "./".
     const auto normalised = [](std::string_view path) {
         std::string slashed(path);
         std::replace(slashed.begin(), slashed.end(), '\\', '/');
@@ -217,7 +225,7 @@ auto libraryPathFor(const std::filesystem::path &file, const std::filesystem::pa
     std::error_code error;
     const std::filesystem::path absolute =
       std::filesystem::weakly_canonical(std::filesystem::absolute(file, error), error);
-    if (error) { return Kataglyphis::Shared::narrowPath(file); }
+    if (error) { return libraryName(file); }
     if (!resourcesRoot.empty()) {
         const std::filesystem::path root = std::filesystem::weakly_canonical(resourcesRoot, error);
         const std::filesystem::path relative = absolute.lexically_relative(root);
@@ -225,10 +233,10 @@ auto libraryPathFor(const std::filesystem::path &file, const std::filesystem::pa
         if (!error && !relative.empty() && *relative.begin() == "Models"
             && std::none_of(
               relative.begin(), relative.end(), [](const std::filesystem::path &part) { return part == ".."; })) {
-            return Kataglyphis::Shared::narrowPath(relative);
+            return libraryName(relative);
         }
     }
-    return Kataglyphis::Shared::narrowPath(absolute);
+    return libraryName(absolute);
 }
 
 auto libraryPathFor(const std::filesystem::path &file) -> std::optional<std::string>

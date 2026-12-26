@@ -176,8 +176,8 @@ the same steps. A push runs the merged jobs, whose matrix is the single part `al
 - Every check after the build runs, and the lane fails if any did.
 - `-StageTests` leaves the Release commit suite in `dist/windows-x64-tests`. The hub's
   `host-command` runs its GPU suites on lavapipe on the runner host after the container exits
-  (`Invoke-LavapipeTests.ps1`, about an hour on 4 vCPUs), with `KATAGLYPHIS_VULKAN_VALIDATION` set
-  and the layer staged beside the suite.
+  (`Invoke-LavapipeTests.ps1`). It runs two at a time, in an estimated two to three hours. The step has
+  `KATAGLYPHIS_VULKAN_VALIDATION` set and the layer staged beside the suite.
 - The hub then installs the MSI, the MSIX and the setup on the runner. Each must pass `--check_resources`
   ([the check](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/windows-installed-package-check.md)).
 - The WebDAV credentials and `MSIX_CERT_PASSWORD` reach the container through the hub's

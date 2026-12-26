@@ -1694,12 +1694,15 @@ TEST(Integration, AClickPicksAPartAndItsHandlesMoveTheModel)
         engine.renderer->drawFrame(engine.settings, engine.feedback);
     });
     ASSERT_FALSE(engine.scene->pickedPart().has_value());
+    // Release starts level, 2 m over the rig's floor and under its slab, where the centre meets nothing: look down.
+    engine.camera->set_camera_position(glm::vec3(0.0F, 6.0F, 26.0F));
+    engine.camera->set_orientation(-90.0F, -10.0F);
 
     const ImVec2 centre = scene_view_centre(engine);
     input.click(centre);
     input.frames(1);
     const std::optional<Kataglyphis::PickedPart> picked = engine.scene->pickedPart();
-    ASSERT_TRUE(picked.has_value()) << "the start view looks at the rig, yet the click met nothing";
+    ASSERT_TRUE(picked.has_value()) << "the view looks down at the rig's floor, yet the click met nothing";
     EXPECT_LT(picked->part, engine.scene->getMeshCount(0));
 
     // The handles sit on the picked box's middle; its y arrow runs up the screen from there.
