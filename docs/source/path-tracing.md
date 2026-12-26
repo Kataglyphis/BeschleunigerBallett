@@ -115,7 +115,26 @@ A material with `KHR_materials_transmission` is no BLEND surface: its light bend
   the sun through a surface's own transmitted lobe, and a lamp behind it by the bounce.
 - The ray tracer sends a pixel's ray on behind each such surface, up to `BLEND_LAYERS` deep. A pixel that meets frosted
   glass sends eight rays (`GLASS_RAYS`). A ray that ends in the sky takes its colour from `camera_sky.slang`.
-- Shadow rays stop at glass, as the shadow maps do.
+
+Glass casts a coloured shadow in both modes. A shadow ray goes straight on through up to eight surfaces and
+keeps what each lets through, what a body absorbs on the way included. The ray does not bend, so there are no caustics. A
+BLEND surface, an unlit one, a metal and a ninth pane keep all light. Raster and the
+[traced shadows and AO](traced-occlusion.md) of the deferred path keep the whole shadow of glass.
+
+- `light_left` of `path_integrator.slang` walks the way for both modes and both renderers. `SceneShadows` of `traced_hit.slang` tells
+  it what a ray met. A ray that meets no glass still ends at its first hit. One that does starts again, from the closest
+  surface to the next.
+- The path tracer counts each light once. The sun's and the lamps' rays stop at frosted glass, where a bounce finds their
+  light. The draws from the sky and from glowing surfaces pass only clear panes that do not bend, no more of them than
+  the path has bounces left for, and share that light with the bounces.
+- The ray tracer has no bounces, so its shadow rays pass frosted glass too, without a blur. Under a wide pane of roughness
+  0.6 it is 18 % brighter than the path tracer.
+- In the ray-tracing pipeline the shadow ray has a hit group of its own, `shadow_rchit_main` and `shadow_rahit_main`. Its
+  payload brings back the whole hit. Before, it said yes or no.
+- `rayTracedRaysPerPixel` counts ten rays for each light in a scene with glass, so the compute pass splits its frames by that.
+
+`goldenRenderGlassShadowSuite.cpp` holds the shadows against the materials' numbers, for the sun, a point and a spot light, and the
+draws against the bounces alone. `BothTraversalsTraceTheShadowsOfGlass` compares hardware rays with the compute BVH.
 
 `goldenRenderTransmissionSuite.cpp` holds the four modes against what the extensions say: the tint, the absorption, the
 bend, the frost and the sun through a pane.
@@ -127,7 +146,7 @@ the CPU (`RayTraversal::ComputeBvh`). It needs non-uniform indexing into the tex
 without those both modes stay off, as on a Raspberry Pi 5. The log names the choice in one line. A device with the hardware
 keeps it. `KATAGLYPHIS_FORCE_COMPUTE_BVH=1` makes such a device take the compute way, for tests and for an A/B.
 
-- One interface. Shaders ask `IRayTraversal` (`ray_traversal.slang`) for the closest hit or for any hit.
+- One interface. Shaders ask `IRayTraversal` (`ray_traversal.slang`) for the closest hit or for the first one found (`meets`).
   `ray_queries.slang` answers from the TLAS, `bvh_rays.slang` with OxidANT's `bvh_walk.slang`, which the WebGPU tracer runs
   too. The hit fetch, the BRDF, the lights and the integrator exist once.
 - The path tracer is the same source, compiled a second time as `path_tracing_bvh.slang`.

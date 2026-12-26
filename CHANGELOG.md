@@ -12,6 +12,16 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Added (2026-12-26, glass casts coloured shadows in the traced modes)
+
+- **Light goes through glass to what lies behind it, in the ray tracer and the path tracer**, by hardware rays and by the
+  compute BVH. The shadow of a `KHR_materials_transmission` surface has its colour, less what it mirrors and what a body
+  absorbs. Up to eight surfaces pass, for the sun, point and spot lights. There are no caustics.
+- **The path tracer finds small lamps and bright parts of the sky through clear panes in every sample.** Before, only a
+  bounce found them there. The mean stays what the bounces alone find.
+- Blended surfaces keep their whole shadow. Raster keeps the whole shadow of glass too, also with traced shadows on.
+- OxidANT holds the rules for both renderers ([Path Tracing](docs/source/path-tracing.md#light-through-glass)).
+
 ### Added (2026-12-26, reflections and bent normals)
 
 - **Smooth surfaces mirror what the picture shows**, on the deferred path. POST has the switch "Reflections" and the slider

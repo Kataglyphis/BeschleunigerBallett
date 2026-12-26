@@ -6,12 +6,8 @@ import blend_chance;
 export static const bool kUniformTextureIndex = false;
 export static const bool kDrawTextureSet = false;
 
-// Also runs for the shadow ray, whose payload is a `bool`, so it must never touch `payload`: the ray's flags name it.
-
-[shader("anyhit")]
-void rahit_main(
-    inout HitPayload payload,
-    in BuiltInTriangleIntersectionAttributes attribs)
+// Skips the triangle where its alpha lets a ray of that choice through.
+void test_alpha(BuiltInTriangleIntersectionAttributes attribs, uint blends)
 {
     AlphaCandidate candidate;
     // Per-mesh object description: same lookup as rchit_main.
@@ -21,11 +17,22 @@ void rahit_main(
     candidate.front_face = HitKind() == HIT_KIND_TRIANGLE_FRONT_FACE;
     // Neither of the two choices below leaves anything to chance.
     candidate.place = 0u;
-
-    // The camera's ray meets what raster draws, a light's ray every blended surface.
-    bool shadow = (RayFlags() & RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH) != 0u;
-    if (alpha_lets_through(candidate, shadow ? MEETS_EVERY_BLEND : MEETS_SEEN_BLENDS))
+    if (alpha_lets_through(candidate, blends))
     {
         IgnoreHit();
     }
+}
+
+// The camera's ray meets what raster draws.
+[shader("anyhit")]
+void rahit_main(inout HitPayload payload, in BuiltInTriangleIntersectionAttributes attribs)
+{
+    test_alpha(attribs, MEETS_SEEN_BLENDS);
+}
+
+// A light's ray meets every blended surface.
+[shader("anyhit")]
+void shadow_rahit_main(inout ShadowPayload payload, in BuiltInTriangleIntersectionAttributes attribs)
+{
+    test_alpha(attribs, MEETS_EVERY_BLEND);
 }
