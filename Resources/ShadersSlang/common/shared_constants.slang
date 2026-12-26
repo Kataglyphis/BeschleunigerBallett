@@ -30,6 +30,8 @@ static const int CLOUD_SHADOW_BINDING = 14;
 static const int FOG_VOLUME_BINDING = 15;
 // How much sky each place in the scene sees, or a texel while SceneUBO::skyVisibility holds no grid.
 static const int SKY_VISIBILITY_BINDING = 16;
+// The picture behind the glass with its depth, level by level (SceneBehindStage), or a texel while no glass shows.
+static const int SCENE_BEHIND_BINDING = 17;
 
 // One draw's own material textures, for a device that cannot index TEXTURES_BINDING; the shadow passes hold set 1.
 static const int DRAW_TEXTURE_SET = 2;

@@ -14,9 +14,12 @@ import layered_brdf;
 import punctual_lights;
 import scene_debug;
 import scene_fog;
+import scene_glass;
 import screen_occlusion;
 import specular_aa;
 import surface_lighting;
+import thin_film;
+import transmission;
 import vertex_pose;
 
 // Defined by rasterizer_uniform_index.slang, the build for a device without non-uniform indexing.
@@ -144,15 +147,23 @@ float4 shaded(RasterVsOut In, uint objectIndex, uint triangleIndex, bool isFront
     float3 lightColor = sceneUBO.dirLight.color.rgb;
     float lightIntensity = sceneUBO.dirLight.color.w;
 
-    float4 reflectance = surface_reflectance(albedo, metallic, material.dielectric);
+    // The file's roughness: light that goes through a wall is not turned with its normals over the pixel.
+    lay_glass(layers, float4(material.glass.xy, material.glass.z * In.worldScale, 0.0), material.absorption,
+              metallicRoughness.y, isFrontFace);
+    lay_film(layers, material.film);
     // The fit once per fragment, not once per light: the sun, every punctual light and the ambient share it.
     float2 energy = layers_toward(layers, N, V, roughness);
+    float4 reflectance = reflectance_toward(layers, albedo, metallic, material.dielectric, N, V);
+    bool transmissive = layers.transmission > 0.0;
+    // Neither leaves the depth that the screen's occlusion was found by.
+    bool seenThrough = transmissive || material.alphaMode == ALPHA_BLEND;
+    // The side the sun lights: the far one of a surface its light goes through.
+    float3 lit = goes_through(layers, N, L) ? -N : N;
     float3 sunDirect =
         layered_direct(N, V, L, albedo, metallic, roughness, reflectance, lightColor * lightIntensity, energy, layers);
     // The maps and the depth find the same casters, so the darker one counts.
-    float shadowed = min(1.0 - calc_cascaded_shadow(In.worldPosition, N, L, sceneUBO),
-                         scene_contact(sceneUBO, int2(In.svPosition.xy), In.svPosition.z,
-                                       material.alphaMode == ALPHA_BLEND));
+    float shadowed = min(1.0 - calc_cascaded_shadow(In.worldPosition, lit, L, sceneUBO),
+                         scene_contact(sceneUBO, int2(In.svPosition.xy), In.svPosition.z, seenThrough));
     // The clouds join the cascades inside surface_lighting's strength mix, as an opaque cloud is a cascade shadow.
     float sunVisibility = shadowed * scene_cloud_transmittance(sceneUBO, In.worldPosition);
 
@@ -161,18 +172,31 @@ float4 shaded(RasterVsOut In, uint objectIndex, uint triangleIndex, bool isFront
         layers, sceneUBO.punctualShadowCount, In.svPosition.xy, sceneUBO.lightTiles.xy);
     // The sky lights what the sun cannot reach, as far as the surface's occlusion and SSAO let it.
     float3 ambient = sceneUBO.dirLight.direction.w * resolved_occlusion(obj, material, In.texCoords, mipBias)
-                     * scene_screen_occlusion(sceneUBO, int2(In.svPosition.xy), In.svPosition.z,
-                                              material.alphaMode == ALPHA_BLEND)
+                     * scene_screen_occlusion(sceneUBO, int2(In.svPosition.xy), In.svPosition.z, seenThrough)
                      * scene_cloud_ambient(sceneUBO, In.worldPosition, N)
                      * scene_sky_ambient(sceneUBO, In.worldPosition, N, V, albedo, metallic, roughness,
                                          reflectance, energy, layers);
 
     // Emitted light is not shadowed, but the coat lies over it.
     float3 emitted = resolved_emission(obj, material, In.texCoords, mipBias) * coat_transmission(layers);
-    return float4(through_fog(sceneUBO, surface_lighting(sunDirect, sunVisibility, sceneUBO.cascadedShadowIntensity,
-                                                         punctual, ambient, emitted),
-                              In.worldPosition),
-                  coverage);
+    float3 color = through_fog(sceneUBO, surface_lighting(sunDirect, sunVisibility, sceneUBO.cascadedShadowIntensity,
+                                                          punctual, ambient, emitted),
+                               In.worldPosition);
+    if (transmissive)
+    {
+        SurfacePoint glass;
+        glass.position = In.worldPosition;
+        glass.n = N;
+        glass.albedo = albedo;
+        glass.metallic = metallic;
+        glass.roughness = roughness;
+        glass.dielectric = material.dielectric;
+        glass.occlusion = 1.0;
+        glass.emissive = float3(0.0);
+        glass.layers = layers;
+        color += scene_light_through(globalUBO, sceneUBO, glass, energy, In.svPosition);
+    }
+    return float4(color, coverage);
 }
 
 // The wireframe's edges, over the faces either raster path shows in DEBUG_WIRE_FACE.

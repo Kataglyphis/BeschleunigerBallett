@@ -608,8 +608,8 @@ TEST(BuildIntegrity, GgxEnergyIsEvaluatedOnceInEachLightingPass)
         ASSERT_TRUE(contentOpt.has_value()) << "could not open " << it->path().string();
 
         std::size_t calls = 0;
-        // layers_toward holds the bare surface's fit too; the G-buffer has no layers, so its pass takes that fit alone.
-        for (const char *fit : { "ggx_energy(", "layers_toward(" }) {
+        // layers_toward holds the bare surface's fit too, and toward_eye that; the G-buffer's pass, without layers, takes it alone.
+        for (const char *fit : { "ggx_energy(", "layers_toward(", "toward_eye(" }) {
             for (auto at = contentOpt->find(fit); at != std::string::npos; at = contentOpt->find(fit, at + 1)) {
                 ++calls;
             }

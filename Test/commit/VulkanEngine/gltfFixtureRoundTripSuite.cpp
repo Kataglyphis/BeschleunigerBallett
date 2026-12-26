@@ -121,6 +121,9 @@ void expectMaterialsAsBridged(const std::vector<ObjMaterial> &materials, const o
             EXPECT_EQ(material.dielectric[channel], source.dielectric[at]) << "material " << i;
             EXPECT_EQ(material.lobes[channel], source.lobes[at]) << "material " << i;
             EXPECT_EQ(material.sheen[channel], source.sheen[at]) << "material " << i;
+            EXPECT_EQ(material.glass[channel], source.glass[at]) << "material " << i;
+            EXPECT_EQ(material.absorption[channel], source.absorption[at]) << "material " << i;
+            EXPECT_EQ(material.film[channel], source.film[at]) << "material " << i;
         }
         const int textures = static_cast<int>(bridged.textures.size());
         for (const int id : { material.textureID,

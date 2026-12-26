@@ -95,6 +95,8 @@ inline auto sharedRenderBindings(RayTraversal traversal, bool indexedTextures) -
         layoutBinding(FOG_VOLUME_BINDING, Type::eCombinedImageSampler, 1, fog_volume_stages),
         // How much sky each place sees: for every ambient term but the path tracer's, which finds it out itself.
         layoutBinding(SKY_VISIBILITY_BINDING, Type::eCombinedImageSampler, 1, sky_visibility_stages),
+        // The picture behind the glass (SceneBehindStage), which only the forward shading reads.
+        layoutBinding(SCENE_BEHIND_BINDING, Type::eCombinedImageSampler, 1, Stage::eFragment),
     };
     bindings.insert(bindings.end(), lighting.begin(), lighting.end());
     return bindings;

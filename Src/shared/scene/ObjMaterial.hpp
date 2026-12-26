@@ -89,25 +89,47 @@ struct ObjMaterial
 
     // KHR_materials_sheen: its linear colour, then its roughness; black is no sheen.
     glm::vec4 sheen{ 0.0F };
+
+    // KHR_materials_transmission's factor, _ior's index and _volume's thickness; a factor of 0 lets nothing through.
+    glm::vec4 glass{ 0.0F, 1.5F, 0.0F, 0.0F };
+
+    // What the volume takes from light a unit of its way, from its attenuation colour and distance.
+    glm::vec4 absorption{ 0.0F };
+
+    // KHR_materials_iridescence's factor, its film's index and its thickness in nanometres; a factor of 0 is no film.
+    glm::vec4 film{ 0.0F };
 };
 
-// surface_lighting.slang's has_layers on a material's two rows: the G-buffer has no room for them.
+// Whether light goes through the surface; BLEND keeps to its alpha, for which the loader takes the transmission away.
+[[nodiscard]] inline bool isGlass(const ObjMaterial &material) { return material.glass.x > 0.0F; }
+
+// Whether a surface needs the forward shading's layers: the G-buffer has no room for them.
 [[nodiscard]] inline bool hasLayers(const ObjMaterial &material)
 {
     const glm::vec4 &sheen = material.sheen;
-    return material.lobes.x > 0.0F || material.lobes.z > 0.0F || std::max({ sheen.r, sheen.g, sheen.b }) > 0.0F;
+    return material.lobes.x > 0.0F || material.lobes.z > 0.0F || std::max({ sheen.r, sheen.g, sheen.b }) > 0.0F
+           || isGlass(material) || material.film.x > 0.0F;
 }
 
-// Whether a triangle's own material has layers; `materials` is its whole file's list.
-[[nodiscard]] inline bool anyTriangleHasLayers(std::span<const unsigned int> materialIndex,
-  std::span<const ObjMaterial> materials)
+// Whether `chosen` holds for the material of a triangle; `materials` is its whole file's list.
+template<typename Chosen>
+[[nodiscard]] bool
+  anyTriangleOf(std::span<const unsigned int> materialIndex, std::span<const ObjMaterial> materials, Chosen chosen)
 {
     // Nearly every file has no such material, and its triangles need no look.
-    if (!std::any_of(materials.begin(), materials.end(), hasLayers)) { return false; }
-    return std::any_of(materialIndex.begin(), materialIndex.end(), [materials](unsigned int index) {
-        return index < materials.size() && hasLayers(materials[index]);
+    if (!std::any_of(materials.begin(), materials.end(), chosen)) { return false; }
+    return std::any_of(materialIndex.begin(), materialIndex.end(), [materials, chosen](unsigned int index) {
+        return index < materials.size() && chosen(materials[index]);
     });
 }
+
+[[nodiscard]] inline bool anyTriangleHasLayers(std::span<const unsigned int> materialIndex,
+  std::span<const ObjMaterial> materials)
+{ return anyTriangleOf(materialIndex, materials, hasLayers); }
+
+[[nodiscard]] inline bool anyTriangleIsGlass(std::span<const unsigned int> materialIndex,
+  std::span<const ObjMaterial> materials)
+{ return anyTriangleOf(materialIndex, materials, isGlass); }
 
 // Bit positions of ObjMaterial::uv1SlotMask, with external linkage for kataglyphis.vulkan.obj_material's export.
 inline constexpr int UV1_SLOT_BASE_COLOR = Kataglyphis::ShaderSlots::UV1_SLOT_BASE_COLOR;

@@ -55,6 +55,9 @@ struct ObjMaterial
     float4 dielectric;
     float4 lobes; // material_layers' first row, and its second
     float4 sheen;
+    float4 glass; // lay_glass' first row, and its second
+    float4 absorption;
+    float4 film; // lay_film's row
 };
 
 // MeshWinding's values in ObjectDescription.hpp, but its 0.

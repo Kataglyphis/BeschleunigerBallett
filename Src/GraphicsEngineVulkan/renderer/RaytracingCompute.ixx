@@ -31,7 +31,8 @@ class RaytracingCompute
       VulkanImage &renderImage,
       vk::Extent2D extent,
       std::span<const vk::DescriptorSet> descriptorSets,
-      uint32_t raysPerPixel);
+      uint32_t raysPerPixel,
+      const RayTracedSky &sky);
 
     void cleanUp();
 

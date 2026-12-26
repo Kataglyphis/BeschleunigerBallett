@@ -55,7 +55,10 @@ TEST(BuildIntegrity, ModelLoadingDocDocumentsEveryObjMaterialMember)
         "alphaTextureID",
         "dielectric",
         "lobes",
-        "sheen" };
+        "sheen",
+        "glass",
+        "absorption",
+        "film" };
 
     const auto table_start = doc_content->find("Material fields and where they come from");
     ASSERT_NE(table_start, std::string::npos)

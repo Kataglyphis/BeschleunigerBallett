@@ -53,6 +53,7 @@ all at `VulkanRenderer::sceneExtent()`, the one scene extent: the swapchain's at
 | path-traced history | RGBA32F | 16 | while path tracing draws; the ray tracer's set binds the HDR target there |
 | bloom's two | RGBA16F, at half the picture's extent | 4 | always |
 | SSAO's two | RGBA16F, at half the extent | 4 | while SSAO or contact shadows run in a raster frame; else a white texel is bound |
+| the picture behind the glass, with its levels, and the glass's depth | RGBA16F, D32 | 11 + 4 | while a raster frame shows glass that light goes through |
 | clouds | RGBA16F | 8 | while the clouds draw |
 | clouds' half-resolution march | RGBA16F, at half the extent | 2 | while they march at half resolution |
 | [traced shadows and AO](traced-occlusion.md), in buffers | two 16-bit shares and their deviations, a normal, a depth | 56 | while a deferred frame traces either |
@@ -69,7 +70,7 @@ all at `VulkanRenderer::sceneExtent()`, the one scene extent: the swapchain's at
   rewritten before that image records. The clouds' and SSAO's own sets are per image too. They are written as it
   records and take the depth that frame drew. With the clouds off, post and the bloom bind the HDR target instead. A
   new path-tracing history starts the mean over.
-  Temporal AA's two pictures come and go the same way, and its set is rewritten before each image records.
+  Temporal AA's two pictures and the one [behind the glass](#glass) come and go the same way, and its set is rewritten before each image records.
 - A new target's first layout or clear runs ahead of the next frame, in a submit nobody waits for
   (`recordAheadOfNextFrame`). With no frame in flight, as after a drain, it does wait. A drawn target needs none:
   its pass starts from `eUndefined`.
@@ -88,6 +89,20 @@ all at `VulkanRenderer::sceneExtent()`, the one scene extent: the swapchain's at
   absent path, across switches, a swapchain recreation and the traced modes.
   `Integration.FeatureTargetsExistOnlyWhileTheirFeatureDraws` switches SSAO, the clouds, temporal AA and path tracing
   off and on. The allocator must shrink by each group's bytes.
+
+## Glass
+
+Raster draws a mesh with `KHR_materials_transmission` after the sky and before the BLEND meshes, in both paths with
+forward's shader:
+
+- `SceneBehindStage` first copies the picture and halves it level by level (OxidANT's `scene_behind.slang`). Its alpha
+  holds the depth. A frosted pane reads a coarser level, by its roughness and by how far behind it the picture lies.
+- The glass tests and writes a copy of the depth. The clouds, the temporal mean and the motion picture so keep the depth of
+  what lies behind it. With MSAA the glass goes into the samples, after their depth was resolved.
+- Glass hides nothing from [occlusion culling](occlusion-culling.md) and is itself drawn by the CPU's calls.
+- One pane does not show another: of two behind each other raster shows the nearer. The [traced modes](path-tracing.md)
+  show both.
+- A debug view shows the pane itself among the opaque surfaces and needs no picture.
 
 ## The render scale
 

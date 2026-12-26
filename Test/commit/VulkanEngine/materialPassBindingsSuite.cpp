@@ -55,8 +55,8 @@ TEST(MaterialPassBindingsUnit, OneSetPerDrawFitsARaspberryPi5WithoutDroppingAMap
     vk::PhysicalDeviceLimits v3dv = limitsOf(1000000, 1000000);
     Kataglyphis::limitToV3dv(features, features12, v3dv);
 
-    EXPECT_EQ(Internals::drawSetMaterialPassTextures(), (StageTextures{ 15, 13 }));
-    EXPECT_EQ(Internals::drawSetLightingPassTextures(), (StageTextures{ 14, 7 }));
+    EXPECT_EQ(Internals::drawSetMaterialPassTextures(), (StageTextures{ 16, 14 }));
+    EXPECT_EQ(Internals::drawSetLightingPassTextures(), (StageTextures{ 15, 8 }));
     EXPECT_TRUE(fitsStage(Internals::drawSetMaterialPassTextures(), v3dv));
     EXPECT_TRUE(fitsStage(Internals::drawSetLightingPassTextures(), v3dv));
     EXPECT_FALSE(fitsStage(Internals::indexedMaterialPassTextures(), v3dv));
@@ -72,10 +72,10 @@ TEST(MaterialPassBindingsUnit, TheTextureArraysNeedRoomForEveryOtherMapToo)
 {
     const StageTextures indexed = Internals::indexedMaterialPassTextures();
     const auto arrays = static_cast<uint32_t>(MAX_TEXTURE_COUNT);
-    EXPECT_EQ(indexed, (StageTextures{ arrays + 14U, arrays + 7U }));
-    EXPECT_TRUE(fitsStage(indexed, limitsOf(arrays + 14U, arrays + 7U)));
-    EXPECT_FALSE(fitsStage(indexed, limitsOf(arrays, arrays + 7U))) << "the arrays alone are not the whole layout";
-    EXPECT_FALSE(fitsStage(indexed, limitsOf(arrays + 14U, arrays)));
+    EXPECT_EQ(indexed, (StageTextures{ arrays + 15U, arrays + 8U }));
+    EXPECT_TRUE(fitsStage(indexed, limitsOf(arrays + 15U, arrays + 8U)));
+    EXPECT_FALSE(fitsStage(indexed, limitsOf(arrays, arrays + 8U))) << "the arrays alone are not the whole layout";
+    EXPECT_FALSE(fitsStage(indexed, limitsOf(arrays + 15U, arrays)));
 }
 
 TEST(MaterialPassBindingsUnit, OnlyTheTextureArraysLeaveTheSharedSet)
@@ -95,7 +95,7 @@ TEST(MaterialPassBindingsUnit, OnlyTheTextureArraysLeaveTheSharedSet)
     }
 }
 
-// raytrace.rgen.slang and raytrace.rchit.slang both declare them: the closest hit follows the camera ray's cone.
+// raytrace.rgen.slang reads both, raytrace.rchit.slang the scene.
 TEST(MaterialPassBindingsUnit, TheRayStagesReadTheCameraAndTheScene)
 {
     const auto stages = [](RayTraversal traversal, uint32_t number) {

@@ -37,6 +37,7 @@ import kataglyphis.vulkan.shader_helper;
 import kataglyphis.vulkan.pipeline_builder;
 import kataglyphis.vulkan.mesh_draw_recorder;
 import kataglyphis.vulkan.occlusion_culler;
+import kataglyphis.vulkan.scene_behind_stage;
 import kataglyphis.vulkan.depth_attachment;
 import kataglyphis.vulkan.color_attachment;
 
@@ -102,7 +103,8 @@ void DeferredRasterizer::createTextures()
     std::ignore = createDepthAttachment(*depthBufferImage,
       device,
       extent,
-      vk::ImageUsageFlagBits::eSampled,
+      // Copied for the glass.
+      vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferSrc,
       vk::ImageAspectFlagBits::eDepth,
       "deferred depth");
 }
@@ -149,7 +151,8 @@ DeferredRasterizer::~DeferredRasterizer() { cleanUp(); }
 
 void DeferredRasterizer::destroyDerivedPipelines()
 {
-    for (vk::Pipeline *pipeline : { &transparentPipeline, &layeredPipeline, &geometryPipelineIndirect }) {
+    for (vk::Pipeline *pipeline :
+      { &transparentPipeline, &layeredPipeline, &glassPipeline, &geometryPipelineIndirect }) {
         if (*pipeline) { device->getLogicalDevice().destroyPipeline(*pipeline); }
         *pipeline = nullptr;
     }
@@ -194,6 +197,7 @@ void DeferredRasterizer::createPipelines(std::span<const vk::DescriptorSetLayout
     transparentPipeline = buildTransparentScenePipeline(
       device, geometryPipelineLayout, FINAL_FORMAT, depth_format, vk::SampleCountFlagBits::e1);
     layeredPipeline = buildLayeredScenePipeline(device, geometryPipelineLayout, FINAL_FORMAT, depth_format);
+    glassPipeline = buildGlassScenePipeline(device, geometryPipelineLayout, FINAL_FORMAT, depth_format);
 
     // Lighting Pipeline (Slang-emitted SPIR-V)
     ShaderStagePair lightStages{
@@ -305,28 +309,76 @@ MeshDrawStats DeferredRasterizer::recordForwardPass(vk::CommandBuffer &commandBu
     // Where the lighting pass discarded, depth is still 1: there the sky fills in, under BLEND.
     if (drawSky) { drawSky(commandBuffer); }
     MeshDrawStats drawn{ 0, 0, 0, 0 };
+    if (sceneBehind != nullptr) {
+        drawn = recordGlass(commandBuffer, sceneColor, scene, descriptorSets, cameraFrustum, lod);
+    }
     if (!blend_draws.empty()) {
         commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, transparentPipeline);
         commandBuffer.bindDescriptorSets(
           vk::PipelineBindPoint::eGraphics, geometryPipelineLayout, 0, 1, &descriptorSets[0], 0, nullptr);
-        drawn = recordBlendDraws(
+        const MeshDrawStats blended = recordBlendDraws(
           commandBuffer, geometryPipelineLayout, vk::ShaderStageFlagBits::eAll, scene, blend_draws, pushConstant);
+        drawn.drawn += blended.drawn;
+        drawn.calls += blended.calls;
+        drawn.triangles += blended.triangles;
     }
     if (drawOver) { drawOver(commandBuffer); }
 
     commandBuffer.endRendering();
 
+    if (sceneBehind == nullptr) { recordDepthToSampled(commandBuffer); }
+    return drawn;
+}
+
+void DeferredRasterizer::recordDepthToSampled(vk::CommandBuffer commandBuffer) const
+{
     // Sampleable again for the clouds' compute read, as the geometry pass left it.
     recordImageBarrier(commandBuffer,
-      buildImageMemoryBarrier(depth_image,
+      buildImageMemoryBarrier(depthBufferImage->getImage(),
         vk::ImageLayout::eDepthStencilAttachmentOptimal,
         vk::ImageLayout::eShaderReadOnlyOptimal,
         vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests,
         vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
         vk::PipelineStageFlagBits2::eFragmentShader | vk::PipelineStageFlagBits2::eComputeShader,
         vk::AccessFlagBits2::eShaderSampledRead,
-        depth_aspect));
-    return drawn;
+        depthStencilTransitionAspect(depth_format)));
+}
+
+MeshDrawStats DeferredRasterizer::recordGlass(vk::CommandBuffer commandBuffer,
+  Kataglyphis::Texture &sceneColor,
+  Kataglyphis::Scene *scene,
+  std::span<const vk::DescriptorSet> descriptorSets,
+  const std::optional<FrustumPlanes> &cameraFrustum,
+  const std::optional<LodView> &lod)
+{
+    commandBuffer.endRendering();
+    recordDepthToSampled(commandBuffer);
+    sceneBehind->recordCommands(commandBuffer, sceneColor, *depthBufferImage);
+
+    const vk::RenderingAttachmentInfo colour_attachment = buildRenderingAttachmentInfo(sceneColor.getImageView(),
+      vk::ImageLayout::eColorAttachmentOptimal,
+      vk::AttachmentLoadOp::eLoad,
+      vk::AttachmentStoreOp::eStore,
+      vk::ClearValue{});
+    const vk::RenderingAttachmentInfo depth_attachment = buildRenderingAttachmentInfo(sceneBehind->glassDepthView(),
+      vk::ImageLayout::eDepthStencilAttachmentOptimal,
+      vk::AttachmentLoadOp::eLoad,
+      vk::AttachmentStoreOp::eDontCare,
+      vk::ClearValue{});
+    commandBuffer.beginRendering(buildRenderingInfo(
+      targetExtent, std::span<const vk::RenderingAttachmentInfo>(&colour_attachment, 1), &depth_attachment));
+    setFullExtentViewportAndScissor(commandBuffer, targetExtent);
+    commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, glassPipeline);
+    commandBuffer.bindDescriptorSets(
+      vk::PipelineBindPoint::eGraphics, geometryPipelineLayout, 0, 1, &descriptorSets[0], 0, nullptr);
+    return recordSceneMeshDraws(commandBuffer,
+      geometryPipelineLayout,
+      vk::ShaderStageFlagBits::eAll,
+      scene,
+      cameraFrustum,
+      lod,
+      pushConstant,
+      MeshChoice::Glass);
 }
 
 void DeferredRasterizer::recordLayeredMeshes(vk::CommandBuffer commandBuffer,
@@ -458,14 +510,16 @@ void DeferredRasterizer::recordCommands(vk::CommandBuffer &commandBuffer,
           scene,
           cameraFrustum,
           lod,
-          pushConstant);
+          pushConstant,
+          sceneBehind != nullptr ? MeshChoice::Solid : MeshChoice::All);
     } else {
         const CulledPass drawn_with{ .layout = geometryPipelineLayout,
             .pushConstantStages = vk::ShaderStageFlagBits::eAll,
             .direct = geometryPipeline,
             .indirect = geometryPipelineIndirect };
-        draw_stats =
-          culler->recordDraws(commandBuffer, culler->firstList(), drawn_with, *scene, cameraFrustum, lod, pushConstant);
+        const bool with_glass = sceneBehind == nullptr;
+        draw_stats = culler->recordDraws(
+          commandBuffer, culler->firstList(), drawn_with, *scene, cameraFrustum, lod, pushConstant, with_glass);
         commandBuffer.endRendering();
         const DrawList second_list =
           culler->cullAgainst(commandBuffer, depth_image, depthBufferImage->getImageView(), depth_aspect);
@@ -487,7 +541,9 @@ void DeferredRasterizer::recordCommands(vk::CommandBuffer &commandBuffer,
         depth_kept.loadOp = vk::AttachmentLoadOp::eLoad;
         commandBuffer.beginRendering(buildRenderingInfo(targetExtent, gbuffer_kept, &depth_kept));
         draw_stats.calls +=
-          culler->recordDraws(commandBuffer, second_list, drawn_with, *scene, cameraFrustum, lod, pushConstant).calls;
+          culler
+            ->recordDraws(commandBuffer, second_list, drawn_with, *scene, cameraFrustum, lod, pushConstant, with_glass)
+            .calls;
     }
     meshesDrawn = draw_stats.drawn;
     meshesConsidered = draw_stats.considered;

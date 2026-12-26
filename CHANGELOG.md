@@ -20,6 +20,16 @@ the GitHub releases themselves.
 - OxidANT weighs and draws the triangles for both renderers ([Path Tracing](docs/source/path-tracing.md#light-from-glowing-surfaces)).
 - The pin brings the WebGPU renderer's traced shadows and ambient occlusion on the deferred path.
 
+### Added (2026-12-26, glass that light goes through)
+
+- **Glass, frosted panes, coloured bodies and soap films look as their glTF files say**, in all four modes:
+  `KHR_materials_transmission`, `KHR_materials_volume` and `KHR_materials_iridescence`. The numbers of the extensions are
+  read, their textures are not. OxidANT's shaders hold the rules for both renderers.
+- Raster draws glass after the sky, over a picture of what lies behind it. The picture is there only while the scene has
+  glass. Of two panes behind one another raster shows the nearer one. The ray tracer and the path tracer follow the light
+  through both, bend it and let a body absorb it.
+- A material without these extensions looks as before.
+
 ### Fixed (2026-12-25, relief that was upside down)
 
 - **A normal map on a model without tangents of its own no longer has its relief upside down**, glTF and OBJ alike: OxidANT's

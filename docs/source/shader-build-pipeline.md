@@ -255,13 +255,13 @@ The limits count what the pipeline layout shows a stage, used or not. The fragme
 
 | Pass | Sampled images | Samplers |
 | --- | --- | --- |
-| Forward, depth prepass, G-buffer | 9 shared + 6 material = 15 of 16 | 7 + 6 = 13 of 24 |
-| Deferred lighting | 9 shared + 5 G-buffer = 14 of 16 | 7 of 24 |
+| Forward, depth prepass, G-buffer | 10 shared + 6 material = 16 of 16 | 8 + 6 = 14 of 24 |
+| Deferred lighting | 10 shared + 5 G-buffer = 15 of 16 | 8 of 24 |
 
-The nine shared images are the sun's cascades, the punctual lights' cubes, the three image-based
-lighting maps (irradiance, prefiltered, BRDF), SSAO, the clouds' shadow, the fog volume and the sky
-visibility. SSAO and the clouds' shadow are texel-fetched and take no sampler. So nothing is dropped,
-and the startup log says that with the counts. **One image is left**: a second new map needs two of
+The ten shared images are the sun's cascades, the punctual lights' cubes, the three image-based
+lighting maps (irradiance, prefiltered, BRDF), SSAO, the clouds' shadow, the fog volume, the sky
+visibility and the picture behind the glass. SSAO and the clouds' shadow are texel-fetched and take no sampler. So nothing is dropped,
+and the startup log says that with the counts. **No image is left**: a new map needs two of
 them combined. The G-buffer pass leaves the G-buffer's own set out of its layout, since with it 20
 images would show. `Src/GraphicsEngineVulkan/renderer/MaterialPassBindings.hpp` declares the sets
 and counts them, for the choice, the log and the test.

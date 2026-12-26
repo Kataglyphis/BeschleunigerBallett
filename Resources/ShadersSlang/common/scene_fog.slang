@@ -21,3 +21,11 @@ float3 through_fog(SceneUBO ubo, float3 color, float3 position)
     EngineFogVolume volume;
     return seen_at(volume, fog_unpack(ubo.fog), color, position);
 }
+
+// The sky's colour along `direction`, as the sky pass draws it.
+float3 sky_through_fog(SceneUBO ubo, float3 color, float3 direction)
+{
+    EngineFogVolume volume;
+    Fog fog = fog_unpack(ubo.fog);
+    return fogged(volume, fog, color, fog.eye + direction * fog_sky_distance(fog));
+}
