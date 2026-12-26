@@ -17,6 +17,7 @@ module;
 
 #include "scene/ModelEmitters.hpp"
 #include "scene/ModelPicker.hpp"
+#include "scene/SceneEdits.hpp"
 #include "scene/TextureFit.hpp"
 #include "scene/sky_box/SkyVisibility.hpp"
 
@@ -114,6 +115,7 @@ struct ParsedGltf
     std::shared_ptr<const SkyOccluders> skyOccluders;
     std::shared_ptr<const ParsedTraceMeshes> traceMeshes;
     std::shared_ptr<const ModelPicker> picker;
+    std::shared_ptr<const EditableScene> editable;
     // Null for a file in which nothing glows.
     std::shared_ptr<const ModelEmitters> emitters;
     std::thread::id textureDecodeThread;
@@ -218,6 +220,8 @@ class GltfLoader : private ParsedGltf
     /// What hides the sky from places in the model; null before a parse.
     const std::shared_ptr<const SkyOccluders> &getSkyOccluders() const { return skyOccluders; }
     const std::shared_ptr<const ModelPicker> &getPicker() const { return picker; }
+    /// What an editor may change of the model; null before a parse.
+    const std::shared_ptr<const EditableScene> &getEditable() const { return editable; }
     /// What the path tracer draws the model's glowing triangles by; null without one, and before a parse.
     const std::shared_ptr<const ModelEmitters> &getEmitters() const { return emitters; }
 

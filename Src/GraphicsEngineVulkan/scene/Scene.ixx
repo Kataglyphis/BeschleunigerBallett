@@ -13,6 +13,7 @@ module;
 #include <vulkan/vulkan.hpp>
 
 #include "scene/ModelPicker.hpp"
+#include "scene/SceneEdits.hpp"
 #include "scene/TextureFit.hpp"
 #include "scene/sky_box/SkyVisibility.hpp"
 
@@ -237,6 +238,18 @@ class Scene
         const Model *model = loadedModelPath.empty() ? nullptr : findModel(0);
         const ModelRig *rig = model != nullptr ? model->getRig() : nullptr;
         return rig != nullptr ? std::span<const AnimationClip>(rig->getClips()) : std::span<const AnimationClip>{};
+    }
+    /// What an editor may change of the primary model; null while nothing has loaded.
+    [[nodiscard]] std::shared_ptr<const EditableScene> getLoadedModelEditable() const
+    {
+        const Model *model = loadedModelPath.empty() ? nullptr : findModel(0);
+        return model != nullptr ? model->getEditable() : nullptr;
+    }
+    /// Takes the editor's values into the primary model.
+    EditChange edit(const SceneEdits &wanted)
+    {
+        Model *model = loadedModelPath.empty() ? nullptr : findModel(0);
+        return model != nullptr ? model->edit(wanted) : EditChange{};
     }
     /// Picks what `ray` meets first in the primary model, or nothing.
     void pick(const PickRay &ray)
