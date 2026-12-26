@@ -146,7 +146,7 @@ tonemap shader.
 | `Resources/ShadersSlang/raytracing/raytrace.rgen.slang` | spirv |
 | `Resources/ShadersSlang/raytracing/raytrace.rmiss.slang` | spirv |
 | `Resources/ShadersSlang/raytracing/shadow.rmiss.slang` | spirv |
-| `third_party/OxidANT/shaders/reflection_levels/reflection_levels.slang` | wgsl |
+| `third_party/OxidANT/shaders/reflection_levels/reflection_levels.slang` | both |
 | `third_party/OxidANT/shaders/scene_behind/scene_behind.slang` | both |
 | `third_party/OxidANT/shaders/sky/sky.slang` | both |
 | `third_party/OxidANT/shaders/ssao/ssao.slang` | both |
