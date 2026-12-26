@@ -102,8 +102,8 @@ private to it.
 - A GCC build fits a 12 GB container at `--parallel 2`, not more: a GCC unit that imports the renderer
   holds 2.5 GB.
 - A test that imports the engine includes `<vulkan/vulkan.hpp>` after the standard headers. GCC 16.2 imports it as a
-  header unit, and standard headers after it can fail with "ambiguous overload" or "mangling of … conflicts". Include
-  no `PhysicalDeviceChoices.hpp` beside `GoldenRenderHarness.hpp` when such an error names the suite.
+  header unit, and standard headers after it can fail with "ambiguous overload" or "mangling of … conflicts". A golden
+  leaves it to `GoldenRenderHarness.hpp`, and has no `PhysicalDeviceChoices.hpp` when such an error names it.
 
 ## Shaders
 
