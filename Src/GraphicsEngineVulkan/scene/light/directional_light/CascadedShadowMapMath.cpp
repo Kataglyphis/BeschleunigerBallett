@@ -9,6 +9,7 @@ module;
 #include <vector>
 
 #include "common/LightDirection.hpp"
+#include "renderer/pushConstants/PushConstantShadow.hpp"
 #include "scene/light/directional_light/CascadeFitBridge.hpp"
 
 module kataglyphis.vulkan.cascaded_shadow_map;

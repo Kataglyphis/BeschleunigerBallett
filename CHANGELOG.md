@@ -12,6 +12,17 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Changed (2026-12-25, the web demo's site has one build)
+
+- **OxidANT's `webgpu-demo-site.sh` builds the whole site of the WebGPU demo**, and OxidANT's browser check opens the same
+  one. The docs build made it a second time, without `--locked`, so nothing had tested what it published.
+- The module is published after `wasm-opt -Oz`, so a visitor downloads less. Its 12 MiB limit moved to OxidANT and weighs
+  that published file: `wasm-size-budget.sh` and `Test-WasmSizeBudget.ps1` are gone.
+- The demo is published whole or not at all. Without the Colosseum or the sky, or with a module over the limit, the docs
+  appear without the demo and the run ends red. Such a module stopped the whole site before.
+- `Resources/assets.lock` no longer names `Colosseum-web`, which only the demo used. OxidANT's
+  `resources/scenes/scenes.lock` pins it.
+
 ### Added (2026-12-25, "Sample glowing surfaces")
 
 - **The path tracer aims at lamps and other glowing surfaces**, which a bounce finds only by chance. The picture is the same

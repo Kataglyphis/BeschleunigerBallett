@@ -334,8 +334,8 @@ The measurements behind each depth, with a negative control per test:
 ## The docs site
 
 The x64 `release` job builds it, and the hub's `build-docs.yml` checks and publishes it. The job
-generates the Doxygen XML, runs `scripts/linux/docs-build-web.sh` and the wasm budget, and uploads
-`docs/build/html/` as the `bb-docs-site` artifact. `linux-x64.yml`'s `docs` job
+generates the Doxygen XML, runs `scripts/linux/docs-build-web.sh`, which builds
+[the WebGPU demo](webgpu_demo.md) too, and uploads `docs/build/html/` as the `bb-docs-site` artifact. `linux-x64.yml`'s `docs` job
 (`needs: build-x64`, `if: !cancelled()`, so a red test elsewhere does not hold the site back) calls
 `build-docs.yml` with `artifact: bb-docs-site` and `publish-timeout-minutes: 90`: the demo's large
 `Colosseum-web.glb` does not finish in the default 30, and a cut-off upload saves no sync state.

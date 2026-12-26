@@ -1,12 +1,10 @@
 // Every object a rendered frame creates carries a name, so a capture and a validation message say what it is.
 
 #include <vk_mem_alloc.h>
-#include <vulkan/vulkan.hpp>
 
 #include <cstddef>
 #include <cstdint>
 #include <map>
-#include <memory>
 #include <mutex>
 #include <set>
 #include <string>
@@ -15,13 +13,13 @@
 
 #include "ScopedDispatchFault.hpp"
 
+// After the standard headers: GCC 16.2 imports it as a header unit and then sees their operators twice.
+#include <vulkan/vulkan.hpp>
+
 // Last: it imports the engine.
 #include "GoldenRenderHarness.hpp"
 
 import kataglyphis.vulkan.debug;
-import kataglyphis.vulkan.device;
-import kataglyphis.vulkan.gltf_loader;
-import kataglyphis.vulkan.model;
 import kataglyphis.vulkan.renderer;
 
 using namespace Kataglyphis::TestSupport::GoldenRender;
@@ -239,34 +237,23 @@ TEST(Integration, AMeshsBuffersAreNamedByItsPlaceInTheModel)
       });
     ASSERT_TRUE(cubes.has_value()) << "could not write the three-mesh cube";
 
-    const ScopedModelOverride rig(SHADOW_RIG_MODEL);
-    EngineHarness engine;
-    if (!Kataglyphis::debug::namesAvailable()) { GTEST_SKIP() << "no device loaded vkSetDebugUtilsObjectNameEXT"; }
-    const std::shared_ptr<Kataglyphis::VulkanDevice> device = engine.renderer->sharedDevice();
-    vk::CommandPoolCreateInfo pool_info{};
-    pool_info.flags = vk::CommandPoolCreateFlagBits::eResetCommandBuffer;
-    pool_info.queueFamilyIndex = static_cast<uint32_t>(device->getQueueFamilies().graphics_family);
-    auto [pool_result, pool] = device->getLogicalDevice().createCommandPoolUnique(pool_info);
-    ASSERT_EQ(pool_result, vk::Result::eSuccess);
-
     NameRecorder recorder;
     const Kataglyphis::debug::ScopedObjectNameObserver observing(&recorder);
-    Kataglyphis::GltfLoader loader(device, pool.get());
-    const std::shared_ptr<Kataglyphis::Model> model = loader.loadModel(cubes->string());
-    ASSERT_NE(model, nullptr) << "the three-mesh cube did not load";
-    ASSERT_EQ(model->getMeshCount(), kMeshes);
-    const auto names = recorder.recorded();
-    const auto name_of = [&names](vk::Buffer buffer) {
-        const auto named =
-          names.find({ vk::ObjectType::eBuffer, reinterpret_cast<std::uint64_t>(static_cast<VkBuffer>(buffer)) });
-        return named == names.end() ? std::string("nothing") : named->second;
-    };
+    const ScopedModelOverride scene(cubes->string().c_str());
+    EngineHarness engine;
+    engine.render_frames(SETTLE_FRAMES);
+    if (!Kataglyphis::debug::namesAvailable()) { GTEST_SKIP() << "no device loaded vkSetDebugUtilsObjectNameEXT"; }
+
+    std::map<std::string, std::size_t> buffers;
+    for (const auto &[key, name] : recorder.recorded()) {
+        if (key.first == vk::ObjectType::eBuffer) { ++buffers[name]; }
+    }
     for (std::size_t mesh = 0; mesh < kMeshes; ++mesh) {
         const std::string index = std::to_string(mesh);
-        EXPECT_EQ(name_of(model->getMesh(mesh)->getVertexBuffer()), "mesh vertices " + index);
-        EXPECT_EQ(name_of(model->getMesh(mesh)->getIndexBuffer()), "mesh indices " + index);
+        EXPECT_EQ(buffers["mesh vertices " + index], 1U) << "mesh " << index;
+        EXPECT_EQ(buffers["mesh indices " + index], 1U) << "mesh " << index;
     }
-    model->cleanUp();
+    EXPECT_EQ(buffers.count("mesh vertices " + std::to_string(kMeshes)), 0U) << "a mesh the model does not have";
 }
 
 // The enhanced setDebugUtilsObjectNameEXT asserted on a failure, so a name the driver refused aborted a Debug build.

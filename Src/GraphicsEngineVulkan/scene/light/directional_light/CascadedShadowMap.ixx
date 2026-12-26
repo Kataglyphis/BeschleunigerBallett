@@ -6,6 +6,8 @@ module;
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
+#include "renderer/pushConstants/PushConstantShadow.hpp"
+
 export module kataglyphis.vulkan.cascaded_shadow_map;
 
 import kataglyphis.vulkan.device;
@@ -23,16 +25,6 @@ struct CascadeData
     glm::mat4 viewProjMatrix;
     // The cascade's depth range over the reference box's, so the shadow bias keeps its world size.
     float biasScale;
-};
-
-// Push constants consumed by rasterizer/shadows/shadow_map.slang.
-struct ShadowPushConstants
-{
-    glm::mat4 model;
-    uint32_t cascadeIndex;
-    // PushConstantRasterizer's pair of the same names.
-    uint32_t instanced = 0;
-    uint64_t instances = 0;
 };
 
 // Free functions so the cascade maths and the caster transform can be tested
