@@ -55,12 +55,14 @@ struct SceneUBO
     uvec4 lightTiles;
     // x: 1 while the clouds shadow the sun, so CLOUD_SHADOW_BINDING holds this frame's bake; yzw are filler.
     vec4 cloudShadow;
-    // x: the tangent of the sun's angular radius, 0 for a hard sun; yzw are filler.
+    // x: the tangent of the sun's angular radius, 0 for a hard sun; y, z: 1 while rays find the sun's, the sky's share.
     vec4 sunDisk;
     // The sunlit ground's radiance under a photo sky, 0 where the bake holds a ground; .w is filler.
     vec4 skyGround;
     FogParams fog;
     // sky_visibility.slang's SkyVisibilityGrid: three rows into the grid, then its edges and a cell's, 0 for no grid.
     std::array<vec4, 4> skyVisibility;
+    // x: OxidANT's DebugView, 0 for the lit picture, y: how far the depth view reaches; zw unused.
+    vec4 debugView;
 };
 }// namespace Kataglyphis::VulkanRendererInternals

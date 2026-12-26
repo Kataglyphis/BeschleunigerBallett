@@ -84,6 +84,8 @@ TEST(BuildIntegrity, GltfLoaderUploadsTheBridgeArraysWithoutACopy)
         for (const std::string &raw : *lines) {
             ++line_number;
             const std::string line = strip_line_comment(raw);
+            // The glowing cells outlive the bridge's result: each frame's tables are placed from them.
+            if (line.find("model.emitter_cells") != std::string::npos) { continue; }
             const bool copies = std::ranges::any_of(
               banned, [&line](const char *needle) { return line.find(needle) != std::string::npos; });
             if (copies) { violations.push_back(std::string(file) + ":" + std::to_string(line_number) + ": " + raw); }
@@ -271,6 +273,35 @@ TEST(BuildIntegrity, UnsubmittedRecordingIsCalledOnlyByBenchmarks)
     ASSERT_TRUE(perf_suite.has_value()) << "could not open Test/perf/perfSuite.cpp";
     EXPECT_NE(perf_suite->find("recordCommandsUnsubmittedForBenchmark()"), std::string::npos)
       << "no benchmark calls the seam any more; delete it from VulkanRenderer";
+}
+
+// The user's own defaults change a picture, so only the program finds their folder: a test names one of its own.
+TEST(BuildIntegrity, OnlyTheProgramsStartReadsTheUsersOwnDefaults)
+{
+    const fs::path repo_root = repoRoot();
+    ASSERT_FALSE(repo_root.empty()) << "could not locate the repository root";
+
+    const std::string call = std::string("userSettings") + "Folder(";
+    std::set<std::string> callers;
+    for (const char *const root : { "Src", "Test" }) {
+        std::error_code error;
+        for (fs::recursive_directory_iterator it(repo_root / root, error), end; it != end; it.increment(error)) {
+            if (error) { break; }
+            if (!it->is_regular_file(error)) { continue; }
+            const auto contents = readFileText(it->path());
+            if (contents && contents->find(call) != std::string::npos) {
+                callers.insert(fs::relative(it->path(), repo_root).generic_string());
+            }
+        }
+    }
+    const std::string engine = "Src/GraphicsEngineVulkan/";
+    EXPECT_EQ(callers,
+      (std::set<std::string>{
+        engine + "app/App.cpp", engine + "gui/UserSettings.cpp", engine + "gui/UserSettings.ixx" }));
+
+    const auto app = readFileText(repo_root / engine / "app" / "App.cpp");
+    ASSERT_TRUE(app.has_value()) << "could not read App.cpp";
+    EXPECT_NE(app->find("options.takeUserDefaults"), std::string::npos) << "--no-preferences changes nothing";
 }
 
 // abseil is the one CLI front end, so no dead hand-rolled parser can come back.
@@ -530,7 +561,7 @@ TEST(BuildIntegrity, AppRunStartsAtTheAdaptersPresetAsRustsViewerDoes)
     ASSERT_FALSE(repo_root.empty()) << "could not locate the repository root";
     const auto app = readFileText(repo_root / "Src" / "GraphicsEngineVulkan" / "app" / "App.cpp");
     ASSERT_TRUE(app.has_value()) << "could not open App.cpp";
-    const std::size_t renderer = app->find("Kataglyphis::VulkanRenderer vulkan_renderer{");
+    const std::size_t renderer = app->find("Kataglyphis::RendererHost renderer_host{");
     const std::size_t start = app->find("applyStartupQualityPreset(");
     const std::size_t loop = app->find("while (!window->get_should_close())");
     ASSERT_NE(renderer, std::string::npos) << "App.cpp builds no renderer - the scan broke";

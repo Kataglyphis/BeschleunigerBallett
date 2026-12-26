@@ -66,6 +66,32 @@ auto Kataglyphis::DescriptorSetGroup::addBinding(uint32_t binding,
     return *this;
 }
 
+auto Kataglyphis::DescriptorSetGroup::addBindings(std::span<const vk::DescriptorSetLayoutBinding> declared)
+  -> DescriptorSetGroup &
+{
+    bindings.insert(bindings.end(), declared.begin(), declared.end());
+    return *this;
+}
+
+void Kataglyphis::DescriptorSetGroup::createLayout(const char *name)
+{
+    vk::DescriptorSetLayoutCreateInfo layout_create_info{};
+    layout_create_info.bindingCount = static_cast<uint32_t>(bindings.size());
+    layout_create_info.pBindings = bindings.data();
+
+    layout = vkCheck(device->getLogicalDevice().createDescriptorSetLayout(layout_create_info),
+      "Failed to create a descriptor set layout!");
+    debug::nameObject(device->getLogicalDevice(), layout, name);
+}
+
+void Kataglyphis::DescriptorSetGroup::createLayoutOnly(const std::shared_ptr<VulkanDevice> &vulkan_device,
+  const char *name)
+{
+    releaseGpuResources();
+    device = vulkan_device;
+    createLayout(name);
+}
+
 bool Kataglyphis::DescriptorSetGroup::create(
   std::shared_ptr<VulkanDevice> vulkan_device,// DEVICE_SINK_OK: moved into member
   const char *name,
@@ -85,13 +111,7 @@ bool Kataglyphis::DescriptorSetGroup::create(
         return false;
     }
 
-    // -- layout
-    vk::DescriptorSetLayoutCreateInfo layout_create_info{};
-    layout_create_info.bindingCount = static_cast<uint32_t>(bindings.size());
-    layout_create_info.pBindings = bindings.data();
-
-    layout = vkCheck(device->getLogicalDevice().createDescriptorSetLayout(layout_create_info),
-      "Failed to create a descriptor set layout!");
+    createLayout(name);
 
     // -- pool (sizes derived per descriptor type: binding count * set count)
     const std::vector<vk::DescriptorPoolSize> pool_sizes = deriveDescriptorPoolSizes(bindings, set_count);
@@ -116,7 +136,6 @@ bool Kataglyphis::DescriptorSetGroup::create(
       vkCheck(device->getLogicalDevice().allocateDescriptorSets(set_alloc_info), "Failed to allocate descriptor sets!");
 
     const vk::Device logical = device->getLogicalDevice();
-    debug::nameObject(logical, layout, name);
     debug::nameObject(logical, pool, name);
     for (std::size_t i = 0; i < descriptor_sets.size(); ++i) {
         debug::nameObject(logical, descriptor_sets[i], debug::ObjectName(name, i));

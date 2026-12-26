@@ -8,7 +8,7 @@ template<typename Gui, typename Renderer> void attachEditor(Gui &gui, const Rend
 {
     gui.initializeVulkanContext(
       renderer.sharedDevice(), renderer.vulkanInstance(), renderer.editorFormat(), renderer.swapChainImageCount());
-    gui.setUserSelectionForRRT(renderer.supportsHardwareRaytracing());
+    gui.setUserSelectionForRRT(renderer.tracesRays());
 }
 
 /// One iteration of App::run's frame loop after input; applyRendererFeedback is found by argument-dependent lookup.

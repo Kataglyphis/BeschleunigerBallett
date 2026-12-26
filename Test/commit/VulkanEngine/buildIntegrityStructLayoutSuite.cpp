@@ -17,9 +17,11 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <vulkan/vulkan.hpp>
 
 #include "BuildIntegrityScan.hpp"
 #include "ObjectDescription.hpp"
+#include "renderer/CullUniforms.hpp"
 #include "renderer/DenoiseUniforms.hpp"
 #include "renderer/FxaaUniforms.hpp"
 #include "renderer/GlobalUBO.hpp"
@@ -28,18 +30,18 @@
 #include "renderer/SceneUBO.hpp"
 #include "renderer/SsaoUniforms.hpp"
 #include "renderer/TemporalUniforms.hpp"
+#include "renderer/TracedOcclusionUniforms.hpp"
 #include "renderer/pushConstants/PushConstantMotion.hpp"
 #include "renderer/pushConstants/PushConstantPathTracing.hpp"
 #include "renderer/pushConstants/PushConstantPose.hpp"
 #include "renderer/pushConstants/PushConstantPost.hpp"
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
 #include "renderer/pushConstants/PushConstantRayTracing.hpp"
+#include "renderer/pushConstants/PushConstantShadow.hpp"
 #include "scene/animation/RigTypes.hpp"
 #include "scene/sky_box/SkyUniforms.hpp"
 #include "shared/scene/ObjMaterial.hpp"
 #include "shared/scene/Vertex.hpp"
-
-import kataglyphis.vulkan.cascaded_shadow_map;
 
 using namespace Kataglyphis::TestSupport::BuildIntegrity;
 
@@ -58,9 +60,14 @@ using Kataglyphis::VulkanRendererInternals::MotionUniforms;
 using Kataglyphis::VulkanRendererInternals::PushConstantMotion;
 using Kataglyphis::VulkanRendererInternals::PushConstantPose;
 using Kataglyphis::VulkanRendererInternals::PushConstantPost;
+using Kataglyphis::VulkanRendererInternals::CulledDraw;
+using Kataglyphis::VulkanRendererInternals::CullFrame;
+using Kataglyphis::VulkanRendererInternals::PushConstantHiZ;
 using Kataglyphis::VulkanRendererInternals::PushConstantRasterizer;
 using Kataglyphis::VulkanRendererInternals::PushConstantRaytracing;
+using Kataglyphis::VulkanRendererInternals::PushConstantRaytracingBvh;
 using Kataglyphis::VulkanRendererInternals::SceneUBO;
+using Kataglyphis::VulkanRendererInternals::TracedOcclusionUniforms;
 
 constexpr uint32_t kOpName = 5;
 constexpr uint32_t kOpMemberName = 6;
@@ -259,6 +266,18 @@ struct SpirvStructContract
 
 std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
 {
+    const std::map<std::string, std::size_t> culled_draw_offsets = { { "model", offsetof(CulledDraw, model) },
+        { "box_min", offsetof(CulledDraw, box_min) },
+        { "index_count", offsetof(CulledDraw, index_count) },
+        { "box_max", offsetof(CulledDraw, box_max) },
+        { "first_index", offsetof(CulledDraw, first_index) },
+        { "vertex_offset", offsetof(CulledDraw, vertex_offset) },
+        { "object_index", offsetof(CulledDraw, object_index) },
+        { "run", offsetof(CulledDraw, run) },
+        { "slot", offsetof(CulledDraw, slot) },
+        { "place", offsetof(CulledDraw, place) },
+        { "placed", offsetof(CulledDraw, placed) },
+        { "first_triangle", offsetof(CulledDraw, first_triangle) } };
     return {
         { "SceneUBO_std140",
           { { "dirLight", offsetof(SceneUBO, dirLight) },
@@ -284,7 +303,8 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
             { "sunDisk", offsetof(SceneUBO, sunDisk) },
             { "skyGround", offsetof(SceneUBO, skyGround) },
             { "fog", offsetof(SceneUBO, fog) },
-            { "skyVisibility", offsetof(SceneUBO, skyVisibility) } },
+            { "skyVisibility", offsetof(SceneUBO, skyVisibility) },
+            { "debugView", offsetof(SceneUBO, debugView) } },
           sizeof(SceneUBO),
           alignof(SceneUBO),
           { { "cascadeLightSpaceMatrices", sizeof(SceneUBO::cascadeLightSpaceMatrices[0]) } } },
@@ -332,7 +352,9 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
             { "material_index_address", offsetof(ObjectDescription, material_index_address) },
             { "material_address", offsetof(ObjectDescription, material_address) },
             { "texture_offset", offsetof(ObjectDescription, texture_offset) },
-            { "winding", offsetof(ObjectDescription, winding) } },
+            { "winding", offsetof(ObjectDescription, winding) },
+            { "double_sided", offsetof(ObjectDescription, double_sided) },
+            { "many_places", offsetof(ObjectDescription, many_places) } },
           sizeof(ObjectDescription),
           alignof(ObjectDescription) },
         { "ObjMaterial_natural",
@@ -364,7 +386,9 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
             { "occlusionStrength", offsetof(ObjMaterial, occlusionStrength) },
             { "occlusion_uv_transform_row0", offsetof(ObjMaterial, occlusion_uv_transform_row0) },
             { "occlusion_uv_transform_row1", offsetof(ObjMaterial, occlusion_uv_transform_row1) },
-            { "dielectric", offsetof(ObjMaterial, dielectric) } },
+            { "dielectric", offsetof(ObjMaterial, dielectric) },
+            { "lobes", offsetof(ObjMaterial, lobes) },
+            { "sheen", offsetof(ObjMaterial, sheen) } },
           sizeof(ObjMaterial),
           alignof(ObjMaterial) },
         { "Vertex_natural",
@@ -376,9 +400,46 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
             { "texture_coords1", offsetof(Vertex, texture_coords1) } },
           sizeof(Vertex),
           alignof(Vertex) },
+        // The cull passes read the records as a buffer, the draws' vertex stage through their address.
+        { "CulledDraw_std430",
+          culled_draw_offsets,
+          sizeof(CulledDraw),
+          alignof(CulledDraw),
+          { { "model", sizeof(CulledDraw::model[0]) } } },
+        { "CulledDraw_natural",
+          culled_draw_offsets,
+          sizeof(CulledDraw),
+          alignof(CulledDraw),
+          { { "model", sizeof(CulledDraw::model[0]) } } },
+        { "CullFrame_std140",
+          { { "view_proj", offsetof(CullFrame, view_proj) },
+            { "planes", offsetof(CullFrame, planes) },
+            { "depth_size", offsetof(CullFrame, depth_size) },
+            { "levels", offsetof(CullFrame, levels) },
+            { "draw_count", offsetof(CullFrame, draw_count) } },
+          sizeof(CullFrame),
+          alignof(CullFrame),
+          { { "planes", sizeof(CullFrame::planes[0]) } } },
+        { "PushConstantHiZ_std430",
+          { { "size", offsetof(PushConstantHiZ, size) }, { "source_size", offsetof(PushConstantHiZ, source_size) } },
+          sizeof(PushConstantHiZ),
+          alignof(PushConstantHiZ) },
+        // The device reads what occlusion_cull.slang writes here.
+        { "DrawArguments_std430",
+          { { "index_count", offsetof(vk::DrawIndexedIndirectCommand, indexCount) },
+            { "instance_count", offsetof(vk::DrawIndexedIndirectCommand, instanceCount) },
+            { "first_index", offsetof(vk::DrawIndexedIndirectCommand, firstIndex) },
+            { "vertex_offset", offsetof(vk::DrawIndexedIndirectCommand, vertexOffset) },
+            { "first_instance", offsetof(vk::DrawIndexedIndirectCommand, firstInstance) } },
+          sizeof(vk::DrawIndexedIndirectCommand),
+          alignof(vk::DrawIndexedIndirectCommand) },
         { "PushConstantRasterizer_std430",
           { { "model", offsetof(PushConstantRasterizer, model) },
-            { "objectIndex", offsetof(PushConstantRasterizer, objectIndex) } },
+            { "objectIndex", offsetof(PushConstantRasterizer, objectIndex) },
+            { "instanced", offsetof(PushConstantRasterizer, instanced) },
+            { "instances", offsetof(PushConstantRasterizer, instances) },
+            { "draws", offsetof(PushConstantRasterizer, draws) },
+            { "firstTriangle", offsetof(PushConstantRasterizer, firstTriangle) } },
           sizeof(PushConstantRasterizer),
           alignof(PushConstantRasterizer) },
         { "PushConstantPathTracing_std430",
@@ -395,13 +456,15 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
             { "max_bounces", offsetof(PushConstantPathTracing, max_bounces) },
             { "furnace_metallic", offsetof(PushConstantPathTracing, furnace_metallic) },
             { "furnace_roughness", offsetof(PushConstantPathTracing, furnace_roughness) },
-            { "trace_cloud_depth", offsetof(PushConstantPathTracing, trace_cloud_depth) },
+            { "keeps_depth", offsetof(PushConstantPathTracing, keeps_depth) },
             { "sky_mode", offsetof(PushConstantPathTracing, sky_mode) },
             { "skybox_yaw", offsetof(PushConstantPathTracing, skybox_yaw) },
             { "clamp_sample", offsetof(PushConstantPathTracing, clamp_sample) },
             { "lens_radius", offsetof(PushConstantPathTracing, lens_radius) },
             { "focus_distance", offsetof(PushConstantPathTracing, focus_distance) },
-            { "denoise", offsetof(PushConstantPathTracing, denoise) } },
+            { "denoise", offsetof(PushConstantPathTracing, denoise) },
+            { "sky_table_edge", offsetof(PushConstantPathTracing, sky_table_edge) },
+            { "emitter_places", offsetof(PushConstantPathTracing, emitter_places) } },
           sizeof(PushConstantPathTracing),
           alignof(PushConstantPathTracing) },
         { "PushConstantPose_std430",
@@ -475,6 +538,14 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
             { "last", offsetof(DenoiseUniforms, last) } },
           sizeof(DenoiseUniforms),
           alignof(DenoiseUniforms) },
+        // And its traced_occlusion.slang, which TracedOcclusionStage fills from TracedOcclusionUniforms.hpp.
+        { "OcclusionFrame_std140",
+          { { "view", offsetof(TracedOcclusionUniforms, view) },
+            { "sun", offsetof(TracedOcclusionUniforms, sun) },
+            { "sky", offsetof(TracedOcclusionUniforms, sky) },
+            { "drawn", offsetof(TracedOcclusionUniforms, drawn) } },
+          sizeof(TracedOcclusionUniforms),
+          alignof(TracedOcclusionUniforms) },
         // What moved_mesh.slang and OxidANT's motion.slang read, which MotionPass fills.
         { "MotionFrame_std140",
           { { "view_proj", offsetof(MotionUniforms, view_proj) },
@@ -501,10 +572,50 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
           { { "clear_color", offsetof(PushConstantRaytracing, clear_color) } },
           sizeof(PushConstantRaytracing),
           alignof(PushConstantRaytracing) },
+        { "PushConstantRaytracingBvh_std430",
+          { { "width", offsetof(PushConstantRaytracingBvh, width) },
+            { "height", offsetof(PushConstantRaytracingBvh, height) },
+            { "tile_x", offsetof(PushConstantRaytracingBvh, tile_x) },
+            { "tile_y", offsetof(PushConstantRaytracingBvh, tile_y) },
+            { "tile_width", offsetof(PushConstantRaytracingBvh, tile_width) },
+            { "tile_height", offsetof(PushConstantRaytracingBvh, tile_height) } },
+          sizeof(PushConstantRaytracingBvh),
+          alignof(PushConstantRaytracingBvh) },
+        // Rust writes bvh_rays.slang's three records, so these are kataglyphis_assets's sizes, which its tests pin.
+        { "BvhNode_std430", { { "lo", 0 }, { "first", 12 }, { "hi", 16 }, { "count", 28 } }, 32, 4 },
+        { "BvhNode_natural", { { "lo", 0 }, { "first", 12 }, { "hi", 16 }, { "count", 28 } }, 32, 4 },
+        { "TraceTriangle_natural",
+          { { "p0", 0 }, { "primitive", 12 }, { "p1", 16 }, { "range", 28 }, { "p2", 32 }, { "unused", 44 } },
+          48,
+          4 },
+        { "TraceInstance_std430",
+          { { "world_to_object", 0 },
+            { "object_to_world", 48 },
+            { "nodes", 96 },
+            { "triangles", 104 },
+            { "first_object", 112 },
+            { "unused", 116 } },
+          128,
+          8,
+          { { "world_to_object", 16 }, { "object_to_world", 16 }, { "unused", 4 } } },
+        // OxidANT's emitter_table writes both, and emitterTablesSuite.cpp reads its records at these offsets.
+        { "EmitterCell_std430", { { "keep", 0 }, { "other", 4 }, { "chance", 8 }, { "item", 12 } }, 16, 4 },
+        { "EmitterPlace_std430",
+          { { "cell", 0 },
+            { "object_to_world", 16 },
+            { "world_to_object", 64 },
+            { "object", 112 },
+            { "place", 116 },
+            { "unused", 120 } },
+          128,
+          16,
+          { { "object_to_world", 16 }, { "world_to_object", 16 }, { "unused", 4 } } },
         { "ShadowPushConstants_std430",
           // The host's cascadeIndex carries the shader's objectIndex (makeShadowPush); what must agree is the offset.
           { { "model", offsetof(ShadowPushConstants, model) },
-            { "objectIndex", offsetof(ShadowPushConstants, cascadeIndex) } },
+            { "objectIndex", offsetof(ShadowPushConstants, cascadeIndex) },
+            { "instanced", offsetof(ShadowPushConstants, instanced) },
+            { "instances", offsetof(ShadowPushConstants, instances) } },
           sizeof(ShadowPushConstants),
           alignof(ShadowPushConstants) },
     };

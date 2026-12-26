@@ -28,7 +28,8 @@ vk::Format createDepthAttachment(Texture &target,
   vk::Extent2D extent,
   vk::ImageUsageFlags extraUsage,
   vk::ImageAspectFlags viewAspect,
-  const char *debugName)
+  const char *debugName,
+  vk::SampleCountFlagBits samples = vk::SampleCountFlagBits::e1)
 {
     vk::Format format = chooseDepthFormat(device->getPhysicalDevice());
 
@@ -40,7 +41,12 @@ vk::Format createDepthAttachment(Texture &target,
       format,
       vk::ImageTiling::eOptimal,
       vk::ImageUsageFlagBits::eDepthStencilAttachment | extraUsage,
-      vk::MemoryPropertyFlagBits::eDeviceLocal);
+      vk::MemoryPropertyFlagBits::eDeviceLocal,
+      1,
+      {},
+      vk::ImageType::e2D,
+      1,
+      samples);
 
     target.createImageView(device, format, viewAspect, 1);
 

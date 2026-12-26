@@ -18,6 +18,7 @@ module;
 
 module kataglyphis.vulkan.window;
 
+import kataglyphis.shared.frontend.camera_controller;
 import kataglyphis.shared.frontend.window_input_callbacks;
 import kataglyphis.shared.util.utf8_path;
 
@@ -186,6 +187,9 @@ void Window::cursor_enter_callback(GLFWwindow *window, int entered)
 { ImGui_ImplGlfw_CursorEnterCallback(window, entered); }
 
 void Window::reset_framebuffer_has_changed() { this->framebuffer_resized = false; }
+
+auto Window::is_steering() const -> bool
+{ return input_state.look_mode_active || Kataglyphis::Frontend::is_fly_key_held(input_state.keys); }
 
 auto Window::take_dropped_paths() -> std::vector<std::filesystem::path> { return std::exchange(dropped_paths, {}); }
 

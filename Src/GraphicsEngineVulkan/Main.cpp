@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cctype>
 #include <csignal>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -15,6 +16,7 @@
 #include <string_view>
 #include <system_error>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "absl/flags/flag.h"
@@ -23,6 +25,7 @@
 #include "absl/flags/usage_config.h"
 #include "absl/strings/string_view.h"
 #include "app/LogPolicy.hpp"
+#include "common/SavedViews.hpp"
 #include "environment.hpp"
 #include "install_paths.hpp"
 #include "shared/util/InstallPaths.hpp"
@@ -65,10 +68,15 @@ ABSL_FLAG(std::string,
   "",
   "The usable adapter whose Renderer-tab entry contains this, ignoring case, as \"llvmpipe\"; over "
   "KATAGLYPHIS_ADAPTER, and --gpu decides when none matches");
+ABSL_FLAG(std::string, view, "", "A saved view to start at, as FILE#NAME; without a name the file's first");
 ABSL_FLAG(bool,
   check_resources,
   false,
   "Find and read every file a start needs, print where each was found, and exit (0 when all are there)");
+ABSL_FLAG(bool,
+  no_preferences,
+  false,
+  "Start with the program's own settings, not with the defaults the View menu saved; also --no-preferences");
 #if defined(__clang__)
 #pragma clang diagnostic pop
 #endif
@@ -309,6 +317,7 @@ auto main(int argc, char **argv) -> int
     usage_config.contains_help_flags = in_main;
     absl::SetFlagsUsageConfig(usage_config);
     const std::vector<std::string> arguments = commandLineArguments(argc, argv);
+    Kataglyphis::takeDashedFlags(std::span<char *const>(argv, static_cast<std::size_t>(argc)));
     const std::vector<char *> positional = absl::ParseCommandLine(argc, argv);
 
     if (absl::GetFlag(FLAGS_check_resources)) { return Kataglyphis::checkInstalledResources(std::cout); }
@@ -323,6 +332,19 @@ auto main(int argc, char **argv) -> int
         return EXIT_FAILURE;
     }
     if (!model.note.empty()) { spdlog::warn("Starting without the command line's model: {}", model.note); }
+
+    std::optional<Kataglyphis::SavedView> startup_view;
+    if (const std::string address = absl::GetFlag(FLAGS_view); !address.empty()) {
+        Kataglyphis::LoadedView loaded = Kataglyphis::loadView(address);
+        // A start at another view than the one asked for would look like the right one.
+        if (!loaded.view.has_value()) {
+            spdlog::error("--view: {}", loaded.problem);
+            showFatalMessage();
+            spdlog::shutdown();
+            return EXIT_FAILURE;
+        }
+        startup_view = std::move(loaded.view);
+    }
 
     const std::string gpu_mode = absl::GetFlag(FLAGS_gpu);
     if (!gpu_mode.empty()) {
@@ -346,8 +368,11 @@ auto main(int argc, char **argv) -> int
     spdlog::info("OxidANT {}", Kataglyphis::oxidantVersion());
 
     // No try/catch: exceptions are disabled project-wide and vkCheck aborts on fatal failures.
-    const Kataglyphis::AppOutcome outcome = Kataglyphis::App::run(
-      Kataglyphis::AppOptions{ .startupModel = model.model, .startupNotice = Kataglyphis::startupNotice(model) });
+    const Kataglyphis::AppOutcome outcome = Kataglyphis::App::run(Kataglyphis::AppOptions{ .startupModel = model.model,
+      .startupNotice = Kataglyphis::startupNotice(model),
+      .restart = [&arguments](const std::string &entry) { return restartOnAdapter(arguments, entry); },
+      .startupView = std::move(startup_view),
+      .takeUserDefaults = !absl::GetFlag(FLAGS_no_preferences) });
     int result = outcome.exitCode;
     if (!outcome.restartAdapter.empty() && !restartOnAdapter(arguments, outcome.restartAdapter)) {
         result = EXIT_FAILURE;

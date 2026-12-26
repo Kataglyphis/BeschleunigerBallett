@@ -101,8 +101,11 @@ class ASManager
     // Records the instances' new transforms and an in-place TLAS update into a frame's command buffer; false, recording
     // nothing, when canUpdateTLAS is not.
     bool recordTLASUpdate(vk::CommandBuffer commandBuffer, Kataglyphis::Scene *scene);
-    // Updates the posed meshes' BLAS, then the TLAS, in place after the pose pass; false when canUpdateTLAS is not.
+    // Updates the posed meshes' BLAS, then the TLAS around them, in place; false when canUpdateTLAS is not.
     bool recordPoseUpdate(vk::CommandBuffer commandBuffer, Kataglyphis::Scene *scene);
+
+    // The TLAS instance that is each mesh's first place, by the mesh's flat index; empty when canUpdateTLAS is not.
+    [[nodiscard]] std::vector<uint32_t> firstInstances(const Kataglyphis::Scene *scene) const;
 
     // What the builds since the last call replaced, for the caller to release once no frame in flight reads it.
     [[nodiscard]] Retired takeRetired() { return std::exchange(retired, {}); }
@@ -110,6 +113,8 @@ class ASManager
     // Test instrumentation: a transform change must update the TLAS, not build it again.
     [[nodiscard]] std::uint64_t getTlasBuildCount() const { return tlasBuildCount; }
     [[nodiscard]] std::uint64_t getTlasUpdateCount() const { return tlasUpdateCount; }
+    // The places the last TLAS build held; a mesh of many is one BLAS that many of them name.
+    [[nodiscard]] std::size_t getTlasInstanceCount() const { return tlasInstanceCount; }
     // Every BLAS a pose updated in place, so a test sees that raster frames update none and that still parts never are.
     [[nodiscard]] std::uint64_t getBlasUpdateCount() const { return blasUpdateCount; }
     // Test seam, called only by the renderer's: drops the TLAS the way a failed createTLAS leaves it.
@@ -125,7 +130,7 @@ class ASManager
     [[nodiscard]] std::uint64_t getBuildSubmitCount() const { return buildSubmits; }
     [[nodiscard]] std::uint64_t getBlasCompactionCount() const { return blasCompactionCount; }
     [[nodiscard]] std::size_t buildsInFlight() const { return buildRetireQueue.size(); }
-    // Every in-place TLAS update recorded, a compaction's included, so a test sees it point the TLAS at its copies.
+    // Every write of the TLAS's instances, for a move or a compaction, so a test sees that a pose causes none.
     [[nodiscard]] std::uint64_t getInstanceRewriteCount() const { return instanceRewrites; }
     // Every time the CPU waited for a build; only the teardown of an unfinished one does.
     [[nodiscard]] std::uint64_t hostWaitCount() const { return hostWaits; }
@@ -186,23 +191,26 @@ class ASManager
     std::uint64_t blasBuildCount = 0;
     std::uint64_t blasUpdateCount = 0;
     TopLevelAccelerationStructure tlas;
-    // The models and BLAS the TLAS's instances name, in instance order.
+    // The models and BLAS the TLAS's instances name; a BLAS stands once, however many instances name it.
     std::vector<std::weak_ptr<Model>> tlasModels;
     std::vector<vk::AccelerationStructureKHR> tlasBlas;
+    std::size_t tlasInstanceCount = 0;
     std::uint64_t tlasBuildCount = 0;
     std::uint64_t tlasUpdateCount = 0;
     // Replaced BLAS and TLAS, kept until takeRetired; cleanUp releases them on an idle device.
     Retired retired;
 
-    // Each of the scene's instances' first mesh, by its flat index.
+    // Each of the scene's parts' first mesh, by its flat index.
     [[nodiscard]] std::vector<uint32_t> partMeshBases(const Kataglyphis::Scene &scene) const;
-    // One instance per BLAS: its model's transform and its first mesh's flat index.
+    // One instance per place of each BLAS's meshes: its transform and its first mesh's flat index.
     [[nodiscard]] std::vector<vk::AccelerationStructureInstanceKHR> tlasInstances(const VulkanDevice &device,
       const Kataglyphis::Scene &scene,
       const std::vector<uint32_t> &partMeshBases) const;
     void releaseTLAS();
     // Records the instances' current transforms and BLAS addresses and an in-place TLAS update; canUpdateTLAS holds.
     void recordInstanceUpdate(vk::CommandBuffer commandBuffer, Kataglyphis::Scene *scene);
+    // Records the in-place TLAS update alone, over the instances as they are; the caller's barrier goes before it.
+    void recordTLASRefit(vk::CommandBuffer commandBuffer);
 
     // Records a BLAS per part of the models from blasModels.size() on, and the still ones' compacted-size query.
     bool createBLAS(const std::shared_ptr<VulkanDevice> &device, BuildBatch &batch, Kataglyphis::Scene *scene);

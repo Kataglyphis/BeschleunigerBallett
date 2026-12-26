@@ -6,6 +6,7 @@ module;
 #include "common/RenderingHelper.hpp"
 #include "common/Utilities.hpp"
 #include "common/ViewportHelper.hpp"
+#include "renderer/pushConstants/PushConstantShadow.hpp"
 #include "vulkan_base/PhysicalDeviceChoices.hpp"
 #include <algorithm>
 #include <array>
@@ -86,10 +87,12 @@ AABB sceneRestBounds(const Scene &scene)
 
 void PunctualShadowMaps::init(const std::shared_ptr<VulkanDevice> &in_device,
   vk::DescriptorSetLayout sharedLayout,
-  uint32_t imageCount)
+  uint32_t imageCount,
+  vk::DescriptorSetLayout drawTextureLayout)
 {
     device = in_device;
     sharedRenderDescriptorSetLayout = sharedLayout;
+    drawTextureSetLayout = drawTextureLayout;
     swapChainImageCount = imageCount;
     depthFormat = Kataglyphis::chooseDepthFormat(device->getPhysicalDevice());
     if (!isSupported()) { spdlog::warn("Punctual-light shadows need six multiview views; lights stay unshadowed."); }
@@ -241,8 +244,10 @@ void PunctualShadowMaps::buildGraphicsPipeline()
     pushConstantRange.offset = 0;
     pushConstantRange.size = sizeof(ShadowPushConstants);
 
-    std::array<vk::DescriptorSetLayout, 2> setLayouts = { sharedRenderDescriptorSetLayout,
+    std::vector<vk::DescriptorSetLayout> setLayouts = { sharedRenderDescriptorSetLayout,
         faceMatrixDescriptors.getLayout() };
+    // Where each draw brings its own textures, the alpha test samples those at set 2 instead.
+    if (drawTextureSetLayout) { setLayouts.push_back(drawTextureSetLayout); }
     const std::array<vk::PushConstantRange, 1> pushConstantRanges = { pushConstantRange };
     vk::PipelineLayoutCreateInfo pipelineLayoutInfo = buildPipelineLayoutCreateInfo(setLayouts, pushConstantRanges);
     pipelineLayout = vkCheck(device->getLogicalDevice().createPipelineLayout(pipelineLayoutInfo),
@@ -350,15 +355,18 @@ void PunctualShadowMaps::recordLight(vk::CommandBuffer commandBuffer,
       [&](const AABB &casterBounds, const Mesh * /*mesh*/) {
           return cullingEnabled && !castsIntoPunctualShadow(casterBounds, light.position, light.farPlane);
       },
-      [&](const glm::mat4 &modelMatrix, uint32_t object_index, Mesh *mesh) {
+      [&](const VulkanRendererInternals::MeshDraw &draw) {
           const vk::Pipeline wanted =
-            mesh != nullptr && mesh->hasMaskedMaterial() ? graphicsPipeline : depthOnlyPipeline;
-          castersAlphaTested += wanted == graphicsPipeline ? 1U : 0U;
+            draw.mesh != nullptr && draw.mesh->hasMaskedMaterial() ? graphicsPipeline : depthOnlyPipeline;
+          castersAlphaTested += wanted == graphicsPipeline ? draw.count : 0U;
           if (wanted != boundPipeline) {
               commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, wanted);
               boundPipeline = wanted;
           }
-          const ShadowPushConstants push = makeShadowPush(modelMatrix, object_index);
+          if (wanted == graphicsPipeline) {
+              VulkanRendererInternals::bindDrawTextures(commandBuffer, pipelineLayout, draw.mesh);
+          }
+          const ShadowPushConstants push = makeShadowPush(draw.model, draw.objectIndex, draw.instances);
           commandBuffer.pushConstants(pipelineLayout,
             vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment,
             0,

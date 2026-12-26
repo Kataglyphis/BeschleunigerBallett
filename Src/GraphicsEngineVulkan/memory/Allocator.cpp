@@ -33,7 +33,8 @@ Allocator::Allocator(const vk::Device &device,
   const vk::PhysicalDevice &physicalDevice,
   const vk::Instance &instance,
   bool enableBufferDeviceAddress,
-  bool enableDeviceCoherentMemory)
+  bool enableDeviceCoherentMemory,
+  bool enableMemoryBudget)
 {
     VmaAllocatorCreateInfo allocatorCreateInfo = {};
     // The BDA flag requires the bufferDeviceAddress feature on the logical device.
@@ -42,6 +43,8 @@ Allocator::Allocator(const vk::Device &device,
     if (enableDeviceCoherentMemory) {
         allocatorCreateInfo.flags |= VMA_ALLOCATOR_CREATE_AMD_DEVICE_COHERENT_MEMORY_BIT;
     }
+    // Needs VK_EXT_memory_budget; without it vmaGetHeapBudgets guesses.
+    if (enableMemoryBudget) { allocatorCreateInfo.flags |= VMA_ALLOCATOR_CREATE_EXT_MEMORY_BUDGET_BIT; }
     allocatorCreateInfo.vulkanApiVersion = Kataglyphis::RendererConfig::vulkanApiVersion;
     allocatorCreateInfo.physicalDevice = static_cast<VkPhysicalDevice>(physicalDevice);
     allocatorCreateInfo.device = static_cast<VkDevice>(device);

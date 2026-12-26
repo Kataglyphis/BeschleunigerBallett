@@ -9,6 +9,8 @@
 #include "GpuTestGuard.hpp"
 #include "RepoFiles.hpp"
 #include "ScopedEnvVar.hpp"
+#include "ScopedTempDir.hpp"
+#include "ScopedValidationErrorCounter.hpp"
 #include "common/GuiModelTransform.hpp"
 #include "common/ImageBarrierHelper.hpp"
 #include "common/RenderingHelper.hpp"
@@ -31,9 +33,9 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -46,7 +48,6 @@
 #include <numeric>
 #include <optional>
 #include <span>
-#include <spdlog/sinks/callback_sink.h>
 #include <spdlog/spdlog.h>
 #include <sstream>
 #include <string>
@@ -73,6 +74,7 @@ namespace Kataglyphis::TestSupport::GoldenRender {
 using Kataglyphis::VulkanRendererInternals::FrontendShared::GpuTimedPass;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::FxaaMode;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::GUIRendererSharedVars;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::MsaaMode;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::RasterizationMode;
 using Kataglyphis::Test::GoldenMetrics::Crop;
 using Kataglyphis::Test::GoldenMetrics::GroundPixel;
@@ -105,6 +107,7 @@ constexpr int SETTLE_FRAMES = 3;
 
 using Kataglyphis::TestSupport::GltfVariant;
 using Kataglyphis::TestSupport::ScopedEnvVar;
+using Kataglyphis::TestSupport::ScopedValidationErrorCounter;
 
 // Pick a scene for what it measures: the debug skeleton's thin bones leave most PCF taps unoccluded.
 class ScopedModelOverride
@@ -274,30 +277,6 @@ constexpr const char *EMISSIVE_STRENGTH_CARD_MODEL = "Models/GltfTest/emissive_s
 constexpr const char *ZERO_ROUGHNESS_PNG =
   "data:image/png;base64,"
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC";
-
-// Validation errors reach spdlog::error, the only way to see one a driver tolerates without changing pixels.
-class ScopedValidationErrorCounter
-{
-  public:
-    ScopedValidationErrorCounter()
-      : sink_(std::make_shared<spdlog::sinks::callback_sink_mt>([this](const spdlog::details::log_msg &msg) {
-            if (msg.level >= spdlog::level::err) { ++error_count_; }
-        }))
-    { spdlog::default_logger()->sinks().push_back(sink_); }
-    ScopedValidationErrorCounter(const ScopedValidationErrorCounter &) = delete;
-    ScopedValidationErrorCounter &operator=(const ScopedValidationErrorCounter &) = delete;
-    ~ScopedValidationErrorCounter()
-    {
-        auto &sinks = spdlog::default_logger()->sinks();
-        sinks.erase(std::remove(sinks.begin(), sinks.end(), sink_), sinks.end());
-    }
-
-    int errorCount() const { return error_count_.load(); }
-
-  private:
-    std::shared_ptr<spdlog::sinks::callback_sink_mt> sink_;
-    std::atomic<int> error_count_{ 0 };
-};
 
 // "light" is run-riscv64-tests.sh's QEMU frame budget; docs/source/gpu-golden-testing.md § The riscv64 light variant.
 inline bool path_traced_light()
@@ -568,6 +547,71 @@ inline void make_card_scene(nlohmann::json &gltf,
     }
 }
 
+inline nlohmann::json upright_card(const glm::vec3 &centre, float side)
+{ return card_node(centre, glm::vec3(side, 0.0F, 0.0F), glm::vec3(0.0F, side, 0.0F)); }
+
+// More than the swapchain's images, whose newest finished frame the counts come from.
+constexpr int COUNTED_FRAMES = 8;
+
+struct RasterPath
+{
+    const char *name;
+    RasterizationMode mode;
+    float ssao;
+    MsaaMode msaa;
+};
+inline constexpr std::array<RasterPath, 5> RASTER_PATHS = { {
+  { "forward", RasterizationMode::Forward, 0.0F, MsaaMode::Off },
+  { "forward over SSAO's prepass", RasterizationMode::Forward, 0.7F, MsaaMode::Off },
+  { "forward at four samples", RasterizationMode::Forward, 0.0F, MsaaMode::Four },
+  { "forward at four samples with SSAO", RasterizationMode::Forward, 0.7F, MsaaMode::Four },
+  { "deferred", RasterizationMode::Deferred, 0.0F, MsaaMode::Off },
+} };
+
+inline void draw_by(EngineHarness &harness, const RasterPath &path)
+{
+    auto &renderer_vars = harness.useForwardRaster();
+    renderer_vars.rasterizationMode = path.mode;
+    renderer_vars.ssao_strength = path.ssao;
+    renderer_vars.msaaMode = path.msaa;
+}
+
+// The pixels that differ at all; every one where there is nothing to compare.
+inline std::size_t pixels_apart(const std::vector<uint8_t> &a, const std::vector<uint8_t> &b)
+{
+    if (a.empty() || a.size() != b.size()) { return std::max<std::size_t>(a.size(), 1U); }
+    std::size_t apart = 0;
+    for (std::size_t pixel = 0; pixel < a.size() / 4U; ++pixel) {
+        if (channel_delta(a, b, pixel) != 0) { ++apart; }
+    }
+    return apart;
+}
+
+inline std::vector<uint8_t> frame_of(EngineHarness &harness)
+{
+    uint32_t width = 0;
+    uint32_t height = 0;
+    return harness.capture_frame(width, height);
+}
+
+inline std::string base64(std::span<const std::byte> bytes)
+{
+    constexpr std::string_view DIGITS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string text;
+    for (std::size_t first = 0; first < bytes.size(); first += 3U) {
+        uint32_t three = 0;
+        for (std::size_t i = 0; i < 3U; ++i) {
+            const std::byte next = first + i < bytes.size() ? bytes[first + i] : std::byte{ 0 };
+            three = (three << 8U) | std::to_integer<uint32_t>(next);
+        }
+        for (std::size_t digit = 0; digit < 4U; ++digit) {
+            const bool written = first + digit <= bytes.size();
+            text += written ? DIGITS[(three >> (18U - 6U * digit)) & 63U] : '=';
+        }
+    }
+    return text;
+}
+
 // The display byte post writes for an HDR radiance: ACES, then sRGB, as aces.slang and post.slang encode it.
 inline int displayed_byte(float radiance)
 {
@@ -576,6 +620,108 @@ inline int displayed_byte(float radiance)
     const float encoded =
       tonemapped <= 0.0031308F ? tonemapped * 12.92F : 1.055F * std::pow(tonemapped, 1.0F / 2.4F) - 0.055F;
     return static_cast<int>(std::lround(encoded * 255.0F));
+}
+
+// displayed_byte undone: the radiance the sky and its bake take from a skybox texel of this level.
+inline float radiance_of_photo(int level)
+{
+    const float y = std::pow((static_cast<float>(level) / 255.0F + 0.055F) / 1.055F, 2.4F);
+    const float a = 2.51F - 2.43F * y;
+    const float b = 0.03F - 0.59F * y;
+    return (std::sqrt(b * b + 4.0F * a * 0.14F * y) - b) / (2.0F * a);
+}
+
+// The share of pixels whose radiance is further apart than a rounded vertex or a shadow texel's edge moves it.
+inline double differing_share(const std::vector<float> &a, const std::vector<float> &b)
+{
+    if (a.empty() || a.size() != b.size()) { return 1.0; }
+    std::size_t differing = 0;
+    for (std::size_t i = 0; i + 3U < a.size(); i += 4U) {
+        const float x = a[i] + a[i + 1U] + a[i + 2U];
+        const float y = b[i] + b[i + 1U] + b[i + 2U];
+        if (std::abs(x - y) > 0.05F * std::max({ x, y, 0.1F })) { ++differing; }
+    }
+    return static_cast<double>(differing) / static_cast<double>(a.size() / 4U);
+}
+
+// The direction a cube face's texel looks along, u and v from its top left; the faces lie in SKYBOX_FACES's order.
+inline glm::vec3 face_direction(std::size_t face, float u, float v)
+{
+    const float a = 2.0F * u - 1.0F;
+    const float b = 1.0F - 2.0F * v;
+    const std::array<glm::vec3, 6> through = { glm::vec3(1.0F, b, -a),
+        glm::vec3(-1.0F, b, a),
+        glm::vec3(a, 1.0F, -b),
+        glm::vec3(a, -1.0F, b),
+        glm::vec3(a, b, 1.0F),
+        glm::vec3(-a, b, -1.0F) };
+    return glm::normalize(through[face]);
+}
+
+using SkyColour = std::array<unsigned char, 3>;
+
+// A skybox in a temp folder for KATAGLYPHIS_SKYBOX_DIR, removed with the handle.
+class TempSkybox
+{
+  public:
+    // Six faces `size` texels wide, each texel in the colour of the direction it looks along.
+    TempSkybox(int size, const std::function<SkyColour(const glm::vec3 &)> &colour)
+    {
+        constexpr std::array<const char *, 6> kFaces = { "RT.png", "LF.png", "UP.png", "DN.png", "FT.png", "BK.png" };
+        for (std::size_t face = 0; face < kFaces.size(); ++face) {
+            std::vector<unsigned char> texels;
+            for (int row = 0; row < size; ++row) {
+                for (int column = 0; column < size; ++column) {
+                    const glm::vec2 at((static_cast<float>(column) + 0.5F) / static_cast<float>(size),
+                      (static_cast<float>(row) + 0.5F) / static_cast<float>(size));
+                    const SkyColour texel = colour(face_direction(face, at.x, at.y));
+                    texels.insert(texels.end(), texel.begin(), texel.end());
+                }
+            }
+            const std::string path = (dir_.path() / kFaces[face]).string();
+            written_ = written_ && stbi_write_png(path.c_str(), size, size, 3, texels.data(), size * 3) != 0;
+        }
+    }
+
+    [[nodiscard]] bool written() const { return written_; }
+    [[nodiscard]] std::string string() const { return dir_.path().string(); }
+
+  private:
+    ScopedTempDir dir_{ "sky" };
+    bool written_{ !dir_.path().empty() };
+};
+
+struct SkyLitMode
+{
+    const char *name;
+    RasterizationMode raster;
+    bool raytracing;
+    bool pathTracing;
+};
+
+inline std::vector<SkyLitMode> every_mode(EngineHarness &harness)
+{
+    std::vector<SkyLitMode> modes = { SkyLitMode{ "forward", RasterizationMode::Forward, false, false },
+        SkyLitMode{ "deferred", RasterizationMode::Deferred, false, false } };
+    if (harness.renderer->tracesRays()) {
+        modes.push_back(SkyLitMode{ "ray traced", RasterizationMode::Forward, true, false });
+        modes.push_back(SkyLitMode{ "path traced", RasterizationMode::Forward, false, true });
+    }
+    return modes;
+}
+
+// How many frames a mode takes until its image stands.
+inline int choose_mode(EngineHarness &harness, const SkyLitMode &mode)
+{
+    harness.settings.renderer.rasterizationMode = mode.raster;
+    harness.settings.renderer.raytracing = mode.raytracing;
+    harness.settings.renderer.pathTracing = mode.pathTracing;
+    return mode.pathTracing ? path_traced_history(8, 8) : SETTLE_FRAMES;
+}
+
+inline void set_sun(GUISceneSharedVars &scene_vars, const glm::vec3 &towards_sun)
+{
+    for (int axis = 0; axis < 3; ++axis) { scene_vars.directional_light_direction[axis] = towards_sun[axis]; }
 }
 
 }// namespace Kataglyphis::TestSupport::GoldenRender

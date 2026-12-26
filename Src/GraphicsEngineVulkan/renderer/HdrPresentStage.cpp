@@ -72,13 +72,18 @@ void Kataglyphis::VulkanRendererInternals::HdrPresentStage::recreateFrameResourc
   vk::Format outputFormat,
   uint32_t swapchainImages)
 {
+    const bool shown = outputFormat == kHdrSurfaceFormat;
+    // Another render scale changes none of them; what does, a swapchain recreation or F12, drained the device first.
+    if (swapchainImages == uniforms.size() && shown == (scene != nullptr) && (!shown || pictureExtent == extent)) {
+        return;
+    }
     if (swapchainImages != uniforms.size()) {
         descriptors.cleanUp();
         uniforms.clear();
         createSets(swapchainImages);
     }
     releaseTargets();
-    if (outputFormat != kHdrSurfaceFormat) { return; }
+    if (!shown) { return; }
     pictureExtent = extent;
     const vk::ImageUsageFlags usage = vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled;
     scene = std::make_unique<Texture>();

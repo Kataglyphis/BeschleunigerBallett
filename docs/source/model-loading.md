@@ -39,9 +39,11 @@ meshes feeds the systems that were already mesh-aware:
   counts + local index), pushed per draw in the forward/deferred/shadow record
   loops.
 - **Culling** — the record loops iterate meshes with per-mesh AABBs, so a
-  multi-mesh model culls per mesh instead of all-or-nothing.
+  multi-mesh model culls per mesh instead of all-or-nothing. A mesh with
+  several places culls each place by itself ([below](#a-mesh-with-several-places)).
 - **Acceleration structures** — one BLAS per model with one geometry per
-  mesh, and a second one for the meshes a clip moves ([Animation](animation.md)). RT/PT kernels fetch the per-mesh
+  mesh, one more per run of places
+  ([below](#a-mesh-with-several-places)), and one for the meshes a clip moves ([Animation](animation.md)). RT/PT kernels fetch the per-mesh
   material with `instanceCustomIndex (= the BLAS's first-mesh flat index) + gl_GeometryIndexEXT`
   (`GoldenRender.TracedSecondModelResolvesItsOwnMeshAndTextures`). An `addModel`
   or a finished load builds only the new model's BLAS: a BLAS stays while the
@@ -69,6 +71,41 @@ meshes feeds the systems that were already mesh-aware:
   that submit is done. A reload that drops a BLAS drops its pending compaction too
   (`Integration.ALoadOnARayTracingDeviceBuildsItsAccelerationStructuresWithoutACpuWait`,
   `Integration.ABlasBuildKeepsItsScratchUntilTheGpuIsDone`).
+
+## A mesh with several places
+
+A file can draw one mesh many times: several nodes name it, or a node carries `EXT_mesh_gpu_instancing`. The loader
+keeps such a mesh once, with a list of *places*, one matrix each. `GltfLoadOptions::shareMeshes` asks for it and is on.
+[Model formats](model-formats.md#the-gltf-parser) says which meshes qualify.
+
+| Part | What a shared mesh has |
+| --- | --- |
+| Buffers | One vertex and one index buffer. Its vertices are in the mesh's own space |
+| Places | `Model::instances`, and on the GPU one buffer of three rows (48 bytes) a place. `MeshRange::firstInstance` and `instanceCount` name a mesh's run. Its primitives share the run |
+| Object description | One, so one flat mesh index |
+| BLAS | One for the meshes of a run (`BlasParts.hpp`). The TLAS names it once per place, with `model * place` |
+| Raster and shadow draws | One instanced draw per run of visible places. The push constant holds the address of the run's first place, and `mesh_instances.slang` reads the rows by `SV_VulkanInstanceID`. With [occlusion culling](occlusion-culling.md#the-draws) each place is a draw |
+
+- Mirrored places come last in their run (`sortByWinding`, `Src/GraphicsEngineVulkan/scene/MeshInstances.hpp`), since a
+  draw has one front face. A mesh with places of both kinds takes two draws. So does one whose places are at two
+  [levels of detail](levels-of-detail.md). The traced modes need no split: Vulkan
+  decides a triangle's facing in the mesh's own space.
+- Culling tests the box around all places first, then each place's own. A hidden place ends the draw, and the next
+  visible one starts another. The editor counts each place as a mesh, as it counted the copies.
+- One draw per place is left where places need their own order or their own last matrix: glTF BLEND, sorted back to
+  front, and the [motion picture](post-processing.md#temporal-anti-aliasing).
+- Normals go through the inverse transpose and are normalized at each vertex, before they are interpolated. A
+  stretched place shades as its copy would.
+- A move of the model writes all its TLAS instances in the frame. More than 1024 take several `vkCmdUpdateBuffer`,
+  which holds 64 KiB each. A pose moves no place, so it updates the TLAS and leaves the instances as they are.
+- A mesh drawn once has no places. Its draw, its BLAS and its TLAS instance are what they were. Only the push constant
+  is 12 bytes longer, and the vertex shader tests one flag.
+
+`GoldenRender.MeshesSharedByTheirPlacesDrawAsTheirCopiesInEveryMode` compares OxidANT's `instanced_props.gltf` with a
+copy of each mesh, in all four modes. The path tracer gets solid panes for it: which paths meet
+[glass](path-tracing.md#glass) goes with the mesh's number, so a copy has other noise.
+`GoldenRender.AMeshOfManyPlacesIsStoredBuiltAndDrawnOnce` counts the meshes, the BLAS, the TLAS instances and the draws
+of 1089 cubes.
 
 ## Material fields and where they come from
 
@@ -106,11 +143,13 @@ field"](shader-sharing.md#which-c-shading-path-reads-which-objmaterial-field).
 | `unlit` | `1` if the material declares `KHR_materials_unlit`, else `0` | — (`.mtl` has no unlit concept) | all four shading paths return the base colour unshaded when set: `rasterizer.slang`/`raytrace.rchit.slang` return early, `deferred.slang` carries it as OxidANT's `gbuffer.slang` packs it, a metallic of -1, `path_tracing.slang` terminates the path at the hit |
 | `alphaTextureID` | — (glTF carries opacity in `baseColorTexture.a`, not a separate texture slot) | dedup'd slot (same `Slots`, linear); `-1` without `map_d` | `rasterizer.slang`, `deferred.slang`, `shadow_map.slang`, `Resources/ShadersSlang/common/alpha_test.slang`, sampled `.r` at the base-colour UV and folded into the alpha `material_rules.slang`'s `material_masked_out()` tests |
 | `uv1SlotMask` | bit per slot (0 base colour, 1 metallic-roughness, 2 normal, 3 emissive, 4 occlusion) whose `texCoord` is 1; `KHR_texture_transform`'s `texCoord` overrides the textureInfo's; TEXCOORD_2+ warns and stays on 0 | — (`0`: the OBJ reader copies UV0 into `texture_coords1`, so either set samples the same) | every texture sample, via `base_color.slang`'s `slot_uv()`; `map_d` follows the base-colour bit |
-| `alphaMode` | `alphaMode`'s `alpha_mode.slang` code (`ALPHA_OPAQUE`, `ALPHA_MASK`, `ALPHA_BLEND`), across the bridge as `GltfMaterial::alpha_mode` | `ALPHA_MASK` with `map_d`; else `ALPHA_BLEND` when `d` is below 1 or `Tr` above 0; else `ALPHA_OPAQUE` | `material_rules.slang`'s `material_masked_out()` (MASK) and `blend_coverage()` (BLEND, the forward shader's output alpha), `shadow_map.slang` and `alpha_test.slang`'s MASK guard, `BlasGeometryLimits.hpp`'s any-hit flag; the tracers render BLEND opaque |
+| `alphaMode` | `alphaMode`'s `alpha_mode.slang` code (`ALPHA_OPAQUE`, `ALPHA_MASK`, `ALPHA_BLEND`), across the bridge as `GltfMaterial::alpha_mode` | `ALPHA_MASK` with `map_d`; else `ALPHA_BLEND` when `d` is below 1 or `Tr` above 0; else `ALPHA_OPAQUE` | `material_rules.slang`'s `material_masked_out()` (MASK) and `blend_coverage()` (BLEND, the forward shader's output alpha), `shadow_map.slang`'s MASK guard, `alpha_test.slang`'s `alpha_lets_through()`, `BlasGeometryLimits.hpp`'s any-hit flag |
 | `occlusionTextureID` | dedup'd slot into `getTextures()` (same `Slots` key, linear, so an ORM image shares the metallic-roughness slot); `-1` if the material has no `occlusionTexture` | — (`-1`: `.mtl` has no occlusion map) | `material_textures.slang`'s `resolved_occlusion()` in `rasterizer.slang`, `deferred.slang` (into the G-buffer's albedo alpha) and `raytrace.rchit.slang`; it scales the ambient term only |
 | `occlusionStrength` | `occlusionTexture.strength`; `1.0` if the material has none | `1.0` | `resolved_occlusion()`, through OxidANT's `material_occlusion()`: `lerp(1, texel.r, strength)` |
 | `occlusion_uv_transform_row0` / `_row1` | `KHR_texture_transform`'s T\*R\*S rows on `occlusionTexture`; identity rows if the extension is absent on this slot | identity | `base_color.slang`'s `occlusion_uv()` |
 | `dielectric` | `KHR_materials_ior` and `KHR_materials_specular` in one, resolved in OxidANT: rgb the reflectance head on, a the one at grazing angles; `(0.04, 0.04, 0.04, 1)` without them | the default | all four shading paths, through OxidANT's `surface_reflectance()` |
+| `lobes` | `KHR_materials_clearcoat`'s factor and roughness, then `KHR_materials_anisotropy`'s strength and rotation; all `0` without them. Their textures are not read, and OxidANT's loader warns | `0` | all four shading paths, through OxidANT's `material_layers()`; `hasLayers()` for the deferred path's second draw |
+| `sheen` | `KHR_materials_sheen`'s colour, then its roughness; `0` without it. Its textures are not read, and OxidANT's loader warns | `0` | as `lobes` |
 
 ## Textures, samplers and the 128-slot budget
 
@@ -165,6 +204,9 @@ budget:
   `clamp(int(obj.texture_offset) + material.textureID, 0, MAX_TEXTURE_COUNT - 1)`,
   so a model that pushes the total past budget samples a wrong (but in-bounds)
   slot instead of reading out of the descriptor array.
+- The Raspberry Pi 5 cannot index such an array and has none. Each mesh brings
+  its own textures there. The budget does not apply. See
+  [its section](shader-build-pipeline.md#one-texture-set-per-draw-for-the-raspberry-pi-5).
 
 Both readers fill `Vertex::texture_coords1`, the second UV set (vertex
 attribute location 5): the glTF loader reads `TEXCOORD_1` and copies
@@ -184,11 +226,11 @@ some faces keeps those).
 OxidANT's OBJ reader resolves every texture an `.mtl` names this way, for both
 renderers:
 
-**Normalise `\` to `/` in the `map_Kd` value; resolve the result relative to
+Normalise `\` to `/` in the `map_Kd` value; resolve the result relative to
 the directory containing the `.mtl` (tinyobjloader's rule, and the format's);
 if that file does not exist, retry under a `textures/` subdirectory of the
 same directory; if that misses too, or either path leaves the OBJ's folder,
-warn and draw the material untextured (slot -1).**
+warn and draw the material untextured (slot -1).
 
 - The `\`-to-`/` normalisation deliberately deviates from "as written in the
   `.mtl`": a Windows-authored relative path (`textures\wood.png`) must still
@@ -222,7 +264,5 @@ glTF, never outside its folder.
   `ObjParseUnit.EachUsemtlRunIsOneMeshRange`/`MultiPrimitive…RecordsPerPrimitiveMeshRanges` parse tests
   assert this at parse level, and `Test/commit/VulkanEngine/meshRangeSliceSuite.cpp`
   unit-tests `rebaseIndices` and `meshRangeFits` directly.
-- Each mesh currently shares the full `materials` array (its `materialIndex`
-  holds the original indices). Trimming to a per-mesh material subset would be
-  an optional optimisation, which no backlog entry tracks; it would go into
-  `addMeshesForRangesInPlace` in `Src/GraphicsEngineVulkan/scene/ModelAssembly.ixx`.
+- A model has one material buffer (`Model::setMaterials`), and every mesh's `material_address` is its start. A mesh's
+  `materialIndex` holds the file's own numbers.

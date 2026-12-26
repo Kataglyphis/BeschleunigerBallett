@@ -57,7 +57,10 @@ std::vector<std::string> oxidantGltfFixtures()
 ox::GltfModel bridgeLoad(const std::string &path)
 {
     const std::vector<std::uint8_t> bytes = Kataglyphis::Shared::utf8PathBytes(fs::path(path));
-    return ox::load_gltf_flat(rust::Slice<const std::uint8_t>(bytes.data(), bytes.size()));
+    // As the engine's loads ask by default.
+    ox::GltfLoadOptions options{};
+    options.share_meshes = true;
+    return ox::load_gltf_flat_with(rust::Slice<const std::uint8_t>(bytes.data(), bytes.size()), options);
 }
 
 glm::vec3 vec3(const std::array<float, 3> &value) { return { value[0], value[1], value[2] }; }
@@ -114,8 +117,10 @@ void expectMaterialsAsBridged(const std::vector<ObjMaterial> &materials, const o
         EXPECT_EQ(material.occlusion_uv_transform_row0, vec3(source.occlusion_uv_row0)) << "material " << i;
         EXPECT_EQ(material.occlusion_uv_transform_row1, vec3(source.occlusion_uv_row1)) << "material " << i;
         for (int channel = 0; channel < 4; ++channel) {
-            EXPECT_EQ(material.dielectric[channel], source.dielectric[static_cast<std::size_t>(channel)])
-              << "material " << i;
+            const auto at = static_cast<std::size_t>(channel);
+            EXPECT_EQ(material.dielectric[channel], source.dielectric[at]) << "material " << i;
+            EXPECT_EQ(material.lobes[channel], source.lobes[at]) << "material " << i;
+            EXPECT_EQ(material.sheen[channel], source.sheen[at]) << "material " << i;
         }
         const int textures = static_cast<int>(bridged.textures.size());
         for (const int id : { material.textureID,
@@ -168,6 +173,46 @@ void expectRangesTileTheArrays(const GltfLoader &loader, const ox::GltfModel &br
         }
     }
     EXPECT_EQ(nextIndex, indices.size()) << "the ranges leave indices no mesh uploads";
+}
+
+// The engine moves a run's mirrored places to its end, so a run is compared as a set of matrices.
+void expectInstancesAsBridged(const GltfLoader &loader, const ox::GltfModel &bridged)
+{
+    using Rows = std::array<float, 12>;
+    const std::vector<glm::mat4> &places = loader.getInstances();
+    ASSERT_EQ(places.size(), bridged.instances.size());
+    for (std::size_t r = 0; r < loader.getMeshRanges().size(); ++r) {
+        const Kataglyphis::MeshRange &range = loader.getMeshRanges()[r];
+        ASSERT_EQ(range.firstInstance, bridged.mesh_ranges[r].first_instance) << "range " << r;
+        ASSERT_EQ(range.instanceCount, bridged.mesh_ranges[r].instance_count) << "range " << r;
+        ASSERT_LE(range.firstInstance + range.instanceCount, places.size()) << "range " << r;
+        std::vector<Rows> got;
+        std::vector<Rows> expected;
+        bool mirrored = false;
+        for (std::size_t i = range.firstInstance; i < range.firstInstance + range.instanceCount; ++i) {
+            const glm::mat4 rows = glm::transpose(places[i]);
+            got.push_back({ rows[0][0],
+              rows[0][1],
+              rows[0][2],
+              rows[0][3],
+              rows[1][0],
+              rows[1][1],
+              rows[1][2],
+              rows[1][3],
+              rows[2][0],
+              rows[2][1],
+              rows[2][2],
+              rows[2][3] });
+            EXPECT_EQ(rows[3], glm::vec4(0.0F, 0.0F, 0.0F, 1.0F)) << "place " << i;
+            expected.push_back(bridged.instances[i].rows);
+            const bool mirrors = glm::determinant(glm::mat3(places[i])) < 0.0F;
+            EXPECT_TRUE(mirrors || !mirrored) << "place " << i << " keeps the winding behind one that mirrors it";
+            mirrored = mirrors;
+        }
+        std::sort(got.begin(), got.end());
+        std::sort(expected.begin(), expected.end());
+        EXPECT_EQ(got, expected) << "range " << r;
+    }
 }
 
 // A model's corners, position then normal, sorted: two files agree whatever order their writers chose.
@@ -263,6 +308,9 @@ const std::map<std::string, std::function<void(const GltfLoader &)>> &fixtureFac
               EXPECT_FALSE(isIdentityRow(material.normal_uv_transform_row0, material.normal_uv_transform_row1))
                 << "the normal texture's KHR_texture_transform is lost";
           } },
+        { "instanced_props.gltf",
+          [](
+            const GltfLoader &loader) { EXPECT_EQ(loader.getInstances().size(), 8U) << "the scene's shared places"; } },
         { "cube_on_plane.gltf", [](const GltfLoader &loader) { EXPECT_EQ(loader.getMeshRanges().size(), 2U); } },
         { "cube_quantized.gltf",
           [](const GltfLoader &loader) {
@@ -371,6 +419,7 @@ TEST_P(GltfFixtureRoundTrip, ReachesVertexMeshRangeAndObjMaterialAsTheBridgeRetu
       bridged.material_index.end()));
     expectMaterialsAsBridged(loader.getMaterials(), bridged);
     expectRangesTileTheArrays(loader, bridged);
+    expectInstancesAsBridged(loader, bridged);
 
     ASSERT_EQ(loader.getTextures().size(), bridged.textures.size());
     for (std::size_t t = 0; t < bridged.textures.size(); ++t) {

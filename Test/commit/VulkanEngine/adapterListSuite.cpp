@@ -75,10 +75,12 @@ TEST(Integration, TheAdapterListNamesEveryDeviceAndMarksTheOneInUse)
     const vk::PhysicalDeviceProperties properties = run.device->getPhysicalDevice().getProperties();
     const AdapterEntry &in_use = run.inUse();
     EXPECT_TRUE(in_use.usable()) << in_use.unusableReason;
-    EXPECT_EQ(in_use.entryLabel, std::string(properties.deviceName.data()) + " (Vulkan)");
+    EXPECT_EQ(in_use.label, properties.deviceName.data());
     EXPECT_EQ(in_use.type, Kataglyphis::adapterClassOf(properties.deviceType));
     for (const AdapterEntry &entry : adapters) {
-        EXPECT_TRUE(entry.entryLabel.ends_with(" (Vulkan)")) << entry.entryLabel;
+        // Identical cards are numbered, so the API is not always the entry's end.
+        EXPECT_TRUE(entry.entryLabel.starts_with(Kataglyphis::adapterEntryLabel(entry.label))) << entry.entryLabel;
+        EXPECT_TRUE(entry.relaunchName.starts_with(Kataglyphis::adapterEntryLabel(entry.label))) << entry.relaunchName;
         // llvmpipe and lavapipe report themselves as CPU devices, which the status bar paints amber.
         if (entry.label.starts_with("llvmpipe")) { EXPECT_EQ(entry.type, AdapterClass::Cpu) << entry.entryLabel; }
     }
@@ -94,9 +96,18 @@ TEST(Integration, AnAdapterRequestPicksItsDeviceIgnoringCaseAndAnUnmatchedOneCho
     SKIP_WITHOUT_GPU();
     const ScopedEnvVar no_mode("KATAGLYPHIS_VK_GPU", "");
     std::string automatic;
+    std::string relaunch;
     {
         const ScopedEnvVar no_request("KATAGLYPHIS_ADAPTER", "");
-        automatic = DeviceOnSurface().inUse().entryLabel;
+        const DeviceOnSurface run;
+        automatic = run.inUse().entryLabel;
+        relaunch = run.inUse().relaunchName;
+    }
+    {
+        const ScopedEnvVar request("KATAGLYPHIS_ADAPTER", relaunch.c_str());
+        const DeviceOnSurface run;
+        EXPECT_EQ(run.inUse().relaunchName, relaunch) << "a restart on " << automatic << " chose another device";
+        EXPECT_FALSE(run.device->adapterRequestUnmatched());
     }
 
     std::string shouted = automatic;

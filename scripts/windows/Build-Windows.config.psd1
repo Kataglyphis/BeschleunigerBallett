@@ -93,6 +93,7 @@
       'Resources/ShadersSlang'
       'Resources/Models/Dinosaurs'
       'Resources/Models/GltfTest'
+      'Resources/Models/LanternMarket'
       'Resources/Models/ShadowTest'
       'Resources/Models/VikingRoom'
       'Resources/Models/crytek-sponza'

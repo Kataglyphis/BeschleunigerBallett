@@ -28,11 +28,11 @@ TEST(BuildIntegrity, TextureSlotWrappersHaveOneOwner)
     const fs::path slang_root = slangRoot();
     ASSERT_TRUE(sourceExists(slang_root)) << "missing " << slang_root.string();
 
-    static const std::array<const char *, 6> kRawSamplers = { "sample_emissive_lod0(",
+    static const std::array<const char *, 6> kRawSamplers = { "sample_emissive_over(",
         "sample_emissive(",
-        "sample_normal_lod0(",
+        "sample_normal_over(",
         "sample_normal(",
-        "sample_metallic_roughness_lod0(",
+        "sample_metallic_roughness_over(",
         "sample_metallic_roughness(" };
     static const std::string kOwningFile = "common/material_textures.slang";
 
@@ -56,7 +56,7 @@ TEST(BuildIntegrity, TextureSlotWrappersHaveOneOwner)
             violations.push_back(relative_path + " calls " + raw_sampler + " directly - only " + kOwningFile
                                   + " may call the raw sampler; every shading path must go through "
                                     "resolved_emission/resolved_metallic_roughness/resolved_normal "
-                                    "(and their _lod0 twins) instead");
+                                    "(and their _over twins) instead");
         }
     }
 
@@ -110,9 +110,9 @@ TEST(BuildIntegrity, NonBaseTextureSlotsUseTheirOwnUvTransformRows)
     const std::string &text = *text_opt;
 
     static const std::pair<const char *, std::size_t> kExpectedCounts[] = {
-        { "normal_uv(", 2U },
-        { "metallic_roughness_uv(", 2U },
-        { "emissive_uv(", 2U },
+        { "normal_uv(", 5U },
+        { "metallic_roughness_uv(", 5U },
+        { "emissive_uv(", 5U },
         { "alpha_uv(", 2U },
     };
     for (const auto &[accessor, expected_count] : kExpectedCounts) {
@@ -122,9 +122,10 @@ TEST(BuildIntegrity, NonBaseTextureSlotsUseTheirOwnUvTransformRows)
             ++count;
             pos += std::strlen(accessor);
         }
-        EXPECT_EQ(count, expected_count)
-          << path.string() << " must call " << accessor
-          << ") exactly once from its explicit-LOD helper and once from its implicit-LOD helper. " << kFailureMessage;
+        EXPECT_EQ(count, expected_count) << path.string() << " must call " << accessor
+                                         << ") once from each helper that samples at a point, and four times "
+                                         << "from the one over a ray's ellipse: the offset, the point and both axes. "
+                                         << kFailureMessage;
     }
 
     // Even map_d, which shares the base-colour rows, names that through alpha_uv().
@@ -141,7 +142,7 @@ TEST(BuildIntegrity, NonBaseTextureSlotsUseTheirOwnUvTransformRows)
       << kFailureMessage;
 }
 
-// material_textures.slang alone declares texture bindings and samples the four non-base slots; base colour is inline.
+// material_textures.slang alone declares texture bindings and samples them; only a hit's base colour is inline.
 TEST(BuildIntegrity, TextureSlotSamplingHasOneOwner)
 {
     const fs::path repo_root = repoRoot();
@@ -169,7 +170,7 @@ TEST(BuildIntegrity, TextureSlotSamplingHasOneOwner)
         slang_root / "common/alpha_test.slang",
     };
 
-    // The base-colour overload of resolve_texture_slot stays inline at each path, so it is not listed.
+    // The base-colour overload of resolve_texture_slot stays inline at the hits, so it is not listed.
     static const std::vector<std::string> kSlotFields = {
         "material.alphaTextureID",
         "material.normalTextureID",
@@ -245,15 +246,15 @@ TEST(BuildIntegrity, EveryMaterialTextureIndexIsNonUniform)
         }
     }
 
-    // Control: the 16 sample sites index both arrays, so a renamed array cannot pass this by matching nothing.
-    EXPECT_GE(wrapped, 32U) << "found only " << wrapped << " material_texture_index-wrapped texture indices";
+    // Control: the sites that index the arrays, so a renamed array cannot pass this by matching nothing.
+    EXPECT_GE(wrapped, 11U) << "found only " << wrapped << " material_texture_index-wrapped texture indices";
     EXPECT_TRUE(violations.empty()) << violations.size()
                                     << " textures[]/textureSamplers[] index(es) without material_texture_index:"
                                     << joinViolations(violations);
 }
 
-// A device without non-uniform indexing loads the *_uniform_index twins: each its base under the define, per pipeline.
-TEST(BuildIntegrity, UniformIndexTwinsWrapTheirBaseAndEveryMaterialPipelinePicksOne)
+// A device that cannot index as the bases do loads their twins: each its base under one define, picked per pipeline.
+TEST(BuildIntegrity, MaterialShaderTwinsWrapTheirBaseAndEveryMaterialPipelinePicksOne)
 {
     const fs::path repo_root = repoRoot();
     ASSERT_FALSE(repo_root.empty()) << "could not locate the repository root";
@@ -271,54 +272,72 @@ TEST(BuildIntegrity, UniformIndexTwinsWrapTheirBaseAndEveryMaterialPipelinePicks
         return false;
     };
 
-    static const std::string kTwinSuffix = "_uniform_index.slang";
+    struct TwinKind
+    {
+        std::string suffix;
+        std::string define;
+        std::string constant;
+        std::set<std::string> twinned;// "<base stem>.<entry>", the file names the C++ loads
+    };
+    std::array<TwinKind, 2> kinds = { {
+      { "_uniform_index.slang", "KATAGLYPHIS_UNIFORM_TEXTURE_INDEX", "kUniformTextureIndex", {} },
+      { "_draw_textures.slang", "KATAGLYPHIS_DRAW_TEXTURE_SET", "kDrawTextureSet", {} },
+    } };
     std::vector<std::string> violations;
-    std::set<std::string> twinned;// "<base stem>.<entry>", the file names the C++ loads
-    for (const auto &[file, entry] : manifest->spirv_entries) {
-        if (!file.ends_with(kTwinSuffix)) { continue; }
-        const std::string base_file = file.substr(0, file.size() - kTwinSuffix.size()) + ".slang";
-        const fs::path base(base_file);
-        twinned.insert(base.stem().string() + "." + entry);
-        if (!manifest->spirv_entries.contains({ base_file, entry })) {
-            violations.push_back(file + " " + entry + ": " + base_file + " has no row with that entry");
-        }
-        if (!has_line_pair(slang_root / file,
-              "#define KATAGLYPHIS_UNIFORM_TEXTURE_INDEX",
-              "#include \"" + base.filename().string() + "\"")) {
-            violations.push_back(file + ": does not define KATAGLYPHIS_UNIFORM_TEXTURE_INDEX and then include "
-                                 + base.filename().string());
-        }
-        if (!has_line_pair(slang_root / base_file,
-              "#if defined(KATAGLYPHIS_UNIFORM_TEXTURE_INDEX)",
-              "export static const bool kUniformTextureIndex = true;")) {
-            violations.push_back(base_file + ": does not export kUniformTextureIndex = true under the define, so "
-                                 + file + " compiles the base unchanged");
-        }
-    }
-    // Control: forward's two fragment entries, the G-buffer's and the shadow casters'.
-    ASSERT_GE(twinned.size(), 4U) << "found only " << twinned.size() << " *_uniform_index rows in shader-manifest.json";
-
-    // A bare `= true` drops NonUniform from a module every device loads, the traced ones included.
-    std::size_t exports = 0;
-    std::error_code source_error;
-    for (const auto &shader_path : shaderSourceFiles(slang_root, source_error)) {
-        if (source_error) { break; }
-        const auto lines = readFileLines(shader_path);
-        if (!lines) { continue; }
-        for (std::size_t index = 0; index < lines->size(); ++index) {
-            if ((*lines)[index].find("kUniformTextureIndex = ") == std::string::npos) { continue; }
-            ++exports;
-            const bool guarded = index > 0 && (*lines)[index - 1] == "#if defined(KATAGLYPHIS_UNIFORM_TEXTURE_INDEX)";
-            if ((*lines)[index].find("kUniformTextureIndex = true;") != std::string::npos && !guarded) {
-                violations.push_back(fs::relative(shader_path, slang_root, source_error).generic_string() + ":"
-                                     + std::to_string(index + 1)
-                                     + ": exports kUniformTextureIndex = true outside the twins' #if");
+    for (TwinKind &kind : kinds) {
+        const std::string guard = "#if defined(" + kind.define + ")";
+        for (const auto &[file, entry] : manifest->spirv_entries) {
+            if (!file.ends_with(kind.suffix)) { continue; }
+            const std::string base_file = file.substr(0, file.size() - kind.suffix.size()) + ".slang";
+            const fs::path base(base_file);
+            kind.twinned.insert(base.stem().string() + "." + entry);
+            if (!manifest->spirv_entries.contains({ base_file, entry })) {
+                violations.push_back(file + " " + entry + ": " + base_file + " has no row with that entry");
+            }
+            if (!has_line_pair(
+                  slang_root / file, "#define " + kind.define, "#include \"" + base.filename().string() + "\"")) {
+                violations.push_back(
+                  file + ": does not define " + kind.define + " and then include " + base.filename().string());
+            }
+            if (!has_line_pair(
+                  slang_root / base_file, guard, "export static const bool " + kind.constant + " = true;")) {
+                violations.push_back(base_file + ": does not export " + kind.constant + " = true under the define, so "
+                                     + file + " compiles the base unchanged");
             }
         }
+        // Control: forward's two fragment entries, the G-buffer's and the shadow casters'.
+        ASSERT_GE(kind.twinned.size(), 4U)
+          << "found only " << kind.twinned.size() << " *" << kind.suffix << " rows in shader-manifest.json";
+
+        // A bare `= true` changes a module every device loads, the traced ones included.
+        std::size_t exports = 0;
+        std::error_code source_error;
+        for (const auto &shader_path : shaderSourceFiles(slang_root, source_error)) {
+            if (source_error) { break; }
+            const auto lines = readFileLines(shader_path);
+            if (!lines) { continue; }
+            for (std::size_t index = 0; index < lines->size(); ++index) {
+                if ((*lines)[index].find(kind.constant + " = ") == std::string::npos) { continue; }
+                ++exports;
+                const bool guarded = index > 0 && (*lines)[index - 1] == guard;
+                if ((*lines)[index].find(kind.constant + " = true;") != std::string::npos && !guarded) {
+                    violations.push_back(fs::relative(shader_path, slang_root, source_error).generic_string() + ":"
+                                         + std::to_string(index + 1) + ": exports " + kind.constant
+                                         + " = true outside the twins' #if");
+                }
+            }
+        }
+        // Control: rasterizer, deferred and shadow_map export both values; the three traced modules false.
+        EXPECT_GE(exports, 9U) << "found only " << exports << " " << kind.constant << " export(s) under "
+                               << slang_root.string();
     }
-    // Control: rasterizer, deferred and shadow_map export both values; closest-hit, any-hit and the path tracer false.
-    EXPECT_GE(exports, 9U) << "found only " << exports << " kUniformTextureIndex export(s) under "
-                           << slang_root.string();
+    // materialShaderPath may answer either name for any path it is given, but no indirect call has a set for each draw.
+    std::set<std::string> drawn_directly = kinds[0].twinned;
+    const std::size_t indirect =
+      std::erase_if(drawn_directly, [](const std::string &name) { return name.ends_with("_indirect"); });
+    EXPECT_EQ(indirect, 3U) << "forward's two fragment entries and the G-buffer's have an indirect form";
+    EXPECT_EQ(drawn_directly, kinds[1].twinned) << "a material entry has one kind of twin and not the other";
+    const std::set<std::string> &twinned = kinds[0].twinned;
 
     // A twinned literal outside materialShaderPath( loads the non-uniform module on every device.
     static const std::regex kSpvLiteral(R"re("(?:[^"]*/)?([A-Za-z0-9_.]+)\.spv")re");
@@ -360,16 +379,35 @@ TEST(BuildIntegrity, UniformIndexTwinsWrapTheirBaseAndEveryMaterialPipelinePicks
 
     const auto device = readFileText(repo_root / "Src/GraphicsEngineVulkan/vulkan_base/VulkanDevice.cpp");
     ASSERT_TRUE(device.has_value()) << "could not open VulkanDevice.cpp";
-    EXPECT_NE(
-      device->find(
-        "materialTextureIndexingFor(available_features2.features, available_features12, forceUniformTextureIndex);"),
-      std::string::npos)
-      << "VulkanDevice.cpp no longer picks the material shaders from the queried sampled-image indexing features";
+    static const std::regex kChoice(
+      R"(materialTextureIndexingFor\(\s*available_features2\.features,\s*available_features12,\s*textureArraysFit,\s*forceUniformTextureIndex\))");
+    EXPECT_TRUE(std::regex_search(*device, kChoice))
+      << "VulkanDevice.cpp no longer picks the material shaders from the queried features and limits";
     EXPECT_NE(device->find("materialTextureIndexingLogLine(deviceMaterialTextureIndexing)"), std::string::npos)
       << "VulkanDevice.cpp no longer logs which material shaders it picked";
 
     EXPECT_TRUE(violations.empty()) << violations.size()
-                                    << " uniform-index twin violation(s):" << joinViolations(violations);
+                                    << " material shader twin violation(s):" << joinViolations(violations);
+}
+
+// The knob must act before anything reads the features, or the device enables what a Raspberry Pi 5 has not.
+TEST(BuildIntegrity, TheV3dvKnobLimitsTheDeviceBeforeItsFeaturesAreRead)
+{
+    const fs::path device_path = repoRoot() / "Src/GraphicsEngineVulkan/vulkan_base/VulkanDevice.cpp";
+    const auto text = readFileText(device_path);
+    ASSERT_TRUE(text.has_value()) << "could not open " << device_path.string();
+    const std::size_t query = text->find("getFeatures2(&available_features2);");
+    const std::size_t knob = text->find("KATAGLYPHIS_FORCE_V3DV_LIMITS");
+    const std::size_t limit =
+      text->find("limitToV3dv(available_features2.features, available_features12, device_properties.limits);");
+    ASSERT_NE(query, std::string::npos);
+    ASSERT_NE(limit, std::string::npos) << "KATAGLYPHIS_FORCE_V3DV_LIMITS no longer limits the queried device";
+    EXPECT_LT(query, knob);
+    EXPECT_LT(knob, limit);
+    static const std::regex kFirstRead(R"(=\s*available_features(2\.features|12)\.)");
+    std::smatch read;
+    ASSERT_TRUE(std::regex_search(*text, read, kFirstRead));
+    EXPECT_LT(limit, static_cast<std::size_t>(read.position()));
 }
 
 // Indexing a sampled-image array by a variable is valid only with shaderSampledImageArrayDynamicIndexing enabled.
@@ -382,8 +420,8 @@ TEST(BuildIntegrity, TheDeviceRequestsSampledImageArrayDynamicIndexing)
       R"(features2\.features\.shaderSampledImageArrayDynamicIndexing\s*=\s*available_features2\.features\.shaderSampledImageArrayDynamicIndexing)");
     EXPECT_TRUE(std::regex_search(*text, kRequest))
       << device_path.string()
-      << " no longer enables shaderSampledImageArrayDynamicIndexing where the device offers it, though every material "
-         "texture is sampled through a variable index";
+      << " no longer enables shaderSampledImageArrayDynamicIndexing where the device offers it, though the default "
+         "material shaders sample every texture through a variable index";
 }
 
 // TextureLoadUnit and SkyBoxUnit test the fit helpers alone; past the limit only these calls keep vkCheck from aborting.
@@ -573,9 +611,9 @@ TEST(BuildIntegrity, MetallicRoughnessTextureIsSampledByEveryShadingPath)
           << path.string() << " no longer imports common/material_textures.slang. " << kFailureMessage;
         // A texture-gated read drops the untextured factor: the path tracer once ignored metallic_card's 0.75.
         const bool calls_resolved = text.find("resolved_metallic_roughness(") != std::string::npos
-                                    || text.find("resolved_metallic_roughness_lod0(") != std::string::npos;
+                                    || text.find("resolved_metallic_roughness_over(") != std::string::npos;
         EXPECT_TRUE(calls_resolved)
-          << path.string() << " no longer calls resolved_metallic_roughness()/resolved_metallic_roughness_lod0(). "
+          << path.string() << " no longer calls resolved_metallic_roughness()/resolved_metallic_roughness_over(). "
           << kFailureMessage;
         EXPECT_EQ(text.find("mrSample.g"), std::string::npos)
           << path.string()

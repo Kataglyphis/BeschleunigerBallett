@@ -15,6 +15,13 @@ static_assert(Kataglyphis::depthStencilTransitionAspect(vk::Format::eD32SfloatS8
 
 namespace {
 
+TEST(FormatHelperUnit, TheScenesTargetFormatsHaveATexelSize)
+{
+    EXPECT_EQ(Kataglyphis::texelBytes(vk::Format::eR16G16B16A16Sfloat), 8U);
+    EXPECT_EQ(Kataglyphis::texelBytes(vk::Format::eD32Sfloat), 4U);
+    EXPECT_EQ(Kataglyphis::texelBytes(vk::Format::eR32G32Sfloat), 8U) << "the forward depth's spread";
+}
+
 TEST(FormatHelperUnit, AllThreeBlitCapabilitiesAreRequired)
 {
     vk::FormatFeatureFlags all = vk::FormatFeatureFlagBits::eSampledImageFilterLinear

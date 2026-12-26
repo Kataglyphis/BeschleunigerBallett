@@ -60,7 +60,7 @@ struct SlangStructDef
     std::string relative_file;// relative to Resources/ShadersSlang, forward slashes
 };
 
-// `struct` always precedes the type name, so no brace or paren bookkeeping is needed.
+// `struct` or `interface` always precedes the type name, so no brace or paren bookkeeping is needed.
 void collect_structs_from_file(const std::vector<std::string> &stripped_lines,
   const std::string &relative_file,
   std::vector<SlangStructDef> &out)
@@ -72,7 +72,8 @@ void collect_structs_from_file(const std::vector<std::string> &stripped_lines,
     }
     const std::vector<SlangToken> tokens = tokenize_slang(text);
     for (std::size_t t = 0; t + 1 < tokens.size(); ++t) {
-        if (tokens[t].is_identifier && tokens[t].text == "struct" && tokens[t + 1].is_identifier) {
+        const bool names_type = tokens[t].text == "struct" || tokens[t].text == "interface";
+        if (tokens[t].is_identifier && names_type && tokens[t + 1].is_identifier) {
             out.push_back({ tokens[t + 1].text, relative_file });
         }
     }
@@ -368,6 +369,19 @@ TEST(BuildIntegrity, NoShaderCopiesASharedLeafModule)
           std::regex(kDefines + R"((surface_reflectance|surface_lighting)\s*\()"),
           "a surface lighting rule" },
         { "common/surface_lighting.slang", std::regex(R"(\bstruct\s+SurfacePoint\b)"), "the surface point" },
+        { "common/surface_lighting.slang",
+          std::regex(kDefines + R"((no_layers|has_layers|material_layers)\s*\()"),
+          "how a material's rows become its layers" },
+        { "common/surface_lighting.slang", std::regex(R"(\bstruct\s+SurfaceLayers\b)"), "the surface's layers" },
+        { "common/layered_brdf.slang",
+          std::regex(
+            kDefines
+            + R"((coat_\w+|sheen_(albedo|transmission)|layers_\w+|layered_(albedo|brdf|direct|sampled))\s*\()"),
+          "a rule of a material's layers" },
+        { "common/sheen.slang",
+          std::regex(kDefines + R"(sheen_(distribution|hiding|lobe|energy)\s*\()"),
+          "the sheen's lobe" },
+        { "common/anisotropy.slang", std::regex(kDefines + R"(stretched_\w+\s*\()"), "a stretched highlight" },
         { "common/surface_lighting.slang", std::regex(R"(\bfloat[34]\(\s*0\.04\b)"), "a dielectric f0" },
         { "common/gbuffer.slang",
           std::regex(kDefines + R"((gbuffer_pack|gbuffer_unlit|gbuffer_unpack)\s*\()"),
@@ -409,6 +423,12 @@ TEST(BuildIntegrity, NoShaderCopiesASharedLeafModule)
         { "common/sky_view.slang",
           std::regex(R"(\bstatic\s+const\s+\w+\s+(SKY_VIEW_SIZE|HORIZON_DIP|SUN_DISK_GAIN)\s*=)"),
           "a computed sky constant" },
+        { "common/sky_table.slang",
+          std::regex(kDefines + R"((cube_direction|cube_place|sky_cell_density|sky_table_pdf|draw_sky))" + kGeneric),
+          "a cube map's direction or a draw from the sky's table" },
+        { "common/emitters.slang",
+          std::regex(kDefines + R"((emitter_density|draw_emitter))" + kGeneric),
+          "a draw from the glowing triangles" },
         { "common/cloud_shadow.slang",
           std::regex(kDefines
                      + R"((cloud_shadow_space|cloud_shadow_texel_position|cloud_shadow_bake|cloud_shadow_bilinear)"

@@ -52,6 +52,8 @@ class SkyVisibilityBake
 
     // Empty while it runs, then once the grid.
     std::optional<BakedSkyVisibility> poll();
+    // The next poll hands the grid over once more, to a renderer on another device; nothing is baked again.
+    void handOverAgain();
     // sky_visibility.slang's SkyVisibilityGrid for the model `root` places; all zero, no grid, before it is baked.
     std::array<glm::vec4, 4> gridRows(const glm::mat4 &root) const;
 

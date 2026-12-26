@@ -110,6 +110,11 @@ void Kataglyphis::VulkanRendererInternals::FxaaStage::releaseFrameResources()
 void Kataglyphis::VulkanRendererInternals::FxaaStage::recreateFrameResources(vk::Extent2D outputExtent,
   vk::Format outputFormat)
 {
+    // Another render scale changes neither; what does, a swapchain recreation or F12, drained the device first.
+    if (intermediate && intermediate->getVulkanImage().getImageExtent() == outputExtent
+        && intermediate->getVulkanImage().getImageFormat() == outputFormat) {
+        return;
+    }
     releaseFrameResources();
     createFrameResources(outputExtent, outputFormat);
 }

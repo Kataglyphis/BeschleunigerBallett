@@ -1,7 +1,6 @@
 module;
 
 #include <cstddef>
-#include <cstring>
 #include <memory>
 #include <span>
 #include <vector>
@@ -19,31 +18,6 @@ import kataglyphis.vulkan.model_animator;
 import kataglyphis.vulkan.texture;
 
 namespace Kataglyphis {
-
-namespace {
-    // A device-local copy of `data`, which the pose pass reads by the address returned.
-    vk::DeviceAddress stageStorage(const std::shared_ptr<VulkanDevice> &device,
-      VulkanBuffer &target,
-      const char *name,
-      std::span<const std::byte> data,
-      UploadBatch &batch)
-    {
-        target.create(device,
-          name,
-          data.size(),
-          vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eTransferDst
-            | vk::BufferUsageFlagBits::eShaderDeviceAddress,
-          vk::MemoryPropertyFlagBits::eDeviceLocal,
-          vk::MemoryAllocateFlagBits::eDeviceAddress);
-        const std::span<std::byte> staged = batch.stageBuffer(target.getBuffer(), data.size());
-        if (staged.empty()) {
-            spdlog::error("ModelRig: upload failed; {} left unwritten.", name);
-        } else {
-            std::memcpy(staged.data(), data.data(), data.size());
-        }
-        return device->getBufferDeviceAddress(vk::BufferDeviceAddressInfo{ target.getBuffer() });
-    }
-}// namespace
 
 ModelRig::ModelRig(const ParsedRig &parsed) : animator(parsed.animator), clips(parsed.clips), parts(parsed.parts) {}
 
@@ -69,7 +43,11 @@ std::unique_ptr<ModelRig>
         spdlog::warn("ModelRig: the device has no buffer addresses, so the model keeps its file's pose.");
         return nullptr;
     }
-    rig->verticesStart = stageStorage(device, rig->vertices, "rig vertices", std::as_bytes(parsed.vertices), batch);
+    const UploadBatch::StagedStorage vertices =
+      batch.stageStorage(rig->vertices, "rig vertices", std::as_bytes(parsed.vertices));
+    // Without them the model keeps its file's pose too.
+    if (!vertices.written) { return nullptr; }
+    rig->verticesStart = vertices.address;
     // Unwritten until the first pose, before which nothing moves.
     rig->lastPositions.create(device,
       "rig last positions",
@@ -81,7 +59,10 @@ std::unique_ptr<ModelRig>
     rig->lastPositionsStart =
       device->getBufferDeviceAddress(vk::BufferDeviceAddressInfo{ rig->lastPositions.getBuffer() });
     if (!parsed.deltas.empty()) {
-        rig->deltasStart = stageStorage(device, rig->deltas, "rig morph deltas", std::as_bytes(parsed.deltas), batch);
+        const UploadBatch::StagedStorage deltas =
+          batch.stageStorage(rig->deltas, "rig morph deltas", std::as_bytes(parsed.deltas));
+        if (!deltas.written) { return nullptr; }
+        rig->deltasStart = deltas.address;
     }
     return rig;
 }

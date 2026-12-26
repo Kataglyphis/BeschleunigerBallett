@@ -49,6 +49,14 @@ class UploadBatch
     /// Records a copy of `byteCount` bytes into `target`, which the caller created; the ring bytes to fill before the
     /// next stage, or empty when there is no room or command buffer. A failed submit leaves the buffer unwritten.
     [[nodiscard]] std::span<std::byte> stageBuffer(vk::Buffer target, vk::DeviceSize byteCount);
+    struct StagedStorage
+    {
+        /// 0 on a device without buffer addresses; valid, over undefined contents, after a failed copy.
+        vk::DeviceAddress address = 0;
+        bool written = false;
+    };
+    /// Creates `target` as a device-local storage buffer of `data` and records its copy.
+    StagedStorage stageStorage(VulkanBuffer &target, const char *name, std::span<const std::byte> data);
 
     [[nodiscard]] std::size_t stagedCount() const { return staged_count; }
     [[nodiscard]] std::size_t submitCount() const { return submit_count; }
@@ -148,7 +156,8 @@ class Texture
       uint32_t array_layers = 1,
       vk::ImageCreateFlags create_flags = {},
       vk::ImageType image_type = vk::ImageType::e2D,
-      uint32_t depth = 1);
+      uint32_t depth = 1,
+      vk::SampleCountFlagBits samples = vk::SampleCountFlagBits::e1);
 
     void createImageView(const std::shared_ptr<VulkanDevice> &device,
       vk::Format format,

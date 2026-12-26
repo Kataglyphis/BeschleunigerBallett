@@ -53,13 +53,13 @@ inside a container that already has a new enough CMake.
 
 The scenes are not in the repository: `Resources/assets.lock` pins each one as an
 [AssetANT](https://github.com/Kataglyphis/AssetANT) release archive by URL and SHA-256, and a
-configure extracts the two the code, the tests and the packages read (`crytek-sponza` and
-`Dinosaurs`, about 33 MB) into `Resources/Models` through a per-user cache
+configure extracts the three the code, the tests and the packages read (`crytek-sponza`, `Dinosaurs`
+and `LanternMarket`, about 35 MB) into `Resources/Models` through a per-user cache
 (`KATAGLYPHIS_ASSET_CACHE`, else `%LOCALAPPDATA%\kataglyphis-assets` or
 `~/.cache/kataglyphis-assets`). The fetcher is ANTfrastructure's Python script, so the configure
 needs Python 3.12 or newer on `PATH` (`python` on Windows, `python3` elsewhere).
 
-- `-DKATAGLYPHIS_FETCH_ALL_ASSETS=ON` fetches every locked scene (all sixteen), for the model picker.
+- `-DKATAGLYPHIS_FETCH_ALL_ASSETS=ON` fetches every locked scene (all seventeen), for the model picker.
 - `cmake -P cmake/FetchAssets.cmake` fetches without configuring (add the same `-D` before `-P` for all).
 - The skybox comes the same way: `Resources/skyboxes.lock` pins AssetANT's CC0 `kloofendal_43d_clear_puresky`, which every
   fetch extracts into `Resources/Textures/Skybox`. Without it the engine draws OxidANT's procedural sky
@@ -118,24 +118,33 @@ renderers show the credit in the library row's tooltip and, once loaded, in Abou
 ## Running the engine
 
 ```text
-BeschleunigerBallett [model] [--adapter=<name>] [--gpu=auto|dedicated|integrated] [--check_resources] [--version] [--help]
+BeschleunigerBallett [model] [--view=<file>#<name>] [--adapter=<name>] [--gpu=auto|dedicated|integrated] [--no-preferences] [--check_resources] [--version] [--help]
 ```
 
 - `model`: a `.gltf`, `.glb` or `.obj` to start with, ahead of `KATAGLYPHIS_MODEL_OVERRIDE` and the
   build's default scene. A missing or unusable file is logged and the start goes on without it.
   The status bar says so in amber until the next load. It does the same for missing scenes.
   A pick or a drop that does not load says why in red, and a load in flight shows its progress.
+- `--view=<file>#<name>`: a [saved view](#saved-views-and-flights) to start at, once the startup scene is in. Without
+  `#<name>` it is the file's first. A view that cannot be read ends the start with the reason and exit code 1.
 - `--adapter=<name>`: the Vulkan device whose Renderer-tab entry (`llvmpipe (LLVM 21.1.8, 256 bits) (Vulkan)`)
   is `<name>`, else the best-ranked usable one that contains it, ignoring case; `KATAGLYPHIS_ADAPTER=<name>` does the same, and the
-  flag wins. Two devices with the same entry are `... (Vulkan) #1` and `#2`, in the order Vulkan lists them. A name
-  no usable device matches is logged and the choice goes on as without it.
+  flag wins. A name no usable device matches is logged and the choice goes on as without it.
+- Two identical cards are `... (Vulkan) #1` and `#2`, in the order Vulkan lists them, which can change. `--adapter` also
+  takes a card's PCI bus id, `0000:41:00.0`, which the log's adapter lines show. If a card named by its number or id is
+  gone, an identical one takes its place, and the log says so.
 - `--gpu`: without `--adapter`, or when it matches nothing, the best usable device of that type, else
   the best usable one. Automatically a CPU device such as llvmpipe or lavapipe comes last; `--adapter`
   can still pick it.
+- `--no-preferences`: start without [your own defaults](#your-own-defaults-and-undo). A flag may be written with dashes or
+  underscores.
 - The Renderer tab's ADAPTER section lists every device with its type and, for one the renderer cannot
-  use, what it lacks. **Use** closes the program and starts it again with the same arguments and
-  `--adapter <entry>` (before a `--`), as the Rust viewer does, but after the old one has written its
-  pipeline cache: a start that fails therefore ends the program with an error, where Rust's stays open.
+  use, what it lacks. **Use** moves the renderer there while the program runs. The scene, the camera, the
+  clip's time and every setting stay. The scene's files are read once more while the old adapter draws on.
+  An adapter that refuses leaves the old one drawing, and the status bar says why in red.
+  The Rust viewer restarts instead. The C++ program does so only when the old adapter does not come back either:
+  the same arguments, with `--adapter <entry>` before a `--` ([how a move works](async-model-loading.md#a-move-to-another-device)).
+  For one of two identical cards it passes `... (Vulkan) [0000:41:00.0]`, so the right one starts in any order.
 - Dropping a `.gltf`, `.glb` or `.obj` on the window replaces the scene; it loads in the background,
   after a load still running.
 - A source build runs from the repository root, which holds `Resources/`; an installed one finds its
@@ -162,11 +171,45 @@ scene only, with the Rust editor's speeds:
 | Q E | Turn left and right |
 | Right mouse | Hold to look around |
 | Left drag | Orbit around the target: a point ahead, as deep as the scene's centre |
+| Left click | Pick a part of the model: a box marks it, and its handles move and turn the whole model |
 | Wheel | Zoom in and out, a tenth of the distance per notch |
+| Ctrl Z | Take the last change back |
+| Ctrl Y | Make that change again |
 | ESC | Leave the focused panel; pressed again, quit |
 | F1 | Show or hide the editor |
 | F5 | Reload all shaders |
 | F12 | Save the scene at 1920x1080, without the editor, as screenshots/screenshot-NNN.png (generated, not in the tree) below the working directory |
+
+### Saved views and flights
+
+The Camera tab's VIEWS section keeps places to come back to. "Save this view" stores the camera with its field of view
+and clip planes, the sun's direction and the render mode. A click on a row shows the view again, and "Remove" deletes
+it. The ambient light and the fly speed are no part of a view.
+
+"Fly through" moves the camera smoothly from view to view in their order, three seconds each. "Stop" ends the flight.
+So does anything that moves the camera: a drag, the wheel, a fly key, a look or the Field of view slider.
+
+Each scene has one JSON file, `views/<scene>.json` (generated, not in the tree) below the working directory. It is named
+after the model's folder and file, in small letters. The scene Sponza/Sponza has sponza-sponza.json. The Rust viewer
+reads and writes the same files. In a file, a view without a `sun` or a `mode` leaves that as it is, and
+`seconds` sets how long a flight takes to reach the view. A file that does not read is reported in the status bar and
+never written over.
+
+### Your own defaults and undo
+
+"Save as my defaults" in the View menu keeps every setting that belongs to no scene, the docks and the UI's scale. The
+next start takes them up, and "Forget my defaults" removes them. Nothing is saved by itself. Left out are the model's
+place, its clip, the render mode, the debug view, the camera, the shadows' distance and the white furnace. A scene that
+brings its own sun still sets it.
+
+The file is kataglyphis/preferences.json (generated, not in the tree) below `%APPDATA%` on Windows, and below
+`$XDG_CONFIG_HOME` or `~/.config` elsewhere. The Rust viewer reads and writes the same one. Settings that only one of
+the two has stay in the file.
+`--no-preferences` starts without it. A file that does not read is reported in the status bar, and replaced only when
+you ask twice. The tests never read it.
+
+Ctrl+Z takes the last change of a setting or of the model's place back, and Ctrl+Y makes it again. So do Ctrl+Shift+Z
+and the Edit menu. A drag is one step. The camera and a playing clip are none. Another scene starts the steps over.
 
 ## Linux Workflow
 
@@ -328,6 +371,6 @@ sudo apt install libvulkan1 vulkan-tools vulkan-validationlayers
 ```
 
 On Windows, Debug builds abort at startup with exit code `-1073740791` (`0xC0000409`); the fix is in
-[running on the host](conventions.md#running-on-the-host). Profile and Release builds run without validation layers, but still enable `VK_EXT_debug_utils` where the loader lists it, so a RenderDoc or Nsight capture shows the pass labels and a short name on every object the engine creates; ImGui's own objects stay unnamed. Running the ASan Debug build by hand, keep the `ASAN_OPTIONS` `log_path` relative: an absolute `C:\...` path breaks the option parsing at the drive colon.
+[running on the host](conventions.md#running-on-the-host). Profile and Release builds run without validation layers, but still enable `VK_EXT_debug_utils` where the loader lists it, so a RenderDoc or Nsight capture shows the pass labels and a short name on every object. A mesh's buffers carry its index (`mesh vertices 3`). Running the ASan Debug build by hand, keep the `ASAN_OPTIONS` `log_path` relative: an absolute `C:\...` path breaks the option parsing at the drive colon.
 
 In WSL2, a run that shows only `llvmpipe` (Mesa's software renderer) is missing the NVIDIA Vulkan ICD. Installing it and restarting WSL (`wsl --shutdown`), step by step: [WSL2 — Vulkan (NVIDIA)](wsl2_vulkan.rst).

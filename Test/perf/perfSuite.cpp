@@ -557,7 +557,7 @@ struct RecordingRig
           renderer->vulkanInstance(),
           renderer->editorFormat(),
           renderer->swapChainImageCount());
-        gui->setUserSelectionForRRT(renderer->supportsHardwareRaytracing());
+        gui->setUserSelectionForRRT(renderer->tracesRays());
     }
 
     void renderFrame()
@@ -594,9 +594,9 @@ RecordingRig *recordingRigFor(benchmark::State &state, RecordedMode mode)
     recording_rig = std::make_unique<RecordingRig>();
     RecordingRig &rig = *recording_rig;
     const bool traced = mode == RecordedMode::Raytracing || mode == RecordedMode::PathTracing;
-    if (traced && !rig.renderer->supportsHardwareRaytracing()) {
+    if (traced && !rig.renderer->tracesRays()) {
         releaseRecordingRig();
-        state.SkipWithMessage("the device has no hardware ray tracing");
+        state.SkipWithMessage("the device traces no rays");
         return nullptr;
     }
 

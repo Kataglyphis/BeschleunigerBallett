@@ -4,6 +4,9 @@ module;
 #include <array>
 #include <iterator>
 
+#include "common/SavedViews.hpp"
+#include "renderer/DebugView.hpp"
+
 export module kataglyphis.vulkan.render_settings;
 
 export import kataglyphis.vulkan.gui_renderer_shared_vars;
@@ -23,6 +26,50 @@ struct RenderSettings
     double time_seconds = 0.0;
 };
 
+/// What a frame draws of `asked`: a debug view is a raster frame without the passes that would change its values.
+/// The shadow maps' switch and the exposure stay, since the cascade view reads the one and no view the other.
+inline RenderSettings drawnSettings(const RenderSettings &asked)
+{
+    RenderSettings drawn = asked;
+    if (asked.renderer.debug_view == VulkanRendererInternals::DebugView::Off) { return drawn; }
+    drawn.scene.clouds_enabled = false;
+    drawn.scene.cloud_shadows = false;
+    drawn.scene.fog_enabled = false;
+    drawn.scene.punctual_shadows_enabled = false;
+    drawn.scene.contact_shadow_length = 0.0F;
+    drawn.renderer.raytracing = false;
+    drawn.renderer.pathTracing = false;
+    drawn.renderer.ssao_strength = 0.0F;
+    drawn.renderer.traced_shadows = false;
+    drawn.renderer.traced_ao = false;
+    drawn.renderer.auto_exposure = false;
+    drawn.renderer.bloom_strength = 0.0F;
+    drawn.renderer.temporal_aa = false;
+    drawn.renderer.fxaaMode = VulkanRendererInternals::FrontendShared::FxaaMode::Off;
+    drawn.renderer.dither = false;
+    return drawn;
+}
+
+/// The mode a view saves: the editor's pick, which draws raster until the traced scene is built.
+inline ViewMode viewModeOf(const VulkanRendererInternals::FrontendShared::GUIRendererSharedVars &renderer)
+{
+    if (renderer.pathTracing) { return ViewMode::PathTraced; }
+    if (renderer.raytracing) { return ViewMode::RayTraced; }
+    const bool deferred =
+      renderer.rasterizationMode == VulkanRendererInternals::FrontendShared::RasterizationMode::Deferred;
+    return deferred ? ViewMode::Deferred : ViewMode::Forward;
+}
+
+/// Rust's set_mode: a traced mode leaves the raster path alone, which draws until the traced scene is built.
+inline void pickViewMode(VulkanRendererInternals::FrontendShared::GUIRendererSharedVars &renderer, ViewMode mode)
+{
+    using VulkanRendererInternals::FrontendShared::RasterizationMode;
+    renderer.raytracing = mode == ViewMode::RayTraced;
+    renderer.pathTracing = mode == ViewMode::PathTraced;
+    if (mode == ViewMode::Forward) { renderer.rasterizationMode = RasterizationMode::Forward; }
+    if (mode == ViewMode::Deferred) { renderer.rasterizationMode = RasterizationMode::Deferred; }
+}
+
 /// Called after VulkanRenderer::updateStateDueToUserInput: the one-shot requests it acted on are spent, and a model
 /// that landed resets the inspector to the identity the load placed it at and the clock to its first clip's start.
 inline void applyRendererFeedback(RenderSettings &settings, const RendererFeedback &feedback)
@@ -31,6 +78,7 @@ inline void applyRendererFeedback(RenderSettings &settings, const RendererFeedba
     settings.scene.model_transform_changed = false;
     settings.scene.model_reload_requested = false;
     settings.scene.frame_scene_requested = false;
+    settings.scene.view_request = ViewRequest{};
     settings.renderer.shader_hot_reload_triggered = false;
     settings.renderer.pathTracingRestartRequested = false;
     settings.renderer.screenshot_requested = false;
@@ -59,6 +107,17 @@ inline void applyRendererFeedback(RenderSettings &settings, const RendererFeedba
         std::copy(feedback.publishedSun->color.begin(),
           feedback.publishedSun->color.end(),
           std::begin(settings.scene.directional_light_color));
+    }
+    // Last, as a view shown when its scene lands goes over what the load set.
+    if (feedback.publishedView.has_value()) {
+        // Unclamped: the slider's ends would move a view, and a flight ends where anything moved its camera.
+        settings.scene.camera_fov = feedback.publishedView->camera.fov;
+        if (const auto &sun = feedback.publishedView->towardSun; sun.has_value()) {
+            std::copy(sun->begin(), sun->end(), std::begin(settings.scene.directional_light_direction));
+        }
+        if (const auto &mode = feedback.publishedView->mode; mode.has_value()) {
+            pickViewMode(settings.renderer, *mode);
+        }
     }
 }
 

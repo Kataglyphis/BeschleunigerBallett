@@ -100,6 +100,24 @@ Kataglyphis::PipelineBuilder &Kataglyphis::PipelineBuilder::setDynamicCulling(bo
     return *this;
 }
 
+Kataglyphis::PipelineBuilder &Kataglyphis::PipelineBuilder::setSampleCount(vk::SampleCountFlagBits samples)
+{
+    sample_count = samples;
+    return *this;
+}
+
+Kataglyphis::PipelineBuilder &Kataglyphis::PipelineBuilder::setDynamicDepthBias(bool enable)
+{
+    dynamic_depth_bias = enable;
+    return *this;
+}
+
+Kataglyphis::PipelineBuilder &Kataglyphis::PipelineBuilder::setTopology(vk::PrimitiveTopology in_topology)
+{
+    topology = in_topology;
+    return *this;
+}
+
 Kataglyphis::PipelineBuilder &Kataglyphis::PipelineBuilder::setDebugName(const char *name)
 {
     debug_name = name;
@@ -110,7 +128,8 @@ namespace Kataglyphis {
 namespace {
     void fillVertexInput(GraphicsPipelineState &state,
       const std::vector<vk::VertexInputBindingDescription> &vertex_bindings,
-      const std::vector<vk::VertexInputAttributeDescription> &vertex_attributes)
+      const std::vector<vk::VertexInputAttributeDescription> &vertex_attributes,
+      vk::PrimitiveTopology topology)
     {
         state.vertex_input_create_info.vertexBindingDescriptionCount = static_cast<uint32_t>(vertex_bindings.size());
         state.vertex_input_create_info.pVertexBindingDescriptions =
@@ -120,12 +139,12 @@ namespace {
         state.vertex_input_create_info.pVertexAttributeDescriptions =
           vertex_attributes.empty() ? nullptr : vertex_attributes.data();
 
-        state.input_assembly.topology = vk::PrimitiveTopology::eTriangleList;
+        state.input_assembly.topology = topology;
         state.input_assembly.primitiveRestartEnable = VK_FALSE;
     }
 
     // The viewport and scissor are set per command buffer, so the state carries neither.
-    void fillViewportAndDynamicStates(GraphicsPipelineState &state, bool dynamic_culling)
+    void fillViewportAndDynamicStates(GraphicsPipelineState &state, bool dynamic_culling, bool dynamic_depth_bias)
     {
         state.viewport_state_create_info.viewportCount = 1;
         state.viewport_state_create_info.pViewports = nullptr;
@@ -137,6 +156,10 @@ namespace {
         if (dynamic_culling) {
             state.dynamic_states.push_back(vk::DynamicState::eCullMode);
             state.dynamic_states.push_back(vk::DynamicState::eFrontFace);
+        }
+        if (dynamic_depth_bias) {
+            state.dynamic_states.push_back(vk::DynamicState::eDepthBiasEnable);
+            state.dynamic_states.push_back(vk::DynamicState::eDepthBias);
         }
         state.dynamic_state_create_info.dynamicStateCount = static_cast<uint32_t>(state.dynamic_states.size());
         state.dynamic_state_create_info.pDynamicStates = state.dynamic_states.data();
@@ -152,7 +175,7 @@ namespace {
         if (fill_uncovered) {
             color_state.blendEnable = VK_TRUE;
             color_state.srcColorBlendFactor = vk::BlendFactor::eOneMinusDstAlpha;
-            color_state.dstColorBlendFactor = vk::BlendFactor::eDstAlpha;
+            color_state.dstColorBlendFactor = vk::BlendFactor::eOne;
             color_state.colorBlendOp = vk::BlendOp::eAdd;
             color_state.srcAlphaBlendFactor = vk::BlendFactor::eOne;
             color_state.dstAlphaBlendFactor = vk::BlendFactor::eZero;
@@ -177,8 +200,8 @@ namespace {
 Kataglyphis::GraphicsPipelineState Kataglyphis::PipelineBuilder::buildState() const
 {
     GraphicsPipelineState state;
-    fillVertexInput(state, vertex_bindings, vertex_attributes);
-    fillViewportAndDynamicStates(state, dynamic_culling);
+    fillVertexInput(state, vertex_bindings, vertex_attributes, topology);
+    fillViewportAndDynamicStates(state, dynamic_culling, dynamic_depth_bias);
 
     state.rasterizer_create_info.depthClampEnable = depth_clamp ? VK_TRUE : VK_FALSE;
     state.rasterizer_create_info.rasterizerDiscardEnable = VK_FALSE;
@@ -189,7 +212,7 @@ Kataglyphis::GraphicsPipelineState Kataglyphis::PipelineBuilder::buildState() co
     state.rasterizer_create_info.depthBiasEnable = VK_FALSE;
 
     state.multisample_create_info.sampleShadingEnable = VK_FALSE;
-    state.multisample_create_info.rasterizationSamples = vk::SampleCountFlagBits::e1;
+    state.multisample_create_info.rasterizationSamples = sample_count;
 
     state.depth_stencil_create_info.depthTestEnable = depth_test ? VK_TRUE : VK_FALSE;
     state.depth_stencil_create_info.depthWriteEnable = depth_write ? VK_TRUE : VK_FALSE;

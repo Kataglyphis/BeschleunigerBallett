@@ -184,3 +184,22 @@ TEST(PathTracingDispatchUnit, TheAccumulatedCountSaturates)
     EXPECT_EQ(empty[0].width * empty[0].height, 1U);
     EXPECT_EQ(empty[0].samples, 0U);
 }
+
+// ray_traced_bvh.slang's rays for a pixel, which split its frame into dispatches as segments do the path tracer's.
+TEST(PathTracingDispatchUnit, TheRayTracedModeCountsItsCameraSunAndLampRays)
+{
+    using Kataglyphis::rayTracedRaysPerPixel;
+    EXPECT_EQ(rayTracedRaysPerPixel(false, 0, false), 2U);
+    EXPECT_EQ(rayTracedRaysPerPixel(true, 0, false), 1U + Kataglyphis::kRayTracedSunRays);
+    EXPECT_EQ(rayTracedRaysPerPixel(true, 3, false), 4U + Kataglyphis::kRayTracedSunRays);
+    // Every surface behind glass is lit like the first.
+    EXPECT_EQ(rayTracedRaysPerPixel(false, 1, true), 3U * Kataglyphis::kRayTracedBlendLayers);
+
+    const std::vector<PathTracingDispatch> tiles =
+      planPathTracingDispatches(1920, 1080, 1, rayTracedRaysPerPixel(true, 16, false), 0);
+    EXPECT_GT(tiles.size(), 1U) << "a frame of that many rays must not be one dispatch, which can lose the device";
+    for (const PathTracingDispatch &tile : tiles) {
+        EXPECT_LE(std::uint64_t{ tile.width } * tile.height * rayTracedRaysPerPixel(true, 16, false),
+          std::uint64_t{ kPathTracingDispatchSegments });
+    }
+}

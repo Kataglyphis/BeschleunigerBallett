@@ -49,38 +49,45 @@ all at `VulkanRenderer::sceneExtent()`, the one scene extent: the swapchain's at
 | forward depth, SSAO prepass depth | D32 | 4 + 4 | while the forward path is picked; the prepass only while SSAO runs |
 | G-buffer normal, albedo, material, dielectric, its depth | RGBA16F, RGBA8 sRGB, RGBA16F, RGBA8, D32 | 28 | while the deferred path is picked |
 | FXAA intermediate | the swapchain's, at the output's extent | 4 | always |
-| path-traced history, traced depth | RGBA32F, R32F | 20 | while a traced mode draws |
-| bloom's two, SSAO's two | RGBA16F, at half the extent, bloom's at half the picture's | 8 | always |
-| clouds, full and half resolution | RGBA16F | 10 | while the clouds draw |
+| traced depth | R32F | 4 | while a traced mode draws |
+| path-traced history | RGBA32F | 16 | while path tracing draws; the ray tracer's set binds the HDR target there |
+| bloom's two | RGBA16F, at half the picture's extent | 4 | always |
+| SSAO's two | RGBA16F, at half the extent | 4 | while SSAO or contact shadows run in a raster frame; else a white texel is bound |
+| clouds | RGBA16F | 8 | while the clouds draw |
+| clouds' half-resolution march | RGBA16F, at half the extent | 2 | while they march at half resolution |
+| [traced shadows and AO](traced-occlusion.md), in buffers | two 16-bit shares and their deviations, a normal, a depth | 56 | while a deferred frame traces either |
 | temporal mean, the last and the next | RGBA16F, at the output's extent | 8 + 8 | while temporal AA runs |
 
 - **A raster path's targets exist from its first frame until the switch away**, as Rust's transient pool drops
   what a frame's graph does not declare. `ensureRasterPathTargets` drains the GPU, frees the other path's targets,
-  makes the picked path's and rebinds SSAO's depth, the G-buffer sets and the clouds' depth. It runs in
+  makes the picked path's and rebinds the G-buffer sets. It runs in
   `updateStateDueToUserInput` and again before `drawFrame` records, so no frame records against the other path's
   targets. A traced frame keeps the picked path's, but for SSAO's prepass: without a TLAS the same pick draws raster.
 - **A feature's targets exist from its first frame until the switch off**, as in Rust's pool. `ensureFeatureTargets`
   runs where `ensureRasterPathTargets` does. It makes the targets the frame needs. It retires the rest through the
-  `FrameRetireQueue`. SSAO's and the clouds' switches drain nothing. Each image's cloud bindings and traced set are
-  rewritten before that image records. The clouds' and SSAO's single sets wait for a frame from before the switch off,
-  if one is still in flight. With the clouds off, post and the bloom bind the HDR target instead. A new path-tracing
-  history starts the mean over. A switch between raster and a traced mode still drains: the clouds' depth is rebound.
+  `FrameRetireQueue`. No such switch drains the GPU, nor does one to a traced mode or back. Each image's sets are
+  rewritten before that image records. The clouds' and SSAO's own sets are per image too. They are written as it
+  records and take the depth that frame drew. With the clouds off, post and the bloom bind the HDR target instead. A
+  new path-tracing history starts the mean over.
   Temporal AA's two pictures come and go the same way, and its set is rewritten before each image records.
+- A new target's first layout or clear runs ahead of the next frame, in a submit nobody waits for
+  (`recordAheadOfNextFrame`). With no frame in flight, as after a drain, it does wait. A drawn target needs none:
+  its pass starts from `eUndefined`.
 - **Frames overlap on the queue, so each target's first barrier in a frame waits out the stages the last frame used
   it in**: a pipeline barrier orders against everything submitted before it, where the per-image fence the targets
   relied on before only ordered against the frame that used the same swapchain image.
 - **What it saves**, measured on llvmpipe (4 swapchain images) as the allocator's growth from 1200x768 to 1920x1080,
   which `sceneTargetFootprint()` matches to the byte: every extent-sized image together held 206.5 B/px in both
-  modes before, 54.5 forward and 70.5 deferred after, so at 1080p 108 MiB forward and 139 MiB deferred instead of
+  modes before, 54.5 forward and 70.5 deferred after. At 1080p that is 108 MiB forward and 139 MiB deferred instead of
   408 MiB. SSAO's two held one byte a pixel each then. The raster targets and post's alone are 22 and 38 B/px: plan
   C6's 12 and 32 plus the SSAO prepass on the forward path and bloom's and SSAO's 6. With the features' targets made
-  lazily, a raster frame without clouds holds 26 B/px forward and 42 deferred. That is 51 and 83 MiB at 1080p. Without
-  SSAO forward holds 22. The clouds add 10, a traced mode 20.
+  lazily, a raster frame without clouds holds 28 B/px forward and 48 deferred. That is 55 and 95 MiB at 1080p. Without
+  SSAO forward holds 20 and deferred 44. The clouds add 10, ray tracing 4, path tracing 20.
 - `VulkanRenderer::sceneTargetFootprint()` sums `vkGetImageMemoryRequirements` by row of this table;
   `Integration.SceneTargetsAreOneSetOfTheDrawnRasterPath` pins one HDR target and one FXAA intermediate, and the
   absent path, across switches, a swapchain recreation and the traced modes.
   `Integration.FeatureTargetsExistOnlyWhileTheirFeatureDraws` switches SSAO, the clouds, temporal AA and path tracing
-  off and on. The allocator must shrink by each group's bytes. Only path tracing's switch may drain.
+  off and on. The allocator must shrink by each group's bytes.
 
 ## The render scale
 
@@ -109,9 +116,11 @@ both renderers read through the same code: the C++ engine through the bridge's `
   takes the output's aspect, so a rounded side never stretches the picture, and SSAO's texel lookup the scene's.
 - **Under temporal AA the mean has the output's size** (`pictureExtent()`), and the frames fill it up from the small
   scene: [temporal upscaling](#temporal-upscaling). Post then fetches its texels 1:1 again.
-- **A new scale resizes the scene stages**, as a swapchain recreation does, after an idle wait: `applyRenderScale`
-  runs where the raster-path switch does, in `updateStateDueToUserInput` and before `drawFrame` records. The path
+- **A new scale resizes the scene stages**, as a swapchain recreation does, but waits for nothing. `applyRenderScale`
+  runs where the raster-path switch does, in `updateStateDueToUserInput` and before `drawFrame` records. A stage hands
+  what it replaces to `RenderStageResize::retire`. So for the frames in flight both sizes hold memory. The path
   tracer's history is extent-sized, so its mean starts over.
+  `Integration.TracedSwitchesAndRenderScaleStepsNeverWaitForTheGpu` counts the waits.
 - **Auto is the app's**, as in Rust: `App::run` hands `AutoRenderScale` each frame's clock and writes the scale it
   returns. It steers raster frames only and none while a model loads, measuring the GPU's top-level passes where
   timestamps exist, else the median of the last 15 frame times, raw as Rust's `FrameHistory` records them (the
@@ -143,14 +152,44 @@ same knobs. A preset sets only these; every other setting, Auto's target include
 - **Custom** is shown once a covered knob differs from every preset and cannot be picked; under Auto the moving scale
   is not compared, a fixed one is.
 - C++'s FXAA Raster maps to Rust's Deferred only, which both read as "the raster frames without other
-  anti-aliasing": the C++ forward path has no MSAA. The Preset row's hover text leaves out Rust's "instead of 4x
-  MSAA" for that reason (`BuildIntegrity.TheQualityRowIsTheRustEditors`).
+  anti-aliasing". No preset sets the C++ MSAA row, and High leaves it off, so the Preset row's hover text leaves out
+  Rust's "instead of 4x MSAA" (`BuildIntegrity.TheQualityRowIsTheRustEditors`).
 - A preset that changes the shadow map or the cascade count raises `shadow_resolution_changed`, so the renderer
   rebuilds the cascades as after the Sun tab's controls.
 - Soft edges read the shadow maps 24 to 56 times a pixel, the square filter of radius 1 nine times.
 - **The startup preset** is Rust's: `App::run` applies the bridge's `native_startup_preset` for the adapter in use,
   `quality::for_adapter` outside a browser, which is High on every class (llvmpipe included). Only the browser demo
   starts lower, Medium on an integrated, virtual or unknown GPU and Low on a CPU. The golden harness pins its own settings.
+
+## MSAA on the forward path
+
+`msaaMode` (the ANTI-ALIASING section's MSAA row) gives the forward pass four samples a pixel. It is off by default. The
+Rust renderer has no such row: its forward pass always takes four. Deferred and traced frames take one sample, and the
+row is greyed there.
+
+- The targets: `Rasterizer::createFrameTargets` adds the samples' colour and depth and the depth's spread. They exist only
+  while forward draws with MSAA. A switch goes through `ensureRasterPathTargets`, which waits for the device, as a
+  switch of the raster path does.
+- The colour: The pass resolves into the one HDR target at its end. That is the plain mean of the samples' linear light,
+  as in Rust. A very bright sample can therefore outweigh its pixel. The sky and the BLEND meshes draw into the same
+  samples. MASK materials discard as at one sample, without alpha to coverage, as in Rust.
+- The samples: Only temporal AA below a render scale of 1 reads them, each at its own place (`temporalReadsSamples`).
+  Only then are they stored. Without temporal AA their image is transient: a tile-based GPU need not back it with
+  memory.
+- The depth: `Src/GraphicsEngineVulkan/renderer/DepthResolvePass.cpp` draws OxidANT's
+  `third_party/OxidANT/shaders/depth_resolve/depth_resolve.slang` after the pass. It writes each pixel's nearest sample
+  into the depth that the clouds and temporal AA read, and the spread for [the clouds](clouds.md): the farthest sample
+  and the share of samples behind the surface. Only the clouds and temporal AA read them. A frame without both draws no
+  resolve.
+- SSAO keeps its prepass of one sample a pixel. At one sample the forward pass tests against that depth
+  (`forwardDepthIsPrepass`); at four it draws a depth of its own, as in Rust.
+- The limits: `forwardSampleCount` (`Src/GraphicsEngineVulkan/vulkan_base/PhysicalDeviceChoices.hpp`) asks the device for four samples in colour, in
+  depth and in a sampled depth. Without them the pass stays at one and the log says so once.
+- The tests: `GoldenRender.MsaaSoftensTheForwardStaircaseInQuarterStepsAndLeavesFlatRegionsAlone` finds only quarters of
+  a card's light at its edges. `GoldenRender.MsaaKeepsTheOcclusionAndTheShadingInsideASurface` compares four samples
+  with one away from edges, with SSAO. `GoldenRender.MsaaSilhouettesInFrontOfACloudAreClouded` checks the spread, and
+  `GoldenRender.MsaaSwitchesAtRunTimeWithoutAnError` every switch under synchronization validation. It also checks that
+  only a reader brings the resolve.
 
 ## Temporal anti-aliasing
 
@@ -172,7 +211,8 @@ forward, deferred and ray-traced frames. The path tracer keeps a mean of its own
   and 16 while only something in the picture does. After the last change it goes on clipping for 16 frames, since beside
   an edge that has just come to lie there one frame alone lets most of a wrong history through.
 - What moves by itself has a *motion picture*. `Src/GraphicsEngineVulkan/renderer/MotionPass.cpp` draws every opaque mesh whose model
-  matrix changed or which a clip posed since the last resolved frame, and writes how far it went over the picture. The
+  matrix changed or which a clip posed since the last resolved frame, and writes how far it went over the picture. A
+  mesh with [several places](model-loading.md#a-mesh-with-several-places) is drawn at each. The
   resolve takes such a pixel's history from there. The two targets come with the first frame that needs them, 8 bytes a
   pixel in all, and go with the mean. A scene that stands still draws nothing here.
 - No trail: a pixel whose history the clip moves by over a tenth of the display's range starts its count anew. The
@@ -313,7 +353,7 @@ the scene is lit:
   `SceneUBO::screenOcclusion` (strength, the depth at infinity, contact shadows' length; w is the materials' level bias) and multiply OxidANT's `screen_space_occlusion` into the
   ambient term (`Resources/ShadersSlang/common/screen_occlusion.slang`); a BLEND surface takes none, as its texel belongs
   to the surface behind it.
-  The traced modes run no SSAO.
+  The traced modes run no SSAO, and the deferred path none while it [traces its AO](traced-occlusion.md).
 - Contact shadows (SHADOWS, "Contact") are the same pass's third channel. Each surface walks that far towards the sun over
   the depth, and the lit passes take the darker of the maps' shadow and this one. They too need the prepass on the
   forward path.

@@ -67,8 +67,8 @@ class PipelineBuilder
     // With alpha blending, alpha becomes src.a + dst.a * (1 - src.a) instead of
     // src.a, so a translucent layer over an opaque pixel leaves it opaque.
     PipelineBuilder &setCoverageAccumulation(bool enable);
-    // Writes the source where the attachment's alpha is 0 and keeps it where alpha is 1:
-    // src * (1 - dst.a) + dst * dst.a, alpha src.a. Overrides setAlphaBlending.
+    // Lays the source behind the attachment, whose colour is premultiplied by its alpha:
+    // src * (1 - dst.a) + dst, alpha src.a. Overrides setAlphaBlending.
     PipelineBuilder &setFillUncovered(bool enable);
     // The pass's attachment formats, in vkCmdBeginRendering's order: one blend
     // state per colour format, and none at all (no pColorBlendState) for a
@@ -90,6 +90,11 @@ class PipelineBuilder
     // keeps its static state. Used by the forward and deferred geometry passes:
     // doubleSided glTF meshes skip culling, mirrored models wind clockwise.
     PipelineBuilder &setDynamicCulling(bool enable);
+    // The samples a pixel of the pass's attachments holds; one draw covers a share of them and shades once.
+    PipelineBuilder &setSampleCount(vk::SampleCountFlagBits samples);
+    // Every pass then sets the bias and its switch after it binds the pipeline (setFaceDepthBias).
+    PipelineBuilder &setDynamicDepthBias(bool enable);
+    PipelineBuilder &setTopology(vk::PrimitiveTopology in_topology);
     // What captures and validation messages call the pipeline; build() names it when debug_utils is on.
     PipelineBuilder &setDebugName(const char *name);
 
@@ -127,6 +132,9 @@ class PipelineBuilder
     vk::CompareOp depth_compare_op = vk::CompareOp::eLess;
     bool depth_clamp = false;
     bool dynamic_culling = false;
+    vk::SampleCountFlagBits sample_count = vk::SampleCountFlagBits::e1;
+    bool dynamic_depth_bias = false;
+    vk::PrimitiveTopology topology = vk::PrimitiveTopology::eTriangleList;
     const char *debug_name = nullptr;
 };
 }// namespace Kataglyphis

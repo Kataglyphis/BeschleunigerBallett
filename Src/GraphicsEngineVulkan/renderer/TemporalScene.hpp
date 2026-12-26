@@ -20,12 +20,18 @@ struct TemporalScene
     // drawnRenderMode()'s value and the raster path.
     int renderMode{ 0 };
     int rasterPath{ 0 };
+    // The forward pass's, whose edges a switch moves.
+    std::uint32_t samples{ 1 };
     float ssaoRadius{ 0.0F };
     bool clouds{ false };
     bool cloudsAtHalfResolution{ false };
     // A SkyUniforms.hpp mode, and how many computed skies were baked before it.
     float skyMode{ 0.0F };
     std::uint32_t skyRevision{ 0 };
+    // The debug lines' switches, of which one holds the culling view.
+    std::uint8_t debugLines{ 0 };
+    // Whether far meshes are drawn with fewer triangles.
+    bool levels{ false };
     // Counts what changes in place: another model, a pose, a transform, a skybox.
     std::uint64_t changes{ 0 };
 

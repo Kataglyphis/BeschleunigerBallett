@@ -24,8 +24,10 @@ module;
 #include "common/SceneDepth.hpp"
 #include "common/Utilities.hpp"
 #include "common/ViewportHelper.hpp"
+#include "renderer/LevelOfDetail.hpp"
 #include "renderer/MotionUniforms.hpp"
 #include "renderer/pushConstants/PushConstantMotion.hpp"
+#include "scene/MeshInstances.hpp"
 
 module kataglyphis.vulkan.motion_pass;
 
@@ -68,7 +70,8 @@ std::vector<glm::mat4> Kataglyphis::VulkanRendererInternals::modelPlacements(con
 auto Kataglyphis::VulkanRendererInternals::collectMovedDraws(const Kataglyphis::Scene &scene,
   std::span<const glm::mat4> last,
   bool posed,
-  const std::optional<FrustumPlanes> &frustum) -> std::vector<MovedDraw>
+  const std::optional<FrustumPlanes> &frustum,
+  const std::optional<LodView> &lod) -> std::vector<MovedDraw>
 {
     std::vector<MovedDraw> draws;
     if (last.size() != scene.getModelCount()) { return draws; }
@@ -86,15 +89,23 @@ auto Kataglyphis::VulkanRendererInternals::collectMovedDraws(const Kataglyphis::
             const bool moved_by_clip = part != parts.end();
             // Glass writes no depth, so the picture shows what lies behind it as the surface.
             if (mesh == nullptr || mesh->isAlphaBlended() || (placed == last[m] && !moved_by_clip)) { continue; }
-            if (frustum.has_value() && !isVisible(*frustum, transformAABB(placed, mesh->getBounds()))) { continue; }
-            draws.push_back(MovedDraw{ .mesh = mesh,
-              .vertices = mesh->getVertexBuffer(),
-              .indices = mesh->getIndexBuffer(),
-              .last = moved_by_clip ? rig->lastPositionBuffer() : mesh->getVertexBuffer(),
-              .lastOffset = moved_by_clip ? ModelRig::lastPositionOffset(*part) : 0,
-              .posed = moved_by_clip,
-              .model = placed,
-              .lastModel = last[m] });
+            const auto add = [&](const glm::mat4 &now, const glm::mat4 &before) {
+                const AABB box = transformAABB(now, mesh->getOwnBounds());
+                if (frustum.has_value() && !isVisible(*frustum, box)) { return; }
+                draws.push_back(MovedDraw{ .mesh = mesh,
+                  .vertices = mesh->getVertexBuffer(),
+                  .indices = mesh->getIndexBuffer(),
+                  .last = moved_by_clip ? rig->lastPositionBuffer() : mesh->getVertexBuffer(),
+                  .lastOffset = moved_by_clip ? ModelRig::lastPositionOffset(*part) : 0,
+                  .slice = mesh->getSlice(levelOf(lod, *mesh, now, box)),
+                  .posed = moved_by_clip,
+                  .model = now,
+                  .lastModel = before });
+            };
+            const std::span<const glm::mat4> places = mesh->getInstances().places;
+            if (places.empty()) { add(placed, last[m]); }
+            // Only the editor moves a shared mesh, and its push constant has no room for a third matrix.
+            for (const glm::mat4 &place : places) { add(placed * place, last[m] * place); }
         }
     }
     return draws;
@@ -263,7 +274,7 @@ bool Kataglyphis::VulkanRendererInternals::MotionPass::recordCommands(vk::Comman
         const std::array<vk::DeviceSize, 2> offsets = { 0, draw.lastOffset };
         commandBuffer.bindVertexBuffers(0, buffers, offsets);
         commandBuffer.bindIndexBuffer(draw.indices, 0, vk::IndexType::eUint32);
-        commandBuffer.drawIndexed(draw.mesh->getIndexCount(), 1, 0, 0, 0);
+        commandBuffer.drawIndexed(draw.slice.indexCount, 1, draw.slice.firstIndex, 0, 0);
     }
     commandBuffer.endRendering();
 

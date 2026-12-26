@@ -14,7 +14,6 @@ module;
 #include "common/PipelineLayoutHelper.hpp"
 #include "common/ShaderStageHelper.hpp"
 #include "common/Utilities.hpp"
-#include "spdlog/spdlog.h"
 
 module kataglyphis.vulkan.shader_helper;
 
@@ -40,9 +39,8 @@ auto createShaderModuleFromBytes(const std::shared_ptr<Kataglyphis::VulkanDevice
     const vk::Result result =
       device->getLogicalDevice().createShaderModule(&shader_module_create_info, nullptr, &shader_module);
     if (result != vk::Result::eSuccess) {
-        spdlog::default_logger_raw()->log(spdlog::level::critical,
+        Kataglyphis::vkFail(
           std::string("Failed to create shader module (result ") + std::to_string(static_cast<int>(result)) + ")");
-        std::abort();
     }
 
     return shader_module;
@@ -88,11 +86,9 @@ auto Kataglyphis::loadSpirvShaderModule(const std::shared_ptr<VulkanDevice> &dev
     const std::vector<char> code = Kataglyphis::Shared::readBinaryFile(path);
 
     if (!validateSpirvBlob(code)) {
-        spdlog::default_logger_raw()->log(spdlog::level::critical,
-          std::string("Invalid or missing SPIR-V shader blob at '") + Kataglyphis::Shared::utf8PathText(path)
-            + "' (searched beside the executable, then above the working directory) - run "
-              "scripts/windows/Build-SlangShaders.ps1 (or the Linux .sh) to (re)compile shaders.");
-        std::abort();
+        vkFail(std::string("Invalid or missing SPIR-V shader blob at '") + Kataglyphis::Shared::utf8PathText(path)
+               + "' (searched beside the executable, then above the working directory) - run "
+                 "scripts/windows/Build-SlangShaders.ps1 (or the Linux .sh) to (re)compile shaders.");
     }
 
     const vk::ShaderModule shader_module = createShaderModuleFromBytes(device, code);

@@ -1,14 +1,21 @@
 module;
+#include "common/SavedViews.hpp"
 #include "renderer/BreadcrumbTrail.hpp"
 #include "renderer/ColorTableFile.hpp"
+#include "renderer/CullUniforms.hpp"
+#include "renderer/DebugLines.hpp"
+#include "renderer/DebugView.hpp"
 #include "renderer/FrameRetireQueue.hpp"
+#include "renderer/LevelOfDetail.hpp"
 #include "renderer/PathTracingHistory.hpp"
 #include "renderer/TemporalScene.hpp"
 #include "scene/light/punctual_light/TileLightGrid.hpp"
+#include "scene/sky_box/SkyCells.hpp"
 #include "scene/sky_box/SkyUniforms.hpp"
 #include "scene/sky_box/SkyVisibility.hpp"
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -25,6 +32,8 @@ module;
 export module kataglyphis.vulkan.renderer;
 
 import kataglyphis.vulkan.as_manager;
+import kataglyphis.vulkan.compute_bvh;
+import kataglyphis.vulkan.scene_emitters;
 import kataglyphis.vulkan.buffer_manager;
 import kataglyphis.vulkan.buffer;
 import kataglyphis.vulkan.camera;
@@ -39,6 +48,8 @@ import kataglyphis.vulkan.gui_overlay;
 import kataglyphis.vulkan.frustum;
 import kataglyphis.vulkan.instance;
 import kataglyphis.vulkan.denoise_stage;
+import kataglyphis.vulkan.traced_occlusion_stage;
+import kataglyphis.vulkan.occlusion_culler;
 import kataglyphis.vulkan.path_tracing;
 import kataglyphis.vulkan.pose_pass;
 import kataglyphis.vulkan.post_stage;
@@ -50,15 +61,19 @@ import kataglyphis.vulkan.fxaa_stage;
 import kataglyphis.vulkan.hdr_present_stage;
 import kataglyphis.vulkan.temporal_stage;
 import kataglyphis.vulkan.rasterizer;
+import kataglyphis.vulkan.wireframe_pass;
+import kataglyphis.vulkan.debug_line_pass;
 import kataglyphis.vulkan.render_settings;
 import kataglyphis.vulkan.render_stage_registry;
 import kataglyphis.vulkan.deferred_rasterizer;
 import kataglyphis.vulkan.raytracing;
+import kataglyphis.vulkan.raytracing_compute;
 import kataglyphis.vulkan.cascaded_shadow_map;
 import kataglyphis.vulkan.punctual_shadow_map;
 import kataglyphis.vulkan.sky_box;
 import kataglyphis.vulkan.ambient_maps;
 import kataglyphis.vulkan.computed_sky;
+import kataglyphis.vulkan.uploaded_table;
 import kataglyphis.vulkan.clouds;
 import kataglyphis.vulkan.scene_ubo;
 import kataglyphis.vulkan.screenshot_writer;
@@ -75,7 +90,7 @@ struct SceneTargetGroup
 {
     uint32_t images = 0;
     vk::DeviceSize bytes = 0;
-    // Each image's pixels times its format's texel bytes, which the allocator's rounding does not touch.
+    // Each image's samples times its format's texel bytes, which the allocator's rounding does not touch.
     vk::DeviceSize pixelBytes = 0;
 };
 
@@ -87,7 +102,7 @@ struct SceneTargetFootprint
     vk::Extent2D outputExtent{};
     // The HDR target every mode draws into and post reads.
     SceneTargetGroup color;
-    // The forward path's depth and SSAO prepass depth.
+    // The forward path's depth and SSAO prepass depth; multisampled also its samples' colour and depth, and the spread.
     SceneTargetGroup forward;
     // The G-buffer and its depth.
     SceneTargetGroup deferred;
@@ -95,21 +110,39 @@ struct SceneTargetFootprint
     SceneTargetGroup fxaa;
     // The picture and the editor's layer before an HDR surface; none on an SDR one.
     SceneTargetGroup hdrOutput;
-    // The path tracer's history and the traced depth, on a device with ray tracing.
+    // The traced depth while a traced mode draws, and the path tracer's history while that one does.
     SceneTargetGroup traced;
-    // Bloom's and SSAO's half-resolution targets.
+    // Bloom's half-resolution targets, and SSAO's while it runs.
     SceneTargetGroup post;
     SceneTargetGroup clouds;
     // Temporal anti-aliasing's last mean and the one before it.
     SceneTargetGroup temporal;
     // The path tracer's denoiser keeps buffers, not images.
     vk::DeviceSize denoiserBytes = 0;
+    // And so does the traced occlusion of a deferred frame.
+    vk::DeviceSize tracedOcclusionBytes = 0;
+    // Occlusion culling's pyramid, and its lists and copied geometry, which the scene sizes.
+    vk::DeviceSize cullingBytes = 0;
 
     [[nodiscard]] vk::DeviceSize totalBytes() const
     {
         return color.bytes + forward.bytes + deferred.bytes + fxaa.bytes + traced.bytes + post.bytes + clouds.bytes
-               + temporal.bytes + hdrOutput.bytes + denoiserBytes;
+               + temporal.bytes + hdrOutput.bytes + denoiserBytes + tracedOcclusionBytes + cullingBytes;
     }
+};
+
+// What a renderer is built on, made before it, so a refusal is known while nothing hangs on it yet.
+struct RendererTarget
+{
+    std::shared_ptr<VulkanDevice> device;
+    VulkanSwapChain swapchain;
+};
+
+// The saved views of the scene on screen, the flight through them, and one that waits for its scene.
+struct HeldViews
+{
+    ViewBook book;
+    std::optional<SavedView> pending;
 };
 
 class VulkanRenderer
@@ -122,9 +155,17 @@ class VulkanRenderer
       const RenderSettings &settings,
       RendererFeedback &feedback);
 
+    // Goes on with the scene, the settings and the feedback of the renderer before it, on another device; loads nothing.
+    VulkanRenderer(Kataglyphis::Frontend::Window *window,
+      Scene *scene,
+      Camera *camera,
+      const RenderSettings &settings,
+      RendererFeedback &feedback,
+      RendererTarget target);
+
     void drawFrame(const RenderSettings &settings, RendererFeedback &feedback);
 
-    void updateUniforms(Scene *scene_data, Camera *camera_data, const RenderSettings &settings);
+    void updateUniforms(Scene *scene_data, Camera *camera_data, const RenderSettings &asked);
 
     /// Adds a model to the current scene without replacing what is already
     /// there, and refreshes the descriptor sets that reference scene
@@ -144,10 +185,27 @@ class VulkanRenderer
 
     // The status bar's notice from the next update on, until a load starts: Rust's Notice::Hint, the startup's notes.
     void setNotice(std::string text) { setNotice(std::move(text), NoticeKind::Hint); }
+    void setNotice(std::string text, NoticeKind kind)
+    {
+        output.notice = std::move(text);
+        output.noticeKind = kind;
+    }
+    // Rust's Notice::Error, the same line in red, for the header templates of app/, which cannot name the kind.
+    void setErrorNotice(std::string text) { setNotice(std::move(text), NoticeKind::Error); }
+
+    // Keeps each scene's saved views as `<folder>/<scene>.json` from now on; without a folder they end with the run.
+    void keepViewsIn(const std::filesystem::path &folder);
+    // Shows `view` in the next update, or once the scene in flight has landed; a load that fails drops it.
+    void startAtView(SavedView view) { pendingView = std::move(view); }
+    // Hands them to the renderer on the next device, which goes on with them; this one has none from then on.
+    [[nodiscard]] HeldViews takeViews();
+    void adoptViews(HeldViews views);
 
     // Acts on the settings' one-shot requests; the caller spends them with applyRendererFeedback afterwards.
     void updateStateDueToUserInput(const RenderSettings &settings, RendererFeedback &feedback);
     bool hasDeviceLost() const { return device_lost_detected; }
+    // An error of this renderer asked the window to close, and nobody else had.
+    [[nodiscard]] bool closedTheWindow() const { return closed_window; }
     // Grades the picture with this table from the next frame on; false, and the last one stays, when it cannot.
     bool setColorTable(const LoadedColorTable &table);
     // True once the scene's sky visibility is baked and lights the raster and ray-traced frames.
@@ -177,6 +235,8 @@ class VulkanRenderer
     // Observes the device without extending its life, so a test can see when its last owner lets go.
     [[nodiscard]] std::weak_ptr<VulkanDevice> deviceLifetime() const { return device; }
     bool supportsHardwareRaytracing() const;
+    // Whether the ray-traced mode and the path tracer run here, through the hardware or a compute pass.
+    [[nodiscard]] bool tracesRays() const;
     // What the editor's ImGui Vulkan backend is created against.
     [[nodiscard]] std::shared_ptr<VulkanDevice> sharedDevice() const { return device; }
     /// The queue every scene load uploads through, so a test counts its submits and waits.
@@ -258,12 +318,21 @@ class VulkanRenderer
     { return screenshotOutputExtent.value_or(vulkanSwapChain.getSwapChainExtent()); }
     [[nodiscard]] vk::Format outputFormat() const
     { return screenshotOutputExtent.has_value() ? screenshotOutputFormat : vulkanSwapChain.getSwapChainFormat(); }
+    // Test instrumentation: the last forward pass resolved its depth samples, which it does only for a reader.
+    [[nodiscard]] bool forwardDepthWasResolved() const { return rasterizer.resolvedDepth(); }
     // Test and measurement instrumentation: one set of scene targets, and only the drawn raster path's.
     [[nodiscard]] SceneTargetFootprint sceneTargetFootprint();
+    // Asks the driver, so the feedback for the profiler's Memory tab holds one of these at most a second old.
+    [[nodiscard]] Kataglyphis::VulkanRendererInternals::FrontendShared::GpuMemoryUse readMemoryUse();
     // Test instrumentation: the cascades the last updateUniforms fit, which the shadow pass and the scene UBO read.
     [[nodiscard]] const std::vector<CascadeData> &cascadeFit() const { return dirShadowMap.getCascadeData(); }
+    // Test instrumentation: the draws occlusion culling lists on the GPU, and its depth pyramid.
+    [[nodiscard]] const Kataglyphis::VulkanRendererInternals::OcclusionCuller &occlusionCulling() const
+    { return occlusionCuller; }
     // Test instrumentation: the last shadow pass's casters drawn through the alpha-test pipeline.
     [[nodiscard]] unsigned int cascadeCastersAlphaTested() const { return dirShadowMap.getCastersAlphaTested(); }
+    // Test instrumentation: the draws the last shadow pass recorded for its casters.
+    [[nodiscard]] unsigned int cascadeDrawCalls() const { return dirShadowMap.getDrawCalls(); }
 
     // A pass added here records, resizes and hot-reloads with the built-in ones, without editing this class.
     RenderStageRegistry::AddResult addRenderStage(RenderStage stage) { return renderStages.add(std::move(stage)); }
@@ -289,32 +358,42 @@ class VulkanRenderer
     // Allocates the drawn raster path's targets and frees the other path's, as Rust's pool drops what a frame lacks;
     // false when the device failed the wait before it, which ends the run.
     [[nodiscard]] bool ensureRasterPathTargets();
-    // The swap alone, without the drain and the rebinds; true when it changed anything.
+    // The swap alone, without the drain and the rebind; true when it changed anything.
     [[nodiscard]] bool allocateRasterPathTargets();
     [[nodiscard]] bool rasterPathTargetsMatch() const;
-    // The traced targets while a traced mode draws, the clouds' while they draw, SSAO's prepass depth while SSAO runs;
-    // a switch off retires them behind the frames in flight. False when the device failed a wait, which ends the run.
+    // What the forward pass takes of the MSAA setting on this device; 1 while another path or a traced mode draws.
+    [[nodiscard]] vk::SampleCountFlagBits forwardSamples() const;
+    // What this frame needs its colour samples for, and whether the temporal mean reads them: of a smaller scene.
+    [[nodiscard]] VulkanRendererInternals::ColorSampleUses colorSampleUses() const;
+    [[nodiscard]] bool temporalReadsSamples() const;
+    // Each feature's targets while it draws; a switch off retires them behind the frames in flight.
+    // False when the first layouts of new ones were not submitted, which ends the run; so for each step below.
     [[nodiscard]] bool ensureFeatureTargets();
-    [[nodiscard]] bool tracedTargetsNeeded() const;
-    void ensureTracedTargets();
+    [[nodiscard]] bool tracedDepthNeeded() const;
+    // The ray tracer keeps no mean, so only the path tracer pays for the history's four floats a pixel.
+    [[nodiscard]] bool pathTracingHistoryNeeded() const;
+    [[nodiscard]] bool ensureTracedTargets();
+    // The scene's draws and the depth pyramid while occlusion culling runs; what a change replaces is retired.
+    void ensureOcclusionCulling();
+    [[nodiscard]] bool occlusionCullingRuns() const;
     // While the path tracer draws and is denoised; without room for them the raw mean shows.
     void ensureDenoiseTargets();
-    void ensureTemporalTargets();
+    // While a deferred frame finds the sun or the sky by rays.
+    void ensureTracedOcclusionTargets();
+    [[nodiscard]] bool ensureTemporalTargets();
+    // The scene's edges, the first time the wireframe view shows it.
+    void ensureWireframe();
     // Unlike them, once made the fog's volume stays: its size follows no window.
     void ensureFogVolume();
     // The scene's sky visibility: starts its bake, binds it once it is in and places it in this frame's SceneUBO.
     void updateSkyVisibility();
     bool bindSkyVisibility(const BakedSkyVisibility &baked);
     [[nodiscard]] bool ensureCloudTargets();
-    [[nodiscard]] bool prepassDepthNeeded() const;
+    // SSAO's two pictures and the forward path's prepass depth, which only a raster frame with SSAO draws.
+    void ensureSsaoTargets();
+    [[nodiscard]] bool ssaoDrawsFrame() const;
     // The forward pass draws over SSAO's prepass depth this frame, instead of its own depth buffer.
     [[nodiscard]] bool forwardDepthIsPrepass() const;
-    [[nodiscard]] bool ensurePrepassDepth();
-    // The last frame submitted while a released target's single sets were bound; they are rewritten after it alone.
-    std::uint64_t cloudSetsLastUse{ 0 };
-    std::uint64_t ssaoForwardSetsLastUse{ 0 };
-    // Waits for the frames through `serial` only when the fences show one still in flight; false when it failed.
-    [[nodiscard]] bool waitForFramesThrough(std::uint64_t serial, const char *message);
     void handleSurfaceChange(
       const Kataglyphis::VulkanRendererInternals::FrontendShared::GUIRendererSharedVars &rendererSettings);
     void handleShadowResolutionChange(const GUISceneSharedVars &sceneSettings);
@@ -372,10 +451,14 @@ class VulkanRenderer
     FrameRetireQueue sceneRetireQueue;
     // Released once every frame submitted so far has completed.
     void retireBehindFramesInFlight(std::function<void()> release);
+    // Where a switch or a resize puts the targets it replaced: behind the frames in flight, or freed where none is.
+    [[nodiscard]] RetireSink targetRetireSink();
+    // Submits what `record` records ahead of the next frame, waiting only where none is in flight; false ended the run.
+    [[nodiscard]] bool recordAheadOfNextFrame(const std::function<void(vk::CommandBuffer)> &record);
     // Polls the in-flight fences, then releases what no frame in flight still reads.
     void releaseRetiredSceneResources();
     void pollInFlightFences();
-    // Per swapchain image: its cloud bindings and traced set still name a target a feature switch made or retired.
+    // Per swapchain image: its sets still name a target a feature switch or a new render scale made or retired.
     std::vector<std::uint8_t> targetDescriptorsStale;
     void markTargetDescriptorsStale();
     // Per swapchain image: its sets still name what the last scene change replaced; rewritten before it records.
@@ -385,18 +468,30 @@ class VulkanRenderer
     void handleModelReloadRequest(const GUISceneSharedVars &sceneSettings);
     // Every replace starts here, which ends the notice, as a load does in Rust.
     void beginModelReplace(std::string modelPath);
-    void setNotice(std::string text, NoticeKind kind)
-    {
-        output.notice = std::move(text);
-        output.noticeKind = kind;
-    }
     // Rust's Notice::Error for a load that did not install its model, kept until the next load starts.
     void reportModelLoadFailure(const ModelLoadFailure &failure);
-    // OxidANT's progress line for the load in flight, recomputed when the model it names changes.
+    // A parsed model waits until the editor showed its upload stage, since the upload holds up the frame it runs in.
+    [[nodiscard]] bool holdUploadForItsNotice(
+      const Kataglyphis::VulkanRendererInternals::FrontendShared::GUIRendererSharedVars &rendererSettings);
+    int uploadNoticeFrames{ 0 };
+    // OxidANT's progress line for the load in flight, recomputed when the model it names or its stage changes.
     void publishLoadProgress();
     std::string loadProgressPath;
+    bool loadProgressUploads{ false };
     // Frame the scene: the camera back at the loaded scene's start view, its field of view and fly speed published.
     void handleFrameSceneRequest(const GUISceneSharedVars &sceneSettings);
+    // The Camera tab's VIEWS: OxidANT's book of the loaded scene's saved views, and the flight through them.
+    ViewBook viewBook;
+    std::optional<SavedView> pendingView;
+    // Takes up the views of the scene on screen, filed under the name the editor shows.
+    void openViews();
+    // The camera, and the sun and the mode where the view names them; applyRendererFeedback gives the editor its share.
+    void showView(const SavedView &view);
+    void placeCamera(const ViewCamera &view);
+    void handleViewRequest(const RenderSettings &settings);
+    void advanceFlight(const RenderSettings &settings);
+    // Republishes the views; a problem goes to the log and the status bar, as Rust's report does.
+    void publishViews(const std::string &problem);
     // Reports what the scene now holds; applyRendererFeedback moves the editor's selection and inspector to it.
     void publishLoadedModel();
 
@@ -405,7 +500,6 @@ class VulkanRenderer
 
     // Shared with the device, which owns the surface, so both live while the scene or GUI holds the device.
     std::shared_ptr<VulkanInstance> instance;
-    [[nodiscard]] vk::SurfaceKHR create_surface();
 
     // Every Vulkan-owning member below releases before this reference, so it never outlives the device.
     std::shared_ptr<VulkanDevice> device;
@@ -417,8 +511,10 @@ class VulkanRenderer
     Camera *camera;
     // Whether the last load moved the camera, so a scene that keeps the fixed pose after it gets that pose back.
 
-    // A copy of the settings the last per-frame call passed, for the paths that run outside one (addModel, resizes).
+    // drawnSettings of the last per-frame call's, also for the paths that run outside one (addModel, resizes).
     RenderSettings frameSettings;
+    std::uint32_t memoryReads{ 0 };
+    std::optional<std::chrono::steady_clock::time_point> lastMemoryRead;
     // Written as the frame goes and copied out to the caller's feedback at the end of each per-frame call.
     RendererFeedback output;
     void drawFrameImpl();
@@ -430,7 +526,9 @@ class VulkanRenderer
 
     // The built-in passes, in RenderStageOrder; each hook below is one stage's record step.
     void registerBuiltInStages();
-    // The computed sky's table and the light maps baked from it.
+    // The frame shows a computed sky that no submitted frame baked.
+    [[nodiscard]] bool skyBakeDue() const { return skyBakePending && skyMode == kSkyModeComputed; }
+    // The computed sky's table with the light maps baked from it, and the path tracer's cells of the sky, each when due.
     void recordSkyBakeStage(const RenderStageFrame &frame);
     void recordShadowStage(const RenderStageFrame &frame);
     void recordPunctualShadowStage(const RenderStageFrame &frame);
@@ -440,8 +538,10 @@ class VulkanRenderer
     void recordCloudsStage(const RenderStageFrame &frame);
     void recordCloudUpsampleStage(const RenderStageFrame &frame);
     void recordTemporalStage(const RenderStageFrame &frame);
-    /// What the camera sees this frame; none while culling is off.
+    /// What this frame culls by: what the camera sees, or saw as the debug lines held it; none while culling is off.
     [[nodiscard]] std::optional<FrustumPlanes> cameraFrustum() const;
+    /// What this frame picks the levels of detail by; none while the switch is off.
+    [[nodiscard]] std::optional<Kataglyphis::VulkanRendererInternals::LodView> levelView() const;
     void recordPostStage(const RenderStageFrame &frame);
     // The one rule post and the fxaa stage decide this frame's target by.
     [[nodiscard]] bool fxaaFiltersFrame(const RenderStageFrame &frame) const;
@@ -455,10 +555,10 @@ class VulkanRenderer
     // The swapchain's extent at the settings' render scale, set in updateSceneExtent; every scene target takes it.
     vk::Extent2D sceneTargetExtent{};
     void updateSceneExtent();
-    // Resizes every scene stage when the render scale gives another extent; false when the device failed its idle wait.
+    // Resizes every scene stage when the render scale gives another extent; false when that ended the run.
     [[nodiscard]] bool applyRenderScale();
-    // Resizes every stage to outputExtent() and its render-scaled scene extent, after the caller drained the device.
-    void resizeStagesToOutput();
+    // Resizes every stage to outputExtent() and its render-scaled scene extent; each image's sets follow as it records.
+    [[nodiscard]] bool resizeStagesToOutput();
     // The HDR target every mode draws into; one for all frames in flight.
     Texture sceneColor;
     void createSceneColor();
@@ -468,8 +568,8 @@ class VulkanRenderer
     vk::Extent2D pictureTargetExtent{};
     [[nodiscard]] Texture &picture() { return upscaled.getImage() ? upscaled : sceneColor; }
     [[nodiscard]] vk::Extent2D wantedPictureExtent() const;
-    void createPictureTarget();
-    // Resizes what is made of the picture when temporal AA turns on or off; false when the device failed its idle wait.
+    void createPictureTarget(vk::CommandBuffer commands);
+    // Resizes what is made of the picture when temporal AA turns on or off; false when that ended the run.
     [[nodiscard]] bool ensurePictureTarget();
 
     // Records the active raster path (forward Rasterizer or deferred
@@ -490,6 +590,8 @@ class VulkanRenderer
     [[nodiscard]] bool raytracingOwnsFrame(uint32_t image_index);
     // raytracingOwnsFrame's mode, per drawnRenderMode(): 0 raster, 1 RT, 2 PT.
     [[nodiscard]] int drawnRenderMode() const { return drawnRenderMode(frameSettings.renderer); }
+    [[nodiscard]] bool showsDebugView() const
+    { return frameSettings.renderer.debug_view != Kataglyphis::VulkanRendererInternals::DebugView::Off; }
     [[nodiscard]] int drawnRenderMode(
       const Kataglyphis::VulkanRendererInternals::FrontendShared::GUIRendererSharedVars &rendererSettings) const;
 
@@ -498,6 +600,8 @@ class VulkanRenderer
     // path-tracing accumulation-reset bookkeeping. Extracted verbatim from
     // record_commands.
     void recordRaytracingOrPathTracing(vk::CommandBuffer &commandBuffer, uint32_t image_index, bool clouds_enabled);
+    // Over the finished trace, so the path tracer's mean never holds a line.
+    void recordTracedDebugLines(vk::CommandBuffer commandBuffer, uint32_t image_index);
     void create_command_pool();
     // Destroyed after every member below it, all of which allocate or record from it.
     vk::UniqueCommandPool graphics_command_pool;
@@ -541,13 +645,44 @@ class VulkanRenderer
     std::vector<vk::CommandBuffer> command_buffers;
     void create_command_buffers();
 
+    // The ray-traced mode: the pipeline where the device has one, else the compute pass.
     Kataglyphis::VulkanRendererInternals::Raytracing raytracingStage;
+    Kataglyphis::VulkanRendererInternals::RaytracingCompute raytracingComputeStage;
     Kataglyphis::VulkanRendererInternals::Rasterizer rasterizer;
     Kataglyphis::VulkanRendererInternals::DeferredRasterizer deferredRasterizer;
+    Kataglyphis::VulkanRendererInternals::OcclusionCuller occlusionCuller;
+    // Of the newest frame the GPU is done with; none until one was culled.
+    std::optional<Kataglyphis::VulkanRendererInternals::CullCounts> occlusionCounts;
+    Kataglyphis::VulkanRendererInternals::WireframePass wireframePass;
+    Kataglyphis::VulkanRendererInternals::DebugLinePass debugLinePass;
+    Kataglyphis::VulkanRendererInternals::HeldCullingView heldCullingView;
+    // World to clip space of the view this frame culls with: the camera's, or the one the debug lines hold.
+    glm::mat4 cullingViewProjection{ 1.0F };
+    // Takes the culling view and lays the debug lines of the frame recorded next on this image.
+    void updateDebugLines(uint32_t image_index);
     Kataglyphis::VulkanRendererInternals::PathTracing pathTracing;
     Kataglyphis::VulkanRendererInternals::DenoiseStage denoiseStage;
     // Said once, until the size or the setting changes.
     bool denoiserTooLarge{ false };
+    // Which shares of a deferred frame's light rays find, in place of the shadow maps and SSAO.
+    struct TracedShares
+    {
+        bool sun{ false };
+        bool sky{ false };
+        [[nodiscard]] bool any() const { return sun || sky; }
+    };
+    Kataglyphis::VulkanRendererInternals::TracedOcclusionStage tracedOcclusionStage;
+    // What the settings ask and the drawn path, the device and the scene allow.
+    [[nodiscard]] TracedShares tracedShares() const;
+    // What the frame being recorded traces; its SceneUBO tells the lighting the same.
+    TracedShares frameShares{};
+    // Whether the frame's rays, of any mode, need the acceleration structures at the current pose.
+    [[nodiscard]] bool tracesScene(bool tracingOwnsFrame) const;
+    void recordTracedOcclusion(vk::CommandBuffer commandBuffer, uint32_t image_index);
+    // globalUBO's, before temporal anti-aliasing moves it to the frame's sample.
+    glm::mat4 steadyProjection{ 1.0F };
+    // Said once, until the setting is off again.
+    bool msaaRefused{ false };
     // Path-tracing temporal accumulation: ONE persistent full-float history
     // image (deliberately not per swapchain image - it must survive across
     // frames), the samples per pixel accumulated since the last reset, and the
@@ -556,10 +691,10 @@ class VulkanRenderer
     Texture pathTracingAccumulation;
     uint64_t pathTracingAccumulatedSamples{ 0 };
     Kataglyphis::VulkanRendererInternals::PathTracingHistoryKey pathTracingLastHistory{};
-    void createPathTracingAccumulationResources();
+    void createPathTracingAccumulationResources(vk::CommandBuffer commands);
     // RT/PT's primary-hit NDC depth, which the clouds read in place of a raster depth buffer.
     Texture tracedDepth;
-    void createTracedDepthResources();
+    void createTracedDepthResources(vk::CommandBuffer commands);
     Kataglyphis::VulkanRendererInternals::PostStage postStage;
     Kataglyphis::VulkanRendererInternals::FxaaStage fxaaStage;
     // An HDR surface's last pass, and what the passes before it draw into there.
@@ -578,8 +713,6 @@ class VulkanRenderer
     Kataglyphis::VulkanRendererInternals::BloomStage bloomStage;
     // ssao.slang's passes over the raster paths' depth; declared before the shared sets, which bind its occlusion.
     Kataglyphis::VulkanRendererInternals::SsaoStage ssaoStage;
-    // Points SSAO at the forward prepass's and the G-buffer's depth, after either was (re)created.
-    void bindSsaoDepths();
     // ssao.slang runs on a raster frame that shows SSAO or contact shadows.
     [[nodiscard]] bool ssaoRuns() const;
     // How far off a contact shadow's caster may stand this frame; 0 without them and without shadows.
@@ -587,6 +720,11 @@ class VulkanRenderer
 
     // Declared before the sky pass, whose sets name its table.
     Kataglyphis::ComputedSky computedSky;
+    // The cells the path tracer draws the frame's sky by, and the table it loads them from.
+    Kataglyphis::SkyCells skyCells;
+    Kataglyphis::UploadedTable skyCellsTable;
+    // After the frame's sky, sun and ambient light are in sceneUBO.
+    void followSkyCells(bool samplesSky);
     // Drawn inside the main stage, into the HDR target post reads.
     Kataglyphis::SkyBox skyBox;
     // Baked from skyBox's cube after its init and again on a shader reload, and from computedSky's table as it changes.
@@ -600,18 +738,8 @@ class VulkanRenderer
     Kataglyphis::Clouds clouds;
     // The share of the sun's light that reaches the fog, which the shared sets and the sky's bind.
     Kataglyphis::VulkanRendererInternals::FogStage fogStage;
-    // The depth the drawn path writes; the clouds' drawn-path set is rewritten only when it changes. Over SSAO's
-    // prepass the forward pass draws over that depth instead, and the clouds read it from their other set.
-    enum class CloudDepthSource : std::uint8_t { None, ForwardRaster, DeferredRaster, Traced };
-    CloudDepthSource boundCloudDepthSource{ CloudDepthSource::None };
-    [[nodiscard]] CloudDepthSource cloudDepthSourceForThisFrame() const;
-    [[nodiscard]] Kataglyphis::Clouds::DepthVariant cloudDepthVariantForThisFrame() const;
-    void bindCloudSceneDepth();
-    void bindCloudDrawnPathDepth();
-    void bindCloudPrepassDepth();
-    [[nodiscard]] bool handleCloudDepthSourceChange();
     // The depth this frame's scene was drawn with, in its layout after the main stage.
-    [[nodiscard]] std::pair<vk::ImageView, vk::ImageLayout> drawnSceneDepth();
+    [[nodiscard]] Kataglyphis::Clouds::SceneDepth drawnSceneDepth();
     Kataglyphis::CascadedShadowMap dirShadowMap;
     // Set at the end of reinitShadowMapForCurrentSettings(): a re-init leaves
     // every swapchain image but the next one drawFrame() acquires holding
@@ -666,6 +794,18 @@ class VulkanRenderer
     RenderStageRegistry renderStages;
 
     Kataglyphis::VulkanRendererInternals::ASManager asManager;
+    // Its stand-in on a device without ray tracing.
+    Kataglyphis::VulkanRendererInternals::ComputeBvh computeBvh;
+    // The glowing meshes the path tracer draws light from, whichever way its rays go.
+    Kataglyphis::VulkanRendererInternals::SceneEmitters sceneEmitters;
+    // Each mesh's first instance in what this frame's rays walk, by its place among the scene's; empty without one.
+    [[nodiscard]] std::vector<uint32_t> firstInstancesOfMeshes() const;
+    // Brings the image's tables to this frame and binds them; false when they could not be written.
+    [[nodiscard]] bool bindSceneEmitters(uint32_t image_index);
+    // Whether a ray can hit something, which a traced frame needs: a TLAS, or a model with a BVH.
+    [[nodiscard]] bool sceneTraceable() const;
+    // Builds the image's top level for the compute passes and binds it; false when it could not be built.
+    [[nodiscard]] bool bindTraceTopLevel(uint32_t image_index);
     VulkanBuffer objectDescriptionBuffer;
     // The scene's packed punctual lights; rebuilt with the object descriptions on every scene change.
     VulkanBuffer punctualLightBuffer;
@@ -685,6 +825,14 @@ class VulkanRenderer
     // image sets; see kataglyphis.vulkan.descriptor_set_group)
     DescriptorSetGroup sharedRenderDescriptors;
     void createSharedRenderDescriptorResources();
+    // Only where a draw brings its own textures (MaterialTextureIndexing::DrawSet): the layouts its passes name.
+    DescriptorSetGroup drawTextureLayout;
+    DescriptorSetGroup emptySetLayout;
+    void logDrawSetStageTextures() const;
+    // The sets a pass's pipeline layout names: the shared one, and those the pass or its draws bring.
+    [[nodiscard]] std::vector<vk::DescriptorSetLayout> materialPassLayouts() const;
+    [[nodiscard]] std::vector<vk::DescriptorSetLayout> deferredGeometryLayouts() const;
+    [[nodiscard]] std::vector<vk::DescriptorSetLayout> deferredLightingLayouts() const;
     void updateTexturesInSharedRenderDescriptorSet();
     void writeTexturesForImage(uint32_t image_index);
     void updateUBODescriptorSets();
@@ -703,17 +851,19 @@ class VulkanRenderer
     void create_post_descriptor_resources();
     void updatePostDescriptorSets();
     void writePostDescriptorsForImage(uint32_t image_index);
-    // Post's and the bloom's per-image cloud binding: the clouds' target, or the HDR target while they are off.
-    void writeCloudBindingsForImage(uint32_t image_index);
+    // The occlusion the lit passes scale their ambient light by, or white while SSAO does not run.
+    void writeOcclusionForImage(uint32_t image_index);
+    // What post, the bloom and the temporal stage bind for the clouds: their target, or the HDR one while they are off.
     [[nodiscard]] std::pair<vk::ImageView, vk::ImageLayout> cloudBinding();
 
     DescriptorSetGroup gbufferDescriptors;
     void create_gbuffer_descriptor_resources();
     void updateGBufferDescriptorSets();
+    void writeGBufferDescriptorsForImage(uint32_t image_index);
 
     DescriptorSetGroup raytracingDescriptors;
     void createRaytracingDescriptorResources();
-    // Every change those sets depend on (TLAS, raster mode, extent, image count) ends in updateAllDescriptorSets.
+    // Each change they depend on (TLAS, targets, image count) marks them stale or, after a drain, rewrites them all.
     void updateRaytracingDescriptorSets();
     void writeRaytracingDescriptorsForImage(uint32_t image_index);
 
@@ -738,6 +888,7 @@ class VulkanRenderer
 
     bool checkChangedFramebufferSize();
     bool device_lost_detected{ false };
+    bool closed_window{ false };
     bool fatal_frame_error{ false };
     // Frames dropped since the last submit; kMaxConsecutiveDroppedFrames of them end the run.
     uint32_t consecutive_dropped_frames{ 0 };

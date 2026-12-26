@@ -30,10 +30,13 @@ TEST(PushConstantRasterizerUnit, ObjectIndexFollowsTheMatrixAndIsCovered)
 {
     // model (64 bytes), then objectIndex: the shader derives the normal transform from model.
     EXPECT_EQ(offsetof(PushConstantRasterizer, objectIndex), 64U);
-    EXPECT_EQ(sizeof(PushConstantRasterizer), 68U);
-
-    // The layout pushes sizeof(PushConstantRasterizer) bytes, so objectIndex must fit inside it.
-    EXPECT_GE(sizeof(PushConstantRasterizer), offsetof(PushConstantRasterizer, objectIndex) + sizeof(unsigned int));
+    // The places' address is eight bytes wide, so it starts at a multiple of eight.
+    EXPECT_EQ(offsetof(PushConstantRasterizer, instanced), 68U);
+    EXPECT_EQ(offsetof(PushConstantRasterizer, instances), 72U);
+    EXPECT_EQ(offsetof(PushConstantRasterizer, draws), 80U);
+    EXPECT_EQ(offsetof(PushConstantRasterizer, firstTriangle), 88U);
+    // The matrix's alignment rounds it up from 92.
+    EXPECT_EQ(sizeof(PushConstantRasterizer), 96U);
 }
 
 TEST(PushConstantRasterizerUnit, FitsTheGuaranteedPushConstantBudget)
@@ -49,6 +52,8 @@ TEST(PushConstantRasterizerUnit, CarriesTheValuesItIsGiven)
     push.objectIndex = 7U;
 
     EXPECT_EQ(push.objectIndex, 7U);
+    EXPECT_EQ(push.instanced, 0U) << "a mesh is drawn once unless a draw names its places";
+    EXPECT_EQ(push.firstTriangle, 0U) << "a mesh is drawn whole unless a draw names a level of detail";
     EXPECT_FLOAT_EQ(push.model[0][0], 3.0F);
     EXPECT_NE(push.model, glm::mat4(1.0F));
 }
@@ -69,13 +74,16 @@ TEST(PushConstantPathTracingUnit, MatchesTheSlangTwinLayout)
     EXPECT_EQ(offsetof(PushConstantPathTracing, max_bounces), 52U);
     EXPECT_EQ(offsetof(PushConstantPathTracing, furnace_metallic), 56U);
     EXPECT_EQ(offsetof(PushConstantPathTracing, furnace_roughness), 60U);
-    EXPECT_EQ(offsetof(PushConstantPathTracing, trace_cloud_depth), 64U);
+    EXPECT_EQ(offsetof(PushConstantPathTracing, keeps_depth), 64U);
     EXPECT_EQ(offsetof(PushConstantPathTracing, sky_mode), 68U);
     EXPECT_EQ(offsetof(PushConstantPathTracing, skybox_yaw), 72U);
     EXPECT_EQ(offsetof(PushConstantPathTracing, clamp_sample), 76U);
     EXPECT_EQ(offsetof(PushConstantPathTracing, lens_radius), 80U);
     EXPECT_EQ(offsetof(PushConstantPathTracing, focus_distance), 84U);
-    EXPECT_GE(sizeof(PushConstantPathTracing), 88U);
+    EXPECT_EQ(offsetof(PushConstantPathTracing, denoise), 88U);
+    EXPECT_EQ(offsetof(PushConstantPathTracing, sky_table_edge), 92U);
+    EXPECT_EQ(offsetof(PushConstantPathTracing, emitter_places), 96U);
+    EXPECT_GE(sizeof(PushConstantPathTracing), 100U);
     EXPECT_LE(sizeof(PushConstantPathTracing), 128U);
 }
 
@@ -132,7 +140,9 @@ TEST(ObjMaterialLayoutUnit, MatchesTheSlangTwinScalarLayout)
     EXPECT_EQ(offsetof(ObjMaterial, occlusion_uv_transform_row0), 184U);
     EXPECT_EQ(offsetof(ObjMaterial, occlusion_uv_transform_row1), 196U);
     EXPECT_EQ(offsetof(ObjMaterial, dielectric), 208U);
-    EXPECT_EQ(sizeof(ObjMaterial), 224U);
+    EXPECT_EQ(offsetof(ObjMaterial, lobes), 224U);
+    EXPECT_EQ(offsetof(ObjMaterial, sheen), 240U);
+    EXPECT_EQ(sizeof(ObjMaterial), 256U);
 }
 
 // ObjMaterial is an aggregate, so only the member initializers carry its documented sentinels.
@@ -168,4 +178,6 @@ TEST(ObjMaterialLayoutUnit, ValueInitializedMaterialCarriesTheDocumentedSentinel
     EXPECT_EQ(m.occlusion_uv_transform_row0, glm::vec3(1.0F, 0.0F, 0.0F));
     EXPECT_EQ(m.occlusion_uv_transform_row1, glm::vec3(0.0F, 1.0F, 0.0F));
     EXPECT_EQ(m.dielectric, glm::vec4(0.04F, 0.04F, 0.04F, 1.0F));
+    EXPECT_EQ(m.lobes, glm::vec4(0.0F));
+    EXPECT_EQ(m.sheen, glm::vec4(0.0F));
 }

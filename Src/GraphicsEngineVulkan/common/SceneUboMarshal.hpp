@@ -124,6 +124,10 @@ inline void fillSceneUboAmbientMaps(VulkanRendererInternals::SceneUBO &ubo,
 inline void fillSceneUboCloudShadow(VulkanRendererInternals::SceneUBO &ubo, bool cloudsEnabled, bool shadowsEnabled)
 { ubo.cloudShadow = glm::vec4(cloudsEnabled && shadowsEnabled ? 1.0F : 0.0F, 0.0F, 0.0F, 0.0F); }
 
+// x: the debug view's value, 0 for the lit picture; y: how far its depth view reaches; zw are filler.
+inline void fillSceneUboDebugView(VulkanRendererInternals::SceneUBO &ubo, std::uint8_t view, float reach)
+{ ubo.debugView = glm::vec4(static_cast<float>(view), reach, 0.0F, 0.0F); }
+
 // Both .w are filler: shaders read only .xyz.
 inline void fillSceneUboCamera(VulkanRendererInternals::SceneUBO &ubo, glm::vec3 position, glm::vec3 direction)
 {

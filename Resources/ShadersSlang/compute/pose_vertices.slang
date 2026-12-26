@@ -34,12 +34,12 @@ struct PoseMatrix
 // Hand-mirrored by PushConstantPose.hpp; every address starts at the mesh's own first element.
 struct PushConstantPose
 {
-    uint64_t rig_vertices;
-    uint64_t rig_deltas;
-    uint64_t matrices;
-    uint64_t weights;
-    uint64_t vertices;
-    uint64_t last_positions;
+    RigVertex* rig_vertices;
+    RigDelta* rig_deltas;
+    PoseMatrix* matrices;
+    PoseWeight* weights;
+    Vertices* vertices;
+    float3* last_positions;
     uint vertex_count;
     uint weight_count;
     uint first_vertex; // of this dispatch: a mesh past one dispatch's reach takes several
@@ -49,7 +49,7 @@ struct PushConstantPose
 
 float4x4 pose_matrix(uint index)
 {
-    PoseMatrix m = ((PoseMatrix*)pc_pose.matrices)[index];
+    PoseMatrix m = pc_pose.matrices[index];
     return float4x4(m.rows[0], m.rows[1], m.rows[2], float4(0.0, 0.0, 0.0, 1.0));
 }
 
@@ -69,22 +69,22 @@ void pose_main(uint3 tid : SV_DispatchThreadID)
     uint index = pc_pose.first_vertex + tid.x;
     if (index >= pc_pose.vertex_count)
         return;
-    RigVertex vertex = ((RigVertex*)pc_pose.rig_vertices)[index];
+    RigVertex vertex = pc_pose.rig_vertices[index];
 
     // glTF morphs before it skins, normals and tangents by deltas of their own.
     for (uint i = 0u; i < pc_pose.weight_count; i++)
     {
-        PoseWeight morph = ((PoseWeight*)pc_pose.weights)[i];
-        RigDelta delta = ((RigDelta*)pc_pose.rig_deltas)[morph.target * pc_pose.vertex_count + index];
+        PoseWeight morph = pc_pose.weights[i];
+        RigDelta delta = pc_pose.rig_deltas[morph.target * pc_pose.vertex_count + index];
         vertex.position += morph.weight * delta.position;
         vertex.normal += morph.weight * delta.normal;
         vertex.tangent.xyz += morph.weight * delta.tangent;
     }
 
     float4x4 model = vertex_matrix(vertex);
-    Vertices* posed = (Vertices*)pc_pose.vertices;
+    Vertices* posed = pc_pose.vertices;
     // For the motion picture, before the new pose takes its place.
-    ((float3*)pc_pose.last_positions)[index] = posed->v[index].position;
+    pc_pose.last_positions[index] = posed->v[index].position;
     posed->v[index].position = mul(model, float4(vertex.position, 1.0)).xyz;
     posed->v[index].normal = posed_normal((float3x3)model, vertex.normal);
     posed->v[index].tangent = posed_tangent((float3x3)model, vertex.tangent);

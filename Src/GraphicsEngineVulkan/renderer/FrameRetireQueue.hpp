@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <memory>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -30,6 +31,9 @@ class FrameSerials
         if (slot < slotSerials.size()) { slotSerials[slot] = submittedSerial; }
         return submittedSerial;
     }
+
+    /// The serial of a submit between two frames, without a fence: the next frame's fence covers it.
+    std::uint64_t markUnfenced() { return ++submittedSerial; }
 
     /// `slot`'s fence was seen signaled.
     void markSlotComplete(std::size_t slot)
@@ -93,5 +97,15 @@ class FrameRetireQueue
     // Serials only grow, so the front is always the oldest.
     std::deque<Entry> entries;
 };
+
+/// Takes the release of what a resize or a switch replaced, and runs it once no frame in flight reads that any more.
+using RetireSink = std::function<void(std::function<void()>)>;
+
+/// Hands `owner` to `sink`: its destructor is the release. Without a sink it goes at once.
+template<typename Owner> void retireInto(const RetireSink &sink, Owner owner)
+{
+    if (!sink) { return; }
+    sink([held = std::make_shared<Owner>(std::move(owner))]() mutable { held.reset(); });
+}
 
 }// namespace Kataglyphis

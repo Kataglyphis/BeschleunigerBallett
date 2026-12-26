@@ -65,8 +65,10 @@ emit, so sharing goes through Slang's module system, not textual `#include`:
   `third_party/OxidANT/shaders/forward/forward_lighting.slang` is the WebGPU forward and G-buffer lighting.
   `third_party/OxidANT/shaders/forward/frame_sun.slang` is the frame, cascades and clouds it shares with the fog's
   volume. The compute tracers have `third_party/OxidANT/shaders/tracer/bvh_traverse.slang` and
-  `third_party/OxidANT/shaders/tracer/trace_shading.slang`. Slang finds them in the importer's own directory. They
-  compile to WGSL only, and the reachable-function gate follows those imports as it does `common/`.
+  `third_party/OxidANT/shaders/tracer/trace_shading.slang`. They compile to WGSL only.
+  `Resources/ShadersSlang/raytracing/ray_traced.slang` is the light of this engine's ray-traced mode, for the closest-hit
+  shader and the compute pass, SPIR-V only. Slang finds them in the importer's own directory, and the reachable-function
+  gate follows those imports as it does `common/`.
 
 ## What is wired today
 
@@ -86,7 +88,10 @@ tonemap: the C++ engine compiles only its `fs_main`, behind `post.slang`'s
 bytes). `third_party/OxidANT/shaders/histogram/histogram.slang` is auto exposure: the C++ engine dispatches its three kernels as they are,
 over the same two-float exposure buffer `post.slang` reads, and `third_party/OxidANT/shaders/bloom/bloom.slang` is bloom, whose three fragment
 entries the C++ engine compiles behind `post.slang`'s vertex, as `third_party/OxidANT/shaders/ssao/ssao.slang`'s occlusion and blur
-and `third_party/OxidANT/shaders/taa/taa.slang`'s two resolves, of the scene alone and under its clouds.
+and `third_party/OxidANT/shaders/taa/taa.slang`'s four resolves.
+Two read the scene alone and two read it under its clouds. One of each pair reads MSAA samples.
+`third_party/OxidANT/shaders/depth_resolve/depth_resolve.slang`'s fragment runs behind the same vertex while the forward
+path multisamples; its SPIR-V row is this repository's.
 `third_party/OxidANT/shaders/motion/motion.slang`'s fragment shades the motion picture behind
 `Resources/ShadersSlang/motion/moved_mesh.slang`'s vertices, which the C++ engine has posed already
 ([`post-processing.md`](post-processing.md)). Every other source compiles to one target. `third_party/OxidANT/shaders/tonemap/tonemap.slang` (WGSL) and `Resources/ShadersSlang/post/post.slang` (SPIR-V) look
@@ -105,9 +110,13 @@ tonemap shader.
 | `Resources/ShadersSlang/compute/fog_volume_pass.slang` | spirv |
 | `Resources/ShadersSlang/compute/noise_volume.slang` | spirv |
 | `Resources/ShadersSlang/compute/pose_vertices.slang` | spirv |
+| `Resources/ShadersSlang/culling/hi_z_build.slang` | spirv |
+| `Resources/ShadersSlang/culling/occlusion_cull.slang` | spirv |
 | `Resources/ShadersSlang/deferred/deferred.slang` | spirv |
+| `Resources/ShadersSlang/deferred/deferred_draw_textures.slang` | spirv |
 | `Resources/ShadersSlang/deferred/deferred_uniform_index.slang` | spirv |
-| `third_party/OxidANT/shaders/depth_resolve/depth_resolve.slang` | wgsl |
+| `third_party/OxidANT/shaders/debug_lines/debug_lines.slang` | both |
+| `third_party/OxidANT/shaders/depth_resolve/depth_resolve.slang` | both |
 | `third_party/OxidANT/shaders/draw_cull/draw_cull.slang` | wgsl |
 | `third_party/OxidANT/shaders/forward/fog_volume.slang` | wgsl |
 | `third_party/OxidANT/shaders/forward/forward.slang` | wgsl |
@@ -119,13 +128,19 @@ tonemap shader.
 | `third_party/OxidANT/shaders/motion/motion.slang` | both |
 | `Resources/ShadersSlang/motion/moved_mesh.slang` | spirv |
 | `third_party/OxidANT/shaders/occlusion_bbox/occlusion_bbox.slang` | wgsl |
+| `third_party/OxidANT/shaders/outline/outline.slang` | wgsl |
 | `Resources/ShadersSlang/path_tracing/denoise_show.slang` | spirv |
 | `Resources/ShadersSlang/path_tracing/path_tracing.slang` | spirv |
+| `Resources/ShadersSlang/path_tracing/path_tracing_bvh.slang` | spirv |
 | `Resources/ShadersSlang/post/post.slang` | spirv |
 | `Resources/ShadersSlang/rasterizer/rasterizer.slang` | spirv |
+| `Resources/ShadersSlang/rasterizer/rasterizer_draw_textures.slang` | spirv |
 | `Resources/ShadersSlang/rasterizer/rasterizer_uniform_index.slang` | spirv |
 | `Resources/ShadersSlang/rasterizer/shadows/shadow_map.slang` | spirv |
+| `Resources/ShadersSlang/rasterizer/shadows/shadow_map_draw_textures.slang` | spirv |
 | `Resources/ShadersSlang/rasterizer/shadows/shadow_map_uniform_index.slang` | spirv |
+| `Resources/ShadersSlang/raytracing/ray_query_occlusion.slang` | spirv |
+| `Resources/ShadersSlang/raytracing/ray_traced_bvh.slang` | spirv |
 | `Resources/ShadersSlang/raytracing/raytrace.rahit.slang` | spirv |
 | `Resources/ShadersSlang/raytracing/raytrace.rchit.slang` | spirv |
 | `Resources/ShadersSlang/raytracing/raytrace.rgen.slang` | spirv |
@@ -137,6 +152,8 @@ tonemap shader.
 | `third_party/OxidANT/shaders/tex_quad/tex_quad.slang` | wgsl |
 | `third_party/OxidANT/shaders/tonemap/tonemap.slang` | wgsl |
 | `third_party/OxidANT/shaders/tracer/denoise_passes.slang` | both |
+| `third_party/OxidANT/shaders/tracer/occlusion_passes.slang` | both |
+| `third_party/OxidANT/shaders/tracer/occlusion_rays.slang` | wgsl |
 | `third_party/OxidANT/shaders/tracer/trace_debug.slang` | wgsl |
 | `third_party/OxidANT/shaders/tracer/trace_resolve.slang` | wgsl |
 | `third_party/OxidANT/shaders/tracer/traced.slang` | wgsl |
@@ -185,10 +202,15 @@ so a module that only its vector kernel imports still shows both targets.
 | `Resources/ShadersSlang/common/alpha_test.slang` | spirv |
 | `third_party/OxidANT/shaders/common/ambient.slang` | both |
 | `Resources/ShadersSlang/common/ambient_maps.slang` | spirv |
+| `third_party/OxidANT/shaders/common/anisotropy.slang` | both |
 | `Resources/ShadersSlang/common/base_color.slang` | spirv |
+| `third_party/OxidANT/shaders/common/blend_chance.slang` | both |
 | `third_party/OxidANT/shaders/common/bloom_filter.slang` | both |
+| `third_party/OxidANT/shaders/common/box_cull.slang` | both |
 | `third_party/OxidANT/shaders/common/brdf.slang` | both |
 | `third_party/OxidANT/shaders/common/brdf_energy_fit.slang` | both |
+| `Resources/ShadersSlang/common/bvh_rays.slang` | spirv |
+| `third_party/OxidANT/shaders/common/bvh_walk.slang` | both |
 | `third_party/OxidANT/shaders/common/camera_ray.slang` | both |
 | `third_party/OxidANT/shaders/common/cascade_visibility.slang` | both |
 | `Resources/ShadersSlang/common/cascaded_shadow.slang` | spirv |
@@ -196,12 +218,14 @@ so a module that only its vector kernel imports still shows both targets.
 | `Resources/ShadersSlang/common/cloud_shadow_map.slang` | spirv |
 | `third_party/OxidANT/shaders/common/cloud_upsample.slang` | both |
 | `third_party/OxidANT/shaders/common/color_lut.slang` | both |
-| `third_party/OxidANT/shaders/common/sky_visibility.slang` | both |
 | `third_party/OxidANT/shaders/common/constants.slang` | both |
 | `third_party/OxidANT/shaders/common/contact_shadow.slang` | both |
+| `Resources/ShadersSlang/common/culled_draw.slang` | spirv |
+| `third_party/OxidANT/shaders/common/debug_view.slang` | both |
 | `third_party/OxidANT/shaders/common/denoise.slang` | both |
 | `third_party/OxidANT/shaders/common/drawn_sky.slang` | both |
 | `Resources/ShadersSlang/common/emission.slang` | spirv |
+| `third_party/OxidANT/shaders/common/emitters.slang` | both |
 | `third_party/OxidANT/shaders/common/exposure.slang` | both |
 | `third_party/OxidANT/shaders/common/fog.slang` | both |
 | `third_party/OxidANT/shaders/common/fullscreen.slang` | both |
@@ -210,29 +234,41 @@ so a module that only its vector kernel imports still shows both targets.
 | `third_party/OxidANT/shaders/common/gtao.slang` | both |
 | `third_party/OxidANT/shaders/common/hdr_display.slang` | both |
 | `third_party/OxidANT/shaders/common/hdr_safe.slang` | both |
+| `third_party/OxidANT/shaders/common/layered_bounce.slang` | both |
+| `third_party/OxidANT/shaders/common/layered_brdf.slang` | both |
 | `third_party/OxidANT/shaders/common/light_tiles.slang` | both |
 | `third_party/OxidANT/shaders/common/limits.slang` | both |
 | `Resources/ShadersSlang/common/material_fetch.slang` | spirv |
 | `Resources/ShadersSlang/common/material_rules.slang` | spirv |
 | `Resources/ShadersSlang/common/material_textures.slang` | spirv |
+| `Resources/ShadersSlang/common/mesh_instances.slang` | spirv |
 | `third_party/OxidANT/shaders/common/motion_picture.slang` | both |
 | `third_party/OxidANT/shaders/common/noise.slang` | both |
 | `third_party/OxidANT/shaders/common/path_estimator.slang` | both |
 | `third_party/OxidANT/shaders/common/path_integrator.slang` | both |
 | `third_party/OxidANT/shaders/common/photo_sky.slang` | both |
 | `third_party/OxidANT/shaders/common/punctual_light.slang` | both |
-| `third_party/OxidANT/shaders/common/punctual_shadow.slang` | both |
 | `Resources/ShadersSlang/common/punctual_lights.slang` | spirv |
+| `third_party/OxidANT/shaders/common/punctual_shadow.slang` | both |
 | `Resources/ShadersSlang/common/push_constants.slang` | spirv |
 | `Resources/ShadersSlang/common/raster_geometry.slang` | spirv |
+| `third_party/OxidANT/shaders/common/ray_cone.slang` | both |
+| `Resources/ShadersSlang/common/ray_queries.slang` | spirv |
+| `Resources/ShadersSlang/common/ray_traversal.slang` | spirv |
+| `Resources/ShadersSlang/common/scene_debug.slang` | spirv |
 | `third_party/OxidANT/shaders/common/scene_depth.slang` | both |
+| `Resources/ShadersSlang/common/scene_emitters.slang` | spirv |
 | `Resources/ShadersSlang/common/scene_fog.slang` | spirv |
 | `Resources/ShadersSlang/common/scene_types.slang` | spirv |
 | `Resources/ShadersSlang/common/screen_occlusion.slang` | spirv |
-| `Resources/ShadersSlang/common/shared_constants.slang` | spirv |
 | `third_party/OxidANT/shaders/common/shadow_pcf.slang` | both |
+| `Resources/ShadersSlang/common/shared_constants.slang` | spirv |
+| `third_party/OxidANT/shaders/common/sheen.slang` | both |
+| `third_party/OxidANT/shaders/common/skin_stream.slang` | both |
 | `third_party/OxidANT/shaders/common/sky_model.slang` | both |
+| `third_party/OxidANT/shaders/common/sky_table.slang` | both |
 | `third_party/OxidANT/shaders/common/sky_view.slang` | both |
+| `third_party/OxidANT/shaders/common/sky_visibility.slang` | both |
 | `third_party/OxidANT/shaders/common/soft_shadow.slang` | both |
 | `third_party/OxidANT/shaders/common/specular_aa.slang` | both |
 | `third_party/OxidANT/shaders/common/sun_disk.slang` | both |
@@ -243,6 +279,7 @@ so a module that only its vector kernel imports still shows both targets.
 | `third_party/OxidANT/shaders/common/tonemappers.slang` | both |
 | `third_party/OxidANT/shaders/common/trace_constants.slang` | both |
 | `Resources/ShadersSlang/common/traced_hit.slang` | spirv |
+| `third_party/OxidANT/shaders/common/traced_occlusion.slang` | both |
 | `Resources/ShadersSlang/common/uv1_slots.slang` | spirv |
 | `third_party/OxidANT/shaders/common/vertex_pose.slang` | both |
 | `third_party/OxidANT/shaders/common/volumetric_clouds.slang` | both |
@@ -264,8 +301,9 @@ and `Vertex`.
 | UV sets beyond TEXCOORD_0 | `uv_set_mask`'s five bits become `ObjMaterial::uv1SlotMask`; `TEXCOORD_1` lands in `Vertex::texture_coords1` (a copy of TEXCOORD_0 when absent) | `uv_set_bit` reads each slot's `texCoord`, which `KHR_texture_transform`'s `texCoord` overrides, into `uv_set_mask`; TEXCOORD_2+ warns and samples TEXCOORD_0; `tangent_uv_set` follows the normal texture | Parity for the five slots both read, the shadow passes included (C++'s `shadow_map.slang` takes TEXCOORD_1 at location 5). |
 | `KHR_materials_unlit` | the flat material's `unlit` becomes `ObjMaterial::unlit`, honoured in all four shading paths (`rasterizer.slang`, `deferred.slang`, `raytrace.rchit.slang`, `path_tracing.slang`) | reads `material.unlit()` into `CpuMaterial::unlit` | Parity: both loaders and every shading path on both sides treat the extension identically. |
 | `occlusionTexture` + `occlusionStrength` | the flat material carries it as a linear slot with its strength and transform (`ObjMaterial::occlusionTextureID`, `occlusionStrength`, `occlusion_uv_transform_row0`/`_row1`, uv1 bit 4); `resolved_occlusion()` scales the ambient term only, in forward, in deferred (through the G-buffer's albedo alpha) and in `raytrace.rchit.slang` | reads `occlusion_texture()`/`occlusion_strength` into `CpuMaterial::occlusion_texture`/`occlusion_strength` | Parity: both take `gltf_material.slang`'s `material_occlusion()` and scale `ambient.slang`'s `sky_ambient()` by it; neither path tracer reads it, as both gather their indirect light. |
+| `KHR_materials_clearcoat`, `_sheen`, `_anisotropy` | the flat material's rows become `ObjMaterial::lobes` and `sheen`; `traced_hit.slang` and `rasterizer.slang` make them `surface_lighting.slang`'s `SurfaceLayers`. Deferred lights such a mesh as a plain one, then draws it again with forward's shader where it is in front | reads the three extensions into `CpuMaterial::layers`; deferred draws it again too | Parity: `layered_brdf.slang` shades them in all modes of both renderers. Neither reads the extensions' textures. |
 | Per-slot `KHR_texture_transform` | the flat material gives every slot its own transform (`uv_transform_row0`/`_row1`, `normal_uv_transform_row0`/`_row1`, `metallic_roughness_uv_transform_row0`/`_row1`, `emissive_uv_transform_row0`/`_row1`, `occlusion_uv_transform_row0`/`_row1`) | the same five slots | Parity. |
-| `alphaMode` `BLEND` | the flat model sets `ObjMaterial::alphaMode` to `ALPHA_BLEND` and `MeshRange::alphaBlended`; forward and deferred skip the mesh, then draw it last, farthest first by its bounds centre's distance to the eye, src-alpha blended with depth test on and writes off (deferred shades it forward after the lighting pass); the tracers render it opaque | `AlphaMode::Blend` drives the same sorted pass (the `alpha_blend` primitive flag and its distance sort), forward and deferred; the tracer carries `ALPHA_BLEND` but shades it opaque too | Parity in raster. Neither renderer sorts within a mesh, so a self-overlapping BLEND mesh composites in index order. |
+| `alphaMode` `BLEND` | the flat model sets `ObjMaterial::alphaMode` to `ALPHA_BLEND` and `MeshRange::alphaBlended`; forward and deferred skip the mesh, then draw it last, farthest first by its bounds centre's distance to the eye, src-alpha blended with depth test on and writes off (deferred shades it forward after the lighting pass); a traced ray passes it by `blend_chance.slang` ([Path Tracing](path-tracing.md#glass)) | `AlphaMode::Blend` drives the same sorted pass (the `alpha_blend` primitive flag and its distance sort), forward and deferred; the tracer passes it by the same module | Parity in all modes. Neither renderer sorts within a mesh, so raster composites a self-overlapping BLEND mesh in index order, and the tracers by distance. |
 | Roughness default when `Pr` is unauthored (OBJ path) | OxidANT's one OBJ reader (`kataglyphis_assets::obj`, `material.rs`) sets `ObjMaterial::roughness` from `Ns` through `roughness_factor()`'s `sqrt(2/(Ns+2))` curve, clamped `[0.045, 1.0]`; without `Pr` and `Ns` it is 1 (owner, 2026-11-19) | the same reader, through the glTF it writes | Parity: one rule for both renderers. |
 | `map_d` (OBJ per-texel opacity map) | the reader's flat model hands `map_d` over as its own linear slot, `ObjMaterial::alphaTextureID`, a `MASK` cut-out at `alphaCutoff = 0.5`, honoured in `rasterizer.slang`, `deferred.slang`, `shadow_map.slang` and `Resources/ShadersSlang/common/alpha_test.slang` | the in-memory GLB the native app opens an OBJ through (`obj::obj_to_glb`, `apply_masks`) composites the mask's red channel into the base colour's alpha and emits `alphaMode: MASK` at the same 0.5 cutoff | Parity in what is cut; C++ samples the mask at its own resolution, Rust resizes it to the base colour's. |
 
@@ -287,42 +325,44 @@ being rediscovered one field at a time:
 - `metallic` and `roughness` are a full factor-or-texture read on all four paths.
 - `shininess` is only reachable through `roughness_factor()`'s
   negative-`roughness` fallback ("(fallback)" in its row).
-- `dissolve` is read only inside `material_masked_out()`, so a path with no MASK
-  alpha test of its own (`raytrace.rchit.slang`, `path_tracing.slang`'s own
-  shading; their MASK test runs earlier, in `alpha_test.slang`'s
-  `ray_hit_masked_out()`) never touches it.
+- `dissolve` is read only inside `material_masked_out()` and `blend_coverage()`. A
+  traced path has no alpha test of its own: that runs earlier, in `alpha_test.slang`'s
+  `alpha_lets_through()`. Only `raytrace.rchit.slang` reads it again, to lay
+  one BLEND surface over the next.
 
 | Member | `rasterizer.slang` | `deferred.slang` | `raytrace.rchit.slang` | `path_tracing.slang` | `shadow_map.slang` / `alpha_test.slang` |
 | --- | --- | --- | --- | --- | --- |
 | `diffuse` | `material.diffuse` (untextured) / `base_color()` (textured) | `material.diffuse` (untextured) / `base_color()` (textured) | `material.diffuse` (untextured) / `base_color()` (textured) | `material.diffuse` (untextured) / `base_color()` (textured) | not read — alpha testing only discards a fragment, never shades a colour |
-| `emission` | `resolved_emission()` | `resolved_emission()` | `resolved_emission_lod0()` | `resolved_emission_lod0()` (skipped in furnace-test mode) | not read — no lighting |
-| `shininess` | `resolved_metallic_roughness()` (fallback) | `resolved_metallic_roughness()` (fallback) | `resolved_metallic_roughness_lod0()` (fallback) | `resolved_metallic_roughness_lod0()` (fallback) | not read — no lighting |
-| `dissolve` | `material_masked_out()` | `material_masked_out()` | not read — the MASK cut-out for ray-traced hits runs in the any-hit shader (`raytrace.rahit.slang`, via `alpha_test.slang`) | not read — candidates are alpha-tested earlier, by `alpha_test.slang`'s `ray_hit_masked_out()` | `material_masked_out()` |
+| `emission` | `resolved_emission()` | `resolved_emission()` | `resolved_emission_over()` | `resolved_emission_over()` (skipped in furnace-test mode) | not read — no lighting |
+| `shininess` | `resolved_metallic_roughness()` (fallback) | `resolved_metallic_roughness()` (fallback) | `resolved_metallic_roughness_over()` (fallback) | `resolved_metallic_roughness_over()` (fallback) | not read — no lighting |
+| `dissolve` | `material_masked_out()` | `material_masked_out()` | `blend_coverage()`; the MASK cut-out runs in the any-hit shader (`raytrace.rahit.slang`, via `alpha_test.slang`) | not read — candidates are alpha-tested earlier, by `alpha_test.slang`'s `alpha_lets_through()` | `material_masked_out()` / `blend_coverage()` |
 | `textureID` | `material.textureID` | `material.textureID` | `material.textureID` | `material.textureID` | `material.textureID` |
 | `alphaCutoff` | `material_masked_out()` | `material_masked_out()` | not read — see `dissolve` | not read — see `dissolve` | `material_masked_out()` |
-| `uv_transform_row0` | `base_color_uv()` | `base_color_uv()` | `base_color_uv()` | `base_color_uv()` | `base_color_uv()` |
-| `uv_transform_row1` | `base_color_uv()` | `base_color_uv()` | `base_color_uv()` | `base_color_uv()` | `base_color_uv()` |
-| `metallic` | `resolved_metallic_roughness()` | `resolved_metallic_roughness()` | `resolved_metallic_roughness_lod0()` | `resolved_metallic_roughness_lod0()` | not read — no lighting |
-| `roughness` | `resolved_metallic_roughness()` | `resolved_metallic_roughness()` | `resolved_metallic_roughness_lod0()` | `resolved_metallic_roughness_lod0()` | not read — no lighting |
-| `emissiveTextureID` | `resolved_emission()` | `resolved_emission()` | `resolved_emission_lod0()` | `resolved_emission_lod0()` | not read — no lighting |
-| `normalTextureID` | `resolved_normal()` | `resolved_normal()` | `material.normalTextureID` (outer guard) / `resolved_normal_lod0()` | `material.normalTextureID` (outer guard) / `resolved_normal_lod0()` | not read — no normal mapping |
-| `normalScale` | `resolved_normal()` | `resolved_normal()` | `resolved_normal_lod0()` | `resolved_normal_lod0()` | not read — no normal mapping |
-| `metallicRoughnessTextureID` | `resolved_metallic_roughness()` | `resolved_metallic_roughness()` | `resolved_metallic_roughness_lod0()` | `resolved_metallic_roughness_lod0()` | not read — no lighting |
-| `normal_uv_transform_row0` | `resolved_normal()` | `resolved_normal()` | `resolved_normal_lod0()` | `resolved_normal_lod0()` | not read — no normal mapping |
-| `normal_uv_transform_row1` | `resolved_normal()` | `resolved_normal()` | `resolved_normal_lod0()` | `resolved_normal_lod0()` | not read — no normal mapping |
-| `metallic_roughness_uv_transform_row0` | `resolved_metallic_roughness()` | `resolved_metallic_roughness()` | `resolved_metallic_roughness_lod0()` | `resolved_metallic_roughness_lod0()` | not read — no lighting |
-| `metallic_roughness_uv_transform_row1` | `resolved_metallic_roughness()` | `resolved_metallic_roughness()` | `resolved_metallic_roughness_lod0()` | `resolved_metallic_roughness_lod0()` | not read — no lighting |
-| `emissive_uv_transform_row0` | `resolved_emission()` | `resolved_emission()` | `resolved_emission_lod0()` | `resolved_emission_lod0()` | not read — no lighting |
-| `emissive_uv_transform_row1` | `resolved_emission()` | `resolved_emission()` | `resolved_emission_lod0()` | `resolved_emission_lod0()` | not read — no lighting |
+| `uv_transform_row0` | `sample_base_color()` | `sample_base_color()` | `base_color_uv()` | `base_color_uv()` | `sample_base_color()` |
+| `uv_transform_row1` | `sample_base_color()` | `sample_base_color()` | `base_color_uv()` | `base_color_uv()` | `sample_base_color()` |
+| `metallic` | `resolved_metallic_roughness()` | `resolved_metallic_roughness()` | `resolved_metallic_roughness_over()` | `resolved_metallic_roughness_over()` | not read — no lighting |
+| `roughness` | `resolved_metallic_roughness()` | `resolved_metallic_roughness()` | `resolved_metallic_roughness_over()` | `resolved_metallic_roughness_over()` | not read — no lighting |
+| `emissiveTextureID` | `resolved_emission()` | `resolved_emission()` | `resolved_emission_over()` | `resolved_emission_over()` | not read — no lighting |
+| `normalTextureID` | `resolved_normal()` | `resolved_normal()` | `material.normalTextureID` (outer guard) / `resolved_normal_over()` | `material.normalTextureID` (outer guard) / `resolved_normal_over()` | not read — no normal mapping |
+| `normalScale` | `resolved_normal()` | `resolved_normal()` | `resolved_normal_over()` | `resolved_normal_over()` | not read — no normal mapping |
+| `metallicRoughnessTextureID` | `resolved_metallic_roughness()` | `resolved_metallic_roughness()` | `resolved_metallic_roughness_over()` | `resolved_metallic_roughness_over()` | not read — no lighting |
+| `normal_uv_transform_row0` | `resolved_normal()` | `resolved_normal()` | `resolved_normal_over()` | `resolved_normal_over()` | not read — no normal mapping |
+| `normal_uv_transform_row1` | `resolved_normal()` | `resolved_normal()` | `resolved_normal_over()` | `resolved_normal_over()` | not read — no normal mapping |
+| `metallic_roughness_uv_transform_row0` | `resolved_metallic_roughness()` | `resolved_metallic_roughness()` | `resolved_metallic_roughness_over()` | `resolved_metallic_roughness_over()` | not read — no lighting |
+| `metallic_roughness_uv_transform_row1` | `resolved_metallic_roughness()` | `resolved_metallic_roughness()` | `resolved_metallic_roughness_over()` | `resolved_metallic_roughness_over()` | not read — no lighting |
+| `emissive_uv_transform_row0` | `resolved_emission()` | `resolved_emission()` | `resolved_emission_over()` | `resolved_emission_over()` | not read — no lighting |
+| `emissive_uv_transform_row1` | `resolved_emission()` | `resolved_emission()` | `resolved_emission_over()` | `resolved_emission_over()` | not read — no lighting |
 | `unlit` | `material.unlit` | `material.unlit` | `material.unlit` | `material.unlit` | not read — MASK alpha testing runs regardless of `unlit` |
 | `alphaTextureID` | `material.alphaTextureID` | `material.alphaTextureID` | not read — see `dissolve` | not read — see `dissolve` | `material.alphaTextureID` |
-| `uv1SlotMask` | `base_color_uv()` / the per-slot accessors, through `slot_uv()` | `base_color_uv()` / the per-slot accessors, through `slot_uv()` | `base_color_uv()` / the `_lod0` accessors, through `slot_uv()` | `base_color_uv()` / the `_lod0` accessors, through `slot_uv()` | `base_color_uv()` |
-| `alphaMode` | `material_masked_out()` / `blend_coverage()` (the output alpha the transparent pass blends by) | `material_masked_out()`; a BLEND mesh skips the G-buffer and is shaded by `rasterizer.slang` after the lighting pass | not read — see `dissolve`; BLEND renders opaque in ray tracing | not read — see `dissolve`; BLEND renders opaque in path tracing | `material.alphaMode` (outer guard) / `material_masked_out()` |
-| `occlusionTextureID` | `resolved_occlusion()` | `resolved_occlusion()` into the G-buffer's albedo alpha | `resolved_occlusion_lod0()` | not read — the path tracer gathers its own indirect light | not read — no lighting |
-| `occlusionStrength` | `resolved_occlusion()` | `resolved_occlusion()` | `resolved_occlusion_lod0()` | not read — see `occlusionTextureID` | not read — no lighting |
-| `occlusion_uv_transform_row0` | `resolved_occlusion()` | `resolved_occlusion()` | `resolved_occlusion_lod0()` | not read — see `occlusionTextureID` | not read — no lighting |
-| `occlusion_uv_transform_row1` | `resolved_occlusion()` | `resolved_occlusion()` | `resolved_occlusion_lod0()` | not read — see `occlusionTextureID` | not read — no lighting |
+| `uv1SlotMask` | `base_color_uv()` / the per-slot accessors, through `slot_uv()` | `base_color_uv()` / the per-slot accessors, through `slot_uv()` | `base_color_uv()` / the `_over` accessors, through `slot_uv()` | `base_color_uv()` / the `_over` accessors, through `slot_uv()` | `base_color_uv()` |
+| `alphaMode` | `material_masked_out()` / `blend_coverage()` (the output alpha the transparent pass blends by) | `material_masked_out()`; a BLEND mesh skips the G-buffer and is shaded by `rasterizer.slang` after the lighting pass | `blend_coverage()`, how much the surface covers of the next one | not read — see `dissolve`; a path meets a BLEND surface by chance and then shades it whole | `material.alphaMode` (outer guard) / `material_masked_out()` / `blend_coverage()` |
+| `occlusionTextureID` | `resolved_occlusion()` | `resolved_occlusion()` into the G-buffer's albedo alpha | `resolved_occlusion_over()` | not read — the path tracer gathers its own indirect light | not read — no lighting |
+| `occlusionStrength` | `resolved_occlusion()` | `resolved_occlusion()` | `resolved_occlusion_over()` | not read — see `occlusionTextureID` | not read — no lighting |
+| `occlusion_uv_transform_row0` | `resolved_occlusion()` | `resolved_occlusion()` | `resolved_occlusion_over()` | not read — see `occlusionTextureID` | not read — no lighting |
+| `occlusion_uv_transform_row1` | `resolved_occlusion()` | `resolved_occlusion()` | `resolved_occlusion_over()` | not read — see `occlusionTextureID` | not read — no lighting |
 | `dielectric` | `material.dielectric` | `material.dielectric`, over the G-buffer's fourth target | `material.dielectric` | `material.dielectric` | not read — no lighting |
+| `lobes` | `material_layers()` | not read — the G-buffer is full, so `rasterizer.slang` draws a mesh with layers again after the lighting pass | `material_layers()` | `material_layers()` | not read — no lighting |
+| `sheen` | `material_layers()` | not read — see `lobes` | `material_layers()` | `material_layers()` | not read — no lighting |
 
 ## Beyond shaders
 

@@ -24,6 +24,15 @@
       ]
     },
     {
+      "_comment": "OxidANT's depth resolve behind post's vertex, for the multisampled forward pass.",
+      "file": "depth_resolve/depth_resolve.slang",
+      "entry": "fs_main",
+      "stage": "fragment",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
       "_comment": "Vulkan ray tracing shaders (SPIR-V only \u2014 WebGPU has no RT pipeline).",
       "file": "raytracing/raytrace.rmiss.slang",
       "entry": "rmiss_main",
@@ -65,8 +74,26 @@
       ]
     },
     {
+      "_comment": "The ray-traced mode over OxidANT's BVH, for a device without the ray-tracing pipeline (SPIR-V only).",
+      "file": "raytracing/ray_traced_bvh.slang",
+      "entry": "ray_traced_bvh_main",
+      "stage": "compute",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
       "_comment": "Path tracing compute kernel (ray query, SPIR-V only).",
       "file": "path_tracing/path_tracing.slang",
+      "entry": "path_tracing_main",
+      "stage": "compute",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "_comment": "The same over OxidANT's BVH, for a device without ray queries.",
+      "file": "path_tracing/path_tracing_bvh.slang",
       "entry": "path_tracing_main",
       "stage": "compute",
       "targets": [
@@ -77,6 +104,15 @@
       "_comment": "The denoised picture, behind OxidANT's tracer/denoise_passes.slang (SPIR-V only).",
       "file": "path_tracing/denoise_show.slang",
       "entry": "denoise_show_main",
+      "stage": "compute",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "_comment": "The rays of the traced shadows and occlusion, before OxidANT's tracer/occlusion_passes.slang (SPIR-V only).",
+      "file": "raytracing/ray_query_occlusion.slang",
+      "entry": "occlusion_rays_main",
       "stage": "compute",
       "targets": [
         "spirv"
@@ -146,6 +182,50 @@
       ]
     },
     {
+      "_comment": "One level of the depth pyramid that OxidANT's box_cull.slang reads (SPIR-V only).",
+      "file": "culling/hi_z_build.slang",
+      "entry": "hi_z_main",
+      "stage": "compute",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "_comment": "Its finest level over a multisampled depth buffer (SPIR-V only).",
+      "file": "culling/hi_z_build.slang",
+      "entry": "hi_z_samples_main",
+      "stage": "compute",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "_comment": "Which draws of the raster passes run, before and after the pyramid (SPIR-V only).",
+      "file": "culling/occlusion_cull.slang",
+      "entry": "early_main",
+      "stage": "compute",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "file": "culling/occlusion_cull.slang",
+      "entry": "late_main",
+      "stage": "compute",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "_comment": "And after the pyramid of a second pass that has more samples a pixel (SPIR-V only).",
+      "file": "culling/occlusion_cull.slang",
+      "entry": "rest_main",
+      "stage": "compute",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
       "_comment": "Forward rasterizer (SPIR-V only).",
       "file": "rasterizer/rasterizer.slang",
       "entry": "vs_main",
@@ -163,9 +243,43 @@
       ]
     },
     {
+      "_comment": "The wireframe view's edges on either raster path (SPIR-V only).",
+      "file": "rasterizer/rasterizer.slang",
+      "entry": "fs_wire",
+      "stage": "fragment",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
       "_comment": "SSAO's depth prepass on the forward path (SPIR-V only).",
       "file": "rasterizer/rasterizer.slang",
       "entry": "fs_depth_prepass",
+      "stage": "fragment",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "_comment": "The forward passes for the draws of an indirect call (SPIR-V only).",
+      "file": "rasterizer/rasterizer.slang",
+      "entry": "vs_indirect",
+      "stage": "vertex",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "file": "rasterizer/rasterizer.slang",
+      "entry": "fs_indirect",
+      "stage": "fragment",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "file": "rasterizer/rasterizer.slang",
+      "entry": "fs_depth_prepass_indirect",
       "stage": "fragment",
       "targets": [
         "spirv"
@@ -182,6 +296,39 @@
     },
     {
       "file": "rasterizer/rasterizer_uniform_index.slang",
+      "entry": "fs_depth_prepass",
+      "stage": "fragment",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "file": "rasterizer/rasterizer_uniform_index.slang",
+      "entry": "fs_indirect",
+      "stage": "fragment",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "_comment": "fs_main and fs_depth_prepass with one texture set per draw, which a device that cannot index a texture array loads.",
+      "file": "rasterizer/rasterizer_draw_textures.slang",
+      "entry": "fs_main",
+      "stage": "fragment",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "file": "rasterizer/rasterizer_uniform_index.slang",
+      "entry": "fs_depth_prepass_indirect",
+      "stage": "fragment",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "file": "rasterizer/rasterizer_draw_textures.slang",
       "entry": "fs_depth_prepass",
       "stage": "fragment",
       "targets": [
@@ -222,8 +369,42 @@
       ]
     },
     {
+      "_comment": "The G-buffer pass for the draws of an indirect call (SPIR-V only).",
+      "file": "deferred/deferred.slang",
+      "entry": "geometry_vs_indirect",
+      "stage": "vertex",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "file": "deferred/deferred.slang",
+      "entry": "geometry_fs_indirect",
+      "stage": "fragment",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
       "_comment": "geometry_fs_main without NonUniformResourceIndex, which a device lacking shaderSampledImageArrayNonUniformIndexing loads.",
       "file": "deferred/deferred_uniform_index.slang",
+      "entry": "geometry_fs_main",
+      "stage": "fragment",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "file": "deferred/deferred_uniform_index.slang",
+      "entry": "geometry_fs_indirect",
+      "stage": "fragment",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "_comment": "geometry_fs_main with one texture set per draw, which a device that cannot index a texture array loads.",
+      "file": "deferred/deferred_draw_textures.slang",
       "entry": "geometry_fs_main",
       "stage": "fragment",
       "targets": [
@@ -259,6 +440,15 @@
     {
       "_comment": "shadow_fs_main without NonUniformResourceIndex, which a device lacking shaderSampledImageArrayNonUniformIndexing loads.",
       "file": "rasterizer/shadows/shadow_map_uniform_index.slang",
+      "entry": "shadow_fs_main",
+      "stage": "fragment",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "_comment": "shadow_fs_main with one texture set per draw, which a device that cannot index a texture array loads.",
+      "file": "rasterizer/shadows/shadow_map_draw_textures.slang",
       "entry": "shadow_fs_main",
       "stage": "fragment",
       "targets": [

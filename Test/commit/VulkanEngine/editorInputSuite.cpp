@@ -7,9 +7,14 @@
 #include "RepoFiles.hpp"
 #include "ScopedEnvVar.hpp"
 #include "ScopedTempDir.hpp"
+#include "app/EditorFrame.hpp"
 #include "common/Globals.hpp"
+#include "common/SavedViews.hpp"
 #include "common/SceneUboMarshal.hpp"
 #include "gui/DoubleClickWindow.hpp"
+#include "gui/LoadSweep.hpp"
+#include "renderer/DebugLines.hpp"
+#include "renderer/DebugView.hpp"
 #include <glm/glm.hpp>
 #include <gtest/gtest.h>
 #include <imgui.h>
@@ -49,6 +54,7 @@ import kataglyphis.vulkan.renderer;
 import kataglyphis.vulkan.scene;
 import kataglyphis.vulkan.scene_config;
 import kataglyphis.vulkan.scene_framing;
+import kataglyphis.vulkan.user_settings;
 import kataglyphis.vulkan.window;
 
 namespace {
@@ -138,6 +144,43 @@ std::optional<ImVec2> point_at_outliner_row(ImGuiInputDriver &input, const char 
 }
 
 int rig_row() { return sceneConfig::modelIndexOf(sceneConfig::getAvailableModelPaths(), RIG_MODEL); }
+
+// Opens `menu` of the menu bar and clicks its `item`; false when the pointer finds one of them nowhere.
+bool click_menu_item(ImGuiInputDriver &input, const char *menu, const char *item)
+{
+    const ImGuiWindow *bar = ImGui::FindWindowByName("##MainMenuBar");
+    if (bar == nullptr) { return false; }
+    const float bar_y = bar->Pos.y + bar->Size.y * 0.5F;
+    const std::optional<ImVec2> title =
+      input.pointAt(ImGui::GetIDWithSeed(menu, nullptr, ImGui::GetIDWithSeed("##MenuBar", nullptr, bar->ID)),
+        ImVec2(bar->Pos.x + 1.0F, bar_y),
+        ImVec2(bar->Pos.x + bar->Size.x - 1.0F, bar_y),
+        ImGui::GetFontSize() * 0.75F);
+    if (!title.has_value()) { return false; }
+    input.click(*title);
+    // BeginMenu recycles one popup window per depth.
+    const ImGuiWindow *popup = ImGui::FindWindowByName("###Menu_00");
+    if (popup == nullptr || !popup->Active) { return false; }
+    const ImRect area = popup->InnerClipRect;
+    const std::optional<ImVec2> row = input.pointAtOnVertical(
+      ImGui::GetIDWithSeed(item, nullptr, popup->ID), area, area.Min.x + area.GetWidth() * 0.3F);
+    if (!row.has_value()) { return false; }
+    input.click(*row);
+    return true;
+}
+
+// The chord as ImGui gets it: its backend asks the window for Ctrl and Shift, which no callback can hold down.
+void press_chord(ImGuiInputDriver &input, ImGuiKeyChord modifiers, ImGuiKey key)
+{
+    ImGuiIO &io = ImGui::GetIO();
+    for (const bool down : { true, false }) {
+        for (const ImGuiKey modifier : { ImGuiMod_Ctrl, ImGuiMod_Shift }) {
+            if ((modifiers & modifier) != 0) { io.AddKeyEvent(modifier, down); }
+        }
+        io.AddKeyEvent(key, down);
+        input.frames(1);
+    }
+}
 
 bool shows_the_whole_image(const Kataglyphis::VulkanRendererInternals::FrontendShared::SceneViewport &viewport)
 { return viewport.x0 == 0.0F && viewport.y0 == 0.0F && viewport.x1 == 1.0F && viewport.y1 == 1.0F; }
@@ -233,6 +276,22 @@ TEST(DoubleClickWindowUnit, OutlastsTheTwoFramesBetweenThePressesAtAnyFrameRate)
     }
 }
 
+// Rust's bar: a quarter of the foot, in at the left and out at the right, once every 1.5 s.
+TEST(LoadSweepUnit, AQuarterRunsInAtTheLeftAndOutAtTheRight)
+{
+    using Kataglyphis::Frontend::loadSweep;
+    const auto expect_sweep = [](double seconds, float from, float to) {
+        const Kataglyphis::Frontend::LoadSweep sweep = loadSweep(seconds);
+        EXPECT_NEAR(sweep.from, from, 1e-4F) << "at " << seconds << " s";
+        EXPECT_NEAR(sweep.to, to, 1e-4F) << "at " << seconds << " s";
+    };
+    expect_sweep(0.0, 0.0F, 0.0F);
+    expect_sweep(0.15, 0.0F, 0.125F);
+    expect_sweep(0.75, 0.375F, 0.625F);
+    expect_sweep(1.35, 0.875F, 1.0F);
+    expect_sweep(1.5 * 4000.0 + 0.75, 0.375F, 0.625F);
+}
+
 // Clicking an outliner row opens its inspector tab; the Renderer tab's culling switch then reaches the renderer.
 TEST(Integration, OutlinerRendererRowOpensTheTabWhoseSwitchTogglesCulling)
 {
@@ -253,7 +312,7 @@ TEST(Integration, OutlinerRendererRowOpensTheTabWhoseSwitchTogglesCulling)
 
     const ImGuiWindow *body = activeChildWindow("##studio_inspector", "##inspector_body");
     ASSERT_NE(body, nullptr) << "the inspector drew no tab body";
-    // The tab outgrows the dock at 1200 x 768, and only SHADERS follows the switch, so the body's end shows it.
+    // The tab outgrows the dock at 1200 x 768, and DEBUG, ADAPTER and SHADERS are short, so the body's end shows it.
     input.wheel(body->InnerClipRect.GetCenter(), -100.0);
     // captionLine right-aligns the switch, so it ends where the body's work rect does.
     const ImGuiID culling_switch = ImGui::GetIDWithSeed("##frustum_culling", nullptr, body->ID);
@@ -270,6 +329,120 @@ TEST(Integration, OutlinerRendererRowOpensTheTabWhoseSwitchTogglesCulling)
     input.click(*switch_point);
     input.frames(1);
     EXPECT_TRUE(renderer_vars.frustum_culling_enabled) << "a second press did not turn culling back on";
+    ASSERT_FALSE(engine.renderer->hasDeviceLost());
+}
+
+// The row drops down every view without a scroll bar, and a press picks one.
+TEST(Integration, TheRendererTabPicksADebugView)
+{
+    SKIP_WITHOUT_GPU();
+
+    using Kataglyphis::VulkanRendererInternals::DebugView;
+    EditorSession session;
+    auto &engine = session.engine;
+    auto &input = session.input;
+    ASSERT_TRUE(input.wired()) << "the window installed no GLFW input callbacks";
+    ASSERT_EQ(engine.settings.renderer.debug_view, DebugView::Off) << "the editor does not start at the lit picture";
+    const std::optional<ImVec2> renderer_row = point_at_outliner_row(input, "Renderer");
+    ASSERT_TRUE(renderer_row.has_value()) << "no point of the scene dock hovers the outliner's Renderer row";
+    input.click(*renderer_row);
+    input.frames(2);
+    const ImGuiWindow *body = activeChildWindow("##studio_inspector", "##inspector_body");
+    ASSERT_NE(body, nullptr) << "the inspector drew no tab body";
+    input.wheel(body->InnerClipRect.GetCenter(), -100.0);
+
+    // beginStudioProperties' table pushes its id.
+    const ImGuiID combo =
+      ImGui::GetIDWithSeed("##debug_view", nullptr, ImGui::GetIDWithSeed("##debug", nullptr, body->ID));
+    const auto pick = [&](const char *label) -> bool {
+        const std::optional<ImVec2> row =
+          input.pointAtOnVertical(combo, body->InnerClipRect, body->WorkRect.Max.x - 40.0F);
+        if (!row.has_value()) { return false; }
+        input.click(*row);
+        input.frames(1);
+        const ImGuiWindow *list = ImGui::FindWindowByName("##Combo_00");
+        if (list == nullptr || !list->Active) { return false; }
+        EXPECT_LE(list->ScrollMax.y, 0.0F) << "the list hides some of the views";
+        const std::optional<ImVec2> entry = input.pointAtOnVertical(
+          ImGui::GetIDWithSeed(label, nullptr, list->ID), list->InnerClipRect, list->InnerClipRect.GetCenter().x);
+        if (!entry.has_value()) { return false; }
+        input.click(*entry);
+        input.frames(2);
+        return true;
+    };
+    ASSERT_TRUE(pick("Shadow cascades")) << "the DEBUG row or its list was not found";
+    EXPECT_EQ(engine.settings.renderer.debug_view, DebugView::ShadowCascades);
+    // The two lines under a shown view moved the row, so it is looked for again.
+    input.wheel(body->InnerClipRect.GetCenter(), -100.0);
+    ASSERT_TRUE(pick("Off")) << "the DEBUG row or its list was not found";
+    EXPECT_EQ(engine.settings.renderer.debug_view, DebugView::Off);
+    ASSERT_FALSE(engine.renderer->hasDeviceLost());
+}
+
+// Four rows below the debug view, all off at first, and each flips its own bit.
+TEST(Integration, TheRendererTabSwitchesEachKindOfDebugLineByItself)
+{
+    SKIP_WITHOUT_GPU();
+
+    EditorSession session;
+    auto &engine = session.engine;
+    auto &input = session.input;
+    ASSERT_TRUE(input.wired()) << "the window installed no GLFW input callbacks";
+    std::uint8_t &sets = engine.settings.renderer.debug_lines;
+    ASSERT_EQ(sets, 0U) << "the editor starts with lines over the scene";
+    const std::optional<ImVec2> renderer_row = point_at_outliner_row(input, "Renderer");
+    ASSERT_TRUE(renderer_row.has_value()) << "no point of the scene dock hovers the outliner's Renderer row";
+    input.click(*renderer_row);
+    input.frames(2);
+    const ImGuiWindow *body = activeChildWindow("##studio_inspector", "##inspector_body");
+    ASSERT_NE(body, nullptr) << "the inspector drew no tab body";
+    input.wheel(body->InnerClipRect.GetCenter(), -100.0);
+
+    const ImGuiID table = ImGui::GetIDWithSeed("##debug_lines", nullptr, body->ID);
+    const ImGuiTable *rows = ImGui::TableFindByID(table);
+    ASSERT_NE(rows, nullptr) << "the DEBUG section drew no line switches";
+    const float knob_x = rows->Columns[1].WorkMinX + 8.0F;
+    for (const bool on : { true, false }) {
+        std::uint8_t expected = sets;
+        for (const auto &row : Kataglyphis::VulkanRendererInternals::debugLineRows()) {
+            const std::optional<ImVec2> knob = input.pointAtOnVertical(
+              ImGui::GetIDWithSeed(("##" + row.label).c_str(), nullptr, table), body->InnerClipRect, knob_x);
+            ASSERT_TRUE(knob.has_value()) << "no switch for " << row.label;
+            input.click(*knob);
+            input.frames(1);
+            expected = Kataglyphis::VulkanRendererInternals::withLines(expected, row.set, on);
+            EXPECT_EQ(sets, expected) << row.label;
+        }
+    }
+    EXPECT_EQ(sets, 0U);
+    ASSERT_FALSE(engine.renderer->hasDeviceLost());
+}
+
+// The profiler's third tab: its rows, and the budget's only where the driver tells one.
+TEST(Integration, TheProfilersMemoryTabListsTheRenderersMemory)
+{
+    SKIP_WITHOUT_GPU();
+
+    EditorSession session;
+    auto &engine = session.engine;
+    auto &input = session.input;
+    ASSERT_TRUE(input.wired()) << "the window installed no GLFW input callbacks";
+    const ImGuiWindow *dock = ImGui::FindWindowByName("##studio_profiler");
+    ASSERT_NE(dock, nullptr) << "the editor drew no profiler";
+    const ImGuiTabBar *tabs =
+      ImGui::GetCurrentContext()->TabBars.GetByKey(ImGui::GetIDWithSeed("##profiler_tabs", nullptr, dock->ID));
+    ASSERT_NE(tabs, nullptr) << "the profiler has no tabs";
+    ASSERT_EQ(tabs->Tabs.Size, 3) << "Performance, Visibility and Memory";
+    const ImGuiTabItem &memory = tabs->Tabs[2];
+    input.click(ImVec2(tabs->BarRect.Min.x + memory.Offset + memory.Width * 0.5F, tabs->BarRect.GetCenter().y));
+    input.frames(2);
+
+    const ImGuiWindow *rows = activeChildWindow("##studio_profiler", "##memory_rows");
+    ASSERT_NE(rows, nullptr) << "the press on Memory did not show it";
+    const ImGuiTable *table = ImGui::TableFindByID(ImGui::GetIDWithSeed("##memory", nullptr, rows->ID));
+    ASSERT_NE(table, nullptr) << "the Memory tab lists nothing";
+    const bool budget = engine.feedback.memory.cardBudget > 0U;
+    EXPECT_EQ(table->CurrentRow + 1, budget ? 4 : 3);
     ASSERT_FALSE(engine.renderer->hasDeviceLost());
 }
 
@@ -352,27 +525,7 @@ TEST(Integration, ViewMenuClosesTheInspectorAndAnOutlinerRowReopensIt)
     const auto &viewport = engine.settings.renderer.scene_viewport;
     ASSERT_LT(viewport.x1, 1.0F) << "the inspector dock must cover the image's right edge at startup";
 
-    ImGuiWindow *menu_bar = ImGui::FindWindowByName("##MainMenuBar");
-    ASSERT_NE(menu_bar, nullptr) << "the editor drew no main menu bar";
-    const ImGuiID view_menu =
-      ImGui::GetIDWithSeed("View", nullptr, ImGui::GetIDWithSeed("##MenuBar", nullptr, menu_bar->ID));
-    const float bar_y = menu_bar->Pos.y + menu_bar->Size.y * 0.5F;
-    const std::optional<ImVec2> view_point = input.pointAt(view_menu,
-      ImVec2(menu_bar->Pos.x + 1.0F, bar_y),
-      ImVec2(menu_bar->Pos.x + menu_bar->Size.x - 1.0F, bar_y),
-      ImGui::GetFontSize() * 0.75F);
-    ASSERT_TRUE(view_point.has_value()) << "no point of the menu bar hovers its View menu";
-    input.click(*view_point);
-
-    // BeginMenu recycles one popup window per depth.
-    const ImGuiWindow *view_popup = ImGui::FindWindowByName("###Menu_00");
-    ASSERT_TRUE(view_popup != nullptr && view_popup->Active) << "clicking View opened no menu";
-    const ImGuiID inspector_item = ImGui::GetIDWithSeed("Inspector", nullptr, view_popup->ID);
-    const ImRect popup_area = view_popup->InnerClipRect;
-    const std::optional<ImVec2> item_point =
-      input.pointAtOnVertical(inspector_item, popup_area, popup_area.Min.x + popup_area.GetWidth() * 0.3F);
-    ASSERT_TRUE(item_point.has_value()) << "the View menu shows no Inspector item";
-    input.click(*item_point);
+    ASSERT_TRUE(click_menu_item(input, "View", "Inspector")) << "the View menu shows no Inspector item";
     input.frames(1);
     EXPECT_FLOAT_EQ(viewport.x1, 1.0F) << "View > Inspector left the inspector dock open";
 
@@ -1001,6 +1154,229 @@ TEST(Integration, FrameTheSceneReturnsToTheStartViewAndRefitsTheFlySpeed)
     }
 }
 
+namespace {
+
+// The Camera tab's VIEWS section, whose rows and buttons are found where the last frame drew them.
+struct ViewRows
+{
+    ImGuiInputDriver &input;
+
+    bool open()
+    {
+        const std::optional<ImVec2> camera_row = point_at_outliner_row(input, "Camera");
+        if (!camera_row.has_value()) { return false; }
+        input.click(*camera_row);
+        input.frames(2);
+        return true;
+    }
+
+    // A point on the row's name or, with `action`, on its Remove.
+    std::optional<ImVec2> row(int index, bool action)
+    {
+        const ImGuiWindow *body = activeChildWindow("##studio_inspector", "##inspector_body");
+        if (body == nullptr) { return std::nullopt; }
+        const ImGuiID scope = ImGui::GetIDWithSeed("view", nullptr, ImGui::GetIDWithSeed(index, body->ID));
+        const ImRect &area = body->InnerClipRect;
+        const float right = body->WorkRect.Max.x - ImGui::GetStyle().FramePadding.x * 2.0F;
+        return input.pointAtOnVertical(ImGui::GetIDWithSeed(action ? "Remove" : "##row", nullptr, scope),
+          area,
+          action ? right : area.Min.x + area.GetWidth() * 0.3F);
+    }
+
+    bool press(const char *label, float across)
+    {
+        const ImGuiWindow *body = activeChildWindow("##studio_inspector", "##inspector_body");
+        if (body == nullptr) { return false; }
+        const ImRect &area = body->InnerClipRect;
+        const std::optional<ImVec2> point = input.pointAtOnVertical(
+          ImGui::GetIDWithSeed(label, nullptr, body->ID), area, area.Min.x + area.GetWidth() * across);
+        if (!point.has_value()) { return false; }
+        input.click(*point);
+        input.frames(1);
+        return true;
+    }
+    bool save() { return press("Save this view", 0.25F); }
+    bool fly() { return press("Fly through", 0.75F); }
+    bool stop() { return press("Stop", 0.75F); }
+};
+
+}// namespace
+
+// Rust's VIEWS section, by the mouse: save two views, show the first, fly from it to the second, remove one.
+TEST(Integration, TheCameraTabSavesShowsFliesThroughAndRemovesViews)
+{
+    SKIP_WITHOUT_GPU();
+
+    const ScopedTempDir dir("camera-tab-views");
+    ASSERT_FALSE(dir.path().empty());
+    EditorSession session(RIG_MODEL);
+    auto &engine = session.engine;
+    auto &input = session.input;
+    ASSERT_TRUE(input.wired()) << "the window installed no GLFW input callbacks";
+    ASSERT_EQ(engine.scene->getLoadedModelPath(), RIG_MODEL) << "the rig did not load";
+    engine.renderer->keepViewsIn(dir.path() / "views");
+    ViewRows views{ input };
+    ASSERT_TRUE(views.open()) << "no point of the scene dock hovers the outliner's Camera row";
+    auto &vars = engine.settings.scene;
+
+    const glm::vec3 near_eye(3.0F, 4.0F, 12.0F);
+    const glm::vec3 far_eye(-8.0F, 9.0F, 30.0F);
+    engine.camera->set_camera_position(near_eye);
+    engine.camera->set_orientation(-100.0F, -15.0F);
+    // Under the slider's 20: a view takes the lens as it is.
+    vars.camera_fov = 12.0F;
+    vars.directional_light_direction[0] = 0.75F;
+    const float flown_speed = 3.5F;
+    vars.camera_fly_speed = flown_speed;
+    ASSERT_TRUE(views.save()) << "the Camera tab has no Save this view button";
+    ASSERT_EQ(engine.feedback.savedViews.size(), 1U);
+    EXPECT_FALSE(engine.feedback.fliesThroughViews);
+
+    engine.camera->set_camera_position(far_eye);
+    engine.camera->set_orientation(-60.0F, 10.0F);
+    vars.camera_fov = 71.0F;
+    vars.directional_light_direction[0] = -0.75F;
+    ASSERT_TRUE(views.save());
+    ASSERT_EQ(engine.feedback.savedViews.size(), 2U) << "one press saved another number of views";
+    // The name the editor shows for the rig, as Rust's library names it.
+    const std::filesystem::path file = dir.path() / "views" / "shadowtest-shadow-rig.json";
+    EXPECT_TRUE(std::filesystem::exists(file)) << "the views are not in " << file;
+
+    std::optional<ImVec2> point = views.row(0, false);
+    ASSERT_TRUE(point.has_value()) << "the first view has no row";
+    engine.camera->set_auto_orbit(true);
+    input.click(*point);
+    input.frames(1);
+    EXPECT_EQ(engine.camera->get_camera_position(), near_eye) << "a press on the row did not show its view";
+    EXPECT_FLOAT_EQ(engine.camera->get_yaw(), -100.0F);
+    EXPECT_FLOAT_EQ(engine.camera->get_pitch(), -15.0F);
+    EXPECT_FLOAT_EQ(vars.camera_fov, 12.0F) << "the Field of view slider did not follow";
+    EXPECT_FLOAT_EQ(engine.camera->get_fov(), 12.0F);
+    EXPECT_FLOAT_EQ(vars.directional_light_direction[0], 0.75F) << "the sun did not follow";
+    EXPECT_FALSE(engine.camera->auto_orbit()) << "a shown view spins away";
+    EXPECT_FLOAT_EQ(vars.camera_fly_speed, flown_speed) << "the fly speed is no part of a view";
+    EXPECT_FLOAT_EQ(engine.camera->get_movement_speed(), flown_speed);
+
+    // The flight's clock starts at its first frame, however long the app ran before.
+    engine.settings.time_seconds = 100.0;
+    ASSERT_TRUE(views.fly()) << "the Camera tab has no Fly through button";
+    EXPECT_TRUE(engine.feedback.fliesThroughViews);
+    EXPECT_LT(glm::distance(engine.camera->get_camera_position(), near_eye), 1e-3F);
+    engine.settings.time_seconds += 1.5;
+    engine.frame();
+    EXPECT_TRUE(engine.feedback.fliesThroughViews) << "the flight ended on its own numbers";
+    const glm::vec3 middle = engine.camera->get_camera_position();
+    EXPECT_GT(glm::distance(middle, near_eye), 1.0F);
+    EXPECT_GT(glm::distance(middle, far_eye), 1.0F);
+    EXPECT_GT(vars.camera_fov, 13.0F);
+    EXPECT_LT(vars.camera_fov, 70.0F);
+    // The docks may open and close meanwhile, and frames may share a moment.
+    engine.frame();
+    EXPECT_TRUE(engine.feedback.fliesThroughViews);
+    engine.settings.time_seconds += 60.0;
+    engine.frame();
+    EXPECT_FALSE(engine.feedback.fliesThroughViews);
+    EXPECT_LT(glm::distance(engine.camera->get_camera_position(), far_eye), 1e-3F);
+    EXPECT_NEAR(vars.camera_fov, 71.0F, 1e-2F);
+    EXPECT_FLOAT_EQ(vars.directional_light_direction[0], 0.75F) << "a flight steers the camera alone";
+
+    ASSERT_TRUE(views.fly());
+    ASSERT_TRUE(engine.feedback.fliesThroughViews);
+    ASSERT_TRUE(views.stop()) << "no Stop button during a flight";
+    EXPECT_FALSE(engine.feedback.fliesThroughViews) << "Stop did not end the flight";
+
+    // The user wins over the flight: a moved camera stays where it was put.
+    ASSERT_TRUE(views.fly());
+    ASSERT_TRUE(engine.feedback.fliesThroughViews);
+    const glm::vec3 dragged(1.0F, 2.0F, 25.0F);
+    engine.camera->set_camera_position(dragged);
+    engine.settings.time_seconds += 1.0;
+    engine.frame();
+    EXPECT_FALSE(engine.feedback.fliesThroughViews);
+    EXPECT_EQ(engine.camera->get_camera_position(), dragged);
+
+    // The look button ends it while the mouse still stands, before anything has moved.
+    ASSERT_TRUE(views.fly());
+    ASSERT_TRUE(engine.feedback.fliesThroughViews);
+    const int look = Kataglyphis::Frontend::glfwButtonOf(Kataglyphis::Frontend::Control::Look);
+    input.press(scene_view_centre(engine), look);
+    EXPECT_FALSE(engine.feedback.fliesThroughViews) << "a held look did not end the flight";
+    input.release(look);
+
+    point = views.row(0, true);
+    ASSERT_TRUE(point.has_value()) << "the first view's row has no Remove";
+    input.click(*point);
+    input.frames(1);
+    ASSERT_EQ(engine.feedback.savedViews.size(), 1U) << "Remove did not take the view out";
+    EXPECT_EQ(engine.feedback.savedViews[0].name, "View 2");
+    const Kataglyphis::LoadedView kept = Kataglyphis::loadView(file);
+    ASSERT_TRUE(kept.view.has_value()) << kept.problem;
+    EXPECT_EQ(*kept.view, engine.feedback.savedViews[0]);
+    EXPECT_FALSE(engine.renderer->hasDeviceLost());
+}
+
+// --view's: it waits for the scene it was saved in, is dropped with one that does not come, and shows once only.
+TEST(Integration, AStartViewWaitsForItsSceneAndAnUnreadableFileIsReported)
+{
+    SKIP_WITHOUT_GPU();
+
+    const ScopedTempDir dir("start-view");
+    ASSERT_FALSE(dir.path().empty());
+    const std::filesystem::path file = dir.path() / "shadowtest-shadow-rig.json";
+    std::ofstream(file) << "{}";
+    Kataglyphis::SavedView view;
+    view.camera.eye = { 9.0F, 8.0F, 7.0F };
+    view.camera.yaw = 20.0F;
+    // Straight down, where a view matrix has no up axis: both renderers stop a degree before.
+    view.camera.pitch = -90.0F;
+    view.camera.fov = 5.0F;
+    const glm::vec3 eye(9.0F, 8.0F, 7.0F);
+
+    const ScopedEnvVar startup("KATAGLYPHIS_MODEL_OVERRIDE", RIG_MODEL);
+    EditorEngine engine;
+    engine.renderer->keepViewsIn(dir.path());
+    EXPECT_TRUE(engine.feedback.savedViews.empty());
+    engine.renderer->startAtView(view);
+    // A scene that is in already would make the wait below prove nothing.
+    ASSERT_TRUE(engine.renderer->isModelLoadPending());
+    EXPECT_NE(engine.camera->get_camera_position(), eye);
+    engine.waitForModel();
+    ASSERT_EQ(engine.scene->getModelCount(), 1U) << "the rig did not load";
+    EXPECT_EQ(engine.camera->get_camera_position(), eye) << "the load's start view went over the one asked for";
+    EXPECT_FLOAT_EQ(engine.camera->get_pitch(), -89.0F);
+    EXPECT_FLOAT_EQ(engine.camera->get_fov(), 5.0F) << "a slider's end moved the view's lens";
+
+    // The rig's own file is no view file.
+    EXPECT_EQ(engine.feedback.noticeKind, NoticeKind::Error);
+    EXPECT_NE(engine.feedback.notice.find(file.filename().string()), std::string::npos) << engine.feedback.notice;
+
+    // The next load starts at its own view again.
+    engine.settings.scene.selected_model_index =
+      sceneConfig::modelIndexOf(sceneConfig::getAvailableModelPaths(), CARD_MODEL);
+    ASSERT_GE(engine.settings.scene.selected_model_index, 0) << CARD_MODEL << " is not in the model library";
+    engine.settings.scene.model_reload_requested = true;
+    engine.frame();
+    engine.waitForModel();
+    ASSERT_EQ(engine.scene->getLoadedModelPath(), CARD_MODEL);
+    EXPECT_NE(engine.camera->get_camera_position(), eye) << "the start view showed twice";
+    EXPECT_TRUE(engine.feedback.savedViews.empty());
+
+    // Its scene does not come.
+    const ScopedLibraryRow missing_row((dir.path() / "missing.gltf").string());
+    engine.settings.scene.selected_model_index = missing_row.row();
+    engine.settings.scene.model_reload_requested = true;
+    engine.frame();
+    engine.renderer->startAtView(view);
+    engine.waitForModel();
+    engine.frame();
+    EXPECT_NE(engine.camera->get_camera_position(), eye) << "a view of a scene that did not load";
+    // Nothing to wait for.
+    engine.renderer->startAtView(view);
+    engine.frame();
+    EXPECT_EQ(engine.camera->get_camera_position(), eye);
+    EXPECT_FALSE(engine.renderer->hasDeviceLost());
+}
+
 // Rust's ANIMATION section: a press on a clip starts it anew, and the switch, Time and Speed steer the scene's clock.
 TEST(Integration, TheModelTabListsTheClipsAndSteersTheirClock)
 {
@@ -1130,6 +1506,48 @@ TEST(Integration, TheStatusBarShowsTheStartupNoticeUntilTheNextLoad)
     ASSERT_FALSE(engine.renderer->hasDeviceLost());
 }
 
+// The chip named the render mode through a load, and the line never left "parsing" though the upload held a frame up.
+TEST(Integration, ALoadInFlightNamesItsStagesOnTheStatusBarAndTheViewportChip)
+{
+    SKIP_WITHOUT_GPU();
+
+    EditorSession session(RIG_MODEL);
+    auto &engine = session.engine;
+    auto &input = session.input;
+    ASSERT_EQ(engine.scene->getLoadedModelPath(), RIG_MODEL) << "the rig did not load";
+    const std::string idle(engine.gui->drawnChip());
+    ASSERT_FALSE(idle.empty()) << "the scene view shows no chip";
+    EXPECT_FALSE(idle.starts_with("Loading")) << idle;
+    const int card_row = sceneConfig::modelIndexOf(sceneConfig::getAvailableModelPaths(), CARD_MODEL);
+    ASSERT_GE(card_row, 0) << CARD_MODEL << " is not in the model library";
+
+    engine.settings.scene.selected_model_index = card_row;
+    engine.settings.scene.model_reload_requested = true;
+    engine.frame();
+    std::vector<std::string> stages;
+    bool shown_before_the_upload = false;
+    constexpr int kMaxLoadFrames = 20000;
+    for (int frame = 0; frame < kMaxLoadFrames && engine.renderer->isModelLoadPending(); ++frame) {
+        input.frames(1);
+        const std::string line(engine.gui->drawnNotice());
+        EXPECT_EQ(engine.gui->drawnChip(), line) << "the chip and the status bar differ in frame " << frame;
+        if (stages.empty() || stages.back() != line) { stages.push_back(line); }
+        shown_before_the_upload |=
+          line == Kataglyphis::loadUploadingText(CARD_MODEL) && engine.renderer->isModelLoadPending();
+    }
+    ASSERT_FALSE(engine.renderer->hasDeviceLost());
+    EXPECT_EQ(stages,
+      (std::vector<std::string>{
+        Kataglyphis::loadParsingText(CARD_MODEL), Kataglyphis::loadUploadingText(CARD_MODEL) }));
+    EXPECT_TRUE(shown_before_the_upload) << "the stage reached the screen only with the frame that had uploaded";
+    input.frames(1);
+    EXPECT_EQ(engine.gui->drawnChip(), idle) << "the chip outlived the load";
+
+    engine.gui->setOverlayVisible(false);
+    input.frames(1);
+    EXPECT_TRUE(engine.gui->drawnChip().empty()) << "the hidden editor drew its chip";
+}
+
 // Rust's Notice::Error: a pick or a drop that does not load says why, in red, until the next load starts.
 TEST(Integration, TheStatusBarShowsAFailedLoadUntilTheNextLoadStarts)
 {
@@ -1253,6 +1671,196 @@ TEST(Integration, ALeftDragOrbitsTheTargetAndTheWheelZoomsTowardIt)
     consume();
     EXPECT_TRUE(camera.get_camera_position() == eye) << "input over a panel moved the camera";
     EXPECT_FLOAT_EQ(camera.get_orbit().radius, reach.radius * 0.9F);
+    ASSERT_FALSE(engine.renderer->hasDeviceLost());
+}
+
+// A click into the picture picks a part of the model; a drag on its handles moves the model and leaves the camera.
+TEST(Integration, AClickPicksAPartAndItsHandlesMoveTheModel)
+{
+    SKIP_WITHOUT_GPU();
+
+    EditorSession session(RIG_MODEL);
+    auto &engine = session.engine;
+    auto &input = session.input;
+    ASSERT_TRUE(input.wired()) << "the window installed no GLFW input callbacks";
+    ASSERT_EQ(engine.scene->getModelCount(), 1U) << "the rig did not load";
+    input.drawWith([&engine] {
+        glfwPollEvents();
+        Kataglyphis::Frontend::process_camera_input(engine.window.get(), engine.camera.get(), 0.0F);
+        Kataglyphis::renderEditor(*engine.gui, *engine.scene, *engine.camera, *engine.window);
+        engine.renderer->updateStateDueToUserInput(engine.settings, engine.feedback);
+        applyRendererFeedback(engine.settings, engine.feedback);
+        engine.renderer->updateUniforms(engine.scene.get(), engine.camera.get(), engine.settings);
+        engine.renderer->drawFrame(engine.settings, engine.feedback);
+    });
+    ASSERT_FALSE(engine.scene->pickedPart().has_value());
+
+    const ImVec2 centre = scene_view_centre(engine);
+    input.click(centre);
+    input.frames(1);
+    const std::optional<Kataglyphis::PickedPart> picked = engine.scene->pickedPart();
+    ASSERT_TRUE(picked.has_value()) << "the start view looks at the rig, yet the click met nothing";
+    EXPECT_LT(picked->part, engine.scene->getMeshCount(0));
+
+    // The handles sit on the picked box's middle; its y arrow runs up the screen from there.
+    glm::vec3 middle(0.0F);
+    for (std::size_t corner = 0; corner < 8; ++corner) {
+        middle +=
+          glm::vec3(
+            picked->corners.at(3 * corner), picked->corners.at(3 * corner + 1), picked->corners.at(3 * corner + 2))
+          / 8.0F;
+    }
+    const auto &viewport = engine.settings.renderer.scene_viewport;
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    const float height = (viewport.y1 - viewport.y0) * display.y;
+    const float focal = 0.5F * height / std::tan(glm::radians(0.5F * engine.settings.scene.camera_fov));
+    const glm::vec3 forward = engine.camera->get_camera_direction();
+    const glm::vec3 right = glm::normalize(glm::cross(forward, glm::vec3(0.0F, 1.0F, 0.0F)));
+    const glm::vec3 up = glm::cross(right, forward);
+    const auto on_screen = [&](const glm::vec3 &place) {
+        const glm::vec3 way = place - engine.camera->get_camera_position();
+        const float depth = glm::dot(way, forward);
+        return ImVec2(centre.x + focal * glm::dot(way, right) / depth, centre.y - focal * glm::dot(way, up) / depth);
+    };
+    // Half the arrow's 90 points along it, at the UI's scale.
+    float scale_x = 1.0F;
+    float scale_y = 1.0F;
+    glfwGetWindowContentScale(engine.window->get_window(), &scale_x, &scale_y);
+    const float depth = glm::dot(middle - engine.camera->get_camera_position(), forward);
+    const ImVec2 grip = on_screen(middle + glm::vec3(0.0F, 45.0F * scale_x * depth / focal, 0.0F));
+    const glm::vec3 eye = engine.camera->get_camera_position();
+    input.drag(grip, ImVec2(grip.x, grip.y - 40.0F), 4);
+    input.frames(1);
+    const float *position = engine.settings.scene.model_position;
+    EXPECT_GT(position[1], 0.05F) << "the y arrow did not lift the model";
+    EXPECT_NEAR(position[0], 0.0F, 1e-4F);
+    EXPECT_NEAR(position[2], 0.0F, 1e-4F);
+    EXPECT_TRUE(engine.camera->get_camera_position() == eye) << "the drag turned the camera as well";
+    EXPECT_NEAR(engine.scene->getModelMatrix(0)[3].y, position[1], 1e-5F) << "the renderer did not follow";
+
+    // The sky holds nothing to pick, so the handles go; straight ahead the lifted slab fills the view up to its top.
+    engine.camera->set_orientation(-90.0F, 60.0F);
+    input.frames(1);
+    input.click(centre);
+    input.frames(1);
+    EXPECT_FALSE(engine.scene->pickedPart().has_value());
+    ASSERT_FALSE(engine.renderer->hasDeviceLost());
+}
+
+// View > Save as my defaults is the next start's, layout and all, until View > Forget my defaults.
+TEST(Integration, TheViewMenuKeepsTheSettingsForTheNextStart)
+{
+    SKIP_WITHOUT_GPU();
+
+    using Kataglyphis::VulkanRendererInternals::FrontendShared::Tonemapper;
+    const ScopedTempDir dir("kept-defaults");
+    ASSERT_FALSE(dir.path().empty());
+    // Never the user's own folder; the first save makes it.
+    const std::filesystem::path folder = dir.path() / "kataglyphis";
+    const std::filesystem::path file = folder / "preferences.json";
+    const auto start = [](EditorSession &session, Kataglyphis::UserPreferences &preferences) {
+        EditorEngine &engine = session.engine;
+        Kataglyphis::startWithPreferences(preferences, true, engine.settings, *engine.gui, *engine.renderer);
+        session.input.drawWith([&engine, &preferences] {
+            engine.frame();
+            Kataglyphis::keepPreferences(preferences, engine.settings, *engine.gui, *engine.renderer);
+        });
+        session.input.frames(2);
+    };
+    {
+        Kataglyphis::UserPreferences preferences(folder);
+        EditorSession session;
+        ASSERT_TRUE(session.input.wired()) << "the window installed no GLFW input callbacks";
+        start(session, preferences);
+        EditorEngine &engine = session.engine;
+        ASSERT_EQ(engine.settings.renderer.tonemapper, Tonemapper::Aces);
+        ASSERT_TRUE(engine.gui->layout().showProfiler);
+        engine.settings.renderer.tonemapper = Tonemapper::Agx;
+        engine.settings.scene.directional_light_radiance = 9.0F;
+        ASSERT_TRUE(click_menu_item(session.input, "View", "Profiler")) << "the View menu shows no Profiler item";
+        session.input.frames(2);
+        EXPECT_FALSE(std::filesystem::exists(folder)) << "saved before the user asked";
+
+        ASSERT_TRUE(click_menu_item(session.input, "View", "Save as my defaults")) << "the View menu cannot save";
+        session.input.frames(2);
+        EXPECT_NE(engine.gui->drawnNotice().find("preferences.json"), std::string_view::npos)
+          << "the status bar says '" << engine.gui->drawnNotice() << "'";
+        EXPECT_EQ(engine.gui->drawnNoticeTone(), NoticeTone::Warning) << "saving failed";
+        ASSERT_TRUE(std::filesystem::exists(file));
+        ASSERT_FALSE(engine.renderer->hasDeviceLost());
+    }
+    Kataglyphis::UserPreferences preferences(folder);
+    EditorSession session;
+    start(session, preferences);
+    EditorEngine &engine = session.engine;
+    EXPECT_EQ(engine.settings.renderer.tonemapper, Tonemapper::Agx);
+    EXPECT_FLOAT_EQ(engine.settings.scene.directional_light_radiance, 9.0F);
+    EXPECT_FALSE(engine.gui->layout().showProfiler);
+
+    ASSERT_TRUE(click_menu_item(session.input, "View", "Forget my defaults")) << "the View menu cannot forget";
+    session.input.frames(2);
+    EXPECT_FALSE(std::filesystem::exists(file));
+    EXPECT_EQ(engine.settings.renderer.tonemapper, Tonemapper::Agx) << "forgetting changed the picture";
+
+    // A file that holds something else is not replaced at the first request, and the status bar says so in red.
+    std::ofstream(file) << "my notes";
+    Kataglyphis::startWithPreferences(preferences, true, engine.settings, *engine.gui, *engine.renderer);
+    session.input.frames(2);
+    EXPECT_NE(engine.gui->drawnNotice().find("preferences.json"), std::string_view::npos)
+      << "the status bar says '" << engine.gui->drawnNotice() << "'";
+    EXPECT_EQ(engine.gui->drawnNoticeTone(), NoticeTone::Danger);
+    ASSERT_TRUE(click_menu_item(session.input, "View", "Save as my defaults"));
+    session.input.frames(2);
+    EXPECT_EQ(engine.gui->drawnNoticeTone(), NoticeTone::Danger) << engine.gui->drawnNotice();
+    EXPECT_EQ(Kataglyphis::TestSupport::readFileText(file).value_or(""), "my notes");
+    ASSERT_FALSE(engine.renderer->hasDeviceLost());
+}
+
+// The Edit menu and its keys take the settings a step back and forth; a drag is one step, a new scene starts them over.
+TEST(Integration, CtrlZTakesTheLastChangeBackAndCtrlYMakesItAgain)
+{
+    SKIP_WITHOUT_GPU();
+
+    EditorSession session;
+    auto &engine = session.engine;
+    auto &input = session.input;
+    ASSERT_TRUE(input.wired()) << "the window installed no GLFW input callbacks";
+    float &bloom = engine.settings.renderer.bloom_strength;
+    const float *position = engine.settings.scene.model_position;
+    const float shipped = bloom;
+    input.frames(2);
+    press_chord(input, ImGuiMod_Ctrl, ImGuiKey_Z);
+    EXPECT_FLOAT_EQ(bloom, shipped) << "there was nothing to take back";
+
+    // Held over the scene, as during a drag on a control or a handle.
+    input.press(scene_view_centre(engine), GLFW_MOUSE_BUTTON_LEFT);
+    for (const float step : { 0.25F, 0.5F, 0.75F }) {
+        bloom = shipped + step;
+        engine.settings.scene.model_position[0] = step;
+        input.frames(1);
+    }
+    input.release(GLFW_MOUSE_BUTTON_LEFT);
+    input.frames(2);
+    press_chord(input, ImGuiMod_Ctrl, ImGuiKey_Z);
+    EXPECT_FLOAT_EQ(bloom, shipped) << "one press takes the whole drag back";
+    EXPECT_FLOAT_EQ(position[0], 0.0F);
+    press_chord(input, ImGuiMod_Ctrl, ImGuiKey_Y);
+    EXPECT_FLOAT_EQ(bloom, shipped + 0.75F);
+    EXPECT_FLOAT_EQ(position[0], 0.75F);
+    ASSERT_TRUE(click_menu_item(input, "Edit", "Undo")) << "the Edit menu shows no Undo";
+    input.frames(1);
+    EXPECT_FLOAT_EQ(bloom, shipped);
+    press_chord(input, ImGuiMod_Ctrl | ImGuiMod_Shift, ImGuiKey_Z);
+    EXPECT_FLOAT_EQ(bloom, shipped + 0.75F) << "Ctrl+Shift+Z is the redo of other programs";
+
+    engine.settings.scene.selected_model_index = rig_row();
+    engine.settings.scene.model_reload_requested = true;
+    input.frames(1);
+    engine.waitForModel();
+    ASSERT_EQ(engine.scene->getModelCount(), 1U) << "the rig did not load";
+    input.frames(2);
+    press_chord(input, ImGuiMod_Ctrl, ImGuiKey_Z);
+    EXPECT_FLOAT_EQ(bloom, shipped + 0.75F) << "a step went back into the last scene's settings";
     ASSERT_FALSE(engine.renderer->hasDeviceLost());
 }
 

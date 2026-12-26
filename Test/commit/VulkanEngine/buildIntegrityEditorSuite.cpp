@@ -21,6 +21,8 @@
 #include <vector>
 
 #include "BuildIntegrityScan.hpp"
+#include "gui/LoadSweep.hpp"
+#include "renderer/OcclusionSummary.hpp"
 #include "renderer/PathTracingDispatch.hpp"
 #include "renderer/PathTracingHistory.hpp"
 
@@ -181,11 +183,11 @@ TEST(BuildIntegrity, EveryGuiSceneVarIsComparedWithOxidantsSettingsOrExempt)
         { "shadow_resolution_changed", "a latch the resolution combo raises for the renderer, not a setting" },
         { "model_reload_requested", "a latch the model picker raises, not a setting" },
         { "frame_scene_requested", "a latch the Frame the scene button raises, not a setting" },
+        { "view_request", "a latch the Camera tab's VIEWS raise, not a setting" },
         { "model_transform_changed", "a latch the transform controls raise, not a setting" },
         { "selected_model_index", "the model picker's selection, not a setting" },
         { "available_shadow_map_resolutions",
           "the combo's labels; the texels are compared through kShadowMapResolutions" },
-        { "skybox_enabled", "OxidANT's settings carry no skybox toggle yet" },
         { "camera_fov", "the camera, which OxidANT's settings do not carry" },
         { "camera_fly_speed", "the camera; TheFlySpeedTakesOxidantsDefaultAndRange compares it with render_core's" },
         { "model_position",
@@ -211,6 +213,40 @@ TEST(BuildIntegrity, EveryGuiRendererSharedVarHasAControl)
       {});
 }
 
+// A setting UserSettings.cpp does not map is lost by "Save as my defaults" and by undo, and nothing else would say so.
+TEST(BuildIntegrity, EverySettingIsKeptAndTakenBackOrExempt)
+{
+    const std::string mapping = "Src/GraphicsEngineVulkan/gui/UserSettings.cpp";
+    const std::map<std::string, std::string> kSceneExempt{
+        { "model_reload_requested", "a latch the model picker raises, not a setting" },
+        { "frame_scene_requested", "a latch the Frame the scene button raises, not a setting" },
+        { "view_request", "a latch the Camera tab's VIEWS raise, not a setting" },
+        { "selected_model_index", "the model picker's selection; another scene starts the steps over" },
+        { "available_shadow_map_resolutions", "the combo's labels" },
+        { "camera_fov", "the camera, which a saved view keeps" },
+        { "camera_fly_speed", "the camera; a load fits the speed to its scene" },
+    };
+    expect_every_member_has_a_gui_control("GUISceneSharedVars",
+      "Src/GraphicsEngineVulkan/scene/GUISceneSharedVars.ixx",
+      "scene.",
+      20,
+      kSceneExempt,
+      mapping);
+    const std::map<std::string, std::string> kRendererExempt{
+        { "scene_viewport", "where the editor leaves room for the scene, from the docks" },
+        { "shader_hot_reload_triggered", "a latch of a key, not a setting" },
+        { "screenshot_requested", "a latch of a key, not a setting" },
+        { "hdr_save_requested", "a latch of a button, not a setting" },
+        { "pathTracingRestartRequested", "a latch of a button, not a setting" },
+    };
+    expect_every_member_has_a_gui_control("GUIRendererSharedVars",
+      "Src/GraphicsEngineVulkan/renderer/GUIRendererSharedVars.ixx",
+      "renderer.",
+      20,
+      kRendererExempt,
+      mapping);
+}
+
 // The renderer reports through RendererFeedback alone; a field the editor never shows is output nobody reads.
 TEST(BuildIntegrity, EveryRendererFeedbackFieldReachesTheEditor)
 {
@@ -220,9 +256,9 @@ TEST(BuildIntegrity, EveryRendererFeedbackFieldReachesTheEditor)
         { "publishedShadowDistance", "applyRendererFeedback writes it into the Sun tab's shadow Distance slider" },
         { "publishedFov", "applyRendererFeedback writes it into the Camera tab's Field of view slider" },
         { "publishedFlySpeed", "applyRendererFeedback writes it into the Camera tab's Fly speed slider" },
+        { "publishedView", "applyRendererFeedback writes its lens, sun and mode into the editor's own controls" },
         { "notice", "noticeLine puts it on the status bar, which GUI::renderStatusBar draws" },
         { "noticeKind", "noticeLine colours the status bar's notice by it" },
-        { "loadProgress", "noticeLine puts it on the status bar ahead of the notice" },
     };
     expect_every_member_has_a_gui_control("RendererFeedback",
       "Src/GraphicsEngineVulkan/renderer/GUIRendererSharedVars.ixx",
@@ -296,6 +332,7 @@ std::vector<fs::path> keyHandlerPaths()
         frontend / "FrameInput.ixx",
         frontend / "CommonGuiPanels.ixx",
         engine / "gui" / "GUI.cpp",
+        engine / "gui" / "SceneTools.cpp",
         engine / "window" / "Window.cpp",
         engine / "scene" / "Camera.cpp" };
 }
@@ -441,30 +478,33 @@ TEST(BuildIntegrity, PostSettingsTakeTheRustRenderersDefaultsAndRanges)
     namespace FrontendShared = Kataglyphis::VulkanRendererInternals::FrontendShared;
     const fs::path renderer = repoRoot() / "third_party" / "OxidANT" / "crates" / "webgpu_renderer" / "src";
     if (!sourceExists(renderer)) { GTEST_SKIP() << "the OxidANT submodule is not checked out here"; }
-    const auto host = readFileText(renderer / "ui" / "editor" / "host.rs");
+    const fs::path core = repoRoot() / "third_party" / "OxidANT" / "crates" / "render_core" / "src";
+    const auto picture = readFileText(core / "picture_settings.rs");
+    const auto preferences = readFileText(core / "preferences.rs");
     const auto inspector = readFileText(renderer / "ui" / "editor" / "inspector" / "renderer.rs");
-    ASSERT_TRUE(host.has_value() && inspector.has_value()) << "could not read OxidANT's editor sources";
+    ASSERT_TRUE(picture && preferences && inspector) << "could not read OxidANT's settings and editor sources";
 
-    // `field: value,` in RendererSettings::default(), the first rows after its impl.
-    const std::size_t default_impl = host->find("impl Default for RendererSettings");
-    ASSERT_NE(default_impl, std::string::npos) << "host.rs no longer implements Default for RendererSettings";
-    const std::string defaults_text = host->substr(default_impl);
-    const auto rust_default = [&](const std::string &field) -> std::string {
+    // `field: value,` in the type's default(), the first rows after its impl.
+    const auto rust_default = [](const std::string &source, const std::string &type, const std::string &field) {
         std::smatch match;
+        const std::string text = source.substr(std::min(source.find("impl Default for " + type), source.size()));
         const std::regex row("\\n\\s*" + field + R"(:\s*([\w.]+),)");
-        return std::regex_search(defaults_text, match, row) ? match[1].str() : std::string{};
+        return std::regex_search(text, match, row) ? match[1].str() : std::string{};
     };
-    // `FillSlider::new(&mut settings.field, lo..=hi)` in the Renderer tab.
+    // The range constant that `FillSlider::new(&mut settings.field, RANGE)` names in the Renderer tab.
     const auto rust_range = [&](const std::string &field) -> std::pair<double, double> {
+        std::smatch name;
         std::smatch match;
-        const std::regex slider("settings\\." + field + R"(,\s*(-?[\d.]+)\.\.=(-?[\d.]+)\))");
-        if (!std::regex_search(*inspector, match, slider)) { return { 0.0, -1.0 }; }
+        const std::regex slider("settings\\." + field + R"(,\s*(\w+_RANGE)\))");
+        if (!std::regex_search(*inspector, name, slider)) { return { 0.0, -1.0 }; }
+        const std::regex range(name[1].str() + R"(: RangeInclusive<f32> = (-?[\d.]+)\.\.=(-?[\d.]+);)");
+        if (!std::regex_search(*picture, match, range)) { return { 0.0, -1.0 }; }
         return { std::stod(match[1].str()), std::stod(match[2].str()) };
     };
 
     const FrontendShared::GUIRendererSharedVars defaults{};
-    EXPECT_EQ(rust_default("auto_exposure"), defaults.auto_exposure ? "true" : "false");
-    EXPECT_EQ(rust_default("temporal"), defaults.temporal_aa ? "true" : "false");
+    EXPECT_EQ(rust_default(*picture, "PictureSettings", "auto_exposure"), defaults.auto_exposure ? "true" : "false");
+    EXPECT_EQ(rust_default(*preferences, "DrawSettings", "temporal"), defaults.temporal_aa ? "true" : "false");
     // Compared as floats: the Rust literal is an f32, the C++ constant a float.
     const std::vector<std::tuple<std::string, float, float, float>> floats = {
         { "exposure_ev", defaults.exposure_ev, FrontendShared::kMinExposureEv, FrontendShared::kMaxExposureEv },
@@ -478,8 +518,8 @@ TEST(BuildIntegrity, PostSettingsTakeTheRustRenderersDefaultsAndRanges)
         { "ssao_radius", defaults.ssao_radius, FrontendShared::kMinSsaoRadius, FrontendShared::kMaxSsaoRadius },
     };
     for (const auto &[field, value, lowest, highest] : floats) {
-        const std::string rust = rust_default(field);
-        ASSERT_FALSE(rust.empty()) << "RendererSettings::default() sets no " << field << " - the scan broke";
+        const std::string rust = rust_default(*picture, "PictureSettings", field);
+        ASSERT_FALSE(rust.empty()) << "PictureSettings::default() sets no " << field << " - the scan broke";
         EXPECT_FLOAT_EQ(std::stof(rust), value) << field << "'s default";
         const auto [rust_lowest, rust_highest] = rust_range(field);
         ASSERT_LE(rust_lowest, rust_highest) << "the Renderer tab has no " << field << " slider - the scan broke";
@@ -494,20 +534,54 @@ TEST(BuildIntegrity, PostSettingsTakeTheRustRenderersDefaultsAndRanges)
     EXPECT_EQ(FrontendShared::sanitizePostSetting(-1.5F, -4.0F, 4.0F, 0.5F), -1.5F);
 }
 
+// Rays replace the maps and SSAO only where they can run and only when asked; the editor says why not elsewhere.
+TEST(BuildIntegrity, TracedShadowsAndAoAreOffUntilPickedAndSayWhatTheyNeed)
+{
+    namespace FrontendShared = Kataglyphis::VulkanRendererInternals::FrontendShared;
+    using FrontendShared::RasterizationMode;
+    FrontendShared::GUIRendererSharedVars vars{};
+    EXPECT_FALSE(vars.traced_shadows);
+    EXPECT_FALSE(vars.traced_ao);
+    EXPECT_EQ(FrontendShared::frameTracedRays(vars), 1U);
+    vars.traced_rays_per_pixel = -3;
+    EXPECT_EQ(FrontendShared::frameTracedRays(vars), 1U);
+    vars.traced_rays_per_pixel = 1000;
+    EXPECT_EQ(FrontendShared::frameTracedRays(vars), static_cast<unsigned>(FrontendShared::kMaxTracedRaysPerPixel));
+
+    EXPECT_EQ(FrontendShared::tracedOcclusionHint(true, 0, RasterizationMode::Deferred), nullptr);
+    const auto hint = [](bool rays, int mode, RasterizationMode path) {
+        const char *text = FrontendShared::tracedOcclusionHint(rays, mode, path);
+        return std::string(text != nullptr ? text : "");
+    };
+    EXPECT_NE(hint(false, 0, RasterizationMode::Deferred).find("hardware ray tracing"), std::string::npos);
+    EXPECT_NE(hint(true, 0, RasterizationMode::Forward).find("deferred"), std::string::npos);
+    EXPECT_NE(hint(true, 2, RasterizationMode::Deferred).find("path tracing"), std::string::npos);
+
+    const auto gui = readFileText(repoRoot() / "Src" / "GraphicsEngineVulkan" / "gui" / "GUI.cpp");
+    ASSERT_TRUE(gui.has_value()) << "could not read GUI.cpp";
+    // Each pick stands between a disabled block that asks for the reason and its end.
+    for (const char *pick : { "##shadow_source", "##occlusion_source" }) {
+        const std::size_t row = gui->find(pick);
+        ASSERT_NE(row, std::string::npos) << "the editor has no " << pick;
+        const std::size_t block = gui->rfind("studioBeginDisabled(", row);
+        ASSERT_NE(block, std::string::npos);
+        EXPECT_EQ(gui->compare(block, 40, "studioBeginDisabled(no_rays != nullptr);"), 0) << pick << " is never greyed";
+    }
+}
+
 // The tonemapper pick is OxidANT's: its names in the editor's order, tonemappers.slang's indices and its defaults.
 TEST(BuildIntegrity, TonemappersTakeOxidantsNamesIndicesAndDefaults)
 {
     namespace FrontendShared = Kataglyphis::VulkanRendererInternals::FrontendShared;
-    const fs::path renderer = repoRoot() / "third_party" / "OxidANT" / "crates" / "webgpu_renderer" / "src";
-    if (!sourceExists(renderer)) { GTEST_SKIP() << "the OxidANT submodule is not checked out here"; }
-    const auto tonemap = readFileText(renderer / "render" / "tonemap.rs");
-    const auto host = readFileText(renderer / "ui" / "editor" / "host.rs");
+    const fs::path core = repoRoot() / "third_party" / "OxidANT" / "crates" / "render_core" / "src";
+    if (!sourceExists(core)) { GTEST_SKIP() << "the OxidANT submodule is not checked out here"; }
+    const auto tonemap = readFileText(core / "picture_settings.rs");
     const auto slang = readFileText(sharedSlangRoot() / "common" / "tonemappers.slang");
-    ASSERT_TRUE(tonemap && host && slang) << "could not read OxidANT's tonemap sources";
+    ASSERT_TRUE(tonemap && slang) << "could not read OxidANT's tonemap sources";
 
     std::smatch match;
     ASSERT_TRUE(std::regex_search(*tonemap, match, std::regex(R"(pub const ALL: \[Self; \d+\] = \[([^\]]*)\];)")))
-      << "tonemap.rs has no Tonemapper::ALL - the scan broke";
+      << "picture_settings.rs has no Tonemapper::ALL - the scan broke";
     const std::string all = match[1].str();
     std::vector<std::string> order;
     static const std::regex kVariant(R"(Self::(\w+))");
@@ -531,14 +605,14 @@ TEST(BuildIntegrity, TonemappersTakeOxidantsNamesIndicesAndDefaults)
     EXPECT_EQ(static_cast<int>(FrontendShared::Tonemapper::PbrNeutral), 1);
     EXPECT_EQ(static_cast<int>(FrontendShared::Tonemapper::Agx), 2);
 
-    const std::size_t default_impl = host->find("impl Default for RendererSettings");
-    ASSERT_NE(default_impl, std::string::npos) << "host.rs no longer implements Default for RendererSettings";
-    const std::string defaults_text = host->substr(default_impl);
+    const std::size_t default_impl = tonemap->find("impl Default for PictureSettings");
+    ASSERT_NE(default_impl, std::string::npos) << "picture_settings.rs has no default for PictureSettings";
+    const std::string defaults_text = tonemap->substr(default_impl);
     const FrontendShared::GUIRendererSharedVars defaults{};
     EXPECT_EQ(defaults.tonemapper, FrontendShared::Tonemapper::Aces);
     EXPECT_NE(defaults_text.find("tonemapper: Tonemapper::Aces,"), std::string::npos) << "Rust's default is not ACES";
     ASSERT_TRUE(std::regex_search(defaults_text, match, std::regex(R"(\n\s*dither:\s*(\w+),)")))
-      << "RendererSettings::default() sets no dither - the scan broke";
+      << "PictureSettings::default() sets no dither - the scan broke";
     EXPECT_EQ(match[1].str(), defaults.dither ? "true" : "false") << "the dither's default";
 }
 
@@ -549,7 +623,8 @@ TEST(BuildIntegrity, PathTracingTakesTheRustTracersPlanDefaultsAndRows)
     if (!sourceExists(renderer)) { GTEST_SKIP() << "the OxidANT submodule is not checked out here"; }
     const fs::path modes = renderer / "render" / "tracer" / "modes";
     const auto dispatch = readFileText(modes / "dispatch.rs");
-    const auto settings = readFileText(modes / "settings.rs");
+    const auto settings =
+      readFileText(repoRoot() / "third_party" / "OxidANT" / "crates" / "render_core" / "src" / "trace_settings.rs");
     const auto inspector = readFileText(renderer / "ui" / "editor" / "inspector" / "renderer.rs");
     const fs::path gui_path = repoRoot() / "Src" / "GraphicsEngineVulkan" / "gui" / "GUI.cpp";
     const auto gui = readFileText(gui_path);
@@ -567,7 +642,7 @@ TEST(BuildIntegrity, PathTracingTakesTheRustTracersPlanDefaultsAndRows)
 
     // The ranges in settings.rs against the C++ sliders, the defaults against GUIRendererSharedVars'.
     const std::size_t trace_impl = settings->find("impl Default for TraceSettings");
-    ASSERT_NE(trace_impl, std::string::npos) << "settings.rs no longer implements Default for TraceSettings";
+    ASSERT_NE(trace_impl, std::string::npos) << "trace_settings.rs no longer implements Default for TraceSettings";
     const std::string trace_defaults = settings->substr(trace_impl);
     const Kataglyphis::VulkanRendererInternals::FrontendShared::GUIRendererSharedVars defaults{};
     const std::vector<std::tuple<std::string, std::string, std::string, int>> quality = {
@@ -577,7 +652,7 @@ TEST(BuildIntegrity, PathTracingTakesTheRustTracersPlanDefaultsAndRows)
     for (const auto &[range, field, member, cpp_default] : quality) {
         ASSERT_TRUE(
           std::regex_search(*settings, match, std::regex(range + R"(: RangeInclusive<u32> = (\d+)\.\.=(\d+);)")))
-          << "settings.rs has no " << range << " - the scan broke";
+          << "trace_settings.rs has no " << range << " - the scan broke";
         const std::string rust_range = match[1].str() + ", " + match[2].str();
         EXPECT_TRUE(
           std::regex_search(*gui, std::regex("&guiRendererSharedVars\\." + member + ",\\s*" + rust_range + "\\)")))
@@ -603,7 +678,7 @@ TEST(BuildIntegrity, PathTracingTakesTheRustTracersPlanDefaultsAndRows)
     }
 
     const std::size_t furnace_impl = settings->find("impl Default for FurnaceSettings");
-    ASSERT_NE(furnace_impl, std::string::npos) << "settings.rs no longer implements Default for FurnaceSettings";
+    ASSERT_NE(furnace_impl, std::string::npos) << "trace_settings.rs no longer implements Default for FurnaceSettings";
     const std::string furnace_text = settings->substr(furnace_impl);
     const Kataglyphis::VulkanRendererInternals::PathTracingFurnace furnace{};
     for (const auto &[field, value] : { std::pair{ "radiance", furnace.radiance },
@@ -633,10 +708,11 @@ TEST(BuildIntegrity, PathTracingTakesTheRustTracersPlanDefaultsAndRows)
         EXPECT_TRUE(std::regex_search(*gui, cpp_row)) << "the editor's PATH TRACING has no '" << label
                                                       << "' row with the Rust hover text '" << (*it)[2].str() << "'";
     }
-    EXPECT_EQ(rows_found, 9U) << "renderer.rs's path_tracing() changed its rows - the scan or this list needs updating";
+    EXPECT_EQ(rows_found, 11U)
+      << "renderer.rs's path_tracing() changed its rows - the scan or this list needs updating";
     ASSERT_TRUE(
       std::regex_search(*settings, match, std::regex(R"(CLAMP_SAMPLE: RangeInclusive<f32> = ([\d.]+)\.\.=([\d.]+);)")))
-      << "settings.rs has no CLAMP_SAMPLE - the scan broke";
+      << "trace_settings.rs has no CLAMP_SAMPLE - the scan broke";
     EXPECT_NE(
       gui->find("&guiRendererSharedVars.pathTracingClampSample, " + match[1].str() + "F, " + match[2].str() + "F"),
       std::string::npos)
@@ -644,7 +720,7 @@ TEST(BuildIntegrity, PathTracingTakesTheRustTracersPlanDefaultsAndRows)
     for (const auto &[constant, member] : { std::pair{ "LENS_RADIUS", "pathTracingLensRadius" },
            std::pair{ "FOCUS_DISTANCE", "pathTracingFocusDistance" } }) {
         const std::regex range(std::string(constant) + R"(: RangeInclusive<f32> = ([\d.]+)\.\.=([\d.]+);)");
-        ASSERT_TRUE(std::regex_search(*settings, match, range)) << "settings.rs has no " << constant;
+        ASSERT_TRUE(std::regex_search(*settings, match, range)) << "trace_settings.rs has no " << constant;
         EXPECT_NE(gui->find("&guiRendererSharedVars." + std::string(member) + ", " + match[1].str() + "F, "
                             + match[2].str() + "F"),
           std::string::npos)
@@ -661,6 +737,14 @@ TEST(BuildIntegrity, PathTracingTakesTheRustTracersPlanDefaultsAndRows)
     EXPECT_EQ(defaults.pathTracingTargetSamples, 0);
     EXPECT_FLOAT_EQ(defaults.pathTracingClampSample, 0.0F);
     EXPECT_FALSE(defaults.pathTracingDenoise) << "TraceSettings::default() starts without the denoiser";
+    ASSERT_TRUE(std::regex_search(
+      *settings, match, std::regex(R"(impl Default for TraceSettings[\s\S]*?\n\s*sample_sky: (true|false),)")))
+      << "TraceSettings::default() sets no sample_sky - the scan broke";
+    EXPECT_EQ(defaults.pathTracingSampleSky, match[1].str() == "true") << "the Sample the sky switch's start";
+    ASSERT_TRUE(std::regex_search(
+      *settings, match, std::regex(R"(impl Default for TraceSettings[\s\S]*?\n\s*sample_emitters: (true|false),)")))
+      << "TraceSettings::default() sets no sample_emitters - the scan broke";
+    EXPECT_EQ(defaults.pathTracingSampleEmitters, match[1].str() == "true") << "the glowing surfaces' switch's start";
     EXPECT_NE(inspector->find("Button::new(\"Save as .hdr\")"), std::string::npos) << "the Rust save button moved";
     EXPECT_NE(gui->find("ImGui::Button(\"Save as .hdr\""), std::string::npos) << "the editor cannot save an .hdr file";
     ASSERT_NE(rows.find("Button::new(\"Restart accumulation\")"), std::string::npos) << "the Rust restart button moved";
@@ -675,6 +759,69 @@ TEST(BuildIntegrity, PathTracingTakesTheRustTracersPlanDefaultsAndRows)
       std::regex(
         R"re(ImGui::Button\("Restart accumulation"[^{]*\{\s*guiRendererSharedVars\.pathTracingRestartRequested = true;)re")))
       << "the editor's Restart accumulation button does not request pathTracingRestartRequested";
+}
+
+// Rust's Occlusion row and its text both ways; its GPU culling row picks between two ways Rust has and C++ has not.
+TEST(BuildIntegrity, TheOcclusionRowAndTextsAreTheRustEditors)
+{
+    const fs::path editor =
+      repoRoot() / "third_party" / "OxidANT" / "crates" / "webgpu_renderer" / "src" / "ui" / "editor";
+    if (!sourceExists(editor)) { GTEST_SKIP() << "the OxidANT submodule is not checked out here"; }
+    const auto inspector = readFileText(editor / "inspector" / "renderer.rs");
+    const auto gui = readFileText(repoRoot() / "Src" / "GraphicsEngineVulkan" / "gui" / "GUI.cpp");
+    ASSERT_TRUE(inspector && gui) << "could not read the editors' sources";
+    const std::size_t start = inspector->find("fn culling(");
+    ASSERT_NE(start, std::string::npos) << "renderer.rs has no culling() section - the scan broke";
+    const std::string rows = inspector->substr(start, inspector->find("\n}", start) - start);
+
+    std::smatch match;
+    ASSERT_TRUE(std::regex_search(rows,
+      match,
+      std::regex(
+        R"re(section_header\(ui,\s*"(OCCLUSION[^"]*)"[\s\S]*?property_row\(\s*ui,\s*"([^"]+)",\s*Some\("([^"]+)"\))re")))
+      << "culling() lost its occlusion row - the scan broke";
+    EXPECT_NE(gui->find("sectionHeader(\"" + match[1].str() + "\")"), std::string::npos);
+    EXPECT_TRUE(std::regex_search(*gui,
+      std::regex("studioPropertyLabel\\(\\s*\"" + match[2].str() + "\",\\s*\"" + match[3].str()
+                 + "\"\\);\\s*studioToggle\\(\"[^\"]*\",\\s*&guiRendererSharedVars\\.occlusion_culling_enabled\\)")))
+      << "the Renderer tab has no '" << match[2].str() << "' row with Rust's hover text and the culling switch";
+
+    ASSERT_TRUE(std::regex_search(rows, match, std::regex(R"re(format!\(\s*"([^"]+)"\))re")));
+    std::string counted = match[1].str();
+    const std::array<std::pair<std::string, std::string>, 3> values = { {
+      { "{drawn}", "3" },
+      { "{considered}", "27" },
+      { "{culled}", "24" },
+    } };
+    for (const auto &[name, value] : values) {
+        const std::size_t at = counted.find(name);
+        ASSERT_NE(at, std::string::npos) << name;
+        counted.replace(at, name.size(), value);
+    }
+    EXPECT_EQ(Kataglyphis::occlusionSummary(true, 3U, 27U), counted);
+    ASSERT_TRUE(std::regex_search(rows, match, std::regex(R"re("(Off: [^"]+)")re")));
+    EXPECT_EQ(Kataglyphis::occlusionSummary(false, 3U, 27U), match[1].str());
+}
+
+// Rust's switch for the levels of detail, at the same place and with the shared texts; both editors start with it off.
+TEST(BuildIntegrity, TheLevelsOfDetailSwitchIsTheRustEditors)
+{
+    const fs::path crates = repoRoot() / "third_party" / "OxidANT" / "crates";
+    if (!sourceExists(crates)) { GTEST_SKIP() << "the OxidANT submodule is not checked out here"; }
+    const auto inspector =
+      readFileText(crates / "webgpu_renderer" / "src" / "ui" / "editor" / "inspector" / "renderer.rs");
+    const auto gui = readFileText(repoRoot() / "Src" / "GraphicsEngineVulkan" / "gui" / "GUI.cpp");
+    ASSERT_TRUE(inspector && gui) << "could not read the editors' sources";
+    EXPECT_TRUE(std::regex_search(*inspector,
+      std::regex(R"re(section_header\(ui, lod::LABEL, Some\(&mut settings\.lod_enabled\)\);\s*)re"
+                 R"re(muted_wrapped\(ui, lod::HINT\);)re")))
+      << "the Rust editor's switch moved - the scan broke";
+    EXPECT_TRUE(std::regex_search(*gui,
+      std::regex(R"re(sectionHeader\(levels\.label\.c_str\(\), "##lod", &guiRendererSharedVars\.lod_enabled\);\s*)re"
+                 R"re(mutedWrappedText\(levels\.hint\.c_str\(\)\);)re")))
+      << "the Renderer tab has no switch with the shared title and hint";
+    EXPECT_LT(gui->find("sectionHeader(\"OCCLUSION CULLING\")"), gui->find("&guiRendererSharedVars.lod_enabled"));
+    EXPECT_FALSE(Kataglyphis::VulkanRendererInternals::FrontendShared::GUIRendererSharedVars{}.lod_enabled);
 }
 
 // Rust's render_scale() rows, their hover texts, bindings and disabled states, and its two texts with values filled in.
@@ -759,6 +906,27 @@ TEST(BuildIntegrity, TheRenderScaleRowsAndTextsAreTheRustEditors)
     EXPECT_EQ(filled(chip_formats[1], values), Kataglyphis::renderScaleChipText(scaled, 1600, 900));
 }
 
+// Rust's chip under a load: the load's line on an amber dot, and a sweeping quarter along the foot.
+TEST(BuildIntegrity, TheChipsLoadLooksAsTheRustEditors)
+{
+    const fs::path editor =
+      repoRoot() / "third_party" / "OxidANT" / "crates" / "webgpu_renderer" / "src" / "ui" / "editor";
+    if (!sourceExists(editor)) { GTEST_SKIP() << "the OxidANT submodule is not checked out here"; }
+    const auto chip = readFileText(editor / "chip.rs");
+    ASSERT_TRUE(chip) << "could not read chip.rs";
+    std::smatch sweep;
+    ASSERT_TRUE(std::regex_search(*chip, sweep, std::regex(R"re(const SWEEP_S: f64 = ([0-9.]+);)re")))
+      << "chip.rs has no SWEEP_S - the scan broke";
+    EXPECT_DOUBLE_EQ(std::stod(sweep[1].str()), Kataglyphis::Frontend::kLoadSweepSeconds);
+    for (const char *rule : { "Some(progress) => (progress.text(), pal::WARNING)",
+           "((phase * 1.25 - 0.25).max(0.0), (phase * 1.25).min(1.0))",
+           "let thickness = 2.0;",
+           "pal::with_alpha(pal::ACCENT, 0.2)" }) {
+        EXPECT_NE(chip->find(rule), std::string::npos)
+          << "chip.rs no longer reads '" << rule << "': bring GUI::renderViewportOverlay and LoadSweep.hpp along";
+    }
+}
+
 // Rust's QUALITY row before the render scale: Preset with its hover text, the four presets and Custom, never pickable.
 TEST(BuildIntegrity, TheQualityRowIsTheRustEditors)
 {
@@ -777,7 +945,7 @@ TEST(BuildIntegrity, TheQualityRowIsTheRustEditors)
     EXPECT_NE(row.find("[true, true, true, true, false]"), std::string::npos) << "Rust's Custom became pickable";
     std::smatch hover;
     ASSERT_TRUE(std::regex_search(row, hover, std::regex(R"re("Preset",\s*Some\(\s*"([^"]+)",?\s*\))re")));
-    // The C++ forward path has no MSAA to leave, so its text says the rest.
+    // C++'s High takes one sample too, so there is no 4x MSAA to leave and its text says the rest.
     const std::string msaa = " instead of 4x MSAA";
     std::string cpp_hover = hover[1].str();
     const std::size_t at = cpp_hover.find(msaa);
@@ -795,6 +963,107 @@ TEST(BuildIntegrity, TheQualityRowIsTheRustEditors)
     const std::size_t quality = gui->find("renderQualityRows();", inspector_body);
     EXPECT_LT(quality, gui->find("renderRenderScaleRows();", inspector_body)) << "Rust shows QUALITY first";
     EXPECT_LT(rust->find("quality(ui, cx);"), rust->find("render_scale(ui, cx);"));
+}
+
+// Save and Forget my defaults, and the steps back and forth: Rust's labels, hover texts and place in the menus.
+TEST(BuildIntegrity, TheMenusKeepTheUsersDefaultsAndUndoAsTheRustEditors)
+{
+    const fs::path menus =
+      repoRoot() / "third_party" / "OxidANT" / "crates" / "webgpu_renderer" / "src" / "ui" / "editor" / "menu_bar.rs";
+    if (!sourceExists(menus)) { GTEST_SKIP() << "the OxidANT submodule is not checked out here"; }
+    const auto rust = readFileText(menus);
+    const auto gui = readFileText(repoRoot() / "Src" / "GraphicsEngineVulkan" / "gui" / "GUI.cpp");
+    ASSERT_TRUE(rust && gui) << "could not read the editors' sources";
+
+    // `.button("Save as my defaults")\n .on_hover_text("The next start ...")`
+    static const std::regex kEntry(R"re(\.button\("(\w+(?: as)? my defaults)"\)\s*\.on_hover_text\("([^"]+)"\))re");
+    std::size_t entries = 0;
+    for (auto it = std::sregex_iterator(rust->begin(), rust->end(), kEntry); it != std::sregex_iterator(); ++it) {
+        ++entries;
+        const std::string row = R"re(ImGui::MenuItem\(")re" + (*it)[1].str()
+                                + R"re("\)\) \{[^}]*\}\s*ImGui::SetItemTooltip\(")re" + (*it)[2].str() + R"re("\);)re";
+        EXPECT_TRUE(std::regex_search(*gui, std::regex(row)))
+          << "the View menu has no '" << (*it)[1].str() << "' with the hover text '" << (*it)[2].str() << "'";
+    }
+    EXPECT_EQ(entries, 2U) << "menu_bar.rs changed its two entries - the scan or the C++ menu needs updating";
+    EXPECT_LT(gui->find(R"(MenuItem("Reset layout"))"), gui->find(R"(MenuItem("Save as my defaults"))"));
+
+    for (const auto &[label, keys] : { std::pair{ "Undo", "Ctrl+Z" }, std::pair{ "Redo", "Ctrl+Y" } }) {
+        const std::string row = "\"" + std::string(label) + "\", \"" + keys + "\"";
+        EXPECT_NE(rust->find("(" + row), std::string::npos) << "Rust's Edit menu has no " << label;
+        EXPECT_NE(gui->find("MenuItem(" + row), std::string::npos) << "the Edit menu has no " << label;
+    }
+    EXPECT_LT(gui->find(R"(BeginMenu("File"))"), gui->find(R"(BeginMenu("Edit"))"));
+    EXPECT_LT(gui->find(R"(BeginMenu("Edit"))"), gui->find(R"(BeginMenu("View"))"));
+}
+
+// Rust's forward pass always takes four samples and has no row; C++'s row offers one, its default, and those four.
+TEST(BuildIntegrity, TheMsaaRowOffersRustsSampleCountOnTheForwardPathAlone)
+{
+    using namespace Kataglyphis::VulkanRendererInternals::FrontendShared;
+    const fs::path renderer = repoRoot() / "third_party" / "OxidANT" / "crates" / "webgpu_renderer" / "src";
+    if (!sourceExists(renderer)) { GTEST_SKIP() << "the OxidANT submodule is not checked out here"; }
+    const auto forward = readFileText(renderer / "render" / "forward.rs");
+    const auto inspector = readFileText(renderer / "ui" / "editor" / "inspector" / "renderer.rs");
+    const auto gui = readFileText(repoRoot() / "Src" / "GraphicsEngineVulkan" / "gui" / "GUI.cpp");
+    ASSERT_TRUE(forward && inspector && gui) << "could not read the renderers' sources";
+    std::smatch match;
+    ASSERT_TRUE(std::regex_search(*forward, match, std::regex(R"(const MSAA_SAMPLE_COUNT: u32 = (\d+);)")));
+    EXPECT_EQ(std::stoul(match[1].str()), msaaSamples(MsaaMode::Four));
+    EXPECT_EQ(inspector->find(R"("MSAA")"), std::string::npos) << "Rust has an MSAA row now: take its text and place";
+
+    const std::size_t section = gui->find(R"(sectionHeader("ANTI-ALIASING");)");
+    ASSERT_NE(section, std::string::npos);
+    const std::size_t row = gui->find(R"(studioPropertyLabel("MSAA", )", section);
+    ASSERT_NE(row, std::string::npos) << "the ANTI-ALIASING section has no MSAA row";
+    EXPECT_LT(row, gui->find(R"("Temporal AA")", section)) << "Rust's rows follow, in Rust's order";
+    EXPECT_NE(gui->substr(section, row - section)
+                .find("studioBeginDisabled(mode != 0 || guiRendererSharedVars.rasterizationMode == "
+                      "RasterizationMode::Deferred);"),
+      std::string::npos)
+      << "the row is live where no sample is taken";
+}
+
+// Rust's VIEWS section stands between Frame the scene and CONTROLS, and says the same in every row, button and hover.
+TEST(BuildIntegrity, TheViewRowsAreTheRustEditors)
+{
+    const fs::path inspector =
+      repoRoot() / "third_party" / "OxidANT" / "crates" / "webgpu_renderer" / "src" / "ui" / "editor" / "inspector";
+    if (!sourceExists(inspector)) { GTEST_SKIP() << "the OxidANT submodule is not checked out here"; }
+    const auto rust = readFileText(inspector / "camera.rs");
+    const auto gui = readFileText(repoRoot() / "Src" / "GraphicsEngineVulkan" / "gui" / "GUI.cpp");
+    ASSERT_TRUE(rust && gui) << "could not read the editors' sources";
+    const auto section_of = [](const std::string &text, const std::string &head) {
+        const std::size_t start = text.find(head);
+        return start == std::string::npos ? std::string{} : text.substr(start, text.find("\n}", start) - start);
+    };
+    const auto in_order = [](const std::string &text, const std::vector<std::string> &parts) {
+        std::size_t from = 0;
+        for (const std::string &part : parts) {
+            const std::size_t found = text.find(part, from);
+            if (found == std::string::npos) { return part; }
+            from = found + part.size();
+        }
+        return std::string{};
+    };
+    EXPECT_EQ(in_order(*rust, { "\"Frame the scene\"", "\"VIEWS\"", "\"CONTROLS\"" }), "");
+    EXPECT_EQ(in_order(section_of(*gui, "void GUI::renderCameraInspector()"),
+                { "\"Frame the scene\"", "sectionHeader(\"VIEWS\")", "renderViewRows();", "\"CONTROLS\"" }),
+      "");
+
+    const std::string rust_rows = section_of(*rust, "fn views(");
+    const std::string cpp_rows = section_of(*gui, "void GUI::renderViewRows()");
+    ASSERT_FALSE(rust_rows.empty() || cpp_rows.empty()) << "a VIEWS section moved - the scan broke";
+    static const std::regex kText(R"re("([^"]*)")re");
+    std::set<std::string> texts;
+    for (auto it = std::sregex_iterator(rust_rows.begin(), rust_rows.end(), kText); it != std::sregex_iterator();
+      ++it) {
+        if ((*it)[1].length() == 0) { continue; }
+        texts.insert((*it)[1].str());
+        EXPECT_NE(cpp_rows.find("\"" + (*it)[1].str() + "\""), std::string::npos)
+          << "the Camera tab's VIEWS do not say '" << (*it)[1].str() << "'";
+    }
+    EXPECT_EQ(texts.size(), 8U) << "camera.rs's views() changed its texts - the scan or the C++ rows need updating";
 }
 
 // The fly speed is OxidANT's (render_core's fly_speed.rs, which both renderers' framing fits to a scene).
@@ -857,7 +1126,7 @@ TEST(BuildIntegrity, TheKeyTableIsTheRustEditors)
       << "Rust's ESC row changed: say the C++ one's way too";
 }
 
-// AdapterChoices.ixx is adapter.rs in Vulkan terms: its names, texts, label shape, matching and relaunch, and its cases.
+// AdapterChoices.ixx is adapter.rs in Vulkan terms: its names, texts, label shape and relaunch, and its cases.
 TEST(BuildIntegrity, AdapterChoicesFollowRustsAdapterRs)
 {
     const fs::path renderer = repoRoot() / "third_party" / "OxidANT" / "crates" / "webgpu_renderer" / "src";
@@ -886,7 +1155,14 @@ TEST(BuildIntegrity, AdapterChoicesFollowRustsAdapterRs)
         return std::regex_replace(literal[1].str(), std::regex(R"x(\\\r?\n\s*)x"), "");
     };
     EXPECT_EQ(hint_field("text"), Kataglyphis::nativeIntegratedHint().text);
-    EXPECT_EQ(hint_field("tooltip"), Kataglyphis::nativeIntegratedHint().tooltip);
+    // Rust's Use restarts the program and C++'s does not, so only the names of the other ways are the same.
+    EXPECT_NE(hint_field("tooltip").find("Use restarts the viewer on it"), std::string::npos)
+      << "Rust's Use restarts nothing any more: take its text";
+    for (const char *way :
+      { "A discrete GPU is available: Renderer > Adapter > Use ", "--adapter <name> or KATAGLYPHIS_ADAPTER=<name>" }) {
+        EXPECT_NE(hint_field("tooltip").find(way), std::string::npos) << way;
+        EXPECT_NE(std::string(Kataglyphis::nativeIntegratedHint().tooltip).find(way), std::string::npos) << way;
+    }
 
     // `0x1002 | 0x1022 => "AMD",` in vendor_name().
     static const std::regex kVendor(R"x((0x[0-9a-f]+)(?:\s*\|\s*(0x[0-9a-f]+))?\s*=>\s*"(\w+)",)x");
@@ -905,13 +1181,11 @@ TEST(BuildIntegrity, AdapterChoicesFollowRustsAdapterRs)
     // The rules the header restates; a change to any of them must reach AdapterChoices.ixx and its suite.
     for (const char *rule : { R"x(format!("{} ({})", label(info, None), api_name(info.backend)))x",
            R"x(wgpu::Backend::Vulkan => "Vulkan")x",
-           "let wanted = name.trim().to_lowercase();",
-           "let whole = best(&|entry| entry == wanted);",
-           "whole.or_else(|| best(&|entry| entry.contains(&wanted)))",
-           R"x(format!("{entry} #{n}"))x",
+           "id: info.device_pci_bus_id.clone(),",
            "if arg == FLAG_TERMINATOR {",
-           "if arg == ADAPTER_FLAG {",
-           R"x(arg.strip_prefix("--adapter="))x",
+           "let (adapter, rest) = split_value_arg(args, ADAPTER_FLAG);",
+           "} else if arg == flag {",
+           "arg.strip_prefix(flag).and_then(|v| v.strip_prefix('='))",
            "(adapter.filter(|name| !name.trim().is_empty()), rest)",
            "rest.splice(at..at, [ADAPTER_FLAG.to_owned(), entry.to_owned()]);",
            "AdapterClass::Unknown => 3,",
@@ -921,10 +1195,6 @@ TEST(BuildIntegrity, AdapterChoicesFollowRustsAdapterRs)
     }
     // Rust's cases that adapterChoicesSuite.cpp repeats, by their inputs and expected results.
     const std::vector<std::pair<std::string, std::string>> cases = {
-        { R"x(assert_eq!(pick("uhd").index, 1);)x", R"x(pick(adapters, "uhd"), AdapterChoice{ .index = 1 })x" },
-        { R"x(pick("Intel(R) UHD Graphics (Direct3D 12)").index, 3)x",
-          R"x(pick(adapters, "Intel(R) UHD Graphics (Direct3D 12)").index, 3U)x" },
-        { R"x(pick("basic render").index,)x", R"x(pick(adapters, "basic render").index, 0U)x" },
         { R"x(["scene.glb", "--adapter", "uhd", "--adapter=old"])x",
           R"x({ "scene.glb", "--adapter", "uhd", "--adapter=old" })x" },
         { R"x(assert_eq!(adapter.as_deref(), Some("old"), "the last one wins");)x",
@@ -933,11 +1203,10 @@ TEST(BuildIntegrity, AdapterChoicesFollowRustsAdapterRs)
           R"x(adapterLabel("", 0xabcd, 0x9a49, ""), "vendor 0xabcd 0x9a49")x" },
         { R"x("Intel 0x9a49 (Intel open-source Mesa driver)")x",
           R"x("Intel 0x9a49 (Intel open-source Mesa driver)")x" },
-        { R"x("NVIDIA GeForce RTX 4090 (Vulkan) #2",)x", R"x("NVIDIA GeForce RTX 4090 (Vulkan) #2",)x" },
+        { R"x("NVIDIA GeForce RTX 4090 (Vulkan) [0000:41:00.0]")x",
+          R"x("NVIDIA GeForce RTX 4090 (Vulkan) [0000:41:00.0]")x" },
         { R"x(["--adapter=uhd", "--", "--adapter", "scene.glb"])x",
           R"x({ "--adapter=uhd", "--", "--adapter", "scene.glb" })x" },
-        { R"x(assert_eq!(pick("Radeon Graphics (Vulkan)"), Some(1), "the whole entry");)x",
-          R"x(EXPECT_EQ(pick(adapters, "Radeon Graphics (Vulkan)").index, 1U) << "the whole entry";)x" },
     };
     for (const auto &[rust_case, cpp_case] : cases) {
         EXPECT_NE(rust->find(rust_case), std::string::npos) << "adapter.rs's tests no longer hold: " << rust_case;
@@ -951,9 +1220,10 @@ TEST(BuildIntegrity, AdapterChoicesFollowRustsAdapterRs)
     for (const char *text : { R"x(sectionHeader("ADAPTER"))x",
            R"x(mutedText("In use"))x",
            R"x(ImGui::Button("Use"))x",
-           R"x("Restarts the viewer on this adapter")x" }) {
+           R"x("Moves the renderer to this adapter")x" }) {
         EXPECT_NE(gui->find(text), std::string::npos) << "the C++ ADAPTER rows do not say " << text;
     }
+    EXPECT_NE(gui->find("adapterRequest = entry.relaunchName;"), std::string::npos) << "Use names a twin by its number";
     EXPECT_NE(guide->find("[--adapter=<name>]"), std::string::npos) << "getting_started.md does not list --adapter";
 }
 

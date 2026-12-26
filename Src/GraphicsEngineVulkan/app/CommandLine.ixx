@@ -1,5 +1,6 @@
 module;
 
+#include <algorithm>
 #include <cstddef>
 #include <filesystem>
 #include <optional>
@@ -40,6 +41,18 @@ inline bool helpListsFlagsOf(std::string_view file)
 {
     const std::size_t separator = file.find_last_of("/\\");
     return file.substr(separator == std::string_view::npos ? 0U : separator + 1U) == "Main.cpp";
+}
+
+/// Lets a flag be spelt with dashes, as Rust's viewer has them: abseil's names are identifiers. A `--` ends the flags.
+inline void takeDashedFlags(std::span<char *const> arguments)
+{
+    for (char *const argument : arguments) {
+        const std::string_view given(argument);
+        if (given == "--") { return; }
+        if (!given.starts_with("--")) { continue; }
+        const std::size_t name_end = std::min(given.find('='), given.size());
+        std::ranges::replace(std::span(argument, name_end).subspan(2), '-', '_');
+    }
 }
 
 /// Rust's viewer takes `[model]` the same way: a file that is not there is reported and the startup chain goes on.

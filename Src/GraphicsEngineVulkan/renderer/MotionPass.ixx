@@ -10,6 +10,7 @@ module;
 #include <glm/glm.hpp>
 #include <vulkan/vulkan.hpp>
 
+#include "renderer/LevelOfDetail.hpp"
 #include "renderer/MotionUniforms.hpp"
 
 export module kataglyphis.vulkan.motion_pass;
@@ -24,7 +25,7 @@ import kataglyphis.vulkan.texture;
 
 export namespace Kataglyphis::VulkanRendererInternals {
 
-// One opaque mesh that moved by itself since the last resolved frame.
+// One opaque mesh that moved by itself since the last resolved frame, or one place of a shared mesh that did.
 struct MovedDraw
 {
     const Kataglyphis::Mesh *mesh = nullptr;
@@ -33,6 +34,8 @@ struct MovedDraw
     vk::Buffer indices{};
     vk::Buffer last{};
     vk::DeviceSize lastOffset = 0;
+    // The level of detail the frame drew.
+    MeshSlice slice{};
     bool posed = false;
     glm::mat4 model{ 1.0F };
     glm::mat4 lastModel{ 1.0F };
@@ -42,11 +45,12 @@ struct MovedDraw
 std::vector<glm::mat4> modelPlacements(const Kataglyphis::Scene &scene);
 
 // The meshes `frustum` keeps whose model left its place in `last`, or which a clip moved when `posed`.
-// Empty where `last` is of another scene.
+// Empty where `last` is of another scene. `lod` is what the frame's raster passes got.
 std::vector<MovedDraw> collectMovedDraws(const Kataglyphis::Scene &scene,
   std::span<const glm::mat4> last,
   bool posed,
-  const std::optional<FrustumPlanes> &frustum);
+  const std::optional<FrustumPlanes> &frustum,
+  const std::optional<LodView> &lod);
 
 // OxidANT's motion.slang: how far each surface that moved by itself moved over the picture, for the temporal resolve.
 class MotionPass

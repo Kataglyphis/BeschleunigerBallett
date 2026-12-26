@@ -46,6 +46,20 @@ on, and a placeholder declaring more than its views decode (each rounded up to 1
 bytes) fail the load. One file's views decode to at most 1 GiB. A view is held to the extension it names. EXT allows the attribute codec's version 0 and no colour filter. KHR allows attribute versions 0 and 1 and the index codecs' version 1
 only, and a view under both is refused.
 
+**A mesh used more than once arrives once, with its places**
+([what the engine does with them](model-loading.md#a-mesh-with-several-places)). Its uses are the nodes that name it and
+the instances of `EXT_mesh_gpu_instancing`, each at the node's world transform times the instance's. Their matrices
+arrive as `GltfModel::instances`. The vertices then stay in the mesh's space, and no winding is reversed: the engine
+reads the matrix's sign. These meshes are copied to each use as before:
+
+- one used once;
+- one a clip moves, or one with a skin;
+- one with a place that is singular or not finite.
+
+The ranges arrive in this order: the still meshes used once, the shared ones, then those a clip moves. The option is
+`share_meshes`, off in the bridge and on in the engine. The WebGPU renderer reads the extension too and keeps one copy
+per instance.
+
 **Textures are decoded in Rust, on every core of the parse thread**.
 Each slot is a mip chain, level 0 first and packed back to back (`levels.rs`'s
 `TextureChain`, tagged with its `ChainFormat`), which `Texture::createFromLevels`
@@ -66,8 +80,10 @@ Otherwise the payload's own levels are transcoded straight to RGBA8 or decoded (
 halving its last level, as glTF asks of a texture a mipmapping sampler reads. A
 decoded BC5 reads linear in a colour slot too, as its blocks do (`levels::reads_srgb`
 labels the slot). The WebGPU renderer builds the same chain in the same colour space
-for its adapter (a unit test compares the two for every KTX2 fixture). A stored ETC2 or ASTC KTX2 is still
-refused. The core `source` is the fallback whenever the KTX2 fails. An animated WebP,
+for its adapter (a unit test compares the two for every KTX2 fixture). A stored ETC2 or ASTC KTX2
+loads too. ETC2 RGBA8 and ASTC 4x4 keep their blocks where the device samples them.
+Elsewhere they decode to RGBA8, as ETC2 RGB8, RGB8A1 and the other ASTC footprints
+always do. The core `source` is the fallback whenever the KTX2 fails. An animated WebP,
 which `EXT_texture_webp` asks not to be, decodes to its first frame on a transparent
 canvas, as a browser's `createImageBitmap` takes it, and logs a warning. PSD and PIC arrive
 as the file's bytes, which `parseCpu` decodes with stb on its own thread into the same RGBA8
@@ -86,10 +102,14 @@ and the textures take 190 MiB of device memory instead of 760 MiB. The document,
 its images must be regular files, the buffers and images inside the document's
 directory.
 
-What a load asks beyond the file is a `GltfLoadOptions` (`mikktspaceTangents`
-and the device's `blocks`), which `parseCpu`, `loadModel`, `AsyncModelParse::start`
-and `Scene` hand to `load_gltf_flat_with`. Each field's zero is the loader's default,
-RGBA8 for every texture. The
+A MASK material's base colour keeps its cover in the distance. Averaging thins out leaves and fences, so the alpha of each
+smaller level is scaled until as much of it passes the cut as of level 0. An OBJ's `map_d` gets the same. Block-compressed
+levels that a file brings along stay as they are.
+
+What a load asks beyond the file is a `GltfLoadOptions` (`mikktspaceTangents`,
+`shareMeshes`, `levelChains` for the [levels of detail](levels-of-detail.md) and the device's `blocks`), which `parseCpu`, `loadModel`, `AsyncModelParse::start`
+and `Scene` hand to `load_gltf_flat_with`. The bridge's zero for each field is its
+default, RGBA8 for every texture; the engine sets `shareMeshes`. The
 loader reads no environment: `App::run` turns `KATAGLYPHIS_MIKKTSPACE_TANGENTS`
 into the options once, through `gltfLoadOptionsFromEnvironment` (any non-empty
 value; empty counts as unset, as in OxidANT's viewer), and tests ask through the

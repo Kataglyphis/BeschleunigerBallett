@@ -11,6 +11,8 @@
 #include <span>
 #include <vector>
 
+#include "renderer/pushConstants/PushConstantShadow.hpp"
+
 import kataglyphis.vulkan.cascaded_shadow_map;
 import kataglyphis.vulkan.gui_scene_shared_vars;
 
@@ -364,6 +366,11 @@ TEST(CascadedShadowMapUnit, ShadowPushCarriesTheSceneModelMatrix)
     EXPECT_EQ(push.model, scene_model) << "the shadow pass must use the scene's model matrix, not identity";
     EXPECT_NE(push.model, glm::mat4(1.0F)) << "a non-identity scene matrix must not collapse to identity";
     EXPECT_EQ(push.cascadeIndex, 2U);
+    EXPECT_EQ(push.instanced, 0U) << "a mesh drawn once must not read places";
+
+    const Kataglyphis::ShadowPushConstants shared = makeShadowPush(scene_model, 2U, 4096U);
+    EXPECT_EQ(shared.instanced, 1U);
+    EXPECT_EQ(shared.instances, 4096U);
 }
 
 // The pipeline layout puts light matrices at set 1, so both paths must bind them there.

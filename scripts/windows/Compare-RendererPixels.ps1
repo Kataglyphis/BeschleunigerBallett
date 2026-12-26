@@ -8,6 +8,8 @@ param(
     [string]$OutDir = (Join-Path ([IO.Path]::GetTempPath()) 'kataglyphis-pixels'),
     [int]$Width = 1200,
     [int]$Height = 768,
+    # FILE#NAME: a saved view's camera and sun instead of the golden's view; a relative FILE counts from the repo root.
+    [string]$View = '',
     [switch]$SkipCpp,
     [switch]$SkipRust,
     [switch]$ValidationOnly
@@ -15,6 +17,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $exitCode = 0
+# Rooted: the captures run from the repo root and from OxidANT's directory.
+if ($View -and -not [IO.Path]::IsPathRooted($View)) { $View = Join-Path $RepoRoot $View }
 
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 Write-Host '=== Side-by-Side Pixel Comparison ===' -ForegroundColor Cyan
@@ -65,6 +69,7 @@ if (-not $SkipCpp -and -not $ValidationOnly) {
         # The golden writes the frame it graded; a stale one would pass as this run's.
         Remove-Item -LiteralPath $cppPng -Force -ErrorAction SilentlyContinue
         $env:KATAGLYPHIS_GRADED_FRAME_PNG = $cppPng
+        $env:KATAGLYPHIS_FRAME_VIEW = $View
         Push-Location $RepoRoot
         try {
             & $suite --gtest_filter=GoldenRender.RendersNonBlankFrame 2>&1 | Out-Null
@@ -74,6 +79,7 @@ if (-not $SkipCpp -and -not $ValidationOnly) {
         } finally {
             Pop-Location
             $env:KATAGLYPHIS_GRADED_FRAME_PNG = ''
+            $env:KATAGLYPHIS_FRAME_VIEW = ''
         }
 
         if (Test-Path $cppPng) {
@@ -95,6 +101,8 @@ if (-not $SkipRust -and -not $ValidationOnly) {
     Convert-DinosaursObjToGltf -RepoRoot $RepoRoot -OutputGltf $dinoGltf
     # The golden's view, post and sun, so the means compare the renderers: frame_golden_view and the harness's settings.
     $goldenView = @('--eye', '0,6,26', '--yaw', '-90', '--pitch', '-10', '--fov', '45', '--near', '0.1', '--far', '150', '--plain-post', '--sun-size', '0')
+    # The golden draws forward whatever the view's mode, so the mode comes after it.
+    if ($View) { $goldenView += @('--view', $View, '--mode', 'forward') }
     # The golden's sky, KATAGLYPHIS_SKYBOX_DIR or the fetched cube; without one both renderers draw the procedural sky.
     $skybox = if ($env:KATAGLYPHIS_SKYBOX_DIR) { $env:KATAGLYPHIS_SKYBOX_DIR } else { 'Resources\Textures\Skybox\kloofendal_43d_clear_puresky' }
     if (-not [IO.Path]::IsPathRooted($skybox)) { $skybox = Join-Path $RepoRoot $skybox }

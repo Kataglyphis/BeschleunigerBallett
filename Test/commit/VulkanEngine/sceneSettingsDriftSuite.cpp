@@ -21,6 +21,7 @@
 
 import kataglyphis.vulkan.gui_renderer_shared_vars;
 import kataglyphis.vulkan.gui_scene_shared_vars;
+import kataglyphis.vulkan.user_settings;
 
 namespace {
 
@@ -113,6 +114,7 @@ TEST(SceneSettingsDrift, DefaultsMatchOxidantsFieldByField)
     EXPECT_EQ(defaults.fog_height, rust.fog.height);
     EXPECT_EQ(defaults.fog_glow, rust.fog.glow);
 
+    EXPECT_EQ(defaults.skybox_enabled, rust.skybox);
     EXPECT_EQ(defaults.sky_visibility_enabled, rust.sky_visibility);
 }
 
@@ -178,6 +180,20 @@ TEST(SceneSettingsDrift, RangesMatchTheEditorsBounds)
     expectRange(rust.fog.density, kMinUnitSetting, kMaxFogDensity, "fog density");
     expectRange(rust.fog.height, kMinFogHeight, kMaxFogHeight, "fog height");
     expectRange(rust.fog.glow, kMinUnitSetting, kMaxFogGlow, "fog glow");
+
+    using namespace Kataglyphis::VulkanRendererInternals::FrontendShared;
+    expectRange(rust.picture.exposure_ev, kMinExposureEv, kMaxExposureEv, "exposure");
+    expectRange(rust.picture.auto_exposure_speed, kMinAutoExposureSpeed, kMaxAutoExposureSpeed, "adaptation");
+    expectRange(rust.picture.bloom_strength, 0.0F, kMaxBloomStrength, "bloom");
+    expectRange(rust.picture.color_table_strength, 0.0F, kMaxColorTableStrength, "grade");
+    expectRange(rust.picture.ssao_strength, 0.0F, kMaxSsaoStrength, "SSAO strength");
+    expectRange(rust.picture.ssao_radius, kMinSsaoRadius, kMaxSsaoRadius, "SSAO radius");
+    EXPECT_EQ(rust.traced_rays.min, 1U);
+    EXPECT_EQ(rust.traced_rays.max, static_cast<std::uint32_t>(kMaxTracedRaysPerPixel));
+
+    EXPECT_EQ(rust.layout.min_scene_width, Kataglyphis::kMinSceneDockWidth);
+    EXPECT_EQ(rust.layout.min_inspector_width, Kataglyphis::kMinInspectorDockWidth);
+    EXPECT_EQ(rust.layout.min_profiler_height, Kataglyphis::kMinProfilerDockHeight);
 }
 
 // Finite values inside the editor's upper bounds: the engine's floors keep a NaN and anything above them.
