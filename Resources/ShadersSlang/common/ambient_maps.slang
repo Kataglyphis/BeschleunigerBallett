@@ -1,8 +1,9 @@
 import scene_types;
 import ambient;
 import sky_visibility;
+import surface_lighting;
 
-// The environment AmbientMaps bakes from the drawn skybox, read through OxidANT's sky_ambient as Rust's passes read theirs.
+// The environment AmbientMaps bakes from the drawn skybox, read through OxidANT's layered_ambient as Rust's passes read theirs.
 
 [vk::binding(IBL_IRRADIANCE_BINDING, 0)] SamplerCube iblIrradiance;
 [vk::binding(IBL_PREFILTERED_BINDING, 0)] SamplerCube iblPrefiltered;
@@ -38,12 +39,11 @@ struct EngineSkyVisibility : ISkyVisibility
 
 // The light of the baked maps, or of the analytic sky without them, as far as the scene lets the surface see the sky.
 float3 scene_sky_ambient(SceneUBO ubo, float3 position, float3 n, float3 v, float3 albedo, float metallic,
-    float roughness, float4 reflectance, float2 energy)
+    float roughness, float4 reflectance, float2 energy, SurfaceLayers layers)
 {
     EngineAmbientMaps maps;
     maps.prefilteredTopMip = ubo.iblParams.y;
     EngineSkyVisibility volume;
-    SkySeen seen = sky_seen(volume, ubo.skyVisibility, position, n, v, roughness);
-    return sky_ambient(maps, ubo.iblParams.x > 0.5, ubo.iblParams.z, ubo.skyGround.rgb, n, v, albedo, metallic, roughness,
-        reflectance, energy, seen);
+    return layered_ambient(maps, ubo.iblParams.x > 0.5, ubo.iblParams.z, ubo.skyGround.rgb, volume, ubo.skyVisibility,
+        position, n, v, albedo, metallic, roughness, reflectance, energy, layers);
 }

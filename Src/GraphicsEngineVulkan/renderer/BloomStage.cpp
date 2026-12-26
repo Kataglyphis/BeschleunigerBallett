@@ -17,6 +17,7 @@ module;
 #include "common/RenderingHelper.hpp"
 #include "common/Utilities.hpp"
 #include "common/ViewportHelper.hpp"
+#include "renderer/FrameRetireQueue.hpp"
 #include <spdlog/spdlog.h>
 
 module kataglyphis.vulkan.bloom_stage;
@@ -70,18 +71,21 @@ vk::ImageMemoryBarrier2 toSampled(vk::Image image)
       kFragment,
       kSampledRead);
 }
+
+// What a resize replaces, sets included: the frames in flight still bind them.
+struct ReplacedTargets
+{
+    std::unique_ptr<Kataglyphis::Texture> output;
+    std::unique_ptr<Kataglyphis::Texture> scratch;
+    std::vector<Kataglyphis::VulkanBuffer> uniforms;
+    Kataglyphis::DescriptorSetGroup descriptors;
+};
 }// namespace
 
-void Kataglyphis::VulkanRendererInternals::clearToShaderRead(const std::shared_ptr<VulkanDevice> &device,
-  vk::CommandPool commandPool,
+void Kataglyphis::VulkanRendererInternals::recordClearToShaderRead(vk::CommandBuffer commandBuffer,
   std::span<const vk::Image> images,
   vk::ClearColorValue color)
 {
-    vk::CommandBuffer commandBuffer = CommandBufferManager::beginCommandBuffer(device->getLogicalDevice(), commandPool);
-    if (!commandBuffer) {
-        spdlog::error("clearToShaderRead: no command buffer for the targets' first clear.");
-        return;
-    }
     std::vector<vk::ImageMemoryBarrier2> barriers;
     for (const vk::Image image : images) {
         barriers.push_back(buildImageMemoryBarrier(image,
@@ -108,6 +112,19 @@ void Kataglyphis::VulkanRendererInternals::clearToShaderRead(const std::shared_p
           kSampledRead));
     }
     recordImageBarriers(commandBuffer, barriers);
+}
+
+void Kataglyphis::VulkanRendererInternals::clearToShaderRead(const std::shared_ptr<VulkanDevice> &device,
+  vk::CommandPool commandPool,
+  std::span<const vk::Image> images,
+  vk::ClearColorValue color)
+{
+    vk::CommandBuffer commandBuffer = CommandBufferManager::beginCommandBuffer(device->getLogicalDevice(), commandPool);
+    if (!commandBuffer) {
+        spdlog::error("clearToShaderRead: no command buffer for the targets' first clear.");
+        return;
+    }
+    recordClearToShaderRead(commandBuffer, images, color);
     // clang-format off: BuildIntegrity reads a submit's result off the call's own line.
     bool const cleared = CommandBufferManager::endAndSubmitCommandBuffer(device->getLogicalDevice(), commandPool, device->getGraphicsQueue(), commandBuffer);
     // clang-format on
@@ -118,11 +135,13 @@ Kataglyphis::VulkanRendererInternals::BloomStage::BloomStage() = default;
 
 void Kataglyphis::VulkanRendererInternals::BloomStage::init(const std::shared_ptr<VulkanDevice> &in_device,
   VulkanSwapChain *swap_chain,
-  vk::CommandPool commandPool,
-  vk::Extent2D sceneExtent)
+  vk::CommandBuffer commandBuffer,
+  vk::Extent2D pictureExtent,
+  vk::Buffer in_exposure)
 {
     device = in_device;
     vulkanSwapChain = swap_chain;
+    exposure = in_exposure;
 
     // OxidANT's bloom sampler: the half-resolution taps filter, the edge clamps.
     const vk::SamplerCreateInfo sampler_info = buildSamplerCreateInfo(vk::Filter::eLinear,
@@ -134,14 +153,14 @@ void Kataglyphis::VulkanRendererInternals::BloomStage::init(const std::shared_pt
     sampler = vkCheck(device->getLogicalDevice().createSampler(sampler_info), "Failed to create the bloom sampler!");
     debug::nameObject(device->getLogicalDevice(), sampler, "bloom");
 
-    createFrameResources(commandPool, sceneExtent);
+    createFrameResources(commandBuffer, pictureExtent);
     createPipelines();
 }
 
-void Kataglyphis::VulkanRendererInternals::BloomStage::createFrameResources(vk::CommandPool commandPool,
-  vk::Extent2D sceneExtent)
+void Kataglyphis::VulkanRendererInternals::BloomStage::createFrameResources(vk::CommandBuffer commandBuffer,
+  vk::Extent2D pictureExtent)
 {
-    extent = postHalfExtent(sceneExtent);
+    extent = postHalfExtent(pictureExtent);
     imageCount = vulkanSwapChain->getNumberSwapChainImages();
 
     const vk::ImageUsageFlags usage = vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled
@@ -153,8 +172,8 @@ void Kataglyphis::VulkanRendererInternals::BloomStage::createFrameResources(vk::
 
     // Post samples the output every frame, blooming or not, so it starts black and sampleable.
     const std::array<vk::Image, 2> targets = { output->getImage(), scratch->getImage() };
-    clearToShaderRead(
-      device, commandPool, targets, vk::ClearColorValue{ std::array<float, 4>{ 0.0F, 0.0F, 0.0F, 0.0F } });
+    recordClearToShaderRead(
+      commandBuffer, targets, vk::ClearColorValue{ std::array<float, 4>{ 0.0F, 0.0F, 0.0F, 0.0F } });
 
     uniforms.clear();
     uniforms.resize(imageCount);
@@ -182,6 +201,7 @@ void Kataglyphis::VulkanRendererInternals::BloomStage::createFrameResources(vk::
         descriptors.writeImage(set, kSamplerBinding, nullptr, vk::ImageLayout::eUndefined, sampler);
         descriptors.writeBuffer(
           set, kUniformsBinding, uniforms[set < imageCount ? set : 0U].getBuffer(), kUniformsBytes);
+        descriptors.writeBuffer(set, kExposureBinding, exposure, kExposureBytes);
     }
     // Each blur's unread cloud slot takes its source too, which is sampleable while that blur runs.
     for (const auto &[blur, source] : { std::pair{ horizontal, output.get() }, std::pair{ vertical, scratch.get() } }) {
@@ -190,30 +210,17 @@ void Kataglyphis::VulkanRendererInternals::BloomStage::createFrameResources(vk::
     }
 }
 
-void Kataglyphis::VulkanRendererInternals::BloomStage::bindClouds(uint32_t imageIndex,
-  vk::ImageView cloudView,
-  vk::ImageLayout cloudLayout)
-{
-    if (imageIndex >= imageCount || descriptors.sets().size() < imageCount + 2U) {
-        spdlog::error("BloomStage::bindClouds: no set for image {}", imageIndex);
-        return;
-    }
-    descriptors.writeImage(imageIndex, kCloudBinding, cloudView, cloudLayout);
-}
-
 void Kataglyphis::VulkanRendererInternals::BloomStage::bindInputs(uint32_t imageIndex,
   vk::ImageView hdrView,
-  vk::Buffer exposure)
+  vk::ImageView cloudView,
+  vk::ImageLayout cloudLayout)
 {
     if (imageIndex >= imageCount || descriptors.sets().size() < imageCount + 2U) {
         spdlog::error("BloomStage::bindInputs: no set for image {}", imageIndex);
         return;
     }
     descriptors.writeImage(imageIndex, kSourceBinding, hdrView, vk::ImageLayout::eShaderReadOnlyOptimal);
-    for (uint32_t set = 0; set < imageCount + 2U; ++set) {
-        if (set != imageIndex && set < imageCount) { continue; }
-        descriptors.writeBuffer(set, kExposureBinding, exposure, kExposureBytes);
-    }
+    descriptors.writeImage(imageIndex, kCloudBinding, cloudView, cloudLayout);
 }
 
 void Kataglyphis::VulkanRendererInternals::BloomStage::releaseFrameResources()
@@ -226,11 +233,16 @@ void Kataglyphis::VulkanRendererInternals::BloomStage::releaseFrameResources()
     scratch.reset();
 }
 
-void Kataglyphis::VulkanRendererInternals::BloomStage::recreateFrameResources(vk::CommandPool commandPool,
-  vk::Extent2D sceneExtent)
+void Kataglyphis::VulkanRendererInternals::BloomStage::recreateFrameResources(const RetireSink &retire,
+  vk::CommandBuffer commandBuffer,
+  vk::Extent2D pictureExtent)
 {
-    releaseFrameResources();
-    createFrameResources(commandPool, sceneExtent);
+    retireInto(retire,
+      ReplacedTargets{ .output = std::move(output),
+        .scratch = std::move(scratch),
+        .uniforms = std::move(uniforms),
+        .descriptors = std::move(descriptors) });
+    createFrameResources(commandBuffer, pictureExtent);
 }
 
 void Kataglyphis::VulkanRendererInternals::BloomStage::createPipelines()

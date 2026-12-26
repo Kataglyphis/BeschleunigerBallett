@@ -17,9 +17,11 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <vulkan/vulkan.hpp>
 
 #include "BuildIntegrityScan.hpp"
 #include "common/host_device_shared_vars.hpp"
+#include "vulkan_base/PhysicalDeviceChoices.hpp"
 
 using namespace Kataglyphis::TestSupport::BuildIntegrity;
 
@@ -71,6 +73,17 @@ constexpr uint32_t kDecorationInvariant = 18;
 constexpr uint32_t kBuiltInPosition = 0;
 constexpr uint32_t kCapabilityShaderNonUniform = 5301;
 constexpr uint32_t kCapabilitySampledImageArrayNonUniformIndexing = 5307;
+constexpr uint32_t kCapabilityInt64 = 11;
+constexpr uint32_t kCapabilitySampledImageArrayDynamicIndexing = 29;
+constexpr uint32_t kCapabilityRuntimeDescriptorArray = 5302;
+constexpr uint32_t kOpTypeImage = 25;
+constexpr uint32_t kOpTypeSampler = 26;
+constexpr uint32_t kOpTypeSampledImage = 27;
+constexpr uint32_t kOpTypeArray = 28;
+constexpr uint32_t kOpTypeRuntimeArray = 29;
+constexpr uint32_t kOpTypePointer = 32;
+constexpr uint32_t kOpConstant = 43;
+constexpr uint32_t kOpVariable = 59;
 
 // Scalar types VulkanDevice asks no device for; Slang's f32tof16 brings two of them, packHalf2x16 none.
 const std::map<uint32_t, std::string> kUnaskedTypeCapabilities = {
@@ -123,6 +136,14 @@ std::string spirv_execution_model_name(uint32_t model)
     }
 }
 
+// What the variables of one SPIR-V type take of a stage's texture limits.
+struct SpirvTextures
+{
+    uint32_t sampled_images = 0;
+    uint32_t samplers = 0;
+    uint32_t arrays = 0;
+};
+
 // A module's execution model (every .spv here has one entry point), the distinct opcodes and capabilities it uses.
 struct SpirvEntryPointInfo
 {
@@ -135,6 +156,8 @@ struct SpirvEntryPointInfo
     // Ids decorated BuiltIn Position, and ids decorated Invariant.
     std::set<uint32_t> builtin_positions;
     std::set<uint32_t> invariant_ids;
+    // Over the module's variables; slangc keeps only those the entry point uses.
+    SpirvTextures textures;
 };
 
 std::optional<SpirvEntryPointInfo> parse_spirv_entry_point_info(const fs::path &spv_path)
@@ -152,6 +175,8 @@ std::optional<SpirvEntryPointInfo> parse_spirv_entry_point_info(const fs::path &
 
     SpirvEntryPointInfo info;
     bool found_entry_point = false;
+    std::map<uint32_t, SpirvTextures> texture_types;
+    std::map<uint32_t, uint32_t> constants;
 
     std::size_t pos = kSpirvHeaderWordCount;
     while (pos < words.size()) {
@@ -175,6 +200,31 @@ std::optional<SpirvEntryPointInfo> parse_spirv_entry_point_info(const fs::path &
         }
         if (opcode == kOpDecorate && word_count >= 3 && words[pos + 2] == kDecorationInvariant) {
             info.invariant_ids.insert(words[pos + 1]);
+        }
+        if (opcode == kOpConstant && word_count >= 4) { constants[words[pos + 2]] = words[pos + 3]; }
+        // Sampled 1: read through a sampler or texel-fetched; 2 is a storage image, which other limits count.
+        if (opcode == kOpTypeImage && word_count >= 9 && words[pos + 7] == 1U) {
+            texture_types[words[pos + 1]] = { .sampled_images = 1 };
+        }
+        if (opcode == kOpTypeSampler && word_count >= 2) { texture_types[words[pos + 1]] = { .samplers = 1 }; }
+        if (opcode == kOpTypeSampledImage && word_count >= 3) {
+            texture_types[words[pos + 1]] = { .sampled_images = 1, .samplers = 1 };
+        }
+        if ((opcode == kOpTypeArray || opcode == kOpTypeRuntimeArray) && word_count >= 3
+            && texture_types.contains(words[pos + 2])) {
+            const uint32_t length = opcode == kOpTypeArray && word_count >= 4 ? constants[words[pos + 3]] : 1U;
+            const SpirvTextures element = texture_types[words[pos + 2]];
+            texture_types[words[pos + 1]] = { element.sampled_images * length, element.samplers * length, 1U };
+        }
+        if (opcode == kOpTypePointer && word_count >= 4 && texture_types.contains(words[pos + 3])) {
+            texture_types[words[pos + 1]] = texture_types[words[pos + 3]];
+        }
+        if (opcode == kOpVariable && word_count >= 4) {
+            if (const auto type = texture_types.find(words[pos + 1]); type != texture_types.end()) {
+                info.textures.sampled_images += type->second.sampled_images;
+                info.textures.samplers += type->second.samplers;
+                info.textures.arrays += type->second.arrays;
+            }
         }
         if (opcode == kOpName && word_count >= 3) {
             // A literal string: NUL-terminated and padded to whole words after the target id.
@@ -365,9 +415,9 @@ TEST(BuildIntegrity, UniformIndexTwinsDeclareNoNonUniformIndexing)
             }
         }
         if (!declares) { continue; }
-        // Without the feature VulkanDevice.cpp turns hardware RT off, and with it ray tracing and path tracing.
+        // Without the feature rayTraversalFor() is None, so neither the hardware nor a compute pass traces.
         const bool ray_tracing_stage = info->execution_model >= 5313 && info->execution_model <= 5318;
-        if (ray_tracing_stage || file.starts_with("path_tracing/")) { continue; }
+        if (ray_tracing_stage || file.starts_with("path_tracing/") || file.starts_with("raytracing/")) { continue; }
         const std::string twin =
           (source.parent_path() / (source.stem().string() + kTwinSuffix + ".slang")).generic_string();
         if (!manifest->spirv_entries.contains({ twin, entry })) {
@@ -382,6 +432,110 @@ TEST(BuildIntegrity, UniformIndexTwinsDeclareNoNonUniformIndexing)
     EXPECT_TRUE(violations.empty()) << violations.size()
                                     << " shader(s) that sample textures[] with the wrong indexing for their device:"
                                     << joinViolations(violations);
+}
+
+// shaderInt64 is off on every device, as v3dv lacks it; a uint64_t buffer address brings the capability back.
+TEST(BuildIntegrity, NoCompiledShaderDeclaresInt64)
+{
+    const fs::path repo_root = repoRoot();
+    ASSERT_FALSE(repo_root.empty()) << "could not locate the repository root";
+    const fs::path spirv_root = spirvRoot();
+    ASSERT_TRUE(sourceExists(spirv_root)) << "missing " << spirv_root.string() << " - shaders have not been compiled";
+
+    std::size_t checked = 0;
+    std::vector<std::string> violations;
+    std::error_code error;
+    for (fs::recursive_directory_iterator it(spirv_root, error), end; it != end; it.increment(error)) {
+        if (error) { break; }
+        if (!it->is_regular_file(error) || it->path().extension() != ".spv") { continue; }
+        const auto info = parse_spirv_entry_point_info(it->path());
+        if (!info) { continue; }
+        ++checked;
+        if (info->capabilities.contains(kCapabilityInt64)) {
+            violations.push_back(fs::relative(it->path(), repo_root).generic_string());
+        }
+    }
+    // Control: the 21 default modules and the eight twins at the least, each of which this parser can read.
+    EXPECT_GE(checked, 29U) << "read only " << checked << " SPIR-V module(s) under " << spirv_root.string();
+    EXPECT_TRUE(violations.empty()) << violations.size()
+                                    << " module(s) declare Int64 - hold a buffer address as a typed pointer:"
+                                    << joinViolations(violations);
+}
+
+// Every module a device without texture-array indexing loads, against v3dv's 16 sampled images and 24 samplers a stage.
+TEST(BuildIntegrity, TheShadersARaspberryPi5LoadsKeepToItsFeaturesAndLimits)
+{
+    const fs::path repo_root = repoRoot();
+    ASSERT_FALSE(repo_root.empty()) << "could not locate the repository root";
+    const fs::path spirv_root = spirvRoot();
+    ASSERT_TRUE(sourceExists(spirv_root)) << "missing " << spirv_root.string() << " - shaders have not been compiled";
+
+    vk::PhysicalDeviceFeatures features{};
+    vk::PhysicalDeviceVulkan12Features features12{};
+    vk::PhysicalDeviceLimits limits{};
+    limits.maxPerStageDescriptorSampledImages = 1000000;
+    limits.maxPerStageDescriptorSamplers = 1000000;
+    Kataglyphis::limitToV3dv(features, features12, limits);
+
+    static const std::string kTwinSuffix = "_draw_textures";
+    std::size_t twins = 0;
+    std::size_t bases = 0;
+    std::vector<std::string> violations;
+    std::error_code error;
+    for (fs::recursive_directory_iterator it(spirv_root, error), end; it != end; it.increment(error)) {
+        if (error) { break; }
+        const fs::path &spv = it->path();
+        if (!it->is_regular_file(error) || spv.extension() != ".spv") { continue; }
+        const auto info = parse_spirv_entry_point_info(spv);
+        const std::string relative = fs::relative(spv, spirv_root).generic_string();
+        if (!info) {
+            violations.push_back(relative + ": not readable as SPIR-V");
+            continue;
+        }
+        const std::string stem = spv.stem().stem().string();
+        const std::string entry = spv.stem().extension().string();
+        // Ray tracing is off there with its compute passes, and so is path tracing; the uniform-index twins need the array too.
+        const bool traces = relative.starts_with("raytracing/") || relative.starts_with("path_tracing/");
+        // The draws of one indirect call share their textures, so indirectDrawsFor offers none there.
+        const bool indirect = entry.ends_with("_indirect");
+        if (traces || indirect || stem.ends_with("_uniform_index")) { continue; }
+        if (sourceExists(spv.parent_path() / (stem + kTwinSuffix + entry + ".spv"))) {
+            ++bases;
+            // Control: what a twin replaces would not load there, or the twin is dead weight and this parser blind.
+            if (info->textures.arrays == 0
+                || info->textures.sampled_images <= limits.maxPerStageDescriptorSampledImages) {
+                violations.push_back(relative + ": fits a Raspberry Pi 5 itself and needs no " + kTwinSuffix + " twin");
+            }
+            continue;
+        }
+        for (const uint32_t capability : { kCapabilityInt64,
+               kCapabilitySampledImageArrayDynamicIndexing,
+               kCapabilityShaderNonUniform,
+               kCapabilitySampledImageArrayNonUniformIndexing,
+               kCapabilityRuntimeDescriptorArray }) {
+            if (info->capabilities.contains(capability)) {
+                violations.push_back(relative + ": declares capability " + std::to_string(capability));
+            }
+        }
+        if (info->textures.arrays > 0) { violations.push_back(relative + ": declares an array of textures"); }
+        if (info->textures.sampled_images > limits.maxPerStageDescriptorSampledImages
+            || info->textures.samplers > limits.maxPerStageDescriptorSamplers) {
+            violations.push_back(relative + ": " + std::to_string(info->textures.sampled_images)
+                                 + " sampled images and " + std::to_string(info->textures.samplers) + " samplers");
+        }
+        if (stem.ends_with(kTwinSuffix)) {
+            ++twins;
+            // Control: base colour and map_d at the least, so a twin that lost its set cannot pass as one that fits.
+            if (info->textures.sampled_images < 2) {
+                violations.push_back(relative + ": samples no texture of its own");
+            }
+        }
+    }
+    // Forward's two fragment entries, the G-buffer's and the shadow casters'.
+    EXPECT_EQ(twins, 4U);
+    EXPECT_EQ(bases, 4U);
+    EXPECT_TRUE(violations.empty()) << violations.size()
+                                    << " module(s) a Raspberry Pi 5 cannot load:" << joinViolations(violations);
 }
 
 // A device refuses a module whose types it was not asked for; most drivers take one all the same, so no picture shows it.
@@ -607,9 +761,10 @@ TEST(BuildIntegrity, ActivePipelineShadersHaveCompiledBinaries)
 
     const auto referenced = collect_spirv_paths_referenced_by_sources(repo_root);
     // Catches a scanner that silently finds nothing; raise this floor when a pass is added, never lower it.
-    ASSERT_GE(referenced.size(), 28U)
+    ASSERT_GE(referenced.size(), 30U)
       << "collect_spirv_paths_referenced_by_sources found only " << referenced.size()
-      << " .spv reference(s) under Src/ - expected at least 28 from Rasterizer.cpp, DeferredRasterizer.cpp, "
+      << " .spv reference(s) under Src/ - expected at least 30 from Rasterizer.cpp, DeferredRasterizer.cpp, "
+         "DepthResolvePass.cpp, "
          "MotionPass.cpp, TemporalStage.cpp, PostStage.cpp, FxaaStage.cpp, SkyBox.cpp, CascadedShadowMap.cpp, "
          "Clouds.cpp, "
          "FogStage.cpp, Raytracing.cpp and PathTracing.cpp. "
@@ -753,11 +908,26 @@ TEST(BuildIntegrity, SharedConstantsMatchTheCompiledHostValues)
     EXPECT_EQ(shader.at("SKYBOX_CUBEMAP_BINDING"), SKYBOX_CUBEMAP_BINDING);
     EXPECT_EQ(shader.at("SKY_VIEW_BINDING"), SKY_VIEW_BINDING);
     EXPECT_EQ(shader.at("DENOISE_TRACED_BINDING"), DENOISE_TRACED_BINDING);
+    EXPECT_EQ(shader.at("TRACE_NODES_BINDING"), TRACE_NODES_BINDING);
+    EXPECT_EQ(shader.at("TRACE_INSTANCES_BINDING"), TRACE_INSTANCES_BINDING);
+    EXPECT_EQ(shader.at("SKY_CELLS_BINDING"), SKY_CELLS_BINDING);
+    EXPECT_EQ(shader.at("EMITTER_PLACES_BINDING"), EMITTER_PLACES_BINDING);
+    EXPECT_EQ(shader.at("EMITTER_OBJECTS_BINDING"), EMITTER_OBJECTS_BINDING);
+    EXPECT_EQ(shader.at("EMITTER_CELLS_BINDING"), EMITTER_CELLS_BINDING);
     EXPECT_EQ(shader.at("GBUFFER_NORMAL_BINDING"), GBUFFER_NORMAL_BINDING);
     EXPECT_EQ(shader.at("GBUFFER_ALBEDO_BINDING"), GBUFFER_ALBEDO_BINDING);
     EXPECT_EQ(shader.at("GBUFFER_MATERIAL_BINDING"), GBUFFER_MATERIAL_BINDING);
     EXPECT_EQ(shader.at("GBUFFER_DEPTH_BINDING"), GBUFFER_DEPTH_BINDING);
     EXPECT_EQ(shader.at("GBUFFER_DIELECTRIC_BINDING"), GBUFFER_DIELECTRIC_BINDING);
+    EXPECT_EQ(shader.at("GBUFFER_OCCLUSION_BINDING"), GBUFFER_OCCLUSION_BINDING);
+    EXPECT_EQ(shader.at("DRAW_TEXTURE_SET"), DRAW_TEXTURE_SET);
+    EXPECT_EQ(shader.at("DRAW_BASE_COLOR_BINDING"), DRAW_BASE_COLOR_BINDING);
+    EXPECT_EQ(shader.at("DRAW_ALPHA_BINDING"), DRAW_ALPHA_BINDING);
+    EXPECT_EQ(shader.at("DRAW_NORMAL_BINDING"), DRAW_NORMAL_BINDING);
+    EXPECT_EQ(shader.at("DRAW_METALLIC_ROUGHNESS_BINDING"), DRAW_METALLIC_ROUGHNESS_BINDING);
+    EXPECT_EQ(shader.at("DRAW_EMISSIVE_BINDING"), DRAW_EMISSIVE_BINDING);
+    EXPECT_EQ(shader.at("DRAW_OCCLUSION_BINDING"), DRAW_OCCLUSION_BINDING);
+    EXPECT_EQ(shader.at("DRAW_TEXTURE_COUNT"), DRAW_TEXTURE_COUNT);
 }
 
 // The inverse of the manifest-driven checks: every source with an entry point needs an enabled manifest row.

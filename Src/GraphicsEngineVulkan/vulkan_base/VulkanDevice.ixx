@@ -6,6 +6,7 @@ module;
 #include <cstddef>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <vk_mem_alloc.h>
 #include <vulkan/vulkan.hpp>
@@ -18,15 +19,30 @@ import kataglyphis.vulkan.instance;
 import kataglyphis.vulkan.queue_family_indices;
 
 export namespace Kataglyphis {
+class VulkanDevice;
+
+// A device on an adapter somebody named, or why there is none.
+struct NamedDevice
+{
+    std::shared_ptr<VulkanDevice> device;
+    std::string refusal;
+};
+
 class VulkanDevice
 {
   public:
     // Owns surface from here on; every resource holds the device, so it is destroyed after the last of them.
     VulkanDevice(const std::shared_ptr<VulkanInstance> &instance, vk::SurfaceKHR surface);
+    // On the one adapter with this relaunch name, never another; owns surface even when it is refused.
+    [[nodiscard]] static NamedDevice
+      createOn(const std::shared_ptr<VulkanInstance> &instance, vk::SurfaceKHR surface, std::string_view relaunchName);
     VulkanDevice(const VulkanDevice &) = delete;
     VulkanDevice &operator=(const VulkanDevice &) = delete;
     VulkanDevice(VulkanDevice &&) = delete;
     VulkanDevice &operator=(VulkanDevice &&) = delete;
+
+    // vulkan.hpp calls every device through one table of one driver's functions: this one's, until another takes it.
+    void makeCurrent() const;
 
     vk::PhysicalDevice getPhysicalDevice() const { return physical_device; };
     vk::Device getLogicalDevice() const { return logical_device; };
@@ -45,12 +61,24 @@ class VulkanDevice
     bool graphicsFamilySupportsCompute() const { return graphics_family_supports_compute; };
     Kataglyphis::VulkanRendererInternals::SwapChainDetails getSwapchainDetails();
     bool supportsHardwareAcceleratedRRT() const { return deviceSupportsHardwareAcceleratedRRT; };
+    // Hardware exactly when supportsHardwareAcceleratedRRT(); None leaves the ray-traced mode and the path tracer out.
+    RayTraversal rayTraversal() const { return deviceRayTraversal; };
+    // Where the ray-traced mode and the path tracer run, so what reads or writes for them waits on no stage it lacks.
+    vk::PipelineStageFlags2 tracingStages() const
+    {
+        const vk::PipelineStageFlags2 compute = vk::PipelineStageFlagBits2::eComputeShader;
+        return deviceRayTraversal == RayTraversal::Hardware ? compute | vk::PipelineStageFlagBits2::eRayTracingShaderKHR
+                                                            : compute;
+    }
     bool supportsBufferDeviceAddress() const { return deviceSupportsBufferDeviceAddress; };
     bool supportsDepthClamp() const { return deviceSupportsDepthClamp; };
     bool supportsImageCubeArray() const { return deviceSupportsImageCubeArray; };
     bool supportsSamplerAnisotropy() const { return deviceSupportsSamplerAnisotropy; };
-    // Picked once from the two sampled-image indexing features; material pipelines load materialShaderPath's choice.
+    // Picked once from the device's features and limits; material pipelines load materialShaderPath's choice.
     MaterialTextureIndexing materialTextureIndexing() const { return deviceMaterialTextureIndexing; };
+    IndirectDraws indirectDraws() const { return deviceIndirectDraws; };
+    // VkPhysicalDeviceLimits::maxDrawIndirectCount: the records one indirect call may read.
+    uint32_t getMaxDrawIndirectCount() const { return device_properties.limits.maxDrawIndirectCount; };
     // VkPhysicalDeviceLimits::maxSamplerAnisotropy - the ceiling a sampler's
     // maxAnisotropy may request without violating
     // VUID-VkSamplerCreateInfo-anisotropyEnable-01071.
@@ -59,18 +87,16 @@ class VulkanDevice
     // render pass broadcasts to one view per cascade via multiview, so a
     // cascade count above this would create a non-conformant render pass.
     uint32_t getMaxMultiviewViewCount() const { return maxMultiviewViewCount; };
-    // VkPhysicalDeviceLimits::maxPerStageDescriptorSampledImages/Samplers -
-    // the shared render descriptor set binds MAX_TEXTURE_COUNT sampled
-    // images and samplers in one stage, so a device below that limit could
-    // not actually satisfy the fixed-size shader array.
-    uint32_t getMaxPerStageDescriptorSampledImages() const
-    { return device_properties.limits.maxPerStageDescriptorSampledImages; };
-    uint32_t getMaxPerStageDescriptorSamplers() const
-    { return device_properties.limits.maxPerStageDescriptorSamplers; };
+    // The limits every pipeline layout must keep to, clamped as the features are under KATAGLYPHIS_FORCE_V3DV_LIMITS.
+    [[nodiscard]] const vk::PhysicalDeviceLimits &getLimits() const { return device_properties.limits; };
     // VkPhysicalDeviceLimits::maxImageDimension2D/Cube: a texture or skybox face past them is halved until it fits.
     uint32_t getMaxImageDimension2D() const { return device_properties.limits.maxImageDimension2D; };
     uint32_t getMaxImageDimension3D() const { return device_properties.limits.maxImageDimension3D; };
     uint32_t getMaxStorageBufferRange() const { return device_properties.limits.maxStorageBufferRange; };
+    // What one buffer may hold: the smaller of maxBufferSize and maxMemoryAllocationSize.
+    vk::DeviceSize getMaxBufferBytes() const { return maxBufferBytes; };
+    // The most that a device-local heap has left by VMA's estimate, which counts this device's allocations alone.
+    [[nodiscard]] vk::DeviceSize freeDeviceMemory() const;
     uint32_t getMaxImageDimensionCube() const { return device_properties.limits.maxImageDimensionCube; };
     // The block families this device samples, enabled at creation, and its maxImageDimension2D: the loader's choice.
     const BlockSupport &getBlockSupport() const { return blockSupport; };
@@ -91,9 +117,12 @@ class VulkanDevice
     BreadcrumbBackend breadcrumbBackend() const { return diagnostics.backend; };
     bool supportsDeviceCoherentMemory() const { return diagnostics.deviceCoherentMemory; };
     bool supportsDeviceFault() const { return diagnostics.deviceFault; };
+    // VK_EXT_memory_budget: the driver says how much of the card this program uses and may use.
+    bool supportsMemoryBudget() const { return deviceSupportsMemoryBudget; };
     // Every physical device the instance lists, in its order, each with why the renderer cannot use it if it cannot.
     [[nodiscard]] const std::vector<AdapterEntry> &adapters() const { return adapter_list; }
     [[nodiscard]] std::size_t adapterInUse() const { return adapter_in_use; }
+    [[nodiscard]] const AdapterEntry &adapter() const { return adapter_list.at(adapter_in_use); }
     // The KATAGLYPHIS_ADAPTER request the choice could not satisfy, so it chose as without one.
     [[nodiscard]] bool adapterRequestUnmatched() const { return adapter_request_unmatched; }
 
@@ -115,14 +144,18 @@ class VulkanDevice
     uint32_t upload_family = 0;
     bool graphics_family_supports_compute = false;
     bool deviceSupportsHardwareAcceleratedRRT = true;
+    RayTraversal deviceRayTraversal = RayTraversal::None;
     bool deviceSupportsBufferDeviceAddress = false;
     bool deviceSupportsDepthClamp = false;
     bool deviceSupportsImageCubeArray = false;
     bool deviceSupportsSamplerAnisotropy = false;
+    bool deviceSupportsMemoryBudget = false;
     MaterialTextureIndexing deviceMaterialTextureIndexing = MaterialTextureIndexing::NonUniform;
+    IndirectDraws deviceIndirectDraws = IndirectDraws::None;
     float deviceMaxSamplerAnisotropy = 1.0F;
     BlockSupport blockSupport{};
     uint32_t maxMultiviewViewCount = 0;
+    vk::DeviceSize maxBufferBytes = 0;
     vk::DeviceSize deviceAddressAlignment{ 1 };
     uint32_t graphics_queue_timestamp_valid_bits{ 0 };
     DeviceDiagnostics diagnostics{};
@@ -138,8 +171,15 @@ class VulkanDevice
     // the destructor. All cache file I/O failures are non-fatal.
     vk::PipelineCache pipeline_cache{};
 
-    void get_physical_device();
-    void create_logical_device();
+    // Holds the surface and nothing else until build() has run.
+    struct Unbuilt
+    {
+    };
+    VulkanDevice(Unbuilt, const std::shared_ptr<VulkanInstance> &instance, vk::SurfaceKHR surface);
+    // Empty once the device stands, else why it does not; `relaunchName` empty chooses as the program's start does.
+    [[nodiscard]] std::string build(std::string_view relaunchName);
+    [[nodiscard]] std::string get_physical_device(std::string_view relaunchName);
+    [[nodiscard]] std::string create_logical_device();
     void create_pipeline_cache();
     void save_and_destroy_pipeline_cache();
 

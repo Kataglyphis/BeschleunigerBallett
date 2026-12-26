@@ -270,7 +270,16 @@ const std::vector<SharedDescriptorBinding> kSharedDescriptorSetBindings = {
     { "raytracing/raytrace.rgen.slang", "tracedDepth" },
     { "path_tracing/path_tracing.slang", "globalUBO" },
     { "path_tracing/path_tracing.slang", "sceneUBO" },
-    { "path_tracing/path_tracing.slang", "TLAS" },
+    { "common/ray_queries.slang", "TLAS" },
+    { "common/bvh_rays.slang", "traceNodes" },
+    { "common/bvh_rays.slang", "traceInstances" },
+    { "common/scene_emitters.slang", "emitterPlaces" },
+    { "common/scene_emitters.slang", "emitterObjects" },
+    { "common/scene_emitters.slang", "emitterCells" },
+    { "raytracing/ray_traced_bvh.slang", "globalUBO" },
+    { "raytracing/ray_traced_bvh.slang", "sceneUBO" },
+    { "raytracing/ray_traced_bvh.slang", "image" },
+    { "raytracing/ray_traced_bvh.slang", "tracedDepth" },
     { "path_tracing/path_tracing.slang", "image" },
     { "path_tracing/path_tracing.slang", "accumulationImage" },
     { "path_tracing/path_tracing.slang", "tracedDepth" },
@@ -430,11 +439,11 @@ TEST(BuildIntegrity, EveryHdrTargetWriteGoesThroughHdrSafe)
         const char *needle;
         std::size_t minimum;
     };
-    // A fragment shader's returns, a ray-generation or compute shader's stores, and the path tracer's per-sample sum.
+    // A fragment shader's returns, the ray-traced mode's pixel, and the path tracer's store and per-sample sum.
     static const std::array<Writer, 5> kWriters = { {
       { "rasterizer/rasterizer.slang", "return float4(", 2U },
       { "deferred/deferred.slang", "return float4(", 2U },
-      { "raytracing/raytrace.rgen.slang", "image[", 1U },
+      { "raytracing/ray_traced.slang", "pixel.color =", 1U },
       { "path_tracing/path_tracing.slang", "image[pixel] =", 1U },
       { "path_tracing/path_tracing.slang", "radiance = clamp_sample(hdr_safe(", 1U },
     } };

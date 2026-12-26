@@ -7,6 +7,7 @@
 #include "scene/light/punctual_light/TileLightGrid.hpp"
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <iterator>
 
 #include "GoldenRenderHarness.hpp"
@@ -893,7 +894,7 @@ bool frame_punctual_scene(EngineHarness &harness, PunctualMode mode, bool lightS
 {
     if (!frameCaptureAvailable(harness)) { return false; }
     const bool traced = mode == PunctualMode::Raytracing || mode == PunctualMode::PathTracing;
-    if (traced && !harness.renderer->supportsHardwareRaytracing()) { return false; }
+    if (traced && !harness.renderer->tracesRays()) { return false; }
     harness.camera->set_camera_position(glm::vec3(0.0F, 6.0F, 7.0F));
     harness.camera->set_orientation(-90.0F, -40.0F);
     harness.settings.scene.directional_light_radiance = 0.0F;
@@ -1044,7 +1045,7 @@ void expect_light_count_changes_without_a_drain(PunctualMode mode)
         harness.renderer->updateStateDueToUserInput(harness.settings, harness.feedback);
         EXPECT_EQ(harness.renderer->deviceIdleWaitCount(), drains) << "the move that changed the light count drained";
         EXPECT_GE(harness.renderer->retiredSceneResourceCount(), 1U) << "the move retired nothing behind its frames";
-        if (mode == PunctualMode::Raytracing) {
+        if (mode == PunctualMode::Raytracing && harness.renderer->supportsHardwareRaytracing()) {
             EXPECT_EQ(harness.renderer->topLevelBuildCount(), builds + 1U) << "the move did not build the TLAS again";
         }
         if (has_cubes) {
@@ -1315,6 +1316,42 @@ TEST(GoldenRender, TiledPunctualLightsMatchEveryLightInDeferred)
 {
     SKIP_WITHOUT_GPU();
     expect_tiled_lights_match_every_light(PunctualMode::Deferred);
+}
+
+// AssetANT's LanternMarket, 193 lights of short range over a night market: what the grid is for, in a whole scene.
+TEST(GoldenRender, TheLanternMarketsTilesShadeAsEveryLight)
+{
+    SKIP_WITHOUT_GPU();
+    const std::string market = sceneConfig::resolveModelPath("Models/LanternMarket/LanternMarket.glb");
+    if (!std::filesystem::exists(market)) { GTEST_SKIP() << "the LanternMarket is not fetched"; }
+    ScopedModelOverride scene(market.c_str());
+    EngineHarness harness;
+    if (!frame_punctual_scene(harness, PunctualMode::Forward, false)) { GTEST_SKIP() << "no frame capture"; }
+    harness.resize_window(WINDOW_WIDTH / 2, WINDOW_HEIGHT / 2);
+    harness.settings.scene.skybox_enabled = false;
+    harness.render_frames(WARMUP_FRAMES);
+    ASSERT_GT(harness.scene->packPunctualLights().front().x, 4.0F * static_cast<float>(MAX_LIGHTS_PER_TILE));
+    // The file's "Overview" camera.
+    harness.camera->set_camera_position(glm::vec3(-15.5F, 9.5F, 10.5F));
+    harness.camera->set_orientation(-38.4F, -24.9F);
+    ScopedValidationErrorCounter validation_errors;
+    for (const RasterizationMode path : { RasterizationMode::Forward, RasterizationMode::Deferred }) {
+        SCOPED_TRACE(path == RasterizationMode::Deferred ? "deferred" : "forward");
+        harness.settings.renderer.rasterizationMode = path;
+        const TiledFrame tiled = capture_tiled_frame(harness, false, SETTLE_FRAMES);
+        const TiledFrame untiled = capture_tiled_frame(harness, true, SETTLE_FRAMES);
+        const TiledFrame dark = capture_blanked_frame(harness, SETTLE_FRAMES);
+        GTEST_LOG_(INFO) << tiled.stats.listing << " tiles list lights, " << tiled.stats.empty << " are empty, "
+                         << tiled.stats.overflowing << " overflow";
+        EXPECT_GT(tiled.stats.listing, tiled.stats.overflowing) << "most tiles hold more lights than they can list";
+        EXPECT_GT(tiled.stats.overflowing, 0U) << "no tile holds more lights than it lists";
+        EXPECT_EQ(untiled.stats.tilesX, 0U) << "the reference frame still binned";
+        EXPECT_EQ(hdr_pixels_apart(tiled.radiance, untiled.radiance, 1e-3F), 0U)
+          << "the tiled frame shades other lights than the all-lights loop";
+        EXPECT_GT(hdr_pixels_apart(tiled.radiance, dark.radiance, 0.05F), 500U) << "the lights lit almost nothing";
+    }
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
+    EXPECT_EQ(validation_errors.errorCount(), 0);
 }
 
 namespace {
@@ -1650,7 +1687,7 @@ TEST(GoldenRender, BlendSlabCastsAnOpaqueShadowInEveryMode)
     };
     std::vector<Mode> modes = { Mode{ "forward", RasterizationMode::Forward, false, false },
         Mode{ "deferred", RasterizationMode::Deferred, false, false } };
-    if (harness.renderer->supportsHardwareRaytracing()) {
+    if (harness.renderer->tracesRays()) {
         modes.push_back(Mode{ "ray traced", RasterizationMode::Forward, true, false });
         modes.push_back(Mode{ "path traced", RasterizationMode::Forward, false, true });
     }
@@ -1698,12 +1735,17 @@ struct CardShadow
 };
 
 // Darkened by the card at shadow intensity 1 and untouched by it at 0: its shadow, never the card itself.
-std::optional<CardShadow> measure_card_shadow(const std::string &card)
+std::optional<CardShadow> measure_card_shadow(const std::string &card, bool traced = false)
 {
     const ScopedModelOverride use_rig(SHADOW_RIG_MODEL);
     EngineHarness harness;
     if (!frameCaptureAvailable(harness)) { return std::nullopt; }
-    harness.useForwardRaster();
+    auto &renderer_vars = harness.useForwardRaster();
+    if (traced) {
+        if (!harness.renderer->supportsHardwareRaytracing()) { return std::nullopt; }
+        renderer_vars.rasterizationMode = RasterizationMode::Deferred;
+        renderer_vars.traced_shadows = true;
+    }
     auto &scene_vars = harness.settings.scene;
     scene_vars.shadows_enabled = true;
     harness.render_frames(WARMUP_FRAMES);
@@ -1769,6 +1811,33 @@ TEST(GoldenRender, MaskCardCastsItsCutoutIntoTheCascades)
     const double ratio = masked->darkening / opaque->darkening;
     EXPECT_GT(ratio, 0.05) << "the MASK card casts next to no shadow: its cut-out discards every texel";
     EXPECT_LT(ratio, 0.6) << "the MASK card casts its solid quad: the shadow pass skipped its alpha test";
+}
+
+// The rays to the sun ask the material where they meet a MASK surface, as the cascades' alpha test does.
+TEST(GoldenRender, MaskCardCastsItsCutoutIntoTracedShadows)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto opaque_card =
+      write_gltf_variant(MASK_CARD_MODEL, "kataglyphis_opaque_shadow_card.gltf", [](nlohmann::json &gltf) {
+          gltf["materials"][0].erase("alphaMode");
+          gltf["materials"][0].erase("alphaCutoff");
+      });
+    ASSERT_TRUE(opaque_card.has_value()) << "could not write the OPAQUE twin of " << MASK_CARD_MODEL;
+    const std::optional<CardShadow> masked = measure_card_shadow(sceneConfig::resolveModelPath(MASK_CARD_MODEL), true);
+    if (!masked.has_value()) {
+        GTEST_SKIP() << "frame capture or ray tracing is unsupported, or the card did not load";
+    }
+    const std::optional<CardShadow> opaque = measure_card_shadow(opaque_card->path().string(), true);
+    ASSERT_TRUE(opaque.has_value()) << "the OPAQUE twin did not render";
+    ASSERT_GT(opaque->pixels, 300U) << "the OPAQUE card's shadow is not in view; the test measures nothing";
+
+    // The checkerboard cuts half of the card out, and a sun without a size leaves its cells sharp.
+    const double ratio = masked->darkening / opaque->darkening;
+    GTEST_LOG_(INFO) << "traced card shadow: MASK " << masked->pixels << " px darkened by " << masked->darkening
+                     << ", OPAQUE " << opaque->pixels << " px by " << opaque->darkening << ", ratio " << ratio;
+    EXPECT_GT(ratio, 0.35) << "rays miss what the MASK card keeps";
+    EXPECT_LT(ratio, 0.65) << "rays meet what the MASK card cuts out";
 }
 
 namespace {
@@ -2036,13 +2105,26 @@ struct SunEdgeMode
     RasterizationMode raster;
     bool raytracing;
     bool pathTracing;
+    // The deferred path with rays to the sun in place of its shadow maps.
+    bool tracedShadows = false;
 };
+
+constexpr SunEdgeMode DEFERRED_BY_MAPS{ "deferred", RasterizationMode::Deferred, false, false };
+constexpr SunEdgeMode DEFERRED_BY_RAYS{ "deferred with traced shadows",
+    RasterizationMode::Deferred,
+    false,
+    false,
+    true };
+// Past the frames that a changed scene keeps few samples for, and as many again.
+constexpr int TRACED_SHADOW_FRAMES = 64;
 
 std::vector<SunEdgeMode> sun_edge_modes(const EngineHarness &harness)
 {
     std::vector<SunEdgeMode> modes = { SunEdgeMode{ "forward", RasterizationMode::Forward, false, false },
-        SunEdgeMode{ "deferred", RasterizationMode::Deferred, false, false } };
-    if (harness.renderer->supportsHardwareRaytracing()) {
+        DEFERRED_BY_MAPS };
+    // The traced shares need the hardware's structures; the traced modes walk a compute BVH too.
+    if (harness.renderer->supportsHardwareRaytracing()) { modes.push_back(DEFERRED_BY_RAYS); }
+    if (harness.renderer->tracesRays()) {
         modes.push_back(SunEdgeMode{ "ray traced", RasterizationMode::Forward, true, false });
         modes.push_back(SunEdgeMode{ "path traced", RasterizationMode::Forward, false, true });
     }
@@ -2081,6 +2163,30 @@ void look_at_the_edge_under(EngineHarness &harness, float height)
     harness.camera->set_orientation(-90.0F, -kPitch);
 }
 
+int frames_until_steady(const SunEdgeMode &mode)
+{
+    if (mode.tracedShadows) { return TRACED_SHADOW_FRAMES; }
+    return mode.pathTracing ? path_traced_history(4, 2) : SETTLE_FRAMES;
+}
+
+void draw_sun_in(EngineHarness &harness, const SunEdgeMode &mode, float size)
+{
+    auto &renderer_vars = harness.settings.renderer;
+    renderer_vars.rasterizationMode = mode.raster;
+    renderer_vars.raytracing = mode.raytracing;
+    renderer_vars.pathTracing = mode.pathTracing;
+    renderer_vars.traced_shadows = mode.tracedShadows;
+    harness.settings.scene.directional_light_angular_size = size;
+}
+
+void move_card_to(EngineHarness &harness, float height)
+{
+    harness.settings.scene.model_position[1] = height;
+    harness.settings.scene.model_transform_changed = true;
+    harness.render_frame();
+    harness.settings.scene.model_transform_changed = false;
+}
+
 struct SunShares
 {
     std::vector<float> seen;
@@ -2091,19 +2197,11 @@ struct SunShares
 // The share of the sun's light each ground pixel keeps under a card `height` up, against the card out of its way.
 SunShares sun_shares(EngineHarness &harness, const SunEdgeMode &mode, float height, float size)
 {
-    auto &renderer_vars = harness.settings.renderer;
-    renderer_vars.rasterizationMode = mode.raster;
-    renderer_vars.raytracing = mode.raytracing;
-    renderer_vars.pathTracing = mode.pathTracing;
-    auto &scene_vars = harness.settings.scene;
-    scene_vars.directional_light_angular_size = size;
+    draw_sun_in(harness, mode, size);
     SunShares shares;
     const auto radiance_with_the_card_at = [&](float y) {
-        scene_vars.model_position[1] = y;
-        scene_vars.model_transform_changed = true;
-        harness.render_frame();
-        scene_vars.model_transform_changed = false;
-        harness.render_frames(mode.pathTracing ? path_traced_history(4, 2) : SETTLE_FRAMES);
+        move_card_to(harness, y);
+        harness.render_frames(frames_until_steady(mode));
         return harness.capture_hdr_frame(shares.width, shares.height);
     };
     // Under the ground the card shades nothing in view.
@@ -2129,6 +2227,23 @@ float sun_in_view(const glm::vec3 &point, float height, float size)
     return 0.5F + (x * std::sqrt(1.0F - x * x) + std::asin(x)) / std::numbers::pi_v<float>;
 }
 
+// The share of a sun `size` degrees across that each pixel's ground sees past the card.
+std::vector<float> suns_in_view(EngineHarness &harness, uint32_t width, uint32_t height, float card, float size)
+{
+    const glm::mat4 to_world = harness_inverse_view_projection(harness, width, height);
+    const glm::vec3 eye = harness.camera->get_camera_position();
+    std::vector<float> shares;
+    shares.reserve(static_cast<std::size_t>(width) * height);
+    for (std::size_t pixel = 0; pixel < shares.capacity(); ++pixel) {
+        const glm::vec2 at((static_cast<float>(pixel % width) + 0.5F) / static_cast<float>(width),
+          (static_cast<float>(pixel / width) + 0.5F) / static_cast<float>(height));
+        const glm::vec4 far_point = to_world * glm::vec4(at * 2.0F - 1.0F, FAR_DEPTH, 1.0F);
+        const glm::vec3 direction = glm::vec3(far_point) / far_point.w - eye;
+        shares.push_back(sun_in_view(eye - direction * (eye.y / direction.y), card, size));
+    }
+    return shares;
+}
+
 // How far measured shares stray from the expected: over the penumbra's pixels, and the mean of its worst tenth.
 struct EdgeStrays
 {
@@ -2139,18 +2254,13 @@ struct EdgeStrays
 
 EdgeStrays compare_with_the_disk(EngineHarness &harness, const SunShares &shares, float height, float size)
 {
-    const glm::mat4 to_world = harness_inverse_view_projection(harness, shares.width, shares.height);
-    const glm::vec3 eye = harness.camera->get_camera_position();
+    const std::vector<float> in_view = suns_in_view(harness, shares.width, shares.height, height, size);
     EdgeStrays strays;
     double squares = 0.0;
     std::array<double, 10> sums{};
     std::array<std::size_t, 10> counts{};
     for (std::size_t pixel = 0; pixel < shares.seen.size(); ++pixel) {
-        const glm::vec2 at((static_cast<float>(pixel % shares.width) + 0.5F) / static_cast<float>(shares.width),
-          (static_cast<float>(pixel / shares.width) + 0.5F) / static_cast<float>(shares.height));
-        const glm::vec4 far_point = to_world * glm::vec4(at * 2.0F - 1.0F, FAR_DEPTH, 1.0F);
-        const glm::vec3 direction = glm::vec3(far_point) / far_point.w - eye;
-        const float expected = sun_in_view(eye - direction * (eye.y / direction.y), height, size);
+        const float expected = in_view[pixel];
         if (expected <= 0.001F || expected >= 0.999F) { continue; }
         const double off = static_cast<double>(shares.seen[pixel]) - static_cast<double>(expected);
         const auto tenth = static_cast<std::size_t>(expected * 10.0F);
@@ -2238,8 +2348,9 @@ TEST(GoldenRender, ASunWithoutASizeCastsAHardEdgeInEveryMode)
         };
         const double hard = partly_lit_per_row(0.0F, true);
         const double soft = partly_lit_per_row(5.0F, true);
-        const bool mapped = !mode.raytracing && !mode.pathTracing;
-        EXPECT_EQ(partly_lit_per_row(5.0F, false), mapped ? hard : soft)
+        const bool mapped = !mode.raytracing && !mode.pathTracing && !mode.tracedShadows;
+        // Traced shadows go on with other rays than the capture before drew, so the same edge is a little another.
+        EXPECT_NEAR(partly_lit_per_row(5.0F, false), mapped ? hard : soft, mode.tracedShadows ? 0.1 * soft : 0.0)
           << "soft edges steer the shadow maps' filter alone";
         ASSERT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost during capture.";
         GTEST_LOG_(INFO) << mode.name << ": " << hard << " partly lit px a row under a hard sun, " << soft
@@ -2248,4 +2359,244 @@ TEST(GoldenRender, ASunWithoutASizeCastsAHardEdgeInEveryMode)
         EXPECT_LE(hard, 2.0) << "a sun without a size casts a soft edge";
         EXPECT_GT(soft, 10.0) << "the edge is hard whatever the sun's size, or not in view";
     }
+}
+
+namespace {
+
+double rms_apart(const std::vector<float> &a, const std::vector<float> &b)
+{
+    double squares = 0.0;
+    std::size_t count = 0;
+    for (std::size_t i = 0; i < std::min(a.size(), b.size()); ++i) {
+        const double off = static_cast<double>(a[i]) - static_cast<double>(b[i]);
+        if (!std::isfinite(off)) { continue; }
+        squares += off * off;
+        ++count;
+    }
+    return std::sqrt(squares / static_cast<double>(std::max<std::size_t>(count, 1U)));
+}
+
+// The card over its ground, seen from under its edge; false when a file could not be written or loaded.
+bool stand_under_the_edge(EngineHarness &harness, float height)
+{
+    const auto ground = write_flat_quad("kataglyphis_edge_ground.gltf", -12.0F, 12.0F);
+    if (!ground.has_value() || !lay_ground_under_the_card(harness, ground->string())) { return false; }
+    look_at_the_edge_under(harness, height);
+    return true;
+}
+
+}// namespace
+
+// Rays and maps find the same casters: only the edge, whose width the sun's size sets, may tell them apart.
+TEST(GoldenRender, TracedShadowsAreTheMapsAwayFromTheEdge)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto card = write_flat_quad("kataglyphis_edge_card.gltf", 0.0F, 10.0F);
+    ASSERT_TRUE(card.has_value()) << "could not write the card";
+    const std::string card_path = card->string();
+    const ScopedModelOverride model_override(card_path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    if (!harness.renderer->supportsHardwareRaytracing()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
+    constexpr float kHeight = 4.0F;
+    constexpr float kSize = 5.0F;
+    ASSERT_TRUE(stand_under_the_edge(harness, kHeight)) << "the ground did not load";
+
+    const SunShares mapped = sun_shares(harness, DEFERRED_BY_MAPS, kHeight, kSize);
+    const SunShares traced = sun_shares(harness, DEFERRED_BY_RAYS, kHeight, kSize);
+    ASSERT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost during capture.";
+    ASSERT_EQ(traced.seen.size(), mapped.seen.size());
+    // Of a sun half as large again nothing or everything is in view, so neither way draws an edge there.
+    const std::vector<float> in_view = suns_in_view(harness, traced.width, traced.height, kHeight, 1.5F * kSize);
+    std::size_t umbra = 0;
+    std::size_t open = 0;
+    double sum = 0.0;
+    double worst = 0.0;
+    for (std::size_t pixel = 0; pixel < in_view.size(); ++pixel) {
+        const bool dark = in_view[pixel] <= 0.0F;
+        if (!dark && in_view[pixel] < 1.0F) { continue; }
+        ++(dark ? umbra : open);
+        const double off = std::abs(static_cast<double>(traced.seen[pixel]) - static_cast<double>(mapped.seen[pixel]));
+        sum += off;
+        worst = std::max(worst, off);
+    }
+    const double mean = sum / static_cast<double>(std::max<std::size_t>(umbra + open, 1U));
+    GTEST_LOG_(INFO) << umbra << " px in the umbra and " << open << " in the open differ by " << mean << " (mean), "
+                     << worst << " (at worst)";
+    ASSERT_GT(std::min(umbra, open), 1000U) << "the edge leaves too little on one side";
+    // The running mean still holds up to 0.005 of the light from before the card moved in.
+    EXPECT_LT(mean, 0.004);
+    EXPECT_LT(worst, 0.01);
+}
+
+// A still view goes on with its samples: it nears the sun's disk and stops changing.
+TEST(GoldenRender, AStillViewsTracedShadowSettles)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto card = write_flat_quad("kataglyphis_edge_card.gltf", 0.0F, 10.0F);
+    ASSERT_TRUE(card.has_value()) << "could not write the card";
+    const std::string card_path = card->string();
+    const ScopedModelOverride model_override(card_path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    if (!harness.renderer->supportsHardwareRaytracing()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
+    constexpr float kHeight = 4.0F;
+    constexpr float kSize = 10.0F;
+    ASSERT_TRUE(stand_under_the_edge(harness, kHeight)) << "the ground did not load";
+
+    // Without the card the ground's light is the same in each pixel's every frame.
+    SunShares shares;
+    draw_sun_in(harness, DEFERRED_BY_RAYS, kSize);
+    move_card_to(harness, -5.0F);
+    harness.render_frames(TRACED_SHADOW_FRAMES);
+    const std::vector<float> open = harness.capture_hdr_frame(shares.width, shares.height);
+    const auto shares_now = [&] {
+        const std::vector<float> lit = harness.capture_hdr_frame(shares.width, shares.height);
+        std::vector<float> seen;
+        for (std::size_t i = 1; i < std::min(lit.size(), open.size()); i += 4U) { seen.push_back(lit[i] / open[i]); }
+        return seen;
+    };
+    // Off for a while, so the history starts with the card in its place.
+    draw_sun_in(harness, DEFERRED_BY_MAPS, kSize);
+    move_card_to(harness, kHeight);
+    harness.render_frames(SETTLE_FRAMES);
+    draw_sun_in(harness, DEFERRED_BY_RAYS, kSize);
+    const auto strays = [&](std::vector<float> seen) {
+        shares.seen = std::move(seen);
+        return compare_with_the_disk(harness, shares, kHeight, kSize);
+    };
+    std::vector<float> before = shares_now();
+    std::vector<float> after = shares_now();
+    const double restless = rms_apart(before, after);
+    const EdgeStrays young = strays(std::move(after));
+    harness.render_frames(200);
+    before = shares_now();
+    after = shares_now();
+    const double still = rms_apart(before, after);
+    const EdgeStrays grown = strays(std::move(after));
+    ASSERT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost during capture.";
+    GTEST_LOG_(INFO) << "two frames in " << young.rms << " (rms) off the disk, moving by " << restless
+                     << " a frame; after 200 more " << grown.rms << ", moving by " << still;
+    ASSERT_GT(grown.pixels, 1000U) << "the penumbra is not in view; the test measures nothing";
+    EXPECT_LT(grown.rms, 0.03) << "a still view does not converge on the sun's disk";
+    EXPECT_LT(grown.rms, 0.5 * young.rms);
+    EXPECT_LT(still, 0.002) << "a still view flickers";
+}
+
+// A caster that left takes its shadow along: the samples of before the move leave the mean within its settling frames.
+TEST(GoldenRender, AMovedCastersTracedShadowLeavesItsPlace)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto card = write_flat_quad("kataglyphis_edge_card.gltf", 0.0F, 10.0F);
+    ASSERT_TRUE(card.has_value()) << "could not write the card";
+    const std::string card_path = card->string();
+    const ScopedModelOverride model_override(card_path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    if (!harness.renderer->supportsHardwareRaytracing()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
+    constexpr float kHeight = 4.0F;
+    ASSERT_TRUE(stand_under_the_edge(harness, kHeight)) << "the ground did not load";
+
+    draw_sun_in(harness, DEFERRED_BY_RAYS, 5.0F);
+    uint32_t width = 0;
+    uint32_t height = 0;
+    move_card_to(harness, -5.0F);
+    harness.render_frames(TRACED_SHADOW_FRAMES);
+    const std::vector<float> open = harness.capture_hdr_frame(width, height);
+    move_card_to(harness, kHeight);
+    // As many samples as a pixel ever keeps, which a shadow that only averaged would hold on to.
+    harness.render_frames(300);
+    const std::vector<float> under = harness.capture_hdr_frame(width, height);
+    move_card_to(harness, -5.0F);
+    harness.render_frames(40);
+    const std::vector<float> left = harness.capture_hdr_frame(width, height);
+    ASSERT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost during capture.";
+    ASSERT_EQ(left.size(), open.size());
+    std::size_t shadowed = 0;
+    double darkest = 1.0;
+    for (std::size_t i = 1; i < open.size(); i += 4U) {
+        if (under[i] > 0.1F * open[i]) { continue; }
+        ++shadowed;
+        darkest = std::min(darkest, static_cast<double>(left[i]) / static_cast<double>(open[i]));
+    }
+    GTEST_LOG_(INFO) << shadowed << " px were in the umbra; 40 frames after it left the darkest has " << darkest
+                     << " of its light";
+    ASSERT_GT(shadowed, 1000U) << "the umbra is not in view; the test measures nothing";
+    EXPECT_GT(darkest, 0.97) << "the old shadow stays";
+}
+
+// F12's shot has a history of its own: it draws until the shadow is steady, and the screen's goes on after it.
+TEST(GoldenRender, AScreenshotsTracedShadowIsSteadyAndKeepsTheScreensSamples)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto card = write_flat_quad("kataglyphis_edge_card.gltf", 0.0F, 10.0F);
+    ASSERT_TRUE(card.has_value()) << "could not write the card";
+    const std::string card_path = card->string();
+    const ScopedModelOverride model_override(card_path.c_str());
+    const Kataglyphis::TestSupport::ScopedTempDir dir("f12-traced-shadow");
+    ASSERT_FALSE(dir.path().empty());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    if (!harness.renderer->supportsHardwareRaytracing()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
+    harness.renderer->setScreenshotDirectory(dir.path());
+    constexpr float kHeight = 4.0F;
+    ASSERT_TRUE(stand_under_the_edge(harness, kHeight)) << "the ground did not load";
+    move_card_to(harness, kHeight);
+    harness.render_frames(SETTLE_FRAMES);
+
+    uint32_t width = 0;
+    uint32_t height = 0;
+    draw_sun_in(harness, DEFERRED_BY_RAYS, 10.0F);
+    const std::vector<uint8_t> young = harness.capture_frame(width, height);
+    harness.render_frames(200);
+    const std::vector<uint8_t> grown = harness.capture_frame(width, height);
+    harness.settings.renderer.screenshot_requested = true;
+    harness.render_frame();
+    harness.renderer->waitForScreenshots();
+    const std::vector<uint8_t> after = harness.capture_frame(width, height);
+    ASSERT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost during capture.";
+    const SavedPicture shot = read_png(dir.path() / "screenshot-000.png");
+    ASSERT_FALSE(shot.rgba.empty()) << "the shot saved no PNG";
+
+    // Outlines fall on other pixels in the larger shot, so only the soft parts of the grown picture are compared.
+    std::vector<std::size_t> soft;
+    for (uint32_t y = 2; y + 2 < height; ++y) {
+        for (uint32_t x = 2; x + 2 < width; ++x) {
+            int lowest = 255;
+            int highest = 0;
+            for (uint32_t near = 0; near < 25; ++near) {
+                const std::size_t at = static_cast<std::size_t>(y + near / 5U - 2U) * width + x + near % 5U - 2U;
+                lowest = std::min<int>(lowest, grown[at * 4U + 1U]);
+                highest = std::max<int>(highest, grown[at * 4U + 1U]);
+            }
+            if (highest - lowest <= 12) { soft.push_back(static_cast<std::size_t>(y) * width + x); }
+        }
+    }
+    ASSERT_GT(soft.size(), grown.size() / 8U) << "outlines fill the view";
+    // Green alone, which a shot's channel order cannot swap; a larger picture's nearest pixel, whose noise stays whole.
+    const auto levels_apart = [&](const std::vector<uint8_t> &picture, uint32_t across, uint32_t down) {
+        // Both show the same height of the scene, but a wider shot shows more beside it.
+        const double wider = static_cast<double>(across) * height / (static_cast<double>(down) * width);
+        double squares = 0.0;
+        for (const std::size_t pixel : soft) {
+            const double aside = ((static_cast<double>(pixel % width) + 0.5) / width - 0.5) / wider;
+            const auto x = static_cast<std::size_t>((aside + 0.5) * across);
+            const std::size_t y = (2U * (pixel / width) + 1U) * down / (2U * height);
+            const double off =
+              static_cast<double>(picture[(y * across + x) * 4U + 1U]) - static_cast<double>(grown[pixel * 4U + 1U]);
+            squares += off * off;
+        }
+        return std::sqrt(squares / static_cast<double>(soft.size()));
+    };
+    const double of_young = levels_apart(young, width, height);
+    const double of_shot = levels_apart(shot.rgba, shot.width, shot.height);
+    const double of_after = levels_apart(after, width, height);
+    GTEST_LOG_(INFO) << "off the grown picture: a first frame " << of_young << " levels (rms), the shot " << of_shot
+                     << ", the frame after it " << of_after;
+    EXPECT_LT(of_shot, 0.5 * of_young) << "the shot shows a first frame's noise";
+    EXPECT_LT(of_after, 0.1 * of_young) << "the shot threw the screen's samples away";
 }

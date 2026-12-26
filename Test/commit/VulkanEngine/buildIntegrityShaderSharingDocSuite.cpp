@@ -31,7 +31,7 @@ TEST(BuildIntegrity, ModelLoadingDocDocumentsEveryObjMaterialMember)
     const auto doc_content = readFileText(doc_path);
     ASSERT_TRUE(doc_content.has_value()) << "could not open " << doc_path.string();
 
-    static constexpr std::array<const char *, 23> kObjMaterialMembers{ "diffuse",
+    static constexpr std::array<const char *, 25> kObjMaterialMembers{ "diffuse",
         "emission",
         "shininess",
         "dissolve",
@@ -53,7 +53,9 @@ TEST(BuildIntegrity, ModelLoadingDocDocumentsEveryObjMaterialMember)
         "emissive_uv_transform_row1",
         "unlit",
         "alphaTextureID",
-        "dielectric" };
+        "dielectric",
+        "lobes",
+        "sheen" };
 
     const auto table_start = doc_content->find("Material fields and where they come from");
     ASSERT_NE(table_start, std::string::npos)
@@ -527,6 +529,7 @@ TEST(BuildIntegrity, ShaderSharingDocCoversEveryObjMaterialFieldPerShadingPath)
           { "Resources/ShadersSlang/deferred/deferred.slang" },
           // Both traced columns read their hit through traced_hit.slang's one fetch.
           { "Resources/ShadersSlang/raytracing/raytrace.rchit.slang",
+            "Resources/ShadersSlang/raytracing/ray_traced.slang",
             "Resources/ShadersSlang/common/traced_hit.slang" },
           { "Resources/ShadersSlang/path_tracing/path_tracing.slang",
             "Resources/ShadersSlang/common/traced_hit.slang" },
@@ -544,7 +547,7 @@ TEST(BuildIntegrity, ShaderSharingDocCoversEveryObjMaterialFieldPerShadingPath)
         }
     }
 
-    // Helpers and the fields they read, so naming a helper counts; substring matching covers the _lod0 forms.
+    // Helpers and the fields they read, so naming a helper counts; substring matching covers the _over forms.
     const std::vector<std::pair<std::string, std::vector<std::string>>> kHelperFields{
         { "resolved_emission",
           { "emission", "emissiveTextureID", "emissive_uv_transform_row0", "emissive_uv_transform_row1" } },
@@ -568,10 +571,11 @@ TEST(BuildIntegrity, ShaderSharingDocCoversEveryObjMaterialFieldPerShadingPath)
         { "base_color", { "diffuse" } },
         { "transform_uv", { "uv_transform_row0", "uv_transform_row1" } },
         { "base_color_uv", { "uv_transform_row0", "uv_transform_row1", "uv1SlotMask" } },
+        { "sample_base_color", { "uv_transform_row0", "uv_transform_row1", "uv1SlotMask" } },
         { "slot_uv", { "uv1SlotMask" } },
         { "blend_coverage", { "alphaMode", "dissolve" } },
         { "material_metallic_roughness", { "metallic" } },
-        { "sample_metallic_roughness_lod0",
+        { "sample_metallic_roughness_over",
           { "metallic_roughness_uv_transform_row0", "metallic_roughness_uv_transform_row1" } },
     };
 

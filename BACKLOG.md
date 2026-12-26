@@ -85,43 +85,31 @@ takes UTF-8 paths and runs inside `guarded()`.
 
 Loader:
 
-- [ ] `Assets` **Texture ingest in Rust, the rest** (the ETC2 decoder is L, the rest S; step 3 is in since Phase 23). A stored ETC2 or ASTC KTX2
-  is still refused: passing it through needs an ETC2 CPU decoder (T, H and planar modes; basisu has none) for the
-  devices without ETC2, which are most desktop GPUs; ASTC could decode through basisu, and `KHR_texture_basisu`
-  allows Basis payloads only anyway. Streaming chains per slot is not needed: no scene's chains reach the 1 GiB
-  decode budget. Native ETC2 and ASTC upload is untested on a device that samples them (llvmpipe and lavapipe sample
-  neither). The bridge sits at its budget again (63 runtime packages on all five targets since OxidANT moved the ETC2
-  decoder into its own dependency-free crate), so any new runtime crate needs a reviewed raise.
-- [b] `C++` **Restart on another adapter from the editor on a two-adapter host** (S; **waits for a host run**). CI
-  has llvmpipe alone, so no Use button was ever pressed. On a host with an integrated and a discrete GPU, or lavapipe
-  beside a GPU, the Renderer tab must list both, Use must close the window and the new process start on the other
-  device (`Selected Vulkan physical device:`) with the scene argument kept, on Windows (`CreateProcessW`) and Linux
-  (`posix_spawnp` of argv[0], also from the .deb's launcher); the status bar's Integrated GPU hint shows on the
-  integrated one.
-- [ ] `C++` **Switch the adapter in-process** (L: every GPU resource rebuilds). Use restarts the program; rebuilding the device, swapchain and
-  every GPU resource on another adapter would keep the scene and the editor's state, as neither renderer does yet.
+- [ ] `Assets` **Native ETC2 and ASTC upload on a device that samples them** (S; **needs such a device**: llvmpipe and
+  lavapipe sample neither, nor do most desktop GPUs). Every stored ETC2 and ASTC KTX2 loads and decodes on the CPU.
+  ETC2 RGBA8 and ASTC 4x4 also go up as blocks where the device samples them, which no run has shown. ETC2 RGB8, RGB8A1
+  and the other ASTC footprints always decode until one has: `BlockSupport::samples` in OxidANT's `levels.rs` admits
+  them, and the bridge's `GltfTextureFormat` and `ChainFormat` then need their tags. The bridge sits at its budget (63
+  runtime packages on all five targets), so any new runtime crate needs a reviewed raise.
+- [b] `C++` **Move to another adapter from the editor on a two-adapter host** (S; **waits for a host run**). CI has
+  llvmpipe alone, so no Use button was ever pressed and every tested move went to the same adapter. On a host with an
+  integrated and a discrete GPU, or lavapipe beside a GPU, the Renderer tab must list both. Use must keep the window, the
+  scene, the camera and the settings, and draw on the other device (`Drawing on` in the log). Try it both ways, on Windows and
+  Linux, with a KTX2 scene and while a clip plays. The status bar's Integrated GPU hint must come and go. The restart
+  (`CreateProcessW`, `posix_spawnp`) is only the way out of a double failure now and needs a forced one.
 - [b] `C++` **See the device-loss breadcrumbs on a marker GPU** (S, follows C10; **waits for a host run**). No CI
   device lists `VK_AMD_buffer_marker`, `VK_NV_device_diagnostic_checkpoints` or `VK_EXT_device_fault`, so the
   marker writes, their readback, the bottom-marker analysis and the fault query never ran. On the RX 9070 XT the
   startup line must read `breadcrumbs VK_AMD_buffer_marker`,
   `Integration.SimulatedDeviceLossLogsTheBreadcrumbsOfEachImagesLastFrameOnce` must log `from VK_AMD_buffer_marker`
   with `completed` frames, and `Invoke-SyncValidation.ps1` must stay free of SYNC-HAZARD and VUID with the markers
-  recorded. An env-gated endless loop in a compute pass would show a real `first unfinished` and the fault info.
-- [ ] `C++` **4x MSAA on the forward path** (L, plan C3 step 2). PipelineBuilder hard-codes one
-  sample; a depth resolve for the clouds.
+  recorded. An env-gated endless loop in a compute pass would show a real `first unfinished` and the fault info. The program
+  must then build the device again and draw on, which so far only a simulated loss showed.
 
 New in both:
 
-- [ ] `Shared` **Debug views, wireframe, debug lines and a GPU memory panel** (L, plan N5; the leaf modules
-  are in since Phase 6). Material and G-buffer channels from a shared `debug_view.slang`, wireframe as a line
-  list over an edge index buffer, `vmaGetHeapBudgets` with `VK_EXT_memory_budget`.
-- [b] `Shared` **A view file shared by both renderers** (L, plan N6; after the settings schema and the
-  framing). serde types bridged as `view_to_json`/`view_from_json`, `--view` in both applications and the
-  golden dump; it lets the per-pixel renderer comparison leave the golden's one view.
 - [ ] `Shared` **Better path-tracer sampling** (XL, plan N8; the shared integrator, the Sobol sampler and light picks by
-  contribution are in). Emitter NEE with MIS (L), environment importance sampling (M-L), ray cones (M),
-  stochastic BLEND (S-M). One GPU-free alias-table
-  builder in kataglyphis_assets that survives NaN and zero-sum weights.
+  contribution are in, and so is environment importance sampling). Emitter NEE with MIS (L).
 
 ### P3: low
 
@@ -156,48 +144,38 @@ New in both:
 - [b] `Shared` **Keep punctual shadow cubes whose light and casters did not change** (L, plan X10;
   **measure first**). A fingerprint per slot; C++ tracks the layout per slot instead of discarding the
   whole cube array every frame.
-- [b] `C++` **LOD chains at load time from Rust's QEM** (L, plan B11; per-level material ids first).
-  Harden `qem.rs` (`remap[i]` panics on bad indices), return each level's error, pick the level by
-  screen-space error at draw time; shadows and BLAS keep full detail.
-- [ ] `C++` **GPU occlusion culling, then multi-draw indirect** (L + L, plan C12). A Hi-Z pyramid
-  (R32Float over single-mip storage views), not occlusion queries (owner 2026-11-19; the Rust roadmap's
-  queries row changes with it). GPU frustum culling alone gains nothing over the exact CPU cull.
-- [ ] `Assets` **A many-light showcase scene** (S, follows C13; owner 2026-12-13). An AssetANT release with
-  more punctual lights than a tile lists, so the tiled lighting has a scene to show and to time on the host.
-- [ ] `C++` **A compute-BVH fallback for the ray-traced mode** (L, plan C14 step 2; a device without ray
-  tracing already runs the raster path). The RT pipeline stays as the showcase and the A/B
-  against ray query (owner 2026-11-19), so step 1, the ray-query kernel, is dropped.
+- [b] `Shared` **Time the levels of detail on the host** (S; **waits for a host run**). Off by default in both renderers
+  until a larger scene is measured with them and without them ([the page](docs/source/levels-of-detail.md)).
+- [b] `C++` **Time occlusion culling on the host** (S; **waits for a host run**). Off by default until a frame of the
+  larger scenes is measured with it and without it ([the page](docs/source/occlusion-culling.md)). The limit of 1024
+  places a mesh is a guess for a real GPU too: `DISABLED_PlacesSweepTimesRecordsAgainstAnInstancedDraw` times it.
+- [b] `C++` **The compute BVH on a device without ray tracing** (S, rest of plan C14 step 2). Both traced modes run over
+  OxidANT's BVH there since 2026-12-24, checked on llvmpipe by `KATAGLYPHIS_FORCE_COMPUTE_BVH=1`. Run them on a real one
+  under the validation layer, and time the RX 9070 XT both ways.
 - [b] `C++` **Runtime-sized texture descriptor arrays** (L, plan C15; **waits for a host run**).
   `PARTIALLY_BOUND` with a capacity from the device limits; the fixed 128 slots stay as the fallback (owner
   2026-11-19). That fallback does not keep the Raspberry Pi 5 a target: v3dv offers 16 sampled images per
-  stage and no `descriptorBindingPartiallyBound` (next item).
-- [ ] `C++` **Material shaders the Raspberry Pi 5 can load** (L, plan C15 step 2; the owner keeps the Pi as a
-  target, 2026-11-19). The uniform-index twins are not enough. `vulkaninfo` on the Pi 5 (V3D 7.1.7, Mesa 26.2.7)
-  reports `shaderInt64` false, and only `common/scene_types.slang` declares 64-bit integers (its `uint64_t` buffer
-  addresses) in BB's Slang tree (re-measured 2026-12-09); `shaderSampledImageArrayDynamicIndexing`
-  false, so no variable `textures[]` index is valid and the selection logs `None`; 16 sampled images and 24
-  samplers per stage against `MAX_TEXTURE_COUNT` 128; and `descriptorIndexing`, `runtimeDescriptorArray` and
-  `descriptorBindingPartiallyBound` false. Three steps: material modules without `Int64` (find what emits it
-  first); sampling with a constant index or one texture per draw, such as a descriptor set per draw, instead of
-  a dynamic index; and at most 16 sampled images per stage on such a device. Then a run of the forward path on
-  a Pi 5 under the validation layer.
+  stage and no `descriptorBindingPartiallyBound`, so it takes one texture set per draw (next item).
+- [b] `C++` **The forward path on a real Raspberry Pi 5** (S, plan C15 step 2; **waits for the host**; the owner
+  keeps the Pi as a target, 2026-11-19). The shaders it can load are in, and draw on llvmpipe under
+  `KATAGLYPHIS_FORCE_V3DV_LIMITS` ([shader-build-pipeline](docs/source/shader-build-pipeline.md)). What remains is a
+  run there with the validation layer on, forward and deferred: the log must name one texture set per draw and no
+  layer error, and the frame time decides what the Pi's defaults should be.
 - [b] `Shared` **HDR output on a real display** (S, plan N2; both renderers have it since 2026-12-24). Look at it on an
   HDR monitor under Windows and Linux: paper white, the peak and the editor's colours. HDR10 surfaces stay SDR.
-- [ ] `C++` **glTF instancing** (L, plan N4). A BLAS per instanced range, TLAS instances, instanced draws.
-- [b] `Shared` **Preferences, camera bookmarks and flythroughs** (M + L, plan N6; after the view file).
-- [ ] `Shared` **KHR_materials extensions** (XL, plan N10; N1, ior and specular are in). The specular
-  textures wait for the texture ingest.
-- [b] `Shared` **Editor scene tools: outline, GPU picking, light and material inspectors, gizmo, undo**
-  (XL, plan N11; after the settings schema and the framing).
-- [b] `Shared` **Ray-traced shadows and AO in the deferred raster path** (L, plan N14; after the TLAS
-  update; the denoiser is in).
+- [ ] `Shared` **The rest of the KHR_materials extensions** (XL, plan N10; ior, specular, clearcoat, sheen and
+  anisotropy are in). Open: transmission, volume, iridescence and dispersion, and the textures of all of them, which
+  need slots of their own in the texture budget; a coat's normal map is one of these.
+- [ ] `Shared` **Editor scene tools: the inspectors and the outline** (L, plan N11). Picking, the handles and undo
+  are in. Left: an inspector for the picked part's material and one for the lights; an outline in place of the box.
+- [ ] `C++` **Look at "Sample glowing surfaces" on a real GPU** (S). Time the path tracer with the switch on and off in a scene
+  with many lamps, by hardware rays and by the compute BVH: each surface casts one more shadow ray.
+- [ ] `C++` **Look at the traced shadows and AO on a real GPU** (S). Only llvmpipe has run them. Measure the
+  `TracedOcclusion` scope against `Shadow` and `Ssao`, and look at a moving camera and a playing clip.
 - [ ] `Shared` **Bent normals from the GTAO; SSR with Hi-Z pyramids** (M + L, plan N15; the GTAO is in; the
-  pyramid is C12's Hi-Z).
+  pyramid would be a second `HiZPyramid`, of the nearest depths).
 - [b] `Shared` **GPU particles** (XL, plan N16; parked behind the P2 work). The Rust half first, as the
   roadmap's compute-playground row.
-- [b] `Shared` **Coverage-preserving MASK mips** (M, plan X11; after the texture ingest).
-- [b] `Assets` **The full Rust settings schema as cxx shared structs** (L, plan B10; when the view file
-  needs it). The view file waits for this entry, so the owner orders the two.
 - [b] `C++` **`GltfLoader`'s index views back to `std::span` members** (S; **waits for ANTfrastructure
   CON281**). GCC 16.2 crashed on two `std::span<const unsigned int>` data members (f7e9c7fc keeps a pointer
   and a count). Restore the span members once the image's GCC compiles them, checked first under a 4 GB
@@ -286,27 +264,11 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
   changes `brdf_direct`/`brdf_sampled` and adds bindings to two OxidANT and five BB pipelines; Slang's
   `var<private>` table cost lavapipe 2.3-2.9x. Only if the spline shows up on a device profile.
 
-- **[P3] A C++ furnace golden with the Sun on.** BB's furnace goldens set the Sun's radiance to 0, so NEE coming
-  back into the furnace would pass them; only OxidANT's `path_integrator.json` furnace case catches it today.
-- **[P3] The arm64 lib tests still crash at 128-bit llvmpipe** (S). `kataglyphis_webgpu_renderer --lib` died of
-  SIGSEGV after its first `ADAPTER:` line (`LLVM 21.1.8, 128 bits`) with no failed test in 3 of 5 parallel runs of the
-  orbit clone on 2026-12-02 (the bright, web and notice workers saw it too); `--test-threads=1` passes 482/482. Loop
-  it at `--test-threads 4` under gdb and record the stack. OxidANT's `BACKLOG.md` holds the sibling, "An amd64 crash
-  of the GPU tests is unreproduced".
-
 ## Testing and performance
 
-- **[P3] The load's other stages on the C++ status bar**: C++ shows only `parsing`. Rust also shows `uploading` for
-  one frame, and `downloading` or `NN %` while it fetches a scene. C++ has no fetch, and its upload runs inside one
-  poll; holding the parsed scene for one frame would show the upload stage, at a frame's delay.
-- **[P3] A viewport chip for the load in flight in C++**: Rust's `LoadProgress` feeds both the status bar and a
-  viewport chip with a progress bar; C++ has only the status bar's line.
 - **[P3] F12's resizes on a GPU host** (XS): on llvmpipe the 1920x1080 shot's two resizes take 13-25 ms against a
   2 s Dinosaurs shot, so the renderer keeps them; time them once on a discrete GPU before anyone adds a second set of
   scene targets.
-- **[P3] Name a twin adapter by something stable** (S, both renderers): twins are `#1`/`#2` in the order the driver
-  lists them, so a driver that reorders identical GPUs would restart on the other one; Vulkan's `deviceUUID` or the
-  PCI bus id (wgpu's `device_pci_bus_id`) would pin it, at the cost of a less readable entry.
 - **[P3] A `vulkan.hpp` assert under ctest load** (S): `Integration.SceneTargetsAreOneSetOfTheDrawnRasterPath`
   aborted once in `resultCheck` right after the BLAS compaction during a full `run-ctest.sh --virtual-display` on
   llvmpipe (wave 6's local run), and passed six repeats alone; find which call returned the unexpected result.
@@ -316,10 +278,6 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
 - **[P3] The mobile view on a real phone** (S): OxidANT's lane proves the compact editor, the gestures and the PWA
   under Chrome's device emulation only; check them once on Android Chrome and iOS Safari (no
   `devicePixelContentBoxSize`, so winit's size path differs), with Add to Home Screen and an offline start.
-- **[P3] A maskable 512 px icon from the SVG** (XS): the manifest's 512 px PNG is upscaled from `images/logo.png`
-  (256 px); render `logo.svg` at 512 with a safe-zone variant for `purpose: maskable`.
-- **[P3] Pinch and pan from one two-finger event** (XS): winit reports each finger's move on its own, so a pan swings
-  the spread by a fraction of a percent per move; average both fingers per frame.
 - **[P3] Refresh the 18 placeholder perf baseline rows** (`BM_ObjLoaderParseCpu_Suzanne`,
   `BM_GltfLoaderParseCpu_CubeTextured`, `BM_UploadCpuHalf/*`, `BM_RecordCommands*`, their `label`
   says so): they come from an aarch64 WSL host (the last four on llvmpipe under Xvfb), not the
@@ -329,34 +287,17 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
   `clangcl-profile` suite on the host and add an entry by the rule the existing one records, its `build` named.
   It needs one under both workloads: `-Workload frame` and `-Workload post-chain`.
 
-- **[P3] A render-scale step without an idle wait.** `applyRenderScale` drains the GPU as a swapchain recreation
-  does, and Auto changes the scale at most once a second, so each step stalls a frame. Rust reallocates its
-  transient targets without one; the scene targets could retire through a frame-delayed free list instead.
-- **[P3] The raster-traced switch still drains**, for the clouds' one depth descriptor (`handleCloudDepthSourceChange`).
-  Per-frame cloud sets, or one set per depth source, would let it retire through `FrameRetireQueue` instead.
-- **[P3] The RGBA32F history only while path tracing.** `tracedTargetsNeeded()` allocates it in both traced modes
-  on a device with hardware ray tracing, so ray tracing (mode 1) pays 16 B/px for history no RT shader reads;
-  limit it to path tracing, and the RT pipeline's unused binding must then stay safely unbound.
-- **[P3] The clouds' half-resolution target only at half resolution** (2 B/px): every cloud set binds it now.
-- **[P3] SSAO's two half-resolution targets with SSAO off**: they still exist while its prepass depth does not.
 - **[P3] Per-cascade culling** would need one pass per cascade instead of multiview; every Dinosaurs mesh lies in
   every cascade, so measure it only on a scene whose meshes miss the near cascades (Sponza).
 - **[P3] The whole GPU suite under GPU-AV, monthly.** The weekly `gpu-av` job (X6) runs nine goldens. The first
   eight took 571 s of ctest in CI, 607 s against 319 s without GPU-AV on 6 aarch64 cores. The other GPU tests read the
   same buffers through other paths (clouds, sky, picking, hot reload); a monthly dispatch over every GPU test with
   `VK_KHRONOS_VALIDATION_GPUAV_ENABLE=1` would cost about twice clang-tests' GPU run.
-- **[P3] Bound-checked material reads.** GPU-AV reports only a read outside every buffer: a planted read one past
-  each mesh's last material went unreported, and only the goldens' pixels caught it. A debug-only check of the
-  material index against a per-object material count in `fetch_material`, or a guard region after each materials
-  buffer, would catch an off-by-one read in scenes the goldens do not cover.
 
 - **[P3] The renderer pair on more devices.** The comparison's mean ratio band is 0.9-1.1 since both renderers draw
   the golden's view (116.88 against 117.06 on aarch64 llvmpipe). Measure x64 and Windows lavapipe and the host GPU,
-  and tighten further if they hold; a shared view file would let the comparison go per pixel.
-- **[P3] Name ImGui's backend objects** (font image, sampler, buffers, pipeline). `ImGui_ImplVulkan` creates them
-  itself, so a capture shows them unnamed: a walk over `ImGui_ImplVulkan_Data` after init, or a hook upstream.
+  and tighten further if they hold, at other views too (`--view`).
 - **[P3] Name the surface and the debug messenger** once a device exists. The instance is named now. Under llvmpipe a surface's name leaks (LeakSanitizer), and naming the loader's messenger crashes llvmpipe.
-- **[P3] Mesh buffers named by their mesh** (`mesh vertices 3`): `Mesh` has no index, so every mesh shares four names.
 - **[P3] Coplanar pavilion faces in Colosseum.** Faces on the pavilion steps are coplanar, so which one wins flips with
   draw order (1,486 px over 64 in Colosseum-web v2, 255 even unquantized). Fix in the export or offset in AssetANT.
 

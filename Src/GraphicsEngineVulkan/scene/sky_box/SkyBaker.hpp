@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <vector>
 
 #include <glm/glm.hpp>
 
@@ -49,6 +50,8 @@ class SkyBaker
     [[nodiscard]] FarAir farAir(float distance) const;
     // The table as sky_view.slang reads it, kSkyTableFloats row by row; empty before the first follow().
     [[nodiscard]] std::span<const float> texels() const;
+    // sky_table.slang's cells for the baked sky with its sun towards +X; empty without a bright part.
+    [[nodiscard]] std::vector<float> skyCells() const;
     // The baked sky towards dir as the shaders read it, without the sun's disk; the goldens compare frames with it.
     [[nodiscard]] glm::vec3 radiance(glm::vec3 dir, glm::vec3 towardsSun) const;
 

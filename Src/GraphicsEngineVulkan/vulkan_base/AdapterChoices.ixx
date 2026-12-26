@@ -1,9 +1,11 @@
 module;
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <optional>
 #include <span>
 #include <string>
@@ -15,7 +17,7 @@ module;
 
 export module kataglyphis.vulkan.adapter_choices;
 
-// OxidANT's adapter.rs in Vulkan terms, pure for tests without a GPU; BuildIntegrity.AdapterChoicesFollowRustsAdapterRs.
+// OxidANT's adapter.rs in Vulkan terms (BuildIntegrity.AdapterChoicesFollowRustsAdapterRs), its rule by the bridge.
 export namespace Kataglyphis {
 
 // The CLI flag and variable that name an adapter by a case-insensitive part of its entry label.
@@ -95,14 +97,6 @@ namespace adapter_detail {
         return text;
     }
 
-    inline auto lowered(std::string_view text) -> std::string
-    {
-        std::string out(text);
-        std::ranges::transform(
-          out, out.begin(), [](unsigned char character) { return static_cast<char>(std::tolower(character)); });
-        return out;
-    }
-
     // Rust's `{:#06x}`: 0x and at least four digits.
     inline auto pciHex(std::uint32_t value) -> std::string
     {
@@ -138,18 +132,19 @@ inline auto adapterLabel(std::string_view name, std::uint32_t vendor, std::uint3
 // One device's row of the adapter list before its twins are told apart: `NVIDIA RTX 2000 Ada (Vulkan)`.
 inline auto adapterEntryLabel(std::string_view label) -> std::string { return std::string(label) + " (Vulkan)"; }
 
-// The rows --adapter matches: ` #n` on each that another one repeats, `n` counting its twins in order.
-inline auto distinguishAdapterEntries(std::span<const std::string> entries) -> std::vector<std::string>
+// wgpu's form of a card's PCI address, `0000:41:00.0`; empty for 0:0, which a driver without one reports.
+inline auto pciBusId(const vk::PhysicalDevicePCIBusInfoPropertiesEXT &pci) -> std::string
 {
-    std::vector<std::string> rows;
-    rows.reserve(entries.size());
-    for (std::size_t index = 0; index < entries.size(); ++index) {
-        const std::string &entry = entries[index];
-        const auto twins = std::ranges::count(entries, entry);
-        const auto nth = std::ranges::count(entries.first(index + 1), entry);
-        rows.push_back(twins < 2 ? entry : entry + " #" + std::to_string(nth));
-    }
-    return rows;
+    if (pci.pciBus == 0U && pci.pciDevice == 0U) { return {}; }
+    std::array<char, 48> text{};
+    std::snprintf(text.data(),
+      text.size(),
+      "%04x:%02x:%02x.%u",
+      static_cast<unsigned>(pci.pciDomain),
+      static_cast<unsigned>(pci.pciBus),
+      static_cast<unsigned>(pci.pciDevice),
+      static_cast<unsigned>(pci.pciFunction));
+    return text.data();
 }
 
 // The command line's --adapter over KATAGLYPHIS_ADAPTER; a blank one names nothing.
@@ -160,17 +155,6 @@ inline auto adapterRequestName(std::optional<std::string> commandLine, std::opti
     if (environment.has_value() && !adapter_detail::trimmed(*environment).empty()) { return environment; }
     return std::nullopt;
 }
-
-// A case-insensitive part of the entry label.
-inline auto adapterNameMatches(std::string_view entryLabel, std::string_view name) -> bool
-{
-    return adapter_detail::lowered(entryLabel).find(adapter_detail::lowered(adapter_detail::trimmed(name)))
-           != std::string::npos;
-}
-
-// The whole entry label, ignoring case: a relaunch on `Radeon Graphics (Vulkan)` must not pick `AMD Radeon Graphics`.
-inline auto adapterNameIsEntry(std::string_view entryLabel, std::string_view name) -> bool
-{ return adapter_detail::lowered(entryLabel) == adapter_detail::lowered(adapter_detail::trimmed(name)); }
 
 // What the renderer requires of a device, as VulkanDevice::unusable_reason reads it.
 struct AdapterFacts
@@ -216,7 +200,11 @@ inline auto adapterUnusableReason(const AdapterFacts &facts) -> std::string
 struct AdapterEntry
 {
     std::string label;
+    // The Renderer tab's row, and what a restart on the device passes to --adapter; nameAdapterEntries writes both.
     std::string entryLabel;
+    std::string relaunchName{};
+    // Its place on the PCI bus, which stays when the driver lists it elsewhere; empty where the driver tells none.
+    std::string pciBusId{};
     AdapterClass type = AdapterClass::Unknown;
     PhysicalDeviceScore score{};
     // Empty when the renderer can use the device.
@@ -230,11 +218,16 @@ struct AdapterChoice
     std::size_t index = 0;
     // A name was asked for and no usable adapter matched it.
     bool unmatchedRequest = false;
+    // The named one of several identical cards is gone or unusable, and this one has its label.
+    bool standIn = false;
     // --gpu asked for a type and no usable adapter is one.
     bool unmatchedMode = false;
     // GCC 16.2 segfaults on a defaulted operator== in an exported struct; this compares the same members.
     friend bool operator==(const AdapterChoice &a, const AdapterChoice &b)
-    { return a.index == b.index && a.unmatchedRequest == b.unmatchedRequest && a.unmatchedMode == b.unmatchedMode; }
+    {
+        return a.index == b.index && a.unmatchedRequest == b.unmatchedRequest && a.standIn == b.standIn
+               && a.unmatchedMode == b.unmatchedMode;
+    }
 };
 
 constexpr auto adapterMatchesMode(AdapterClass type, GpuSelectionMode mode) -> bool
@@ -250,35 +243,42 @@ constexpr auto adapterMatchesMode(AdapterClass type, GpuSelectionMode mode) -> b
     }
 }
 
-// The whole entry named, then one holding the name, then --gpu's type, then any usable one; a score tie: first listed.
-inline auto chooseAdapter(std::span<const AdapterEntry> adapters,
+// Writes each device's row and relaunch name: identical cards are numbered, and a restart tells them apart by bus id.
+void nameAdapterEntries(std::span<AdapterEntry> adapters);
+
+// The device `name` names, then --gpu's type, then any usable one; a score tie: first listed.
+[[nodiscard]] auto chooseAdapter(std::span<const AdapterEntry> adapters,
   const std::optional<std::string> &name,
-  GpuSelectionMode mode) -> std::optional<AdapterChoice>
+  GpuSelectionMode mode) -> std::optional<AdapterChoice>;
+
+// The adapter a relaunch name means: where it is listed, or why it cannot be had.
+struct NamedAdapter
 {
-    const auto best = [&](const auto &matches) -> std::optional<std::size_t> {
-        std::optional<std::size_t> found;
-        for (std::size_t index = 0; index < adapters.size(); ++index) {
-            const AdapterEntry &entry = adapters[index];
-            if (!entry.usable() || !matches(entry)) { continue; }
-            if (!found.has_value() || entry.score > adapters[*found].score) { found = index; }
-        }
-        return found;
-    };
-    if (name.has_value()) {
-        auto named = best([&](const AdapterEntry &entry) { return adapterNameIsEntry(entry.entryLabel, *name); });
-        if (!named.has_value()) {
-            named = best([&](const AdapterEntry &entry) { return adapterNameMatches(entry.entryLabel, *name); });
-        }
-        if (named.has_value()) { return AdapterChoice{ .index = *named }; }
+    std::optional<std::size_t> index;
+    std::string refusal;
+};
+
+// What Use moves to: the card somebody pressed and never another, so one that went away is not replaced silently.
+inline auto namedAdapter(std::span<const AdapterEntry> adapters, std::string_view relaunchName) -> NamedAdapter
+{
+    const std::optional<AdapterChoice> choice =
+      chooseAdapter(adapters, std::string(relaunchName), GpuSelectionMode::Auto);
+    // A saved name may also mean another card by a part of its label or an identical one; a pressed row may not.
+    if (choice.has_value() && !choice->unmatchedRequest && !choice->standIn
+        && relaunchName.starts_with(adapterEntryLabel(adapters[choice->index].label))) {
+        return { .index = choice->index, .refusal = {} };
     }
-    if (const auto typed = best([&](const AdapterEntry &entry) { return adapterMatchesMode(entry.type, mode); });
-      typed.has_value()) {
-        return AdapterChoice{ .index = *typed, .unmatchedRequest = name.has_value() };
+    const auto listed = std::ranges::find_if(
+      adapters, [relaunchName](const AdapterEntry &entry) { return entry.relaunchName == relaunchName; });
+    if (listed == adapters.end() || listed->usable()) {
+        return { .index = std::nullopt, .refusal = "it is not listed any more" };
     }
-    const auto any = best([](const AdapterEntry &) { return true; });
-    if (!any.has_value()) { return std::nullopt; }
-    return AdapterChoice{ .index = *any, .unmatchedRequest = name.has_value(), .unmatchedMode = true };
+    return { .index = std::nullopt, .refusal = "the renderer cannot use it: " + listed->unusableReason };
 }
+
+// The editor's error notice after a move that did not happen.
+inline auto adapterRefusedText(std::string_view adapter, std::string_view reason) -> std::string
+{ return "Could not switch to " + std::string(adapter) + ": " + std::string(reason); }
 
 // The status bar's word beside the adapter and the tooltip that explains it.
 struct AdapterHint
@@ -287,13 +287,13 @@ struct AdapterHint
     const char *tooltip;
 };
 
-// Rust's NATIVE_INTEGRATED; a function, since Sphinx's C++ parser rejects this initializer in the API docs.
+// Rust's NATIVE_INTEGRATED, but Use restarts nothing; a function, as Sphinx's C++ parser rejects this initializer.
 constexpr auto nativeIntegratedHint() -> AdapterHint
 {
     return { .text = "Integrated GPU",
         .tooltip =
-          "A discrete GPU is available: Renderer > Adapter > Use restarts the viewer on it, as does --adapter "
-          "<name> or KATAGLYPHIS_ADAPTER=<name>." };
+          "A discrete GPU is available: Renderer > Adapter > Use switches to it, and --adapter <name> or "
+          "KATAGLYPHIS_ADAPTER=<name> starts on it." };
 }
 
 // Rust's native hint: on an integrated adapter while a usable discrete one is listed.

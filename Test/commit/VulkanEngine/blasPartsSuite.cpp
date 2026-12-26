@@ -50,6 +50,33 @@ TEST(BlasPartsUnit, AModelWithoutStillMeshesHasNoEmptyPart)
     expectPart(parts[0], 0, 0, 2, true);
 }
 
+// Meshes that share their places are one BLAS that the TLAS names once per place, so another run is another BLAS.
+TEST(BlasPartsUnit, StillMeshesSplitWhereTheirPlacesChange)
+{
+    const std::vector<Counts> runs{ { 1, 2, 2, 1 }, { 3 } };
+    const std::vector<BlasPart> parts = blasPartsOf(Counts{ 12, 3 }, Counts{ 6, 0 }, runs);
+    ASSERT_EQ(parts.size(), 6U);
+    expectPart(parts[0], 0, 0, 1, false);
+    expectPart(parts[1], 0, 1, 2, false);
+    expectPart(parts[2], 0, 3, 2, false);
+    expectPart(parts[3], 0, 5, 1, false);
+    expectPart(parts[4], 0, 6, 6, true);
+    expectPart(parts[5], 1, 0, 3, false);
+    EXPECT_EQ(blasPartMeshBases(parts, Counts{ 0, 12 }), (Counts{ 0, 1, 3, 5, 6, 12 }));
+}
+
+// Runs past the still meshes would hand a posed one to a BLAS that no pose updates.
+TEST(BlasPartsUnit, RunsAreHeldToTheStillMeshesAndLeaveNoneOut)
+{
+    const std::vector<BlasPart> long_runs = blasPartsOf(Counts{ 4 }, Counts{ 2 }, std::vector<Counts>{ { 1, 5 } });
+    ASSERT_EQ(long_runs.size(), 3U);
+    expectPart(long_runs[1], 0, 1, 1, false);
+    expectPart(long_runs[2], 0, 2, 2, true);
+    const std::vector<BlasPart> short_runs = blasPartsOf(Counts{ 4 }, Counts{ 0 }, std::vector<Counts>{ { 1 } });
+    ASSERT_EQ(short_runs.size(), 2U);
+    expectPart(short_runs[1], 0, 1, 3, false);
+}
+
 // Every model keeps a TLAS instance, also an empty one, as before the split.
 TEST(BlasPartsUnit, AModelWithoutMeshesKeepsItsOnePart)
 {
@@ -86,4 +113,13 @@ TEST(BlasPartsUnit, APosedPartsBaseSkipsItsModelsStillMeshes)
 {
     const std::vector<BlasPart> parts = blasPartsOf(Counts{ 5, 2 }, Counts{ 3, 2 });
     EXPECT_EQ(blasPartMeshBases(parts, Counts{ 0, 5 }), (Counts{ 0, 2, 5 }));
+}
+
+// A hit names a TLAS instance, and the path tracer looks up which place of the mesh that is.
+TEST(BlasPartsUnit, EachMeshNamesItsPartsFirstInstance)
+{
+    const std::vector<BlasPart> parts = blasPartsOf(Counts{ 5, 2 }, Counts{ 3, 0 });
+    ASSERT_EQ(parts.size(), 3U);
+    EXPECT_EQ(Kataglyphis::meshFirstInstances(parts, Counts{ 4, 1, 2 }), (Counts{ 0, 0, 4, 4, 4, 5, 5 }));
+    EXPECT_TRUE(Kataglyphis::meshFirstInstances({}, {}).empty());
 }

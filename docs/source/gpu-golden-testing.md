@@ -17,7 +17,7 @@ pixels. They catch what the CPU tests cannot: a broken render pass, barrier or d
 3. If the picture changes on purpose, also run the engine for ten seconds and search its output for validation errors.
 4. If every test passes, the refactor draws the same frames.
 
-<!-- golden-counts: defined=187 runnable=185 integration=59 total=244 excluded=3 -->
+<!-- golden-counts: defined=266 runnable=263 integration=88 total=351 excluded=3 -->
 
 The line above this one is a marker that `BuildIntegrity.GoldenTestCountsInDocsMatchTheSuite` compares with the suite.
 
@@ -138,6 +138,11 @@ script then compares pixel by pixel (`RendererFrameVerdict.hpp`). At most 5 % ma
 
 `--mode forward|deferred|raytraced|pathtraced` picks how both draw. CI runs `forward`. Path-traced frames hold 64 samples
 per pixel. On lavapipe at most 0.01 % of Dinosaurs' pixels differ in any mode.
+
+`--view FILE#NAME` (`-View` on Windows) draws both frames from a
+[saved view](getting_started.md#saved-views-and-flights) instead: its camera and its sun. The mode stays the script's.
+A relative path counts from the repository root. The golden takes the view from `KATAGLYPHIS_FRAME_VIEW`, as
+`GoldenRender.DISABLED_DumpsFrameToPng` does.
 
 | Where | How |
 | --- | --- |

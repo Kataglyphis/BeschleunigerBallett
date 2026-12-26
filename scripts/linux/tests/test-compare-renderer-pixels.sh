@@ -24,6 +24,7 @@ make_repo() {
   cat > "${repo}/scripts/linux/run-ctest.sh" <<EOF
 echo "run-ctest.sh \$*" >> ${repo}/calls
 echo "golden mode \${KATAGLYPHIS_GRADED_FRAME_MODE:-unset}" >> ${repo}/calls
+echo "golden view <\${KATAGLYPHIS_FRAME_VIEW:-}>" >> ${repo}/calls
 [ -e ${repo}/cpp-no-frame ] || echo png > "\${KATAGLYPHIS_GRADED_FRAME_PNG}"
 [ ! -e ${repo}/cpp-fails ] || exit 1
 EOF
@@ -68,6 +69,17 @@ t_assert_grep "${repo}/out" 'PIXEL COMPARISON PASSED'
 # frame_golden_view's camera, the harness's post and sun; no fetched cube here, so no --skybox.
 golden_view='1200 768 --eye 0,6,26 --yaw -90 --pitch -10 --fov 45 --near 0\.1 --far 150 --plain-post --sun-size 0 --mode forward'
 t_assert_grep "${repo}/calls" "^headless_render args ${golden_view}\$"
+t_assert_grep "${repo}/calls" '^golden view <>$'
+
+make_repo view
+repo="${work}/view"
+t_case "--view hands both renderers one saved view, from the repo root, and the mode stays --mode's"
+t_assert_rc 0 run_script "${repo}" --view 'views/arena.json#By the gate'
+t_assert_grep "${repo}/calls" "^golden view <${repo}/views/arena\.json#By the gate>\$"
+t_assert_grep "${repo}/calls" "--sun-size 0 --view ${repo}/views/arena\.json#By the gate --mode forward\$"
+t_assert_rc 0 run_script "${repo}" --view /else/where.json --mode deferred
+t_assert_grep "${repo}/calls" '^golden view </else/where\.json>$'
+t_assert_grep "${repo}/calls" ' --view /else/where\.json --mode deferred$'
 
 make_repo skybox
 repo="${work}/skybox"

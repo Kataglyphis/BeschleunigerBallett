@@ -71,7 +71,7 @@ std::vector<RenderMode> render_modes(const EngineHarness &harness)
 {
     std::vector<RenderMode> modes = { RenderMode{ "forward", RasterizationMode::Forward, false, false },
         RenderMode{ "deferred", RasterizationMode::Deferred, false, false } };
-    if (harness.renderer->supportsHardwareRaytracing()) {
+    if (harness.renderer->tracesRays()) {
         modes.push_back(RenderMode{ "ray traced", RasterizationMode::Forward, true, false });
         modes.push_back(RenderMode{ "path traced", RasterizationMode::Forward, false, true });
     }
@@ -436,7 +436,7 @@ TEST(GoldenRender, CloudShadowWindKeepsThePathTracedMeanAndADensityChangeRestart
 
     const ScopedModelOverride rig(SHADOW_RIG_MODEL);
     EngineHarness harness;
-    if (!harness.renderer->supportsHardwareRaytracing()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
+    if (!harness.renderer->tracesRays()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
 
     auto &renderer_vars = harness.useForwardRaster();
     renderer_vars.pathTracing = true;

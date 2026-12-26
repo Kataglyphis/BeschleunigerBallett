@@ -11,6 +11,11 @@ vk::CommandBuffer beginCommandBuffer(vk::Device device, vk::CommandPool command_
   vk::CommandPool command_pool,
   vk::Queue queue,
   vk::CommandBuffer &command_buffer) -> bool;
-/// Every endAndSubmitCommandBuffer submit this process made, so a test can count what an upload paid.
+/// Submits work ahead of the next frame without a fence: free the buffer once that frame's fence has signaled.
+[[nodiscard]] auto endAndSubmitWithoutWaiting(vk::Device device,
+  vk::CommandPool command_pool,
+  vk::Queue queue,
+  vk::CommandBuffer &command_buffer) -> vk::Result;
+/// Every endAndSubmitCommandBuffer submit this process made, so a test can count the waits an upload paid.
 [[nodiscard]] std::uint64_t singleUseSubmitCount();
 }// namespace Kataglyphis::VulkanRendererInternals::CommandBufferManager

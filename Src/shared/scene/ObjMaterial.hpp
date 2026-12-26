@@ -1,7 +1,9 @@
 #ifndef KATAGLYPHIS_SHARED_SCENE_OBJ_MATERIAL_HPP
 #define KATAGLYPHIS_SHARED_SCENE_OBJ_MATERIAL_HPP
 
+#include <algorithm>
 #include <glm/glm.hpp>
+#include <span>
 #include <type_traits>
 
 namespace Kataglyphis::ShaderSlots {
@@ -67,7 +69,7 @@ struct ObjMaterial
     // TEXCOORD_1 slots, a bit each: 0 base colour (and map_d), 1 metallic-roughness, 2 normal, 3 emissive, 4 occlusion.
     int uv1SlotMask{ 0 };
 
-    // glTF alphaMode; BLEND draws after the opaque meshes, sorted and alpha-composited, and the tracers keep it opaque.
+    // glTF alphaMode; BLEND draws after the opaque meshes, sorted and alpha-composited, and a traced ray may pass it.
     int alphaMode{ ALPHA_OPAQUE };
 
     // glTF occlusionTexture slot, uploaded linear; its R darkens the ambient term only. -1 = none.
@@ -81,7 +83,31 @@ struct ObjMaterial
 
     // What the dielectric part reflects, KHR_materials_ior and _specular in one: rgb head on, a at grazing angles.
     glm::vec4 dielectric{ 0.04F, 0.04F, 0.04F, 1.0F };
+
+    // KHR_materials_clearcoat's factor and roughness, then _anisotropy's strength and rotation; 0 lays nothing on.
+    glm::vec4 lobes{ 0.0F };
+
+    // KHR_materials_sheen: its linear colour, then its roughness; black is no sheen.
+    glm::vec4 sheen{ 0.0F };
 };
+
+// surface_lighting.slang's has_layers on a material's two rows: the G-buffer has no room for them.
+[[nodiscard]] inline bool hasLayers(const ObjMaterial &material)
+{
+    const glm::vec4 &sheen = material.sheen;
+    return material.lobes.x > 0.0F || material.lobes.z > 0.0F || std::max({ sheen.r, sheen.g, sheen.b }) > 0.0F;
+}
+
+// Whether a triangle's own material has layers; `materials` is its whole file's list.
+[[nodiscard]] inline bool anyTriangleHasLayers(std::span<const unsigned int> materialIndex,
+  std::span<const ObjMaterial> materials)
+{
+    // Nearly every file has no such material, and its triangles need no look.
+    if (!std::any_of(materials.begin(), materials.end(), hasLayers)) { return false; }
+    return std::any_of(materialIndex.begin(), materialIndex.end(), [materials](unsigned int index) {
+        return index < materials.size() && hasLayers(materials[index]);
+    });
+}
 
 // Bit positions of ObjMaterial::uv1SlotMask, with external linkage for kataglyphis.vulkan.obj_material's export.
 inline constexpr int UV1_SLOT_BASE_COLOR = Kataglyphis::ShaderSlots::UV1_SLOT_BASE_COLOR;

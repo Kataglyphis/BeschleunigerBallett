@@ -184,6 +184,14 @@ auto libraryRowTooltip(std::string_view path, std::string_view credit, bool load
     return text;
 }
 
+auto belowModelsFolder(std::string_view displayName) -> std::string_view
+{
+    for (const std::string_view prefix : { std::string_view("Models/"), std::string_view("Models\\") }) {
+        if (displayName.starts_with(prefix)) { return displayName.substr(prefix.size()); }
+    }
+    return displayName;
+}
+
 auto modelIndexOf(std::span<const std::string> availablePaths, std::string_view relativePath) -> int
 {
     if (relativePath.empty()) { return -1; }

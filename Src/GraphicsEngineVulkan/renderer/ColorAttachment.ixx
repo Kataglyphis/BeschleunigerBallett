@@ -28,7 +28,8 @@ void createColorAttachment(Texture &target,
   vk::Extent2D extent,
   vk::Format format,
   vk::ImageUsageFlags usage,
-  const char *debugName)
+  const char *debugName,
+  vk::SampleCountFlagBits samples = vk::SampleCountFlagBits::e1)
 {
     target.createImage(device,
       debugName,
@@ -38,7 +39,12 @@ void createColorAttachment(Texture &target,
       format,
       vk::ImageTiling::eOptimal,
       usage,
-      vk::MemoryPropertyFlagBits::eDeviceLocal);
+      vk::MemoryPropertyFlagBits::eDeviceLocal,
+      1,
+      {},
+      vk::ImageType::e2D,
+      1,
+      samples);
 
     target.createImageView(device, format, vk::ImageAspectFlagBits::eColor, 1);
 }

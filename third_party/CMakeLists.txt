@@ -161,6 +161,9 @@ target_link_libraries(
 
 target_include_directories(IMGUI PRIVATE ${Vulkan_INCLUDE_DIRS})
 
+# The backend then calls Vulkan through gui/ImGuiVulkanFunctions.cpp, which names every object it creates.
+target_compile_definitions(IMGUI PRIVATE IMGUI_IMPL_VULKAN_NO_PROTOTYPES)
+
 set_target_properties(IMGUI PROPERTIES CXX_CLANG_TIDY "" CXX_CPPCHECK "")
 
 if(WIN32)

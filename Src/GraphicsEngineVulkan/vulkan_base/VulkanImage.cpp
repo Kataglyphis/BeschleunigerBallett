@@ -11,6 +11,7 @@
 #include "common/ImageBarrierHelper.hpp"
 #include "common/ImageLayoutHelper.hpp"
 #include "common/Utilities.hpp"
+#include "vulkan_base/ImageAllocation.hpp"
 
 module kataglyphis.vulkan.image;
 
@@ -22,7 +23,7 @@ Kataglyphis::VulkanImage::VulkanImage() = default;
 
 Kataglyphis::VulkanImage::VulkanImage(VulkanImage &&other) noexcept
   : device(other.device), image(other.image), allocation(other.allocation), owns_image(other.owns_image),
-    image_extent(other.image_extent), image_format(other.image_format)
+    image_extent(other.image_extent), image_format(other.image_format), image_samples(other.image_samples)
 {
     other.device = nullptr;
     other.image = nullptr;
@@ -30,6 +31,7 @@ Kataglyphis::VulkanImage::VulkanImage(VulkanImage &&other) noexcept
     other.owns_image = false;
     other.image_extent = vk::Extent2D{};
     other.image_format = vk::Format::eUndefined;
+    other.image_samples = vk::SampleCountFlagBits::e1;
 }
 
 auto Kataglyphis::VulkanImage::operator=(VulkanImage &&other) noexcept -> VulkanImage &
@@ -43,6 +45,7 @@ auto Kataglyphis::VulkanImage::operator=(VulkanImage &&other) noexcept -> Vulkan
         owns_image = other.owns_image;
         image_extent = other.image_extent;
         image_format = other.image_format;
+        image_samples = other.image_samples;
 
         other.device = nullptr;
         other.image = nullptr;
@@ -50,6 +53,7 @@ auto Kataglyphis::VulkanImage::operator=(VulkanImage &&other) noexcept -> Vulkan
         other.owns_image = false;
         other.image_extent = vk::Extent2D{};
         other.image_format = vk::Format::eUndefined;
+        other.image_samples = vk::SampleCountFlagBits::e1;
     }
 
     return *this;
@@ -67,7 +71,8 @@ void Kataglyphis::VulkanImage::create(const std::shared_ptr<VulkanDevice> &in_de
   uint32_t array_layers,
   vk::ImageCreateFlags create_flags,
   vk::ImageType image_type,
-  uint32_t depth)
+  uint32_t depth,
+  vk::SampleCountFlagBits samples)
 {
     cleanUp();
 
@@ -75,6 +80,7 @@ void Kataglyphis::VulkanImage::create(const std::shared_ptr<VulkanDevice> &in_de
     this->owns_image = true;
     this->image_extent = vk::Extent2D{ width, height };
     this->image_format = format;
+    this->image_samples = samples;
     vk::ImageCreateInfo image_create_info{};
     image_create_info.imageType = image_type;// type of image (1D, 2D, 3D)
     image_create_info.extent.width = width;// width if image extent
@@ -86,14 +92,11 @@ void Kataglyphis::VulkanImage::create(const std::shared_ptr<VulkanDevice> &in_de
     image_create_info.tiling = tiling;// tiling of image ("arranged" for optimal reading)
     image_create_info.initialLayout = vk::ImageLayout::eUndefined;// layout of image data on creation
     image_create_info.usage = use_flags;// bit flags defining what image will be used for
-    image_create_info.samples = vk::SampleCountFlagBits::e1;// number of samples for multisampling
+    image_create_info.samples = samples;// number of samples for multisampling
     image_create_info.sharingMode = vk::SharingMode::eExclusive;// whether image can be shared between queues
     image_create_info.flags = create_flags;
 
-    // requiredFlags enforces the requested memory properties exactly.
-    VmaAllocationCreateInfo allocation_create_info{};
-    allocation_create_info.usage = VMA_MEMORY_USAGE_AUTO;
-    allocation_create_info.requiredFlags = static_cast<VkMemoryPropertyFlags>(prop_flags);
+    const VmaAllocationCreateInfo allocation_create_info = imageAllocationInfo(use_flags, prop_flags);
 
     const VkImageCreateInfo &c_image_create_info = static_cast<const VkImageCreateInfo &>(image_create_info);
     VkImage c_image = VK_NULL_HANDLE;
@@ -161,6 +164,7 @@ void Kataglyphis::VulkanImage::setImage(vk::Image in_image)
     this->owns_image = false;
     this->image_extent = vk::Extent2D{};
     this->image_format = vk::Format::eUndefined;
+    this->image_samples = vk::SampleCountFlagBits::e1;
 }
 
 void Kataglyphis::VulkanImage::cleanUp()
@@ -174,6 +178,7 @@ void Kataglyphis::VulkanImage::cleanUp()
     owns_image = false;
     image_extent = vk::Extent2D{};
     image_format = vk::Format::eUndefined;
+    image_samples = vk::SampleCountFlagBits::e1;
 }
 
 Kataglyphis::VulkanImage::~VulkanImage() { cleanUp(); }

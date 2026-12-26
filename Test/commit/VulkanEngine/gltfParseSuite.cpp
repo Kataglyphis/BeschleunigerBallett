@@ -14,6 +14,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 #include <vulkan/vulkan.hpp>
@@ -353,6 +354,52 @@ TEST(GltfParseUnit, MaskCardFixtureLoadsWithCutoutTextureAndCutoff)
     EXPECT_EQ(texture.data.size(), chainBytes(texture));
 }
 
+// The rows material_layers reads: a coat, its roughness, an anisotropy and its rotation, then the sheen's colour and roughness.
+TEST(GltfParseUnit, AMaterialsLayersArriveInTheShadersRows)
+{
+    const auto layered = Kataglyphis::TestSupport::GltfVariant::create(
+      sceneConfig::resolveModelPath("Models/GltfTest/emissive_card.gltf"),
+      "kataglyphis_layered.gltf",
+      [](nlohmann::json &gltf) {
+          nlohmann::json &extensions = gltf["materials"][0]["extensions"];
+          extensions["KHR_materials_clearcoat"] = { { "clearcoatFactor", 0.75 }, { "clearcoatRoughnessFactor", 0.25 } };
+          extensions["KHR_materials_sheen"] = { { "sheenColorFactor", { 0.25, 0.5, 1.0 } },
+              { "sheenRoughnessFactor", 0.375 } };
+          extensions["KHR_materials_anisotropy"] = { { "anisotropyStrength", 0.5 }, { "anisotropyRotation", 1.5 } };
+          gltf["extensionsUsed"] = { "KHR_materials_clearcoat", "KHR_materials_sheen", "KHR_materials_anisotropy" };
+      });
+    ASSERT_TRUE(layered.has_value()) << "could not write the layered variant";
+
+    Kataglyphis::GltfLoader loader;
+    ASSERT_TRUE(loader.parseCpu(layered->string()));
+    ASSERT_FALSE(loader.getMaterials().empty());
+    EXPECT_EQ(loader.getMaterials()[0].lobes, glm::vec4(0.75F, 0.25F, 0.5F, 1.5F));
+    EXPECT_EQ(loader.getMaterials()[0].sheen, glm::vec4(0.25F, 0.5F, 1.0F, 0.375F));
+    EXPECT_TRUE(anyTriangleHasLayers(loader.getMaterialIndices(), loader.getMaterials()));
+
+    ASSERT_TRUE(loader.parseCpu(sceneConfig::resolveModelPath("Models/GltfTest/emissive_card.gltf")));
+    EXPECT_EQ(loader.getMaterials()[0].lobes, glm::vec4(0.0F)) << "no extension, no layer";
+    EXPECT_EQ(loader.getMaterials()[0].sheen, glm::vec4(0.0F));
+    EXPECT_FALSE(anyTriangleHasLayers(loader.getMaterialIndices(), loader.getMaterials()));
+}
+
+// Deferred draws a mesh with layers twice, so a file's other meshes must not count as such.
+TEST(GltfParseUnit, OnlyATrianglesOwnMaterialGivesItLayers)
+{
+    const ObjMaterial bare{ .lobes = { 0.0F, 0.5F, 0.0F, 2.0F }, .sheen = { 0.0F, 0.0F, 0.0F, 0.5F } };
+    EXPECT_FALSE(hasLayers(bare)) << "a roughness or a rotation alone is no layer";
+    const std::vector<ObjMaterial> materials{ bare,
+        ObjMaterial{ .lobes = { 0.1F, 0.0F, 0.0F, 0.0F } },
+        ObjMaterial{ .lobes = { 0.0F, 0.0F, 0.1F, 0.0F } },
+        ObjMaterial{ .sheen = { 0.0F, 0.0F, 0.1F, 0.0F } } };
+    for (unsigned int layered = 1; layered < 4U; ++layered) {
+        EXPECT_TRUE(hasLayers(materials[layered])) << "material " << layered;
+        EXPECT_TRUE(anyTriangleHasLayers(std::vector<unsigned int>{ 0U, layered }, materials));
+    }
+    EXPECT_FALSE(anyTriangleHasLayers(std::vector<unsigned int>{ 0U, 0U }, materials)) << "another mesh's coat";
+    EXPECT_FALSE(anyTriangleHasLayers(std::vector<unsigned int>{ 7U }, materials)) << "an index past the materials";
+}
+
 // The options' block families reach OxidANT: a KTX2 crosses as BC7, else ETC2, else ASTC 4x4 blocks, none as RGBA8.
 TEST(GltfParseUnit, ABasisTextureArrivesAsTheBlocksTheOptionsSample)
 {
@@ -431,6 +478,93 @@ TEST(GltfParseUnit, AOneLevelBcKtx2IsCompletedWhereDecodedAndKeptWhereSampled)
     EXPECT_EQ(blocks.levelCount, 1U) << "blocks keep the file's one level";
 }
 
+// Once refused: a stored ETC2 or ASTC KTX2 decodes, or crosses as its blocks where the options sample them.
+TEST(GltfParseUnit, AStoredEtc2OrAstcKtx2ArrivesDecodedOrAsTheBlocksTheOptionsSample)
+{
+    using Kataglyphis::ChainFormat;
+    struct Case
+    {
+        const char *name;
+        uint32_t vkFormat;
+        // The data format descriptor's colour model.
+        char colourModel;
+        std::vector<unsigned char> block;
+        std::size_t blocks;
+        // What a device sampling ETC2 and ASTC 4x4 gets.
+        ChainFormat sampled;
+        std::vector<unsigned char> texel;
+    };
+    constexpr char kEtc2 = static_cast<char>(161);
+    constexpr char kAstc = static_cast<char>(162);
+    // Red's 31 of 31 with ETC2's smallest step, +2, on every channel; the punch-through block picks index 2 throughout.
+    const std::vector<unsigned char> red = { 0xF8, 0, 0, 0x02, 0, 0, 0, 0 };
+    const std::vector<unsigned char> cut_out = { 0xF8, 0, 0, 0, 0xFF, 0xFF, 0, 0 };
+    // EAC alpha: base 131, one step of -3.
+    const std::vector<unsigned char> half_red = { 131, 0x10, 0, 0, 0, 0, 0, 0, 0xF8, 0, 0, 0x02, 0, 0, 0, 0 };
+    // ASTC's void extent: one colour, as four 16-bit components.
+    const std::vector<unsigned char> solid = {
+        0xFC, 0xFD, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 200, 200, 100, 100, 50, 50, 128, 128
+    };
+    const std::vector<Case> cases = {
+        { "ETC2 RGB8", 148, kEtc2, red, 4, ChainFormat::Rgba8, { 255, 2, 2, 255 } },
+        { "ETC2 RGB8A1", 150, kEtc2, cut_out, 4, ChainFormat::Rgba8, { 0, 0, 0, 0 } },
+        { "ETC2 RGBA8", 152, kEtc2, half_red, 4, ChainFormat::Etc2Rgba8, { 255, 2, 2, 128 } },
+        { "ASTC 4x4", 158, kAstc, solid, 4, ChainFormat::Astc4x4, { 200, 100, 50, 128 } },
+        { "ASTC 8x8", 172, kAstc, solid, 1, ChainFormat::Rgba8, { 200, 100, 50, 128 } },
+    };
+
+    // OxidANT's 8x8 BC1 file with another format and other blocks: header, level index, descriptor, level.
+    const std::filesystem::path fixture = oxidantGltfFixture("cube_ktx2_bc1_one_level.gltf");
+    const std::string bc1 =
+      Kataglyphis::TestSupport::readFileText(fixture.parent_path() / "red_bc1.ktx2").value_or(std::string{});
+    constexpr std::size_t kLevelOffset = 0x98;
+    ASSERT_EQ(bc1.size(), kLevelOffset + 32U) << "the fixture changed its layout";
+    const Kataglyphis::TestSupport::ScopedTempDir dir("stored-ktx2");
+    ASSERT_FALSE(dir.path().empty());
+    const std::filesystem::path gltf = dir.path() / "cube.gltf";
+    std::error_code error;
+    ASSERT_TRUE(std::filesystem::copy_file(fixture, gltf, error)) << error.message();
+
+    for (const Case &test : cases) {
+        const std::size_t level_bytes = test.block.size() * test.blocks;
+        std::string ktx2 = bc1.substr(0, kLevelOffset);
+        ktx2[0x0C] = static_cast<char>(test.vkFormat);
+        ktx2[0x74] = test.colourModel;
+        // The level's length, stored and uncompressed.
+        ktx2[0x58] = static_cast<char>(level_bytes);
+        ktx2[0x60] = static_cast<char>(level_bytes);
+        std::vector<unsigned char> level;
+        for (std::size_t block = 0; block < test.blocks; ++block) {
+            level.insert(level.end(), test.block.begin(), test.block.end());
+        }
+        ktx2.append(level.begin(), level.end());
+        ASSERT_TRUE(antfrastructure::temp_files::write_file(dir.path() / "red_bc1.ktx2", ktx2)) << test.name;
+
+        Kataglyphis::GltfLoader decoded;
+        ASSERT_TRUE(decoded.parseCpu(gltf.string())) << test.name;
+        ASSERT_EQ(decoded.getTextures().size(), 1U) << test.name << " was refused";
+        const Kataglyphis::ParsedTexture &rgba8 = decoded.getTextures()[0];
+        EXPECT_EQ(rgba8.format, ChainFormat::Rgba8) << test.name;
+        ASSERT_EQ(rgba8.levelCount, 4U) << test.name << ": 8x8 decoded, the rest halved";
+        EXPECT_EQ(firstTexelOfLevel(rgba8, 0), test.texel) << test.name;
+        EXPECT_EQ(firstTexelOfLevel(rgba8, 3), test.texel) << test.name << ": a solid image";
+
+        Kataglyphis::GltfLoader sampled;
+        ASSERT_TRUE(sampled.parseCpu(gltf.string(),
+          Kataglyphis::GltfLoadOptions{ .blocks = { .bc = false, .etc2 = true, .astc = true, .maxSide = 16384 } }))
+          << test.name;
+        ASSERT_EQ(sampled.getTextures().size(), 1U) << test.name;
+        const Kataglyphis::ParsedTexture &texture = sampled.getTextures()[0];
+        EXPECT_EQ(texture.format, test.sampled) << test.name;
+        if (test.sampled == ChainFormat::Rgba8) {
+            EXPECT_EQ(firstTexelOfLevel(texture, 0), test.texel) << test.name;
+        } else {
+            EXPECT_EQ(texture.levelCount, 1U) << test.name << ": blocks keep the file's one level";
+            EXPECT_EQ(std::vector<unsigned char>(texture.data.begin(), texture.data.end()), level) << test.name;
+        }
+    }
+}
+
 // BC5 has no sRGB variant, so a colour slot's BC5 reads linear on every device: decoded and halved so, or sampled.
 TEST(GltfParseUnit, ABc5Ktx2InAColourSlotReadsLinearWhereDecodedAndWhereSampled)
 {
@@ -470,6 +604,41 @@ TEST(GltfParseUnit, ACorruptImageGetsNoSlotAndLaterIdsAreRenumbered)
     EXPECT_EQ(loader.getMaterials().at(0).textureID, -1) << "the corrupt image's material draws untextured";
     EXPECT_EQ(loader.getMaterials().at(1).textureID, 0) << "the valid image's material is renumbered";
     EXPECT_GT(loader.getTextures()[0].levelCount, 0U);
+}
+
+// The scene of eight shared places, whose floor and clip-moved meshes keep their vertices in the model's space.
+TEST(GltfParseUnit, AMeshOfSeveralPlacesIsStoredOnceUnlessTheLoadAsksForCopies)
+{
+    const std::string path = Kataglyphis::TestSupport::oxidantGltfFixture("instanced_props.gltf");
+    Kataglyphis::GltfLoader shared;
+    Kataglyphis::GltfLoader copied;
+    ASSERT_TRUE(shared.parseCpu(path));
+    ASSERT_TRUE(copied.parseCpu(path, Kataglyphis::GltfLoadOptions{ .shareMeshes = false }));
+    using Run = std::pair<std::size_t, std::size_t>;
+    std::vector<Run> runs;
+    for (const Kataglyphis::MeshRange &range : shared.getMeshRanges()) {
+        runs.emplace_back(range.firstInstance, range.instanceCount);
+    }
+    std::vector<Run> expected{ { 0, 0 }, { 0, 2 }, { 0, 2 }, { 2, 4 }, { 2, 4 }, { 6, 2 } };
+    ASSERT_EQ(runs.size(), 12U) << "six still meshes and six a clip moves";
+    EXPECT_TRUE(std::all_of(runs.begin() + 6, runs.end(), [](const Run &run) { return run.second == 0; }))
+      << "a mesh a clip moves is shared";
+    runs.resize(6);
+    EXPECT_EQ(runs, expected);
+    EXPECT_EQ(shared.getInstances().size(), 8U);
+
+    EXPECT_EQ(copied.getMeshRanges().size(), 21U);
+    EXPECT_TRUE(copied.getInstances().empty());
+    EXPECT_LT(shared.getVertices().size(), copied.getVertices().size());
+    EXPECT_LT(glm::distance(shared.getMetadata().bounds.min, copied.getMetadata().bounds.min), 1e-4F);
+    EXPECT_LT(glm::distance(shared.getMetadata().bounds.max, copied.getMetadata().bounds.max), 1e-4F);
+
+    // A loader given a parse holds its places, and one reused for a file without any keeps none.
+    Kataglyphis::GltfLoader adopted;
+    adopted.adoptParsed(std::move(shared));
+    EXPECT_EQ(adopted.getInstances().size(), 8U);
+    ASSERT_TRUE(adopted.parseCpu(Kataglyphis::TestSupport::oxidantGltfFixture("cube.gltf")));
+    EXPECT_TRUE(adopted.getInstances().empty());
 }
 
 TEST(GltfParseUnit, ReparsingTheSameLoaderDoesNotAccumulateMeshRanges)
@@ -542,7 +711,7 @@ TEST(GltfParseUnit, GeneratedTangentsFollowTheNormalTexturesUvSet)
     const auto on_uv1 = parse_document(dual_uv_triangle(R"({ "normalTexture": { "index": 0, "texCoord": 1 } })"));
     ASSERT_TRUE(on_uv0.has_value() && on_uv1.has_value());
 
-    // One triangle: its frame is dP/du of the chosen set, orthogonal to the normal, with the sign of dP/dv.
+    // One triangle: its frame is dP/du of the chosen set, orthogonal to the normal, and its bitangent runs up the picture, against dP/dv.
     const auto frame = [](const Kataglyphis::GltfLoader &loader, bool uv1) {
         const auto vertices = loader.getVertices();
         const auto uv = [&](std::size_t i) { return uv1 ? vertices[i].texture_coords1 : vertices[i].texture_coords; };
@@ -555,7 +724,7 @@ TEST(GltfParseUnit, GeneratedTangentsFollowTheNormalTexturesUvSet)
         const glm::vec3 b = ((e2 * d1.x) - (e1 * d2.x)) * r;
         const glm::vec3 n = vertices[0].normal;
         const glm::vec3 tangent = glm::normalize(t - (n * glm::dot(n, t)));
-        return glm::vec4(tangent, glm::dot(glm::cross(n, tangent), b) < 0.0F ? -1.0F : 1.0F);
+        return glm::vec4(tangent, glm::dot(glm::cross(n, tangent), b) > 0.0F ? -1.0F : 1.0F);
     };
     ASSERT_EQ(on_uv0->getVertices().size(), 3U);
     ASSERT_EQ(on_uv1->getVertices().size(), 3U);

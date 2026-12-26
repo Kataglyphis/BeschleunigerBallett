@@ -15,6 +15,7 @@ module;
 #include "common/PipelineLayoutHelper.hpp"
 #include "renderer/DenoiseUniforms.hpp"
 #include "renderer/DenoiseView.hpp"
+#include "renderer/FrameRetireQueue.hpp"
 #include <glm/glm.hpp>
 #include <spdlog/spdlog.h>
 
@@ -93,7 +94,8 @@ void Kataglyphis::VulkanRendererInternals::DenoiseStage::createSets(uint32_t swa
     }
 }
 
-void Kataglyphis::VulkanRendererInternals::DenoiseStage::recreateFrameResources(vk::Extent2D extent,
+void Kataglyphis::VulkanRendererInternals::DenoiseStage::recreateFrameResources(const RetireSink &retire,
+  vk::Extent2D extent,
   uint32_t swapchainImages)
 {
     if (std::size_t{ swapchainImages } * stepsPerFrame() != uniforms.size()) {
@@ -101,7 +103,9 @@ void Kataglyphis::VulkanRendererInternals::DenoiseStage::recreateFrameResources(
         uniforms.clear();
         createSets(swapchainImages);
     }
-    if (hasTargets() && pictures.extent != extent) { createTargets(extent); }
+    if (!hasTargets() || pictures.extent == extent) { return; }
+    retireInto(retire, takePictures());
+    createTargets(extent);
 }
 
 bool Kataglyphis::VulkanRendererInternals::DenoiseStage::fits(vk::Extent2D extent) const
@@ -225,7 +229,7 @@ void Kataglyphis::VulkanRendererInternals::DenoiseStage::recordCommands(vk::Comm
 
 void Kataglyphis::VulkanRendererInternals::DenoiseStage::cleanUp()
 {
-    // Idempotent, and a no-op when init() never ran (no hardware ray tracing).
+    // Idempotent, and a no-op when init() never ran (the device traces no rays).
     if (!device) { return; }
 
     destroyPipelines();

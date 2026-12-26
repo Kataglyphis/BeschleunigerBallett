@@ -1,5 +1,6 @@
 module;
 
+#include "renderer/MaterialPassBindings.hpp"
 #include "renderer/SwapChainDetails.hpp"
 #include <cstdint>
 
@@ -12,6 +13,7 @@ module;
 #include "spdlog/spdlog.h"
 #include "vulkan_base/PhysicalDeviceChoices.hpp"
 #include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <filesystem>
 #include <limits>
@@ -19,8 +21,10 @@ module;
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
+#include <vk_mem_alloc.h>
 #include <vulkan/vulkan.hpp>
 
 module kataglyphis.vulkan.device;
@@ -44,6 +48,24 @@ auto pipelineCacheFilePath() -> std::filesystem::path
     return *directory / "kataglyphis_pipeline.cache";
 }
 
+// Empty without VK_EXT_pci_bus_info, whose properties need no enabled extension.
+auto readPciBusId(vk::PhysicalDevice device) -> std::string
+{
+    const auto [listed, extensions] =
+      Kataglyphis::vkEnumerate<vk::ExtensionProperties>([&](std::uint32_t *count, vk::ExtensionProperties *entries) {
+          return device.enumerateDeviceExtensionProperties(nullptr, count, entries);
+      });
+    if (listed != vk::Result::eSuccess
+        || !Kataglyphis::supportsExtension(extensions, VK_EXT_PCI_BUS_INFO_EXTENSION_NAME)) {
+        return {};
+    }
+    vk::PhysicalDevicePCIBusInfoPropertiesEXT pci{};
+    vk::PhysicalDeviceProperties2 properties{};
+    properties.pNext = &pci;
+    device.getProperties2(&properties);
+    return Kataglyphis::pciBusId(pci);
+}
+
 // Far more than a driver writes for these pipelines: only a damaged file is larger, and it must not fill the memory.
 constexpr std::uintmax_t kMaxPipelineCacheBytes = std::uintmax_t{ 256 } * 1024U * 1024U;
 
@@ -61,14 +83,41 @@ const std::vector<const char *> device_extensions_for_raytracing = { VK_KHR_ACCE
     VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME,
     VK_KHR_RAY_QUERY_EXTENSION_NAME };
 
-Kataglyphis::VulkanDevice::VulkanDevice(const std::shared_ptr<VulkanInstance> &in_instance, vk::SurfaceKHR in_surface)
+Kataglyphis::VulkanDevice::VulkanDevice(Unbuilt /*tag*/,
+  const std::shared_ptr<VulkanInstance> &in_instance,
+  vk::SurfaceKHR in_surface)
   : instance(in_instance), surface(in_surface)
+{}
+
+Kataglyphis::VulkanDevice::VulkanDevice(const std::shared_ptr<VulkanInstance> &in_instance, vk::SurfaceKHR in_surface)
+  : VulkanDevice(Unbuilt{}, in_instance, in_surface)
 {
+    if (const std::string refusal = build({}); !refusal.empty()) { vkFail(refusal); }
+}
 
+auto Kataglyphis::VulkanDevice::createOn(const std::shared_ptr<VulkanInstance> &instance,
+  vk::SurfaceKHR surface,
+  std::string_view relaunchName) -> NamedDevice
+{
+    // Not make_shared, which cannot reach the private constructor.
+    std::shared_ptr<VulkanDevice> device(new VulkanDevice(Unbuilt{}, instance, surface));
+    std::string refusal = relaunchName.empty() ? std::string("no adapter is named") : device->build(relaunchName);
+    if (!refusal.empty()) { device.reset(); }
+    return NamedDevice{ .device = std::move(device), .refusal = std::move(refusal) };
+}
 
-    get_physical_device();
-    create_logical_device();
+auto Kataglyphis::VulkanDevice::build(std::string_view relaunchName) -> std::string
+{
+    if (std::string refusal = get_physical_device(relaunchName); !refusal.empty()) { return refusal; }
+    if (std::string refusal = create_logical_device(); !refusal.empty()) { return refusal; }
     create_pipeline_cache();
+    return {};
+}
+
+void Kataglyphis::VulkanDevice::makeCurrent() const
+{
+    VULKAN_HPP_DEFAULT_DISPATCHER.init(logical_device);
+    debug::deviceLoaded(logical_device);
 }
 
 auto Kataglyphis::VulkanDevice::getSwapchainDetails() -> Kataglyphis::VulkanRendererInternals::SwapChainDetails
@@ -170,7 +219,7 @@ void Kataglyphis::VulkanDevice::save_and_destroy_pipeline_cache()
 auto Kataglyphis::VulkanDevice::getQueueFamilies() -> Kataglyphis::VulkanRendererInternals::QueueFamilyIndices
 { return getQueueFamilies(physical_device); }
 
-void Kataglyphis::VulkanDevice::get_physical_device()
+auto Kataglyphis::VulkanDevice::get_physical_device(std::string_view relaunchName) -> std::string
 {
     const GpuSelectionMode selection_mode = parseGpuSelectionMode(readGpuSelectionFromEnvironment());
     const std::optional<std::string> requested =
@@ -186,38 +235,45 @@ void Kataglyphis::VulkanDevice::get_physical_device()
         AdapterEntry entry{};
         // Vulkan has no driver name in the core properties; a nameless device is labelled by its PCI ids alone.
         entry.label = adapterLabel(properties.deviceName.data(), properties.vendorID, properties.deviceID, {});
-        entry.entryLabel = adapterEntryLabel(entry.label);
+        entry.pciBusId = readPciBusId(device_list[index]);
         entry.type = adapterClassOf(properties.deviceType);
         entry.score = scorePhysicalDevice(properties);
         entry.unusableReason = unusable_reason(device_list[index]);
         adapter_list.push_back(std::move(entry));
     }
-    std::vector<std::string> entries;
-    for (const AdapterEntry &entry : adapter_list) { entries.push_back(entry.entryLabel); }
-    entries = distinguishAdapterEntries(entries);
+    nameAdapterEntries(adapter_list);
     for (std::size_t index = 0; index < adapter_list.size(); ++index) {
-        AdapterEntry &entry = adapter_list[index];
-        entry.entryLabel = std::move(entries[index]);
+        const AdapterEntry &entry = adapter_list[index];
         spdlog::log(entry.usable() ? spdlog::level::info : spdlog::level::warn,
-          "Adapter {}: {} [{}]{}{}",
+          "Adapter {}: {} [{}]{}{}{}{}",
           index,
           entry.entryLabel,
           adapterClassName(entry.type),
+          entry.pciBusId.empty() ? "" : ", PCI ",
+          entry.pciBusId,
           entry.usable() ? "" : ", unusable: ",
           entry.unusableReason);
     }
 
-    const std::optional<AdapterChoice> choice = chooseAdapter(adapter_list, requested, selection_mode);
-    if (!choice.has_value()) {
-        spdlog::critical(
-          "Failed to find a suitable Vulkan physical device: one needs graphics and present queues, "
-          "VK_KHR_swapchain, Vulkan 1.3 dynamic rendering + synchronization2, timeline semaphores and imageCubeArray "
-          "(the adapter lines above name what each lacks).");
-        std::abort();
+    std::optional<AdapterChoice> choice;
+    if (relaunchName.empty()) {
+        choice = chooseAdapter(adapter_list, requested, selection_mode);
+        if (!choice.has_value()) {
+            return "Failed to find a suitable Vulkan physical device: one needs graphics and present queues, "
+                   "VK_KHR_swapchain, Vulkan 1.3 dynamic rendering + synchronization2, timeline semaphores and "
+                   "imageCubeArray (the adapter lines above name what each lacks).";
+        }
+    } else {
+        const NamedAdapter named = namedAdapter(adapter_list, relaunchName);
+        if (!named.index.has_value()) { return named.refusal; }
+        choice = AdapterChoice{ .index = *named.index };
     }
     adapter_request_unmatched = choice->unmatchedRequest;
     if (choice->unmatchedRequest) {
         spdlog::warn("No usable adapter matches '{}'; choosing automatically", requested.value_or(std::string{}));
+    } else if (choice->standIn) {
+        spdlog::warn(
+          "The card '{}' names is gone or unusable; taking an identical one", requested.value_or(std::string{}));
     } else if (choice->unmatchedMode) {
         spdlog::warn(
           "No suitable Vulkan GPU matching selection mode '{}' found. Falling back to auto device selection.",
@@ -232,16 +288,35 @@ void Kataglyphis::VulkanDevice::get_physical_device()
       adapterClassName(adapter_list[adapter_in_use].type));
     spdlog::info("Vulkan GPU selection mode: {}", gpuSelectionModeToString(selection_mode));
 
+    vk::PhysicalDeviceVulkan13Properties vulkan13_properties{};
     vk::PhysicalDeviceVulkan11Properties vulkan11_properties{};
+    vulkan11_properties.pNext = &vulkan13_properties;
     vk::PhysicalDeviceProperties2 properties2{};
     properties2.pNext = &vulkan11_properties;
     physical_device.getProperties2(&properties2);
     maxMultiviewViewCount = vulkan11_properties.maxMultiviewViewCount;
+    maxBufferBytes = std::min(vulkan11_properties.maxMemoryAllocationSize, vulkan13_properties.maxBufferSize);
     spdlog::default_logger_raw()->log(
       spdlog::level::info, std::string("Device maxMultiviewViewCount: ") + std::to_string(maxMultiviewViewCount));
+    return {};
 }
 
-void Kataglyphis::VulkanDevice::create_logical_device()
+vk::DeviceSize Kataglyphis::VulkanDevice::freeDeviceMemory() const
+{
+    const VkPhysicalDeviceMemoryProperties *memory = nullptr;
+    vmaGetMemoryProperties(getVmaAllocator(), &memory);
+    std::array<VmaBudget, VK_MAX_MEMORY_HEAPS> budgets{};
+    vmaGetHeapBudgets(getVmaAllocator(), budgets.data());
+    vk::DeviceSize free = 0;
+    for (uint32_t heap = 0; heap < memory->memoryHeapCount; ++heap) {
+        if ((memory->memoryHeaps[heap].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) == 0) { continue; }
+        const VmaBudget &budget = budgets.at(heap);
+        free = std::max(free, budget.budget - std::min(budget.budget, budget.usage));
+    }
+    return free;
+}
+
+auto Kataglyphis::VulkanDevice::create_logical_device() -> std::string
 {
     // get the queue family indices for the chosen physical device
     Kataglyphis::VulkanRendererInternals::QueueFamilyIndices const indices = getQueueFamilies();
@@ -287,6 +362,11 @@ void Kataglyphis::VulkanDevice::create_logical_device()
     vk::PhysicalDeviceFeatures2 available_features2{};
     available_features2.pNext = &available_features11;
     physical_device.getFeatures2(&available_features2);
+    // A test knob: from here on the device has a Raspberry Pi 5's features and limits, and enables none beyond them.
+    if (antfrastructure::environment::flag("KATAGLYPHIS_FORCE_V3DV_LIMITS")) {
+        limitToV3dv(available_features2.features, available_features12, device_properties.limits);
+        spdlog::info("KATAGLYPHIS_FORCE_V3DV_LIMITS: the device counts as one with v3dv's features and limits.");
+    }
 
     // --ENABLE RAY TRACING PIPELINE
     vk::PhysicalDeviceRayTracingPipelineFeaturesKHR ray_tracing_pipeline_features{};
@@ -332,6 +412,7 @@ void Kataglyphis::VulkanDevice::create_logical_device()
       available_features12.shaderSampledImageArrayNonUniformIndexing;
     // Always VK_TRUE here: unusable_reason() rejected every device without it; the upload queue counts its fills on it.
     features12.timelineSemaphore = available_features12.timelineSemaphore;
+    features12.drawIndirectCount = available_features12.drawIndirectCount;
 
     vk::PhysicalDeviceVulkan11Features features11{};
     features11.pNext = &features12;
@@ -346,7 +427,6 @@ void Kataglyphis::VulkanDevice::create_logical_device()
     // The material texture arrays are indexed by a variable slot, which Vulkan allows only with this feature on.
     features2.features.shaderSampledImageArrayDynamicIndexing =
       available_features2.features.shaderSampledImageArrayDynamicIndexing;
-    features2.features.shaderInt64 = available_features2.features.shaderInt64;
     features2.features.geometryShader = available_features2.features.geometryShader;
     features2.features.fragmentStoresAndAtomics = available_features2.features.fragmentStoresAndAtomics;
     features2.features.logicOp = available_features2.features.logicOp;
@@ -354,6 +434,9 @@ void Kataglyphis::VulkanDevice::create_logical_device()
     features2.features.depthClamp = available_features2.features.depthClamp;
     // Selection rejects a device without it: the punctual lights' cube shadow maps are one cube-array view.
     features2.features.imageCubeArray = available_features2.features.imageCubeArray;
+    // indirectDrawsFor picks what the occlusion culling draws with from these two and drawIndirectCount.
+    features2.features.multiDrawIndirect = available_features2.features.multiDrawIndirect;
+    features2.features.drawIndirectFirstInstance = available_features2.features.drawIndirectFirstInstance;
     // OxidANT's loader hands a KTX2 over as blocks only in a family blockSupport counts, which needs its feature on.
     features2.features.textureCompressionBC = available_features2.features.textureCompressionBC;
     features2.features.textureCompressionETC2 = available_features2.features.textureCompressionETC2;
@@ -382,12 +465,17 @@ void Kataglyphis::VulkanDevice::create_logical_device()
     deviceSupportsSamplerAnisotropy = available_features2.features.samplerAnisotropy == VK_TRUE;
     // A test knob: llvmpipe has both indexing features, and only this makes it create and draw the twins.
     const bool forceUniformTextureIndex = antfrastructure::environment::flag("KATAGLYPHIS_FORCE_UNIFORM_TEXTURE_INDEX");
-    deviceMaterialTextureIndexing =
-      materialTextureIndexingFor(available_features2.features, available_features12, forceUniformTextureIndex);
-    spdlog::log(
-      deviceMaterialTextureIndexing == MaterialTextureIndexing::None ? spdlog::level::warn : spdlog::level::info,
-      "{}",
-      materialTextureIndexingLogLine(deviceMaterialTextureIndexing));
+    const bool textureArraysFit =
+      fitsStage(VulkanRendererInternals::indexedMaterialPassTextures(), device_properties.limits);
+    deviceMaterialTextureIndexing = materialTextureIndexingFor(
+      available_features2.features, available_features12, textureArraysFit, forceUniformTextureIndex);
+    spdlog::info("{}", materialTextureIndexingLogLine(deviceMaterialTextureIndexing));
+    deviceIndirectDraws = indirectDrawsFor(available_features2.features,
+      available_features12,
+      deviceMaterialTextureIndexing,
+      antfrastructure::environment::flag("KATAGLYPHIS_NO_DRAW_COUNT"),
+      antfrastructure::environment::flag("KATAGLYPHIS_NO_INDIRECT_DRAWS"));
+    spdlog::info("{}", indirectDrawsLogLine(deviceIndirectDraws));
     deviceMaxSamplerAnisotropy = device_properties.limits.maxSamplerAnisotropy;
     blockSupport = blockSupportFrom(available_features2.features,
       device_properties.limits.maxImageDimension2D,
@@ -424,6 +512,12 @@ void Kataglyphis::VulkanDevice::create_logical_device()
           "Required Vulkan 1.2 descriptor indexing features are not supported; disabling hardware ray tracing path.");
     }
 
+    // The traced shaders have no draw to bring them a set, so they index the arrays or do not run.
+    if (deviceSupportsHardwareAcceleratedRRT && deviceMaterialTextureIndexing == MaterialTextureIndexing::DrawSet) {
+        deviceSupportsHardwareAcceleratedRRT = false;
+        spdlog::info("The texture arrays cannot be indexed; disabling hardware ray tracing path.");
+    }
+
     if (deviceSupportsHardwareAcceleratedRRT && !hasBufferDeviceAddressFeature) {
         deviceSupportsHardwareAcceleratedRRT = false;
         spdlog::info("bufferDeviceAddress feature is not supported; disabling hardware ray tracing path.");
@@ -451,6 +545,18 @@ void Kataglyphis::VulkanDevice::create_logical_device()
         spdlog::default_logger_raw()->log(spdlog::level::info,
           "Vulkan 1.3 maintenance4 feature is not supported; disabling hardware ray tracing/path tracing path.");
     }
+
+    // A test and comparison knob: the compute pass on a device that has the hardware path.
+    deviceRayTraversal =
+      rayTraversalFor(RayTraversalOffer{ .hardware = deviceSupportsHardwareAcceleratedRRT,
+                        .textureArrays = hasRequiredDescriptorIndexingFeatures
+                                         && deviceMaterialTextureIndexing != MaterialTextureIndexing::DrawSet,
+                        .bufferDeviceAddress = hasBufferDeviceAddressFeature },
+        antfrastructure::environment::flag("KATAGLYPHIS_FORCE_COMPUTE_BVH"));
+    deviceSupportsHardwareAcceleratedRRT = deviceRayTraversal == RayTraversal::Hardware;
+    spdlog::info("{}", rayTraversalLogLine(deviceRayTraversal));
+    // Vulkan 1.3 has it everywhere; the hardware path below asks for it too.
+    features13.maintenance4 = available_features13.maintenance4;
 
     if (deviceSupportsHardwareAcceleratedRRT) {
         // VMA suballocates, so SBT and AS-scratch address alignment must be requested explicitly.
@@ -549,6 +655,9 @@ void Kataglyphis::VulkanDevice::create_logical_device()
       diagnostics.deviceCoherentMemory,
       diagnostics.deviceFault);
 
+    deviceSupportsMemoryBudget = supportsExtension(availableExtensions, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
+    if (deviceSupportsMemoryBudget) { extensions.push_back(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME); }
+
     // information to create logical device (sometimes called "device")
     vk::DeviceCreateInfo device_create_info{};
     device_create_info.queueCreateInfoCount =
@@ -561,24 +670,14 @@ void Kataglyphis::VulkanDevice::create_logical_device()
     device_create_info.pEnabledFeatures = nullptr;
     device_create_info.pNext = &features2;
 
-    // create logical device for the given physical device
-    VkDevice c_device;
-    VkResult const result = vkCreateDevice(static_cast<VkPhysicalDevice>(physical_device),
-      reinterpret_cast<const VkDeviceCreateInfo *>(&device_create_info),
-      nullptr,
-      &c_device);
-    logical_device = c_device;
-    if (result != VK_SUCCESS) {
-        spdlog::critical("Failed to create logical device. Vulkan Result: {}", static_cast<int>(result));
-    }
-    vkCheck(result, "Failed to create a logical device!");
-    if (result != VK_SUCCESS || !logical_device) {
-        spdlog::critical("Unable to continue without a valid Vulkan logical device.");
-        std::abort();
+    // The pointer overload returns the failure, which leaves the handle null; the enhanced one asserts on it.
+    if (const vk::Result result = physical_device.createDevice(&device_create_info, nullptr, &logical_device);
+      result != vk::Result::eSuccess) {
+        logical_device = nullptr;
+        return "Failed to create a logical device: " + vk::to_string(result);
     }
 
-    VULKAN_HPP_DEFAULT_DISPATCHER.init(logical_device);
-    debug::deviceLoaded(logical_device);
+    makeCurrent();
     debug::nameObject(logical_device, logical_device, "device");
     debug::nameObject(logical_device, instance->getVulkanInstance(), "instance");
     // The surface and the messenger stay unnamed: llvmpipe leaks a surface name and crashes on a loader handle.
@@ -601,7 +700,9 @@ void Kataglyphis::VulkanDevice::create_logical_device()
       physical_device,
       instance->getVulkanInstance(),
       deviceSupportsBufferDeviceAddress,
-      diagnostics.deviceCoherentMemory);
+      diagnostics.deviceCoherentMemory,
+      deviceSupportsMemoryBudget);
+    return {};
 }
 
 auto Kataglyphis::VulkanDevice::getQueueFamilies(vk::PhysicalDevice selectedPhysicalDevice)

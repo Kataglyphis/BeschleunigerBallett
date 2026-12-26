@@ -13,6 +13,30 @@
 
 using namespace Kataglyphis::TestSupport::BuildIntegrity;
 
+namespace {
+
+// How often a stage reloads another that it owns, as the occlusion culling does its depth pyramid.
+std::size_t reloads_of_owned_stages(const fs::path &src_root)
+{
+    std::size_t calls = 0;
+    std::error_code error;
+    for (fs::recursive_directory_iterator it(src_root, error), end; it != end; it.increment(error)) {
+        if (error) { break; }
+        const fs::path &path = it->path();
+        if (path.extension() != ".cpp" || path.filename() == "VulkanRenderer.cpp") { continue; }
+        const std::string text = readFileText(path).value_or(std::string{});
+        const auto body = function_body_span(text, "::shaderHotReload");
+        if (!body) { continue; }
+        static const std::string kCall = ".shaderHotReload(";
+        for (std::size_t at = text.find(kCall, body->first); at < body->second; at = text.find(kCall, at + 1)) {
+            ++calls;
+        }
+    }
+    return calls;
+}
+
+}// namespace
+
 // F5 reloads the shaders in every native build (owner 2026-11-19), so no request site may sit in an NDEBUG block.
 TEST(BuildIntegrity, ShaderReloadRequestsAreInEveryBuild)
 {
@@ -121,7 +145,7 @@ TEST(BuildIntegrity, EveryShaderHotReloadImplementationIsCalledByTheRenderer)
       << "could not brace-match the closing '}' of VulkanRenderer::registerBuiltInStages";
 
     const std::string body = renderer_contents.substr(body_open, body_close - body_open + 1);
-    std::size_t call_sites = 0;
+    std::size_t call_sites = reloads_of_owned_stages(src_root);
     std::size_t pos = 0;
     while ((pos = body.find(".shaderHotReload(", pos)) != std::string::npos) {
         ++call_sites;
@@ -222,7 +246,7 @@ TEST(BuildIntegrity, EverySpirvLoadingSubsystemImplementsShaderHotReload)
       << "could not brace-match the closing '}' of VulkanRenderer::registerBuiltInStages";
 
     const std::string body = renderer_contents.substr(body_open, body_close - body_open + 1);
-    std::size_t call_sites = 0;
+    std::size_t call_sites = reloads_of_owned_stages(src_root);
     std::size_t pos = 0;
     while ((pos = body.find(".shaderHotReload(", pos)) != std::string::npos) {
         ++call_sites;

@@ -27,6 +27,7 @@ enum class DispatchFault : std::uint8_t {
     Acquire,
     FenceStatus,
     SetObjectName,
+    CreateDevice,
     Count
 };
 
@@ -78,6 +79,7 @@ namespace dispatch_faults {
     inline Route<PFN_vkAcquireNextImageKHR> acquire_route;
     inline Route<PFN_vkGetFenceStatus> fence_status_route;
     inline Route<PFN_vkSetDebugUtilsObjectNameEXT> object_name_route;
+    inline Route<PFN_vkCreateDevice> create_device_route;
     inline Route<PFN_vkFreeCommandBuffers> free_route;
 
     inline Entry &entry(DispatchFault fault) { return entries[static_cast<std::size_t>(fault)]; }
@@ -175,6 +177,15 @@ namespace dispatch_faults {
         return failsNow(DispatchFault::SetObjectName) ? entry(DispatchFault::SetObjectName).failure
                                                       : object_name_route.real(device, info);
     }
+    // An instance's entry, so a device that becomes current leaves the hook in place.
+    inline VKAPI_ATTR VkResult VKAPI_CALL createDevice(VkPhysicalDevice physical,
+      const VkDeviceCreateInfo *info,
+      const VkAllocationCallbacks *allocator,
+      VkDevice *device)
+    {
+        return failsNow(DispatchFault::CreateDevice) ? entry(DispatchFault::CreateDevice).failure
+                                                     : create_device_route.real(physical, info, allocator, device);
+    }
     inline VKAPI_ATTR void VKAPI_CALL freeBuffers(VkDevice device,
       VkCommandPool pool,
       uint32_t count,
@@ -232,6 +243,9 @@ namespace dispatch_faults {
             break;
         case DispatchFault::SetObjectName:
             reroute(object_name_route, dispatcher.vkSetDebugUtilsObjectNameEXT, &objectName, install);
+            break;
+        case DispatchFault::CreateDevice:
+            reroute(create_device_route, dispatcher.vkCreateDevice, &createDevice, install);
             break;
         case DispatchFault::Count:
             break;

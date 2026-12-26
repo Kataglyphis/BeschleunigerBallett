@@ -2,6 +2,7 @@
 #include "scene/sky_box/SkyBaker.hpp"
 
 #include <array>
+#include <vector>
 
 #include "oxidant_bridge/atmosphere.h"
 
@@ -49,6 +50,12 @@ std::span<const float> SkyBaker::texels() const
 {
     const rust::Slice<const float> texels = baker->state->texels();
     return { texels.data(), texels.size() };
+}
+
+std::vector<float> SkyBaker::skyCells() const
+{
+    const rust::Vec<float> cells = baker->state->sky_cells();
+    return { cells.data(), cells.data() + cells.size() };
 }
 
 glm::vec3 SkyBaker::radiance(glm::vec3 dir, glm::vec3 towardsSun) const

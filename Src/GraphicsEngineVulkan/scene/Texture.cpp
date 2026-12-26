@@ -371,6 +371,32 @@ auto Kataglyphis::UploadBatch::stageBuffer(vk::Buffer target, vk::DeviceSize byt
     return { region, static_cast<std::size_t>(byteCount) };
 }
 
+auto Kataglyphis::UploadBatch::stageStorage(VulkanBuffer &target, const char *name, std::span<const std::byte> data)
+  -> StagedStorage
+{
+    const bool addressed = device->supportsBufferDeviceAddress();
+    vk::BufferUsageFlags usage = vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eTransferDst;
+    if (addressed) { usage |= vk::BufferUsageFlagBits::eShaderDeviceAddress; }
+    target.create(device,
+      name,
+      std::max(data.size(), sizeof(uint32_t)),
+      usage,
+      vk::MemoryPropertyFlagBits::eDeviceLocal,
+      addressed ? vk::MemoryAllocateFlagBits::eDeviceAddress : vk::MemoryAllocateFlags{});
+    // Empty data still gets a buffer, so its address stays valid.
+    const std::span<std::byte> staged =
+      data.empty() ? std::span<std::byte>{} : stageBuffer(target.getBuffer(), data.size());
+    const bool written = staged.size() >= data.size();
+    if (!written) {
+        spdlog::error("UploadBatch: upload failed; {} left unwritten.", name);
+    } else if (!data.empty()) {
+        std::memcpy(staged.data(), data.data(), data.size());
+    }
+    return { .address =
+               addressed ? device->getBufferDeviceAddress(vk::BufferDeviceAddressInfo{ target.getBuffer() }) : 0,
+        .written = written };
+}
+
 auto Kataglyphis::UploadBatch::reserve(vk::DeviceSize bytes) -> bool
 {
     if (command_buffer && used + bytes > capacity) {
@@ -483,7 +509,8 @@ void Kataglyphis::Texture::createImage(const std::shared_ptr<VulkanDevice> &in_d
   uint32_t array_layers,
   vk::ImageCreateFlags create_flags,
   vk::ImageType image_type,
-  uint32_t depth)
+  uint32_t depth,
+  vk::SampleCountFlagBits samples)
 {
     this->device = in_device;
     this->mip_levels = in_mip_levels;
@@ -500,7 +527,8 @@ void Kataglyphis::Texture::createImage(const std::shared_ptr<VulkanDevice> &in_d
       array_layers,
       create_flags,
       image_type,
-      depth);
+      depth,
+      samples);
 }
 
 void Kataglyphis::Texture::createImageView(const std::shared_ptr<VulkanDevice> &in_device,

@@ -17,6 +17,9 @@ import tonemappers;
 // The loaded colour table, or a texel that nothing reads.
 [vk::binding(4, 0)] Texture3D<float4> colorTable;
 
+// tonemap.slang's display.y for a debug view: the codes as the raster pass wrote them.
+static const uint DISPLAY_PLAIN = 2u;
+
 struct PostTable : IColorLut
 {
     float3 texel(int3 at)
@@ -33,7 +36,7 @@ struct PushConstantPost
     uint scene_scaled;
     // tonemappers.slang's TONEMAPPER_*, as tonemap.slang's display.x.
     uint tonemapper;
-    // 1 dithers the encoded display, as tonemap.slang's display.y.
+    // 1 dithers the encoded display, DISPLAY_PLAIN only encodes it, as tonemap.slang's display.y.
     uint dither;
     // The table's colours a side, 0 without one, and its grade's share: tonemap.slang's display.z and params.y.
     uint table_size;
@@ -74,6 +77,9 @@ float4 fs_main(VsOut In) : SV_Target
 {
     // The sky is in the HDR target already, so every texel is opaque radiance.
     float3 color = post_input(noisyTxt, In).rgb;
+    // On an HDR output too, where hdr_present.slang shows the codes at paper white.
+    if (pc_post.dither == DISPLAY_PLAIN)
+        return float4(linear_to_srgb(color), 1.0);
 
     if (bool(pc_post.clouds_enabled))
     {
@@ -99,5 +105,5 @@ float4 fs_main(VsOut In) : SV_Target
         return float4(linear_to_srgb(hdr_highlights(tonemapped, pc_post.peak)), 1.0);
 
     // The swapchain is UNORM (SwapchainChoices.hpp), so the shader must encode sRGB itself, dithered before rounding.
-    return float4(encode_display(tonemapped, uint2(In.svPosition.xy), bool(pc_post.dither)), 1.0);
+    return float4(encode_display(tonemapped, uint2(In.svPosition.xy), pc_post.dither == 1u), 1.0);
 }

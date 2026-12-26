@@ -88,6 +88,24 @@ TEST(RenderingHelperUnit, RenderAreaIsTheFullExtentAtTheOrigin)
     EXPECT_EQ(info.flags, vk::RenderingFlags{});
 }
 
+// Rasterizer.cpp's multisampled colour: the mean is kept, the samples are not.
+TEST(RenderingHelperUnit, AResolvingAttachmentKeepsTheMeanAndDropsTheSamples)
+{
+    const vk::ClearValue clear{ vk::ClearColorValue{ std::array<float, 4>{ 0.0F, 0.0F, 0.0F, 0.0F } } };
+    const vk::RenderingAttachmentInfo attachment =
+      Kataglyphis::buildResolvingAttachmentInfo(vk::ImageView{}, vk::ImageView{}, clear);
+    EXPECT_EQ(attachment.resolveMode, vk::ResolveModeFlagBits::eAverage);
+    EXPECT_EQ(attachment.resolveImageLayout, vk::ImageLayout::eColorAttachmentOptimal);
+    EXPECT_EQ(attachment.imageLayout, vk::ImageLayout::eColorAttachmentOptimal);
+    EXPECT_EQ(attachment.loadOp, vk::AttachmentLoadOp::eClear);
+    EXPECT_EQ(attachment.storeOp, vk::AttachmentStoreOp::eDontCare);
+    // The temporal mean of a smaller scene reads them later.
+    const vk::RenderingAttachmentInfo stored =
+      Kataglyphis::buildResolvingAttachmentInfo(vk::ImageView{}, vk::ImageView{}, clear, vk::AttachmentStoreOp::eStore);
+    EXPECT_EQ(stored.storeOp, vk::AttachmentStoreOp::eStore);
+    EXPECT_EQ(stored.resolveMode, vk::ResolveModeFlagBits::eAverage);
+}
+
 TEST(RenderingHelperUnit, ColorCountAndPointerComeFromTheSpan)
 {
     // DeferredRasterizer.cpp's geometry pass: three G-buffer targets.

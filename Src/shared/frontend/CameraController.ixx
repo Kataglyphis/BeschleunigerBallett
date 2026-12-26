@@ -5,6 +5,7 @@ module;
 #include <glm/trigonometric.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <span>
@@ -44,22 +45,36 @@ inline void update_camera_vectors(CameraControllerState state)
 // `movement_speed` (world units per second of translation).
 inline constexpr float kKeyboardTurnDegreesPerSecond = 90.0F;
 
+// A control without a key reads -1, which no key array reaches.
+inline bool is_held(Control control, std::span<const bool> keys)
+{
+    const int key = glfwKeyOf(control);
+    return key >= 0 && static_cast<std::size_t>(key) < keys.size() && keys[static_cast<std::size_t>(key)];
+}
+
+// Any key that flies or turns the camera, even two that cancel out.
+inline bool is_fly_key_held(std::span<const bool> keys)
+{
+    constexpr std::array kFlyControls = { Control::MoveForward,
+        Control::MoveBack,
+        Control::MoveLeft,
+        Control::MoveRight,
+        Control::TurnLeft,
+        Control::TurnRight };
+    return std::ranges::any_of(kFlyControls, [keys](Control control) { return is_held(control, keys); });
+}
+
 inline void apply_keyboard_input(CameraControllerState state, std::span<const bool> keys, float delta_time)
 {
     float const velocity = state.movement_speed * delta_time;
     float const turn = kKeyboardTurnDegreesPerSecond * delta_time;
 
-    // A control without a key reads -1, which no key array reaches.
-    auto pressed = [keys](int k) {
-        return k >= 0 && static_cast<std::size_t>(k) < keys.size() && keys[static_cast<std::size_t>(k)];
-    };
-
-    if (pressed(glfwKeyOf(Control::MoveForward))) { state.position += state.front * velocity; }
-    if (pressed(glfwKeyOf(Control::MoveRight))) { state.position += state.right * velocity; }
-    if (pressed(glfwKeyOf(Control::MoveLeft))) { state.position += -state.right * velocity; }
-    if (pressed(glfwKeyOf(Control::MoveBack))) { state.position += -state.front * velocity; }
-    if (pressed(glfwKeyOf(Control::TurnLeft))) { state.yaw += -turn; }
-    if (pressed(glfwKeyOf(Control::TurnRight))) { state.yaw += turn; }
+    if (is_held(Control::MoveForward, keys)) { state.position += state.front * velocity; }
+    if (is_held(Control::MoveRight, keys)) { state.position += state.right * velocity; }
+    if (is_held(Control::MoveLeft, keys)) { state.position += -state.right * velocity; }
+    if (is_held(Control::MoveBack, keys)) { state.position += -state.front * velocity; }
+    if (is_held(Control::TurnLeft, keys)) { state.yaw += -turn; }
+    if (is_held(Control::TurnRight, keys)) { state.yaw += turn; }
 
     update_camera_vectors(state);
 }

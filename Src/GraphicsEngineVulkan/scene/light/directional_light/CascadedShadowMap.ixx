@@ -6,6 +6,8 @@ module;
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
+#include "renderer/pushConstants/PushConstantShadow.hpp"
+
 export module kataglyphis.vulkan.cascaded_shadow_map;
 
 import kataglyphis.vulkan.device;
@@ -23,13 +25,6 @@ struct CascadeData
     glm::mat4 viewProjMatrix;
     // The cascade's depth range over the reference box's, so the shadow bias keeps its world size.
     float biasScale;
-};
-
-// Push constants consumed by rasterizer/shadows/shadow_map.slang.
-struct ShadowPushConstants
-{
-    glm::mat4 model;
-    uint32_t cascadeIndex;
 };
 
 // Free functions so the cascade maths and the caster transform can be tested
@@ -86,7 +81,8 @@ void computeCascadeDataInto(std::span<CascadeData> out, uint32_t numCascades, co
 // The caster transform. This exists as a named function purely so a test can
 // pin the invariant that was once broken: the shadow pass must transform
 // casters by the SAME model matrix as the forward pass, not by identity.
-ShadowPushConstants makeShadowPush(const glm::mat4 &modelMatrix, uint32_t cascadeIndex);
+// `instances` is the device address of the draw's first place, 0 for a mesh drawn once.
+ShadowPushConstants makeShadowPush(const glm::mat4 &modelMatrix, uint32_t cascadeIndex, uint64_t instances = 0);
 
 // What shadow_map.slang's vertex entries read: position, COLOR_0 and both UV sets, the MASK test's inputs.
 struct ShadowCasterVertexInput
@@ -154,7 +150,8 @@ class CascadedShadowMap
       uint32_t num_cascades,
       vk::DescriptorSetLayout sharedRenderDescriptorSetLayout,
       uint32_t swapChainImageCount,
-      vk::CommandPool commandPool);
+      vk::CommandPool commandPool,
+      vk::DescriptorSetLayout drawTextureSetLayout = {});
 
     void createGraphicsPipeline();
     void shaderHotReload();
@@ -186,6 +183,8 @@ class CascadedShadowMap
     unsigned int getCastersConsidered() const { return castersConsidered; }
     /// Of the drawn casters, those the alpha-test pipeline drew (a MASK material); the rest drew depth only.
     unsigned int getCastersAlphaTested() const { return castersAlphaTested; }
+    /// The draws that took: a shared mesh's visible instances in a row are one.
+    unsigned int getDrawCalls() const { return drawCalls; }
 
     void cleanUp();
     ~CascadedShadowMap() { cleanUp(); }
@@ -194,6 +193,7 @@ class CascadedShadowMap
     unsigned int castersDrawn{ 0 };
     unsigned int castersConsidered{ 0 };
     unsigned int castersAlphaTested{ 0 };
+    unsigned int drawCalls{ 0 };
     std::shared_ptr<VulkanDevice> device{ nullptr };
     uint32_t shadowWidth{ 0 };
     uint32_t shadowHeight{ 0 };
@@ -218,6 +218,8 @@ class CascadedShadowMap
     // set 0 so the alpha-test fragment stage reaches materials + textures. Never
     // destroyed here.
     vk::DescriptorSetLayout sharedRenderDescriptorSetLayout{};
+    // VulkanRenderer's too: set 2 of the alpha test where each draw brings its own textures, else null.
+    vk::DescriptorSetLayout drawTextureSetLayout{};
     // One buffer per swapchain image, like globalUBOBuffer/sceneUBOBuffer -
     // otherwise the CPU rewrites the single buffer while an earlier frame's
     // shadow pass may still be reading it in flight.

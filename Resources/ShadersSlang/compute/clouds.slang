@@ -12,6 +12,8 @@ import volumetric_clouds;
 [vk::binding(2, 0)] Texture2D<float> sceneDepth;
 // The half-resolution march, which only cloud_upsample_main reads.
 [vk::binding(3, 0)] Texture2D<float4> halfClouds;
+// OxidANT's depth_resolve.slang: a pixel's farthest sample, the share nearer to it; at one sample the depth again.
+[vk::binding(4, 0)] Texture2D<float2> depthSpread;
 
 [vk::binding(0, 1)] ConstantBuffer<GlobalUBO> globalUBO;
 [vk::binding(1, 1)] ConstantBuffer<SceneUBO> scene;
@@ -92,8 +94,20 @@ void clouds_main(uint3 tid : SV_DispatchThreadID)
     CombinedNoise noise;
     // dirLight.direction is where the light travels, so the vector toward it is the negation.
     float3 toLight = normalize(-scene.dirLight.direction.xyz);
-    outputImage[tid.xy] = march_clouds(noise, scene.cam_pos.xyz, rayDirection, sceneDistance, cloud_unpack(params),
-                                       toLight, scene.dirLight.color.xyz * scene.dirLight.color.w, ambient);
+    float3 sun = scene.dirLight.color.xyz * scene.dirLight.color.w;
+    Clouds cloud = cloud_unpack(params);
+    float4 nearest = march_clouds(noise, scene.cam_pos.xyz, rayDirection, sceneDistance, cloud, toLight, sun, ambient);
+    // The half march stops at its block's nearest surface, as Rust's does.
+    float2 spread = halfResolution ? float2(0.0) : depthSpread.Load(int3(texelCoord, 0));
+    if (spread.y <= 0.0 || spread.x >= depth)
+    {
+        outputImage[tid.xy] = nearest;
+        return;
+    }
+    // A silhouette pixel: the samples behind the nearest surface see the cloud beyond it.
+    float4 farthest = march_clouds(noise, scene.cam_pos.xyz, rayDirection, texels.scene_distance(spread.x), cloud,
+                                   toLight, sun, ambient);
+    outputImage[tid.xy] = lerp(nearest, farthest, spread.y);
 }
 
 // The half-resolution march at full resolution, OxidANT's cloud_upsample.slang four-texel blend.

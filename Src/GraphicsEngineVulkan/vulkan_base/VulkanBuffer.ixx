@@ -29,6 +29,13 @@ class VulkanBuffer
       vk::MemoryAllocateFlags buffer_allocate_flags = {},
       vk::MemoryPropertyFlags buffer_preferred_flags = {});
 
+    /// create(), but false and no buffer where the device has no memory for it, for what the engine can do without.
+    [[nodiscard]] bool tryCreate(const std::shared_ptr<VulkanDevice> &vulkanDevice,
+      const debug::ObjectName &name,
+      vk::DeviceSize buffer_size,
+      vk::BufferUsageFlags buffer_usage_flags,
+      vk::MemoryPropertyFlags buffer_propertiy_flags);
+
     void cleanUp();
 
     vk::Buffer &getBuffer() { return buffer; };
@@ -48,5 +55,12 @@ class VulkanBuffer
     void *mappedData{ nullptr };
 
     bool created{ false };
+
+    [[nodiscard]] VkResult allocate(const std::shared_ptr<VulkanDevice> &vulkanDevice,
+      const debug::ObjectName &name,
+      vk::DeviceSize buffer_size,
+      vk::BufferUsageFlags buffer_usage_flags,
+      vk::MemoryPropertyFlags buffer_propertiy_flags,
+      vk::MemoryPropertyFlags buffer_preferred_flags);
 };
 }// namespace Kataglyphis

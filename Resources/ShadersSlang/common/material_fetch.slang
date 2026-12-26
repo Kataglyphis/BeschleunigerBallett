@@ -13,7 +13,5 @@ ObjectDescription fetch_object_description(uint objectIndex)
 // The caller passes primitiveID: PrimitiveIndex() is RT-only in Slang and would pull in RT capabilities here.
 ObjMaterial fetch_material(ObjectDescription obj, uint primitiveID)
 {
-    MaterialIDs* materialIDs = (MaterialIDs*)obj.material_index_address;
-    Materials* materials = (Materials*)obj.material_address;
-    return materials->m[materialIDs->i[primitiveID]];
+    return obj.material_address->m[obj.material_index_address->i[primitiveID]];
 }

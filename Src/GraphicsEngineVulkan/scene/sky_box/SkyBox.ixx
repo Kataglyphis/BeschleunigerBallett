@@ -9,6 +9,7 @@ module;
 #include <vulkan/vulkan.hpp>
 
 #include "scene/sky_box/CloudAmbient.hpp"
+#include "scene/sky_box/PhotoLight.hpp"
 #include "scene/sky_box/SkyUniforms.hpp"
 
 export module kataglyphis.vulkan.sky_box;
@@ -45,9 +46,10 @@ class SkyBox
     void bindFogVolume(uint32_t imageIndex, vk::ImageView volume);
 
     // Inside a raster pass with its depth attached: level with a cleared one only, so it fills what no surface covered.
-    void recordRasterDraw(vk::CommandBuffer commandBuffer, uint32_t imageIndex) const;
-    // A ray-traced frame's target in eGeneral, alpha 1 where the primary ray hit and tracedDepth is nearer than the far plane:
-    // fills the misses and leaves the target for post to sample.
+    // Samples are the pass's: above one, each no surface covered takes the sky, by a pipeline made at the first use.
+    void recordRasterDraw(vk::CommandBuffer commandBuffer, uint32_t imageIndex, vk::SampleCountFlagBits samples);
+    // A ray-traced frame's target in eGeneral, its alpha what the camera ray's surfaces cover, its colour theirs alone:
+    // fills the rest, behind thin glass too, and leaves the target for post to sample.
     void recordTracedDraw(vk::CommandBuffer commandBuffer,
       uint32_t imageIndex,
       vk::Image target,
@@ -78,6 +80,9 @@ class SkyBox
     // The sunlit ground under a loaded photo, whose own is dark; none under the analytic sky, which holds one.
     [[nodiscard]] glm::vec3 groundLight(glm::vec3 lightTravelDirection, glm::vec3 sunlight) const;
 
+    // The path tracer's cells of a loaded photo over ground of this radiance; none under the analytic sky, which is even.
+    [[nodiscard]] std::vector<float> skyCells(glm::vec3 ground) const { return photoLight.skyCells(ground); }
+
     ~SkyBox();
 
   private:
@@ -89,12 +94,14 @@ class SkyBox
     bool analyticSky{ false };
     uint32_t cubeFaceSize{ 0 };
     std::optional<std::uint64_t> cubeFacesHash{};
+    PhotoLight photoLight;
     // The loaded photo's sun, when it shows one: the sky turns the photo so this sits under the light.
     std::optional<glm::vec3> photoSun{};
 
     std::vector<VulkanBuffer> uniformBuffers{};
     DescriptorSetGroup descriptors;
     vk::Pipeline rasterPipeline{};
+    vk::Pipeline multisampledPipeline{};
     vk::Pipeline tracedPipeline{};
     vk::PipelineLayout pipelineLayout{};
     vk::Format colorFormat{ vk::Format::eUndefined };
@@ -107,7 +114,9 @@ class SkyBox
       uint32_t height,
       std::span<const unsigned char *const, 6> faceData);
     void writeCubeMapDescriptors();
-    void destroyTracedPipeline();
+    [[nodiscard]] vk::Pipeline createRasterPipeline(vk::SampleCountFlagBits samples) const;
+    // Every pipeline over pipelineLayout but rasterPipeline.
+    void destroyDerivedPipelines();
     void recordDraw(vk::CommandBuffer commandBuffer, vk::Pipeline pipeline, uint32_t imageIndex) const;
 };
 }// namespace Kataglyphis

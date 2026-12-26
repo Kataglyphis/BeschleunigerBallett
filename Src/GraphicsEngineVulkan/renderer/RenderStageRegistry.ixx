@@ -11,6 +11,8 @@ module;
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
+#include "renderer/FrameRetireQueue.hpp"
+
 export module kataglyphis.vulkan.render_stage_registry;
 
 import kataglyphis.vulkan.gui_renderer_shared_vars;
@@ -42,6 +44,10 @@ struct RenderStageResize
     vk::Extent2D outputExtent{};
     vk::Format outputFormat = vk::Format::eUndefined;
     uint32_t imageCount = 0;
+    // They run ahead of the next frame, for the first layout or clear of what a stage makes anew.
+    vk::CommandBuffer commands{};
+    // Takes what a stage replaces: a new render scale comes while frames in flight still read it.
+    RetireSink retire{};
 };
 
 // The built-in stages' slots; a new stage takes a free value between them.
@@ -89,7 +95,7 @@ struct RenderStage
     std::function<void(const RenderStageFrame &)> record;
     // Runs instead of record on a frame enabled() turned down.
     std::function<void(const RenderStageFrame &)> recordSkipped;
-    // After a swapchain recreation or a render-scale change, for the extent-sized resources.
+    // On a swapchain recreation or a render-scale change, for the extent-sized resources. No device wait precedes it.
     std::function<void(const RenderStageResize &)> resize;
     std::function<void()> shaderHotReload;
 };

@@ -3,12 +3,19 @@ import material_fetch;
 import material_rules;
 import base_color;
 import material_textures;
+import mesh_instances;
 
 // Defined by shadow_map_uniform_index.slang, the build for a device without non-uniform indexing.
 #if defined(KATAGLYPHIS_UNIFORM_TEXTURE_INDEX)
 export static const bool kUniformTextureIndex = true;
 #else
 export static const bool kUniformTextureIndex = false;
+#endif
+// Defined by shadow_map_draw_textures.slang, the build for a device that cannot index a texture array.
+#if defined(KATAGLYPHIS_DRAW_TEXTURE_SET)
+export static const bool kDrawTextureSet = true;
+#else
+export static const bool kDrawTextureSet = false;
 #endif
 
 // Single-pass layered cascades: SV_ViewID is the cascade index.
@@ -19,6 +26,8 @@ struct ShadowPushConstants
 {
     float4x4 model;
     uint objectIndex;
+    uint instanced;
+    InstanceRows* instances;
 };
 [[vk::push_constant]] ShadowPushConstants pc;
 
@@ -35,13 +44,14 @@ ShadowVsOut shadow_vs_main(
     [[vk::location(2)]] float4 color : COLOR,
     [[vk::location(3)]] float2 tex_coords : TEXCOORD0,
     [[vk::location(5)]] float2 tex_coords1 : TEXCOORD1,
-    uint viewId : SV_ViewID)
+    uint viewId : SV_ViewID,
+    uint instance : SV_VulkanInstanceID)
 {
     ShadowVsOut o;
     uint cascade = min(viewId, uint(CASCADE_COUNT - 1));
     o.fragUV = uv_sets(tex_coords, tex_coords1);
     o.fragAlpha = color.a;
-    o.svPosition = mul(mul(lightSpaceMatrices[cascade], pc.model), float4(pos, 1.0));
+    o.svPosition = mul(mul(lightSpaceMatrices[cascade], placed_model(pc.model, pc.instanced, pc.instances, instance)), float4(pos, 1.0));
     return o;
 }
 
@@ -54,12 +64,13 @@ ShadowVsOut cube_shadow_vs_main(
     [[vk::location(2)]] float4 color : COLOR,
     [[vk::location(3)]] float2 tex_coords : TEXCOORD0,
     [[vk::location(5)]] float2 tex_coords1 : TEXCOORD1,
-    uint viewId : SV_ViewID)
+    uint viewId : SV_ViewID,
+    uint instance : SV_VulkanInstanceID)
 {
     ShadowVsOut o;
     o.fragUV = uv_sets(tex_coords, tex_coords1);
     o.fragAlpha = color.a;
-    o.svPosition = mul(mul(cubeFaceMatrices[min(viewId, 5u)], pc.model), float4(pos, 1.0));
+    o.svPosition = mul(mul(cubeFaceMatrices[min(viewId, 5u)], placed_model(pc.model, pc.instanced, pc.instances, instance)), float4(pos, 1.0));
     return o;
 }
 
@@ -81,8 +92,7 @@ void shadow_fs_main(ShadowVsOut In, uint primitiveID : SV_PrimitiveID)
 
         if (material.textureID >= 0)
         {
-            int textureId = resolve_texture_slot(obj, material);
-            float alpha = textures[material_texture_index(textureId)].Sample(textureSamplers[material_texture_index(textureId)], base_color_uv(In.fragUV, material)).a;
+            float alpha = sample_base_color(obj, material, In.fragUV).a;
             if (material_masked_out(material, alpha * In.fragAlpha * alphaTexSample)) discard;
         }
         else

@@ -140,3 +140,24 @@ auto Kataglyphis::VulkanRendererInternals::CommandBufferManager::endAndSubmitCom
     command_buffer = vk::CommandBuffer{};
     return true;
 }
+
+auto Kataglyphis::VulkanRendererInternals::CommandBufferManager::endAndSubmitWithoutWaiting(vk::Device device,
+  vk::CommandPool command_pool,
+  vk::Queue queue,
+  vk::CommandBuffer &command_buffer) -> vk::Result
+{
+    vk::Result result = Kataglyphis::endCommandBuffer(command_buffer);
+    if (result == vk::Result::eSuccess) {
+        const vk::CommandBufferSubmitInfo command_info{ command_buffer };
+        vk::SubmitInfo2 submit_info{};
+        submit_info.commandBufferInfoCount = 1;
+        submit_info.pCommandBufferInfos = &command_info;
+        result = queue.submit2(1, &submit_info, vk::Fence{});
+    }
+    if (result != vk::Result::eSuccess) {
+        // Never submitted, so nothing is pending and freeing it is legal.
+        device.freeCommandBuffers(command_pool, 1, &command_buffer);
+        command_buffer = vk::CommandBuffer{};
+    }
+    return result;
+}

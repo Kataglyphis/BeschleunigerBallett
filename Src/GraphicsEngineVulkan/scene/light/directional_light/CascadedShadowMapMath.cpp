@@ -9,6 +9,7 @@ module;
 #include <vector>
 
 #include "common/LightDirection.hpp"
+#include "renderer/pushConstants/PushConstantShadow.hpp"
 #include "scene/light/directional_light/CascadeFitBridge.hpp"
 
 module kataglyphis.vulkan.cascaded_shadow_map;
@@ -23,10 +24,10 @@ uint32_t clampCascadeCount(uint32_t requested, uint32_t maxCascades, uint32_t de
     return std::max<uint32_t>(1U, clamped);
 }
 
-ShadowPushConstants makeShadowPush(const glm::mat4 &modelMatrix, uint32_t cascadeIndex)
+ShadowPushConstants makeShadowPush(const glm::mat4 &modelMatrix, uint32_t cascadeIndex, uint64_t instances)
 {
     // Trivial but named, so a unit test pins that the caller's model matrix, not identity, reaches the GPU.
-    return ShadowPushConstants{ modelMatrix, cascadeIndex };
+    return ShadowPushConstants{ modelMatrix, cascadeIndex, instances != 0 ? 1U : 0U, instances };
 }
 
 ShadowSetBinding shadowSetBinding(bool hasSharedSet)
