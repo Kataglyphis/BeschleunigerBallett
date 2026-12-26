@@ -80,8 +80,9 @@ bash ./scripts/linux/run-ctest.sh --virtual-display --build-dir build --build-ty
 `--virtual-display` must come first. It starts Xvfb, requires a GPU, switches on synchronization validation, and fails the
 run on any skipped golden. A test that cannot run there must be excluded by name.
 
-- **One test is too slow for a push:** `GuiInputSweepNeverCrashesOrLosesTheDevice`. The `gui-sweep` job runs it on Sundays and
-  on request.
+- **A pull request leaves out the slow goldens** that `scripts/nightly-tests.txt` names
+  ([the rule](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/quick-and-full-tests.md)). The nightly run and a release run them all.
+  The slowest, `GuiInputSweepNeverCrashesOrLosesTheDevice`, has the job `gui-sweep`. A new golden over 20 s belongs on the list.
 - Xvfb needs `-noreset`. Without it a window that opens during its reset fails with `GLFW Error 65550`.
 - The vector width stays 256 (`LP_NATIVE_VECTOR_WIDTH`, set by the image). At arm64's native 128 bits this Mesa crashes while
   it builds acceleration structures.

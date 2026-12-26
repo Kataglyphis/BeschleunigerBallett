@@ -12,6 +12,13 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Changed (2026-12-26, quick tests on a pull request, all tests every night)
+
+- A pull request and a push to `develop` leave out the slow tests that `scripts/nightly-tests.txt` names. The nightly run
+  and a release run every test, and now the GUI input sweep too, which ran once a week.
+- GCC builds on a pull request; its tests and coverage run at night.
+- A push to `develop` skips its Linux x64 build when the merged pull request was green with exactly the same files.
+
 ### Added (2026-12-25, licences of the C and C++ runtime in the Linux packages)
 
 - The Linux packages list the glibc and the GCC runtime that they bring for older hosts in

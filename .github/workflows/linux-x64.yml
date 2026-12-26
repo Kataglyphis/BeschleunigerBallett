@@ -11,7 +11,7 @@ on:
       - 'docs/**'
   pull_request:
     branches: [main, develop]
-  # The GUI input sweep and the GPU-AV goldens alone, weekly: too slow for a push (docs/source/gpu-golden-testing.md).
+  # The GPU-AV goldens alone, weekly: goldens that the nightly run has already, under one more layer (docs/source/gpu-golden-testing.md).
   schedule:
     - cron: '17 3 * * 0'
   # Tests a docs-only fix the suite pins (docs/source/gpu-golden-testing.md's golden counts), which paths-ignore skips.
@@ -22,7 +22,7 @@ on:
         type: boolean
         default: false
       gui-sweep:
-        description: Run only the GUI input sweep, as the weekly schedule does
+        description: Run only the GUI input sweep
         type: boolean
         default: false
       gpu-av:
@@ -40,8 +40,17 @@ permissions:
   contents: read
 
 jobs:
+  # A merge that holds exactly what its green pull request tested builds nothing again (hub save-runner-time.md).
+  green-tree:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    permissions:
+      contents: read
+      actions: read
+    uses: Kataglyphis/ANTfrastructure/.github/workflows/green-tree-gate.yml@develop
+
   build-x64:
-    if: ${{ github.event.schedule != '17 3 * * 0' && !inputs.gui-sweep && !inputs.gpu-av }}
+    needs: green-tree
+    if: ${{ !cancelled() && needs.green-tree.outputs.run != 'false' && github.event.schedule != '17 3 * * 0' && !inputs.gui-sweep && !inputs.gpu-av }}
     uses: ./.github/workflows/reusable-linux.yml
     # No timeout-minutes: GitHub rejects it on a job that calls a reusable workflow.
     permissions:
@@ -78,7 +87,7 @@ jobs:
   clean-host-x64:
     name: Packages on a clean Ubuntu 26.04 (x64)
     needs: build-x64
-    if: ${{ github.event_name != 'pull_request' && (github.event_name != 'push' || github.ref == 'refs/heads/main') }}
+    if: ${{ !cancelled() && needs.build-x64.result == 'success' && github.event_name != 'pull_request' && (github.event_name != 'push' || github.ref == 'refs/heads/main') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
@@ -94,10 +103,10 @@ jobs:
           appimage: '*.AppImage'
           appimage-command: '"$APPIMAGE" --version && cd "$(mktemp -d)" && "$APPIMAGE" --check_resources'
 
-  # The one test no push runs (docs/source/gpu-golden-testing.md): llvmpipe under Xvfb with sync validation, as clang-tests.
+  # The slowest test, beside the full round (docs/source/gpu-golden-testing.md): llvmpipe under Xvfb with sync validation, as clang-tests.
   gui-sweep:
     name: GUI input sweep (llvmpipe)
-    if: ${{ github.event.schedule == '17 3 * * 0' || inputs.gui-sweep }}
+    if: ${{ inputs.gui-sweep || (!inputs.gpu-av && github.event.schedule != '17 3 * * 0' && github.event_name != 'pull_request' && (github.event_name != 'push' || github.ref == 'refs/heads/main')) }}
     runs-on: ubuntu-26.04
     # A debug build like clang-tests', then the sweep: 22 min in all, 862 s of sweep, on its first run (43948778560).
     timeout-minutes: 120

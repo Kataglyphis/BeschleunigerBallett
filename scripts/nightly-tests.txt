@@ -1,0 +1,107 @@
+# The slow tests: over 20 s on the pull request's runner (clang debug, llvmpipe, run of 2026-12-26). Without keep, a test
+# waits for the nightly run. third_party/ANTfrastructure/docs/quick-and-full-tests.md
+
+# Slow, but they catch the worst faults, so every pull request runs them.
+keep GoldenRender.OcclusionCullingKeepsThePictureOfEveryKindOfMesh  # 131 s: culling hides nothing that is in view
+keep GoldenRender.PathTracingAccumulatesAndConverges  # 123 s: path tracing draws a picture at all, and it converges
+keep BuildIntegrity.EveryReachableSlangFunctionSurvivesIntoItsCheckedInWgsl  # 99 s: reads the sources, where most changes break it
+keep BuildIntegrity.NoShaderCopiesASharedLeafModule  # 88 s: reads the sources, where most changes break it
+keep BuildIntegrity.SourceAndDocsCiteSymbolsNotLineNumbers  # 74 s: reads the sources, where most changes break it
+keep GoldenRender.TracedShadowsAndAoAreFreeOfSyncHazards  # 60 s: the ray traced passes wait for each other
+keep GoldenRender.EnablingCloudsChangesTheFrameAndAddsDetail  # 51 s: the one check of the clouds
+keep GoldenRender.RaytracingFrameSkipsTheRasterPass  # 47 s: the ray traced mode draws alone
+keep GoldenRender.TheSkyLightsShadowedGroundInEveryRasterAndRayTracedFrame  # 43 s: one light through every mode but path tracing
+keep Integration.AMoveBringsEveryModelBackToItsPlace  # 40 s: a move to another graphics card
+keep GoldenRender.OcclusionCulledFramesAreFreeOfSyncHazards  # 40 s: the raster passes wait for each other
+keep BuildIntegrity.RendererAndItsStagesDoNotReachTheEditor  # 36 s: reads the sources, where most changes break it
+keep Integration.RenderModesSelectableInGui  # 35 s: every mode through the interface
+keep BuildIntegrity.CompiledShadersAreNotOlderThanSharedIncludes  # 25 s: reads the sources, where most changes break it
+keep GoldenRender.RendersNonBlankFrameThroughThePostChain  # 24 s: the plain frame
+keep BuildIntegrity.SharedShaderConstantsHaveOneHome  # 21 s: reads the sources, where most changes break it
+
+# Only the nightly run, a release and a run by hand.
+GoldenRender.PathTracingDenoisesAYoungMeanAndLeavesAGrownOneAlone  # 435 s
+GoldenRender.PathTracedMaskCardShowsItsCutout  # 427 s
+GoldenRender.AddedModelAppearsInPathTracing  # 417 s
+GoldenRender.PathTracingAntiAliasesGeometricEdges  # 362 s
+GoldenRender.PathTracingPassesTheWhiteFurnaceTest  # 285 s
+GoldenRender.PathTracingKeepsTheLastViewsLightWhileTheCameraMoves  # 238 s
+GoldenRender.PathTracingRespondsToTheDirectionalLight  # 166 s
+GoldenRender.TemporalAaKeepsSlidingPlacesEdgesSmooth  # 132 s
+Integration.TracedSwitchesAndRenderScaleStepsNeverWaitForTheGpu  # 128 s
+GoldenRender.SsaoLeavesACornerTheLightThatRaysFind  # 115 s
+GoldenRender.AShadowsEdgeSpreadsOverTheSunsDiskInEveryMode  # 114 s
+GoldenRender.TracedAoLeavesACornerTheLightThatRaysFind  # 93 s
+GoldenRender.MeshesSharedByTheirPlacesDrawAsTheirCopiesInEveryMode  # 89 s
+GoldenRender.TemporalAaKeepsAPlayingClipsEdgesSmooth  # 86 s
+GoldenRender.ReloadedModelIsVisibleInPathTracing  # 80 s
+Integration.TheCameraTabSavesShowsFliesThroughAndRemovesViews  # 76 s
+GoldenRender.PathTracingPassesTheWhiteMetalFurnaceTest  # 68 s
+GoldenRender.BothTraversalsTraceAPosedModel  # 64 s
+GoldenRender.TemporalAaCompositesTheCloudsOnce  # 61 s
+GoldenRender.ALampOfAnyMaterialAndPlaceSendsWhatABounceFinds  # 55 s
+GoldenRender.CloudShadowsDarkenEveryModeAndAnEmptyBoxCastsNone  # 55 s
+GoldenRender.PathTracingHonorsTheQualityControls  # 52 s
+GoldenRender.CloudsDimTheSkysLightUnderThemInEveryMode  # 52 s
+Integration.FeatureTargetsExistOnlyWhileTheirFeatureDraws  # 51 s
+GoldenRender.CloudsAcrossManyFramesDoesNotLoseTheDevice  # 51 s
+GoldenRender.AutoExposureConvergesOnTheFramesLogAverageAndHolds  # 51 s
+GoldenRender.ASunWithoutASizeCastsAHardEdgeInEveryMode  # 48 s
+GoldenRender.AMovedCastersTracedShadowLeavesItsPlace  # 47 s
+Integration.AMoveToAnotherDeviceKeepsThePictureToTheBit  # 46 s
+GoldenRender.MsaaSwitchesAtRunTimeWithoutAnError  # 45 s
+GoldenRender.MsaaKeepsTheOcclusionAndTheShadingInsideASurface  # 45 s
+GoldenRender.PathTracingBlursACardOffTheLensesFocus  # 45 s
+GoldenRender.TemporalResolvesAreFreeOfSyncHazards  # 45 s
+GoldenRender.DeferredDrawsLayeredSurfacesAsForwardDoes  # 44 s
+GoldenRender.AnAnimatedSceneDrawsAsTheFileStoredAtThatPoseInEveryMode  # 43 s
+Integration.TheModelTabListsTheClipsAndSteersTheirClock  # 42 s
+GoldenRender.DrawingASmallLampQuietsAWallAndKeepsItsMean  # 38 s
+GoldenRender.AScreenshotsTracedShadowIsSteadyAndKeepsTheScreensSamples  # 37 s
+GoldenRender.GpuTimingJsonDumpIsWrittenAndSane  # 36 s
+Integration.AMoveTracesTheShadowsAndAoOnTheNewDeviceToo  # 36 s
+GoldenRender.ASavedViewBringsItsPictureBackInThisRunAndTheNext  # 36 s
+GoldenRender.EditorShowsTheAdaptedExposure  # 35 s
+GoldenRender.BothTraversalsDrawTheSameLamps  # 35 s
+GoldenRender.AStillViewsTracedShadowSettles  # 33 s
+GoldenRender.OcclusionCullingDrawsTheSameOnDevicesThatLackAFeature  # 32 s
+GoldenRender.APosedLampIsDrawnWhereItsClipPutsIt  # 32 s
+GoldenRender.BothTraversalsTraceCutOutsOnMovedInstances  # 31 s
+GoldenRender.SsaoDarkensTheAmbientLightAndNeverTheDirectLight  # 31 s
+GoldenRender.BothTraversalsTraceGlassOnMovedInstances  # 30 s
+GoldenRender.PathTracedMetalCardReflectsTheSkyAndTheSun  # 30 s
+Integration.TheRendererTabSwitchesEachKindOfDebugLineByItself  # 28 s
+GoldenRender.ShadowFootprintMatchesTheAnalyticCaster  # 28 s
+Integration.AFrameWhoseCommandBufferFailsToResetBeginOrEndIsDroppedAndTheNextOneDraws  # 28 s
+GoldenRender.ContactShadowsDarkenTheFloorAtAWallsFootAndNoFurther  # 28 s
+GoldenRender.LampsAreDrawnWhereTheirModelsStand  # 28 s
+GoldenRender.GpuTimingSplitsMainIntoTheScopeThatDrew  # 28 s
+GoldenRender.AFarMeshIsDrawnWithFewerTrianglesAndMovesNoEdgeByAPixel  # 27 s
+GoldenRender.ADeviceWithARaspberryPi5sLimitsDrawsTheDefaultFrames  # 27 s
+GoldenRender.OcclusionCullingMissesNothingWhileTheCameraTurns  # 26 s
+GoldenRender.TracedPicksChangeOnlyTheDeferredPathAndOnlyWhileOn  # 26 s
+Integration.ARefusedAdapterLeavesTheRendererAsItWas  # 26 s
+GoldenRender.AnHdrSurfaceShowsTheSameFrameWithRoomAboveWhite  # 26 s
+GoldenRender.AMeshAClipMirrorsKeepsItsFrontFacesInEveryMode  # 26 s
+GoldenRender.BothTraversalsTraceTheDefaultScene  # 25 s
+GoldenRender.CloudShadowFallsWhereTheBoxBlocksTheSun  # 25 s
+GoldenRender.MirroredModelKeepsItsWindingAndNormalMapRelief  # 24 s
+GoldenRender.AJointAClipMirrorsKeepsItsFrontFacesInEveryMode  # 24 s
+GoldenRender.TheSkyTableQuietsASmallBrightPatchAndKeepsTheMean  # 24 s
+GoldenRender.TwoChannelNormalMapShadesAsItsThreeChannelTwin  # 23 s
+GoldenRender.NormalMappedBackFaceFlipsItsWholeTangentFrame  # 23 s
+GoldenRender.HalfResolutionCloudsKeepOffTheSlabAndCloseToTheFullMarch  # 23 s
+GoldenRender.TwoAnimatedModelsEachTakeTheirOwnPose  # 23 s
+GoldenRender.OcclusionCullingSkipsTheHiddenPlacesOfAMeshUpToALimit  # 23 s
+GoldenRender.EveryPlaceOfASharedMeshIsDrawnAtItsOwnLevelWithAndWithoutOcclusionCulling  # 22 s
+Integration.AWindowThatRefusesTheNewSwapchainReturnsToTheOldAdapter  # 22 s
+GoldenRender.LayersInAUniformSkyReturnTheirAlbedoInEveryMode  # 22 s
+GoldenRender.AnOpaqueCloudShadowMatchesACascadeShadow  # 22 s
+GoldenRender.PathTracingStartsAgainWithTheDenoiserAfterTheRayTracer  # 21 s
+GoldenRender.OcclusionCullingFollowsResizesReloadsAndNewScenes  # 21 s
+GoldenRender.BlendSlabCastsAnOpaqueShadowInEveryMode  # 21 s
+Integration.TheViewMenuKeepsTheSettingsForTheNextStart  # 21 s
+GoldenRender.PathTracingHonorsTheUntexturedMetallicFactor  # 21 s
+GoldenRender.PathTracingFloorsAZeroRoughnessTexel  # 20 s
+GoldenRender.TemporalAaKeepsAHalfScaleScenesTextureDetail  # 20 s
+GoldenRender.GuiInputSweepNeverCrashesOrLosesTheDevice  # 862 s, in its own job gui-sweep
