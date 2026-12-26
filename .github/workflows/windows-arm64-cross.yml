@@ -61,7 +61,8 @@ jobs:
     name: GPU suites + source checks (arm64, lavapipe)
     needs: cross
     runs-on: windows-11-arm
-    timeout-minutes: 150
+    # Windows x64's lavapipe step is estimated at up to 190 min.
+    timeout-minutes: 300
     permissions:
       contents: read
     steps:

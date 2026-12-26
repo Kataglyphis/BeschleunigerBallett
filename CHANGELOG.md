@@ -12,6 +12,17 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Fixed (2026-12-26, Windows' GPU tests)
+
+- **The model library names its files with forward slashes on every system.** A scan or a drop on Windows gave
+  `Models\GltfTest\card.gltf` where the default model and the override say `Models/...`. A path with backslashes still finds
+  its row, and saved views keep their file names.
+- The test of the click that picks a part sets its own view. A Release build starts level under the test scene's slab, where
+  the click meets nothing. No Linux lane runs these tests in Release.
+- **`Invoke-LavapipeTests.ps1` runs two tests at a time**, as Linux does, since one at a time no longer fits the job. Tests that
+  need the focus or the cursor run alone. The Windows x64 job may take 350 minutes, the arm64 GPU job 300
+  ([GPU golden tests](docs/source/gpu-golden-testing.md#windows-ci-runs-them-on-lavapipe)).
+
 ### Added (2026-12-26, reflections and bent normals)
 
 - **Smooth surfaces mirror what the picture shows**, on the deferred path. POST has the switch "Reflections" and the slider

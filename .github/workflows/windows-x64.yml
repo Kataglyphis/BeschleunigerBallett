@@ -36,8 +36,8 @@ jobs:
         ./scripts/windows/Invoke-LavapipeTests.ps1 -Suite dist/windows-x64-tests/commitTestSuite.exe
       # The MSI, the MSIX and the setup, installed on the runner: 1.7.0's MSI started in bin\ and found no shader.
       installed-run-command: Assert-InstalledProgram . bin/BeschleunigerBallett.exe '--check_resources'
-      # Build and container tests ~1.5 h, then about an hour of lavapipe on the runner's 4 vCPUs.
-      timeout-minutes: 240
+      # Build 65-100 min and lavapipe 115-190 min, as runners differ by 1.7; GitHub ends any job at 360.
+      timeout-minutes: 350
     secrets:
       GHCR_PAT: ${{ secrets.GHCR_PAT }}
       # Masked, and passed to the container through an --env-file, never an argument.
