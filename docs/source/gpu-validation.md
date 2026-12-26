@@ -39,9 +39,15 @@ Locally:
 
 ```bash
 VK_KHRONOS_VALIDATION_GPUAV_ENABLE=1 VK_KHRONOS_VALIDATION_GPUAV_SAFE_MODE=1 \
+VK_KHRONOS_VALIDATION_GPUAV_POST_PROCESS_DESCRIPTOR_INDEXING=0 VK_KHRONOS_VALIDATION_GPUAV_VALIDATE_TRACE_RAY=0 \
   bash ./scripts/linux/run-ctest.sh --virtual-display --build-dir build --build-type Debug \
   -- --tests-from-file ../scripts/linux/gpu-av-goldens.txt --timeout 3600 --no-tests=error
 ```
+
+Two of the layer's checks are off there. With the CI image's Mesa 26.2.4 and Vulkan SDK 1.4.363.1, llvmpipe crashes in the
+code they add to a shader. `VALIDATE_TRACE_RAY` does it to every traced frame, and `POST_PROCESS_DESCRIPTOR_INDEXING`
+together with `DESCRIPTOR_CHECKS` to a raster one. The checks of buffer addresses and descriptors stay on. Try both
+again when the image brings a new Mesa or SDK.
 
 On a graphics card: `Invoke-SyncValidation.ps1 -GpuAssisted`, with the same names in `-GtestFilter`, joined by `:`.
 

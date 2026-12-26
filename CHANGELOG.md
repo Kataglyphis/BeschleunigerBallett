@@ -16,6 +16,8 @@ the GitHub releases themselves.
 
 - `linux-x64.yml` runs every GPU test with GPU-assisted validation on the second of each month, or by hand with
   `gpu-av-all`. The weekly run covers only a short list.
+- Two checks of the validation layer are off in both runs: llvmpipe crashes in the code that they add to our shaders since
+  the CI image's last update ([GPU validation](docs/source/gpu-validation.md)).
 
 ### Changed (2026-12-25, the web demo's site has one build)
 

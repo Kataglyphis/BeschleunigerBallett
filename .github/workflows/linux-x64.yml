@@ -178,12 +178,15 @@ jobs:
             --build-dir build
           log-file: output.log
 
-      # Safe mode is a precaution: GPU-AV then tries to prevent a crash. ctest runs in --build-dir, where the list path starts.
+      # Safe mode is a precaution; gpu-validation.md says why two checks are off. ctest runs in --build-dir, where the list path starts.
       - name: Run the GPU-AV goldens
         if: ${{ github.event.schedule != '47 3 2 * *' && !inputs.gpu-av-all }}
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
-          extra-args: -e VK_KHRONOS_VALIDATION_GPUAV_ENABLE=1 -e VK_KHRONOS_VALIDATION_GPUAV_SAFE_MODE=1 -e KATAGLYPHIS_IN_CONTAINER=1
+          extra-args: >-
+            -e VK_KHRONOS_VALIDATION_GPUAV_ENABLE=1 -e VK_KHRONOS_VALIDATION_GPUAV_SAFE_MODE=1
+            -e VK_KHRONOS_VALIDATION_GPUAV_POST_PROCESS_DESCRIPTOR_INDEXING=0 -e VK_KHRONOS_VALIDATION_GPUAV_VALIDATE_TRACE_RAY=0
+            -e KATAGLYPHIS_IN_CONTAINER=1
           script: >-
             bash ./scripts/linux/run-ctest.sh --virtual-display
             --build-dir build
@@ -192,17 +195,20 @@ jobs:
             --timeout 3600 --no-tests=error
           log-file: output.log
 
-      # The sweep has a weekly job of its own. One test at a time, as clang-tests runs them on this runner.
+      # The sweep has a weekly job of its own. Two tests at a time, as clang-tests runs them on this runner.
       - name: Run every GPU test under GPU-AV
         if: ${{ github.event.schedule == '47 3 2 * *' || inputs.gpu-av-all }}
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
-          extra-args: -e VK_KHRONOS_VALIDATION_GPUAV_ENABLE=1 -e VK_KHRONOS_VALIDATION_GPUAV_SAFE_MODE=1 -e KATAGLYPHIS_IN_CONTAINER=1
+          extra-args: >-
+            -e VK_KHRONOS_VALIDATION_GPUAV_ENABLE=1 -e VK_KHRONOS_VALIDATION_GPUAV_SAFE_MODE=1
+            -e VK_KHRONOS_VALIDATION_GPUAV_POST_PROCESS_DESCRIPTOR_INDEXING=0 -e VK_KHRONOS_VALIDATION_GPUAV_VALIDATE_TRACE_RAY=0
+            -e LP_NUM_THREADS=2 -e KATAGLYPHIS_IN_CONTAINER=1
           script: >-
             bash ./scripts/linux/run-ctest.sh --virtual-display
             --build-dir build
             --build-type Debug
-            -- -R "^(GoldenRender|Integration)\."
+            -- -j 2 -R "^(GoldenRender|Integration)\."
             -E "GuiInputSweepNeverCrashesOrLosesTheDevice"
             --timeout 3600 --no-tests=error
           log-file: output.log

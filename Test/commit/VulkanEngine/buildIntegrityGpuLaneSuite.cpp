@@ -422,7 +422,9 @@ TEST(BuildIntegrity, GpuAvJobRunsItsGoldenListWithGpuAvOn)
     ASSERT_NE(run, steps.end()) << workflow_path.string() << "'s gpu-av job has no step that runs the list";
     ASSERT_NE(monthly, steps.end()) << workflow_path.string() << "'s gpu-av job has no step that runs every GPU test";
     for (const std::string_view setting : { std::string_view("-e VK_KHRONOS_VALIDATION_GPUAV_ENABLE=1"),
-           std::string_view("-e VK_KHRONOS_VALIDATION_GPUAV_SAFE_MODE=1") }) {
+           std::string_view("-e VK_KHRONOS_VALIDATION_GPUAV_SAFE_MODE=1"),
+           std::string_view("-e VK_KHRONOS_VALIDATION_GPUAV_POST_PROCESS_DESCRIPTOR_INDEXING=0"),
+           std::string_view("-e VK_KHRONOS_VALIDATION_GPUAV_VALIDATE_TRACE_RAY=0") }) {
         for (const auto &step : { run, monthly }) {
             EXPECT_NE(step->find(setting), std::string::npos)
               << workflow_path.string() << "'s gpu-av step does not pass " << setting << ":\n"
