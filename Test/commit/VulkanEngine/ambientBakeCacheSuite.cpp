@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -23,6 +24,7 @@
 #include <span>
 #include <string>
 #include <system_error>
+#include <thread>
 #include <vector>
 
 import kataglyphis.vulkan.ambient_maps;
@@ -232,6 +234,34 @@ TEST(AmbientBakeCacheUnit, AWrittenFileReadsBackAndATruncatedOneIsRejected)
     EXPECT_EQ(torn.status, AmbientBakeCacheStatus::Rejected);
     EXPECT_TRUE(torn.payload.empty());
     EXPECT_FALSE(torn.file.empty());
+}
+
+// CI runs GPU tests in pairs over one folder; Windows may refuse a rename over an open file, never leave half a one.
+TEST(AmbientBakeCacheUnit, TwoWritersAtOnceNeverShowAReaderHalfAFile)
+{
+    const ScopedTempDir temp("ibl-cache-writers");
+    ASSERT_FALSE(temp.path().empty());
+    const AmbientBakeKey key = sampleKey();
+    const std::vector<std::byte> payload = samplePayload(std::size_t{ 1 } << 20U);
+    std::atomic<int> written = 0;
+    const auto write = [&] {
+        for (int round = 0; round < 20; ++round) {
+            if (Kataglyphis::writeAmbientBakeCache(temp.path(), key, payload).written) { ++written; }
+        }
+    };
+    std::thread first(write);
+    std::thread second(write);
+    for (int round = 0; round < 40; ++round) {
+        const auto seen = Kataglyphis::readAmbientBakeCache(temp.path(), key, payload.size());
+        EXPECT_NE(seen.status, AmbientBakeCacheStatus::Rejected) << seen.reason;
+    }
+    first.join();
+    second.join();
+    EXPECT_GT(written.load(), 0);
+    const auto kept = Kataglyphis::readAmbientBakeCache(temp.path(), key, payload.size());
+    ASSERT_EQ(kept.status, AmbientBakeCacheStatus::Loaded) << kept.reason;
+    EXPECT_EQ(kept.payload, payload);
+    EXPECT_EQ(filesIn(temp.path()).size(), 1U) << "a temporary file was left beside the cache file";
 }
 
 // A crash leaves the disk as it is at that moment, so no byte may go into the old file: a hard link keeps it in sight.

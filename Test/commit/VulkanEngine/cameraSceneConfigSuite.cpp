@@ -255,7 +255,7 @@ TEST(ModelPickerUnit, ModelIndexOfMarksOnlyTheLoadedModel)
     const std::vector<std::string> empty_models;
     EXPECT_EQ(sceneConfig::modelIndexOf(empty_models, "Models/Dinosaurs/dinosaurs.obj"), -1);
 
-    // Windows scans backslash; an override may say "./".
+    // An older Windows build or a hand-written override may use backslashes; an override may also say "./".
     const std::vector<std::string> models_with_backslash{ "Models\\Dinosaurs\\dinosaurs.obj" };
     EXPECT_EQ(sceneConfig::modelIndexOf(models_with_backslash, "Models/Dinosaurs/dinosaurs.obj"), 0);
     EXPECT_EQ(sceneConfig::modelIndexOf(models, "./Models/VikingRoom/viking_room.obj"), 1);
@@ -332,6 +332,29 @@ TEST(SceneConfigUnit, ScanSkipsAModelWhoseNameTheCodePageCannotHold)
     }
 }
 
+// A Windows scan gave "Models\\GltfTest\\card.gltf" where the default model and the override say "Models/...".
+TEST(SceneConfigUnit, TheLibrarysPathsHaveForwardSlashesOnEverySystem)
+{
+    const Kataglyphis::TestSupport::ScopedTempDir root("scan-slashes");
+    ASSERT_FALSE(root.path().empty()) << "could not create a temp folder";
+    const std::filesystem::path file = root.path() / "Models" / "GltfTest" / "card.gltf";
+    std::filesystem::create_directories(file.parent_path());
+    std::ofstream(file).close();
+
+    const auto result = sceneConfig::scanModelsUnder(root.path());
+    ASSERT_EQ(result.paths.size(), 1U);
+    EXPECT_EQ(result.paths.front(), "Models/GltfTest/card.gltf");
+    EXPECT_EQ(result.displayNames.front(), "Models/GltfTest/card");
+    // A drop and the command line name the same file by the same text, and one outside the library keeps the form.
+    EXPECT_EQ(sceneConfig::libraryPathFor(file, root.path()).value_or(""), "Models/GltfTest/card.gltf");
+#if defined(_WIN32)
+    const std::string outside = sceneConfig::libraryPathFor(file, root.path() / "Other").value_or("\\");
+    EXPECT_EQ(outside.find('\\'), std::string::npos) << outside;
+#endif
+    // Paths kept by an older build still find their row.
+    EXPECT_EQ(sceneConfig::modelIndexOf(result.paths, "Models\\GltfTest\\card.gltf"), 0);
+}
+
 // The library's row and its tooltip are Dear ImGui text, which is UTF-8; the path beside them keeps the narrow name.
 TEST(SceneConfigUnit, AModelsRowAndTooltipAreUtf8)
 {
@@ -345,7 +368,7 @@ TEST(SceneConfigUnit, AModelsRowAndTooltipAreUtf8)
 
     const auto result = sceneConfig::scanModelsUnder(root.path());
     ASSERT_EQ(result.paths.size(), 1U);
-    EXPECT_EQ(result.paths.front(), *narrow);
+    EXPECT_EQ(result.paths.front(), "Models/" + narrow->substr(std::string_view("Models/").size()));
     ASSERT_EQ(result.displayNames.size(), 1U);
     EXPECT_EQ(result.displayNames.front(),
       "Models/\xC3\xBC"
