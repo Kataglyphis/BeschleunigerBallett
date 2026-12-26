@@ -6,7 +6,9 @@ export module kataglyphis.vulkan.obj_material;
 
 export using ::ObjMaterial;
 export using ::hasLayers;
+export using ::isGlass;
 export using ::anyTriangleHasLayers;
+export using ::anyTriangleIsGlass;
 export using ::UV1_SLOT_BASE_COLOR;
 export using ::UV1_SLOT_METALLIC_ROUGHNESS;
 export using ::UV1_SLOT_NORMAL;

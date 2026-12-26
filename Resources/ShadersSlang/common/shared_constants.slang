@@ -30,6 +30,10 @@ static const int CLOUD_SHADOW_BINDING = 14;
 static const int FOG_VOLUME_BINDING = 15;
 // How much sky each place in the scene sees, or a texel while SceneUBO::skyVisibility holds no grid.
 static const int SKY_VISIBILITY_BINDING = 16;
+// Beside SSAO's occlusion, the way the light it hides came from (SsaoStage), or no way while bent normals are off.
+static const int HIDDEN_WAY_BINDING = 17;
+// The picture behind the glass with its depth, level by level (SceneBehindStage), or a texel while no glass shows.
+static const int SCENE_BEHIND_BINDING = 18;
 
 // One draw's own material textures, for a device that cannot index TEXTURES_BINDING; the shadow passes hold set 1.
 static const int DRAW_TEXTURE_SET = 2;
@@ -72,3 +76,8 @@ static const int GBUFFER_DEPTH_BINDING = 3;
 static const int GBUFFER_DIELECTRIC_BINDING = 4;
 // The shares of the sun and the sky that rays found open (OxidANT's traced_occlusion.slang), or a few unused bytes.
 static const int GBUFFER_OCCLUSION_BINDING = 5;
+
+// The reflections' own set; their bindings lie past a draw's textures, whose set number other passes give the same.
+static const int REFLECTION_SET = 2;
+static const int NEAREST_DEPTHS_BINDING = 6;
+static const int LIT_LEVELS_BINDING = 7;

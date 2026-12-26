@@ -53,6 +53,7 @@ all at `VulkanRenderer::sceneExtent()`, the one scene extent: the swapchain's at
 | path-traced history | RGBA32F | 16 | while path tracing draws; the ray tracer's set binds the HDR target there |
 | bloom's two | RGBA16F, at half the picture's extent | 4 | always |
 | SSAO's two | RGBA16F, at half the extent | 4 | while SSAO or contact shadows run in a raster frame; else a white texel is bound |
+| the picture behind the glass, with its levels, and the glass's depth | RGBA16F, D32 | 11 + 4 | while a raster frame shows glass that light goes through |
 | clouds | RGBA16F | 8 | while the clouds draw |
 | clouds' half-resolution march | RGBA16F, at half the extent | 2 | while they march at half resolution |
 | [traced shadows and AO](traced-occlusion.md), in buffers | two 16-bit shares and their deviations, a normal, a depth | 56 | while a deferred frame traces either |
@@ -69,7 +70,7 @@ all at `VulkanRenderer::sceneExtent()`, the one scene extent: the swapchain's at
   rewritten before that image records. The clouds' and SSAO's own sets are per image too. They are written as it
   records and take the depth that frame drew. With the clouds off, post and the bloom bind the HDR target instead. A
   new path-tracing history starts the mean over.
-  Temporal AA's two pictures come and go the same way, and its set is rewritten before each image records.
+  Temporal AA's two pictures and the one [behind the glass](#glass) come and go the same way, and its set is rewritten before each image records.
 - A new target's first layout or clear runs ahead of the next frame, in a submit nobody waits for
   (`recordAheadOfNextFrame`). With no frame in flight, as after a drain, it does wait. A drawn target needs none:
   its pass starts from `eUndefined`.
@@ -88,6 +89,20 @@ all at `VulkanRenderer::sceneExtent()`, the one scene extent: the swapchain's at
   absent path, across switches, a swapchain recreation and the traced modes.
   `Integration.FeatureTargetsExistOnlyWhileTheirFeatureDraws` switches SSAO, the clouds, temporal AA and path tracing
   off and on. The allocator must shrink by each group's bytes.
+
+## Glass
+
+Raster draws a mesh with `KHR_materials_transmission` after the sky and before the BLEND meshes, in both paths with
+forward's shader:
+
+- `SceneBehindStage` first copies the picture and halves it level by level (OxidANT's `scene_behind.slang`). Its alpha
+  holds the depth. A frosted pane reads a coarser level, by its roughness and by how far behind it the picture lies.
+- The glass tests and writes a copy of the depth. The clouds, the temporal mean and the motion picture so keep the depth of
+  what lies behind it. With MSAA the glass goes into the samples, after their depth was resolved.
+- Glass hides nothing from [occlusion culling](occlusion-culling.md) and is itself drawn by the CPU's calls.
+- One pane does not show another: of two behind each other raster shows the nearer. The [traced modes](path-tracing.md)
+  show both.
+- A debug view shows the pane itself among the opaque surfaces and needs no picture.
 
 ## The render scale
 
@@ -361,6 +376,35 @@ the scene is lit:
   factor is 1.
 - `KATAGLYPHIS_GPU_TIMING_JSON` names the scope `Ssao`, nested in `Main` as in the Rust renderer, prepass included.
 
+### Bent normals
+
+"Bent normals" (off by default) lets SSAO keep the way the hidden light came from, in a second half-size target. The lit
+passes turn the normal away from it, for the sky's diffuse light alone. At the foot of a wall the light then comes from
+the open side. The setting works on both raster paths and does nothing while SSAO's strength is 0. [Traced
+AO](traced-occlusion.md) tells how much of the sky is hidden and not where, so the editor greys the row under it. A device that binds textures per
+draw, such as a Raspberry Pi 5, has no image left for the target. There the row is grey too, and the sky's light takes the
+normal itself.
+
+## Reflections
+
+"Reflections" (off by default) lets smooth surfaces on the deferred path mirror what the picture shows. `ReflectionStage`
+records after the lighting and before the sky, the BLEND surfaces and the fog:
+
+1. Layered meshes. A clear coat, a sheen or a stretched highlight is drawn by the forward shader, later. The mirror has
+   to show those meshes too, so they are drawn once more here.
+2. Pyramids. `reflection_levels.slang` fills the nearest depths, halved down to one texel, and up to seven blurred
+   levels of the lit picture.
+3. March. `reflections_fs_main` walks each mirrored ray over the depths. Where it meets a surface the picture shows, that
+   surface's light replaces the light the sky had given. The sky's part leaves by the same occlusion it was added with.
+
+A reflection fades out towards the picture's edges and on sides seen from behind, so nothing pops. "Mirror roughness"
+says up to which roughness a surface mirrors. The surfaces of step 1 show in mirrors and mirror the sky alone themselves.
+A mirror shows no glass, no fog and no other mirror's reflections.
+
+- The pyramids take about 12 bytes a pixel and exist only while the reflections draw.
+- The march reads 17 textures in one stage. A Raspberry Pi 5 has 16, so the editor greys the row there and says why.
+- `KATAGLYPHIS_GPU_TIMING_JSON` names the scope `Reflections`, nested in `Main`.
+
 ## Settings
 
 The Renderer tab's POST section, with the Rust renderer's defaults and ranges (`GUIRendererSharedVars`):
@@ -373,6 +417,9 @@ The Renderer tab's POST section, with the Rust renderer's defaults and ranges (`
 | `bloom_strength` | 0.6 | 0 to 2 |
 | `ssao_strength` | 0.7 | 0 to 1 |
 | `ssao_radius` | 0.6 scene units | 0.1 to 5 |
+| `bent_normals` | off | |
+| `reflections` | off | |
+| `reflection_roughness` | 0.4 | 0.05 to 1 |
 | `temporal_aa` | off | |
 | `tonemapper` | ACES | ACES, PBR Neutral, AgX |
 | `dither` | on | |

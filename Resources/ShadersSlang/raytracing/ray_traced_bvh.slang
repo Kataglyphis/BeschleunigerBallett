@@ -3,7 +3,6 @@ import blend_chance;
 import bvh_rays;
 import camera_ray;
 import path_integrator;
-import ray_cone;
 import ray_traced;
 import ray_traversal;
 import traced_hit;
@@ -23,6 +22,9 @@ struct PushConstantRaytracingBvh
     uint tile_y;
     uint tile_width;
     uint tile_height;
+    // PushConstantRaytracing's.
+    float sky_mode;
+    float skybox_yaw;
 };
 
 [vk::binding(globalUBO_BINDING, 0)] ConstantBuffer<GlobalUBO> globalUBO;
@@ -37,22 +39,15 @@ struct PushConstantRaytracingBvh
 struct ComputeCameraRays : ICameraRays
 {
     uint2 at;
-    RayCone cone;
 
-    RayTracedHit closest_lit(CameraRay ray, float from)
+    RayTracedHit closest_lit(CameraLeg leg)
     {
-        TracedSegment segment = { ray.origin, from, ray.direction, ray.length, cone, MEETS_SEEN_BLENDS };
+        TracedSegment segment = { leg.origin, leg.from, leg.direction, leg.reach, leg.cone, MEETS_SEEN_BLENDS };
         BvhRays rays;
         RayHit hit;
-        RayTracedHit lit = {};
         if (!rays.closest_hit(segment, hit))
-            return lit;
-        TracedSurface s = traced_surface(hit, segment.direction, cone);
-        lit.light = ray_traced_light(rays, sceneUBO, s, segment.direction, at);
-        lit.coverage = s.coverage;
-        lit.distance = hit.distance;
-        lit.found = true;
-        return lit;
+            return {};
+        return lit_hit(rays, sceneUBO, traced_surface(hit, leg.direction, leg.cone), leg, hit.distance, at);
     }
 };
 
@@ -69,8 +64,10 @@ void ray_traced_bvh_main(uint3 tid : SV_DispatchThreadID)
     float2 middle = float2(at) + 0.5;
     float2 size = float2(uint2(pc_ray.width, pc_ray.height));
     CameraRay camera = camera_ray_through_pixel(clip_to_world(globalUBO), middle, size);
-    ComputeCameraRays rays = { at, ray_traced_cone(globalUBO, sceneUBO, camera, middle, size) };
-    RayTracedPixel pixel = ray_traced_pixel(globalUBO, sceneUBO, camera, rays);
+    RayTracedView view = { globalUBO, pc_ray.sky_mode, pc_ray.skybox_yaw, at,
+        ray_traced_cone(globalUBO, sceneUBO, camera, middle, size) };
+    ComputeCameraRays rays = { at };
+    RayTracedPixel pixel = ray_traced_pixel(view, sceneUBO, camera, rays);
     image[at] = pixel.color;
     tracedDepth[at] = pixel.depth;
 }

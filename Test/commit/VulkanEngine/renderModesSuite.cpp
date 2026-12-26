@@ -600,6 +600,33 @@ TEST(Integration, FeatureTargetsExistOnlyWhileTheirFeatureDraws)
     EXPECT_EQ(engine.renderer->deviceIdleWaitCount(), drains) << "an SSAO, clouds or temporal AA switch drained the "
                                                                  "device";
 
+    // The lit levels, 8 B/px and a third more, and the nearest depths, 1 B/px, exist while a deferred frame mirrors.
+    renderer_vars.rasterizationMode = RasterizationMode::Deferred;
+    run_frames(engine, kSettle, "deferred without extras");
+    EXPECT_EQ(engine.renderer->sceneTargetFootprint().post.images, 4U) << "SSAO's way exists without bent normals";
+    if (engine.feedback.offersReflections) {
+        renderer_vars.reflections = true;
+        run_frames(engine, kSettle, "deferred with reflections");
+        footprint = engine.renderer->sceneTargetFootprint();
+        EXPECT_GE(footprint.reflectionBytes, pixels * 9U) << "the reflections drew without their pictures";
+        allocated_before = allocated();
+        renderer_vars.reflections = false;
+        run_frames(engine, kSettle, "deferred without reflections");
+        const Kataglyphis::SceneTargetFootprint plain = engine.renderer->sceneTargetFootprint();
+        EXPECT_EQ(plain.reflectionBytes, 0U) << "the reflections' pictures outlived them";
+        expect_released(
+          "the reflections' pictures", footprint.reflectionBytes, plain.reflectionBytes, allocated_before, 9U);
+    }
+    // Bent normals keep the hidden light's way beside each of SSAO's pictures.
+    renderer_vars.bent_normals = true;
+    run_frames(engine, kSettle, "deferred with bent normals");
+    EXPECT_EQ(engine.renderer->sceneTargetFootprint().post.images, 6U) << "bent normals drew without a way";
+    renderer_vars.bent_normals = false;
+    run_frames(engine, kSettle, "deferred without bent normals");
+    EXPECT_EQ(engine.renderer->sceneTargetFootprint().post.images, 4U) << "the way outlived bent normals";
+    renderer_vars.rasterizationMode = RasterizationMode::Forward;
+    run_frames(engine, kSettle, "forward after the extras");
+
     // Traced shadows and AO keep 56 B/px of buffers while a deferred frame traces either.
     if (engine.renderer->supportsHardwareRaytracing()) {
         renderer_vars.rasterizationMode = RasterizationMode::Deferred;
@@ -739,6 +766,14 @@ TEST(Integration, TracedSwitchesAndRenderScaleStepsNeverWaitForTheGpu)
             expect_scale_steps(path + " with MSAA and occlusion culling");
             renderer_vars.occlusion_culling_enabled = false;
             renderer_vars.msaaMode = MsaaMode::Off;
+        } else {
+            expect_no_wait(path + " to reflections", [&] { renderer_vars.reflections = true; });
+            expect_no_wait(path + " to bent normals", [&] { renderer_vars.bent_normals = true; });
+            expect_scale_steps(path + " with both");
+            expect_no_wait(path + " without both", [&] {
+                renderer_vars.reflections = false;
+                renderer_vars.bent_normals = false;
+            });
         }
         // Under temporal AA the picture leaves the scene's extent below scale 1, and a path-traced frame takes it back.
         renderer_vars.temporal_aa = true;

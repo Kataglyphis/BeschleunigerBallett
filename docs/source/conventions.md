@@ -71,6 +71,7 @@ private to it.
   MSVC STL `static_assert`s in its vectorized path
   ([Windows compile failures](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/windows-compile-failures.md#static_assert-failed-unexpected-size-from-stdfind-under-clang-cl)).
   Use `find_if` with a predicate until the image's VC Tools carry microsoft/STL#6298.
+  In a test that imports the engine it can refuse `std::span::subspan` too, before its definition; copy the part instead.
 - The sanitizer modules are [the hub's](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/cmake/README.md#sanitizers-what-the-modules-actually-do).
   `cmake/ProjectOptions.cmake` applies them for every build type on purpose. Only a preset's
   `myproject_ENABLE_SANITIZER_*` options turn one on or off: `quality-report.toml` refuses a hand-set

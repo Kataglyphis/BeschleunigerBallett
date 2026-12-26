@@ -65,6 +65,8 @@ TEST(RenderSettingsUnit, ADebugViewDrawsARasterFrameWithoutTheEffects)
     asked.renderer.temporal_aa = true;
     asked.renderer.traced_shadows = true;
     asked.renderer.traced_ao = true;
+    asked.renderer.bent_normals = true;
+    asked.renderer.reflections = true;
 
     const RenderSettings lit = drawnSettings(asked);
     EXPECT_TRUE(lit.renderer.pathTracing && lit.renderer.auto_exposure && lit.scene.fog_enabled)
@@ -82,6 +84,7 @@ TEST(RenderSettingsUnit, ADebugViewDrawsARasterFrameWithoutTheEffects)
     EXPECT_FLOAT_EQ(drawn.scene.contact_shadow_length, 0.0F);
     EXPECT_FLOAT_EQ(drawn.renderer.ssao_strength, 0.0F);
     EXPECT_FALSE(drawn.renderer.traced_shadows || drawn.renderer.traced_ao) << "rays nobody sees";
+    EXPECT_FALSE(drawn.renderer.bent_normals || drawn.renderer.reflections) << "a view shows no light to bend";
     EXPECT_FLOAT_EQ(drawn.renderer.bloom_strength, 0.0F);
     EXPECT_FALSE(drawn.renderer.auto_exposure);
     EXPECT_FALSE(drawn.renderer.temporal_aa);

@@ -243,7 +243,9 @@ auto Kataglyphis::VulkanRendererInternals::OcclusionCuller::meshesOf(Scene &scen
             entry.placeRows = instances.rows;
             // Drawn by nobody here, yet counted: BLEND waits for the sorted pass.
             if (mesh->isAlphaBlended() || !mesh->getVertexBuffer()) { continue; }
-            entry.gpuDriven = k + posed < mesh_count;
+            // Glass is no part of the depth that hides, and waits for the picture behind it.
+            entry.glass = mesh->isGlass();
+            entry.gpuDriven = k + posed < mesh_count && !entry.glass;
             entry.culling = meshCulling(mesh, model_face);
             entry.vertexCount = mesh->getStoredVertexCount();
             entry.indexCount = mesh->getStoredIndexCount();
@@ -385,8 +387,8 @@ std::shared_ptr<void> Kataglyphis::VulkanRendererInternals::OcclusionCuller::pre
     Replaced replaced{};
     const auto same = [](const SceneMesh &a, const SceneMesh &b) {
         // A clip may turn a posed mesh's winding, which the CPU reads anew for each draw.
-        return a.model == b.model && a.mesh == b.mesh && a.gpuDriven == b.gpuDriven && a.places == b.places
-               && a.mirrored == b.mirrored && a.placeRows == b.placeRows
+        return a.model == b.model && a.mesh == b.mesh && a.gpuDriven == b.gpuDriven && a.glass == b.glass
+               && a.places == b.places && a.mirrored == b.mirrored && a.placeRows == b.placeRows
                && (!a.gpuDriven || stateOf(a.culling) == stateOf(b.culling)) && a.vertexCount == b.vertexCount
                && a.indexCount == b.indexCount && a.vertices == b.vertices && a.indices == b.indices;
     };
@@ -623,7 +625,8 @@ auto Kataglyphis::VulkanRendererInternals::OcclusionCuller::recordDraws(vk::Comm
   Scene &scene,
   const std::optional<FrustumPlanes> &frustum,
   const std::optional<LodView> &lod,
-  PushConstantRasterizer &pushConstant) const -> MeshDrawStats
+  PushConstantRasterizer &pushConstant,
+  bool withGlass) const -> MeshDrawStats
 {
     MeshDrawStats stats{ 0, 0, 0, 0 };
     for (const SceneMesh &mesh : draws->meshes) { stats.considered += mesh.places; }
@@ -649,6 +652,7 @@ auto Kataglyphis::VulkanRendererInternals::OcclusionCuller::recordDraws(vk::Comm
         }
         if (list == DrawList::Late || list == DrawList::Rest) { continue; }
         const SceneMesh &place = draws->meshes[step.first];
+        if (place.glass && !withGlass) { continue; }
         Mesh *const mesh = scene.findMesh(place.model, place.mesh);
         if (mesh == nullptr) { continue; }
         commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, pass.direct);

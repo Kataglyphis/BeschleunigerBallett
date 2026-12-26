@@ -78,6 +78,12 @@ The Slang modules under `common/` that entry points import and never emit direct
   returns the base's `energy`; then `layered_direct`, `layered_ambient` and `coat_transmission` (for what the base emits)
   take both. The fibres' lobe is `sheen.slang`'s, the stretched highlight `anisotropy.slang`'s. Without layers each is a
   branch on the material's row round the plain function. Both.
+- `third_party/OxidANT/shaders/common/transmission.slang` — light that goes through a surface (`KHR_materials_transmission`, `_volume`):
+  `lay_glass` reads the rows into the `SurfaceLayers`, and the lobes, the bend and the absorption follow. `lay_film` of
+  `thin_film.slang` does the same for `KHR_materials_iridescence`. `glass_view.slang` finds what raster shows behind glass
+  in a picture of the scene, and `glass_rays.slang` sends the ray tracer's rays on. Both.
+- `Resources/ShadersSlang/common/scene_glass.slang` binds that picture for `rasterizer.slang`, and `camera_sky.slang` the sky that a traced
+  camera ray ends in. This engine alone.
 - `third_party/OxidANT/shaders/common/path_estimator.slang` — both path tracers' estimator: the
   Owen-scrambled Sobol sampler and its per-pixel seed (`rng_next`, `rng_next_pair`, `path_rng_seed`), Russian roulette
   (`russian_roulette_survives`) and `sample_bounce`, the one-sample MIS over
@@ -138,8 +144,11 @@ The Slang modules under `common/` that entry points import and never emit direct
   walk outwards loses (`gtao_side` over an `IGtaoSide`, which searches where a sample leaps over an edge and lets a body
   go on behind its front), and what keeps the half-size result to a pixel's own surface (`gtao_same_surface`,
   `gtao_upsample` over an `IGtaoTexels`).
-  `ssao.slang` runs it; this engine's forward and deferred lighting upsample through
-  `Resources/ShadersSlang/common/screen_occlusion.slang`. Both.
+  With bent normals it also adds up the way the hidden light came from. `ssao.slang` runs it; this engine's forward and
+  deferred lighting upsample through `Resources/ShadersSlang/common/screen_occlusion.slang`. Both.
+- `third_party/OxidANT/shaders/common/screen_reflection.slang` — the [reflections'](post-processing.md#reflections) walk
+  over the depth pyramid, how far a hit counts and which blurred level a rough surface reads. `deferred.slang`'s
+  `reflections_fs_main` runs it here. Both.
 - `third_party/OxidANT/shaders/common/traced_occlusion.slang` — the deferred path's
   [traced shadows and AO](traced-occlusion.md): a pixel's rays to the sun's disk and into the sky behind an
   `IOcclusionScene` (`occlusion_found`), what it joins with the last frame's (`occlusion_joined`, `occlusion_kept`) and the

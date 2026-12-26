@@ -73,6 +73,8 @@ inline auto sharedRenderBindings(RayTraversal traversal, bool indexedTextures) -
     if (indexedTextures) {
         bindings.push_back(layoutBinding(TEXTURES_BINDING, Type::eSampledImage, MAX_TEXTURE_COUNT, texture_stages));
         bindings.push_back(layoutBinding(SAMPLER_BINDING, Type::eSampler, MAX_TEXTURE_COUNT, texture_stages));
+        // The hidden light's way beside SSAO's occlusion: one image too many for a stage that brings its textures.
+        bindings.push_back(layoutBinding(HIDDEN_WAY_BINDING, Type::eSampledImage, 1, Stage::eFragment));
     }
     const LayoutBindings lighting = {
         // Cascaded shadow map array, consumed by the raster paths' lighting and the fog's volume.
@@ -95,6 +97,8 @@ inline auto sharedRenderBindings(RayTraversal traversal, bool indexedTextures) -
         layoutBinding(FOG_VOLUME_BINDING, Type::eCombinedImageSampler, 1, fog_volume_stages),
         // How much sky each place sees: for every ambient term but the path tracer's, which finds it out itself.
         layoutBinding(SKY_VISIBILITY_BINDING, Type::eCombinedImageSampler, 1, sky_visibility_stages),
+        // The picture behind the glass (SceneBehindStage), which only the forward shading reads.
+        layoutBinding(SCENE_BEHIND_BINDING, Type::eCombinedImageSampler, 1, Stage::eFragment),
     };
     bindings.insert(bindings.end(), lighting.begin(), lighting.end());
     return bindings;
@@ -116,6 +120,14 @@ inline auto gbufferBindings() -> LayoutBindings
     bindings.push_back(layoutBinding(
       GBUFFER_OCCLUSION_BINDING, vk::DescriptorType::eStorageBuffer, 1, vk::ShaderStageFlagBits::eFragment));
     return bindings;
+}
+
+// Set REFLECTION_SET of the reflections, which bind it after deferred lighting's two: ReflectionStage's pyramids.
+inline auto reflectionBindings() -> LayoutBindings
+{
+    constexpr auto kFragment = vk::ShaderStageFlagBits::eFragment;
+    return { layoutBinding(NEAREST_DEPTHS_BINDING, vk::DescriptorType::eSampledImage, 1, kFragment),
+        layoutBinding(LIT_LEVELS_BINDING, vk::DescriptorType::eCombinedImageSampler, 1, kFragment) };
 }
 
 // Set DRAW_TEXTURE_SET, where a draw brings its own textures: material_textures.slang's draw* samplers.
@@ -151,6 +163,13 @@ inline auto drawSetLightingPassTextures() -> StageTextures
     constexpr auto kFragment = vk::ShaderStageFlagBits::eFragment;
     return countStageTextures(sharedRenderBindings(RayTraversal::None, false), kFragment)
            + countStageTextures(gbufferBindings(), kFragment);
+}
+
+// What the reflections show it beside all that, on either kind of device.
+inline auto reflectionPassTextures(bool indexedTextures) -> StageTextures
+{
+    return (indexedTextures ? indexedMaterialPassTextures() : drawSetLightingPassTextures())
+           + countStageTextures(reflectionBindings(), vk::ShaderStageFlagBits::eFragment);
 }
 
 }// namespace Kataglyphis::VulkanRendererInternals

@@ -188,6 +188,8 @@ TEST(SceneSettingsDrift, RangesMatchTheEditorsBounds)
     expectRange(rust.picture.color_table_strength, 0.0F, kMaxColorTableStrength, "grade");
     expectRange(rust.picture.ssao_strength, 0.0F, kMaxSsaoStrength, "SSAO strength");
     expectRange(rust.picture.ssao_radius, kMinSsaoRadius, kMaxSsaoRadius, "SSAO radius");
+    expectRange(
+      rust.picture.reflection_roughness, kMinReflectionRoughness, kMaxReflectionRoughness, "mirror roughness");
     EXPECT_EQ(rust.traced_rays.min, 1U);
     EXPECT_EQ(rust.traced_rays.max, static_cast<std::uint32_t>(kMaxTracedRaysPerPixel));
 

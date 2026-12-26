@@ -1,4 +1,5 @@
 import scene_types;
+import ambient;
 import ambient_maps;
 import material_fetch;
 import material_rules;
@@ -16,6 +17,7 @@ import punctual_lights;
 import scene_debug;
 import scene_depth;
 import scene_fog;
+import screen_reflection;
 import screen_occlusion;
 import specular_aa;
 import surface_lighting;
@@ -174,6 +176,17 @@ float traced_share(int2 texel, uint share)
     return occlusion_unpack_share(share == OCCLUSION_SUN ? words.x : words.y, 0.0).light.x;
 }
 
+// How much of the sky's light the frame leaves at a surface without layers.
+float sky_share(SurfacePoint s, int2 texel, float depth)
+{
+    float open;
+    if (sceneUBO.sunDisk.z > 0.5)
+        open = screen_space_occlusion(traced_share(texel, OCCLUSION_SKY), sceneUBO.screenOcclusion.x, false);
+    else
+        open = scene_screen_occlusion(sceneUBO, texel, depth, false);
+    return sceneUBO.dirLight.direction.w * s.occlusion * open * scene_cloud_ambient(sceneUBO, s.position, s.n);
+}
+
 // SV_VulkanVertexID: SV_VertexID subtracts BaseVertex, which needs draw parameters a Raspberry Pi 5's v3dv lacks.
 [shader("vertex")]
 FullscreenVsOut lighting_vs_main(uint vid : SV_VulkanVertexID)
@@ -181,8 +194,7 @@ FullscreenVsOut lighting_vs_main(uint vid : SV_VulkanVertexID)
     return fullscreen_vs(vid);
 }
 
-[shader("fragment")]
-float4 lighting_fs_main(FullscreenVsOut In) : SV_Target
+float4 lit_pixel<let kBends : bool>(FullscreenVsOut In)
 {
     // The lighting pass covers the G-buffer's full extent, so SV_Position names the texel the geometry pass wrote.
     int3 texel = int3(int2(In.svPosition.xy), 0);
@@ -233,17 +245,12 @@ float4 lighting_fs_main(FullscreenVsOut In) : SV_Target
     float3 punctual = punctual_lighting(s.position, s.n, V, s.albedo, s.metallic, s.roughness, reflectance, energy,
                                         s.layers, sceneUBO.punctualShadowCount, In.svPosition.xy,
                                         sceneUBO.lightTiles.xy);
-    float skyOpen;
-    if (sceneUBO.sunDisk.z > 0.5)
-        skyOpen = screen_space_occlusion(traced_share(texel.xy, OCCLUSION_SKY), sceneUBO.screenOcclusion.x, false);
-    else
-        skyOpen = scene_screen_occlusion(sceneUBO, texel.xy, depth, false);
     // The sky lights what the sun cannot reach, as far as the surface's occlusion and SSAO let it.
-    float3 ambient = sceneUBO.dirLight.direction.w * s.occlusion
-                     * skyOpen
-                     * scene_cloud_ambient(sceneUBO, s.position, s.n)
+    float3 bent = s.n;
+    if (kBends) bent = scene_bent_normal(sceneUBO, globalUBO.inv_view, texel.xy, depth, s.n, false);
+    float3 ambient = sky_share(s, texel.xy, depth)
                      * scene_sky_ambient(sceneUBO, s.position, s.n, V, s.albedo, s.metallic, s.roughness, reflectance,
-                                         energy, s.layers);
+                                         energy, s.layers, bent);
 
     // Emitted light is not shadowed.
     return float4(through_fog(sceneUBO, surface_lighting(sunDirect, sunVisibility,
@@ -251,4 +258,91 @@ float4 lighting_fs_main(FullscreenVsOut In) : SV_Target
                                                                   ambient, s.emissive),
                               s.position),
                   1.0);
+}
+
+[shader("fragment")]
+float4 lighting_fs_main(FullscreenVsOut In) : SV_Target
+{
+    return lit_pixel<true>(In);
+}
+
+// For a device whose draws bring their own textures: its set 0 has no hidden way (MaterialPassBindings.hpp).
+[shader("fragment")]
+float4 lighting_fs_own_normal(FullscreenVsOut In) : SV_Target
+{
+    return lit_pixel<false>(In);
+}
+
+// --- Screen-space reflections, between the lighting pass and what is drawn over it ---
+
+// OxidANT's reflection_levels.slang: the nearest depths from level 1 on, and the lit picture, blurred level by level.
+[[vk::binding(NEAREST_DEPTHS_BINDING, REFLECTION_SET)]] Texture2D<float> nearestDepths;
+[[vk::binding(LIT_LEVELS_BINDING, REFLECTION_SET)]] Sampler2D litLevels;
+
+struct PictureDepths : ISsrDepths
+{
+    float nearest(int2 texel, int level)
+    {
+        if (level == 0) return inDepth.Load(int3(texel, 0)).r;
+        return nearestDepths.Load(int3(texel, level - 1));
+    }
+};
+
+float3 world_at(float2 pixel, float depth, float2 size)
+{
+    float4 view = mul(globalUBO.inv_projection, float4(fullscreen_uv_to_ndc(pixel / size), depth, 1.0));
+    float4 world = mul(globalUBO.inv_view, view);
+    return world.xyz / world.w;
+}
+
+float4 clip_from_world(float4 world)
+{
+    return mul(globalUBO.projection, mul(globalUBO.view, world));
+}
+
+// OxidANT's fs_reflections over this engine's sets: what a ray meets takes the place of the sky's reflection.
+[shader("fragment")]
+float4 reflections_fs_main(FullscreenVsOut In) : SV_Target
+{
+    int3 texel = int3(int2(In.svPosition.xy), 0);
+    float depth = inDepth.Load(texel).r;
+    GBufferTexels t;
+    t.normalMetallic = inNormal.Load(texel);
+    t.roughnessEmissive = inMaterial.Load(texel);
+    float share = ssr_roughness_share(t.roughnessEmissive.r, sceneUBO.debugView.z);
+    if (depth <= FAR_DEPTH || gbuffer_unlit(t.normalMetallic) || share <= 0.0) discard;
+    t.albedoOcclusion = inAlbedo.Load(texel);
+    t.dielectric = inDielectric.Load(texel);
+    uint width, height, levels;
+    inDepth.GetDimensions(width, height);
+    int2 pixels = int2(int(width), int(height));
+    float2 size = float2(pixels);
+    SurfacePoint s = gbuffer_unpack(t, world_at(In.svPosition.xy, depth, size));
+    float3 v = normalize(sceneUBO.cam_pos.xyz - s.position);
+    float3 r = reflect(-v, s.n);
+
+    nearestDepths.GetDimensions(0u, width, height, levels);
+    PictureDepths depths;
+    SsrRay ray = ssr_ray(clip_from_world(float4(s.position, 1.0)), clip_from_world(float4(r, 0.0)), pixels);
+    float4 plane = ssr_plane(clip_to_world(globalUBO), s.position, s.n);
+    SsrHit hit = ssr_march(depths, pixels, int(levels) + 1, ray, plane, sceneUBO.screenOcclusion.y, SSR_STEPS);
+    if (hit.share <= 0.0) discard;
+    int2 met = clamp(int2(floor(hit.place.xy)), int2(0, 0), pixels - 1);
+    float3 facing = inNormal.Load(int3(met, 0)).xyz;
+    share *= hit.share * ssr_hit_share(hit.place.xy / size, dot(facing, -r));
+    if (share <= 0.0) discard;
+
+    float3 position = world_at(hit.place.xy, hit.place.z, size);
+    float pixel = distance(world_at(hit.place.xy + float2(0.0, 1.0), hit.place.z, size), position);
+    float level = ssr_level(s.roughness, distance(position, s.position), pixel);
+    // Its alpha is the share of the lobe's width that the picture shows a surface in; the sky keeps the rest.
+    float4 seen = litLevels.SampleLevel(hit.place.xy / size, level);
+    SkyLight sky = scene_mirrored_sky(sceneUBO, s.position, s.n, v, s.roughness, ggx_energy(dot(s.n, v), s.roughness));
+    float3 albedo = specular_albedo(sky.energy, surface_reflectance(s.albedo, s.metallic, s.dielectric));
+    float3 gained = share * s.occlusion * seen.rgb * albedo;
+    float3 lost = share * seen.a * sky_share(s, texel.xy, depth) * sky.reflection * albedo;
+    float3 lit = litLevels.Load(texel).rgb;
+    // Both through the same fog, whose own light the difference drops.
+    float3 color = lit + through_fog(sceneUBO, gained, s.position) - through_fog(sceneUBO, lost, s.position);
+    return float4(hdr_safe(max(color, float3(0.0))), 1.0);
 }

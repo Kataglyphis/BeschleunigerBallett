@@ -1350,6 +1350,57 @@ TEST(GoldenRender, TracedShadowsAndAoAreFreeOfSyncHazards)
          "(TracedOcclusionStage.cpp), or of the TLAS or depth its rays read, is gone";
 }
 
+// Switches, the drawn sizes and reloaded shaders each make the pyramids or their pipelines anew.
+TEST(GoldenRender, ReflectionsAndBentNormalsAreFreeOfSyncHazards)
+{
+    SKIP_WITHOUT_GPU();
+
+    // A coated card is a layered mesh, drawn once more ahead of the pyramids; the pane takes the picture after them.
+    const auto scene = write_gltf_variant(EMISSIVE_CARD_MODEL, "kataglyphis_coated_card.gltf", [](auto &gltf) {
+        gltf["extensionsUsed"] = nlohmann::json::array({ "KHR_materials_clearcoat", "KHR_materials_transmission" });
+        nlohmann::json coat = gltf["materials"][0];
+        nlohmann::json pane = coat;
+        coat["extensions"]["KHR_materials_clearcoat"]["clearcoatFactor"] = 1.0;
+        pane["extensions"]["KHR_materials_transmission"]["transmissionFactor"] = 1.0;
+        make_card_scene(gltf,
+          { coat, pane },
+          { { 0U, upright_card(glm::vec3(0.0F), 1.0F) }, { 1U, upright_card(glm::vec3(0.0F, 0.0F, 0.3F), 0.5F) } });
+    });
+    ASSERT_TRUE(scene.has_value()) << "could not write the coated card";
+    const std::string scene_path = scene->string();
+    const ScopedModelOverride use_scene(scene_path.c_str());
+    ScopedSyncValidation sync_validation;
+    EngineHarness harness;
+    auto &renderer_vars = harness.useForwardRaster();
+    renderer_vars.rasterizationMode = RasterizationMode::Deferred;
+    renderer_vars.render_scale = 0.5F;
+    renderer_vars.ssao_strength = 0.7F;
+    // From the first frame: the layer reports one message id ten times, then goes quiet.
+    ScopedValidationErrorCounter validation_errors;
+    for (const bool on : { true, false, true }) {
+        renderer_vars.reflections = on;
+        renderer_vars.bent_normals = on;
+        harness.render_frames(SETTLE_FRAMES);
+    }
+    harness.settings.scene.clouds_enabled = true;
+    harness.settings.scene.fog_enabled = true;
+    renderer_vars.temporal_aa = true;
+    harness.render_frames(SETTLE_FRAMES);
+    renderer_vars.rasterizationMode = RasterizationMode::Forward;
+    harness.render_frames(SETTLE_FRAMES);
+    renderer_vars.rasterizationMode = RasterizationMode::Deferred;
+    renderer_vars.shader_hot_reload_triggered = true;
+    harness.render_frames(SETTLE_FRAMES);
+    renderer_vars.render_scale = 0.75F;
+    harness.render_frames(SETTLE_FRAMES);
+    harness.renderer->recreateSwapChain();
+    harness.render_frames(SETTLE_FRAMES);
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+    EXPECT_EQ(validation_errors.errorCount(), 0)
+      << "a barrier of the reflections (ReflectionStage.cpp), of the layered meshes under them, of the glass over them "
+         "or of SSAO is gone";
+}
+
 // The picks belong to the deferred path: every other picture keeps its bytes, and that one gets them back.
 TEST(GoldenRender, TracedPicksChangeOnlyTheDeferredPathAndOnlyWhileOn)
 {
