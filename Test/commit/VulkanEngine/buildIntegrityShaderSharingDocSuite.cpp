@@ -31,7 +31,7 @@ TEST(BuildIntegrity, ModelLoadingDocDocumentsEveryObjMaterialMember)
     const auto doc_content = readFileText(doc_path);
     ASSERT_TRUE(doc_content.has_value()) << "could not open " << doc_path.string();
 
-    static constexpr std::array<const char *, 25> kObjMaterialMembers{ "diffuse",
+    static constexpr std::array<const char *, 28> kObjMaterialMembers{ "diffuse",
         "emission",
         "shininess",
         "dissolve",

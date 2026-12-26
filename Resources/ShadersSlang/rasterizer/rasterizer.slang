@@ -196,7 +196,7 @@ float4 shaded(RasterVsOut In, uint objectIndex, uint triangleIndex, bool isFront
         glass.layers = layers;
         color += scene_light_through(globalUBO, sceneUBO, glass, energy, In.svPosition);
     }
-    return float4(color, coverage);
+    return float4(hdr_safe(color), coverage);
 }
 
 // The wireframe's edges, over the faces either raster path shows in DEBUG_WIRE_FACE.

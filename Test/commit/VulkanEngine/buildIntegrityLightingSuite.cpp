@@ -156,8 +156,8 @@ TEST(BuildIntegrity, EveryShaderDerivesTheLightVectorByNegation)
         }
     }
 
-    EXPECT_EQ(occurrences_checked, 7)
-      << "expected exactly 7 shader sites reading dirLight.direction, found " << occurrences_checked
+    EXPECT_EQ(occurrences_checked, 8)
+      << "expected exactly 8 shader sites reading dirLight.direction, found " << occurrences_checked
       << " - update this count if a consumer was intentionally added or removed, and confirm the new "
          "site also negates the field";
     EXPECT_EQ(ambient_readers,

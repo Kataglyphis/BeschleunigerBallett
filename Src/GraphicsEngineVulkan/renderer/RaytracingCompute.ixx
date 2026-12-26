@@ -1,5 +1,6 @@
 module;
 
+#include "renderer/pushConstants/PushConstantRayTracing.hpp"
 #include <cstdint>
 #include <memory>
 #include <span>

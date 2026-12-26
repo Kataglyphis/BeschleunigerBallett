@@ -1924,19 +1924,6 @@ GUISceneSharedVars &look_into_the_fog(EngineHarness &harness, float density, flo
     return vars;
 }
 
-struct HdrPicture
-{
-    uint32_t width = 0;
-    uint32_t height = 0;
-    std::vector<float> rgba;
-
-    [[nodiscard]] glm::dvec3 at(uint32_t x, uint32_t y) const
-    {
-        const float *texel = &rgba[(static_cast<std::size_t>(y) * width + x) * 4U];
-        return { texel[0], texel[1], texel[2] };
-    }
-};
-
 // What `mode` shows once it has settled; the path tracer's mean of `frames` frames.
 HdrPicture draw_fog(EngineHarness &harness, const SkyLitMode &mode, int frames = 1)
 {

@@ -163,7 +163,8 @@ void takeSky(const ox::SceneSettings &kept, GUISceneSharedVars &scene)
     scene.fog_glow = kept.fog.glow;
 }
 
-ox::PictureSettings pictureOf(const FrontendShared::GUIRendererSharedVars &renderer)
+ox::PictureSettings pictureOf(const FrontendShared::GUIRendererSharedVars &renderer,
+  const ox::PictureSettings &kept)
 {
     return ox::PictureSettings{
         .exposure_ev = renderer.exposure_ev,
@@ -175,6 +176,9 @@ ox::PictureSettings pictureOf(const FrontendShared::GUIRendererSharedVars &rende
         .color_table_strength = renderer.color_table_strength,
         .ssao_strength = renderer.ssao_strength,
         .ssao_radius = renderer.ssao_radius,
+        // The WebGPU renderer's alone, and handed on.
+        .bent_normals = kept.bent_normals,
+        .reflections = kept.reflections,
     };
 }
 
@@ -307,7 +311,7 @@ ox::SceneSettings sharedSettings(const Kataglyphis::RenderSettings &shown, const
           .glow = scene.fog_glow },
         .skybox = scene.skybox_enabled,
         .sky_visibility = scene.sky_visibility_enabled,
-        .picture = pictureOf(renderer),
+        .picture = pictureOf(renderer, kept.picture),
         .hdr = { .enabled = renderer.hdr, .paper_white = renderer.hdr_paper_white, .peak = renderer.hdr_peak },
         .drawing = drawingOf(renderer, kept.drawing),
         .render_scale = { .scale = renderer.render_scale,

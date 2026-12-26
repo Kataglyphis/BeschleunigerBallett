@@ -105,7 +105,7 @@ void Kataglyphis::VulkanRendererInternals::SceneBehindStage::createTargets(vk::E
       vk::ImageTiling::eOptimal,
       vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled,
       vk::MemoryPropertyFlagBits::eDeviceLocal);
-    targets.picture->createImageView(device, kFormat, vk::ImageAspectFlagBits::eColor, levels);
+    targets.picture->createImageView(device, kFormat, vk::ImageAspectFlagBits::eColor, levels);// COLOR_ATTACHMENT_CHAIN_OK: scene-behind-mip-chain
     const vk::Device logical = device->getLogicalDevice();
     for (uint32_t level = 0; level < levels; ++level) {
         const vk::ImageViewCreateInfo info{ {},

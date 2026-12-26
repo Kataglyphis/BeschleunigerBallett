@@ -12,8 +12,10 @@
 #include <utility>
 #include <vector>
 
-#include "GoldenRenderHarness.hpp"
 #include "renderer/DebugView.hpp"
+
+// Last: it imports the engine.
+#include "GoldenRenderHarness.hpp"
 
 import kataglyphis.vulkan.renderer;
 
@@ -200,6 +202,8 @@ TEST(GoldenRender, APaneShowsWhatLiesBehindItInItsColourInEveryMode)
           { { glass(tint, roughness), square(3.0F, glm::vec3(0.0F)) },
             { paint(behind), square(600.0F, { 0.0F, 0.0F, -1.0F }) } },
           [&](EngineHarness &harness) {
+              // In a wide picture a slanted view passes the wall's horizon, which a frosted pane would blur in.
+              harness.resize_window(WINDOW_HEIGHT / 4, WINDOW_HEIGHT / 4);
               for (const LetThrough &pane : LET_THROUGH) {
                   if (pane.roughness != roughness) { continue; }
                   SCOPED_TRACE("mu " + std::to_string(pane.mu));
@@ -273,7 +277,7 @@ TEST(GoldenRender, AVolumeAbsorbsByItsThicknessInEveryMode)
             { paint(WHITE), square(600.0F, { 0.0F, 0.0F, -1.5F }) } },
           [&](EngineHarness &harness) {
               // Head on both faces mirror four percent.
-              const glm::dvec3 left = glm::pow(color, glm::dvec3(thickness / 0.25F)) * 0.96 * 0.96;
+              const glm::dvec3 left = glm::pow(color, glm::dvec3(static_cast<double>(thickness) / 0.25)) * 0.96 * 0.96;
               expect_middle_in_every_mode(harness, left, 0.01);
           });
         if (IsSkipped() || HasFatalFailure()) { return; }
@@ -468,10 +472,10 @@ TEST(GoldenRender, ADebugViewShowsTheGlassAndNeedsNoPictureBehindIt)
               const vk::DeviceSize pixels = vk::DeviceSize{ lit.extent.width } * lit.extent.height;
               EXPECT_GE(lit.glass.bytes, pixels * 12U) << "eight bytes a pixel and four, without the levels";
               harness.settings.renderer.debug_view = DebugView::Roughness;
-              const HdrPicture shown = picture_of(harness, mode);
+              const double shown = middle_of(picture_of(harness, mode)).r;
               EXPECT_EQ(harness.renderer->sceneTargetFootprint().glass.images, 0U);
-              // The view shows a value as itself on the display, past the tonemap.
-              EXPECT_NEAR(displayed_byte(static_cast<float>(middle_of(shown).r)), 128, 2);
+              // The target holds the light whose sRGB code is the value.
+              EXPECT_NEAR(std::pow(shown, 1.0 / 2.4) * 1.055 - 0.055, 0.5, 0.01);
           }
           harness.settings.renderer.debug_view = DebugView::Off;
       });

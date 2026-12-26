@@ -17,6 +17,19 @@ using namespace Kataglyphis::TestSupport::BuildIntegrity;
 
 namespace {
 
+// A plain name is a variable, though a method may share it: a call has its brackets or a generic's.
+std::set<std::string> names_called_in(const std::string &body)
+{
+    const std::vector<SlangToken> tokens = tokenize_slang(body);
+    std::set<std::string> names;
+    for (std::size_t t = 0; t + 1 < tokens.size(); ++t) {
+        if (tokens[t].is_identifier && (tokens[t + 1].text == "(" || tokens[t + 1].text == "<")) {
+            names.insert(tokens[t].text);
+        }
+    }
+    return names;
+}
+
 // A justified exception; its marker must trail the definition line, so it cannot rot after the line moves.
 struct UnreachableSlangAllowlistEntry
 {
@@ -66,12 +79,7 @@ TEST(BuildIntegrity, EverySlangFunctionIsReachableFromAnEntryPoint)
         const std::size_t idx = worklist.back();
         worklist.pop_back();
 
-        std::set<std::string> called_names;
-        for (const auto &tok : tokenize_slang(functions[idx].body)) {
-            if (tok.is_identifier) { called_names.insert(tok.text); }
-        }
-
-        for (const auto &name : called_names) {
+        for (const auto &name : names_called_in(functions[idx].body)) {
             const auto found = functions_by_name.find(name);
             if (found == functions_by_name.end()) { continue; }
             for (const std::size_t callee : found->second) {
@@ -183,12 +191,7 @@ std::set<std::string> slang_function_names_reachable_from_source(const std::vect
         const std::size_t idx = worklist.back();
         worklist.pop_back();
 
-        std::set<std::string> called_names;
-        for (const auto &tok : tokenize_slang(all_functions[idx].body)) {
-            if (tok.is_identifier) { called_names.insert(tok.text); }
-        }
-
-        for (const auto &name : called_names) {
+        for (const auto &name : names_called_in(all_functions[idx].body)) {
             const auto found = functions_by_name.find(name);
             if (found == functions_by_name.end()) { continue; }
             for (const std::size_t callee : found->second) {

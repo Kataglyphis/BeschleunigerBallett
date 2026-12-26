@@ -146,6 +146,8 @@ tonemap shader.
 | `Resources/ShadersSlang/raytracing/raytrace.rgen.slang` | spirv |
 | `Resources/ShadersSlang/raytracing/raytrace.rmiss.slang` | spirv |
 | `Resources/ShadersSlang/raytracing/shadow.rmiss.slang` | spirv |
+| `third_party/OxidANT/shaders/reflection_levels/reflection_levels.slang` | wgsl |
+| `third_party/OxidANT/shaders/scene_behind/scene_behind.slang` | both |
 | `third_party/OxidANT/shaders/sky/sky.slang` | both |
 | `third_party/OxidANT/shaders/ssao/ssao.slang` | both |
 | `third_party/OxidANT/shaders/taa/taa.slang` | both |
@@ -265,6 +267,7 @@ so a module that only its vector kernel imports still shows both targets.
 | `Resources/ShadersSlang/common/scene_glass.slang` | spirv |
 | `Resources/ShadersSlang/common/scene_types.slang` | spirv |
 | `Resources/ShadersSlang/common/screen_occlusion.slang` | spirv |
+| `third_party/OxidANT/shaders/common/screen_reflection.slang` | both |
 | `third_party/OxidANT/shaders/common/shadow_pcf.slang` | both |
 | `Resources/ShadersSlang/common/shared_constants.slang` | spirv |
 | `third_party/OxidANT/shaders/common/sheen.slang` | both |

@@ -84,7 +84,9 @@ ox::SceneSettings everySettingChanged()
           .dither = false,
           .color_table_strength = 0.25F,
           .ssao_strength = 0.125F,
-          .ssao_radius = 2.5F },
+          .ssao_radius = 2.5F,
+          .bent_normals = true,
+          .reflections = { .enabled = true, .roughness = 0.25F } },
         .hdr = { .enabled = true, .paper_white = 250.0F, .peak = 1500.0F },
         .drawing = { .raster_path = ox::RasterPath::Deferred,
           .temporal = true,
@@ -146,6 +148,8 @@ TEST(UserSettingsUnit, EverySharedSettingGoesIntoTheEngineAndBack)
     ASSERT_TRUE(UserPreferences(ours).save(settings, layout).done);
     ox::SceneSettings without_the_others = wanted;
     without_the_others.drawing.gpu_culling = false;
+    without_the_others.picture.bent_normals = false;
+    without_the_others.picture.reflections = ox::default_scene_settings().picture.reflections;
     EXPECT_TRUE(bookIn(ours)->read_defaults().settings == without_the_others);
 
     // Over the file it started from, what only the WebGPU renderer has stays too.

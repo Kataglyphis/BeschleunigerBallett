@@ -17,6 +17,7 @@ using Kataglyphis::VulkanRendererInternals::PushConstantPathTracing;
 using Kataglyphis::VulkanRendererInternals::PushConstantPost;
 using Kataglyphis::VulkanRendererInternals::PushConstantRasterizer;
 using Kataglyphis::VulkanRendererInternals::PushConstantRaytracing;
+using Kataglyphis::VulkanRendererInternals::PushConstantRaytracingBvh;
 }// namespace
 
 TEST(PushConstantRasterizerUnit, ModelMatrixComesFirstAtOffsetZero)
