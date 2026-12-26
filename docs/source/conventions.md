@@ -13,11 +13,10 @@ does, read its driver.
 | `scripts/windows/Build-Windows-Container.ps1` | `third_party/ANTfrastructure/windows/scripts/build/Invoke-RepoContainerBuild.ps1` (with `WindowsContainerBuild.Reuse.psm1`) |
 | `scripts/linux/cmake-configure-build.sh` / `run-ctest.sh` | `third_party/ANTfrastructure/linux/scripts/lib/cmake-build.sh` / `ctest-run.sh` |
 | `scripts/windows/Build-SlangShaders.ps1` / `scripts/linux/compile-slang-shaders.sh` | `third_party/ANTfrastructure/windows/scripts/modules/WindowsSlang.Common.psm1` / `third_party/ANTfrastructure/linux/scripts/lib/slang-compile.sh` |
-| `scripts/linux/docs-build-web.sh` | `third_party/ANTfrastructure/linux/scripts/lib/docs-build.sh`, after this repo's WebGPU demo build |
+| `scripts/linux/docs-build-web.sh` | `third_party/ANTfrastructure/linux/scripts/lib/docs-build.sh`, after OxidANT's `third_party/OxidANT/scripts/linux/webgpu-demo-site.sh` |
 | `scripts/windows/Compare-PerfBaseline.ps1` | `third_party/ANTfrastructure/windows/scripts/modules/WindowsPerfBaseline.Common.psm1` |
 | `scripts/windows/Invoke-ClangCl{Profile,Release}.ps1` / `scripts/linux/run-{debug,profile,release}.sh` | `third_party/ANTfrastructure/windows/scripts/modules/WindowsAppRunner.Common.psm1` / `third_party/ANTfrastructure/linux/scripts/lib/app-runner.sh` |
 | `scripts/linux/run-static-analysis-format.sh` / `build-coverage-{gcovr,llvm}.sh` | `third_party/ANTfrastructure/linux/scripts/lib/code-quality.sh` / `coverage.sh` |
-| `scripts/linux/wasm-size-budget.sh` / `scripts/windows/Test-WasmSizeBudget.ps1` | `third_party/ANTfrastructure/linux/scripts/lib/wasm-opt.sh` / `third_party/ANTfrastructure/windows/scripts/modules/WindowsWasmOpt.Common.psm1` |
 | `scripts/linux/run-cargo-tests.sh` / `run-cargo-lints.sh` | `third_party/ANTfrastructure/linux/scripts/02-toolchain/rust/cargo_test.sh` / `cargo_fmt_clippy.sh` |
 | `scripts/linux/run-lint-gates.sh`, `renovate-local.sh` | The `linux/scripts/` files of the same names |
 | `scripts/windows/Invoke-SyncValidation.ps1` / `Test-AllConfigs.ps1` | `third_party/ANTfrastructure/windows/scripts/modules/WindowsVulkanValidation.Common.psm1` / `WindowsBuildSweep.Common.psm1` |

@@ -492,8 +492,8 @@ TEST(BuildIntegrity, TheShadersARaspberryPi5LoadsKeepToItsFeaturesAndLimits)
             violations.push_back(relative + ": not readable as SPIR-V");
             continue;
         }
-        const std::string stem = fs::path(spv.stem()).stem().string();
-        const std::string entry = fs::path(spv.stem()).extension().string();
+        const std::string stem = spv.stem().stem().string();
+        const std::string entry = spv.stem().extension().string();
         // Ray tracing is off there with its compute passes, and so is path tracing; the uniform-index twins need the array too.
         const bool traces = relative.starts_with("raytracing/") || relative.starts_with("path_tracing/");
         // The draws of one indirect call share their textures, so indirectDrawsFor offers none there.

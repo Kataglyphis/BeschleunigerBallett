@@ -439,6 +439,8 @@ TEST(GoldenRender, PathTracedMaskCardShowsItsCutout)
     renderer_vars.raytracing = false;
     renderer_vars.pathTracing = true;
     renderer_vars.rasterizationMode = RasterizationMode::Forward;
+    // Three segments show the card as eight do, in half the time: the slab's shadow needs only one to be lit.
+    renderer_vars.pathTracingMaxBounces = 3;
     // Both captures get the same accumulated history, or PT noise alone changes pixels across the card's band.
     const int history = path_traced_history(60, 8);
     const PathTracedSettle frames = path_traced_settle({ 1, 1 });
@@ -1949,6 +1951,8 @@ TEST(GoldenRender, LayersInAUniformSkyReturnTheirAlbedoInEveryMode)
           rgb_of(layered.out["sheen_albedo"]) * layered.of("coat_transmission") + glm::dvec3(layered.of("coat_albedo"));
         nlohmann::json material = layered_material(layered.in);
         material["pbrMetallicRoughness"]["baseColorFactor"] = { 1.0, 1.0, 1.0, 1.0 };
+        // Only a whole metal or none sends all of a white sky back; a blend's mirror takes light that nothing scatters.
+        material["pbrMetallicRoughness"]["metallicFactor"] = std::round(layered.in["metallic"][0].get<double>());
         const bool stretched = layered.in["lobes"][2].get<double>() > 0.0;
         // The shaders take a stretched lobe's energy from 32 samples, which miss by up to 0.007.
         const double tolerance = stretched ? 0.015 : 0.01;

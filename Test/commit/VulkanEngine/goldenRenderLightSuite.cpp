@@ -2579,9 +2579,12 @@ TEST(GoldenRender, AScreenshotsTracedShadowIsSteadyAndKeepsTheScreensSamples)
     ASSERT_GT(soft.size(), grown.size() / 8U) << "outlines fill the view";
     // Green alone, which a shot's channel order cannot swap; a larger picture's nearest pixel, whose noise stays whole.
     const auto levels_apart = [&](const std::vector<uint8_t> &picture, uint32_t across, uint32_t down) {
+        // Both show the same height of the scene, but a wider shot shows more beside it.
+        const double wider = static_cast<double>(across) * height / (static_cast<double>(down) * width);
         double squares = 0.0;
         for (const std::size_t pixel : soft) {
-            const std::size_t x = (2U * (pixel % width) + 1U) * across / (2U * width);
+            const double aside = ((static_cast<double>(pixel % width) + 0.5) / width - 0.5) / wider;
+            const auto x = static_cast<std::size_t>((aside + 0.5) * across);
             const std::size_t y = (2U * (pixel / width) + 1U) * down / (2U * height);
             const double off =
               static_cast<double>(picture[(y * across + x) * 4U + 1U]) - static_cast<double>(grown[pixel * 4U + 1U]);
