@@ -101,6 +101,9 @@ private to it.
   ([why](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/linux-containers-on-windows.md#persisting-the-cargo-cache)).
 - A GCC build fits a 12 GB container at `--parallel 2`, not more: a GCC unit that imports the renderer
   holds 2.5 GB.
+- A test that imports the engine includes `<vulkan/vulkan.hpp>` after the standard headers. GCC 16.2 imports it as a
+  header unit, and standard headers after it can fail with "ambiguous overload" or "mangling of … conflicts". Include
+  no `vulkan_base/PhysicalDeviceChoices.hpp` beside `GoldenRenderHarness.hpp` when such an error names the suite.
 
 ## Shaders
 

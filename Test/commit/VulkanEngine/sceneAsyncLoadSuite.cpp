@@ -10,11 +10,13 @@
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
-#include <vulkan/vulkan.hpp>
 
 #include "RepoFiles.hpp"
 #include "ScopedTempDir.hpp"
 #include "scene/TextureFit.hpp"
+
+// After the standard headers: GCC 16.2 imports it as a header unit and then sees their operators twice.
+#include <vulkan/vulkan.hpp>
 
 import kataglyphis.vulkan.scene;
 import kataglyphis.vulkan.model;
