@@ -55,6 +55,7 @@ all at `VulkanRenderer::sceneExtent()`, the one scene extent: the swapchain's at
 | SSAO's two | RGBA16F, at half the extent | 4 | while SSAO or contact shadows run in a raster frame; else a white texel is bound |
 | clouds | RGBA16F | 8 | while the clouds draw |
 | clouds' half-resolution march | RGBA16F, at half the extent | 2 | while they march at half resolution |
+| [traced shadows and AO](traced-occlusion.md), in buffers | two 16-bit shares and their deviations, a normal, a depth | 56 | while a deferred frame traces either |
 | temporal mean, the last and the next | RGBA16F, at the output's extent | 8 + 8 | while temporal AA runs |
 
 - **A raster path's targets exist from its first frame until the switch away**, as Rust's transient pool drops
@@ -169,10 +170,12 @@ row is greyed there.
 - The targets: `Rasterizer::createFrameTargets` adds the samples' colour and depth and the depth's spread. They exist only
   while forward draws with MSAA. A switch goes through `ensureRasterPathTargets`, which waits for the device, as a
   switch of the raster path does.
-- The colour: The pass resolves into the one HDR target at its end: the plain mean of the samples' linear light, as in
-  Rust. A very bright sample can therefore outweigh its pixel. The samples themselves are not stored. Their image
-  is transient: a tile-based GPU need not back it with memory. The sky and the
-  BLEND meshes draw into the same samples. MASK materials discard as at one sample, without alpha to coverage, as in Rust.
+- The colour: The pass resolves into the one HDR target at its end. That is the plain mean of the samples' linear light,
+  as in Rust. A very bright sample can therefore outweigh its pixel. The sky and the BLEND meshes draw into the same
+  samples. MASK materials discard as at one sample, without alpha to coverage, as in Rust.
+- The samples: Only temporal AA below a render scale of 1 reads them, each at its own place (`temporalReadsSamples`).
+  Only then are they stored. Without temporal AA their image is transient: a tile-based GPU need not back it with
+  memory.
 - The depth: `Src/GraphicsEngineVulkan/renderer/DepthResolvePass.cpp` draws OxidANT's
   `third_party/OxidANT/shaders/depth_resolve/depth_resolve.slang` after the pass. It writes each pixel's nearest sample
   into the depth that the clouds and temporal AA read, and the spread for [the clouds](clouds.md): the farthest sample
@@ -350,7 +353,7 @@ the scene is lit:
   `SceneUBO::screenOcclusion` (strength, the depth at infinity, contact shadows' length; w is the materials' level bias) and multiply OxidANT's `screen_space_occlusion` into the
   ambient term (`Resources/ShadersSlang/common/screen_occlusion.slang`); a BLEND surface takes none, as its texel belongs
   to the surface behind it.
-  The traced modes run no SSAO.
+  The traced modes run no SSAO, and the deferred path none while it [traces its AO](traced-occlusion.md).
 - Contact shadows (SHADOWS, "Contact") are the same pass's third channel. Each surface walks that far towards the sun over
   the depth, and the lit passes take the darker of the maps' shadow and this one. They too need the prepass on the
   forward path.

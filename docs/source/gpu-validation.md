@@ -76,5 +76,10 @@ Device loss fault info: <the driver's description>
 The startup line `Device-loss diagnostics:` says what is on. The names are the frame's debug labels, so a new pass needs a
 `ScopedCmdLabel`. Every idle wait goes through `waitForDeviceIdleOrEndRun`, and a test fails on a dropped result.
 
+The program then builds the device again on the same adapter, once: the scene, the camera and the settings stay, as in
+[a move to another device](async-model-loading.md#a-move-to-another-device). The status bar says that it happened. A second
+loss within 600 frames, or a device that cannot be built, ends the run as a failure. The Rust viewer ends at the first
+loss. `Integration.ALostDeviceIsBuiltAgainOnceAndASecondLossEndsTheRun` simulates both.
+
 The device loss once seen on an RX 9070 XT and the filter that leaves its three tests out are in
 [GPU golden testing](gpu-golden-testing.md#known-issue-path-tracing-on-the-large-dinosaur-mesh).

@@ -14,7 +14,7 @@
 
 #include "BuildIntegrityScan.hpp"
 #include "ScopedTempDir.hpp"
-#include "shared/util/environment.hpp"
+#include "environment.hpp"
 
 using namespace Kataglyphis::TestSupport::BuildIntegrity;
 

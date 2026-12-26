@@ -53,8 +53,8 @@ inside a container that already has a new enough CMake.
 
 The scenes are not in the repository: `Resources/assets.lock` pins each one as an
 [AssetANT](https://github.com/Kataglyphis/AssetANT) release archive by URL and SHA-256, and a
-configure extracts the two the code, the tests and the packages read (`crytek-sponza` and
-`Dinosaurs`, about 33 MB) into `Resources/Models` through a per-user cache
+configure extracts the three the code, the tests and the packages read (`crytek-sponza`, `Dinosaurs`
+and `LanternMarket`, about 35 MB) into `Resources/Models` through a per-user cache
 (`KATAGLYPHIS_ASSET_CACHE`, else `%LOCALAPPDATA%\kataglyphis-assets` or
 `~/.cache/kataglyphis-assets`). The fetcher is ANTfrastructure's Python script, so the configure
 needs Python 3.12 or newer on `PATH` (`python` on Windows, `python3` elsewhere).
@@ -109,7 +109,7 @@ renderers show the credit in the library row's tooltip and, once loaded, in Abou
 | `crytek-sponza` | AssetANT; fetched by default and installed with the packages | CC BY 3.0: © 2010 Frank Meinl, Crytek, after Marko Dabrovic's Sponza; corrections by Morgan McGuire |
 | `Dinosaurs` | AssetANT; fetched by default | unknown; the Triceratops mesh is named after joel3d.com |
 | `Sulo` | AssetANT; `KATAGLYPHIS_FETCH_ALL_ASSETS` | modelled by [Sulo456](https://github.com/Sulo456), published with his permission |
-| `Colosseum-gltf`, `Colosseum-ktx2`, `Colosseum-web` | AssetANT; `KATAGLYPHIS_FETCH_ALL_ASSETS`, and the docs build fetches `Colosseum-web` for the WebGPU demo | CC BY 4.0: Colosseum by [Sulo456](https://github.com/Sulo456), converted to glTF by AssetANT |
+| `Colosseum-gltf`, `Colosseum-ktx2` | AssetANT; `KATAGLYPHIS_FETCH_ALL_ASSETS` | CC BY 4.0: Colosseum by [Sulo456](https://github.com/Sulo456), converted to glTF by AssetANT |
 | the other eleven | AssetANT; `KATAGLYPHIS_FETCH_ALL_ASSETS` | per scene, in [AssetANT's README](https://github.com/Kataglyphis/AssetANT#the-assets) |
 | `VikingRoom` | tracked, a test fixture | CC BY 4.0: "Viking room" by nigelgoh on Sketchfab, the Vulkan Tutorial's copy with its material renamed |
 | `GltfTest`, `ShadowTest`, `Plane`, `plane.obj`, `suzanne.obj` | tracked, test fixtures | — |
@@ -118,7 +118,7 @@ renderers show the credit in the library row's tooltip and, once loaded, in Abou
 ## Running the engine
 
 ```text
-BeschleunigerBallett [model] [--view=<file>#<name>] [--adapter=<name>] [--gpu=auto|dedicated|integrated] [--check_resources] [--version] [--help]
+BeschleunigerBallett [model] [--view=<file>#<name>] [--adapter=<name>] [--gpu=auto|dedicated|integrated] [--no-preferences] [--check_resources] [--version] [--help]
 ```
 
 - `model`: a `.gltf`, `.glb` or `.obj` to start with, ahead of `KATAGLYPHIS_MODEL_OVERRIDE` and the
@@ -129,15 +129,22 @@ BeschleunigerBallett [model] [--view=<file>#<name>] [--adapter=<name>] [--gpu=au
   `#<name>` it is the file's first. A view that cannot be read ends the start with the reason and exit code 1.
 - `--adapter=<name>`: the Vulkan device whose Renderer-tab entry (`llvmpipe (LLVM 21.1.8, 256 bits) (Vulkan)`)
   is `<name>`, else the best-ranked usable one that contains it, ignoring case; `KATAGLYPHIS_ADAPTER=<name>` does the same, and the
-  flag wins. Two devices with the same entry are `... (Vulkan) #1` and `#2`, in the order Vulkan lists them. A name
-  no usable device matches is logged and the choice goes on as without it.
+  flag wins. A name no usable device matches is logged and the choice goes on as without it.
+- Two identical cards are `... (Vulkan) #1` and `#2`, in the order Vulkan lists them, which can change. `--adapter` also
+  takes a card's PCI bus id, `0000:41:00.0`, which the log's adapter lines show. If a card named by its number or id is
+  gone, an identical one takes its place, and the log says so.
 - `--gpu`: without `--adapter`, or when it matches nothing, the best usable device of that type, else
   the best usable one. Automatically a CPU device such as llvmpipe or lavapipe comes last; `--adapter`
   can still pick it.
+- `--no-preferences`: start without [your own defaults](#your-own-defaults-and-undo). A flag may be written with dashes or
+  underscores.
 - The Renderer tab's ADAPTER section lists every device with its type and, for one the renderer cannot
-  use, what it lacks. **Use** closes the program and starts it again with the same arguments and
-  `--adapter <entry>` (before a `--`), as the Rust viewer does, but after the old one has written its
-  pipeline cache: a start that fails therefore ends the program with an error, where Rust's stays open.
+  use, what it lacks. **Use** moves the renderer there while the program runs. The scene, the camera, the
+  clip's time and every setting stay. The scene's files are read once more while the old adapter draws on.
+  An adapter that refuses leaves the old one drawing, and the status bar says why in red.
+  The Rust viewer restarts instead. The C++ program does so only when the old adapter does not come back either:
+  the same arguments, with `--adapter <entry>` before a `--` ([how a move works](async-model-loading.md#a-move-to-another-device)).
+  For one of two identical cards it passes `... (Vulkan) [0000:41:00.0]`, so the right one starts in any order.
 - Dropping a `.gltf`, `.glb` or `.obj` on the window replaces the scene; it loads in the background,
   after a load still running.
 - A source build runs from the repository root, which holds `Resources/`; an installed one finds its
@@ -166,6 +173,8 @@ scene only, with the Rust editor's speeds:
 | Left drag | Orbit around the target: a point ahead, as deep as the scene's centre |
 | Left click | Pick a part of the model: a box marks it, and its handles move and turn the whole model |
 | Wheel | Zoom in and out, a tenth of the distance per notch |
+| Ctrl Z | Take the last change back |
+| Ctrl Y | Make that change again |
 | ESC | Leave the focused panel; pressed again, quit |
 | F1 | Show or hide the editor |
 | F5 | Reload all shaders |
@@ -180,10 +189,27 @@ it. The ambient light and the fly speed are no part of a view.
 "Fly through" moves the camera smoothly from view to view in their order, three seconds each. "Stop" ends the flight.
 So does anything that moves the camera: a drag, the wheel, a fly key, a look or the Field of view slider.
 
-Each scene has one JSON file, `views/<scene>.json` (generated, not in the tree) below the working directory. The Rust
-viewer reads and writes the same files. In a file, a view without a `sun` or a `mode` leaves that as it is, and
+Each scene has one JSON file, `views/<scene>.json` (generated, not in the tree) below the working directory. It is named
+after the model's folder and file, in small letters. The scene Sponza/Sponza has sponza-sponza.json. The Rust viewer
+reads and writes the same files. In a file, a view without a `sun` or a `mode` leaves that as it is, and
 `seconds` sets how long a flight takes to reach the view. A file that does not read is reported in the status bar and
 never written over.
+
+### Your own defaults and undo
+
+"Save as my defaults" in the View menu keeps every setting that belongs to no scene, the docks and the UI's scale. The
+next start takes them up, and "Forget my defaults" removes them. Nothing is saved by itself. Left out are the model's
+place, its clip, the render mode, the debug view, the camera, the shadows' distance and the white furnace. A scene that
+brings its own sun still sets it.
+
+The file is kataglyphis/preferences.json (generated, not in the tree) below `%APPDATA%` on Windows, and below
+`$XDG_CONFIG_HOME` or `~/.config` elsewhere. The Rust viewer reads and writes the same one. Settings that only one of
+the two has stay in the file.
+`--no-preferences` starts without it. A file that does not read is reported in the status bar, and replaced only when
+you ask twice. The tests never read it.
+
+Ctrl+Z takes the last change of a setting or of the model's place back, and Ctrl+Y makes it again. So do Ctrl+Shift+Z
+and the Edit menu. A drag is one step. The camera and a playing clip are none. Another scene starts the steps over.
 
 ## Linux Workflow
 
@@ -266,8 +292,8 @@ pwsh -ExecutionPolicy Bypass -File .\scripts\windows\Build-Windows-Container.ps1
   `_FORTIFY_SOURCE`. `Build-Windows.ps1` runs `Assert-PeHardening` over every `.exe` and `.dll` of the
   portable bundle (ASLR, DEP, high-entropy VA, CFG).
 - Every package installs the third-party licence texts under `share/licenses/BeschleunigerBallett/`.
-  `licenses/third-party-licenses.txt` maps each shipped library to its original file; GSL's and abseil's
-  come from their FetchContent checkouts. A new linked library or shipped asset needs its row in the same
+  `licenses/third-party-licenses.txt` maps each shipped library to its original file; abseil's
+  comes from its FetchContent checkout. A new linked library or shipped asset needs its row in the same
   change.
 - The bridge's crate texts come from the hub's `stage-cargo-licenses.py` with OxidANT's reviewed policy
   (`cmake/CargoLicenses.cmake`). Never write a notice for a crate that lacks one: add the original text
@@ -279,7 +305,7 @@ pwsh -ExecutionPolicy Bypass -File .\scripts\windows\Build-Windows-Container.ps1
 ### Linux release packages
 
 The DEB layout gate requires the complete project `LICENSE` in `/usr/share/licenses/BeschleunigerBallett/`,
-every third-party text listed in `licenses/third-party-licenses.txt` beside it, GSL's and abseil's,
+every third-party text listed in `licenses/third-party-licenses.txt` beside it, abseil's,
 and the C++ bridge's crate texts with their `manifest.json` ([licences](LICENSES-README.md#what-every-package-ships)).
 It does not inventory the C and C++ runtime the package carries for older hosts.
 
@@ -314,7 +340,7 @@ The Windows release workflow can produce an MSIX package. It is signed when a PF
 When MSIX creation is selected, packaging failures are fatal.
 
 The build compares the bundle with the source of each license text: the project's, the Crytek Sponza CC BY 3.0 text and
-its provenance notice, every mapped third-party text, GSL's, abseil's and each crate's. ANTfrastructure's driver then
+its provenance notice, every mapped third-party text, abseil's and each crate's. ANTfrastructure's driver then
 reads the finished ZIP, MSI, setup and MSIX and wants every text of the bundle in each.
 
 CI fetches the certificate over WebDAV instead of committing it. The "Build, test, package (x64)" job of `.github/workflows/windows-x64.yml` sets `WEBDAV_HOSTNAME`, `WEBDAV_USERNAME`, `WEBDAV_PASSWORD` and `REMOTE_BASE_PATH` from secrets. With them `Build-Windows.ps1` drives ANTfrastructure's `third_party/ANTfrastructure/windows/scripts/certificates/download_webdav_files.py` through the `WindowsWebDav.Common` module (`--extension .pfx`). Generating and importing certificates: ANTfrastructure `third_party/ANTfrastructure/windows/scripts/certificates/README.md`.

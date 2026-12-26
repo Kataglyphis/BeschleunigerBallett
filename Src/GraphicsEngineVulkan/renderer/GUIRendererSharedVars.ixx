@@ -102,6 +102,7 @@ enum class GpuTimedPass : int {
     Pose,
     Temporal,
     FogVolume,
+    TracedOcclusion,
     Count
 };
 
@@ -129,6 +130,7 @@ inline constexpr std::array GPU_TIMED_PASS_NAMES = std::to_array<const char *>({
   "Pose (compute)",
   "Temporal AA",
   "Fog volume",
+  "  Traced shadows + AO",
 });
 inline constexpr int GPU_TIMED_PASS_COUNT = static_cast<int>(GPU_TIMED_PASS_NAMES.size());
 // The Rust renderer's AVERAGE_WINDOW: the GUI and the renderer smooth pass times over the same frames.
@@ -160,6 +162,7 @@ inline constexpr std::array GPU_TIMED_PASS_EXPORT_NAMES = std::to_array<const ch
   "Pose",
   "Temporal",
   "FogVolume",
+  "TracedOcclusion",
 });
 
 // The pass whose scope encloses each one, Count for a top-level pass: a frame sum adds only the top level.
@@ -184,6 +187,7 @@ inline constexpr std::array GPU_TIMED_PASS_PARENTS = std::to_array<GpuTimedPass>
   GpuTimedPass::Count,
   GpuTimedPass::Count,
   GpuTimedPass::Count,
+  GpuTimedPass::Main,
 });
 
 static_assert(GPU_TIMED_PASS_EXPORT_NAMES.size() == GPU_TIMED_PASS_NAMES.size(),
@@ -225,6 +229,8 @@ struct VisibilityStats
     unsigned int meshes_total = 0;
     /// The draws the raster path recorded for the drawn ones; instances of one mesh in a row share one.
     unsigned int mesh_draw_calls = 0;
+    /// Their triangles; those that the GPU chose to draw arrive with occlusion_drawn.
+    std::uint64_t mesh_triangles = 0;
     /// Shadow casters actually drawn by the cascade pass last frame. Culled
     /// against the UNION of the cascade frusta, not the camera frustum - a
     /// caster visible to any cascade counts as drawn.
@@ -234,6 +240,8 @@ struct VisibilityStats
     /// What occlusion culling drew of the meshes it found in the frustum, counted by the GPU a swapchain cycle ago.
     unsigned int occlusion_drawn = 0;
     unsigned int occlusion_considered = 0;
+    /// Meshes SSAO's depth prepass drew ahead of the forward pass, which meshes_drawn leaves out; 0 without one.
+    unsigned int prepass_drawn = 0;
 };
 
 /// The renderer's GPU memory in bytes, over every heap: VMA's allocations and the blocks it took from the driver.
@@ -289,6 +297,8 @@ struct GUIRendererSharedVars
     bool frustum_culling_enabled = true;
     // The raster paths skip what nearer surfaces hide, drawing from the GPU's own lists; off, as in OxidANT.
     bool occlusion_culling_enabled = false;
+    // Draws far meshes with fewer triangles, from levels a scene gets if this is on as it loads; off, as in OxidANT.
+    bool lod_enabled = false;
 
     // Off by default, unlike the Rust renderer, whose forward pass always takes four.
     MsaaMode msaaMode = MsaaMode::Off;
@@ -320,6 +330,10 @@ struct GUIRendererSharedVars
     float pathTracingFocusDistance = 5.0F;
     // OxidANT's denoiser over the mean, along the surfaces, while it holds few samples.
     bool pathTracingDenoise = false;
+    // OxidANT's sample_sky: surfaces also ask the bright parts of the sky for light, for the same mean with less noise.
+    bool pathTracingSampleSky = true;
+    // OxidANT's sample_emitters: the same for lamps and other glowing surfaces.
+    bool pathTracingSampleEmitters = true;
     // The Rust editor's White furnace: one white surface under a uniform sky of radiance 1, without the sun.
     bool pathTracingFurnace = false;
     // One-shot, spent by applyRendererFeedback: the next path-traced frame starts the running mean over.
@@ -348,9 +362,17 @@ struct GUIRendererSharedVars
     float ssao_strength = kDefaultSsaoStrength;
     // How far away an occluder still darkens a surface, in scene units.
     float ssao_radius = kDefaultSsaoRadius;
+    // The deferred path finds the sun's shadow by rays to its disk, in place of the shadow maps and contact shadows.
+    bool traced_shadows = false;
+    // And how open its surfaces are to the sky by rays up to ssao_radius, in place of the depth buffer's horizons.
+    bool traced_ao = false;
+    // What a pixel casts for each of them a frame; the frames before and the neighbours steady it.
+    int traced_rays_per_pixel = 1;
 
     // One value of the surfaces in place of the lit picture; drawnSettings says what goes off with it.
     DebugView debug_view = DebugView::Off;
+    // The kinds of lines over the scene, one DebugLineSet bit each; a traced frame has none.
+    std::uint8_t debug_lines = 0;
 };
 
 // The manual EV a frame applies: the editor's range, the default for NaN.
@@ -373,6 +395,21 @@ inline float frameSsaoStrength(const GUIRendererSharedVars &vars)
 inline float frameSsaoRadius(const GUIRendererSharedVars &vars)
 { return sanitizePostSetting(vars.ssao_radius, kMinSsaoRadius, kMaxSsaoRadius, kDefaultSsaoRadius); }
 
+inline constexpr int kMaxTracedRaysPerPixel = 8;
+
+// The rays a pixel casts for each traced share of a frame's light, within the editor's range.
+inline std::uint32_t frameTracedRays(const GUIRendererSharedVars &vars)
+{ return static_cast<std::uint32_t>(std::clamp(vars.traced_rays_per_pixel, 1, kMaxTracedRaysPerPixel)); }
+
+/// Why the editor greys the traced shadows and AO; nullptr where a pick of them draws. `mode` is drawnRenderMode()'s.
+inline const char *tracedOcclusionHint(bool rayTracing, int mode, RasterizationMode path)
+{
+    if (!rayTracing) { return "Traced shadows and AO need hardware ray tracing."; }
+    if (mode != 0) { return "Ray and path tracing find their shadows by rays already."; }
+    if (path != RasterizationMode::Deferred) { return "Traced shadows and AO need the deferred raster path."; }
+    return nullptr;
+}
+
 /// A loaded glTF's first directional light: the unit direction towards it, as the editor stores it, and its colour.
 struct PublishedSun
 {
@@ -393,6 +430,8 @@ struct RendererFeedback
     bool tracingReady = false;
     /// The scene's model as the load named it, empty while it holds none.
     std::string loadedModelPath;
+    /// What that model and its views go by: sceneName() of the path, in UTF-8.
+    std::string loadedModelName;
     /// The loaded model's clips, which the inspector lists and the app plays; empty for a still one.
     std::vector<Kataglyphis::AnimationClip> animationClips;
 
@@ -444,6 +483,8 @@ struct RendererFeedback
     bool offersHdr = false;
     /// The device can draw what a shader listed, so the Occlusion row works.
     bool offersOcclusionCulling = false;
+    /// The device has hardware ray queries, so the traced shadows' and AO's rows work.
+    bool offersTracedOcclusion = false;
 
     /// Samples per pixel in the path tracer's running mean after the last frame it traced.
     uint64_t pathTracingAccumulatedSamples = 0;

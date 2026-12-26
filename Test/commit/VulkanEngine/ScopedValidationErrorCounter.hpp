@@ -5,6 +5,9 @@
 #include <memory>
 #include <spdlog/sinks/callback_sink.h>
 #include <spdlog/spdlog.h>
+#include <string>
+#include <string_view>
+#include <utility>
 
 namespace Kataglyphis::TestSupport {
 
@@ -12,9 +15,12 @@ namespace Kataglyphis::TestSupport {
 class ScopedValidationErrorCounter
 {
   public:
-    ScopedValidationErrorCounter()
-      : sink_(std::make_shared<spdlog::sinks::callback_sink_mt>([this](const spdlog::details::log_msg &msg) {
-            if (msg.level >= spdlog::level::err) { ++error_count_; }
+    // With a prefix only the errors that start with it count, for a test whose engine logs its own.
+    explicit ScopedValidationErrorCounter(std::string prefix = {})
+      : prefix_(std::move(prefix)),
+        sink_(std::make_shared<spdlog::sinks::callback_sink_mt>([this](const spdlog::details::log_msg &msg) {
+            const std::string_view text(msg.payload.data(), msg.payload.size());
+            if (msg.level >= spdlog::level::err && text.starts_with(prefix_)) { ++error_count_; }
         }))
     { spdlog::default_logger()->sinks().push_back(sink_); }
     ScopedValidationErrorCounter(const ScopedValidationErrorCounter &) = delete;
@@ -28,6 +34,7 @@ class ScopedValidationErrorCounter
     [[nodiscard]] int errorCount() const { return error_count_.load(); }
 
   private:
+    std::string prefix_;
     std::shared_ptr<spdlog::sinks::callback_sink_mt> sink_;
     std::atomic<int> error_count_{ 0 };
 };

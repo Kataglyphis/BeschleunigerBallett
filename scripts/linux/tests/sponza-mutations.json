@@ -144,12 +144,12 @@
     "why": "The check reads back every mapped third-party text."
   },
   {
-    "id": "bundle.gsl",
+    "id": "bundle.abseil",
     "target": "scripts/windows/modules/Ballett.BuildHooks.psm1",
-    "find": "    \"$licenses/third_party/gsl/LICENSE\" = Join-Path $build '_deps/gsl-src/LICENSE'\n",
+    "find": "    \"$licenses/third_party/abseil/LICENSE\" = Join-Path $build '_deps/abseil-cpp-src/LICENSE'\n",
     "replace": "",
     "test": "pwsh -NoProfile -File scripts/linux/tests/test-bundle-licenses.ps1",
-    "why": "The check reads back GSL's fetched license."
+    "why": "The check reads back abseil's fetched license."
   },
   {
     "id": "bundle.crate-texts",
@@ -170,10 +170,26 @@
   {
     "id": "lint.throwing-filesystem-limit",
     "target": "quality-report.toml",
-    "find": "include = [\"Src/*\"]\nmax = 0",
-    "replace": "include = [\"Src/*\"]\nmax = 1",
-    "test": "bash scripts/linux/tests/test-filesystem-pattern.sh",
+    "find": "use = \"cxx-throwing-filesystem\"\ninclude = [\"Src/*\"]\nmax = 0",
+    "replace": "use = \"cxx-throwing-filesystem\"\ninclude = [\"Src/*\"]\nmax = 1",
+    "test": "bash scripts/linux/tests/test-pattern-limits.sh",
     "why": "A throwing std::filesystem overload in Src/ must fail the lint gates, not be counted."
+  },
+  {
+    "id": "lint.narrow-path-text-limit",
+    "target": "quality-report.toml",
+    "find": "pattern = '(\\.|->)(generic_)?string\\(\\)'",
+    "replace": "pattern = '\\.string\\(\\)'",
+    "test": "bash scripts/linux/tests/test-pattern-limits.sh",
+    "why": "path::string() is the ANSI code page on Windows and ends the program for a name it cannot hold; the arrow and generic_string() do the same."
+  },
+  {
+    "id": "lint.own-sanitizer-flags-limit",
+    "target": "quality-report.toml",
+    "find": "include = [\"*CMakeLists.txt\", \"*.cmake\", \"CMakePresets.json\"]",
+    "replace": "include = [\"CMakeLists.txt\"]",
+    "test": "bash scripts/linux/tests/test-pattern-limits.sh",
+    "why": "A sanitizer flag set by hand anywhere in the build ignores the preset that turns the sanitizer off."
   },
   {
     "id": "gpu-timing.restart-arms-load-frame",
@@ -246,6 +262,14 @@
     "replace": "IWYU_SOURCE_ROOTS=(Src Test)",
     "test": "bash scripts/linux/tests/test-static-analysis-format.sh",
     "why": "The playground has no compile database entry, so IWYU cannot read it and the report would be red."
+  },
+  {
+    "id": "static.iwyu-no-modules",
+    "target": "scripts/linux/run-static-analysis-format.sh",
+    "find": "CODE_QUALITY_IWYU_ARGS+=(-Xclang -fno-cxx-modules)",
+    "replace": "CODE_QUALITY_IWYU_ARGS+=()",
+    "test": "bash scripts/linux/tests/test-static-analysis-format.sh",
+    "why": "The build's flags name vulkan.hpp's module file, which IWYU's older clang cannot read, so those units would go ungraded."
   },
   {
     "id": "static.scan-own-tree",

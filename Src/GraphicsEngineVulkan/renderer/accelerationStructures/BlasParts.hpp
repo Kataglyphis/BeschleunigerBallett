@@ -61,4 +61,17 @@ struct BlasPart
     return bases;
 }
 
+// For each mesh of the scene its part's first TLAS instance; `placeCounts` says how often each part stands there.
+[[nodiscard]] inline auto meshFirstInstances(std::span<const BlasPart> parts, std::span<const uint32_t> placeCounts)
+  -> std::vector<uint32_t>
+{
+    std::vector<uint32_t> firsts;
+    uint32_t instance = 0;
+    for (std::size_t part = 0; part < parts.size(); ++part) {
+        firsts.insert(firsts.end(), parts[part].meshCount, instance);
+        instance += placeCounts[part];
+    }
+    return firsts;
+}
+
 }// namespace Kataglyphis

@@ -326,7 +326,7 @@ TEST(GoldenRender, MaskCardDiscardsCutoutTexelsInRaytracing)
     ScopedModelOverride rig(SHADOW_RIG_MODEL);
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
+    if (!harness.renderer->tracesRays()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
 
     auto &renderer_vars = harness.settings.renderer;
     renderer_vars.raytracing = true;
@@ -431,7 +431,7 @@ TEST(GoldenRender, PathTracedMaskCardShowsItsCutout)
     ScopedModelOverride rig(SHADOW_RIG_MODEL);
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) {
+    if (!harness.renderer->tracesRays()) {
         GTEST_SKIP() << "Hardware raytracing unsupported; path tracing unavailable.";
     }
 
@@ -439,6 +439,8 @@ TEST(GoldenRender, PathTracedMaskCardShowsItsCutout)
     renderer_vars.raytracing = false;
     renderer_vars.pathTracing = true;
     renderer_vars.rasterizationMode = RasterizationMode::Forward;
+    // Three segments show the card as eight do, in half the time: the slab's shadow needs only one to be lit.
+    renderer_vars.pathTracingMaxBounces = 3;
     // Both captures get the same accumulated history, or PT noise alone changes pixels across the card's band.
     const int history = path_traced_history(60, 8);
     const PathTracedSettle frames = path_traced_settle({ 1, 1 });
@@ -945,7 +947,7 @@ TEST(GoldenRender, EmissiveOnTexCoord1FollowsTheSecondUvSetInEveryMode)
     };
     std::vector<Mode> modes = { { "forward", RasterizationMode::Forward, false, false },
         { "deferred", RasterizationMode::Deferred, false, false } };
-    if (harness.renderer->supportsHardwareRaytracing()) {
+    if (harness.renderer->tracesRays()) {
         modes.push_back({ "ray traced", RasterizationMode::Forward, true, false });
         modes.push_back({ "path traced", RasterizationMode::Forward, false, true });
     } else {
@@ -1109,7 +1111,7 @@ void expect_ramp_in_every_mode(EngineHarness &harness, const char *lost)
     EXPECT_GT(cube_ramp_spread(harness, "forward"), 80.0) << "forward: the cube shows no ramp - " << lost;
     renderer_vars.rasterizationMode = RasterizationMode::Deferred;
     EXPECT_GT(cube_ramp_spread(harness, "deferred"), 80.0) << "deferred: the cube shows no ramp - " << lost;
-    if (harness.renderer->supportsHardwareRaytracing()) {
+    if (harness.renderer->tracesRays()) {
         renderer_vars.raytracing = true;
         EXPECT_GT(cube_ramp_spread(harness, "ray traced"), 80.0) << "ray traced: the cube shows no ramp - " << lost;
     }
@@ -1310,7 +1312,7 @@ TEST(GoldenRender, NormalMappedBackFaceFlipsItsWholeTangentFrame)
     };
     std::vector<Mode> modes = { Mode{ "forward", RasterizationMode::Forward, false, false, SETTLE_FRAMES },
         Mode{ "deferred", RasterizationMode::Deferred, false, false, SETTLE_FRAMES } };
-    if (harness.renderer->supportsHardwareRaytracing()) {
+    if (harness.renderer->tracesRays()) {
         modes.push_back(Mode{ "ray traced", RasterizationMode::Forward, true, false, SETTLE_FRAMES });
         modes.push_back(Mode{ "path traced", RasterizationMode::Forward, false, true, 12 });
     }
@@ -1389,7 +1391,7 @@ TEST(GoldenRender, TwoChannelNormalMapShadesAsItsThreeChannelTwin)
     };
     std::vector<Mode> modes = { Mode{ "forward", RasterizationMode::Forward, false, false, SETTLE_FRAMES },
         Mode{ "deferred", RasterizationMode::Deferred, false, false, SETTLE_FRAMES } };
-    if (harness.renderer->supportsHardwareRaytracing()) {
+    if (harness.renderer->tracesRays()) {
         modes.push_back(Mode{ "ray traced", RasterizationMode::Forward, true, false, SETTLE_FRAMES });
         modes.push_back(Mode{ "path traced", RasterizationMode::Forward, false, true, 12 });
     }
@@ -1469,7 +1471,7 @@ TEST(GoldenRender, MirroredModelKeepsItsWindingAndNormalMapRelief)
     };
     std::vector<Mode> modes = { Mode{ "forward", RasterizationMode::Forward, false, false, SETTLE_FRAMES },
         Mode{ "deferred", RasterizationMode::Deferred, false, false, SETTLE_FRAMES } };
-    if (harness.renderer->supportsHardwareRaytracing()) {
+    if (harness.renderer->tracesRays()) {
         modes.push_back(Mode{ "ray traced", RasterizationMode::Forward, true, false, SETTLE_FRAMES });
         modes.push_back(Mode{ "path traced", RasterizationMode::Forward, false, true, 12 });
     }
@@ -1719,6 +1721,428 @@ TEST(GoldenRender, ADeviceWithARaspberryPi5sLimitsDrawsTheDefaultFrames)
     EXPECT_GT(defaults.punctualCastersAlphaTested, 0U) << "no cube shadow map drew a cut-out - did the light move?";
     EXPECT_EQ(limited.punctualCastersAlphaTested, defaults.punctualCastersAlphaTested);
     expect_the_default_frames(defaults, limited);
+}
+
+namespace {
+
+// Metres between the cards of a layered scene, so that none is in another's picture.
+constexpr float LAYERED_CARD_PITCH = 10.0F;
+
+glm::dvec3 rgb_of(const nlohmann::json &row)
+{ return { row[0].get<double>(), row[1].get<double>(), row[2].get<double>() }; }
+
+// A case of OxidANT's layered_brdf vectors, whose references an f64 model of the shaders wrote.
+struct LayeredCase
+{
+    std::string name;
+    nlohmann::json in;
+    nlohmann::json out;
+
+    // A direction of the case as the fixtures' card has it, whose normal is +Z and whose tangent is +X.
+    [[nodiscard]] glm::vec3 on_card(const char *direction) const
+    {
+        const glm::dvec3 n = rgb_of(in["n"]);
+        const glm::dvec3 t = glm::normalize(rgb_of(in["tangent"]) - n * glm::dot(n, rgb_of(in["tangent"])));
+        const glm::dvec3 d = rgb_of(in[direction]);
+        return { glm::dot(d, t), glm::dot(d, glm::cross(n, t)), glm::dot(d, n) };
+    }
+
+    [[nodiscard]] double of(const char *output) const { return out[output][0].get<double>(); }
+};
+
+// The vectors' cases of these names, in their order; every one of them is flat, as the card is.
+std::vector<LayeredCase> layered_cases(const std::vector<std::string> &names)
+{
+    const auto text = Kataglyphis::TestSupport::readFileText(
+      Kataglyphis::TestSupport::sharedSlangRoot() / "tests" / "vectors" / "layered_brdf.json");
+    const nlohmann::json vectors = nlohmann::json::parse(text.value_or(""), nullptr, false);
+    std::vector<LayeredCase> cases;
+    if (vectors.is_discarded()) { return cases; }
+    for (const std::string &name : names) {
+        for (const nlohmann::json &row : vectors["cases"]) {
+            if (row["name"] != name || row["inputs"]["n"] != row["inputs"]["vertex_normal"]) { continue; }
+            cases.push_back({ name, row["inputs"], row["outputs"] });
+        }
+    }
+    return cases;
+}
+
+// A case's material in glTF; a tangent of the other handedness turns the stretch the other way round.
+nlohmann::json layered_material(const nlohmann::json &in)
+{
+    const nlohmann::json &lobes = in["lobes"];
+    const nlohmann::json &sheen = in["sheen"];
+    const nlohmann::json &albedo = in["albedo"];
+    nlohmann::json material;
+    auto &pbr = material["pbrMetallicRoughness"];
+    pbr["baseColorFactor"] = nlohmann::json::array({ albedo[0], albedo[1], albedo[2], 1.0 });
+    pbr["metallicFactor"] = in["metallic"][0];
+    pbr["roughnessFactor"] = in["roughness"][0];
+    auto &extensions = material["extensions"];
+    extensions["KHR_materials_clearcoat"]["clearcoatFactor"] = lobes[0];
+    extensions["KHR_materials_clearcoat"]["clearcoatRoughnessFactor"] = lobes[1];
+    extensions["KHR_materials_sheen"]["sheenColorFactor"] = nlohmann::json::array({ sheen[0], sheen[1], sheen[2] });
+    extensions["KHR_materials_sheen"]["sheenRoughnessFactor"] = sheen[3];
+    extensions["KHR_materials_anisotropy"]["anisotropyStrength"] = lobes[2];
+    extensions["KHR_materials_anisotropy"]["anisotropyRotation"] =
+      lobes[3].get<double>() * in["tangent"][3].get<double>();
+    return material;
+}
+
+nlohmann::json without_layers(nlohmann::json material)
+{
+    // Erasing from a material that names no extension would end the program.
+    if (!material.contains("extensions")) { return material; }
+    for (const char *layer : { "KHR_materials_clearcoat", "KHR_materials_sheen", "KHR_materials_anisotropy" }) {
+        material["extensions"].erase(layer);
+    }
+    return material;
+}
+
+void name_layer_extensions(nlohmann::json &gltf)
+{
+    gltf["extensionsUsed"] = nlohmann::json::array(
+      { "KHR_materials_clearcoat", "KHR_materials_sheen", "KHR_materials_anisotropy", "KHR_materials_specular" });
+}
+
+// Cards two units wide in one row along +X, each of its own material, so none lights or hides another.
+std::optional<GltfVariant> write_layered_cards(const char *file_name, const std::vector<nlohmann::json> &materials)
+{
+    return write_gltf_variant(EMISSIVE_CARD_MODEL, file_name, [&materials](auto &gltf) {
+        std::vector<std::pair<size_t, nlohmann::json>> nodes;
+        for (size_t card = 0; card < materials.size(); ++card) {
+            const glm::vec3 centre(LAYERED_CARD_PITCH * static_cast<float>(card), 0.0F, 0.0F);
+            nodes.emplace_back(card, card_node(centre, { 2.0F, 0.0F, 0.0F }, { 0.0F, 2.0F, 0.0F }));
+        }
+        make_card_scene(gltf, materials, nodes);
+        name_layer_extensions(gltf);
+        gltf["images"] = nlohmann::json::array({ { { "uri", TILTED_NORMAL_PNG } } });
+        gltf["textures"] = nlohmann::json::array({ { { "source", 0 } } });
+    });
+}
+
+// The mean radiance around the middle of a card, seen from two units along `v`.
+glm::dvec3 radiance_of_card(EngineHarness &harness, size_t card, const glm::vec3 &v, int frames, uint32_t half)
+{
+    harness.camera->set_camera_position(
+      glm::vec3(LAYERED_CARD_PITCH * static_cast<float>(card), 0.0F, 0.0F) + 2.0F * v);
+    harness.camera->set_orientation(glm::degrees(std::atan2(-v.z, -v.x)), glm::degrees(std::asin(-v.y)));
+    harness.render_frames(frames);
+    uint32_t width = 0;
+    uint32_t height = 0;
+    const std::vector<float> radiance = harness.capture_hdr_frame(width, height);
+    if (radiance.size() != static_cast<size_t>(width) * height * 4U) { return glm::dvec3(-1.0); }
+    return glm::dvec3(mean_hdr_rgba_in_square(radiance, width, width / 2U, height / 2U, half));
+}
+
+// A narrow view, so that all pixels of a mean look along nearly one direction.
+void look_closely(EngineHarness &harness)
+{
+    harness.useForwardRaster().render_scale = 0.25F;
+    harness.settings.scene.camera_fov = 20.0F;
+    harness.settings.scene.shadows_enabled = false;
+    harness.settings.renderer.pathTracingMaxBounces = 2;
+}
+
+// Under the sun alone a card sends what the vectors' layered_direct gives, and without its layers something else.
+void expect_the_vectors_lobes(const char *file_name, const std::vector<std::string> &names)
+{
+    const std::vector<LayeredCase> cases = layered_cases(names);
+    ASSERT_EQ(cases.size(), names.size()) << "a case left OxidANT's layered_brdf.json";
+    std::vector<nlohmann::json> materials;
+    for (const LayeredCase &layered : cases) { materials.push_back(layered_material(layered.in)); }
+    for (size_t card = 0; card < cases.size(); ++card) { materials.push_back(without_layers(materials[card])); }
+    const auto scene = write_layered_cards(file_name, materials);
+    ASSERT_TRUE(scene.has_value()) << "could not write the layered cards";
+    const std::string path = scene->string();
+    const ScopedModelOverride cards(path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    look_closely(harness);
+    auto &scene_vars = harness.settings.scene;
+    scene_vars.directional_light_ambient = 0.0F;
+    harness.settings.renderer.pathTracingSamplesPerPixel = 1;
+
+    const auto under_its_sun = [&](size_t card, int frames) {
+        const LayeredCase &layered = cases[card % cases.size()];
+        const glm::dvec3 radiance = rgb_of(layered.in["radiance"]);
+        const double brightest = std::max({ radiance.r, radiance.g, radiance.b });
+        scene_vars.directional_light_radiance = static_cast<float>(brightest);
+        for (int channel = 0; channel < 3; ++channel) {
+            scene_vars.directional_light_color[channel] = static_cast<float>(radiance[channel] / brightest);
+        }
+        set_sun(scene_vars, layered.on_card("l"));
+        return radiance_of_card(harness, card, layered.on_card("v"), frames, 3U);
+    };
+    for (const SkyLitMode &mode : every_mode(harness)) {
+        const int frames = choose_mode(harness, mode);
+        for (size_t card = 0; card < cases.size(); ++card) {
+            SCOPED_TRACE(std::string(mode.name) + ", " + cases[card].name);
+            const glm::dvec3 expected = rgb_of(cases[card].out["layered_direct"]);
+            const glm::dvec3 lit = under_its_sun(card, frames);
+            const glm::dvec3 bare = under_its_sun(card + cases.size(), frames);
+            ASSERT_FALSE(harness.renderer->hasDeviceLost());
+            GTEST_LOG_(INFO) << mode.name << ", " << cases[card].name << ": (" << lit.r << ", " << lit.g << ", "
+                             << lit.b << "), not (" << expected.r << ", " << expected.g << ", " << expected.b
+                             << "); without its layers (" << bare.r << ", " << bare.g << ", " << bare.b << ")";
+            double layers_share = 0.0;
+            for (int channel = 0; channel < 3; ++channel) {
+                EXPECT_NEAR(lit[channel], expected[channel], 0.01 * expected[channel] + 5e-4) << "channel " << channel;
+                layers_share = std::max(layers_share, std::abs(bare[channel] / expected[channel] - 1.0));
+            }
+            EXPECT_GT(layers_share, 0.04) << "the layers change nothing here, so the case measures nothing";
+        }
+    }
+}
+
+}// namespace
+
+// Clearcoat and sheen: each lobe over what the layers above it leave, in every mode as the vectors have it.
+TEST(GoldenRender, ACoatAndASheenAddTheirOwnLobesUnderTheSunInEveryMode)
+{
+    SKIP_WITHOUT_GPU();
+    expect_the_vectors_lobes("kataglyphis_coats_and_sheens.gltf",
+      { "a rough coat over gold",
+        "seeded layers 2",
+        "seeded layers 3",
+        "a blue sheen over red cloth",
+        "a coat over a sheen",
+        "seeded sheen 3" });
+}
+
+// Anisotropy: the round highlight is three times as bright here, and a turned or mirrored stretch differs again.
+TEST(GoldenRender, AStretchedHighlightFollowsItsRotationInEveryMode)
+{
+    SKIP_WITHOUT_GPU();
+    expect_the_vectors_lobes("kataglyphis_stretched_highlights.gltf",
+      { "brushed steel",
+        "brushed steel, turned by a third of a circle",
+        "seeded stretch 0",
+        "seeded stretch 1",
+        "seeded stretch 3" });
+}
+
+// In a sky of radiance 1 a surface sends its directional albedo, and a layer takes from the base what it reflects.
+TEST(GoldenRender, LayersInAUniformSkyReturnTheirAlbedoInEveryMode)
+{
+    SKIP_WITHOUT_GPU();
+
+    struct SkyCard
+    {
+        std::string name;
+        nlohmann::json material;
+        glm::vec3 v;
+        glm::dvec3 expected;
+        double tolerance;
+    };
+    const std::vector<LayeredCase> cases = layered_cases({ "a smooth coat over red plastic",
+      "seeded layers 5",
+      "a blue sheen over red cloth",
+      "a coat over a sheen",
+      "seeded sheen 3",
+      "brushed steel" });
+    ASSERT_EQ(cases.size(), 6U) << "a case left OxidANT's layered_brdf.json";
+    std::vector<SkyCard> cards;
+    for (const LayeredCase &layered : cases) {
+        const float up = layered.on_card("v").z;
+        // Level with the horizon, so the sky and the ground each take half of every lobe.
+        const glm::vec3 v(std::sqrt(1.0F - up * up), 0.0F, up);
+        const glm::dvec3 layers =
+          rgb_of(layered.out["sheen_albedo"]) * layered.of("coat_transmission") + glm::dvec3(layered.of("coat_albedo"));
+        nlohmann::json material = layered_material(layered.in);
+        material["pbrMetallicRoughness"]["baseColorFactor"] = { 1.0, 1.0, 1.0, 1.0 };
+        // Only a whole metal or none sends all of a white sky back; a blend's mirror takes light that nothing scatters.
+        material["pbrMetallicRoughness"]["metallicFactor"] = std::round(layered.in["metallic"][0].get<double>());
+        const bool stretched = layered.in["lobes"][2].get<double>() > 0.0;
+        // The shaders take a stretched lobe's energy from 32 samples, which miss by up to 0.007.
+        const double tolerance = stretched ? 0.015 : 0.01;
+        cards.push_back(
+          { layered.name + ", on white", material, v, layers + layered.of("layers_transmission"), tolerance });
+        if (stretched) { continue; }
+        // Reflects nothing by itself, so its layers alone show.
+        material["pbrMetallicRoughness"]["baseColorFactor"] = { 0.0, 0.0, 0.0, 1.0 };
+        material["pbrMetallicRoughness"]["metallicFactor"] = 0.0;
+        material["extensions"]["KHR_materials_specular"]["specularFactor"] = 0.0;
+        cards.push_back({ layered.name + ", on black", material, v, layers, tolerance });
+        if (layered.of("coat_albedo") <= 0.0) { continue; }
+        nlohmann::json glowing = material;
+        glowing["emissiveFactor"] = { 1.0, 1.0, 1.0 };
+        cards.push_back(
+          { layered.name + ", on a black glow", glowing, v, layers + layered.of("coat_transmission"), tolerance });
+        if (layered.of("sheen_transmission") < 1.0 || up > 0.5F) { continue; }
+        // The map leans the base 45 degrees towards an eye beside it: a coat that followed it would reflect far less.
+        material["normalTexture"] = { { "index", 0 } };
+        cards.push_back({ layered.name + ", on a leaning black", material, v, layers, tolerance });
+    }
+
+    const TempSkybox grey_sky(64, [](const glm::vec3 &) { return SkyColour{ 225, 225, 225 }; });
+    ASSERT_TRUE(grey_sky.written()) << "could not write the grey skybox";
+    const ScopedEnvVar use_sky("KATAGLYPHIS_SKYBOX_DIR", grey_sky.string().c_str());
+    std::vector<nlohmann::json> materials;
+    for (const SkyCard &card : cards) { materials.push_back(card.material); }
+    const auto scene = write_layered_cards("kataglyphis_layers_in_a_sky.gltf", materials);
+    ASSERT_TRUE(scene.has_value()) << "could not write the layered cards";
+    const std::string path = scene->string();
+    const ScopedModelOverride use_cards(path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    ASSERT_FALSE(harness.renderer->skyIsAnalytic()) << "the faces did not load, so the test measures nothing";
+    look_closely(harness);
+    auto &scene_vars = harness.settings.scene;
+    // The Ambient lifts the photo's radiance to 1.
+    const float photo = radiance_of_photo(225);
+    scene_vars.directional_light_ambient = 1.0F / photo;
+    // No sun: the ground it lights would come on top of the photo's own lower half.
+    scene_vars.directional_light_radiance = 0.0F;
+    harness.settings.renderer.pathTracingSamplesPerPixel = 4;
+
+    for (const SkyLitMode &mode : every_mode(harness)) {
+        const int frames = choose_mode(harness, mode);
+        for (size_t card = 0; card < cards.size(); ++card) {
+            const SkyCard &shown = cards[card];
+            SCOPED_TRACE(std::string(mode.name) + ", " + shown.name);
+            const glm::dvec3 lit = radiance_of_card(harness, card, shown.v, frames, 16U);
+            ASSERT_FALSE(harness.renderer->hasDeviceLost());
+            GTEST_LOG_(INFO) << mode.name << ", " << shown.name << ": (" << lit.r << ", " << lit.g << ", " << lit.b
+                             << "), not (" << shown.expected.r << ", " << shown.expected.g << ", " << shown.expected.b
+                             << ")";
+            for (int channel = 0; channel < 3; ++channel) {
+                EXPECT_NEAR(lit[channel], shown.expected[channel], shown.tolerance) << "channel " << channel;
+            }
+        }
+    }
+}
+
+// The G-buffer holds no layers, so deferred draws such surfaces again: the same ones, behind and before the plain ones.
+TEST(GoldenRender, DeferredDrawsLayeredSurfacesAsForwardDoes)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto write_scene = [](const char *file_name, bool layered) {
+        return write_gltf_variant(MASK_CARD_MODEL, file_name, [layered](auto &gltf) {
+            const auto surface = [](std::array<double, 4> color, double metallic, double roughness) {
+                nlohmann::json material;
+                material["pbrMetallicRoughness"] = {
+                    { "baseColorFactor", color }, { "metallicFactor", metallic }, { "roughnessFactor", roughness }
+                };
+                material["doubleSided"] = true;
+                return material;
+            };
+            nlohmann::json coated = surface({ 0.7, 0.1, 0.1, 1.0 }, 0.0, 0.8);
+            coated["extensions"]["KHR_materials_clearcoat"] = { { "clearcoatFactor", 1.0 },
+                { "clearcoatRoughnessFactor", 0.25 } };
+            const nlohmann::json plain = surface({ 0.2, 0.6, 0.3, 1.0 }, 0.0, 0.6);
+            nlohmann::json brushed = surface({ 0.9, 0.8, 0.6, 1.0 }, 1.0, 0.4);
+            brushed["extensions"]["KHR_materials_anisotropy"] = { { "anisotropyStrength", 0.8 },
+                { "anisotropyRotation", 0.6 } };
+            nlohmann::json cloth = gltf["materials"][0];
+            cloth["extensions"]["KHR_materials_sheen"] = { { "sheenColorFactor", { 0.2, 0.4, 0.9 } },
+                { "sheenRoughnessFactor", 0.6 } };
+            nlohmann::json glass = surface({ 0.2, 0.2, 0.9, 0.4 }, 0.0, 0.5);
+            glass["alphaMode"] = "BLEND";
+            glass["extensions"]["KHR_materials_clearcoat"] = { { "clearcoatFactor", 1.0 } };
+            std::vector<nlohmann::json> materials{ coated, plain, brushed, cloth, glass };
+            if (!layered) {
+                for (nlohmann::json &material : materials) { material = without_layers(material); }
+            }
+            const glm::vec3 up(0.0F, 1.6F, 0.0F);
+            make_card_scene(gltf,
+              materials,
+              { { 0U, card_node({ 0.0F, 0.0F, 0.0F }, { 5.0F, 0.0F, 0.0F }, { 0.0F, 3.0F, 0.0F }) },
+                { 1U, card_node({ -1.2F, 0.2F, 0.6F }, { 1.6F, 0.0F, 0.5F }, up) },
+                { 2U, card_node({ -0.4F, -0.3F, 1.0F }, { 1.2F, 0.0F, -0.4F }, up) },
+                { 3U, card_node({ 0.9F, 0.3F, 0.8F }, { 1.4F, 0.0F, 0.3F }, up) },
+                { 4U, card_node({ 1.5F, -0.4F, 1.2F }, { 1.0F, 0.0F, 0.0F }, up) } });
+            name_layer_extensions(gltf);
+        });
+    };
+    struct Frames
+    {
+        std::vector<float> forward;
+        std::vector<float> deferred;
+        // Drawn by indirect calls, whose fragments find their material through entry points of their own.
+        std::vector<float> forward_culled;
+        std::vector<float> deferred_culled;
+        // Beside the rays that light deferred's other surfaces, and without any occlusion.
+        std::vector<float> deferred_traced;
+        std::vector<float> deferred_open;
+    };
+    const auto draw = [&write_scene](const char *file_name, bool layered) -> std::optional<Frames> {
+        const auto scene = write_scene(file_name, layered);
+        if (!scene) { return std::nullopt; }
+        const std::string path = scene->string();
+        const ScopedModelOverride use_scene(path.c_str());
+        EngineHarness harness;
+        if (!Kataglyphis::TestSupport::frameCaptureAvailable(harness)) { return Frames{}; }
+        ScopedValidationErrorCounter validation_errors;
+        set_sun(harness.settings.scene, glm::normalize(glm::vec3(0.4F, 0.5F, 0.8F)));
+        harness.settings.renderer.ssao_strength = 0.7F;
+        harness.settings.renderer.ssao_radius = 1.0F;
+        harness.camera->set_camera_position(glm::vec3(0.0F, 0.0F, 4.5F));
+        harness.camera->set_orientation(-90.0F, 0.0F);
+        auto &renderer_vars = harness.useForwardRaster();
+        const auto capture = [&harness, &renderer_vars](RasterizationMode mode, bool culls) {
+            renderer_vars.rasterizationMode = mode;
+            renderer_vars.occlusion_culling_enabled = culls;
+            harness.render_frames(WARMUP_FRAMES + SETTLE_FRAMES);
+            EXPECT_EQ(harness.feedback.visibility.occlusion_considered > 0U, culls) << "the switch did nothing";
+            uint32_t width = 0;
+            uint32_t height = 0;
+            return harness.capture_hdr_frame(width, height);
+        };
+        Frames frames;
+        frames.forward = capture(RasterizationMode::Forward, false);
+        frames.deferred = capture(RasterizationMode::Deferred, false);
+        if (harness.feedback.offersOcclusionCulling) {
+            frames.forward_culled = capture(RasterizationMode::Forward, true);
+            frames.deferred_culled = capture(RasterizationMode::Deferred, true);
+        }
+        if (layered && harness.feedback.offersTracedOcclusion) {
+            renderer_vars.traced_shadows = true;
+            renderer_vars.traced_ao = true;
+            frames.deferred_traced = capture(RasterizationMode::Deferred, false);
+            renderer_vars.traced_shadows = false;
+            renderer_vars.traced_ao = false;
+            renderer_vars.ssao_strength = 0.0F;
+            frames.deferred_open = capture(RasterizationMode::Deferred, false);
+        }
+        EXPECT_FALSE(harness.renderer->hasDeviceLost());
+        EXPECT_EQ(validation_errors.errorCount(), 0) << file_name << " logged a validation error";
+        return frames;
+    };
+    const auto layered = draw("kataglyphis_layered_scene.gltf", true);
+    const auto plain = draw("kataglyphis_unlayered_scene.gltf", false);
+    ASSERT_TRUE(layered && plain) << "could not write the scenes";
+    if (layered->forward.empty()) { GTEST_SKIP() << "frame capture is unsupported here"; }
+    const double off = differing_share(layered->forward, layered->deferred);
+    const double plain_off = differing_share(plain->forward, plain->deferred);
+    const double layers = differing_share(layered->forward, plain->forward);
+    GTEST_LOG_(INFO) << off << " of the pixels differ between the raster paths, " << plain_off
+                     << " without layers, which change " << layers;
+    EXPECT_LT(off, 0.002) << "deferred draws the layered surfaces unlike forward";
+    EXPECT_LT(plain_off, 0.002) << "the paths differ without layers already";
+    EXPECT_GT(layers, 0.2) << "the layers hardly show, so the test measures nothing";
+    if (!layered->forward_culled.empty()) {
+        EXPECT_EQ(differing_share(layered->forward, layered->forward_culled), 0.0) << "forward's indirect draws differ";
+        EXPECT_EQ(differing_share(layered->deferred, layered->deferred_culled), 0.0)
+          << "deferred's indirect draws differ";
+    }
+    if (layered->deferred_traced.empty()) { return; }
+    // Black but where the layers show: the rays light the other surfaces, whose picture may change.
+    const auto on_layers = [&](std::vector<float> frame) {
+        for (std::size_t i = 0; i + 3U < frame.size(); i += 4U) {
+            float change = 0.0F;
+            for (std::size_t c = i; c < i + 3U; ++c) {
+                change = std::max(change, std::abs(layered->deferred[c] - plain->deferred[c]));
+            }
+            if (change < 0.01F) { std::fill_n(frame.begin() + static_cast<std::ptrdiff_t>(i), 4, 0.0F); }
+        }
+        return frame;
+    };
+    const std::vector<float> with_maps = on_layers(layered->deferred);
+    EXPECT_GT(differing_share(with_maps, on_layers(layered->deferred_open)), 0.0) << "SSAO does not reach the layers";
+    EXPECT_EQ(differing_share(with_maps, on_layers(layered->deferred_traced)), 0.0)
+      << "layered surfaces lose SSAO or their shadows beside the traced ones";
 }
 
 // Every texture paid a staging buffer and a fence-waited submit of its own; a model's now share the staging ring's one.

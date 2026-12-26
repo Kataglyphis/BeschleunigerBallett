@@ -221,7 +221,7 @@ TEST(GoldenRender, AddedModelAppearsInPathTracing)
     ScopedModelOverride rig(SHADOW_RIG_MODEL);
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) {
+    if (!harness.renderer->tracesRays()) {
         GTEST_SKIP() << "Hardware raytracing unsupported; path tracing unavailable.";
     }
 
@@ -229,6 +229,8 @@ TEST(GoldenRender, AddedModelAppearsInPathTracing)
     renderer_vars.raytracing = false;
     renderer_vars.pathTracing = true;
     renderer_vars.rasterizationMode = RasterizationMode::Forward;
+    // Three segments show the card as eight do, in half the time: the slab's shadow needs only one to be lit.
+    renderer_vars.pathTracingMaxBounces = 3;
     // The control gets the same accumulated history as the capture after the add, so noise reads alike in both.
     const int history = path_traced_history(60, 8);
     const PathTracedSettle frames = path_traced_settle({ 1, 1 });
@@ -310,7 +312,7 @@ TEST(GoldenRender, ReloadedModelIsVisibleInPathTracing)
     ScopedModelOverride rig(SHADOW_RIG_MODEL);
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) {
+    if (!harness.renderer->tracesRays()) {
         GTEST_SKIP() << "Hardware raytracing unsupported; path tracing unavailable.";
     }
 
@@ -430,7 +432,7 @@ TEST(GoldenRender, TracedSecondModelResolvesItsOwnMeshAndTextures)
     ScopedModelOverride first_model(first->string().c_str());
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
+    if (!harness.renderer->tracesRays()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
 
     auto &renderer_vars = harness.useForwardRaster();
     renderer_vars.pathTracingSamplesPerPixel = 2;
@@ -518,7 +520,7 @@ struct NamedMode
 std::vector<NamedMode> drawable_modes(const EngineHarness &harness)
 {
     std::vector<NamedMode> modes{ { DrawnMode::Forward, "forward" }, { DrawnMode::Deferred, "deferred" } };
-    if (harness.renderer->supportsHardwareRaytracing()) {
+    if (harness.renderer->tracesRays()) {
         modes.push_back({ DrawnMode::RayTraced, "ray traced" });
         modes.push_back({ DrawnMode::PathTraced, "path traced" });
     }
@@ -545,19 +547,6 @@ std::vector<float> capture_at(EngineHarness &harness, DrawnMode mode, const Anim
     uint32_t width = 0;
     uint32_t height = 0;
     return harness.capture_hdr_frame(width, height);
-}
-
-// The share of pixels whose radiance is further apart than a rounded vertex or a shadow texel's edge moves it.
-double differing_share(const std::vector<float> &a, const std::vector<float> &b)
-{
-    if (a.empty() || a.size() != b.size()) { return 1.0; }
-    std::size_t differing = 0;
-    for (std::size_t i = 0; i + 3U < a.size(); i += 4U) {
-        const float x = a[i] + a[i + 1U] + a[i + 2U];
-        const float y = b[i] + b[i + 1U] + b[i + 2U];
-        if (std::abs(x - y) > 0.05F * std::max({ x, y, 0.1F })) { ++differing; }
-    }
-    return static_cast<double>(differing) / static_cast<double>(a.size() / 4U);
 }
 
 // How far two pictures lie apart as the display shows them, over all pixels.
@@ -740,14 +729,17 @@ TEST(GoldenRender, AMeshAClipMirrorsKeepsItsFrontFacesInEveryMode)
     ScopedModelOverride scene(moving_parts().c_str());
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    // Behind the floor and the wall, which are one mesh.
-    constexpr std::size_t kSlider = 1;
+    // The slider is the one mesh a clip mirrors; its number goes with whether the device shares repeated meshes.
+    const auto mirrored_meshes = [&harness] {
+        return std::ranges::count_if(
+          harness.scene->getObjectDescriptions(), [](const auto &mesh) { return mesh.winding != 0U; });
+    };
     ScopedValidationErrorCounter validation_errors;
     for (const NamedMode &drawn : drawable_modes(harness)) {
         const std::vector<float> before = capture_at(harness, drawn.mode, kUnmirrored);
-        ASSERT_EQ(harness.scene->getObjectDescriptions()[kSlider].winding, 0U);
+        ASSERT_EQ(mirrored_meshes(), 0);
         const std::vector<float> after = capture_at(harness, drawn.mode, kMirrored);
-        ASSERT_EQ(harness.scene->getObjectDescriptions()[kSlider].winding, 1U) << "the clip did not mirror the cube";
+        ASSERT_EQ(mirrored_meshes(), 1) << "the clip did not mirror the cube";
         ASSERT_FALSE(harness.renderer->hasDeviceLost());
         const double off = differing_share(before, after);
         GTEST_LOG_(INFO) << drawn.name << ": " << off << " of the pixels change when the cube is mirrored";
@@ -858,7 +850,9 @@ TEST(GoldenRender, MeshesSharedByTheirPlacesDrawAsTheirCopiesInEveryMode)
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
     look_at_the_props(harness);
     harness.render_frames(SETTLE_FRAMES);
-    const std::vector<NamedMode> modes = drawable_modes(harness);
+    std::vector<NamedMode> modes = drawable_modes(harness);
+    // Which paths meet glass goes with the mesh's number, and a copy has another: the path tracer gets solid panes.
+    std::erase_if(modes, [](const NamedMode &drawn) { return drawn.mode == DrawnMode::PathTraced; });
     ScopedValidationErrorCounter validation_errors;
 
     struct Moment
@@ -884,7 +878,24 @@ TEST(GoldenRender, MeshesSharedByTheirPlacesDrawAsTheirCopiesInEveryMode)
         }
         return frames;
     };
+    const auto expect_alike = [&moments](std::span<const NamedMode> drawn_modes,
+                                const std::vector<std::vector<float>> &places,
+                                const std::vector<std::vector<float>> &copies) {
+        for (std::size_t m = 0; m < moments.size(); ++m) {
+            for (std::size_t i = 0; i < drawn_modes.size(); ++i) {
+                const std::size_t frame = (m * drawn_modes.size()) + i;
+                const double off = differing_share(places[frame], copies[frame]);
+                const std::string what = std::string(drawn_modes[i].name) + ", " + moments[m].name;
+                GTEST_LOG_(INFO) << what << ": " << off << " of the pixels differ";
+                EXPECT_LT(off, 0.004) << what << ": shared places draw unlike copies";
+            }
+        }
+    };
 
+    if (!harness.renderer->supportsHardwareRaytracing()) {
+        EXPECT_EQ(harness.scene->getMeshCount(0), 21U) << "without buffer addresses every place keeps its copy";
+        GTEST_SKIP() << "Without buffer addresses no mesh is shared.";
+    }
     ASSERT_EQ(harness.scene->getMeshCount(0), 12U) << "the scene's repeated meshes were not shared";
     const auto shared = capture_all(modes, moments);
     const Kataglyphis::CameraPose view = harness.camera->pose(harness.settings.scene.shadow_distance);
@@ -892,14 +903,7 @@ TEST(GoldenRender, MeshesSharedByTheirPlacesDrawAsTheirCopiesInEveryMode)
       replace_scene(harness, Kataglyphis::TestSupport::oxidantGltfFixture("copied_props.gltf"), false);
     ASSERT_EQ(harness.scene->getMeshCount(0), 21U) << "the control shares its meshes too";
     const auto copied = capture_all(modes, moments);
-    for (std::size_t m = 0; m < moments.size(); ++m) {
-        for (std::size_t i = 0; i < modes.size(); ++i) {
-            const std::size_t frame = (m * modes.size()) + i;
-            const double off = differing_share(shared[frame], copied[frame]);
-            GTEST_LOG_(INFO) << modes[i].name << ", " << moments[m].name << ": " << off << " of the pixels differ";
-            EXPECT_LT(off, 0.004) << modes[i].name << ", " << moments[m].name << ": shared places draw unlike copies";
-        }
-    }
+    expect_alike(modes, shared, copied);
 
     // Why the view is kept: other planes and another shadow distance move every cascade's texels, which no ray sees.
     GTEST_LOG_(INFO) << "planes " << view.nearPlane << " to " << view.farPlane << ", shadows to " << view.shadowDistance
@@ -925,8 +929,58 @@ TEST(GoldenRender, MeshesSharedByTheirPlacesDrawAsTheirCopiesInEveryMode)
     GTEST_LOG_(INFO) << "without one mirror " << other_place << ", at another time " << other_pose;
     EXPECT_GT(other_place, 0.01) << "a wrong place would not show";
     EXPECT_GT(other_pose, 0.01) << "a wrong pose would not show";
+
+    if (harness.renderer->tracesRays()) {
+        const auto without_glass = [](nlohmann::json &gltf) {
+            for (nlohmann::json &material : gltf["materials"]) {
+                if (material.value("alphaMode", "") == "BLEND") { material.erase("alphaMode"); }
+            }
+        };
+        const std::optional<GltfVariant> solid =
+          GltfVariant::create(instanced_props(), "solid_props.gltf", without_glass);
+        const std::optional<GltfVariant> solid_copies = GltfVariant::create(
+          Kataglyphis::TestSupport::oxidantGltfFixture("copied_props.gltf"), "solid_copies.gltf", without_glass);
+        ASSERT_TRUE(solid.has_value() && solid_copies.has_value()) << "could not write the twins with solid panes";
+        const std::array<NamedMode, 1> paths{ { { DrawnMode::PathTraced, "path traced" } } };
+        replace_scene(harness, solid->string(), true);
+        ASSERT_EQ(harness.scene->getMeshCount(0), 12U) << "the solid twin's repeated meshes were not shared";
+        const auto shared_paths = capture_all(paths, moments);
+        replace_scene(harness, solid_copies->string(), false);
+        ASSERT_EQ(harness.scene->getMeshCount(0), 21U) << "the solid control shares its meshes too";
+        expect_alike(paths, shared_paths, capture_all(paths, moments));
+    }
     EXPECT_FALSE(harness.renderer->hasDeviceLost());
     EXPECT_EQ(validation_errors.errorCount(), 0) << "a shared mesh's draws or builds logged an error";
+}
+
+// Each place is an instance of the TLAS. The sun is a point here, so its traced shadows hold no noise to compare.
+TEST(GoldenRender, PlacesCastTheTracedShadowsOfTheirCopies)
+{
+    SKIP_WITHOUT_GPU();
+    const ScopedModelOverride scene(instanced_props().c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    if (!harness.renderer->supportsHardwareRaytracing()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
+    look_at_the_props(harness);
+    harness.settings.renderer.traced_shadows = true;
+    auto &shadows = harness.settings.scene.shadows_enabled;
+    ScopedValidationErrorCounter validation_errors;
+    const auto capture = [&](bool shadowed) {
+        shadows = shadowed;
+        return capture_at(harness, DrawnMode::Deferred, kPosed);
+    };
+    const std::vector<float> shared = capture(true);
+    const std::vector<float> unshadowed = capture(false);
+    shadows = true;
+    replace_scene(harness, Kataglyphis::TestSupport::oxidantGltfFixture("copied_props.gltf"), false);
+    const std::vector<float> copied = capture(true);
+    const double in_shadow = differing_share(shared, unshadowed);
+    const double off = differing_share(shared, copied);
+    GTEST_LOG_(INFO) << in_shadow << " of the pixels are in shadow, " << off << " differ from the copies'";
+    EXPECT_GT(in_shadow, 0.01) << "no place's shadow is in view; the test measures nothing";
+    EXPECT_LT(off, 0.004) << "a place casts another shadow than its copy";
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
+    EXPECT_EQ(validation_errors.errorCount(), 0) << "the traced shadows logged an error";
 }
 
 // 1089 places are past what one vkCmdUpdateBuffer holds (1024 instances), so the move takes two.
@@ -1199,6 +1253,14 @@ TEST(GoldenRender, OnlyATracedFrameUpdatesThePosedMeshsBlas)
     EXPECT_EQ(structures.getTlasUpdateCount(), top_updates + 3U) << "a pose left the TLAS's boxes behind";
     EXPECT_EQ(structures.getInstanceRewriteCount() - structures.getBlasCompactionCount(), rewrites)
       << "a pose, which moves no place, wrote the instances";
+    // A deferred frame's rays to the sun and the sky meet the posed meshes too.
+    draw_at(DrawnMode::Deferred, 0.5F);
+    EXPECT_EQ(structures.getBlasUpdateCount(), updates + 3U) << "a frame that traces nothing updated the BLAS";
+    harness.settings.renderer.traced_shadows = true;
+    draw_at(DrawnMode::Deferred, 0.5F);
+    EXPECT_EQ(structures.getBlasUpdateCount(), updates + 4U) << "traced shadows fall from an older pose";
+    draw_at(DrawnMode::Deferred, 0.6F);
+    EXPECT_EQ(structures.getBlasUpdateCount(), updates + 5U) << "traced shadows fall from an older pose";
     EXPECT_FALSE(harness.renderer->hasDeviceLost());
     EXPECT_EQ(validation_errors.errorCount(), 0) << "updating the posed BLAS logged a validation error";
 }
@@ -1210,7 +1272,7 @@ TEST(GoldenRender, APoseRestartsThePathTracedMeanAndAHeldOneConverges)
 
     ScopedModelOverride scene(moving_parts().c_str());
     EngineHarness harness;
-    if (!harness.renderer->supportsHardwareRaytracing()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
+    if (!harness.renderer->tracesRays()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
     draw_in(harness, DrawnMode::PathTraced);
     harness.settings.renderer.pathTracingSamplesPerPixel = 1;
     harness.settings.scene.animation = AnimationClock{ .playing = false, .timeS = 0.5F };
@@ -1243,7 +1305,7 @@ TEST(GoldenRender, EditorMarksTheModelTheSceneLoaded)
         EXPECT_EQ(harness.settings.scene.selected_model_index, rig_row)
           << "KATAGLYPHIS_MODEL_OVERRIDE loaded the shadow rig, but the library marks another row";
         EXPECT_EQ(harness.gui->loadedModelName(), std::string_view("ShadowTest/shadow_rig"))
-          << "the library row's name";
+          << "the folder and the stem of its file";
     }
     {
         // A failed load leaves the scene empty, so no row may claim to be loaded.
@@ -1279,7 +1341,7 @@ TEST(GoldenRender, EditorTransformsAModelTheLibraryDoesNotList)
     auto &scene_vars = harness.settings.scene;
     EXPECT_EQ(scene_vars.selected_model_index, -1) << "no library row holds an absolute path";
     // The inspector enables Position, Rotation and Reset exactly when the editor names a model.
-    EXPECT_EQ(harness.gui->loadedModelName(), std::string_view("shadow_rig"))
+    EXPECT_EQ(harness.gui->loadedModelName(), std::string_view("ShadowTest/shadow_rig"))
       << "the editor names no model for the scene's unlisted one, so its transform controls stay disabled";
 
     // What those controls write; the renderer must move the unlisted model with it.
@@ -1354,7 +1416,7 @@ TEST(GoldenRender, GuiInputSweepNeverCrashesOrLosesTheDevice)
 
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    const bool rt_supported = harness.renderer->supportsHardwareRaytracing();
+    const bool rt_supported = harness.renderer->tracesRays();
 
     harness.render_frames(WARMUP_FRAMES);
     ASSERT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost while warming up.";
@@ -1372,6 +1434,7 @@ TEST(GoldenRender, GuiInputSweepNeverCrashesOrLosesTheDevice)
     r.pathTracingMaxBounces = 16;
     r.frustum_culling_enabled = false;
     r.occlusion_culling_enabled = true;
+    r.lod_enabled = true;
     r.fxaaMode = FxaaMode::Always;
     s.skybox_enabled = true;
     s.atmosphere_enabled = true;
@@ -1427,9 +1490,15 @@ TEST(GoldenRender, GuiInputSweepNeverCrashesOrLosesTheDevice)
         r.pathTracingLensRadius = rng.uf(0.0F, 1.0F);
         r.pathTracingFocusDistance = rng.uf(0.1F, 100.0F);
         r.pathTracingDenoise = rng.ub();
+        r.pathTracingSampleSky = rng.ub();
         r.fxaaMode = static_cast<FxaaMode>(rng.ui(0, 2));
         r.temporal_aa = rng.ub();
+        r.traced_shadows = rng.ub();
+        r.traced_ao = rng.ub();
+        r.traced_rays_per_pixel = rng.ui(1, 8);
+        r.ssao_strength = rng.uf(0.0F, 1.0F);
         r.occlusion_culling_enabled = rng.ub();
+        r.lod_enabled = !r.lod_enabled;
         r.msaaMode = rng.ub() ? MsaaMode::Four : MsaaMode::Off;
 
         s.skybox_enabled = rng.ub();

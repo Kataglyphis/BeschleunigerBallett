@@ -1,5 +1,6 @@
 module;
 
+#include <algorithm>
 #include <cstddef>
 #include <filesystem>
 #include <optional>
@@ -10,10 +11,11 @@ module;
 #include <utility>
 #include <vector>
 
-#include "shared/util/environment.hpp"
+#include "environment.hpp"
 
 export module kataglyphis.vulkan.command_line;
 
+import kataglyphis.shared.util.utf8_path;
 import kataglyphis.vulkan.model_file_kind;
 import kataglyphis.vulkan.scene_config;
 
@@ -41,6 +43,18 @@ inline bool helpListsFlagsOf(std::string_view file)
     return file.substr(separator == std::string_view::npos ? 0U : separator + 1U) == "Main.cpp";
 }
 
+/// Lets a flag be spelt with dashes, as Rust's viewer has them: abseil's names are identifiers. A `--` ends the flags.
+inline void takeDashedFlags(std::span<char *const> arguments)
+{
+    for (char *const argument : arguments) {
+        const std::string_view given(argument);
+        if (given == "--") { return; }
+        if (!given.starts_with("--")) { continue; }
+        const std::size_t name_end = std::min(given.find('='), given.size());
+        std::ranges::replace(std::span(argument, name_end).subspan(2), '-', '_');
+    }
+}
+
 /// Rust's viewer takes `[model]` the same way: a file that is not there is reported and the startup chain goes on.
 inline StartupModelArgument startupModelArgument(std::span<char *const> positional)
 {
@@ -52,15 +66,15 @@ inline StartupModelArgument startupModelArgument(std::span<char *const> position
         return argument;
     }
 
-    // The argument as given, already in the code page a narrow path takes.
-    const std::string given(positional.front());
-    const std::filesystem::path path(given);
+    // The argument as given, already in the code page a narrow path takes; the note is UTF-8, as the log and ImGui are.
+    const std::filesystem::path path(positional.front());
+    const std::string given = Shared::utf8PathText(path);
     std::error_code error;
     if (!std::filesystem::exists(path, error) || error) {
         argument.note = given + " does not exist";
     } else if (!std::filesystem::is_regular_file(path, error) || error) {
         argument.note = given + " is not a file";
-    } else if (!isSupportedModelPath(given)) {
+    } else if (!isSupportedModelPath(path)) {
         argument.note = given + " is not a .gltf, .glb or .obj file";
     } else if (std::optional<std::string> model = sceneConfig::libraryPathFor(path); model.has_value()) {
         argument.model = std::move(*model);
@@ -87,7 +101,8 @@ std::string startupNotice(const StartupModelArgument &cli,
     if (modelOverride.has_value() && !modelOverride->empty()) {
         // The scene loads the override as given, with no fallback, so the default scene is not the start's.
         if (!modelExists(*modelOverride)) {
-            notes.push_back(std::string(kModelOverrideEnv) + "=" + *modelOverride + " names no file");
+            notes.push_back(
+              std::string(kModelOverrideEnv) + "=" + Shared::utf8PathText(*modelOverride) + " names no file");
         }
     } else if (!modelExists(sceneConfig::defaultModelRelativePath())) {
         notes.emplace_back(kFetchHint);

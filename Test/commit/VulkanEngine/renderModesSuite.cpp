@@ -149,7 +149,7 @@ TEST(Integration, RenderModesSelectableInGui)
     renderer_vars.rasterizationMode = RasterizationMode::Forward;
     run_frames(engine, frames_per_mode, "forward-again");
 
-    if (engine.renderer->supportsHardwareRaytracing()) {
+    if (engine.renderer->tracesRays()) {
         renderer_vars.raytracing = true;
         renderer_vars.pathTracing = false;
         run_frames(engine, frames_per_mode, "raytracing");
@@ -270,7 +270,7 @@ TEST(Integration, EditorShowsRasterUntilTheSceneCanBeTraced)
     engine.frame();
     ASSERT_FALSE(engine.renderer->hasDeviceLost());
     ASSERT_EQ(engine.scene->getModelCount(), 1U) << "the shadow rig did not load";
-    if (engine.renderer->supportsHardwareRaytracing()) {
+    if (engine.renderer->tracesRays()) {
         EXPECT_TRUE(engine.feedback.tracingReady);
         EXPECT_EQ(engine.gui->displayedRenderMode(), 1) << "the model has loaded, so ray tracing now draws";
         EXPECT_EQ(engine.feedback.visibility.meshes_drawn, 0U) << "a traced frame must not run the raster pass";
@@ -389,7 +389,7 @@ TEST(Integration, SceneTargetsAreOneSetOfTheDrawnRasterPath)
     expect_targets_of(RasterizationMode::Forward, "forward at a smaller extent");
 
     // A traced frame keeps the picked raster path's but SSAO's prepass: without a TLAS the same pick draws raster.
-    if (engine.renderer->supportsHardwareRaytracing()) {
+    if (engine.renderer->tracesRays()) {
         // One path per pixel and frame: the targets are measured, not the image.
         renderer_vars.pathTracingSamplesPerPixel = 1;
         renderer_vars.pathTracingMaxBounces = 1;
@@ -600,8 +600,33 @@ TEST(Integration, FeatureTargetsExistOnlyWhileTheirFeatureDraws)
     EXPECT_EQ(engine.renderer->deviceIdleWaitCount(), drains) << "an SSAO, clouds or temporal AA switch drained the "
                                                                  "device";
 
-    // The traced depth, 4 B/px, exists while a traced mode draws, the history, 16 B/px, while the path tracer does.
+    // Traced shadows and AO keep 56 B/px of buffers while a deferred frame traces either.
     if (engine.renderer->supportsHardwareRaytracing()) {
+        renderer_vars.rasterizationMode = RasterizationMode::Deferred;
+        run_frames(engine, kSettle, "deferred");
+        EXPECT_EQ(engine.renderer->sceneTargetFootprint().tracedOcclusionBytes, 0U);
+        renderer_vars.traced_ao = true;
+        run_frames(engine, kSettle, "deferred with traced AO");
+        footprint = engine.renderer->sceneTargetFootprint();
+        EXPECT_EQ(footprint.tracedOcclusionBytes, pixels * 56U) << "traced AO drew without its pictures";
+        EXPECT_EQ(footprint.post.images, 2U) << "SSAO's pictures outlived SSAO";
+        allocated_before = allocated();
+        renderer_vars.traced_ao = false;
+        run_frames(engine, kSettle, "deferred without traced AO");
+        const Kataglyphis::SceneTargetFootprint untraced = engine.renderer->sceneTargetFootprint();
+        // SSAO's pictures came back with the maps' occlusion, so their bytes are discounted.
+        const double ssao_bytes = static_cast<double>(untraced.post.bytes - footprint.post.bytes);
+        expect_released("the traced occlusion's pictures",
+          footprint.tracedOcclusionBytes,
+          untraced.tracedOcclusionBytes,
+          allocated_before + ssao_bytes,
+          56U);
+        renderer_vars.rasterizationMode = RasterizationMode::Forward;
+        run_frames(engine, kSettle, "forward after deferred");
+    }
+
+    // The traced depth, 4 B/px, exists while a traced mode draws, the history, 16 B/px, while the path tracer does.
+    if (engine.renderer->tracesRays()) {
         renderer_vars.pathTracingSamplesPerPixel = 1;
         renderer_vars.pathTracingMaxBounces = 1;
         renderer_vars.pathTracing = true;
@@ -673,7 +698,7 @@ TEST(Integration, TracedSwitchesAndRenderScaleStepsNeverWaitForTheGpu)
     engine.settings.scene.cloud_half_resolution = true;
     // Enough frames for every frame in flight to complete, so what a change retired is released.
     constexpr int kSettle = 6;
-    const bool traces = engine.renderer->supportsHardwareRaytracing();
+    const bool traces = engine.renderer->tracesRays();
     const ScopedValidationErrorCounter validation_errors;
 
     const auto expect_no_wait = [&engine](const std::string &name, const auto &change) {
@@ -709,6 +734,10 @@ TEST(Integration, TracedSwitchesAndRenderScaleStepsNeverWaitForTheGpu)
             renderer_vars.msaaMode = MsaaMode::Four;
             run_frames(engine, kSettle, path + " with MSAA");
             expect_scale_steps(path + " with MSAA");
+            renderer_vars.occlusion_culling_enabled = true;
+            run_frames(engine, kSettle, path + " with MSAA and occlusion culling");
+            expect_scale_steps(path + " with MSAA and occlusion culling");
+            renderer_vars.occlusion_culling_enabled = false;
             renderer_vars.msaaMode = MsaaMode::Off;
         }
         // Under temporal AA the picture leaves the scene's extent below scale 1, and a path-traced frame takes it back.
@@ -825,7 +854,7 @@ TEST(Integration, SceneTargetsFollowTheRenderScale)
     run_frames(engine, 1, "deferred with clouds at three quarters, recreated");
     expect_scaled(0.75F, full_deferred, "deferred with clouds at three quarters after a swapchain recreation");
 
-    if (engine.renderer->supportsHardwareRaytracing()) {
+    if (engine.renderer->tracesRays()) {
         // The traced targets exist only while their mode draws, so their full-scale bytes come from a frame of each.
         renderer_vars.rasterizationMode = RasterizationMode::Forward;
         renderer_vars.render_scale = 1.0F;

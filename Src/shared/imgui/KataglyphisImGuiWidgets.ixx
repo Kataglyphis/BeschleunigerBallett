@@ -118,7 +118,7 @@ inline void drawStudioIcon(ImDrawList *drawList, StudioIcon icon, ImVec2 origin,
         break;
     }
     case StudioIcon::Keyboard: {
-        drawList->AddRect(at(2.0F, 6.0F), at(22.0F, 18.0F), color, 2.0F * unit, ImDrawFlags_None, thickness);
+        drawList->AddRect(at(2.0F, 6.0F), at(22.0F, 18.0F), color, 0.0F, ImDrawFlags_None, thickness);
         for (int key = 0; key < 4; ++key) {
             const float x = 6.0F + 4.0F * static_cast<float>(key);
             drawList->AddLine(at(x, 10.0F), at(x + 0.5F, 10.0F), color, thickness);
@@ -162,7 +162,7 @@ inline auto studioIconButton(const char *strId, StudioIcon icon, const char *too
 // The width studioToggle() takes, so a caller can right-align it.
 inline auto studioToggleWidth() -> float { return std::round(std::round(ImGui::GetFrameHeight() * 0.72F) * 1.8F); }
 
-// A pill switch: an ImGui item, so keyboard navigation and BeginDisabled() work as for a checkbox.
+// A switch: an ImGui item, so keyboard navigation and BeginDisabled() work as for a checkbox.
 inline auto studioToggle(const char *strId, bool *value) -> bool
 {
     ImGuiWindow *window = ImGui::GetCurrentWindow();
@@ -195,17 +195,17 @@ inline auto studioToggle(const char *strId, bool *value) -> bool
     // Own colours rather than the slider's: mint is the on-state, and the off track must stand off the panel.
     const ImVec2 trackMin(bb.Min.x, bb.Min.y + (height - trackHeight) * 0.5F);
     const ImVec2 trackMax(trackMin.x + trackWidth, trackMin.y + trackHeight);
-    const ImVec4 offColor = hovered ? studioRgb(60, 68, 82) : studio_palette::kRaisedActive;
+    const ImVec4 offColor = hovered ? studio_palette::kSwitchHover : studio_palette::kRaisedActive;
     const ImVec4 onColor = hovered ? studio_palette::kAccentHover : studio_palette::kAccent;
-    window->DrawList->AddRectFilled(
-      trackMin, trackMax, ImGui::GetColorU32(ImLerp(offColor, onColor, t)), trackHeight * 0.5F);
+    window->DrawList->AddRectFilled(trackMin, trackMax, ImGui::GetColorU32(ImLerp(offColor, onColor, t)));
 
-    const float radius = trackHeight * 0.5F - std::max(2.0F, std::round(trackHeight * 0.12F));
+    const float half = trackHeight * 0.5F - std::max(2.0F, std::round(trackHeight * 0.12F));
     const float knobX = ImLerp(trackMin.x + trackHeight * 0.5F, trackMax.x - trackHeight * 0.5F, t);
     const ImVec4 knobColor =
       ImLerp(hovered ? studio_palette::kText : studio_palette::kTextMuted, studio_palette::kPanel, t);
-    window->DrawList->AddCircleFilled(
-      ImVec2(knobX, (trackMin.y + trackMax.y) * 0.5F), radius, ImGui::GetColorU32(knobColor));
+    const float knobY = (trackMin.y + trackMax.y) * 0.5F;
+    window->DrawList->AddRectFilled(
+      ImVec2(knobX - half, knobY - half), ImVec2(knobX + half, knobY + half), ImGui::GetColorU32(knobColor));
     ImGui::RenderNavCursor(bb, id);
     return pressed;
 }
@@ -238,11 +238,10 @@ inline auto studioSegmented(const char *strId,
     const ImVec2 origin = window->DC.CursorPos;
     const ImRect frame(origin, ImVec2(origin.x + total, origin.y + height));
     ImGui::ItemSize(frame, style.FramePadding.y);
-    window->DrawList->AddRectFilled(frame.Min, frame.Max, ImGui::GetColorU32(ImGuiCol_FrameBg), style.FrameRounding);
+    window->DrawList->AddRectFilled(frame.Min, frame.Max, ImGui::GetColorU32(ImGuiCol_FrameBg));
 
     ImGui::PushID(strId);
     const float segmentWidth = (total - inset * 2.0F) / count;
-    const float rounding = std::max(0.0F, style.FrameRounding - inset);
     const float underline = std::max(1.0F, style.TabBarOverlineSize);
     bool changed = false;
     for (std::size_t index = 0; index < labels.size(); ++index) {
@@ -262,17 +261,14 @@ inline auto studioSegmented(const char *strId,
             changed = true;
         }
         if (selected || hovered) {
-            window->DrawList->AddRectFilled(segment.Min,
-              segment.Max,
-              ImGui::GetColorU32(selected ? ImGuiCol_TabSelected : ImGuiCol_FrameBgHovered),
-              rounding);
+            window->DrawList->AddRectFilled(
+              segment.Min, segment.Max, ImGui::GetColorU32(selected ? ImGuiCol_TabSelected : ImGuiCol_FrameBgHovered));
         }
         if (selected) {
             const float margin = segmentWidth * 0.22F;
             window->DrawList->AddRectFilled(ImVec2(segment.Min.x + margin, segment.Max.y - underline),
               ImVec2(segment.Max.x - margin, segment.Max.y),
-              ImGui::GetColorU32(ImGuiCol_TabSelectedOverline),
-              underline * 0.5F);
+              ImGui::GetColorU32(ImGuiCol_TabSelectedOverline));
         }
         const ImVec2 textSize = ImGui::CalcTextSize(labels[index], nullptr, true);
         ImGui::PushStyleColor(ImGuiCol_Text, selected ? studio_palette::kText : studio_palette::kTextMuted);
@@ -302,8 +298,7 @@ inline auto studioTabItem(const char *label, ImGuiTabItemFlags flags = ImGuiTabI
         const float inset = std::round((max.x - min.x) * 0.22F);
         ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(min.x + inset, max.y - underline),
           ImVec2(max.x - inset, max.y),
-          ImGui::GetColorU32(ImGuiCol_TabSelectedOverline),
-          underline * 0.5F);
+          ImGui::GetColorU32(ImGuiCol_TabSelectedOverline));
     }
     return open;
 }
@@ -505,10 +500,9 @@ inline void studioKeycap(const char *key)
     ImGui::ItemSize(bb, std::round((height - lineHeight) * 0.5F));
     if (ImGui::ItemAdd(bb, 0)) {
         // A darker lip under the face reads as a key rather than a tag.
-        const float rounding = std::round(height * 0.22F);
-        window->DrawList->AddRectFilled(bb.Min, bb.Max, ImGui::GetColorU32(studio_palette::kBase), rounding);
+        window->DrawList->AddRectFilled(bb.Min, bb.Max, ImGui::GetColorU32(studio_palette::kBase));
         window->DrawList->AddRectFilled(
-          bb.Min, ImVec2(bb.Max.x, bb.Max.y - lip), ImGui::GetColorU32(studio_palette::kRaised), rounding);
+          bb.Min, ImVec2(bb.Max.x, bb.Max.y - lip), ImGui::GetColorU32(studio_palette::kRaised));
         const ImVec2 textPos(std::round(bb.Min.x + (width - textSize.x) * 0.5F),
           std::round(bb.Min.y + (height - lip - textSize.y) * 0.5F));
         // RenderText, not the draw list's AddText, so ImGui's log captures the key as the list's text.
@@ -572,16 +566,13 @@ inline void studioMetricRow(const char *name, float fraction, const char *value,
     const float barHeight = std::max(3.0F, std::round(lineHeight * 0.32F));
     const float top = origin.y + (lineHeight - barHeight) * 0.5F;
     ImDrawList *drawList = ImGui::GetWindowDrawList();
-    drawList->AddRectFilled(ImVec2(origin.x, top),
-      ImVec2(origin.x + barWidth, top + barHeight),
-      ImGui::GetColorU32(ImGuiCol_FrameBg),
-      barHeight * 0.5F);
+    drawList->AddRectFilled(
+      ImVec2(origin.x, top), ImVec2(origin.x + barWidth, top + barHeight), ImGui::GetColorU32(ImGuiCol_FrameBg));
     const float filled = std::clamp(fraction, 0.0F, 1.0F);
     if (active && filled > 0.0F) {
         drawList->AddRectFilled(ImVec2(origin.x, top),
           ImVec2(origin.x + std::max(barHeight, barWidth * filled), top + barHeight),
-          ImGui::GetColorU32(ImGuiCol_PlotHistogram),
-          barHeight * 0.5F);
+          ImGui::GetColorU32(ImGuiCol_PlotHistogram));
     }
     ImGui::Dummy(ImVec2(barWidth, lineHeight));
 

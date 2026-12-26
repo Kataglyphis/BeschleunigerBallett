@@ -74,8 +74,26 @@
       ]
     },
     {
+      "_comment": "The ray-traced mode over OxidANT's BVH, for a device without the ray-tracing pipeline (SPIR-V only).",
+      "file": "raytracing/ray_traced_bvh.slang",
+      "entry": "ray_traced_bvh_main",
+      "stage": "compute",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
       "_comment": "Path tracing compute kernel (ray query, SPIR-V only).",
       "file": "path_tracing/path_tracing.slang",
+      "entry": "path_tracing_main",
+      "stage": "compute",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "_comment": "The same over OxidANT's BVH, for a device without ray queries.",
+      "file": "path_tracing/path_tracing_bvh.slang",
       "entry": "path_tracing_main",
       "stage": "compute",
       "targets": [
@@ -86,6 +104,15 @@
       "_comment": "The denoised picture, behind OxidANT's tracer/denoise_passes.slang (SPIR-V only).",
       "file": "path_tracing/denoise_show.slang",
       "entry": "denoise_show_main",
+      "stage": "compute",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "_comment": "The rays of the traced shadows and occlusion, before OxidANT's tracer/occlusion_passes.slang (SPIR-V only).",
+      "file": "raytracing/ray_query_occlusion.slang",
+      "entry": "occlusion_rays_main",
       "stage": "compute",
       "targets": [
         "spirv"
@@ -164,6 +191,15 @@
       ]
     },
     {
+      "_comment": "Its finest level over a multisampled depth buffer (SPIR-V only).",
+      "file": "culling/hi_z_build.slang",
+      "entry": "hi_z_samples_main",
+      "stage": "compute",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
       "_comment": "Which draws of the raster passes run, before and after the pyramid (SPIR-V only).",
       "file": "culling/occlusion_cull.slang",
       "entry": "early_main",
@@ -175,6 +211,15 @@
     {
       "file": "culling/occlusion_cull.slang",
       "entry": "late_main",
+      "stage": "compute",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "_comment": "And after the pyramid of a second pass that has more samples a pixel (SPIR-V only).",
+      "file": "culling/occlusion_cull.slang",
+      "entry": "rest_main",
       "stage": "compute",
       "targets": [
         "spirv"

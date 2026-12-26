@@ -19,10 +19,11 @@
 
 #include "common/ImageBarrierHelper.hpp"
 #include "common/PipelineLayoutHelper.hpp"
+#include "environment.hpp"
 #include "renderer/PathTracingDispatch.hpp"
 #include "renderer/PathTracingHistory.hpp"
 #include "renderer/pushConstants/PushConstantPathTracing.hpp"
-#include "shared/util/environment.hpp"
+#include "vulkan_base/PhysicalDeviceChoices.hpp"
 
 module kataglyphis.vulkan.path_tracing;
 
@@ -125,13 +126,15 @@ void Kataglyphis::VulkanRendererInternals::PathTracing::recordCommands(vk::Comma
     push_constant.furnace_roughness = furnace.roughness;
     const uint32_t max_bounces = std::max(frame.max_bounces, 1U);
     push_constant.max_bounces = max_bounces;
-    push_constant.trace_cloud_depth = frame.trace_cloud_depth ? 1U : 0U;
+    push_constant.keeps_depth = frame.keeps_depth ? 1U : 0U;
     push_constant.sky_mode = frame.sky_mode;
     push_constant.skybox_yaw = frame.skybox_yaw;
     push_constant.clamp_sample = frame.clamp_sample;
     push_constant.lens_radius = frame.lens_radius;
     push_constant.focus_distance = frame.focus_distance;
     push_constant.denoise = frame.denoise;
+    push_constant.sky_table_edge = frame.sky_table_edge;
+    push_constant.emitter_places = frame.emitter_places;
     // The denoiser's buffer follows the last frame's kernel, as the accumulation image does; so do its unused bytes while off.
     Kataglyphis::recordMemoryBarrier(commandBuffer,
       vk::PipelineStageFlagBits2::eComputeShader,
@@ -199,7 +202,7 @@ void Kataglyphis::VulkanRendererInternals::PathTracing::recordCommands(vk::Comma
 
 void Kataglyphis::VulkanRendererInternals::PathTracing::cleanUp()
 {
-    // Idempotent, and a no-op when init() never ran (no hardware ray tracing).
+    // Idempotent, and a no-op when init() never ran (the device traces no rays).
     if (!device) { return; }
 
     Kataglyphis::destroyPipelineAndLayout(device->getLogicalDevice(), pipeline, pipeline_layout);
@@ -222,7 +225,10 @@ void Kataglyphis::VulkanRendererInternals::PathTracing::createPipeline(
     // Relative path: the engine runs from the repo root.
     std::string const slang_spv_dir = "Resources/ShadersSlang/build/spirv/path_tracing/";
 
-    std::string const pathTracing_spv = "path_tracing.path_tracing_main.spv";
+    // One kernel, whose rays the hardware walks or OxidANT's BVH.
+    std::string const pathTracing_spv = device->rayTraversal() == Kataglyphis::RayTraversal::Hardware
+                                          ? "path_tracing.path_tracing_main.spv"
+                                          : "path_tracing_bvh.path_tracing_main.spv";
 
     Kataglyphis::ComputePipelineHandles handles = Kataglyphis::createComputePipeline(device,
       slang_spv_dir + pathTracing_spv,

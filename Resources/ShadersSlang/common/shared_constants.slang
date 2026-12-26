@@ -54,6 +54,15 @@ static const int SKYBOX_CUBEMAP_BINDING = 4;
 static const int SKY_VIEW_BINDING = 5;
 // What the path tracer keeps for its denoiser (OxidANT's denoise.slang); a few unused bytes while nothing is denoised.
 static const int DENOISE_TRACED_BINDING = 6;
+// Where the device has no ray tracing, the top level of the BVH a compute pass walks (OxidANT's bvh_walk.slang).
+static const int TRACE_NODES_BINDING = 7;
+static const int TRACE_INSTANCES_BINDING = 8;
+// The cells the path tracer draws the sky by (OxidANT's sky_table.slang), black until a sky with a bright part shows.
+static const int SKY_CELLS_BINDING = 9;
+// The glowing meshes where they stand, each object's first of those, and their triangles (scene_emitters.slang).
+static const int EMITTER_PLACES_BINDING = 10;
+static const int EMITTER_OBJECTS_BINDING = 11;
+static const int EMITTER_CELLS_BINDING = 12;
 
 // G-buffer textures (set 1), sampled by the deferred lighting pass.
 static const int GBUFFER_NORMAL_BINDING = 0;
@@ -61,3 +70,5 @@ static const int GBUFFER_ALBEDO_BINDING = 1;
 static const int GBUFFER_MATERIAL_BINDING = 2;
 static const int GBUFFER_DEPTH_BINDING = 3;
 static const int GBUFFER_DIELECTRIC_BINDING = 4;
+// The shares of the sun and the sky that rays found open (OxidANT's traced_occlusion.slang), or a few unused bytes.
+static const int GBUFFER_OCCLUSION_BINDING = 5;

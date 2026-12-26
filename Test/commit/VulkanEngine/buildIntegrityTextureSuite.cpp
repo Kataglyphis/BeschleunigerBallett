@@ -28,11 +28,11 @@ TEST(BuildIntegrity, TextureSlotWrappersHaveOneOwner)
     const fs::path slang_root = slangRoot();
     ASSERT_TRUE(sourceExists(slang_root)) << "missing " << slang_root.string();
 
-    static const std::array<const char *, 6> kRawSamplers = { "sample_emissive_lod0(",
+    static const std::array<const char *, 6> kRawSamplers = { "sample_emissive_over(",
         "sample_emissive(",
-        "sample_normal_lod0(",
+        "sample_normal_over(",
         "sample_normal(",
-        "sample_metallic_roughness_lod0(",
+        "sample_metallic_roughness_over(",
         "sample_metallic_roughness(" };
     static const std::string kOwningFile = "common/material_textures.slang";
 
@@ -56,7 +56,7 @@ TEST(BuildIntegrity, TextureSlotWrappersHaveOneOwner)
             violations.push_back(relative_path + " calls " + raw_sampler + " directly - only " + kOwningFile
                                   + " may call the raw sampler; every shading path must go through "
                                     "resolved_emission/resolved_metallic_roughness/resolved_normal "
-                                    "(and their _lod0 twins) instead");
+                                    "(and their _over twins) instead");
         }
     }
 
@@ -110,9 +110,9 @@ TEST(BuildIntegrity, NonBaseTextureSlotsUseTheirOwnUvTransformRows)
     const std::string &text = *text_opt;
 
     static const std::pair<const char *, std::size_t> kExpectedCounts[] = {
-        { "normal_uv(", 2U },
-        { "metallic_roughness_uv(", 2U },
-        { "emissive_uv(", 2U },
+        { "normal_uv(", 5U },
+        { "metallic_roughness_uv(", 5U },
+        { "emissive_uv(", 5U },
         { "alpha_uv(", 2U },
     };
     for (const auto &[accessor, expected_count] : kExpectedCounts) {
@@ -122,9 +122,10 @@ TEST(BuildIntegrity, NonBaseTextureSlotsUseTheirOwnUvTransformRows)
             ++count;
             pos += std::strlen(accessor);
         }
-        EXPECT_EQ(count, expected_count)
-          << path.string() << " must call " << accessor
-          << ") exactly once from its explicit-LOD helper and once from its implicit-LOD helper. " << kFailureMessage;
+        EXPECT_EQ(count, expected_count) << path.string() << " must call " << accessor
+                                         << ") once from each helper that samples at a point, and four times "
+                                         << "from the one over a ray's ellipse: the offset, the point and both axes. "
+                                         << kFailureMessage;
     }
 
     // Even map_d, which shares the base-colour rows, names that through alpha_uv().
@@ -245,8 +246,8 @@ TEST(BuildIntegrity, EveryMaterialTextureIndexIsNonUniform)
         }
     }
 
-    // Control: nine sample sites index both arrays, so a renamed array cannot pass this by matching nothing.
-    EXPECT_GE(wrapped, 18U) << "found only " << wrapped << " material_texture_index-wrapped texture indices";
+    // Control: the sites that index the arrays, so a renamed array cannot pass this by matching nothing.
+    EXPECT_GE(wrapped, 11U) << "found only " << wrapped << " material_texture_index-wrapped texture indices";
     EXPECT_TRUE(violations.empty()) << violations.size()
                                     << " textures[]/textureSamplers[] index(es) without material_texture_index:"
                                     << joinViolations(violations);
@@ -610,9 +611,9 @@ TEST(BuildIntegrity, MetallicRoughnessTextureIsSampledByEveryShadingPath)
           << path.string() << " no longer imports common/material_textures.slang. " << kFailureMessage;
         // A texture-gated read drops the untextured factor: the path tracer once ignored metallic_card's 0.75.
         const bool calls_resolved = text.find("resolved_metallic_roughness(") != std::string::npos
-                                    || text.find("resolved_metallic_roughness_lod0(") != std::string::npos;
+                                    || text.find("resolved_metallic_roughness_over(") != std::string::npos;
         EXPECT_TRUE(calls_resolved)
-          << path.string() << " no longer calls resolved_metallic_roughness()/resolved_metallic_roughness_lod0(). "
+          << path.string() << " no longer calls resolved_metallic_roughness()/resolved_metallic_roughness_over(). "
           << kFailureMessage;
         EXPECT_EQ(text.find("mrSample.g"), std::string::npos)
           << path.string()

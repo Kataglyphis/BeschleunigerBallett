@@ -37,7 +37,7 @@ hand. Linux x64 skips a docs-only commit through `paths-ignore` (`'**.md'`, `doc
 
 | Lane | Workflow | Trigger |
 | --- | --- | --- |
-| Lint gates (`lint` + `powershell-lint`) | `lint-gates.yml`: `lint` is one `uses:` of the hub's reusable lane, with `ratchets: true` and `agents-drift: true`, then the script suites (`script-suites: true`) | always, docs-only commits included; no `paths-ignore` |
+| Lint gates (`lint` + `powershell-lint`) | `lint-gates.yml`: `lint` is one `uses:` of the hub's reusable lane, then the script suites (`script-suites: true`) | always, docs-only commits included; no `paths-ignore` |
 | Submodule pins | `submodule-pins.yml`: one `uses:` of the hub's lane | always; no `paths-ignore` |
 | Security audit (osv-scanner over `uv.lock`; a new HIGH or CRITICAL advisory fails a push) | `security-audit.yml`: one `uses:` of the hub's lane | push and PR on `main`/`develop`, Mondays 07:50 UTC (report only), by hand |
 | Code quality measurements (`quality-report.sh` against the newest develop record; a regression is reported, an incomplete run fails) | `code-quality-report.yml`, with `quality-report: true` | nightly, by hand |
@@ -265,10 +265,9 @@ the host, builds the `linux-riscv64-cross` preset (Debug,
 - **What a request runs:** the CPU tests, against the image's riscv64 Vulkan loader, GLFW and Rust
   cxx bridge (about 32 min end to end). The GUI input sweep is excluded everywhere and two goldens
   are disabled.
-- **No sanitizers, coverage or cargo suite.** The cross clang has no riscv64 compiler-rt. That is
-  why `VulkanEngineCore`'s hard-wired Linux Debug `-fsanitize=address` skips a cross build
-  (`CMAKE_CROSSCOMPILING`); the fuzz suite runs its seeds in unit mode without one. OxidANT's own
-  riscv64 lane tests its crates.
+- **No sanitizers, coverage or cargo suite.** The cross clang has no riscv64 compiler-rt. So the preset
+  turns ASan and UBSan off, and the fuzz suite runs its seeds in unit mode. OxidANT's own riscv64 lane
+  tests its crates.
 - **The Vulkan hook is off.** `source_vulkan_env` would source the x86_64 SDK's `setup-env.sh` and
   undo `riscv64_cross_env`'s `/opt/vulkan/active` paths.
 
@@ -335,8 +334,8 @@ The measurements behind each depth, with a negative control per test:
 ## The docs site
 
 The x64 `release` job builds it, and the hub's `build-docs.yml` checks and publishes it. The job
-generates the Doxygen XML, runs `scripts/linux/docs-build-web.sh` and the wasm budget, and uploads
-`docs/build/html/` as the `bb-docs-site` artifact. `linux-x64.yml`'s `docs` job
+generates the Doxygen XML, runs `scripts/linux/docs-build-web.sh`, which builds
+[the WebGPU demo](webgpu_demo.md) too, and uploads `docs/build/html/` as the `bb-docs-site` artifact. `linux-x64.yml`'s `docs` job
 (`needs: build-x64`, `if: !cancelled()`, so a red test elsewhere does not hold the site back) calls
 `build-docs.yml` with `artifact: bb-docs-site` and `publish-timeout-minutes: 90`: the demo's large
 `Colosseum-web.glb` does not finish in the default 30, and a cut-off upload saves no sync state.
@@ -361,11 +360,10 @@ Building the site and the WebGPU demo locally:
 cannot: `yaml.safe_load` proves a workflow is valid YAML, not valid Actions, and a bash quoting or
 undefined-function bug only surfaces when that line runs, an hour into a gcc build.
 
-- **`lint`** is one `uses:` of the hub's reusable lane, with `submodules: 'recursive'`,
-  `ratchets: true` and `agents-drift: true`. The last holds `AGENTS.md` to the template's six sections.
-  Section 1 names each `Src/` module. Section 5 names each workflow and the program. Its `workflow-conventions` enforces all four of the hub's conventions
-  (`sha-pin`, `permissions`, `job-timeout`, `artifact-error`), and `run-lint-gates.sh` sets the
-  same.
+- **`lint`** is one `uses:` of the hub's reusable lane, with `submodules: 'recursive'`. The gates' switches stand in the
+  `[lint-gates]` table of `quality-report.toml`, which CI, the hooks and a run by hand all read. `agents-drift` holds
+  `AGENTS.md` to the template's six sections. Section 1 names each `Src/` module. Section 5 names each workflow and the
+  program. `workflow-conventions` enforces all four of the hub's conventions.
 - **`powershell-lint`** calls the hub's reusable `powershell-quality.yml` on `windows-2025`. Its
   `analyzer-strict: false` keeps the `$WebDavPassword` analyzer finding advisory; parser and
   AST-trap failures stay fatal. The shared lane reads the version pin, installs PSScriptAnalyzer
@@ -374,7 +372,7 @@ undefined-function bug only surfaces when that line runs, an hour into a gcc bui
 One command, the same one CI runs:
 
 ```bash
-bash ./scripts/linux/run-in-container.sh bash ./scripts/linux/run-lint-gates.sh   # the always-on gates, then --ratchets
+bash ./scripts/linux/run-in-container.sh bash ./scripts/linux/run-lint-gates.sh   # the always-on gates, then the ratchets
 ```
 
 The wrapper hands this repo's root to the hub's `third_party/ANTfrastructure/linux/scripts/run-lint-gates.sh`, which owns the
@@ -391,7 +389,7 @@ mutation staleness; with the ratchets the run reports 13 gates. All gates run ev
 - **Mutation staleness** runs the hub's `verify_mutations.py --stale-check` over
   `scripts/linux/tests/sponza-mutations.json`: a recipe whose find text no longer matches its
   target exactly once turns `Lint gates` red, not only the mutation lane.
-- **`--ratchets`** adds `doc-links`, `large-files`, `doc-dupes --against-hub` and the `--root`
+- **`ratchets`** adds `doc-links`, `large-files`, `doc-dupes --against-hub` and the `--root`
   measurement gates (stdout-returns, masked assignments, trailing conditionals, comment size, code
   size, complexity, dead functions, shellcheck warnings). Their freeze files sit at the repo root
   (`comment-size.allow`, `dead-functions.allow`, `trailing-conditional.allow`,

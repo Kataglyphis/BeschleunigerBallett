@@ -15,7 +15,7 @@ cmake_path(
 include("${_KATAGLYPHIS_ASSETS_ROOT}/third_party/ANTfrastructure/cmake/KataglyphisFetchData.cmake")
 
 # What the default scenes, the tests and the packages read; KATAGLYPHIS_FETCH_ALL_ASSETS takes every locked archive.
-set(KATAGLYPHIS_DEFAULT_ASSETS crytek-sponza Dinosaurs)
+set(KATAGLYPHIS_DEFAULT_ASSETS crytek-sponza Dinosaurs LanternMarket)
 
 function(kataglyphis_fetch_assets)
   set(_only "")

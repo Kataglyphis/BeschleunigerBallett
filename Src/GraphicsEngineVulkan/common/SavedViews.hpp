@@ -7,6 +7,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace Kataglyphis {
@@ -52,6 +53,9 @@ struct LoadedView
 // The view at `file#name`, the file's first without a name; a path, so a name in Windows' code page arrives whole.
 auto loadView(const std::filesystem::path &address) -> LoadedView;
 
+// The name a scene goes by in both renderers, UTF-8: the folder and the stem of its model file, empty without one.
+auto sceneName(const std::filesystem::path &modelFile) -> std::string;
+
 // The views of the scene on screen, one file a scene. A text it returns is empty when all went well, else why not.
 class ViewBook
 {
@@ -66,8 +70,8 @@ class ViewBook
     ViewBook &operator=(ViewBook &&) noexcept;
     ~ViewBook();
 
-    // Takes up the views of the scene of this name; an empty name has no file. Ends the flight.
-    auto openScene(const std::filesystem::path &name) -> std::string;
+    // Takes up the views of the scene that sceneName() calls so; an empty name has no file. Ends the flight.
+    auto openScene(std::string_view name) -> std::string;
     [[nodiscard]] auto views() const -> std::vector<SavedView>;
     // Saves what is on screen as another view, under the next free name.
     auto add(const ViewCamera &camera, const std::array<float, 3> &towardSun, ViewMode mode) -> std::string;

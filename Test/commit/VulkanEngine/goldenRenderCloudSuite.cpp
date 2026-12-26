@@ -270,7 +270,7 @@ TEST(GoldenRender, CloudsStopAtTracedGeometry)
     ScopedModelOverride rig(SHADOW_RIG_MODEL);
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
+    if (!harness.renderer->tracesRays()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
 
     auto &renderer_vars = harness.useForwardRaster();
     auto &scene_vars = harness.settings.scene;
@@ -744,7 +744,7 @@ TEST(GoldenRender, CloudsInFrontOfGeometryCoverItInEveryMode)
     ScopedModelOverride rig(SHADOW_RIG_MODEL);
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    const bool traced = harness.renderer->supportsHardwareRaytracing();
+    const bool traced = harness.renderer->tracesRays();
 
     auto &renderer_vars = harness.useForwardRaster();
     auto &scene_vars = harness.settings.scene;

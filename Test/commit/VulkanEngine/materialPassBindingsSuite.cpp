@@ -18,6 +18,7 @@ namespace {
 
 using Kataglyphis::countStageTextures;
 using Kataglyphis::fitsStage;
+using Kataglyphis::RayTraversal;
 using Kataglyphis::StageTextures;
 namespace Internals = Kataglyphis::VulkanRendererInternals;
 
@@ -85,12 +86,28 @@ TEST(MaterialPassBindingsUnit, OnlyTheTextureArraysLeaveTheSharedSet)
         EXPECT_EQ(found.size(), bindings.size()) << "a binding number is declared twice";
         return found;
     };
-    for (const bool ray_tracing : { false, true }) {
-        std::set<uint32_t> indexed = numbers(Internals::sharedRenderBindings(ray_tracing, true));
-        const std::set<uint32_t> draw_set = numbers(Internals::sharedRenderBindings(ray_tracing, false));
+    for (const RayTraversal traversal : { RayTraversal::None, RayTraversal::ComputeBvh, RayTraversal::Hardware }) {
+        std::set<uint32_t> indexed = numbers(Internals::sharedRenderBindings(traversal, true));
+        const std::set<uint32_t> draw_set = numbers(Internals::sharedRenderBindings(traversal, false));
         EXPECT_EQ(indexed.erase(static_cast<uint32_t>(TEXTURES_BINDING)), 1U);
         EXPECT_EQ(indexed.erase(static_cast<uint32_t>(SAMPLER_BINDING)), 1U);
         EXPECT_EQ(indexed, draw_set);
+    }
+}
+
+// raytrace.rgen.slang and raytrace.rchit.slang both declare them: the closest hit follows the camera ray's cone.
+TEST(MaterialPassBindingsUnit, TheRayStagesReadTheCameraAndTheScene)
+{
+    const auto stages = [](RayTraversal traversal, uint32_t number) {
+        for (const vk::DescriptorSetLayoutBinding &binding : Internals::sharedRenderBindings(traversal, true)) {
+            if (binding.binding == number) { return binding.stageFlags; }
+        }
+        return vk::ShaderStageFlags{};
+    };
+    const vk::ShaderStageFlags rays = vk::ShaderStageFlagBits::eRaygenKHR | vk::ShaderStageFlagBits::eClosestHitKHR;
+    for (const uint32_t number : { uint32_t{ globalUBO_BINDING }, uint32_t{ sceneUBO_BINDING } }) {
+        EXPECT_EQ(stages(RayTraversal::Hardware, number) & rays, rays) << "binding " << number;
+        EXPECT_FALSE(stages(RayTraversal::ComputeBvh, number) & rays) << "binding " << number;
     }
 }
 

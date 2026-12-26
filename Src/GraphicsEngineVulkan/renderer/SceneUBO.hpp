@@ -55,7 +55,7 @@ struct SceneUBO
     uvec4 lightTiles;
     // x: 1 while the clouds shadow the sun, so CLOUD_SHADOW_BINDING holds this frame's bake; yzw are filler.
     vec4 cloudShadow;
-    // x: the tangent of the sun's angular radius, 0 for a hard sun; yzw are filler.
+    // x: the tangent of the sun's angular radius, 0 for a hard sun; y, z: 1 while rays find the sun's, the sky's share.
     vec4 sunDisk;
     // The sunlit ground's radiance under a photo sky, 0 where the bake holds a ground; .w is filler.
     vec4 skyGround;

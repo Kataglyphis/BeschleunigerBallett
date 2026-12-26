@@ -6,6 +6,7 @@ module;
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
+#include "renderer/LevelOfDetail.hpp"
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
 #include "scene/MeshInstances.hpp"
 
@@ -26,7 +27,11 @@ struct MeshDrawStats
     unsigned int considered;
     /// The draws recorded for them.
     unsigned int calls;
+    std::uint64_t triangles;
 };
+
+/// Which of a mesh's slices `lod` draws where `placed` puts it, `worldBounds` around it; the whole one without a view.
+uint32_t levelOf(const std::optional<LodView> &lod, const Mesh &mesh, const glm::mat4 &placed, const AABB &worldBounds);
 
 /// One draw of a walk: a mesh at its model's matrix, or at `count` of its places in a row that wind alike.
 struct MeshDraw
@@ -40,36 +45,55 @@ struct MeshDraw
     uint32_t count = 1;
     // The places turn the mesh's winding over.
     bool mirrored = false;
+    // Which of its levels of detail, and what that is of the mesh's buffers.
+    uint32_t level = 0;
+    MeshSlice slice{};
 };
 
-/// The draws of one mesh whose whole box is in sight: `onDraw` runs once, or once per run of visible places.
+/// The draws of one mesh whose whole box is in sight: `onDraw` runs once, or once per run of visible places that `lod`
+/// gives one level.
 template<typename CullPredicate, typename OnDraw>
 void forEachMeshDraw(Mesh *mesh,
   const glm::mat4 &modelMatrix,
   uint32_t objectIndex,
   CullPredicate &&shouldCull,
-  OnDraw &&onDraw)
+  OnDraw &&onDraw,
+  const std::optional<LodView> &lod)
 {
-    const std::size_t places = mesh != nullptr ? mesh->getInstances().places.size() : 0;
+    if (mesh == nullptr) {
+        onDraw(MeshDraw{ .model = modelMatrix, .objectIndex = objectIndex, .mesh = nullptr });
+        return;
+    }
+    const std::size_t places = mesh->getInstances().places.size();
     if (places == 0) {
-        onDraw(MeshDraw{ .model = modelMatrix, .objectIndex = objectIndex, .mesh = mesh });
+        const uint32_t level =
+          lod.has_value() ? levelOf(lod, *mesh, modelMatrix, transformAABB(modelMatrix, mesh->getBounds())) : 0;
+        onDraw(MeshDraw{ .model = modelMatrix,
+          .objectIndex = objectIndex,
+          .mesh = mesh,
+          .level = level,
+          .slice = mesh->getSlice(level) });
         return;
     }
     const MeshInstances &instances = mesh->getInstances();
     forEachVisibleRun(
       places,
       instances.kept,
-      [&](std::size_t place) {
-          return !shouldCull(transformAABB(modelMatrix * instances.places[place], mesh->getOwnBounds()),
-            static_cast<const Mesh *>(mesh));
+      [&](std::size_t place) -> std::optional<uint32_t> {
+          const glm::mat4 placed = modelMatrix * instances.places[place];
+          const AABB box = transformAABB(placed, mesh->getOwnBounds());
+          if (shouldCull(box, static_cast<const Mesh *>(mesh))) { return std::nullopt; }
+          return levelOf(lod, *mesh, placed, box);
       },
-      [&](std::size_t first, std::size_t count) {
+      [&](std::size_t first, std::size_t count, uint32_t level) {
           onDraw(MeshDraw{ .model = modelMatrix,
             .objectIndex = objectIndex,
             .mesh = mesh,
             .instances = instances.rowsFrom(first),
             .count = static_cast<uint32_t>(count),
-            .mirrored = first >= instances.kept });
+            .mirrored = first >= instances.kept,
+            .level = level,
+            .slice = mesh->getSlice(level) });
       });
 }
 
@@ -81,10 +105,11 @@ void recordMeshPlaces(vk::CommandBuffer commandBuffer,
   uint32_t objectIndex,
   CullPredicate &&shouldCull,
   PerMeshSetup &&onMesh,
+  const std::optional<LodView> &lod,
   MeshDrawStats &stats)
 {
     bool bound = false;
-    forEachMeshDraw(mesh, modelMatrix, objectIndex, shouldCull, [&](const MeshDraw &draw) {
+    const auto record = [&](const MeshDraw &draw) {
         onMesh(draw);
         if (!bound) {
             const vk::Buffer vertex_buffer = mesh != nullptr ? mesh->getVertexBuffer() : vk::Buffer{};
@@ -94,10 +119,12 @@ void recordMeshPlaces(vk::CommandBuffer commandBuffer,
               mesh != nullptr ? mesh->getIndexBuffer() : vk::Buffer{}, 0, vk::IndexType::eUint32);
             bound = true;
         }
-        commandBuffer.drawIndexed(mesh != nullptr ? mesh->getIndexCount() : 0, draw.count, 0, 0, 0);
+        commandBuffer.drawIndexed(draw.slice.indexCount, draw.count, draw.slice.firstIndex, 0, 0);
         stats.drawn += draw.count;
         ++stats.calls;
-    });
+        stats.triangles += std::uint64_t{ draw.slice.indexCount / 3U } * draw.count;
+    };
+    forEachMeshDraw(mesh, modelMatrix, objectIndex, shouldCull, record, lod);
 }
 
 /// The per-frame model x mesh draw walk, shared by every pass that iterates
@@ -127,15 +154,17 @@ void recordMeshPlaces(vk::CommandBuffer commandBuffer,
 /// `mesh` passed to `shouldCull`'s bounds and to `onMesh` may be null (a
 /// findMesh() miss); the shared walk treats a null mesh as an empty draw
 /// (unknown bounds, zero-size vertex/index buffers) rather than skipping it,
-/// matching the callers' former inline behaviour.
+/// matching the callers' former inline behaviour. Without `lod`, as in the
+/// shadow maps, every mesh is drawn whole.
 template<typename PerModelSetup, typename CullPredicate, typename PerMeshSetup>
 MeshDrawStats walkSceneMeshes(vk::CommandBuffer commandBuffer,
   Kataglyphis::Scene *scene,
   PerModelSetup &&onModel,
   CullPredicate &&shouldCull,
-  PerMeshSetup &&onMesh)
+  PerMeshSetup &&onMesh,
+  const std::optional<LodView> &lod = std::nullopt)
 {
-    MeshDrawStats stats{ 0, 0, 0 };
+    MeshDrawStats stats{ 0, 0, 0, 0 };
 
     // object descriptions are flattened one-per-mesh across all models
     // (Scene::add_model), so objectIndex is the running FLAT mesh index, not
@@ -160,12 +189,15 @@ MeshDrawStats walkSceneMeshes(vk::CommandBuffer commandBuffer,
             stats.considered += places == 0 ? 1U : static_cast<unsigned int>(places);
 
             if (shouldCull(transformAABB(model_matrix, meshBounds), static_cast<const Mesh *>(mesh))) { continue; }
-            recordMeshPlaces(commandBuffer, mesh, model_matrix, object_index, shouldCull, onMesh, stats);
+            recordMeshPlaces(commandBuffer, mesh, model_matrix, object_index, shouldCull, onMesh, lod, stats);
         }
     }
 
     return stats;
 }
+
+/// Which of the meshes that are not BLEND recordSceneMeshDraws draws: all, or those deferred lights forward.
+enum class MeshChoice : std::uint8_t { All, Layered };
 
 /// The winding a model's front faces have on the screen, before a mesh's places or its pose reverse it.
 vk::FrontFace modelFrontFace(const glm::mat4 &modelMatrix);
@@ -197,6 +229,7 @@ void recordMeshDraws(vk::CommandBuffer commandBuffer,
   const glm::mat4 &modelMatrix,
   uint32_t objectIndex,
   const std::optional<FrustumPlanes> &cameraFrustum,
+  const std::optional<LodView> &lod,
   PushConstantRasterizer &pushConstant,
   MeshDrawStats &stats);
 
@@ -218,7 +251,15 @@ MeshDrawStats recordSceneMeshDraws(vk::CommandBuffer commandBuffer,
   vk::ShaderStageFlags pushConstantStages,
   Kataglyphis::Scene *scene,
   const std::optional<FrustumPlanes> &cameraFrustum,
-  PushConstantRasterizer &pushConstant);
+  const std::optional<LodView> &lod,
+  PushConstantRasterizer &pushConstant,
+  MeshChoice choice = MeshChoice::All);
+
+/// Whether MeshChoice::Layered would draw anything, wherever the camera looks.
+bool sceneHasLayeredMesh(Kataglyphis::Scene *scene);
+
+/// Whether a glTF BLEND mesh is in the scene, wherever the camera looks.
+bool sceneHasBlendedMesh(Kataglyphis::Scene *scene);
 
 /// One glTF BLEND mesh the camera sees, or one place of a shared one, keyed for the back-to-front sort.
 struct BlendDraw
@@ -231,18 +272,21 @@ struct BlendDraw
     float distanceSquared;
     // Which of a shared mesh's places; each is a draw of its own, since others may lie between two of them.
     uint32_t place = 0;
+    MeshSlice slice{};
 };
 
 /// Farthest first; equal distances keep the scene order, so a frame never flickers between two orders.
 void sortBackToFront(std::vector<BlendDraw> &draws);
 
 /// The scene's BLEND meshes the camera frustum keeps, sorted back to front from `eye`.
-std::vector<BlendDraw>
-  collectBlendDraws(Kataglyphis::Scene *scene, const std::optional<FrustumPlanes> &cameraFrustum, const glm::vec3 &eye);
+std::vector<BlendDraw> collectBlendDraws(Kataglyphis::Scene *scene,
+  const std::optional<FrustumPlanes> &cameraFrustum,
+  const std::optional<LodView> &lod,
+  const glm::vec3 &eye);
 
-/// Draws `draws` in order with recordSceneMeshDraws' push constants and dynamic culling; returns the draw count.
+/// Draws `draws` in order with recordSceneMeshDraws' push constants and dynamic culling; returns what it drew.
 /// The caller binds the transparent pipeline: blending on, depth test on, depth writes off.
-unsigned int recordBlendDraws(vk::CommandBuffer commandBuffer,
+MeshDrawStats recordBlendDraws(vk::CommandBuffer commandBuffer,
   vk::PipelineLayout pipelineLayout,
   vk::ShaderStageFlags pushConstantStages,
   Kataglyphis::Scene *scene,

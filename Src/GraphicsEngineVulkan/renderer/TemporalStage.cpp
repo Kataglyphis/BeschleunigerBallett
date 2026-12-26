@@ -46,6 +46,8 @@ constexpr uint32_t kUniformsBinding = 3;
 constexpr uint32_t kExposureBinding = 4;
 constexpr uint32_t kCloudBinding = 5;
 constexpr uint32_t kMotionBinding = 6;
+// Alone in its set 1.
+constexpr uint32_t kSamplesBinding = 0;
 constexpr vk::DeviceSize kExposureBytes = 2 * sizeof(float);
 
 constexpr vk::PipelineStageFlags2 kFragment = vk::PipelineStageFlagBits2::eFragmentShader;
@@ -85,7 +87,9 @@ void Kataglyphis::VulkanRendererInternals::TemporalStage::createSets(uint32_t sw
       .addBinding(kExposureBinding, vk::DescriptorType::eStorageBuffer, 1, fragment)
       .addBinding(kCloudBinding, vk::DescriptorType::eSampledImage, 1, fragment)
       .addBinding(kMotionBinding, vk::DescriptorType::eSampledImage, 1, fragment);
-    if (!descriptors.create(device, "temporal", swapchainImages)) {
+    sampleDescriptors.addBinding(kSamplesBinding, vk::DescriptorType::eSampledImage, 1, fragment);
+    if (!descriptors.create(device, "temporal", swapchainImages)
+        || !sampleDescriptors.create(device, "temporal samples", swapchainImages)) {
         spdlog::error("Failed to create the temporal descriptor resources!");
     }
 }
@@ -93,6 +97,7 @@ void Kataglyphis::VulkanRendererInternals::TemporalStage::createSets(uint32_t sw
 void Kataglyphis::VulkanRendererInternals::TemporalStage::releaseSets()
 {
     descriptors.cleanUp();
+    sampleDescriptors.cleanUp();
     uniforms.clear();
 }
 
@@ -155,7 +160,7 @@ void Kataglyphis::VulkanRendererInternals::TemporalStage::createPipelines()
     const std::string slang_spv_dir = "Resources/ShadersSlang/build/spirv/";
     const std::string vertex = slang_spv_dir + "post/post.vs_main.spv";
 
-    const std::array<vk::DescriptorSetLayout, 1> layouts = { descriptors.getLayout() };
+    const std::array<vk::DescriptorSetLayout, 2> layouts = { descriptors.getLayout(), sampleDescriptors.getLayout() };
     const vk::PipelineLayoutCreateInfo layout_info = buildPipelineLayoutCreateInfo(layouts);
     pipelineLayout = vkCheck(
       device->getLogicalDevice().createPipelineLayout(layout_info), "Failed to create the temporal pipeline layout!");
@@ -178,22 +183,24 @@ void Kataglyphis::VulkanRendererInternals::TemporalStage::createPipelines()
     };
     scenePipeline = build(slang_spv_dir + "taa/taa.fs_main.spv", "temporal");
     cloudedPipeline = build(slang_spv_dir + "taa/taa.fs_clouds.spv", "temporal clouds");
+    samplesPipeline = build(slang_spv_dir + "taa/taa.fs_samples.spv", "temporal samples");
+    cloudedSamplesPipeline = build(slang_spv_dir + "taa/taa.fs_clouds_samples.spv", "temporal clouds, samples");
 }
 
 void Kataglyphis::VulkanRendererInternals::TemporalStage::destroyPipelines()
 {
-    // The two share one layout, which goes with the last.
+    // They share one layout, which goes with the last.
     vk::PipelineLayout shared_elsewhere{};
     const vk::Device logical = device->getLogicalDevice();
-    Kataglyphis::destroyPipelineAndLayout(logical, scenePipeline, shared_elsewhere);
+    for (vk::Pipeline *pipeline : { &scenePipeline, &samplesPipeline, &cloudedSamplesPipeline }) {
+        Kataglyphis::destroyPipelineAndLayout(logical, *pipeline, shared_elsewhere);
+    }
     Kataglyphis::destroyPipelineAndLayout(logical, cloudedPipeline, pipelineLayout);
 }
 
 void Kataglyphis::VulkanRendererInternals::TemporalStage::shaderHotReload()
 {
-    vk::PipelineLayout shared_elsewhere{};
-    Kataglyphis::destroyPipelineAndLayout(device->getLogicalDevice(), scenePipeline, shared_elsewhere);
-    Kataglyphis::destroyPipelineAndLayout(device->getLogicalDevice(), cloudedPipeline, pipelineLayout);
+    destroyPipelines();
     createPipelines();
     // Every pass may draw the scene otherwise now.
     restart();
@@ -232,7 +239,7 @@ void Kataglyphis::VulkanRendererInternals::TemporalStage::recordCommands(vk::Com
     // A picture without a history, or one that stands still, asks for no motion.
     std::vector<MovedDraw> moved;
     if (values.mean.x > 0.0F && !unchanged) {
-        moved = collectMovedDraws(meshes.scene, mean.placements, meshes.posed, meshes.frustum);
+        moved = collectMovedDraws(meshes.scene, mean.placements, meshes.posed, meshes.frustum, meshes.lod);
     }
     mean.placements = modelPlacements(meshes.scene);
     const MotionUniforms motion_frame{ .view_proj = meshes.viewProjection,
@@ -265,9 +272,18 @@ void Kataglyphis::VulkanRendererInternals::TemporalStage::recordCommands(vk::Com
     commandBuffer.beginRendering(
       buildRenderingInfo(mean.extent, std::span<const vk::RenderingAttachmentInfo>(&attachment, 1), nullptr));
     setFullExtentViewportAndScissor(commandBuffer, mean.extent);
-    commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, pictures.clouded ? cloudedPipeline : scenePipeline);
-    commandBuffer.bindDescriptorSets(
-      vk::PipelineBindPoint::eGraphics, pipelineLayout, 0, 1, &descriptors.sets()[imageIndex], 0, nullptr);
+    std::vector<vk::DescriptorSet> sets = { descriptors.sets()[imageIndex] };
+    if (pictures.samplesView) {
+        sampleDescriptors.writeImage(
+          imageIndex, kSamplesBinding, pictures.samplesView, vk::ImageLayout::eShaderReadOnlyOptimal);
+        sets.push_back(sampleDescriptors.sets()[imageIndex]);
+        commandBuffer.bindPipeline(
+          vk::PipelineBindPoint::eGraphics, pictures.clouded ? cloudedSamplesPipeline : samplesPipeline);
+    } else {
+        commandBuffer.bindPipeline(
+          vk::PipelineBindPoint::eGraphics, pictures.clouded ? cloudedPipeline : scenePipeline);
+    }
+    commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pipelineLayout, 0, sets, nullptr);
     commandBuffer.draw(3, 1, 0, 0);
     commandBuffer.endRendering();
 

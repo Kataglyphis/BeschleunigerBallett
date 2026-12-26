@@ -93,6 +93,8 @@ bool ModelAnimator::writeWeights(std::span<PoseWeight> weights) const
       rust::Slice<ox::PoseWeight>(reinterpret_cast<ox::PoseWeight *>(weights.data()), weights.size()));
 }
 
+void ModelAnimator::movePosed(ox::TraceMesh &mesh) const { mesh.follow_pose(*animator->state); }
+
 std::vector<MeshPose> ModelAnimator::meshPoses() const
 {
     std::vector<MeshPose> poses;

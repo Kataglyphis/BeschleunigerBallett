@@ -69,14 +69,6 @@ std::optional<std::size_t> indexOf(ox::QualityPreset preset)
 // A negative count from a config is no preset's, and must not wrap to one.
 std::uint32_t count(int value) { return value < 0 ? UINT32_MAX : static_cast<std::uint32_t>(value); }
 
-std::optional<int> shadowResolutionIndex(std::uint32_t resolution)
-{
-    for (int index = 0; index < kShadowMapResolutionCount; ++index) {
-        if (kShadowMapResolutions[index] == resolution) { return index; }
-    }
-    return std::nullopt;
-}
-
 ox::QualityKnobs knobsOf(const FrontendShared::GUIRendererSharedVars &renderer, const GUISceneSharedVars &scene)
 {
     const bool in_range = scene.shadow_map_res_index >= 0 && scene.shadow_map_res_index < kShadowMapResolutionCount;

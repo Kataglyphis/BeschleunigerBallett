@@ -44,6 +44,29 @@ std::filesystem::path at(const std::filesystem::path &file, const char *name)
 
 }// namespace
 
+// The cases of the Rust app's own test, by the function it calls: both renderers look for a scene's views in one file.
+TEST(SavedViewsUnit, ASceneHasTheNameThatTheRustAppGivesIt)
+{
+    using Kataglyphis::sceneName;
+    EXPECT_EQ(sceneName("Models/Sponza/Sponza.gltf"), "Sponza/Sponza");
+    EXPECT_EQ(sceneName("Models/plane.obj"), "Models/plane") << "directly in the library's folder";
+    EXPECT_EQ(sceneName("Models/A/B/c.gltf"), "B/c") << "nested deeper";
+    EXPECT_EQ(sceneName("/tmp/some folder/The Arena.v2.glb"), "some folder/The Arena.v2") << "outside the library";
+    EXPECT_EQ(sceneName("C:\\scenes\\arena.obj"), "scenes/arena") << "with Windows' separators";
+    EXPECT_EQ(sceneName(std::filesystem::path(u8"Models/B\u00E4ume/linde.gltf")), "B\xC3\xA4ume/linde") << "UTF-8";
+    EXPECT_EQ(sceneName(""), "") << "no scene, no name";
+
+    // A file's place does not matter, so what one renderer opens from its library the other may open by its path.
+    const ScopedTempDir dir("scene-names");
+    ViewBook listed(dir.path());
+    EXPECT_EQ(listed.openScene(sceneName("Models/A/B/c.gltf")), "");
+    EXPECT_EQ(listed.add(kGate, kSun, ViewMode::Forward), "");
+    ViewBook opened(dir.path());
+    EXPECT_EQ(opened.openScene(sceneName("/home/someone/Models/A/B/c.gltf")), "");
+    EXPECT_EQ(opened.views(), listed.views());
+    EXPECT_EQ(opened.views().size(), 1U);
+}
+
 TEST(SavedViewsUnit, AViewIsReadBackByItsAddressAndInTheNextRun)
 {
     const ScopedTempDir dir("saved-views");

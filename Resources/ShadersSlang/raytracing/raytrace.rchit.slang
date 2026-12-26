@@ -1,61 +1,40 @@
+import camera_ray;
 import scene_types;
 import rt_types;
-import ambient_maps;
-import brdf;
-import cloud_shadow_map;
-import noise;
 import path_integrator;
-import punctual_light;
-import punctual_lights;
-import sun_disk;
-import surface_lighting;
-import trace_constants;
+import ray_traced;
+import ray_traversal;
 import traced_hit;
 
 // No twins: a device without non-uniform indexing gets no ray tracing (VulkanDevice.cpp).
 export static const bool kUniformTextureIndex = false;
 export static const bool kDrawTextureSet = false;
 
+[vk::binding(globalUBO_BINDING, 0)] ConstantBuffer<GlobalUBO> globalUBO;
 [vk::binding(sceneUBO_BINDING, 0)] ConstantBuffer<SceneUBO> sceneUBO;
 
 [vk::binding(TLAS_BINDING, 1)] RaytracingAccelerationStructure TLAS;
 
-[[vk::push_constant]] PushConstantRaytracing pc_ray;
-
-// A shadow ray towards `direction`; true when anything lies within `tMax`. The shadow miss clears the payload.
-bool occluded(float3 origin, float3 direction, float tMax)
+// The pipeline's own shadow rays. The shadow miss clears the payload.
+struct PipelineShadowRays : IShadowRays
 {
-    RayDesc shadowRay;
-    shadowRay.Origin = origin;
-    shadowRay.Direction = direction;
-    shadowRay.TMin = TRACE_TMIN;
-    shadowRay.TMax = tMax;
-    bool shadowed = true;
-    TraceRay(TLAS,
-        RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_CLOSEST_HIT_SHADER,
-        0xFFu,
-        0u, 0u, 1u,   // sbt offset, stride, miss index (shadow miss)
-        shadowRay,
-        shadowed);
-    return shadowed;
-}
-
-// The share of the sun's disk `origin` sees, as in traced.slang: one ray for a hard sun, else five, more if they split.
-float sun_share(float3 origin, float3 l)
-{
-    float tanRadius = sceneUBO.sunDisk.x;
-    uint rays = sun_ray_count(tanRadius);
-    float turn = (float(bayer_rank(DispatchRaysIndex().xy)) + 0.5) / 64.0;
-    uint traced = 0u;
-    uint lit = 0u;
-    while (traced < rays && !sun_rays_agree(traced, lit))
+    bool any_hit(TracedSegment segment)
     {
-        float3 towards = tanRadius > 0.0 ? sun_disk_direction(l, tanRadius, sun_ray_point(traced, turn)) : l;
-        lit += occluded(origin, towards, TRACE_TMAX) ? 0u : 1u;
-        traced++;
+        RayDesc shadowRay;
+        shadowRay.Origin = segment.origin;
+        shadowRay.Direction = segment.direction;
+        shadowRay.TMin = segment.tmin;
+        shadowRay.TMax = segment.tmax;
+        bool shadowed = true;
+        TraceRay(TLAS,
+            RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_CLOSEST_HIT_SHADER,
+            0xFFu,
+            0u, 0u, 1u,   // sbt offset, stride, miss index (shadow miss)
+            shadowRay,
+            shadowed);
+        return shadowed;
     }
-    return float(lit) / float(traced);
-}
+};
 
 [shader("closesthit")]
 void rchit_main(
@@ -63,62 +42,25 @@ void rchit_main(
     in BuiltInTriangleIntersectionAttributes attribs)
 {
     // InstanceID() is the model's first-mesh index (ASManager::createTLAS); GeometryIndex() the mesh within it.
-    TracedSurface s = traced_surface(InstanceID() + GeometryIndex(), PrimitiveIndex(), attribs.barycentrics,
-        ObjectToWorld3x4(), WorldToObject3x4(), HitKind() == HIT_KIND_TRIANGLE_FRONT_FACE, WorldRayDirection());
+    RayHit hit;
+    hit.object = InstanceID() + GeometryIndex();
+    hit.place = InstanceIndex();
+    hit.primitive = PrimitiveIndex();
+    hit.barycentrics = attribs.barycentrics;
+    hit.distance = RayTCurrent();
+    hit.object_to_world = ObjectToWorld3x4();
+    hit.world_to_object = WorldToObject3x4();
+    hit.front_face = HitKind() == HIT_KIND_TRIANGLE_FRONT_FACE;
+    float2 middle = float2(DispatchRaysIndex().xy) + 0.5;
+    float2 size = float2(DispatchRaysDimensions().xy);
+    // rgen's ray, whose length the hit has overwritten.
+    CameraRay camera = camera_ray_through_pixel(clip_to_world(globalUBO), middle, size);
+    TracedSurface s = traced_surface(hit, WorldRayDirection(), ray_traced_cone(globalUBO, sceneUBO, camera, middle, size));
 
     // The clouds' depth needs every primary hit's distance, an unlit one's too.
-    payload.hit_t = RayTCurrent();
+    payload.hit_t = hit.distance;
     payload.is_hit = 1.0;
-
-    // KHR_materials_unlit: return before any lighting or shadow ray.
-    if (s.unlit)
-    {
-        payload.hit_value = s.albedo;
-        return;
-    }
-
-    float3 V = -WorldRayDirection();
-    float3 N = s.normal;
-    // Shadow rays leave the triangle's own plane, as the path tracer's do.
-    float3 shadowOrigin = s.position + s.face_normal * TRACE_SURFACE_OFFSET;
-    float3 L = normalize(-sceneUBO.dirLight.direction.xyz);
-    float4 reflectance = hit_reflectance(s);
-    // The fit once per hit, not once per light: the sun, every punctual light and the ambient share it.
-    float2 energy = ggx_energy(dot(N, V), s.roughness);
-
-    payload.hit_value = float3(0.0);
-    if (dot(N, L) > 0.0)
-    {
-        // The clouds dim the sun at full strength, as the path tracer's sun_transmittance does.
-        float3 sun = sceneUBO.dirLight.color.rgb * sceneUBO.dirLight.color.w
-          * scene_cloud_transmittance(sceneUBO, s.position);
-        // The disk's middle lights the surface; its points only decide how much of it, if it has any light, is seen.
-        if (any(sun > 0.0))
-        {
-            payload.hit_value += sun_share(shadowOrigin, L)
-              * brdf_direct(N, V, L, s.albedo, s.metallic, s.roughness, reflectance, sun, energy);
-        }
-    }
-
-    // Each punctual light with its own shadow ray, which stops short of the light.
-    uint punctualCount = punctual_light_count();
-    for (uint i = 0u; i < punctualCount; i++)
-    {
-        PunctualLight light = fetch_punctual_light(i);
-        PunctualIncidence incidence = punctual_incidence(light, s.position);
-        if (incidence.attenuation <= 0.0 || dot(N, incidence.l) <= 0.0)
-            continue;
-        if (occluded(shadowOrigin, incidence.l, incidence.distance * TRACE_LIGHT_SPAN))
-            continue;
-        payload.hit_value += brdf_direct(N, V, incidence.l, s.albedo, s.metallic, s.roughness, reflectance,
-            light.radiance * incidence.attenuation, energy);
-    }
-
-    // As the raster passes add it: the sky lights what the sun cannot reach, as far as occlusion and the clouds let it.
-    float skyAmbient = sceneUBO.dirLight.direction.w * s.occlusion * scene_cloud_ambient(sceneUBO, s.position, N);
-    payload.hit_value += skyAmbient * scene_sky_ambient(sceneUBO, s.position, N, V, s.albedo, s.metallic,
-        s.roughness, reflectance, energy);
-
-    // Emissive is added after shadowing: emitted light is not shadowed.
-    payload.hit_value += s.emissive;
+    payload.coverage = s.coverage;
+    PipelineShadowRays rays;
+    payload.hit_value = ray_traced_light(rays, sceneUBO, s, WorldRayDirection(), DispatchRaysIndex().xy);
 }

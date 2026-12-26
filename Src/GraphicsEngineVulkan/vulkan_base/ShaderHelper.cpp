@@ -14,7 +14,6 @@ module;
 #include "common/PipelineLayoutHelper.hpp"
 #include "common/ShaderStageHelper.hpp"
 #include "common/Utilities.hpp"
-#include "spdlog/spdlog.h"
 
 module kataglyphis.vulkan.shader_helper;
 
@@ -22,6 +21,7 @@ import kataglyphis.vulkan.debug;
 import kataglyphis.vulkan.device;
 import kataglyphis.shared.util.file_reader;
 import kataglyphis.shared.util.resource_paths;
+import kataglyphis.shared.util.utf8_path;
 
 namespace {
 
@@ -39,9 +39,8 @@ auto createShaderModuleFromBytes(const std::shared_ptr<Kataglyphis::VulkanDevice
     const vk::Result result =
       device->getLogicalDevice().createShaderModule(&shader_module_create_info, nullptr, &shader_module);
     if (result != vk::Result::eSuccess) {
-        spdlog::default_logger_raw()->log(spdlog::level::critical,
+        Kataglyphis::vkFail(
           std::string("Failed to create shader module (result ") + std::to_string(static_cast<int>(result)) + ")");
-        std::abort();
     }
 
     return shader_module;
@@ -67,12 +66,12 @@ auto Kataglyphis::validateSpirvBlob(std::span<const char> code) -> bool
     return magic == kSpirvMagic;
 }
 
-auto Kataglyphis::resolveSpirvPath(const std::string &spvPath) -> std::string
+auto Kataglyphis::resolveSpirvPath(const std::string &spvPath) -> std::filesystem::path
 {
     // The callers name paths below the install root; a relative one read from the cwd broke the 1.7.0 MSI.
     if (std::filesystem::path(spvPath).is_relative()) {
         if (const auto installed = Kataglyphis::Shared::resolveInstalledPath(spvPath); installed.has_value()) {
-            return installed->string();
+            return *installed;
         }
     }
     return spvPath;
@@ -81,17 +80,15 @@ auto Kataglyphis::resolveSpirvPath(const std::string &spvPath) -> std::string
 auto Kataglyphis::loadSpirvShaderModule(const std::shared_ptr<VulkanDevice> &device, const std::string &spvPath)
   -> vk::ShaderModule
 {
-    const std::string path = resolveSpirvPath(spvPath);
+    const std::filesystem::path path = resolveSpirvPath(spvPath);
 
     // No missing-file log: the check below logs critical with a better message and aborts.
     const std::vector<char> code = Kataglyphis::Shared::readBinaryFile(path);
 
     if (!validateSpirvBlob(code)) {
-        spdlog::default_logger_raw()->log(spdlog::level::critical,
-          std::string("Invalid or missing SPIR-V shader blob at '") + path
-            + "' (searched beside the executable, then above the working directory) - run "
-              "scripts/windows/Build-SlangShaders.ps1 (or the Linux .sh) to (re)compile shaders.");
-        std::abort();
+        vkFail(std::string("Invalid or missing SPIR-V shader blob at '") + Kataglyphis::Shared::utf8PathText(path)
+               + "' (searched beside the executable, then above the working directory) - run "
+                 "scripts/windows/Build-SlangShaders.ps1 (or the Linux .sh) to (re)compile shaders.");
     }
 
     const vk::ShaderModule shader_module = createShaderModuleFromBytes(device, code);

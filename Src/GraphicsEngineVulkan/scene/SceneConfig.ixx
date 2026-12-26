@@ -25,8 +25,6 @@ void removeModelRowForTesting(std::string_view path);
 std::string libraryRowTooltip(std::string_view path, std::string_view credit, bool loaded);
 // A display name without the shared Models/ prefix; its suffix, so .data() stays null-terminated.
 std::string_view belowModelsFolder(std::string_view displayName);
-// The scene's model as the editor and its view file name it: library row `row`, else the stem of the unlisted `path`.
-std::string_view shownModelName(int row, std::string_view path);
 std::string resolveModelPath(const std::string &relativeModelPath);
 std::string_view defaultModelRelativePath();
 // The library row holding relativePath, or -1 when none does: nothing loaded, or a path the scan does not list.

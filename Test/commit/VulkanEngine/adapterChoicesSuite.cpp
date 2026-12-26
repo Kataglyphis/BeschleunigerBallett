@@ -1,4 +1,4 @@
-// The adapter choice, the restart's arguments and the unusable reasons, on adapter.rs's own cases where it has them.
+// The adapter rows and choice through the bridge, the restart's arguments on adapter.rs's cases, the unusable reasons.
 
 #include <gtest/gtest.h>
 
@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <vulkan/vulkan.hpp>
@@ -21,28 +22,29 @@ using Kataglyphis::AdapterClass;
 using Kataglyphis::AdapterEntry;
 using Kataglyphis::GpuSelectionMode;
 
-AdapterEntry adapter(const char *entryLabel, vk::PhysicalDeviceType type, bool usable = true)
+AdapterEntry adapter(const char *label, vk::PhysicalDeviceType type, bool usable = true, const char *pciBusId = "")
 {
     vk::PhysicalDeviceProperties properties{};
     properties.deviceType = type;
     properties.limits.maxImageDimension2D = 16384;
-    return AdapterEntry{ .label = entryLabel,
-        .entryLabel = entryLabel,
+    return AdapterEntry{ .label = label,
+        .entryLabel = {},
+        .pciBusId = pciBusId,
         .type = Kataglyphis::adapterClassOf(type),
         .score = Kataglyphis::scorePhysicalDevice(properties),
         .unusableReason = usable ? "" : "no dynamicRendering" };
 }
 
-// adapter.rs's laptop(): the user's laptop as wgpu lists it on Windows, with a CPU rasterizer first.
+// A laptop with a CPU rasterizer first and two external GPUs last.
 std::vector<AdapterEntry> laptop(std::array<bool, 5> usable = { true, true, true, true, true })
 {
     using T = vk::PhysicalDeviceType;
     return {
-        adapter("Microsoft Basic Render Driver (Direct3D 12)", T::eCpu, usable[0]),
-        adapter("Intel(R) UHD Graphics (Vulkan)", T::eIntegratedGpu, usable[1]),
-        adapter("NVIDIA RTX 2000 Ada Generation Laptop GPU (Vulkan)", T::eDiscreteGpu, usable[2]),
-        adapter("Intel(R) UHD Graphics (Direct3D 12)", T::eIntegratedGpu, usable[3]),
-        adapter("NVIDIA RTX 2000 Ada Generation Laptop GPU (Direct3D 12)", T::eDiscreteGpu, usable[4]),
+        adapter("Microsoft Basic Render Driver", T::eCpu, usable[0]),
+        adapter("Intel(R) UHD Graphics", T::eIntegratedGpu, usable[1]),
+        adapter("NVIDIA RTX 2000 Ada Generation Laptop GPU", T::eDiscreteGpu, usable[2]),
+        adapter("AMD Radeon(TM) Graphics", T::eIntegratedGpu, usable[3]),
+        adapter("Intel(R) Arc(TM) A770 Graphics", T::eDiscreteGpu, usable[4]),
     };
 }
 
@@ -103,15 +105,15 @@ TEST(AdapterChoicesUnit, TheAutomaticChoicePrefersDiscreteAndNeverACpuWhileHardw
     EXPECT_EQ(chosenIndex(laptop({ false, false, false, false, false })), std::nullopt);
 }
 
+// Rust's rule through the bridge; its own cases are adapter_list.rs's.
 TEST(AdapterChoicesUnit, ARequestMatchesPartOfTheEntryLabelIgnoringCase)
 {
     const std::vector<AdapterEntry> adapters = laptop();
     EXPECT_EQ(pick(adapters, "uhd"), AdapterChoice{ .index = 1 });
     EXPECT_EQ(pick(adapters, "  UHD ").index, 1U) << "the request is trimmed";
-    EXPECT_EQ(pick(adapters, "Intel(R) UHD Graphics (Direct3D 12)").index, 3U);
-    EXPECT_EQ(pick(adapters, "nvidia rtx 2000 ada generation laptop gpu (direct3d 12)").index, 4U);
+    EXPECT_EQ(pick(adapters, "amd radeon(tm) graphics (vulkan)").index, 3U);
     EXPECT_EQ(pick(adapters, "basic render").index, 0U) << "an explicit request may name a CPU adapter";
-    EXPECT_EQ(pick(adapters, "radeon"), (AdapterChoice{ .index = 2, .unmatchedRequest = true }));
+    EXPECT_EQ(pick(adapters, "geforce"), (AdapterChoice{ .index = 2, .unmatchedRequest = true }));
     EXPECT_EQ(pick(laptop({ true, true, false, true, false }), "nvidia"),
       (AdapterChoice{ .index = 1, .unmatchedRequest = true }))
       << "an unusable adapter is never chosen, even by name";
@@ -122,7 +124,7 @@ TEST(AdapterChoicesUnit, ANameGoesBeforeTheGpuModeWhichDecidesWhenNoneMatches)
     const std::vector<AdapterEntry> adapters = laptop();
     EXPECT_EQ(pick(adapters, "uhd", GpuSelectionMode::Dedicated), AdapterChoice{ .index = 1 });
     EXPECT_EQ(
-      pick(adapters, "radeon", GpuSelectionMode::Integrated), (AdapterChoice{ .index = 1, .unmatchedRequest = true }));
+      pick(adapters, "geforce", GpuSelectionMode::Integrated), (AdapterChoice{ .index = 1, .unmatchedRequest = true }));
     const std::optional<AdapterChoice> no_discrete =
       Kataglyphis::chooseAdapter(laptop({ true, true, false, true, false }), std::nullopt, GpuSelectionMode::Dedicated);
     EXPECT_EQ(no_discrete, (AdapterChoice{ .index = 1, .unmatchedMode = true }));
@@ -172,38 +174,40 @@ TEST(AdapterChoicesUnit, ARelaunchPutsTheAdapterBeforeTheFlagTerminator)
       (std::vector<std::string>{ "--gpu=integrated", "--adapter", "uhd", "--", "scene.glb" }));
 }
 
-// adapter.rs's twin case: two identical GPUs, which the list and a relaunch tell apart by their order.
-TEST(AdapterChoicesUnit, TwinAdaptersAreNumberedAndARelaunchFindsTheOneItNamed)
+// Two identical GPUs, which the driver lists the other way round after the restart.
+TEST(AdapterChoicesUnit, ARelaunchOnATwinFindsItsCardInAnyOrder)
 {
     using T = vk::PhysicalDeviceType;
-    const std::vector<std::string> labels = { "Intel(R) UHD Graphics (Vulkan)",
-        "NVIDIA GeForce RTX 4090 (Vulkan)",
-        "NVIDIA GeForce RTX 4090 (Vulkan)",
-        "NVIDIA GeForce RTX 4090 (Direct3D 12)" };
-    const std::vector<std::string> entries = Kataglyphis::distinguishAdapterEntries(labels);
-    EXPECT_EQ(entries,
-      (std::vector<std::string>{ "Intel(R) UHD Graphics (Vulkan)",
-        "NVIDIA GeForce RTX 4090 (Vulkan) #1",
-        "NVIDIA GeForce RTX 4090 (Vulkan) #2",
-        "NVIDIA GeForce RTX 4090 (Direct3D 12)" }));
-    std::vector<AdapterEntry> adapters;
-    for (std::size_t row = 0; row < entries.size(); ++row) {
-        adapters.push_back(adapter(entries[row].c_str(), row == 0 ? T::eIntegratedGpu : T::eDiscreteGpu));
-    }
-    for (std::size_t row = 0; row < entries.size(); ++row) {
-        EXPECT_EQ(pick(adapters, entries[row].c_str()).index, row) << entries[row];
-    }
-    EXPECT_EQ(pick(adapters, "rtx 4090 (vulkan)").index, 1U) << "a part of both twins takes the first";
+    std::vector<AdapterEntry> adapters = { adapter("Intel(R) UHD Graphics", T::eIntegratedGpu, true, "0000:00:02.0"),
+        adapter("NVIDIA GeForce RTX 4090", T::eDiscreteGpu, true, "0000:01:00.0"),
+        adapter("NVIDIA GeForce RTX 4090", T::eDiscreteGpu, true, "0000:41:00.0") };
+    Kataglyphis::nameAdapterEntries(adapters);
+    EXPECT_EQ(adapters[0].entryLabel, "Intel(R) UHD Graphics (Vulkan)");
+    EXPECT_EQ(adapters[0].relaunchName, adapters[0].entryLabel) << "a card of its own keeps its readable name";
+    EXPECT_EQ(adapters[1].entryLabel, "NVIDIA GeForce RTX 4090 (Vulkan) #1");
+    EXPECT_EQ(adapters[2].entryLabel, "NVIDIA GeForce RTX 4090 (Vulkan) #2");
+    const std::string right = adapters[2].relaunchName;
+    EXPECT_EQ(right, "NVIDIA GeForce RTX 4090 (Vulkan) [0000:41:00.0]");
+
+    std::swap(adapters[1], adapters[2]);
+    EXPECT_EQ(pick(adapters, right.c_str()), AdapterChoice{ .index = 1 });
+    EXPECT_EQ(pick(adapters, "NVIDIA GeForce RTX 4090 (Vulkan) #2").index, 2U) << "an old name counts as listed";
+    adapters.erase(adapters.begin() + 1);
+    EXPECT_EQ(pick(adapters, right.c_str()), (AdapterChoice{ .index = 1, .standIn = true }));
+    EXPECT_FALSE(pick(adapters, right.c_str(), GpuSelectionMode::Integrated).unmatchedMode) << "a name goes first";
 }
 
-// A relaunch names a whole entry, which another device's label may contain and the ranking prefer.
-TEST(AdapterChoicesUnit, AWholeEntryGoesBeforeABetterAdapterWhoseLabelContainsIt)
+TEST(AdapterChoicesUnit, APciAddressReadsAsWgpuWritesIt)
 {
-    using T = vk::PhysicalDeviceType;
-    const std::vector<AdapterEntry> adapters = { adapter("AMD Radeon Graphics (Vulkan)", T::eDiscreteGpu),
-        adapter("Radeon Graphics (Vulkan)", T::eIntegratedGpu) };
-    EXPECT_EQ(pick(adapters, "Radeon Graphics (Vulkan)").index, 1U) << "the whole entry";
-    EXPECT_EQ(pick(adapters, "radeon graphics").index, 0U) << "a part of both ranks";
+    vk::PhysicalDevicePCIBusInfoPropertiesEXT pci{};
+    EXPECT_EQ(Kataglyphis::pciBusId(pci), "") << "no address";
+    pci.pciBus = 0x41;
+    EXPECT_EQ(Kataglyphis::pciBusId(pci), "0000:41:00.0");
+    pci.pciDomain = 0x10000;
+    pci.pciBus = 0;
+    pci.pciDevice = 0x1f;
+    pci.pciFunction = 7;
+    EXPECT_EQ(Kataglyphis::pciBusId(pci), "10000:00:1f.7");
 }
 
 TEST(AdapterChoicesUnit, TheWindowsCommandLineSplitsBackIntoTheSameArguments)
@@ -299,4 +303,38 @@ TEST(AdapterChoicesUnit, TheHintNamesTheSwitchOnlyWhileAUsableDiscreteGpuIsListe
     EXPECT_FALSE(Kataglyphis::adapterHint(laptop(), 2).has_value()) << "a discrete adapter needs no hint";
     EXPECT_FALSE(Kataglyphis::adapterHint(laptop(), 0).has_value());
     EXPECT_FALSE(Kataglyphis::adapterHint(laptop(), 7).has_value());
+}
+
+// Use moves to the card somebody pressed: a part of a label, another adapter or an unusable one is no answer to it.
+TEST(AdapterChoicesUnit, AMoveTakesTheWholeEntryAndSaysWhyItCannotHaveIt)
+{
+    std::vector<AdapterEntry> adapters = laptop({ true, true, false, true, true });
+    Kataglyphis::nameAdapterEntries(adapters);
+    const Kataglyphis::NamedAdapter named = Kataglyphis::namedAdapter(adapters, adapters[3].relaunchName);
+    EXPECT_EQ(named.index, 3U);
+    EXPECT_TRUE(named.refusal.empty()) << named.refusal;
+
+    EXPECT_EQ(Kataglyphis::namedAdapter(adapters, "uhd").index, std::nullopt) << "a part of a label names no row";
+    EXPECT_EQ(Kataglyphis::namedAdapter(adapters, "Radeon Graphics (Vulkan)").refusal, "it is not listed any more");
+    const Kataglyphis::NamedAdapter unusable = Kataglyphis::namedAdapter(adapters, adapters[2].relaunchName);
+    EXPECT_EQ(unusable.index, std::nullopt);
+    EXPECT_TRUE(unusable.refusal.ends_with(adapters[2].unusableReason)) << unusable.refusal;
+    EXPECT_EQ(Kataglyphis::adapterRefusedText("A (Vulkan)", "it is not listed any more"),
+      "Could not switch to A (Vulkan): it is not listed any more");
+}
+
+// A restart settles for the other of two identical cards; a move that does not find the pressed one stays where it is.
+TEST(AdapterChoicesUnit, AMoveFindsATwinByItsPlaceAndTakesNoOtherForIt)
+{
+    using T = vk::PhysicalDeviceType;
+    std::vector<AdapterEntry> adapters = { adapter("NVIDIA GeForce RTX 4090", T::eDiscreteGpu, true, "0000:41:00.0"),
+        adapter("NVIDIA GeForce RTX 4090", T::eDiscreteGpu, true, "0000:01:00.0") };
+    Kataglyphis::nameAdapterEntries(adapters);
+    const std::string left = adapters[1].relaunchName;
+    EXPECT_EQ(Kataglyphis::namedAdapter(adapters, left).index, 1U);
+    adapters.erase(adapters.begin());
+    Kataglyphis::nameAdapterEntries(adapters);
+    EXPECT_EQ(Kataglyphis::namedAdapter(adapters, left).index, 0U) << "the card is still there, only its twin is gone";
+    adapters[0].pciBusId = "0000:41:00.0";
+    EXPECT_EQ(Kataglyphis::namedAdapter(adapters, left).refusal, "it is not listed any more");
 }

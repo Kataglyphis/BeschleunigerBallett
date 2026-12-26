@@ -99,6 +99,11 @@ TEST(RenderingHelperUnit, AResolvingAttachmentKeepsTheMeanAndDropsTheSamples)
     EXPECT_EQ(attachment.imageLayout, vk::ImageLayout::eColorAttachmentOptimal);
     EXPECT_EQ(attachment.loadOp, vk::AttachmentLoadOp::eClear);
     EXPECT_EQ(attachment.storeOp, vk::AttachmentStoreOp::eDontCare);
+    // The temporal mean of a smaller scene reads them later.
+    const vk::RenderingAttachmentInfo stored =
+      Kataglyphis::buildResolvingAttachmentInfo(vk::ImageView{}, vk::ImageView{}, clear, vk::AttachmentStoreOp::eStore);
+    EXPECT_EQ(stored.storeOp, vk::AttachmentStoreOp::eStore);
+    EXPECT_EQ(stored.resolveMode, vk::ResolveModeFlagBits::eAverage);
 }
 
 TEST(RenderingHelperUnit, ColorCountAndPointerComeFromTheSpan)

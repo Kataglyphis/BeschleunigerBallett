@@ -12,7 +12,7 @@ every raster pass, the shadows and both traced modes then read.
 | The pose: node matrices, joints, morph weights, lights | OxidANT's `kataglyphis_assets::animator`, which the WebGPU renderer plays too |
 | What this engine needs of a pose: matrices and weights per moved mesh, its box, its winding | OxidANT's `kataglyphis_assets::rig`, through the bridge's `SceneAnimator` and `ModelAnimator` |
 | The vertices | `Resources/ShadersSlang/compute/pose_vertices.slang` over the shared `vertex_pose.slang`, recorded by `PosePass` |
-| The traced modes | `ASManager::recordPoseUpdate`: the posed meshes' BLAS, then the TLAS, both updated in place |
+| The traced modes, [traced shadows and AO](traced-occlusion.md) | `ASManager::recordPoseUpdate`: the posed meshes' BLAS, then the TLAS, both updated in place |
 
 The Model tab's ANIMATION section lists the file's clips with their lengths and steers the clock: a press on a clip
 starts it from its beginning, the switch holds the pose, Time and Speed are sliders. A loaded scene starts its first

@@ -6,8 +6,9 @@
 #include <utility>
 #include <vector>
 
+#include "common/FatalHandler.hpp"
+#include "environment.hpp"
 #include "host_device_shared_vars.hpp"
-#include "shared/util/environment.hpp"
 #include <spdlog/spdlog.h>
 #include <vulkan/vulkan.hpp>
 
@@ -16,6 +17,7 @@ namespace Kataglyphis {
 [[noreturn]] inline void vkFail(std::string_view message)
 {
     spdlog::critical(message);
+    ScopedFatalHandler::run();
     std::abort();
 }
 

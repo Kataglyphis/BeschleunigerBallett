@@ -8,6 +8,7 @@ module;
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
+#include "scene/ModelEmitters.hpp"
 #include "scene/ModelPicker.hpp"
 #include "scene/sky_box/SkyVisibility.hpp"
 
@@ -21,6 +22,8 @@ import kataglyphis.vulkan.upload_queue;
 import kataglyphis.vulkan.device;
 import kataglyphis.vulkan.buffer;
 import kataglyphis.vulkan.vertex;
+// Re-exported: placeTraceMeshes returns TracePlacements.
+export import kataglyphis.vulkan.trace_meshes;
 // Re-exported: ModelRig and what its pose changed are the rig accessors' types.
 export import kataglyphis.vulkan.model_rig;
 export import kataglyphis.vulkan.punctual_light;
@@ -40,7 +43,7 @@ class Model
     void cleanUp();
 
     /// `firstVertex` is the vertex of the caller's array that `indices` count from (Mesh's constructor); with a `batch`
-    /// the mesh's buffers are written once the batch is finished.
+    /// the mesh's buffers are written once the batch is finished. `levels` are its levels of detail, fine to coarse.
     void add_new_mesh(const std::shared_ptr<VulkanDevice> &vulkan_device,
       vk::CommandPool command_pool,
       std::span<const Vertex> vertices,
@@ -50,7 +53,8 @@ class Model
       bool double_sided = false,
       bool alpha_blended = false,
       unsigned int firstVertex = 0,
-      UploadBatch *batch = nullptr);
+      UploadBatch *batch = nullptr,
+      std::span<const MeshLevel> levels = {});
 
     /// The materials every mesh reads by the file's numbers, written once `batch` is finished; before the first mesh.
     void setMaterials(std::span<const ObjMaterial> materials, UploadBatch &batch);
@@ -88,6 +92,15 @@ class Model
     { return rig != nullptr ? static_cast<uint32_t>(rig->getParts().size()) : 0; }
     /// Brings the lights and the posed meshes' boxes and windings to `clock`; the pose pass brings the vertices.
     PoseChange pose(const AnimationClock &clock);
+    /// What a compute pass traces of the model; none on a device whose hardware does, nor without a triangle.
+    void setTraceMeshes(std::unique_ptr<TraceMeshes> newMeshes) { traceMeshes = std::move(newMeshes); }
+    [[nodiscard]] bool hasTraceMeshes() const { return traceMeshes != nullptr; }
+    /// TraceMeshes::place at the model's pose; call only after `imageIndex`'s fence.
+    [[nodiscard]] std::vector<TracePlacement> placeTraceMeshes(uint32_t imageIndex)
+    {
+        if (traceMeshes == nullptr) { return {}; }
+        return traceMeshes->place(imageIndex, rig != nullptr ? &rig->getAnimator() : nullptr);
+    }
     /// The document's first directional light, which the editor adopts as its Sun; none for an OBJ.
     const std::optional<PunctualLight> &getSun() const { return sun; }
     void setSun(const std::optional<PunctualLight> &newSun) { sun = newSun; }
@@ -95,6 +108,9 @@ class Model
     const SceneMetadata &getMetadata() const { return metadata; }
     void setMetadata(SceneMetadata newMetadata) { metadata = std::move(newMetadata); }
     void setPicker(std::shared_ptr<const ModelPicker> newPicker) { picker = std::move(newPicker); }
+    void setEmitters(std::shared_ptr<const ModelEmitters> newEmitters) { emitters = std::move(newEmitters); }
+    /// What the path tracer draws the glowing triangles by; null for a model without one.
+    [[nodiscard]] const std::shared_ptr<const ModelEmitters> &getEmitters() const { return emitters; }
     /// What `ray` meets first in the model as it stands and is posed; none without a parse.
     [[nodiscard]] std::optional<PickedMesh> pick(const PickRay &ray) const
     { return picker != nullptr ? picker->pick(ray, model, poseForPicks()) : std::nullopt; }
@@ -110,6 +126,19 @@ class Model
         }
         return skyVisibilityBake;
     }
+    /// The bake if one was started, which outlives the model's device.
+    [[nodiscard]] const std::shared_ptr<SkyVisibilityBake> &startedSkyVisibilityBake() const
+    { return skyVisibilityBake; }
+    /// Takes over the bake of the same file's model on another device, instead of baking the same grid again.
+    void adoptSkyVisibilityBake(std::shared_ptr<SkyVisibilityBake> bake)
+    {
+        bake->handOverAgain();
+        skyVisibilityBake = std::move(bake);
+        skyOccluders.reset();
+    }
+    /// The file it was loaded from, as the load named it; empty for a model made by hand.
+    void setSourcePath(std::string path) { sourcePath = std::move(path); }
+    [[nodiscard]] const std::string &getSourcePath() const { return sourcePath; }
     /// cleanUp waits for this before it frees what the upload still writes.
     void setUploadTicket(UploadTicket ticket) { uploadTicket = std::move(ticket); }
     void addTexture(Texture &&newTexture, GltfSamplerDesc samplerDesc = {});
@@ -135,13 +164,16 @@ class Model
     VulkanBuffer instanceRows;
     vk::DeviceAddress instanceRowsStart = 0;
     glm::mat4 model{};
+    std::string sourcePath;
     std::vector<PunctualLight> punctualLights;
     std::optional<PunctualLight> sun;
     SceneMetadata metadata;
     std::shared_ptr<const ModelPicker> picker;
+    std::shared_ptr<const ModelEmitters> emitters;
     std::shared_ptr<const SkyOccluders> skyOccluders;
     std::shared_ptr<SkyVisibilityBake> skyVisibilityBake;
     std::unique_ptr<ModelRig> rig;
+    std::unique_ptr<TraceMeshes> traceMeshes;
     UploadTicket uploadTicket;
 
     std::vector<Texture> modelTextures;

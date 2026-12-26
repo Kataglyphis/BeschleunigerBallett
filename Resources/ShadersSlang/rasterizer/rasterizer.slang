@@ -1,6 +1,5 @@
 import scene_types;
 import ambient_maps;
-import brdf;
 import material_fetch;
 import material_rules;
 import base_color;
@@ -11,6 +10,7 @@ import push_constants;
 import raster_geometry;
 import material_textures;
 import hdr_safe;
+import layered_brdf;
 import punctual_lights;
 import scene_debug;
 import scene_fog;
@@ -63,25 +63,32 @@ IndirectVsOut vs_indirect(
 {
     PushConstantRasterizer own = culled_draw_constants(pc_raster, record);
     IndirectVsOut o;
-    o.surface = raster_geometry_vs(globalUBO, own, record, positions, normal, color, tex_coords, tangent, tex_coords1);
+    o.surface = raster_geometry_vs(globalUBO, own, 0u, positions, normal, color, tex_coords, tangent, tex_coords1);
     o.objectIndex = own.objectIndex;
+    o.firstTriangle = own.firstTriangle;
     return o;
 }
 
-float4 shaded(RasterVsOut In, uint objectIndex, uint primitiveID, bool isFrontFace)
+float4 shaded(RasterVsOut In, uint objectIndex, uint triangleIndex, bool isFrontFace)
 {
     ObjectDescription obj = fetch_object_description(objectIndex);
-    ObjMaterial material = fetch_material(obj, primitiveID);
+    ObjMaterial material = fetch_material(obj, triangleIndex);
 
     float3 L = normalize(-sceneUBO.dirLight.direction.xyz);
     // Only doubleSided materials and an unsure winding disable culling (MeshDrawRecorder.cpp).
     float3 V = normalize(sceneUBO.cam_pos.xyz - In.worldPosition);
     isFrontFace = shows_front(isFrontFace, obj.winding == WINDING_UNSURE, In.shadingNormal, V);
     float mipBias = sceneUBO.screenOcclusion.w;
-    float3 N = resolved_normal(normalize(In.shadingNormal), In.worldTangent, isFrontFace, obj, material, In.texCoords, mipBias);
+    float3 vertexNormal = normalize(In.shadingNormal);
+    float3 N = resolved_normal(vertexNormal, In.worldTangent, isFrontFace, obj, material, In.texCoords, mipBias);
     // Before any discard, after which a neighbour may hold no normal to differ from.
     float3 normalAcross = ddx(N);
     float3 normalDown = ddy(N);
+    // The coat lies on the vertex normal, whatever the normal map says of the surface below it.
+    SurfaceLayers layers = material_layers(material.lobes, material.sheen, vertexNormal, In.worldTangent, isFrontFace);
+    // One triangle has one material, so a pixel's neighbours take the same side and the derivatives stay defined.
+    if (layers.coat > 0.0)
+        layers.coat_roughness = roughness_over_pixel(layers.coat_roughness, ddx(layers.coat_normal), ddy(layers.coat_normal));
 
     // map_d alpha feeds both branches' material_masked_out(), so it is sampled once up front.
     float alphaTexSample = 1.0;
@@ -121,6 +128,7 @@ float4 shaded(RasterVsOut In, uint objectIndex, uint primitiveID, bool isFrontFa
         shown.dielectric = material.dielectric;
         shown.occlusion = resolved_occlusion(obj, material, In.texCoords, mipBias);
         shown.emissive = resolved_emission(obj, material, In.texCoords, mipBias);
+        shown.layers = no_layers();
         // Through the G-buffer's packing, so an unlit surface shows as the deferred path shows it.
         shown = gbuffer_unpack(gbuffer_pack(shown, material.unlit != 0), In.worldPosition);
         // A BLEND surface shows whole wherever it shows at all: a mix of two values would be neither's.
@@ -138,8 +146,9 @@ float4 shaded(RasterVsOut In, uint objectIndex, uint primitiveID, bool isFrontFa
 
     float4 reflectance = surface_reflectance(albedo, metallic, material.dielectric);
     // The fit once per fragment, not once per light: the sun, every punctual light and the ambient share it.
-    float2 energy = ggx_energy(dot(N, V), roughness);
-    float3 sunDirect = brdf_direct(N, V, L, albedo, metallic, roughness, reflectance, lightColor * lightIntensity, energy);
+    float2 energy = layers_toward(layers, N, V, roughness);
+    float3 sunDirect =
+        layered_direct(N, V, L, albedo, metallic, roughness, reflectance, lightColor * lightIntensity, energy, layers);
     // The maps and the depth find the same casters, so the darker one counts.
     float shadowed = min(1.0 - calc_cascaded_shadow(In.worldPosition, N, L, sceneUBO),
                          scene_contact(sceneUBO, int2(In.svPosition.xy), In.svPosition.z,
@@ -149,19 +158,19 @@ float4 shaded(RasterVsOut In, uint objectIndex, uint primitiveID, bool isFrontFa
 
     // The cascades shadow the sun only; the first point and spot lights have their own cubes.
     float3 punctual = punctual_lighting(In.worldPosition, N, V, albedo, metallic, roughness, reflectance, energy,
-        sceneUBO.punctualShadowCount, In.svPosition.xy, sceneUBO.lightTiles.xy);
+        layers, sceneUBO.punctualShadowCount, In.svPosition.xy, sceneUBO.lightTiles.xy);
     // The sky lights what the sun cannot reach, as far as the surface's occlusion and SSAO let it.
     float3 ambient = sceneUBO.dirLight.direction.w * resolved_occlusion(obj, material, In.texCoords, mipBias)
                      * scene_screen_occlusion(sceneUBO, int2(In.svPosition.xy), In.svPosition.z,
                                               material.alphaMode == ALPHA_BLEND)
                      * scene_cloud_ambient(sceneUBO, In.worldPosition, N)
                      * scene_sky_ambient(sceneUBO, In.worldPosition, N, V, albedo, metallic, roughness,
-                                         reflectance, energy);
+                                         reflectance, energy, layers);
 
-    // Emitted light is not shadowed.
+    // Emitted light is not shadowed, but the coat lies over it.
+    float3 emitted = resolved_emission(obj, material, In.texCoords, mipBias) * coat_transmission(layers);
     return float4(through_fog(sceneUBO, surface_lighting(sunDirect, sunVisibility, sceneUBO.cascadedShadowIntensity,
-                                                         punctual, ambient,
-                                                         resolved_emission(obj, material, In.texCoords, mipBias)),
+                                                         punctual, ambient, emitted),
                               In.worldPosition),
                   coverage);
 }
@@ -176,19 +185,19 @@ float4 fs_wire() : SV_Target
 [shader("fragment")]
 float4 fs_main(RasterVsOut In, uint primitiveID : SV_PrimitiveID, bool isFrontFace : SV_IsFrontFace) : SV_Target
 {
-    return shaded(In, pc_raster.objectIndex, primitiveID, isFrontFace);
+    return shaded(In, pc_raster.objectIndex, pc_raster.firstTriangle + primitiveID, isFrontFace);
 }
 
 [shader("fragment")]
 float4 fs_indirect(IndirectVsOut In, uint primitiveID : SV_PrimitiveID, bool isFrontFace : SV_IsFrontFace) : SV_Target
 {
-    return shaded(In.surface, In.objectIndex, primitiveID, isFrontFace);
+    return shaded(In.surface, In.objectIndex, In.firstTriangle + primitiveID, isFrontFace);
 }
 
-void discard_masked_out(RasterVsOut In, uint objectIndex, uint primitiveID)
+void discard_masked_out(RasterVsOut In, uint objectIndex, uint triangleIndex)
 {
     ObjectDescription obj = fetch_object_description(objectIndex);
-    ObjMaterial material = fetch_material(obj, primitiveID);
+    ObjMaterial material = fetch_material(obj, triangleIndex);
     float mipBias = sceneUBO.screenOcclusion.w;
     float sampledAlpha = In.fragmentColor.a;
     if (material.alphaTextureID >= 0)
@@ -202,11 +211,11 @@ void discard_masked_out(RasterVsOut In, uint objectIndex, uint primitiveID)
 [shader("fragment")]
 void fs_depth_prepass(RasterVsOut In, uint primitiveID : SV_PrimitiveID)
 {
-    discard_masked_out(In, pc_raster.objectIndex, primitiveID);
+    discard_masked_out(In, pc_raster.objectIndex, pc_raster.firstTriangle + primitiveID);
 }
 
 [shader("fragment")]
 void fs_depth_prepass_indirect(IndirectVsOut In, uint primitiveID : SV_PrimitiveID)
 {
-    discard_masked_out(In.surface, In.objectIndex, primitiveID);
+    discard_masked_out(In.surface, In.objectIndex, In.firstTriangle + primitiveID);
 }

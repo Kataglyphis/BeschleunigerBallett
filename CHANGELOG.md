@@ -17,6 +17,155 @@ the GitHub releases themselves.
 - `linux-x64.yml` runs every GPU test with GPU-assisted validation on the second of each month, or by hand with
   `gpu-av-all`. The weekly run covers only a short list.
 
+### Changed (2026-12-25, the web demo's site has one build)
+
+- **OxidANT's `webgpu-demo-site.sh` builds the whole site of the WebGPU demo**, and OxidANT's browser check opens the same
+  one. The docs build made it a second time, without `--locked`, so nothing had tested what it published.
+- The module is published after `wasm-opt -Oz`, so a visitor downloads less. Its 12 MiB limit moved to OxidANT and weighs
+  that published file: `wasm-size-budget.sh` and `Test-WasmSizeBudget.ps1` are gone.
+- The demo is published whole or not at all. Without the Colosseum or the sky, or with a module over the limit, the docs
+  appear without the demo and the run ends red. Such a module stopped the whole site before.
+- `Resources/assets.lock` no longer names `Colosseum-web`, which only the demo used. OxidANT's
+  `resources/scenes/scenes.lock` pins it.
+
+### Added (2026-12-25, "Sample glowing surfaces")
+
+- **The path tracer aims at lamps and other glowing surfaces**, which a bounce finds only by chance. The picture is the same
+  with less noise, by hardware rays and by the compute BVH. PATH TRACING has the switch "Sample glowing surfaces", on by
+  default and saved with the user's defaults. Without a glowing surface nothing changes.
+- OxidANT weighs and draws the triangles for both renderers ([Path Tracing](docs/source/path-tracing.md#light-from-glowing-surfaces)).
+- The pin brings the WebGPU renderer's traced shadows and ambient occlusion on the deferred path.
+
+### Fixed (2026-12-25, relief that was upside down)
+
+- **A normal map on a model without tangents of its own no longer has its relief upside down**, glTF and OBJ alike: OxidANT's
+  loader now takes the bitangent up the picture, as glTF has it. A stretched highlight's turn goes the right way round too.
+
+### Added (2026-12-25, a scene with many lights)
+
+- **LanternMarket**, a night market under 193 short-range lights, comes from AssetANT with every configure. It shows the
+  lighting by screen tiles; `GoldenRender.TheLanternMarketsTilesShadeAsEveryLight` compares it with the loop over all lights.
+
+### Fixed (2026-12-25, "Sample the sky" is kept)
+
+- PATH TRACING's "Sample the sky" is saved with the user's defaults, and undo takes it back. The file handed the WebGPU
+  editor's value on instead.
+
+### Added (2026-12-25, levels of detail)
+
+- **The Renderer tab's new switch "LEVELS OF DETAIL" draws far meshes with fewer triangles**, down to a sixteenth, where
+  that changes less than a pixel. It works with shared meshes, occlusion culling, MSAA and the wireframe view. Shadows
+  and ray tracing keep every triangle. It is off by default until it is measured.
+- A scene gets its levels as it loads, so load it again after switching this on. The load then takes longer, and the
+  meshes take about twice the memory.
+- OxidANT makes the levels and picks them, for both renderers ([Levels of detail](docs/source/levels-of-detail.md)).
+
+### Changed (2026-12-25, a switch that never switched)
+
+- `third_party/CMakeLists.txt` no longer asks for `myproject_DISABLE_EXCEPTIONS`, an option this project never had. Google
+  Benchmark is built as before.
+
+### Removed (2026-12-25, the placeholder licence text)
+
+- `LICENSE.rtf` held one sentence and no licence, and nothing read it. The MSI makes its RTF from `LICENSE`.
+
+### Removed (2026-12-25, a library without a user)
+
+- Microsoft GSL is no longer fetched, linked or shipped with its licence. No source here includes one of its headers.
+
+### Fixed (2026-12-25, IWYU reads every file again)
+
+- The nightly's IWYU report reads the units that include `vulkan.hpp`. Since the header is a Clang module, its older clang
+  stopped at the module file, and 20 of 82 units went ungraded (run 51704710091). It reads the header as text now.
+
+### Added (2026-12-25, light from the bright parts of the sky in the path tracer)
+
+- **A window of light in a photo sky and the glow around a low sun no longer make the path-traced picture noisy.** Every
+  surface asks the bright parts of the sky for light now, as in the Rust renderer. The mean stays the same.
+- "Sample the sky" in the Renderer tab's PATH TRACING section switches it, on by default. An even sky, the white furnace and
+  paths of one segment look exactly as before.
+- OxidANT builds the table (`sky_table.rs`) and shares its shader. It works with ray-tracing hardware and without
+  ([Path tracing](docs/source/path-tracing.md#light-from-the-bright-parts-of-the-sky)).
+
+### Added (2026-12-25, glass in the traced modes)
+
+- **The ray tracer and the path tracer show what lies behind a transparent surface.** Until now both drew glTF `BLEND`
+  as solid. The ray tracer lays up to eight such surfaces over each other, and the path tracer's mean comes to the same
+  picture. The sky and the fog behind glass are the ones raster shows.
+- Transparent surfaces still cast a full shadow in every mode, traced shadows and AO included.
+- OxidANT's `blend_chance.slang` holds the rule for both renderers ([Path tracing](docs/source/path-tracing.md#glass)).
+
+### Added (2026-12-25, your own defaults and undo)
+
+- **"Save as my defaults" in the View menu keeps the settings for the next start**, with the docks and the UI's scale;
+  "Forget my defaults" removes them. Nothing is saved by itself. The Rust viewer reads and writes the same
+  `kataglyphis/preferences.json`, and a setting only one of the two has stays in it. `--no-preferences` starts without
+  the file ([Your own defaults and undo](docs/source/getting_started.md#your-own-defaults-and-undo)).
+- **Ctrl+Z and Ctrl+Y take a change of the settings or of the model's place back and make it again**, as in the Rust
+  editor and with its code. The new Edit menu does the same. A drag is one step.
+- A flag may be written with dashes, as the Rust viewer's are: `--no-preferences` is `--no_preferences`.
+
+### Changed (2026-12-25, traced textures as sharp as their rays)
+
+- **The ray tracer and the path tracer read a texture at the level its ray is wide, not always at the finest one.** A far
+  floor no longer sparkles, a path-traced picture settles sooner, and near textures stay as sharp as raster shows them.
+- At a render scale below 1 with temporal AA the ray tracer now keeps the textures' detail as raster does.
+- The width comes from OxidANT's `ray_cone.slang`, which both renderers share ([Path tracing](docs/source/path-tracing.md)).
+
+### Added (2026-12-25, debug lines over the scene)
+
+- **The Renderer tab's DEBUG section has four new switches that draw lines over the picture**: the boxes of the scene and
+  its meshes, the ranges of the point and spot lights, the shadow cascades' boxes and the culling frustum. A line behind
+  the scene is fainter. All are off by default, and then cost nothing. The ray-traced and path-traced modes show them too.
+- The culling frustum stays where the camera was when its switch went on, and it still culls. So one can fly out and look
+  at what it leaves out.
+- OxidANT's `debug_lines.rs` collects the lines for both renderers ([Debug views](docs/source/debug-views.md)).
+
+### Changed (2026-12-25, one name for a scene)
+
+- **Both renderers name a scene by its folder and its file**, for example `Sponza/Sponza`, in the editor's title and for
+  the file of its saved views. Before, they differed for a model directly in `Models/`, one nested deeper and one outside
+  the library. The views of such a scene need their file renamed: `views/plane.json` is now `views/models-plane.json`.
+
+### Added (2026-12-25, occlusion culling for each place of a mesh)
+
+- **A wall hides the places of a shared mesh one by one.** Until now the CPU drew such a mesh, with all its places in view.
+  Each place is a draw of its own now, over one copy of the geometry. A mesh with more than 1024 places stays with the CPU.
+
+### Added (2026-12-25, occlusion culling with MSAA)
+
+- **"Occlusion" works with MSAA too.** A mesh that shows in one of a pixel's four samples is drawn, and the picture stays
+  as it is without culling. SSAO's prepass skips what is hidden as well: it culls by its one sample a pixel, and the
+  forward pass by its four.
+
+### Added (2026-12-24, traced modes without ray-tracing hardware)
+
+- **Ray tracing and path tracing now also run on a GPU without ray tracing.** The rays then walk a hierarchy built on the
+  CPU, in compute shaders. OxidANT builds and walks it, as for the WebGPU renderer. A GPU with ray tracing keeps its hardware.
+- Cut-outs, moved models and playing clips work the same way. The GPU needs non-uniform texture indexing and buffer
+  device addresses; the Raspberry Pi 5 has neither the first nor the texture slots, so it stays on raster.
+- `KATAGLYPHIS_FORCE_COMPUTE_BVH=1` takes the compute way on any GPU that can. Three goldens draw one scene
+  both ways.
+
+### Fixed (2026-12-24, animated models)
+
+- An animated model whose upload finds no staging memory now stands still. Before, it could read a buffer nobody wrote.
+
+### Fixed (2026-12-25, a restart on one of two identical cards)
+
+- **"Use" in the adapter list finds the card you picked, also when the driver has changed its order.** Two
+  identical cards are still `#1` and `#2` in the list. Use, and a restart, now name the card by its PCI bus id, as in
+  `--adapter "NVIDIA GeForce RTX 4090 (Vulkan) [0000:41:00.0]"`. Old names with `#2` still work, and so does the bus id alone.
+- If the named card is gone, an identical one takes its place, with a warning in the log. Before, the choice was automatic.
+- The rows and the choice are OxidANT's `kataglyphis_render_core::adapter_list` now, through the bridge's `adapters`.
+  `AdapterChoices.ixx` no longer holds a copy of the rule.
+
+### Changed (2026-12-25, MSAA below a render scale of 1)
+
+- **With MSAA and temporal anti-aliasing a smaller scene gets smooth edges at the output's size.** Where an edge runs
+  between a pixel's four samples, the mean reads each at its own place. Before, it read their average, which spreads an
+  edge over a larger pixel. OxidANT's `temporal.slang` does it for both renderers.
+
 ### Added (2026-12-25, the white furnace under the Sun)
 
 - A golden checks that the Sun sends no light into the path tracer's white furnace. The furnace goldens had it off, so
@@ -36,6 +185,16 @@ the GitHub releases themselves.
 - The meshes are drawn by indirect calls, one for neighbours of the same cull mode. A device without indirect draws keeps
   the CPU's path. Transparent meshes and those a clip poses stay there too. The scene's geometry is in memory twice while
   the switch is on. What the device has no memory for the CPU draws.
+
+### Added (2026-12-24, traced shadows and AO in the deferred path)
+
+- **The deferred path can find the sun's shadow and the ambient occlusion by rays.** SHADOWS has a new row "Shadows" (Maps
+  or Traced), POST the rows "AO" (GTAO or Traced) and "Rays". Both are off by default and need hardware ray tracing. The
+  editor greys them where they cannot work and says why.
+- A pixel casts one ray for each a frame. The frames before and the path tracer's filter steady them, for 56 bytes a pixel.
+  Shadows are as soft as the sun's size and the caster's distance make them. MASK cut-outs, instances and posed meshes
+  cast. Glass, fog, point and spot lights keep their shadow maps.
+- [How it works](docs/source/traced-occlusion.md). Only llvmpipe has run it so far, no real GPU.
 
 ### Changed (2026-12-24, one material buffer a model)
 
@@ -118,6 +277,24 @@ the GitHub releases themselves.
 - OxidANT finds the part and holds the handles for both renderers (`GltfModel::picker`, `scene_tools.rs`). Here
   `ModelPicker` keeps the one, and `gui/SceneTools` draws the other in ImGui.
 
+### Added (2026-12-24, clearcoat, sheen and anisotropy)
+
+- **Car paint, cloth and brushed metal look as their glTF files say**, in all four modes: `KHR_materials_clearcoat`,
+  `KHR_materials_sheen` and `KHR_materials_anisotropy`. The numbers of the extensions are read, their textures are not.
+  OxidANT's `layered_brdf.slang` shades them for both renderers. A material without them looks as before.
+- The G-buffer has no room for the layers, so deferred draws a mesh that has them a second time after the lighting pass.
+  Other meshes cost nothing more there.
+
+### Added (2026-12-24, moving to another adapter without a restart)
+
+- **The Renderer tab's Use moves the picture to another adapter while the program runs.** The scene, the camera, the
+  clip's time and every setting stay. An adapter that refuses leaves the old one drawing, and the status bar says why.
+  Only when neither adapter draws does the program restart, as every Use did before. The Rust viewer still restarts.
+- `RendererHost` owns the renderer and replaces it as a whole. The scene's files are read once more for the new device.
+  The move is tested on one adapter only; a host with two is still to be tried (BACKLOG).
+- **A lost device no longer ends the program at once.** The renderer is built again on the same adapter, and the scene comes
+  back. A second loss within 600 frames, or a device that cannot be built, ends the run as a failure, as before.
+
 ### Added (2026-12-24, HDR output)
 
 - **The engine shows highlights brighter than white on an HDR display.** POST has a new "HDR" switch, off by default, with
@@ -169,10 +346,66 @@ the GitHub releases themselves.
 - Clang compiles `vulkan.hpp` once, as a header module (`Src/VulkanHeaderModule`). As text it counted anew in each of 49
   modules, and the units that import the renderer ran out of clang-cl's 2 GB of source locations (run 51508797544).
 
+### Changed (2026-12-25, one source for the shared headers and the gates' switches)
+
+- The six C++ headers this project copied from ANTfrastructure are gone. The engine, its suites and the fuzz suite include
+  them from the submodule (`kataglyphis_native_headers`). Seven tests of those headers went with them: the hub now runs
+  its own on Linux and Windows.
+- A restart on another adapter and a dropped file use the same headers for the program's path and for UTF-8 names.
+- The lint gates' switches stand once, in `quality-report.toml`. CI, the hooks and a run by hand read them there.
+
+### Fixed (2026-12-25, folders with any name on Windows)
+
+- **The program starts for an account whose folder name the system's code page cannot hold.** The log file opened by its
+  narrow name, before the crash handler was in place, so the program ended without a message. spdlog now opens its files by
+  their wide names.
+- Shaders, fonts and `--check_resources` work in such a folder too: the file readers and `resolveSpirvPath` take the path
+  itself.
+- Every path in the log, the editor and the startup notice is UTF-8 from `utf8_path.hpp`. An umlaut in a model's name
+  showed as a broken character. A row in `quality-report.toml` refuses `path::string()` in `Src/`.
+
+### Fixed (2026-12-25, a crash while saving the pipeline cache)
+
+- **The pipeline cache is saved through a temporary file that is renamed**, as the sky's baked light already was. A crash
+  or a second instance could leave half a file. Both caches use one helper, `Src/shared/util/CacheFile.hpp`.
+- A saved pipeline cache over 256 MiB is damaged, so the start warns and begins with an empty one instead of reading it.
+
+### Fixed (2026-12-25, a Linux Debug build can go without the address sanitizer)
+
+- **`myproject_ENABLE_SANITIZER_ADDRESS` counts for the engine too.** Its `CMakeLists.txt` set `-fsanitize=address` by hand
+  and never read the option. Only the hub's sanitizer module sets the flag now, and a row in `quality-report.toml` refuses
+  one in the build files.
+
+### Changed (2026-12-25, less build code of our own)
+
+- The top `CMakeLists.txt` alone pins the Windows runtime of every target. `third_party/CMakeLists.txt` pinned Abseil's a
+  second time, to the same value.
+- Windows targets no longer all get `NOMINMAX`. Only FuzzTest needed it, and the hub sets it there. A source that includes
+  `windows.h` defines it itself.
+- The ClangCL presets no longer name coverage: it is off unless a preset turns it on.
+- `.github/actionlint.yaml` and `.github/FUNDING.yml` are gone. The hub's linter brings the runner labels, and GitHub takes
+  the funding links from the account's `.github` repository.
+
+### Changed (2026-12-25, the licence page names no commits)
+
+- `docs/source/LICENSES-README.md` named old commits of eight submodules and old versions of nine crates. It names the place
+  that holds each pin now. Its log of pin moves is in git.
+- Every licence was read again at the pinned commits. New on the page are FuzzTest's BSD-3-Clause notice for its generated
+  parser, the parts of other projects in nlohmann/json, and all direct crates of the bridge and the renderer.
+
 ### Added (2026-12-24, specular anti-aliasing)
 
 - **Highlights no longer sparkle on small or distant round and bumpy surfaces** in the forward and the deferred path. The
   roughness rises with the normals a pixel spans, by OxidANT's `specular_aa.slang`. Flat surfaces look as before.
+
+### Changed (2026-12-24, one look with the family)
+
+- **The editor wears the kataglyphis-theme**: the brand's dark greens and square corners, as on the slides, the websites
+  and in the apps. Only status dots, drawn icons and the colour picker's cursor stay round. Disabled text is brighter.
+- `KataglyphisImGuiStyle.ixx` names the brand's roles and mixes the steps between them, the same bytes as in OxidANT's
+  editor. A test holds the roles to `brand.css`, so a new brand colour fails until the editor follows.
+- The website's WebGPU demo wears it too, its page and its editor, by the OxidANT pin. The README shows a new picture.
+- The pin also brings the demo a Distance in the Sky tab, the kilometres of air before the scene.
 
 ### Added (2026-12-24, contact shadows)
 
@@ -186,7 +419,6 @@ the GitHub releases themselves.
   strongly, and in the tint, their file says. Every dielectric reflected a plain 4 % before, which stays the default.
   OxidANT reads both extensions. Their textures are not read yet.
 - The G-buffer has a fourth target, RGBA8 (28 bytes a pixel with its depth). `ObjMaterial` is 224 bytes.
-
 
 ### Fixed (2026-12-24, joints that mirror)
 

@@ -9,9 +9,9 @@
 #include <string>
 #include <vector>
 
+#include "environment.hpp"
 #include "scene/TextureFit.hpp"
 #include "scene/sky_box/SkyboxFaces.hpp"
-#include "shared/util/environment.hpp"
 
 namespace Kataglyphis {
 

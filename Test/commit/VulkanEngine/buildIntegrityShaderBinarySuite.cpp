@@ -415,9 +415,9 @@ TEST(BuildIntegrity, UniformIndexTwinsDeclareNoNonUniformIndexing)
             }
         }
         if (!declares) { continue; }
-        // Without the feature VulkanDevice.cpp turns hardware RT off, and with it ray tracing and path tracing.
+        // Without the feature rayTraversalFor() is None, so neither the hardware nor a compute pass traces.
         const bool ray_tracing_stage = info->execution_model >= 5313 && info->execution_model <= 5318;
-        if (ray_tracing_stage || file.starts_with("path_tracing/")) { continue; }
+        if (ray_tracing_stage || file.starts_with("path_tracing/") || file.starts_with("raytracing/")) { continue; }
         const std::string twin =
           (source.parent_path() / (source.stem().string() + kTwinSuffix + ".slang")).generic_string();
         if (!manifest->spirv_entries.contains({ twin, entry })) {
@@ -492,16 +492,13 @@ TEST(BuildIntegrity, TheShadersARaspberryPi5LoadsKeepToItsFeaturesAndLimits)
             violations.push_back(relative + ": not readable as SPIR-V");
             continue;
         }
-        const std::string stem = fs::path(spv.stem()).stem().string();
-        const std::string entry = fs::path(spv.stem()).extension().string();
-        // Ray tracing is off there, and path tracing with it; the uniform-index twins need the array too.
-        const bool ray_tracing_stage = info->execution_model >= 5313 && info->execution_model <= 5318;
+        const std::string stem = spv.stem().stem().string();
+        const std::string entry = spv.stem().extension().string();
+        // Ray tracing is off there with its compute passes, and so is path tracing; the uniform-index twins need the array too.
+        const bool traces = relative.starts_with("raytracing/") || relative.starts_with("path_tracing/");
         // The draws of one indirect call share their textures, so indirectDrawsFor offers none there.
         const bool indirect = entry.ends_with("_indirect");
-        if (ray_tracing_stage || indirect || relative.starts_with("path_tracing/")
-            || stem.ends_with("_uniform_index")) {
-            continue;
-        }
+        if (traces || indirect || stem.ends_with("_uniform_index")) { continue; }
         if (sourceExists(spv.parent_path() / (stem + kTwinSuffix + entry + ".spv"))) {
             ++bases;
             // Control: what a twin replaces would not load there, or the twin is dead weight and this parser blind.
@@ -911,11 +908,18 @@ TEST(BuildIntegrity, SharedConstantsMatchTheCompiledHostValues)
     EXPECT_EQ(shader.at("SKYBOX_CUBEMAP_BINDING"), SKYBOX_CUBEMAP_BINDING);
     EXPECT_EQ(shader.at("SKY_VIEW_BINDING"), SKY_VIEW_BINDING);
     EXPECT_EQ(shader.at("DENOISE_TRACED_BINDING"), DENOISE_TRACED_BINDING);
+    EXPECT_EQ(shader.at("TRACE_NODES_BINDING"), TRACE_NODES_BINDING);
+    EXPECT_EQ(shader.at("TRACE_INSTANCES_BINDING"), TRACE_INSTANCES_BINDING);
+    EXPECT_EQ(shader.at("SKY_CELLS_BINDING"), SKY_CELLS_BINDING);
+    EXPECT_EQ(shader.at("EMITTER_PLACES_BINDING"), EMITTER_PLACES_BINDING);
+    EXPECT_EQ(shader.at("EMITTER_OBJECTS_BINDING"), EMITTER_OBJECTS_BINDING);
+    EXPECT_EQ(shader.at("EMITTER_CELLS_BINDING"), EMITTER_CELLS_BINDING);
     EXPECT_EQ(shader.at("GBUFFER_NORMAL_BINDING"), GBUFFER_NORMAL_BINDING);
     EXPECT_EQ(shader.at("GBUFFER_ALBEDO_BINDING"), GBUFFER_ALBEDO_BINDING);
     EXPECT_EQ(shader.at("GBUFFER_MATERIAL_BINDING"), GBUFFER_MATERIAL_BINDING);
     EXPECT_EQ(shader.at("GBUFFER_DEPTH_BINDING"), GBUFFER_DEPTH_BINDING);
     EXPECT_EQ(shader.at("GBUFFER_DIELECTRIC_BINDING"), GBUFFER_DIELECTRIC_BINDING);
+    EXPECT_EQ(shader.at("GBUFFER_OCCLUSION_BINDING"), GBUFFER_OCCLUSION_BINDING);
     EXPECT_EQ(shader.at("DRAW_TEXTURE_SET"), DRAW_TEXTURE_SET);
     EXPECT_EQ(shader.at("DRAW_BASE_COLOR_BINDING"), DRAW_BASE_COLOR_BINDING);
     EXPECT_EQ(shader.at("DRAW_ALPHA_BINDING"), DRAW_ALPHA_BINDING);

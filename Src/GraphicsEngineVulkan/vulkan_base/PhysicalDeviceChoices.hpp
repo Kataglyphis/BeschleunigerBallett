@@ -261,6 +261,39 @@ inline auto materialShaderPath(std::string_view spvPath, MaterialTextureIndexing
     return path.insert(entryDot, indexing == MaterialTextureIndexing::DrawSet ? "_draw_textures" : "_uniform_index");
 }
 
+// Who walks the scene for the ray-traced mode and the path tracer: the hardware, a compute pass, or nobody.
+enum class RayTraversal : std::uint8_t { None, ComputeBvh, Hardware };
+
+struct RayTraversalOffer
+{
+    bool hardware = false;// the ray-tracing extensions and every feature their shaders need
+    bool textureArrays = false;// non-uniform indexing into runtime-sized texture arrays, which fit its limits
+    bool bufferDeviceAddress = false;
+};
+
+// forceCompute makes a device with the hardware path take the compute pass, so one device can compare both.
+constexpr auto rayTraversalFor(const RayTraversalOffer &offer, bool forceCompute = false) -> RayTraversal
+{
+    if (offer.hardware && !forceCompute) { return RayTraversal::Hardware; }
+    // A hit's material is any of the scene's, and its vertices are read through their addresses.
+    return offer.textureArrays && offer.bufferDeviceAddress ? RayTraversal::ComputeBvh : RayTraversal::None;
+}
+
+// The one log line device selection writes about the choice.
+constexpr auto rayTraversalLogLine(RayTraversal traversal) -> const char *
+{
+    switch (traversal) {
+    case RayTraversal::Hardware:
+        return "Ray and path tracing: the device's acceleration structures";
+    case RayTraversal::ComputeBvh:
+        return "Ray and path tracing: compute passes over a BVH built on the CPU";
+    case RayTraversal::None:
+    default:
+        return "Ray and path tracing: off, as the device lacks non-uniform indexing into the texture arrays or buffer "
+               "device addresses";
+    }
+}
+
 // Clamped per VUID-VkSamplerCreateInfo-anisotropyEnable-01071; a fixed 16x keeps texture quality equal across GPUs.
 constexpr float resolveMaxAnisotropy(bool anisotropyEnabled, float deviceLimit)
 { return anisotropyEnabled ? std::clamp(16.0F, 1.0F, deviceLimit) : 1.0F; }
@@ -273,6 +306,13 @@ constexpr auto forwardSampleCount(uint32_t wanted, const vk::PhysicalDeviceLimit
     const vk::SampleCountFlags offered =
       limits.framebufferColorSampleCounts & limits.framebufferDepthSampleCounts & limits.sampledImageDepthSampleCounts;
     return (offered & kMultisampled) ? kMultisampled : vk::SampleCountFlagBits::e1;
+}
+
+// Whether a shader may read four colour samples, each at the place temporal.slang takes it to lie.
+constexpr auto samplesCanBeRead(const vk::PhysicalDeviceLimits &limits) -> bool
+{
+    return limits.standardSampleLocations == VK_TRUE
+           && static_cast<bool>(limits.sampledImageColorSampleCounts & vk::SampleCountFlagBits::e4);
 }
 
 inline auto scorePhysicalDevice(const vk::PhysicalDeviceProperties &properties) -> PhysicalDeviceScore

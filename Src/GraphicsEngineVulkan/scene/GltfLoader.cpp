@@ -17,9 +17,9 @@ module;
 
 #include <glm/glm.hpp>
 
+#include "environment.hpp"
 #include "scene/MeshInstances.hpp"
 #include "scene/TextureFit.hpp"
-#include "shared/util/environment.hpp"
 #include "spdlog/spdlog.h"
 #include <stb_image.h>
 
@@ -33,6 +33,7 @@ import kataglyphis.vulkan.mesh_range;
 import kataglyphis.vulkan.model_assembly;
 import kataglyphis.vulkan.sampler_builder;
 import kataglyphis.vulkan.texture_decode;
+import kataglyphis.vulkan.trace_meshes;
 import kataglyphis.vulkan.upload_queue;
 
 namespace Kataglyphis {
@@ -93,6 +94,8 @@ std::shared_ptr<Model> GltfLoader::uploadParsed()
     const std::size_t mesh_count = std::max<std::size_t>(meshRanges.size(), 1);
     upload_bytes += vertices.size_bytes() + mesh_indices.size_bytes() + mesh_material_indices.size_bytes()
                     + materials.size() * sizeof(ObjMaterial);
+    upload_bytes +=
+      levels.vertices.size_bytes() + levels.indices.span().size_bytes() + levels.materialIndex.span().size_bytes();
     // Every upload's start is aligned in the ring: three per mesh, the materials, one per texture, and the rig's.
     std::size_t uploads = textures.size() + 3 * mesh_count + 1;
     if (!instances.empty()) {
@@ -102,6 +105,10 @@ std::shared_ptr<Model> GltfLoader::uploadParsed()
     if (rig != nullptr) {
         upload_bytes += ModelRig::uploadBytes(*rig);
         uploads += ModelRig::kUploads;
+    }
+    if (traceMeshes != nullptr) {
+        upload_bytes += traceMeshes->uploadBytes();
+        uploads += TraceMeshes::kUploads;
     }
     upload_bytes += static_cast<std::size_t>(UploadBatch::kOffsetAlignment) * uploads;
     std::vector<Texture> staged(textures.size());
@@ -125,9 +132,18 @@ std::shared_ptr<Model> GltfLoader::uploadParsed()
         // Before the meshes, which view the model's places.
         if (!instances.empty()) { model->setInstances(instances, batch); }
         // One mesh per glTF primitive; all read the model's one material buffer by its original indices.
-        addMeshesForRangesInPlace(
-          *model, device, command_pool, vertices, mesh_indices, mesh_material_indices, materials, meshRanges, batch);
+        addMeshesForRangesInPlace(*model,
+          device,
+          command_pool,
+          vertices,
+          mesh_indices,
+          mesh_material_indices,
+          materials,
+          meshRanges,
+          levels,
+          batch);
         if (rig != nullptr) { model->setRig(ModelRig::upload(device, *rig, batch)); }
+        if (traceMeshes != nullptr) { model->setTraceMeshes(TraceMeshes::upload(device, *traceMeshes, batch)); }
         std::ignore = batch.finish();
         uploadSubmits = batch.submitCount();
         model->setUploadTicket(batch.ticket());
@@ -151,6 +167,7 @@ std::shared_ptr<Model> GltfLoader::uploadParsed()
     model->setMetadata(metadata);
     model->setSkyOccluders(skyOccluders);
     model->setPicker(picker);
+    model->setEmitters(emitters);
     return model;
 }
 

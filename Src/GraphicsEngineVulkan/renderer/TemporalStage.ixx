@@ -10,6 +10,7 @@ module;
 #include <glm/glm.hpp>
 
 #include "renderer/FrameRetireQueue.hpp"
+#include "renderer/LevelOfDetail.hpp"
 #include "renderer/TemporalScene.hpp"
 #include "renderer/TemporalView.hpp"
 
@@ -32,6 +33,8 @@ struct TemporalPictures
     // The HDR target in eShaderReadOnlyOptimal.
     vk::ImageView sceneView{};
     vk::Extent2D sceneExtent{};
+    // The four samples of each of its pixels, in eShaderReadOnlyOptimal; null where the mean reads the pixels.
+    vk::ImageView samplesView{};
     // Of the mean's extent, taking the resolved picture in eShaderReadOnlyOptimal: the scene's own where it is as large.
     vk::Image resolved{};
     // The depth it was drawn with.
@@ -49,6 +52,7 @@ struct TemporalMeshes
 {
     const Kataglyphis::Scene &scene;
     const std::optional<FrustumPlanes> &frustum;
+    const std::optional<LodView> &lod;
     // The frame's own, with its jitter.
     glm::mat4 viewProjection{ 1.0F };
     // A clip posed the meshes in this frame.
@@ -132,10 +136,15 @@ class TemporalStage
     MotionPass motionPass;
     std::vector<VulkanBuffer> uniforms{};
     DescriptorSetGroup descriptors;
+    // The samples alone, taa.slang's set 1.
+    DescriptorSetGroup sampleDescriptors;
 
     vk::PipelineLayout pipelineLayout{};
     vk::Pipeline scenePipeline{};
     vk::Pipeline cloudedPipeline{};
+    // The same two over the samples of a scene below the mean's size.
+    vk::Pipeline samplesPipeline{};
+    vk::Pipeline cloudedSamplesPipeline{};
 
     void createSets(uint32_t swapchainImages);
     void releaseSets();

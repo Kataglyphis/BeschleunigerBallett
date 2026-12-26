@@ -3,8 +3,9 @@ import base_color;
 import emission;
 import material_rules;
 import gltf_material;
+import ray_cone;
 
-// Ray tracing callers must use the `_lod0` helpers. See docs/source/shader-modules.md.
+// Ray tracing callers must use the `_over` helpers, or `_lod0` in an any-hit test. See docs/source/shader-modules.md.
 
 // Indexed only through material_texture_index: triangles of one draw, rays and bounces each pick their own slot.
 [vk::binding(TEXTURES_BINDING, 0)] Texture2D<float4> textures[MAX_TEXTURE_COUNT];
@@ -38,9 +39,33 @@ float4 sample_material_texture(Sampler2D own, int slot, float2 uv, float bias)
     return textures[material_texture_index(slot)].SampleBias(textureSamplers[material_texture_index(slot)], uv, bias);
 }
 
+// A ray's sample of the arrays' texture at `slot`, over the ellipse it covers: a ray has no pixels beside it to ask.
+[ForceInline]
+float4 sample_material_texture_over(int slot, float2 uv, float2 across, float2 along)
+{
+    uint width;
+    uint height;
+    textures[material_texture_index(slot)].GetDimensions(width, height);
+    ConeTaps taps = cone_taps(across, along, float2(width, height));
+    float4 sum = float4(0.0);
+    for (uint i = 0u; i < taps.count; i++)
+    {
+        float2 at = uv + taps.first + taps.step * float(i);
+        sum += textures[material_texture_index(slot)].SampleLevel(textureSamplers[material_texture_index(slot)], at, taps.level);
+    }
+    return sum / float(taps.count);
+}
+
 float4 sample_base_color(ObjectDescription obj, ObjMaterial material, float4 texCoords, float bias)
 {
     return sample_material_texture(drawBaseColor, resolve_texture_slot(obj, material), base_color_uv(texCoords, material), bias);
+}
+
+float4 sample_base_color_over(ObjectDescription obj, ObjMaterial material, float4 texCoords, UvFootprint reach)
+{
+    float2 offset = base_color_uv(float4(0.0), material);
+    return sample_material_texture_over(resolve_texture_slot(obj, material), base_color_uv(texCoords, material),
+        base_color_uv(reach.across, material) - offset, base_color_uv(reach.along, material) - offset);
 }
 
 // The shadow casters' cut-out, at the level the shadow map's own derivatives give.
@@ -66,10 +91,12 @@ float sample_alpha(ObjectDescription obj, ObjMaterial material, float4 texCoords
     return sample_material_texture(drawAlpha, alphaTexId, alpha_uv(texCoords, material), bias).r;
 }
 
-float3 sample_normal_lod0(ObjectDescription obj, ObjMaterial material, float4 texCoords)
+float3 sample_normal_over(ObjectDescription obj, ObjMaterial material, float4 texCoords, UvFootprint reach)
 {
-    int normalTexId = resolve_texture_slot(obj, material.normalTextureID);
-    return textures[material_texture_index(normalTexId)].SampleLevel(textureSamplers[material_texture_index(normalTexId)], normal_uv(texCoords, material), 0.0).xyz;
+    // A slot's uv is affine: without its offset it moves a step as it moves the coordinate.
+    float2 offset = normal_uv(float4(0.0), material);
+    return sample_material_texture_over(resolve_texture_slot(obj, material.normalTextureID), normal_uv(texCoords, material),
+        normal_uv(reach.across, material) - offset, normal_uv(reach.along, material) - offset).xyz;
 }
 
 float3 sample_normal(ObjectDescription obj, ObjMaterial material, float4 texCoords, float bias)
@@ -78,10 +105,11 @@ float3 sample_normal(ObjectDescription obj, ObjMaterial material, float4 texCoor
     return sample_material_texture(drawNormal, normalTexId, normal_uv(texCoords, material), bias).xyz;
 }
 
-float4 sample_metallic_roughness_lod0(ObjectDescription obj, ObjMaterial material, float4 texCoords)
+float4 sample_metallic_roughness_over(ObjectDescription obj, ObjMaterial material, float4 texCoords, UvFootprint reach)
 {
-    int metallicRoughnessTexId = resolve_texture_slot(obj, material.metallicRoughnessTextureID);
-    return textures[material_texture_index(metallicRoughnessTexId)].SampleLevel(textureSamplers[material_texture_index(metallicRoughnessTexId)], metallic_roughness_uv(texCoords, material), 0.0);
+    float2 offset = metallic_roughness_uv(float4(0.0), material);
+    return sample_material_texture_over(resolve_texture_slot(obj, material.metallicRoughnessTextureID), metallic_roughness_uv(texCoords, material),
+        metallic_roughness_uv(reach.across, material) - offset, metallic_roughness_uv(reach.along, material) - offset);
 }
 
 float4 sample_metallic_roughness(ObjectDescription obj, ObjMaterial material, float4 texCoords, float bias)
@@ -90,10 +118,11 @@ float4 sample_metallic_roughness(ObjectDescription obj, ObjMaterial material, fl
     return sample_material_texture(drawMetallicRoughness, metallicRoughnessTexId, metallic_roughness_uv(texCoords, material), bias);
 }
 
-float3 sample_emissive_lod0(ObjectDescription obj, ObjMaterial material, float4 texCoords)
+float3 sample_emissive_over(ObjectDescription obj, ObjMaterial material, float4 texCoords, UvFootprint reach)
 {
-    int emissiveTexId = resolve_texture_slot(obj, material.emissiveTextureID);
-    return textures[material_texture_index(emissiveTexId)].SampleLevel(textureSamplers[material_texture_index(emissiveTexId)], emissive_uv(texCoords, material), 0.0).xyz;
+    float2 offset = emissive_uv(float4(0.0), material);
+    return sample_material_texture_over(resolve_texture_slot(obj, material.emissiveTextureID), emissive_uv(texCoords, material),
+        emissive_uv(reach.across, material) - offset, emissive_uv(reach.along, material) - offset).xyz;
 }
 
 float3 sample_emissive(ObjectDescription obj, ObjMaterial material, float4 texCoords, float bias)
@@ -102,10 +131,11 @@ float3 sample_emissive(ObjectDescription obj, ObjMaterial material, float4 texCo
     return sample_material_texture(drawEmissive, emissiveTexId, emissive_uv(texCoords, material), bias).xyz;
 }
 
-float sample_occlusion_lod0(ObjectDescription obj, ObjMaterial material, float4 texCoords)
+float sample_occlusion_over(ObjectDescription obj, ObjMaterial material, float4 texCoords, UvFootprint reach)
 {
-    int occlusionTexId = resolve_texture_slot(obj, material.occlusionTextureID);
-    return textures[material_texture_index(occlusionTexId)].SampleLevel(textureSamplers[material_texture_index(occlusionTexId)], occlusion_uv(texCoords, material), 0.0).r;
+    float2 offset = occlusion_uv(float4(0.0), material);
+    return sample_material_texture_over(resolve_texture_slot(obj, material.occlusionTextureID), occlusion_uv(texCoords, material),
+        occlusion_uv(reach.across, material) - offset, occlusion_uv(reach.along, material) - offset).r;
 }
 
 float sample_occlusion(ObjectDescription obj, ObjMaterial material, float4 texCoords, float bias)
@@ -115,10 +145,10 @@ float sample_occlusion(ObjectDescription obj, ObjMaterial material, float4 texCo
 }
 
 // How much of the sky reaches the point; 1 without an occlusion map.
-float resolved_occlusion_lod0(ObjectDescription obj, ObjMaterial material, float4 texCoords)
+float resolved_occlusion_over(ObjectDescription obj, ObjMaterial material, float4 texCoords, UvFootprint reach)
 {
     if (material.occlusionTextureID < 0) { return 1.0; }
-    return material_occlusion(material.occlusionStrength, sample_occlusion_lod0(obj, material, texCoords));
+    return material_occlusion(material.occlusionStrength, sample_occlusion_over(obj, material, texCoords, reach));
 }
 
 float resolved_occlusion(ObjectDescription obj, ObjMaterial material, float4 texCoords, float bias)
@@ -127,12 +157,12 @@ float resolved_occlusion(ObjectDescription obj, ObjMaterial material, float4 tex
     return material_occlusion(material.occlusionStrength, sample_occlusion(obj, material, texCoords, bias));
 }
 
-float3 resolved_emission_lod0(ObjectDescription obj, ObjMaterial material, float4 texCoords)
+float3 resolved_emission_over(ObjectDescription obj, ObjMaterial material, float4 texCoords, UvFootprint reach)
 {
     float3 sampled = float3(1.0);
     if (material.emissiveTextureID >= 0)
     {
-        sampled = sample_emissive_lod0(obj, material, texCoords);
+        sampled = sample_emissive_over(obj, material, texCoords, reach);
     }
     return material_emission(material, sampled);
 }
@@ -147,13 +177,13 @@ float3 resolved_emission(ObjectDescription obj, ObjMaterial material, float4 tex
     return material_emission(material, sampled);
 }
 
-float2 resolved_metallic_roughness_lod0(ObjectDescription obj, ObjMaterial material, float4 texCoords)
+float2 resolved_metallic_roughness_over(ObjectDescription obj, ObjMaterial material, float4 texCoords, UvFootprint reach)
 {
     if (material.metallicRoughnessTextureID < 0)
     {
         return material_metallic_roughness(material, float4(1.0));
     }
-    float4 mrSample = sample_metallic_roughness_lod0(obj, material, texCoords);
+    float4 mrSample = sample_metallic_roughness_over(obj, material, texCoords, reach);
     return material_metallic_roughness(material, mrSample);
 }
 
@@ -168,10 +198,10 @@ float2 resolved_metallic_roughness(ObjectDescription obj, ObjMaterial material, 
 }
 
 // geometricNormal as authored, never pre-flipped; frontFace false turns the result for a doubleSided back face.
-float3 resolved_normal_lod0(float3 geometricNormal, float4 tangent, bool frontFace, ObjectDescription obj, ObjMaterial material, float4 texCoords)
+float3 resolved_normal_over(float3 geometricNormal, float4 tangent, bool frontFace, ObjectDescription obj, ObjMaterial material, float4 texCoords, UvFootprint reach)
 {
     if (material.normalTextureID < 0) { return frontFace ? geometricNormal : -geometricNormal; }
-    float3 sampled = sample_normal_lod0(obj, material, texCoords);
+    float3 sampled = sample_normal_over(obj, material, texCoords, reach);
     return apply_normal_map(normalize(geometricNormal), tangent, tangent_space_normal(sampled, material.normalScale), frontFace);
 }
 

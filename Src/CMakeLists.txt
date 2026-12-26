@@ -20,9 +20,11 @@ corrosion_add_cxxbridge(
   kataglyphis_cxx_bridge
   FILES
   gltf.rs
+  adapters.rs
   animation.rs
   atmosphere.rs
   diagnostics.rs
+  emitters.rs
   settings.rs
   render_scale.rs
   quality.rs
@@ -35,8 +37,11 @@ corrosion_add_cxxbridge(
   light_tiles.rs
   temporal.rs
   debug_view.rs
+  trace_scene.rs
+  debug_lines.rs
   denoise.rs
   hdr_display.rs
+  lod.rs
   occlusion.rs
   reference.rs
   scene_tools.rs

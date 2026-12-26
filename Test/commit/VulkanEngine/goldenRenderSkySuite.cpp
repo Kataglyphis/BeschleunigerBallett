@@ -1,12 +1,11 @@
 // Goldens: the drawn sky, its ambient and IBL light, the HDR target, and post's encode and FXAA.
 
-#include "ScopedTempDir.hpp"
 #include "scene/sky_box/SkyBaker.hpp"
 
 #include <glm/gtc/type_ptr.hpp>
 
 // Last: it imports the engine.
-#include "GoldenRenderHarness.hpp"
+#include "PathTracedPictures.hpp"
 
 import kataglyphis.vulkan.renderer;
 
@@ -67,9 +66,7 @@ TEST(GoldenRender, TheSkyLightsShadowedGroundInEveryRasterAndRayTracedFrame)
     };
     std::vector<Mode> modes = { Mode{ "forward", RasterizationMode::Forward, false },
         Mode{ "deferred", RasterizationMode::Deferred, false } };
-    if (harness.renderer->supportsHardwareRaytracing()) {
-        modes.push_back(Mode{ "ray traced", RasterizationMode::Forward, true });
-    }
+    if (harness.renderer->tracesRays()) { modes.push_back(Mode{ "ray traced", RasterizationMode::Forward, true }); }
     const float default_ambient = GUISceneSharedVars{}.directional_light_ambient;
     const std::array<float, 3> ambients{ 0.0F, default_ambient, kMaxAmbient };
     std::vector<glm::dvec3> at_default;
@@ -187,9 +184,7 @@ TEST(GoldenRender, AMirrorInTheSunsShadowReflectsTheSkyAndNoSun)
     };
     std::vector<Mode> modes = { Mode{ "forward", RasterizationMode::Forward, false },
         Mode{ "deferred", RasterizationMode::Deferred, false } };
-    if (harness.renderer->supportsHardwareRaytracing()) {
-        modes.push_back(Mode{ "ray traced", RasterizationMode::Forward, true });
-    }
+    if (harness.renderer->tracesRays()) { modes.push_back(Mode{ "ray traced", RasterizationMode::Forward, true }); }
     const float brightest_sky = std::max(
       { Kataglyphis::kAnalyticSkyHorizon.r, Kataglyphis::kAnalyticSkyHorizon.g, Kataglyphis::kAnalyticSkyHorizon.b });
     for (const Mode &mode : modes) {
@@ -234,53 +229,6 @@ TEST(GoldenRender, AMirrorInTheSunsShadowReflectsTheSkyAndNoSun)
         EXPECT_GT(gain.b, 0.2) << "the mirror reflects no sky";
     }
 }
-
-// The direction a cube face's texel looks along, u and v from its top left; the faces lie in SKYBOX_FACES's order.
-glm::vec3 face_direction(std::size_t face, float u, float v)
-{
-    const float a = 2.0F * u - 1.0F;
-    const float b = 1.0F - 2.0F * v;
-    const std::array<glm::vec3, 6> through = { glm::vec3(1.0F, b, -a),
-        glm::vec3(-1.0F, b, a),
-        glm::vec3(a, 1.0F, -b),
-        glm::vec3(a, -1.0F, b),
-        glm::vec3(a, b, 1.0F),
-        glm::vec3(-a, b, -1.0F) };
-    return glm::normalize(through[face]);
-}
-
-using SkyColour = std::array<unsigned char, 3>;
-
-// A skybox in a temp folder for KATAGLYPHIS_SKYBOX_DIR, removed with the handle.
-class TempSkybox
-{
-  public:
-    // Six faces `size` texels wide, each texel in the colour of the direction it looks along.
-    TempSkybox(int size, const std::function<SkyColour(const glm::vec3 &)> &colour)
-    {
-        constexpr std::array<const char *, 6> kFaces = { "RT.png", "LF.png", "UP.png", "DN.png", "FT.png", "BK.png" };
-        for (std::size_t face = 0; face < kFaces.size(); ++face) {
-            std::vector<unsigned char> texels;
-            for (int row = 0; row < size; ++row) {
-                for (int column = 0; column < size; ++column) {
-                    const glm::vec2 at((static_cast<float>(column) + 0.5F) / static_cast<float>(size),
-                      (static_cast<float>(row) + 0.5F) / static_cast<float>(size));
-                    const SkyColour texel = colour(face_direction(face, at.x, at.y));
-                    texels.insert(texels.end(), texel.begin(), texel.end());
-                }
-            }
-            const std::string path = (dir_.path() / kFaces[face]).string();
-            written_ = written_ && stbi_write_png(path.c_str(), size, size, 3, texels.data(), size * 3) != 0;
-        }
-    }
-
-    [[nodiscard]] bool written() const { return written_; }
-    [[nodiscard]] std::string string() const { return dir_.path().string(); }
-
-  private:
-    Kataglyphis::TestSupport::ScopedTempDir dir_{ "sky" };
-    bool written_{ !dir_.path().empty() };
-};
 
 // One red all around, whose bake must light a card red.
 TempSkybox red_skybox()
@@ -337,9 +285,7 @@ std::vector<LitMode> raster_and_ray_traced_modes(EngineHarness &harness)
 {
     std::vector<LitMode> modes = { LitMode{ "forward", RasterizationMode::Forward, false },
         LitMode{ "deferred", RasterizationMode::Deferred, false } };
-    if (harness.renderer->supportsHardwareRaytracing()) {
-        modes.push_back(LitMode{ "ray traced", RasterizationMode::Forward, true });
-    }
+    if (harness.renderer->tracesRays()) { modes.push_back(LitMode{ "ray traced", RasterizationMode::Forward, true }); }
     return modes;
 }
 
@@ -494,7 +440,7 @@ TEST(GoldenRender, AMirrorFacingThePhotoSunReflectsTheSkyAroundIt)
     look_along(glm::normalize(centre - eye));
 
     std::vector<LitMode> modes = raster_and_ray_traced_modes(harness);
-    if (harness.renderer->supportsHardwareRaytracing()) {
+    if (harness.renderer->tracesRays()) {
         modes.push_back(LitMode{ "path traced", RasterizationMode::Forward, false });
     }
     for (const LitMode &mode : modes) {
@@ -579,7 +525,7 @@ TEST(GoldenRender, ThePhotoSunIsDrawnWhereTheLightIs)
     const auto min_channel = [](const glm::dvec3 &c) { return std::min({ c.r, c.g, c.b }); };
 
     std::vector<LitMode> modes = { LitMode{ "forward", RasterizationMode::Forward, false } };
-    if (harness.renderer->supportsHardwareRaytracing()) {
+    if (harness.renderer->tracesRays()) {
         modes.push_back(LitMode{ "path traced", RasterizationMode::Forward, false });
     }
     for (const LitMode &mode : modes) {
@@ -628,34 +574,6 @@ std::optional<Kataglyphis::TestSupport::GltfVariant> write_box(const char *file_
         sides.emplace_back(0U, card_node(-up, glm::vec3(2.0F, 0.0F, 0.0F), glm::vec3(0.0F, 0.0F, 2.0F)));
         make_card_scene(gltf, { white, mirror }, sides);
     });
-}
-
-struct SkyLitMode
-{
-    const char *name;
-    RasterizationMode raster;
-    bool raytracing;
-    bool pathTracing;
-};
-
-std::vector<SkyLitMode> every_mode(EngineHarness &harness)
-{
-    std::vector<SkyLitMode> modes = { SkyLitMode{ "forward", RasterizationMode::Forward, false, false },
-        SkyLitMode{ "deferred", RasterizationMode::Deferred, false, false } };
-    if (harness.renderer->supportsHardwareRaytracing()) {
-        modes.push_back(SkyLitMode{ "ray traced", RasterizationMode::Forward, true, false });
-        modes.push_back(SkyLitMode{ "path traced", RasterizationMode::Forward, false, true });
-    }
-    return modes;
-}
-
-// How many frames a mode takes until its image stands.
-int choose_mode(EngineHarness &harness, const SkyLitMode &mode)
-{
-    harness.settings.renderer.rasterizationMode = mode.raster;
-    harness.settings.renderer.raytracing = mode.raytracing;
-    harness.settings.renderer.pathTracing = mode.pathTracing;
-    return mode.pathTracing ? path_traced_history(8, 8) : SETTLE_FRAMES;
 }
 
 }// namespace
@@ -736,11 +654,6 @@ glm::vec3 towards(float height, float azimuth)
     const float along = std::cos(glm::radians(height));
     const float up = std::sin(glm::radians(height));
     return { along * std::cos(glm::radians(azimuth)), up, along * std::sin(glm::radians(azimuth)) };
-}
-
-void set_sun(GUISceneSharedVars &scene_vars, const glm::vec3 &towards_sun)
-{
-    for (int axis = 0; axis < 3; ++axis) { scene_vars.directional_light_direction[axis] = towards_sun[axis]; }
 }
 
 glm::vec3 suns_light(const GUISceneSharedVars &scene_vars)
@@ -1094,6 +1007,256 @@ TEST(GoldenRender, TheAirDimsAndReddensTheSunsLightInEveryMode)
             }
         }
     }
+}
+
+namespace {
+
+// A dark sky with a patch `radius` degrees around `middle`. The patch has no blue, so no search takes it for a sun.
+TempSkybox patched_skybox(const glm::vec3 &middle, float radius)
+{
+    return TempSkybox(128, [&middle, radius](const glm::vec3 &direction) {
+        const bool in_the_patch = glm::dot(direction, glm::normalize(middle)) > std::cos(glm::radians(radius));
+        return in_the_patch ? SkyColour{ 255, 200, 0 } : SkyColour{ 20, 20, 20 };
+    });
+}
+
+// How far before the origin the walls stand, each alone in the light of its half of the sky.
+constexpr float kWallAt = 10.0F;
+
+// A wall of white plastic towards +x and one of rough metal towards +z.
+std::optional<Kataglyphis::TestSupport::GltfVariant> write_two_walls(const char *file_name)
+{
+    return write_white_card(file_name, [](auto &gltf) {
+        nlohmann::json plastic = gltf["materials"][0];
+        plastic["pbrMetallicRoughness"]["roughnessFactor"] = 0.5;
+        nlohmann::json metal = plastic;
+        metal["pbrMetallicRoughness"]["metallicFactor"] = 1.0;
+        const glm::vec3 up(0.0F, 1.0F, 0.0F);
+        std::vector<std::pair<std::size_t, nlohmann::json>> walls;
+        for (const glm::vec3 &normal : { at_azimuth(0.0F, 0.0F), at_azimuth(90.0F, 0.0F) }) {
+            walls.emplace_back(walls.size(), card_node(kWallAt * normal, 6.0F * glm::cross(up, normal), 6.0F * up));
+        }
+        make_card_scene(gltf, { plastic, metal }, walls);
+    });
+}
+
+// So near the wall towards `azimuth` that nothing else is in the picture.
+void face_wall(EngineHarness &harness, float azimuth)
+{
+    harness.camera->set_camera_position((kWallAt + 1.0F) * at_azimuth(azimuth, 0.0F));
+    harness.camera->set_orientation(azimuth + 180.0F, 0.0F);
+}
+
+// Path traces the scene small and under the sky alone, which lights it in full.
+void path_trace_the_skys_light(EngineHarness &harness)
+{
+    auto &renderer_vars = harness.useForwardRaster();
+    renderer_vars.pathTracing = true;
+    renderer_vars.pathTracingSamplesPerPixel = 16;
+    renderer_vars.pathTracingMaxBounces = 2;
+    renderer_vars.render_scale = 0.25F;
+    harness.settings.scene.directional_light_radiance = 0.0F;
+    harness.settings.scene.directional_light_ambient = 1.0F;
+}
+
+// The path-traced picture with the sky's table, then without it, of as many samples.
+PicturePair with_and_without_the_table(EngineHarness &harness, int frames)
+{ return with_and_without(harness, harness.settings.renderer.pathTracingSampleSky, frames); }
+
+}// namespace
+
+// A patch of the sky as wide as a dozen suns lights a wall: the table finds it in every sample, a bounce in few.
+TEST(GoldenRender, TheSkyTableQuietsASmallBrightPatchAndKeepsTheMean)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto walls = write_two_walls("kataglyphis_sky_table_walls.gltf");
+    ASSERT_TRUE(walls.has_value()) << "could not write the walls";
+    const std::string walls_path = walls->string();
+    const ScopedModelOverride use_walls(walls_path.c_str());
+    // Before both walls. The small patch shows the noise, the wide one leaves the bounces little enough to compare means.
+    for (const float radius : { 3.0F, 12.0F }) {
+        SCOPED_TRACE("a patch of " + std::to_string(radius) + " degrees");
+        const TempSkybox sky = patched_skybox(at_azimuth(45.0F, 0.4F), radius);
+        ASSERT_TRUE(sky.written()) << "could not write the skybox";
+        const ScopedEnvVar use_sky("KATAGLYPHIS_SKYBOX_DIR", sky.string().c_str());
+        EngineHarness harness;
+        SKIP_WITHOUT_FRAME_CAPTURE(harness);
+        if (!harness.renderer->tracesRays()) { GTEST_SKIP() << "no ray tracing on this device"; }
+        ASSERT_FALSE(harness.renderer->skyIsAnalytic()) << "the faces did not load, so the test measures nothing";
+        path_trace_the_skys_light(harness);
+        harness.render_frames(WARMUP_FRAMES);
+        ASSERT_TRUE(harness.feedback.tracingReady) << "nothing was path traced";
+        for (const auto &[name, azimuth, gain] :
+          { std::tuple{ "plastic", 0.0F, 10.0 }, std::tuple{ "metal", 90.0F, 4.0 } }) {
+            SCOPED_TRACE(name);
+            face_wall(harness, azimuth);
+            const PicturePair pictures = with_and_without_the_table(harness, 8);
+            ASSERT_FALSE(harness.renderer->hasDeviceLost());
+            EXPECT_EQ(harness.feedback.pathTracingAccumulatedSamples, 128U) << "the means hold other sample counts";
+            if (radius < 5.0F) {
+                expect_less_noise(pictures, gain);
+            } else {
+                expect_one_mean(pictures, 0.03);
+            }
+        }
+    }
+}
+
+// The photo's sun is a quarter turn from the light, so the sky turns: an unturned table would draw past the patch.
+TEST(GoldenRender, TheSkyTableTurnsWithTheSky)
+{
+    SKIP_WITHOUT_GPU();
+
+    const glm::vec3 photo_sun = glm::normalize(at_azimuth(180.0F, 0.6F));
+    const glm::vec3 patch = glm::normalize(at_azimuth(-45.0F, 0.4F));
+    const TempSkybox sky(128, [&](const glm::vec3 &direction) {
+        if (glm::dot(direction, photo_sun) > std::cos(glm::radians(6.0F))) { return SkyColour{ 255, 255, 255 }; }
+        const bool in_the_patch = glm::dot(direction, patch) > std::cos(glm::radians(3.0F));
+        return in_the_patch ? SkyColour{ 255, 200, 0 } : SkyColour{ 20, 20, 20 };
+    });
+    ASSERT_TRUE(sky.written()) << "could not write the skybox";
+    const ScopedEnvVar use_sky("KATAGLYPHIS_SKYBOX_DIR", sky.string().c_str());
+    const auto walls = write_two_walls("kataglyphis_turned_table_walls.gltf");
+    ASSERT_TRUE(walls.has_value()) << "could not write the walls";
+    const std::string walls_path = walls->string();
+    const ScopedModelOverride use_walls(walls_path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    if (!harness.renderer->tracesRays()) { GTEST_SKIP() << "no ray tracing on this device"; }
+    path_trace_the_skys_light(harness);
+    // Brings the patch to 45 degrees, before the wall as in the other tests.
+    const glm::vec3 light = at_azimuth(270.0F, 0.6F);
+    for (int axis = 0; axis < 3; ++axis) { harness.settings.scene.directional_light_direction[axis] = light[axis]; }
+    harness.render_frames(WARMUP_FRAMES);
+    ASSERT_TRUE(harness.feedback.tracingReady) << "nothing was path traced";
+    face_wall(harness, 0.0F);
+    const PicturePair pictures = with_and_without_the_table(harness, 8);
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+    expect_less_noise(pictures, 10.0);
+    // Drawn elsewhere, the patch would be lost: a bounce that finds it leaves its light to the table.
+    expect_one_mean(pictures, 0.1);
+}
+
+// Past shadows, over several bounces and a sunlit ground, where the table's rays meet geometry.
+TEST(GoldenRender, TheSkyTableKeepsTheMeanOverSeveralBounces)
+{
+    SKIP_WITHOUT_GPU();
+
+    const TempSkybox sky = patched_skybox(at_azimuth(60.0F, 0.7F), 12.0F);
+    ASSERT_TRUE(sky.written()) << "could not write the skybox";
+    const ScopedEnvVar use_sky("KATAGLYPHIS_SKYBOX_DIR", sky.string().c_str());
+    const ScopedModelOverride use_shadow_rig(SHADOW_RIG_MODEL);
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    if (!harness.renderer->tracesRays()) { GTEST_SKIP() << "no ray tracing on this device"; }
+    path_trace_the_skys_light(harness);
+    harness.settings.renderer.pathTracingMaxBounces = 4;
+    harness.settings.scene.directional_light_radiance = 1.0F;
+    harness.camera->set_camera_position(glm::vec3(0.0F, 6.0F, 26.0F));
+    harness.render_frames(WARMUP_FRAMES);
+    ASSERT_TRUE(harness.feedback.tracingReady) << "nothing was path traced";
+    const PicturePair pictures = with_and_without_the_table(harness, 8);
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+    expect_one_mean(pictures, 0.05);
+}
+
+// One segment has no bounce to share the sky with, the furnace no sky, and without them nothing may move.
+TEST(GoldenRender, NothingChangesWhereTheSkyTableHasNoPart)
+{
+    SKIP_WITHOUT_GPU();
+
+    const TempSkybox sky = patched_skybox(at_azimuth(45.0F, 0.4F), 12.0F);
+    ASSERT_TRUE(sky.written()) << "could not write the skybox";
+    const ScopedEnvVar use_sky("KATAGLYPHIS_SKYBOX_DIR", sky.string().c_str());
+    const auto walls = write_two_walls("kataglyphis_no_table_walls.gltf");
+    ASSERT_TRUE(walls.has_value()) << "could not write the walls";
+    const std::string walls_path = walls->string();
+    const ScopedModelOverride use_walls(walls_path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    if (!harness.renderer->tracesRays()) { GTEST_SKIP() << "no ray tracing on this device"; }
+    path_trace_the_skys_light(harness);
+    auto &renderer_vars = harness.settings.renderer;
+    auto &scene_vars = harness.settings.scene;
+    // The sun lights the wall where the sky does not.
+    scene_vars.directional_light_radiance = 2.0F;
+    const glm::vec3 light = at_azimuth(20.0F, 0.6F);
+    for (int axis = 0; axis < 3; ++axis) { scene_vars.directional_light_direction[axis] = light[axis]; }
+    harness.render_frames(WARMUP_FRAMES);
+    ASSERT_TRUE(harness.feedback.tracingReady) << "nothing was path traced";
+    face_wall(harness, 0.0F);
+
+    const auto expect_unmoved = [&harness](const char *name) {
+        const PicturePair pictures = with_and_without_the_table(harness, 2);
+        EXPECT_GT(channel_mean(pictures.with, 0U), 0.01) << name << ": black";
+        EXPECT_TRUE(pictures.with == pictures.without) << name << ": the table changes the picture";
+    };
+    const PicturePair drawn = with_and_without_the_table(harness, 2);
+    EXPECT_TRUE(drawn.with != drawn.without) << "the table changes nothing at all";
+    renderer_vars.pathTracingMaxBounces = 1;
+    expect_unmoved("one segment");
+    renderer_vars.pathTracingMaxBounces = 3;
+    renderer_vars.pathTracingFurnace = true;
+    expect_unmoved("the furnace");
+    renderer_vars.pathTracingFurnace = false;
+    scene_vars.directional_light_ambient = 0.0F;
+    expect_unmoved("no ambient light");
+    scene_vars.directional_light_ambient = 1.0F;
+    scene_vars.skybox_enabled = false;
+    expect_unmoved("the gradient of a hidden skybox");
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+}
+
+// The glow around a low sun has cells of its own, turned with that sun, and each sky's are there in its first frame.
+TEST(GoldenRender, TheSkyTableFollowsTheSkyThatShows)
+{
+    SKIP_WITHOUT_GPU();
+
+    const TempSkybox sky = patched_skybox(at_azimuth(45.0F, 0.4F), 12.0F);
+    ASSERT_TRUE(sky.written()) << "could not write the skybox";
+    const ScopedEnvVar use_sky("KATAGLYPHIS_SKYBOX_DIR", sky.string().c_str());
+    const auto walls = write_two_walls("kataglyphis_low_sun_walls.gltf");
+    ASSERT_TRUE(walls.has_value()) << "could not write the walls";
+    const std::string walls_path = walls->string();
+    const ScopedModelOverride use_walls(walls_path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    if (!harness.renderer->tracesRays()) { GTEST_SKIP() << "no ray tracing on this device"; }
+    path_trace_the_skys_light(harness);
+    auto &scene_vars = harness.settings.scene;
+    scene_vars.directional_light_radiance = 5.0F;
+    set_sun(scene_vars, towards(5.0F, 50.0F));
+    harness.render_frames(WARMUP_FRAMES);
+    ASSERT_TRUE(harness.feedback.tracingReady) << "nothing was path traced";
+    face_wall(harness, 0.0F);
+
+    ScopedValidationErrorCounter errors;
+    const std::uint64_t drains = harness.renderer->deviceIdleWaitCount();
+    const auto first_frame = [&](bool atmosphere) {
+        scene_vars.atmosphere_enabled = atmosphere;
+        harness.settings.renderer.pathTracingTargetSamples = 0;
+        harness.settings.renderer.pathTracingRestartRequested = true;
+        uint32_t width = 0;
+        uint32_t height = 0;
+        return harness.capture_hdr_frame(width, height);
+    };
+    const std::vector<float> photo = first_frame(false);
+    const std::vector<float> computed = first_frame(true);
+    ASSERT_FALSE(photo.empty());
+    EXPECT_TRUE(computed != photo) << "both skies look alike, so the test sees nothing";
+    harness.render_frames(SETTLE_FRAMES);
+    EXPECT_TRUE(first_frame(true) == computed) << "the first frame did not have the computed sky's cells yet";
+    EXPECT_TRUE(first_frame(false) == photo) << "the photo's cells are gone";
+    EXPECT_TRUE(first_frame(true) == computed) << "the computed sky's cells are gone";
+    EXPECT_EQ(harness.renderer->deviceIdleWaitCount(), drains) << "another sky's cells drained the device";
+
+    const PicturePair pictures = with_and_without_the_table(harness, 8);
+    ASSERT_FALSE(harness.renderer->hasDeviceLost());
+    // OxidANT measures a third of the noise there.
+    expect_less_noise(pictures, 1.5);
+    expect_one_mean(pictures, 0.03);
+    EXPECT_EQ(errors.errorCount(), 0);
 }
 
 // Each sky keeps its own light maps: the first frame after a switch, or after a shader reload, already has its own.
@@ -1464,7 +1627,7 @@ TEST(GoldenRender, FxaaSmoothsTheRasterStaircaseAndLeavesFlatRegionsAlone)
       << "FXAA did not soften the staircase";
     EXPECT_EQ(flat_moved, 0U) << "FXAA moved pixels away from every edge";
 
-    if (harness.renderer->supportsHardwareRaytracing()) {
+    if (harness.renderer->tracesRays()) {
         // A traced frame is no raster frame: Raster leaves it as Off does.
         renderer_vars.raytracing = true;
         const std::vector<uint8_t> traced_off = capture(FxaaMode::Off);
@@ -1573,7 +1736,7 @@ TEST(GoldenRender, SkyFillsTheHdrTargetInEveryMode)
     };
     std::vector<Mode> modes = { Mode{ "forward", RasterizationMode::Forward, false, false },
         Mode{ "deferred", RasterizationMode::Deferred, false, false } };
-    if (harness.renderer->supportsHardwareRaytracing()) {
+    if (harness.renderer->tracesRays()) {
         modes.push_back(Mode{ "ray traced", RasterizationMode::Forward, true, false });
         modes.push_back(Mode{ "path traced", RasterizationMode::Forward, false, true });
     }
@@ -1642,7 +1805,7 @@ TEST(GoldenRender, HdrTargetStaysBelowTheHalfFloatMaximum)
     };
     std::vector<Mode> modes = { Mode{ "forward", RasterizationMode::Forward, false, false },
         Mode{ "deferred", RasterizationMode::Deferred, false, false } };
-    if (harness.renderer->supportsHardwareRaytracing()) {
+    if (harness.renderer->tracesRays()) {
         modes.push_back(Mode{ "ray traced", RasterizationMode::Forward, true, false });
         modes.push_back(Mode{ "path traced", RasterizationMode::Forward, false, true });
     }
@@ -2125,7 +2288,7 @@ TEST(GoldenRender, TheSunsShaftsStandWhereThePathTracersRaysFindThem)
     const ScopedModelOverride use_slats(slats->string().c_str());
     EngineHarness harness;
     SKIP_WITHOUT_FRAME_CAPTURE(harness);
-    if (!harness.renderer->supportsHardwareRaytracing()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
+    if (!harness.renderer->tracesRays()) { GTEST_SKIP() << "Hardware raytracing unsupported."; }
     auto &scene_vars = look_into_the_fog(harness, 0.8F, 1.0F, 0.3F);
     scene_vars.directional_light_direction[0] = 0.4F;
     scene_vars.directional_light_direction[1] = 1.0F;

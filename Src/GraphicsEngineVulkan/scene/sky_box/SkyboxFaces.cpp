@@ -21,11 +21,11 @@ auto loadSkyboxFaces(const std::filesystem::path &dir) -> LoadedSkybox
     loaded.size = decoded.size;
     loaded.error = std::string(decoded.error);
     loaded.rgba8.assign(decoded.rgba8.begin(), decoded.rgba8.end());
-    const auto sun = kataglyphis::oxidant::skybox::find_photo_sun(
-      decoded.size, rust::Slice<const std::uint8_t>(decoded.rgba8.data(), decoded.rgba8.size()));
-    if (sun.found) { loaded.photoSun = glm::vec3(sun.x, sun.y, sun.z); }
+    loaded.light = PhotoLight(loaded.size, loaded.rgba8);
     return loaded;
 }
+
+auto skyboxFolderText(const std::filesystem::path &dir) -> std::string { return Shared::utf8PathText(dir); }
 
 auto photoSkyYaw(glm::vec3 photoSun, glm::vec3 lightTowards) -> float
 {

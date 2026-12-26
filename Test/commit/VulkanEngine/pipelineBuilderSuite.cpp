@@ -109,6 +109,29 @@ TEST(PipelineBuilderUnit, MatchesWireframePassCallSite)
     EXPECT_EQ(state.dynamic_states.size(), 2U);
 }
 
+// The debug lines behind the scene: a sample the whole ones do not take, laid over what hides them.
+TEST(PipelineBuilderUnit, MatchesDebugLinePassCallSite)
+{
+    const GraphicsPipelineState state = PipelineBuilder()
+                                          .setTopology(vk::PrimitiveTopology::eLineList)
+                                          .setCullMode(vk::CullModeFlagBits::eNone)
+                                          .setDepthCompareOp(vk::CompareOp::eLess)
+                                          .setDepthWrite(false)
+                                          .setAlphaBlending(true)
+                                          .setCoverageAccumulation(true)
+                                          .setSampleCount(vk::SampleCountFlagBits::e4)
+                                          .setRenderingFormats({ kColor }, kDepth)
+                                          .buildState();
+    EXPECT_EQ(state.input_assembly.topology, vk::PrimitiveTopology::eLineList);
+    EXPECT_EQ(state.depth_stencil_create_info.depthCompareOp, vk::CompareOp::eLess);
+    EXPECT_EQ(state.depth_stencil_create_info.depthWriteEnable, VK_FALSE);
+    EXPECT_EQ(state.multisample_create_info.rasterizationSamples, vk::SampleCountFlagBits::e4);
+    ASSERT_EQ(state.color_states.size(), 1U);
+    EXPECT_EQ(state.color_states[0].blendEnable, VK_TRUE);
+    // The opaque pixel under a faint line stays opaque.
+    EXPECT_EQ(state.color_states[0].dstAlphaBlendFactor, vk::BlendFactor::eOneMinusSrcAlpha);
+}
+
 TEST(PipelineBuilderUnit, AlphaBlendingUsesTheStandardFactors)
 {
     const GraphicsPipelineState blending =
@@ -361,7 +384,7 @@ TEST(PipelineBuilderUnit, MatchesSkyBoxRasterCallSite)
 
 TEST(PipelineBuilderUnit, FillUncoveredKeepsCoveredPixelsAndWritesTheRest)
 {
-    // SkyBox.cpp's traced pipeline: ray tracing writes alpha 1 on a hit and 0 on a miss, where the sky goes.
+    // SkyBox.cpp's traced pipeline: ray tracing writes alpha 1 on a hit, 0 on a miss and glass's own share between.
     const GraphicsPipelineState state = PipelineBuilder()
                                           .setAlphaBlending(true)
                                           .setFillUncovered(true)
@@ -373,9 +396,9 @@ TEST(PipelineBuilderUnit, FillUncoveredKeepsCoveredPixelsAndWritesTheRest)
     ASSERT_EQ(state.color_states.size(), 1U);
     const vk::PipelineColorBlendAttachmentState &attachment = state.color_states[0];
     EXPECT_EQ(attachment.blendEnable, VK_TRUE);
-    // colour = src * (1 - dst.a) + dst * dst.a: the source on a miss, the hit untouched.
+    // colour = src * (1 - dst.a) + dst: the source on a miss, the hit untouched, and glass is premultiplied.
     EXPECT_EQ(attachment.srcColorBlendFactor, vk::BlendFactor::eOneMinusDstAlpha);
-    EXPECT_EQ(attachment.dstColorBlendFactor, vk::BlendFactor::eDstAlpha);
+    EXPECT_EQ(attachment.dstColorBlendFactor, vk::BlendFactor::eOne);
     // alpha = src.a, so the filled target is opaque everywhere.
     EXPECT_EQ(attachment.srcAlphaBlendFactor, vk::BlendFactor::eOne);
     EXPECT_EQ(attachment.dstAlphaBlendFactor, vk::BlendFactor::eZero);

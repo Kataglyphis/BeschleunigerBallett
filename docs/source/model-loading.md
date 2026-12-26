@@ -84,10 +84,11 @@ keeps such a mesh once, with a list of *places*, one matrix each. `GltfLoadOptio
 | Places | `Model::instances`, and on the GPU one buffer of three rows (48 bytes) a place. `MeshRange::firstInstance` and `instanceCount` name a mesh's run. Its primitives share the run |
 | Object description | One, so one flat mesh index |
 | BLAS | One for the meshes of a run (`BlasParts.hpp`). The TLAS names it once per place, with `model * place` |
-| Raster and shadow draws | One instanced draw per run of visible places. The push constant holds the address of the run's first place, and `mesh_instances.slang` reads the rows by `SV_VulkanInstanceID` |
+| Raster and shadow draws | One instanced draw per run of visible places. The push constant holds the address of the run's first place, and `mesh_instances.slang` reads the rows by `SV_VulkanInstanceID`. With [occlusion culling](occlusion-culling.md#the-draws) each place is a draw |
 
 - Mirrored places come last in their run (`sortByWinding`, `Src/GraphicsEngineVulkan/scene/MeshInstances.hpp`), since a
-  draw has one front face. A mesh with places of both kinds takes two draws. The traced modes need no split: Vulkan
+  draw has one front face. A mesh with places of both kinds takes two draws. So does one whose places are at two
+  [levels of detail](levels-of-detail.md). The traced modes need no split: Vulkan
   decides a triangle's facing in the mesh's own space.
 - Culling tests the box around all places first, then each place's own. A hidden place ends the draw, and the next
   visible one starts another. The editor counts each place as a mesh, as it counted the copies.
@@ -101,8 +102,10 @@ keeps such a mesh once, with a list of *places*, one matrix each. `GltfLoadOptio
   is 12 bytes longer, and the vertex shader tests one flag.
 
 `GoldenRender.MeshesSharedByTheirPlacesDrawAsTheirCopiesInEveryMode` compares OxidANT's `instanced_props.gltf` with a
-copy of each mesh, in all four modes. `GoldenRender.AMeshOfManyPlacesIsStoredBuiltAndDrawnOnce` counts the meshes, the
-BLAS, the TLAS instances and the draws of 1089 cubes.
+copy of each mesh, in all four modes. The path tracer gets solid panes for it: which paths meet
+[glass](path-tracing.md#glass) goes with the mesh's number, so a copy has other noise.
+`GoldenRender.AMeshOfManyPlacesIsStoredBuiltAndDrawnOnce` counts the meshes, the BLAS, the TLAS instances and the draws
+of 1089 cubes.
 
 ## Material fields and where they come from
 
@@ -140,11 +143,13 @@ field"](shader-sharing.md#which-c-shading-path-reads-which-objmaterial-field).
 | `unlit` | `1` if the material declares `KHR_materials_unlit`, else `0` | — (`.mtl` has no unlit concept) | all four shading paths return the base colour unshaded when set: `rasterizer.slang`/`raytrace.rchit.slang` return early, `deferred.slang` carries it as OxidANT's `gbuffer.slang` packs it, a metallic of -1, `path_tracing.slang` terminates the path at the hit |
 | `alphaTextureID` | — (glTF carries opacity in `baseColorTexture.a`, not a separate texture slot) | dedup'd slot (same `Slots`, linear); `-1` without `map_d` | `rasterizer.slang`, `deferred.slang`, `shadow_map.slang`, `Resources/ShadersSlang/common/alpha_test.slang`, sampled `.r` at the base-colour UV and folded into the alpha `material_rules.slang`'s `material_masked_out()` tests |
 | `uv1SlotMask` | bit per slot (0 base colour, 1 metallic-roughness, 2 normal, 3 emissive, 4 occlusion) whose `texCoord` is 1; `KHR_texture_transform`'s `texCoord` overrides the textureInfo's; TEXCOORD_2+ warns and stays on 0 | — (`0`: the OBJ reader copies UV0 into `texture_coords1`, so either set samples the same) | every texture sample, via `base_color.slang`'s `slot_uv()`; `map_d` follows the base-colour bit |
-| `alphaMode` | `alphaMode`'s `alpha_mode.slang` code (`ALPHA_OPAQUE`, `ALPHA_MASK`, `ALPHA_BLEND`), across the bridge as `GltfMaterial::alpha_mode` | `ALPHA_MASK` with `map_d`; else `ALPHA_BLEND` when `d` is below 1 or `Tr` above 0; else `ALPHA_OPAQUE` | `material_rules.slang`'s `material_masked_out()` (MASK) and `blend_coverage()` (BLEND, the forward shader's output alpha), `shadow_map.slang` and `alpha_test.slang`'s MASK guard, `BlasGeometryLimits.hpp`'s any-hit flag; the tracers render BLEND opaque |
+| `alphaMode` | `alphaMode`'s `alpha_mode.slang` code (`ALPHA_OPAQUE`, `ALPHA_MASK`, `ALPHA_BLEND`), across the bridge as `GltfMaterial::alpha_mode` | `ALPHA_MASK` with `map_d`; else `ALPHA_BLEND` when `d` is below 1 or `Tr` above 0; else `ALPHA_OPAQUE` | `material_rules.slang`'s `material_masked_out()` (MASK) and `blend_coverage()` (BLEND, the forward shader's output alpha), `shadow_map.slang`'s MASK guard, `alpha_test.slang`'s `alpha_lets_through()`, `BlasGeometryLimits.hpp`'s any-hit flag |
 | `occlusionTextureID` | dedup'd slot into `getTextures()` (same `Slots` key, linear, so an ORM image shares the metallic-roughness slot); `-1` if the material has no `occlusionTexture` | — (`-1`: `.mtl` has no occlusion map) | `material_textures.slang`'s `resolved_occlusion()` in `rasterizer.slang`, `deferred.slang` (into the G-buffer's albedo alpha) and `raytrace.rchit.slang`; it scales the ambient term only |
 | `occlusionStrength` | `occlusionTexture.strength`; `1.0` if the material has none | `1.0` | `resolved_occlusion()`, through OxidANT's `material_occlusion()`: `lerp(1, texel.r, strength)` |
 | `occlusion_uv_transform_row0` / `_row1` | `KHR_texture_transform`'s T\*R\*S rows on `occlusionTexture`; identity rows if the extension is absent on this slot | identity | `base_color.slang`'s `occlusion_uv()` |
 | `dielectric` | `KHR_materials_ior` and `KHR_materials_specular` in one, resolved in OxidANT: rgb the reflectance head on, a the one at grazing angles; `(0.04, 0.04, 0.04, 1)` without them | the default | all four shading paths, through OxidANT's `surface_reflectance()` |
+| `lobes` | `KHR_materials_clearcoat`'s factor and roughness, then `KHR_materials_anisotropy`'s strength and rotation; all `0` without them. Their textures are not read, and OxidANT's loader warns | `0` | all four shading paths, through OxidANT's `material_layers()`; `hasLayers()` for the deferred path's second draw |
+| `sheen` | `KHR_materials_sheen`'s colour, then its roughness; `0` without it. Its textures are not read, and OxidANT's loader warns | `0` | as `lobes` |
 
 ## Textures, samplers and the 128-slot budget
 

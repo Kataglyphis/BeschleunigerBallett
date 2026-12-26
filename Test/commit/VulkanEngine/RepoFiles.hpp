@@ -11,7 +11,7 @@
 #include <system_error>
 #include <vector>
 
-#include "shared/util/file_read.hpp"
+#include "file_read.hpp"
 
 namespace Kataglyphis::TestSupport {
 

@@ -43,11 +43,12 @@ RasterVsOut raster_geometry_vs(
     return o;
 }
 
-// An indirect call's draws share their push constants, so each hands its object index to its fragments.
+// An indirect call's draws share their push constants, so each hands its fragments what they read of them.
 struct IndirectVsOut
 {
     RasterVsOut surface;
     nointerpolation uint objectIndex : OBJECTINDEX;
+    nointerpolation uint firstTriangle : FIRSTTRIANGLE;
 };
 
 // What the draw's own push constants would have been.
@@ -57,9 +58,9 @@ PushConstantRasterizer culled_draw_constants(PushConstantRasterizer pc, uint ind
     PushConstantRasterizer own;
     own.model = transpose(float4x4(draw.model[0], draw.model[1], draw.model[2], draw.model[3]));
     own.objectIndex = draw.object_index;
-    // A mesh of several places is the CPU's to draw.
-    own.instanced = 0;
-    own.instances = pc.instances;
+    own.instanced = draw.placed;
+    own.instances = draw.place;
     own.draws = pc.draws;
+    own.firstTriangle = draw.first_triangle;
     return own;
 }

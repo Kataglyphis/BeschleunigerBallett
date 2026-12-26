@@ -1,5 +1,6 @@
 module;
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -19,6 +20,7 @@ module;
 #include "common/SceneDepth.hpp"
 #include "common/Utilities.hpp"
 #include "renderer/DebugView.hpp"
+#include "renderer/LevelOfDetail.hpp"
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
 
 module kataglyphis.vulkan.wireframe_pass;
@@ -39,9 +41,9 @@ import kataglyphis.vulkan.vertex;
 namespace {
 constexpr vk::ShaderStageFlags kPushStages = vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment;
 
-uint32_t indexCountOf(const Kataglyphis::Mesh *mesh) { return mesh != nullptr ? mesh->getIndexCount() : 0U; }
+uint32_t indexCountOf(const Kataglyphis::Mesh *mesh) { return mesh != nullptr ? mesh->getStoredIndexCount() : 0U; }
 
-// The scene's index buffers one after another, in the order of the flat mesh index; empty when the copy failed.
+// The scene's index buffers in the order of the flat mesh index, with the levels of detail; empty when the copy failed.
 std::vector<uint32_t> readIndicesBack(const std::shared_ptr<Kataglyphis::VulkanDevice> &device,
   vk::CommandPool commandPool,
   const std::vector<Kataglyphis::Mesh *> &meshes,
@@ -176,15 +178,19 @@ void Kataglyphis::VulkanRendererInternals::WireframePass::createEdges(vk::Comman
         return;
     }
     std::vector<uint32_t> lines;
-    std::vector<EdgeRange> ranges;
-    ranges.reserve(meshes.size());
+    std::vector<std::vector<EdgeRange>> ranges(meshes.size());
     std::size_t first = 0;
-    for (const Mesh *mesh : meshes) {
-        const std::vector<uint32_t> own = wireframeEdges(std::span(indices).subspan(first, indexCountOf(mesh)));
-        first += indexCountOf(mesh);
-        ranges.push_back(EdgeRange{
-          .firstIndex = static_cast<uint32_t>(lines.size()), .indexCount = static_cast<uint32_t>(own.size()) });
-        lines.insert(lines.end(), own.begin(), own.end());
+    for (std::size_t i = 0; i < meshes.size(); ++i) {
+        const std::size_t levels = meshes[i] != nullptr ? meshes[i]->getLevelErrors().size() + 1 : 0;
+        for (uint32_t level = 0; level < levels; ++level) {
+            const MeshSlice slice = meshes[i]->getSlice(level);
+            const std::vector<uint32_t> own =
+              wireframeEdges(std::span(indices).subspan(first + slice.firstIndex, slice.indexCount));
+            ranges[i].push_back(EdgeRange{
+              .firstIndex = static_cast<uint32_t>(lines.size()), .indexCount = static_cast<uint32_t>(own.size()) });
+            lines.insert(lines.end(), own.begin(), own.end());
+        }
+        first += indexCountOf(meshes[i]);
     }
     if (lines.empty()) { return; }
     VulkanBufferManager uploads;
@@ -208,6 +214,7 @@ void Kataglyphis::VulkanRendererInternals::WireframePass::recordCommands(vk::Com
   Kataglyphis::Scene &scene,
   std::span<const vk::DescriptorSet> descriptorSets,
   const std::optional<FrustumPlanes> &cameraFrustum,
+  const std::optional<LodView> &lod,
   vk::SampleCountFlagBits samples)
 {
     if (edges == nullptr || edges->ranges.empty()) { return; }
@@ -226,16 +233,18 @@ void Kataglyphis::VulkanRendererInternals::WireframePass::recordCommands(vk::Com
             const uint32_t object_index = flat_mesh_index++;
             Mesh *mesh = scene.findMesh(m, k);
             if (mesh == nullptr || object_index >= edges->ranges.size()) { continue; }
-            const EdgeRange &range = edges->ranges[object_index];
-            if (range.indexCount == 0 || hidden(transformAABB(model_matrix, mesh->getBounds()), mesh)) { continue; }
+            const std::vector<EdgeRange> &levels = edges->ranges[object_index];
+            if (levels.empty() || hidden(transformAABB(model_matrix, mesh->getBounds()), mesh)) { continue; }
             const vk::DeviceSize offset = 0;
             commandBuffer.bindVertexBuffers(0, 1, &mesh->getVertexBuffer(), &offset);
-            forEachMeshDraw(mesh, model_matrix, object_index, hidden, [&](const MeshDraw &draw) {
+            const auto record = [&](const MeshDraw &draw) {
                 PushConstantRasterizer push_constant{};
                 setDrawConstants(push_constant, draw);
                 commandBuffer.pushConstants(pipelineLayout, kPushStages, 0, sizeof(push_constant), &push_constant);
-                commandBuffer.drawIndexed(range.indexCount, draw.count, range.firstIndex, 0, 0);
-            });
+                const EdgeRange &lines = levels[std::min<std::size_t>(draw.level, levels.size() - 1)];
+                commandBuffer.drawIndexed(lines.indexCount, draw.count, lines.firstIndex, 0, 0);
+            };
+            forEachMeshDraw(mesh, model_matrix, object_index, hidden, record, lod);
         }
     }
 }

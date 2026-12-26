@@ -354,6 +354,52 @@ TEST(GltfParseUnit, MaskCardFixtureLoadsWithCutoutTextureAndCutoff)
     EXPECT_EQ(texture.data.size(), chainBytes(texture));
 }
 
+// The rows material_layers reads: a coat, its roughness, an anisotropy and its rotation, then the sheen's colour and roughness.
+TEST(GltfParseUnit, AMaterialsLayersArriveInTheShadersRows)
+{
+    const auto layered = Kataglyphis::TestSupport::GltfVariant::create(
+      sceneConfig::resolveModelPath("Models/GltfTest/emissive_card.gltf"),
+      "kataglyphis_layered.gltf",
+      [](nlohmann::json &gltf) {
+          nlohmann::json &extensions = gltf["materials"][0]["extensions"];
+          extensions["KHR_materials_clearcoat"] = { { "clearcoatFactor", 0.75 }, { "clearcoatRoughnessFactor", 0.25 } };
+          extensions["KHR_materials_sheen"] = { { "sheenColorFactor", { 0.25, 0.5, 1.0 } },
+              { "sheenRoughnessFactor", 0.375 } };
+          extensions["KHR_materials_anisotropy"] = { { "anisotropyStrength", 0.5 }, { "anisotropyRotation", 1.5 } };
+          gltf["extensionsUsed"] = { "KHR_materials_clearcoat", "KHR_materials_sheen", "KHR_materials_anisotropy" };
+      });
+    ASSERT_TRUE(layered.has_value()) << "could not write the layered variant";
+
+    Kataglyphis::GltfLoader loader;
+    ASSERT_TRUE(loader.parseCpu(layered->string()));
+    ASSERT_FALSE(loader.getMaterials().empty());
+    EXPECT_EQ(loader.getMaterials()[0].lobes, glm::vec4(0.75F, 0.25F, 0.5F, 1.5F));
+    EXPECT_EQ(loader.getMaterials()[0].sheen, glm::vec4(0.25F, 0.5F, 1.0F, 0.375F));
+    EXPECT_TRUE(anyTriangleHasLayers(loader.getMaterialIndices(), loader.getMaterials()));
+
+    ASSERT_TRUE(loader.parseCpu(sceneConfig::resolveModelPath("Models/GltfTest/emissive_card.gltf")));
+    EXPECT_EQ(loader.getMaterials()[0].lobes, glm::vec4(0.0F)) << "no extension, no layer";
+    EXPECT_EQ(loader.getMaterials()[0].sheen, glm::vec4(0.0F));
+    EXPECT_FALSE(anyTriangleHasLayers(loader.getMaterialIndices(), loader.getMaterials()));
+}
+
+// Deferred draws a mesh with layers twice, so a file's other meshes must not count as such.
+TEST(GltfParseUnit, OnlyATrianglesOwnMaterialGivesItLayers)
+{
+    const ObjMaterial bare{ .lobes = { 0.0F, 0.5F, 0.0F, 2.0F }, .sheen = { 0.0F, 0.0F, 0.0F, 0.5F } };
+    EXPECT_FALSE(hasLayers(bare)) << "a roughness or a rotation alone is no layer";
+    const std::vector<ObjMaterial> materials{ bare,
+        ObjMaterial{ .lobes = { 0.1F, 0.0F, 0.0F, 0.0F } },
+        ObjMaterial{ .lobes = { 0.0F, 0.0F, 0.1F, 0.0F } },
+        ObjMaterial{ .sheen = { 0.0F, 0.0F, 0.1F, 0.0F } } };
+    for (unsigned int layered = 1; layered < 4U; ++layered) {
+        EXPECT_TRUE(hasLayers(materials[layered])) << "material " << layered;
+        EXPECT_TRUE(anyTriangleHasLayers(std::vector<unsigned int>{ 0U, layered }, materials));
+    }
+    EXPECT_FALSE(anyTriangleHasLayers(std::vector<unsigned int>{ 0U, 0U }, materials)) << "another mesh's coat";
+    EXPECT_FALSE(anyTriangleHasLayers(std::vector<unsigned int>{ 7U }, materials)) << "an index past the materials";
+}
+
 // The options' block families reach OxidANT: a KTX2 crosses as BC7, else ETC2, else ASTC 4x4 blocks, none as RGBA8.
 TEST(GltfParseUnit, ABasisTextureArrivesAsTheBlocksTheOptionsSample)
 {
@@ -665,7 +711,7 @@ TEST(GltfParseUnit, GeneratedTangentsFollowTheNormalTexturesUvSet)
     const auto on_uv1 = parse_document(dual_uv_triangle(R"({ "normalTexture": { "index": 0, "texCoord": 1 } })"));
     ASSERT_TRUE(on_uv0.has_value() && on_uv1.has_value());
 
-    // One triangle: its frame is dP/du of the chosen set, orthogonal to the normal, with the sign of dP/dv.
+    // One triangle: its frame is dP/du of the chosen set, orthogonal to the normal, and its bitangent runs up the picture, against dP/dv.
     const auto frame = [](const Kataglyphis::GltfLoader &loader, bool uv1) {
         const auto vertices = loader.getVertices();
         const auto uv = [&](std::size_t i) { return uv1 ? vertices[i].texture_coords1 : vertices[i].texture_coords; };
@@ -678,7 +724,7 @@ TEST(GltfParseUnit, GeneratedTangentsFollowTheNormalTexturesUvSet)
         const glm::vec3 b = ((e2 * d1.x) - (e1 * d2.x)) * r;
         const glm::vec3 n = vertices[0].normal;
         const glm::vec3 tangent = glm::normalize(t - (n * glm::dot(n, t)));
-        return glm::vec4(tangent, glm::dot(glm::cross(n, tangent), b) < 0.0F ? -1.0F : 1.0F);
+        return glm::vec4(tangent, glm::dot(glm::cross(n, tangent), b) > 0.0F ? -1.0F : 1.0F);
     };
     ASSERT_EQ(on_uv0->getVertices().size(), 3U);
     ASSERT_EQ(on_uv1->getVertices().size(), 3U);

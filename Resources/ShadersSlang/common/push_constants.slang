@@ -10,4 +10,5 @@ struct PushConstantRasterizer
     InstanceRows* instances; // the draw's first place
     // An indirect call's records, which hold the model and the index instead; null for a draw of its own.
     CulledDraw* draws;
+    uint firstTriangle; // where the draw starts in the mesh's material ids: SV_PrimitiveID counts from 0 in each draw
 };

@@ -297,6 +297,37 @@ TEST(PhysicalDeviceChoicesUnit, EachMaterialChoiceLogsTheFeatureItLacks)
     EXPECT_NE(uniform, non_uniform);
 }
 
+TEST(PhysicalDeviceChoicesUnit, RaysTakeTheHardwareWhereItIsAndTheComputeBvhWhereOnlyItsFeaturesAre)
+{
+    using Kataglyphis::RayTraversal;
+    using Kataglyphis::rayTraversalFor;
+    EXPECT_EQ(rayTraversalFor({ .hardware = true, .textureArrays = true, .bufferDeviceAddress = true }),
+      RayTraversal::Hardware);
+    EXPECT_EQ(rayTraversalFor({ .hardware = true, .textureArrays = true, .bufferDeviceAddress = true }, true),
+      RayTraversal::ComputeBvh)
+      << "the knob must let one device draw through both traversals";
+    EXPECT_EQ(rayTraversalFor({ .hardware = false, .textureArrays = true, .bufferDeviceAddress = true }),
+      RayTraversal::ComputeBvh);
+    // The compute pass reads any mesh's texture and vertices at a hit, so neither feature is optional to it.
+    EXPECT_EQ(
+      rayTraversalFor({ .hardware = false, .textureArrays = false, .bufferDeviceAddress = true }), RayTraversal::None);
+    EXPECT_EQ(
+      rayTraversalFor({ .hardware = false, .textureArrays = true, .bufferDeviceAddress = false }), RayTraversal::None);
+    EXPECT_EQ(rayTraversalFor({}, true), RayTraversal::None) << "the knob must not promise what the device lacks";
+}
+
+TEST(PhysicalDeviceChoicesUnit, EachRayTraversalLogsALineOfItsOwn)
+{
+    using Kataglyphis::RayTraversal;
+    using Kataglyphis::rayTraversalLogLine;
+    const std::string_view hardware = rayTraversalLogLine(RayTraversal::Hardware);
+    const std::string_view compute = rayTraversalLogLine(RayTraversal::ComputeBvh);
+    const std::string_view none = rayTraversalLogLine(RayTraversal::None);
+    EXPECT_NE(hardware.find("acceleration structures"), std::string_view::npos);
+    EXPECT_NE(compute.find("BVH"), std::string_view::npos);
+    EXPECT_NE(none.find("off"), std::string_view::npos);
+}
+
 // The forward pass takes four samples only where its colour, its depth and the resolve's read of the depth all do.
 TEST(PhysicalDeviceChoicesUnit, ForwardSamplesFallBackToOneWhereALimitLacksThem)
 {
@@ -320,6 +351,20 @@ TEST(PhysicalDeviceChoicesUnit, ForwardSamplesFallBackToOneWhereALimitLacksThem)
         lacking.*limit = kOne | vk::SampleCountFlagBits::e2;
         EXPECT_EQ(forwardSampleCount(4, lacking), kOne) << "a limit without four samples was not asked";
     }
+}
+
+// The temporal mean reads single samples only where they lie at the standard places its weights assume.
+TEST(PhysicalDeviceChoicesUnit, SamplesAreReadOnlyAtTheStandardPlaces)
+{
+    vk::PhysicalDeviceLimits limits{};
+    limits.sampledImageColorSampleCounts = vk::SampleCountFlagBits::e1 | vk::SampleCountFlagBits::e4;
+    limits.standardSampleLocations = VK_TRUE;
+    EXPECT_TRUE(Kataglyphis::samplesCanBeRead(limits));
+    limits.standardSampleLocations = VK_FALSE;
+    EXPECT_FALSE(Kataglyphis::samplesCanBeRead(limits));
+    limits.standardSampleLocations = VK_TRUE;
+    limits.sampledImageColorSampleCounts = vk::SampleCountFlagBits::e1;
+    EXPECT_FALSE(Kataglyphis::samplesCanBeRead(limits));
 }
 
 TEST(QueueFamilyIndicesUnit, CreatesNoQueueOnTheComputeFamily)

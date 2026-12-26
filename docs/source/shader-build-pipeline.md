@@ -197,9 +197,11 @@ material shader has a twin without the decoration:
   `lighting_fs_main` never index the arrays and need no twin.
   The [indirect](occlusion-culling.md#the-draws) forms of the first three have
   twins too.
-- `raytrace.rchit`, `raytrace.rahit` and `path_tracing` export `false` and have
-  no twin: without the feature `VulkanDevice.cpp` turns hardware ray tracing off,
-  and both traced modes with it.
+- `raytrace.rchit`, `raytrace.rahit`, `ray_traced_bvh` and `path_tracing` export `false` and have
+  no such twin. Without the feature, `rayTraversalFor` in `PhysicalDeviceChoices.hpp` turns
+  both traced modes off.
+- `path_tracing_bvh.slang` is a twin of another kind: `#define KATAGLYPHIS_COMPUTE_BVH` over
+  `path_tracing.slang`. Its rays walk OxidANT's BVH, for a device without ray tracing.
 - `VulkanDevice` calls `materialTextureIndexingFor` once at device creation and
   logs the choice in one line. Each material pipeline loads
   `materialShaderPath(path, device->materialTextureIndexing())`

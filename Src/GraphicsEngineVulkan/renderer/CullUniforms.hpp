@@ -18,7 +18,7 @@ struct PushConstantHiZ
     glm::uvec2 source_size;
 };
 
-// culled_draw.slang's record of one mesh, which the cull tests and the draw's vertex stage read.
+// culled_draw.slang's record of a mesh at one place, which the cull tests and the draw's vertex stage read.
 struct CulledDraw
 {
     mat4 model;
@@ -32,6 +32,11 @@ struct CulledDraw
     // The indirect call it belongs to and its place in there.
     uint run;
     uint slot;
+    // The device address of its place's rows (MeshInstances.hpp), and whether it has one.
+    uint64_t place;
+    uint placed;
+    // PushConstantRasterizer's firstTriangle, for the level of detail index_count and first_index name.
+    uint first_triangle;
 };
 
 // occlusion_cull.slang's view of one frame.
@@ -44,16 +49,19 @@ struct CullFrame
     uint draw_count;
 };
 
-// occlusion_cull.slang's lists: the draws the last frame showed, those its depth did not hide besides, and both.
-enum class DrawList : uint32_t { Early, Late, All };
-inline constexpr uint32_t kDrawLists = 3;
+// occlusion_cull.slang's lists: the draws the last frame showed, those its depth did not hide, both, a second depth's.
+enum class DrawList : uint32_t { Early, Late, All, Rest };
+inline constexpr uint32_t kDrawLists = 4;
 
-// occlusion_cull.slang's tally of the last late_main.
+// occlusion_cull.slang's tally of a frame.
 struct CullCounts
 {
-    // The GPU-driven draws in the frustum, and those of them that ran.
+    // The GPU-driven draws in the frustum, those of them on the All list, and those on the Rest list.
     uint32_t considered = 0;
     uint32_t drawn = 0;
+    uint32_t rest = 0;
+    // Of the draws on both.
+    uint32_t triangles = 0;
 };
 
 }// namespace Kataglyphis::VulkanRendererInternals

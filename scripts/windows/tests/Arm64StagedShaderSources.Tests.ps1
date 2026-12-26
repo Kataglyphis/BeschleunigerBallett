@@ -38,6 +38,7 @@ BeforeAll {
             'Resources\ShadersSlang\rasterizer\rasterizer.slang' = 'local'
             'Resources\Models\Dinosaurs\fixture.txt' = 'model'
             'Resources\Models\GltfTest\fixture.txt' = 'model'
+            'Resources\Models\LanternMarket\fixture.txt' = 'model'
             'Resources\Models\ShadowTest\fixture.txt' = 'model'
             'Resources\Models\VikingRoom\fixture.txt' = 'model'
             'Resources\Models\crytek-sponza\fixture.txt' = 'model'

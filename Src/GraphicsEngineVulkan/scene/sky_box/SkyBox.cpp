@@ -11,6 +11,7 @@ module;
 #include <spdlog/spdlog.h>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
@@ -110,6 +111,7 @@ glm::vec3 SkyBox::groundLight(glm::vec3 lightTravelDirection, glm::vec3 sunlight
 
 void SkyBox::loadCubeMap(vk::CommandPool commandPool)
 {
+    photoLight = {};
     photoSun.reset();
     std::filesystem::path skybox_base_dir;
     if (const auto overridden = skyboxDirectoryOverride(); overridden.has_value()) {
@@ -128,16 +130,17 @@ void SkyBox::loadCubeMap(vk::CommandPool commandPool)
     std::error_code exists_ec;
     if (!std::filesystem::is_directory(skybox_base_dir, exists_ec)) {
         // FETCH_ASSETS=OFF or a failed fetch: no faces is a supported configuration, not a broken one.
-        spdlog::warn("SkyBox: no skybox faces in {}; drawing the analytic sky", skybox_base_dir.string());
+        spdlog::warn("SkyBox: no skybox faces in {}; drawing the analytic sky", skyboxFolderText(skybox_base_dir));
         loadAnalyticSky(commandPool);
         return;
     }
 
     // OxidANT decodes the six square faces, the same way the webgpu renderer reads them.
-    const LoadedSkybox skybox = loadSkyboxFaces(skybox_base_dir);
+    LoadedSkybox skybox = loadSkyboxFaces(skybox_base_dir);
     if (!skybox.ok) {
-        spdlog::error(
-          "Skybox faces did not load from {}: {}; drawing the analytic sky.", skybox_base_dir.string(), skybox.error);
+        spdlog::error("Skybox faces did not load from {}: {}; drawing the analytic sky.",
+          skyboxFolderText(skybox_base_dir),
+          skybox.error);
         loadAnalyticSky(commandPool);
         return;
     }
@@ -173,7 +176,8 @@ void SkyBox::loadCubeMap(vk::CommandPool commandPool)
         return;
     }
 
-    photoSun = skybox.photoSun;
+    photoLight = std::move(skybox.light);
+    photoSun = photoLight.sun();
     analyticSky = false;
     writeCubeMapDescriptors();
 }
@@ -345,7 +349,7 @@ void SkyBox::createGraphicsPipelines(vk::Format in_color_format, vk::Format in_d
 
     rasterPipeline = createRasterPipeline(vk::SampleCountFlagBits::e1);
     ShaderStagePair stages{ device, kSkyVertexShader, kSkyFragmentShader };
-    // No depth to test: the traced target's alpha says where a primary ray hit.
+    // No depth to test: the traced target's alpha says how much of a pixel the primary ray's surfaces cover.
     tracedPipeline = PipelineBuilder()
                        .setShaderStages({ stages.stages().begin(), stages.stages().end() })
                        .setVertexInput({}, {})
@@ -407,7 +411,7 @@ void SkyBox::recordTracedDraw(vk::CommandBuffer commandBuffer,
       buildImageMemoryBarrier(target,
         vk::ImageLayout::eGeneral,
         vk::ImageLayout::eColorAttachmentOptimal,
-        vk::PipelineStageFlagBits2::eRayTracingShaderKHR,
+        device->tracingStages(),
         vk::AccessFlagBits2::eShaderStorageWrite,
         vk::PipelineStageFlagBits2::eColorAttachmentOutput,
         vk::AccessFlagBits2::eColorAttachmentRead | vk::AccessFlagBits2::eColorAttachmentWrite));

@@ -114,3 +114,12 @@ TEST(BlasPartsUnit, APosedPartsBaseSkipsItsModelsStillMeshes)
     const std::vector<BlasPart> parts = blasPartsOf(Counts{ 5, 2 }, Counts{ 3, 2 });
     EXPECT_EQ(blasPartMeshBases(parts, Counts{ 0, 5 }), (Counts{ 0, 2, 5 }));
 }
+
+// A hit names a TLAS instance, and the path tracer looks up which place of the mesh that is.
+TEST(BlasPartsUnit, EachMeshNamesItsPartsFirstInstance)
+{
+    const std::vector<BlasPart> parts = blasPartsOf(Counts{ 5, 2 }, Counts{ 3, 0 });
+    ASSERT_EQ(parts.size(), 3U);
+    EXPECT_EQ(Kataglyphis::meshFirstInstances(parts, Counts{ 4, 1, 2 }), (Counts{ 0, 0, 4, 4, 4, 5, 5 }));
+    EXPECT_TRUE(Kataglyphis::meshFirstInstances({}, {}).empty());
+}

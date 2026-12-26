@@ -11,6 +11,8 @@
 #include <span>
 #include <vector>
 
+#include "renderer/pushConstants/PushConstantShadow.hpp"
+
 import kataglyphis.vulkan.cascaded_shadow_map;
 import kataglyphis.vulkan.gui_scene_shared_vars;
 

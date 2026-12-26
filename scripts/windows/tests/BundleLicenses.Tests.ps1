@@ -13,7 +13,6 @@ BeforeAll {
     "$licenses/LICENSE" = 'work/LICENSE'
     'Resources/Models/crytek-sponza/CC-BY-3.0.txt' = 'work/licenses/CC-BY-3.0.txt'
     'Resources/Models/crytek-sponza/crytek-sponza.NOTICE' = 'work/licenses/crytek-sponza.NOTICE'
-    "$licenses/third_party/gsl/LICENSE" = 'build/_deps/gsl-src/LICENSE'
     "$licenses/third_party/abseil/LICENSE" = 'build/_deps/abseil-cpp-src/LICENSE'
     "$licenses/cargo/manifest.json" = 'build/cargo-licenses/manifest.json'
     "$licenses/cargo/cxx-1.0/LICENSE-MIT" = 'build/cargo-licenses/cxx-1.0/LICENSE-MIT'

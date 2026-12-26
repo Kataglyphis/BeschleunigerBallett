@@ -44,6 +44,13 @@ constexpr auto blasBuildFlags(bool posed) -> vk::BuildAccelerationStructureFlags
            | (posed ? vk::BuildAccelerationStructureFlagBitsKHR::eAllowUpdate
                     : vk::BuildAccelerationStructureFlagBitsKHR::eAllowCompaction);
 }
+
+// One run of meshes shares its places, so the part's first mesh names them for all of it; none for one place.
+auto placesOf(const Kataglyphis::Scene &scene, const Kataglyphis::BlasPart &part) -> std::span<const glm::mat4>
+{
+    const Kataglyphis::Mesh *mesh = scene.findMesh(part.model, part.firstMesh);
+    return mesh != nullptr ? mesh->getInstances().places : std::span<const glm::mat4>{};
+}
 }// namespace
 
 Kataglyphis::VulkanRendererInternals::ASManager::ASManager() = default;
@@ -690,10 +697,7 @@ auto Kataglyphis::VulkanRendererInternals::ASManager::tlasInstances(const Vulkan
         geometry_instance.accelerationStructureReference =
           device.getLogicalDevice().getAccelerationStructureAddressKHR(acceleration_structure_device_address_info);
         const glm::mat4 model = scene.getModelMatrix(blasParts[i].model);
-        // One run of meshes shares its places, so the part's first mesh names them for all of it.
-        const Mesh *mesh = scene.findMesh(blasParts[i].model, blasParts[i].firstMesh);
-        const std::span<const glm::mat4> places =
-          mesh != nullptr ? mesh->getInstances().places : std::span<const glm::mat4>{};
+        const std::span<const glm::mat4> places = placesOf(scene, blasParts[i]);
         if (places.empty()) {
             geometry_instance.transform = Kataglyphis::tlasInstanceTransform(model);
             instances.emplace_back(geometry_instance);
@@ -704,6 +708,20 @@ auto Kataglyphis::VulkanRendererInternals::ASManager::tlasInstances(const Vulkan
         }
     }
     return instances;
+}
+
+auto Kataglyphis::VulkanRendererInternals::ASManager::firstInstances(const Kataglyphis::Scene *scene) const
+  -> std::vector<uint32_t>
+{
+    if (!canUpdateTLAS(scene)) { return {}; }
+    const std::span<const BlasPart> parts =
+      std::span(blasParts).first(Kataglyphis::blasPartsOfModels(blasParts, scene->getModelCount()));
+    std::vector<uint32_t> counts;
+    counts.reserve(parts.size());
+    for (const BlasPart &part : parts) {
+        counts.push_back(static_cast<uint32_t>(std::max<std::size_t>(placesOf(*scene, part).size(), 1U)));
+    }
+    return Kataglyphis::meshFirstInstances(parts, counts);
 }
 
 bool Kataglyphis::VulkanRendererInternals::ASManager::canUpdateTLAS(const Kataglyphis::Scene *scene) const
@@ -1014,8 +1032,9 @@ void Kataglyphis::VulkanRendererInternals::ASManager::objectToVkGeometryKHR(cons
 
     acceleration_structure_geometry.geometryType = vk::GeometryTypeKHR::eTriangles;
     acceleration_structure_geometry.geometry = acceleration_structure_geometry_data;
-    // eOpaque unless a MASK material needs raytrace.rahit.slang's any-hit alpha test.
-    acceleration_structure_geometry.flags = Kataglyphis::blasGeometryFlags(mesh->hasMaskedMaterial());
+    // eOpaque unless a material's alpha may let a ray through.
+    acceleration_structure_geometry.flags =
+      Kataglyphis::blasGeometryFlags(mesh->hasMaskedMaterial(), mesh->isAlphaBlended());
 
     acceleration_structure_build_range_info.primitiveCount = limits.primitiveCount;
     acceleration_structure_build_range_info.primitiveOffset = 0;

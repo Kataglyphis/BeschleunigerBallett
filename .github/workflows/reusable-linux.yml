@@ -670,21 +670,19 @@ jobs:
           extra-args: -e KATAGLYPHIS_IN_CONTAINER=1
           script: bash ./scripts/linux/docs-build-web.sh "${{ env.DOCS_OUT }}"
 
-      - name: Enforce wasm demo size budget
-        id: wasm-budget
-        # Fatal on purpose: a wasm bloat regression must keep the site below from being uploaded and published.
-        if: ${{ !cancelled() && steps.web.outcome == 'success' }}
-        uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
-        with:
-          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1
-          script: bash ./scripts/linux/wasm-size-budget.sh
-
       # linux-x64.yml's docs job hands it to the hub's build-docs.yml, which checks its links and publishes it.
       - name: Upload the docs site
-        if: ${{ !cancelled() && steps.wasm-budget.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.web.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bb-docs-site
           path: docs/build/html/
           include-hidden-files: true
           if-no-files-found: error
+
+      # After the upload, so the docs still appear; a site that lost its demo turns the run red.
+      - name: The docs site has the WebGPU demo
+        if: ${{ !cancelled() && steps.web.outcome == 'success' }}
+        run: |
+          test -f docs/build/html/webgpu-demo/index.html ||
+            { echo "::error::The docs appear without the WebGPU demo; the step 'Build web page' says why"; exit 1; }

@@ -13,11 +13,10 @@ does, read its driver.
 | `scripts/windows/Build-Windows-Container.ps1` | `third_party/ANTfrastructure/windows/scripts/build/Invoke-RepoContainerBuild.ps1` (with `WindowsContainerBuild.Reuse.psm1`) |
 | `scripts/linux/cmake-configure-build.sh` / `run-ctest.sh` | `third_party/ANTfrastructure/linux/scripts/lib/cmake-build.sh` / `ctest-run.sh` |
 | `scripts/windows/Build-SlangShaders.ps1` / `scripts/linux/compile-slang-shaders.sh` | `third_party/ANTfrastructure/windows/scripts/modules/WindowsSlang.Common.psm1` / `third_party/ANTfrastructure/linux/scripts/lib/slang-compile.sh` |
-| `scripts/linux/docs-build-web.sh` | `third_party/ANTfrastructure/linux/scripts/lib/docs-build.sh`, after this repo's WebGPU demo build |
+| `scripts/linux/docs-build-web.sh` | `third_party/ANTfrastructure/linux/scripts/lib/docs-build.sh`, after OxidANT's `third_party/OxidANT/scripts/linux/webgpu-demo-site.sh` |
 | `scripts/windows/Compare-PerfBaseline.ps1` | `third_party/ANTfrastructure/windows/scripts/modules/WindowsPerfBaseline.Common.psm1` |
 | `scripts/windows/Invoke-ClangCl{Profile,Release}.ps1` / `scripts/linux/run-{debug,profile,release}.sh` | `third_party/ANTfrastructure/windows/scripts/modules/WindowsAppRunner.Common.psm1` / `third_party/ANTfrastructure/linux/scripts/lib/app-runner.sh` |
 | `scripts/linux/run-static-analysis-format.sh` / `build-coverage-{gcovr,llvm}.sh` | `third_party/ANTfrastructure/linux/scripts/lib/code-quality.sh` / `coverage.sh` |
-| `scripts/linux/wasm-size-budget.sh` / `scripts/windows/Test-WasmSizeBudget.ps1` | `third_party/ANTfrastructure/linux/scripts/lib/wasm-opt.sh` / `third_party/ANTfrastructure/windows/scripts/modules/WindowsWasmOpt.Common.psm1` |
 | `scripts/linux/run-cargo-tests.sh` / `run-cargo-lints.sh` | `third_party/ANTfrastructure/linux/scripts/02-toolchain/rust/cargo_test.sh` / `cargo_fmt_clippy.sh` |
 | `scripts/linux/run-lint-gates.sh`, `renovate-local.sh` | The `linux/scripts/` files of the same names |
 | `scripts/windows/Invoke-SyncValidation.ps1` / `Test-AllConfigs.ps1` | `third_party/ANTfrastructure/windows/scripts/modules/WindowsVulkanValidation.Common.psm1` / `WindowsBuildSweep.Common.psm1` |
@@ -73,7 +72,9 @@ private to it.
   ([Windows compile failures](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/windows-compile-failures.md#static_assert-failed-unexpected-size-from-stdfind-under-clang-cl)).
   Use `find_if` with a predicate until the image's VC Tools carry microsoft/STL#6298.
 - The sanitizer modules are [the hub's](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/cmake/README.md#sanitizers-what-the-modules-actually-do).
-  `cmake/ProjectOptions.cmake` applies them for every build type on purpose.
+  `cmake/ProjectOptions.cmake` applies them for every build type on purpose. Only a preset's
+  `myproject_ENABLE_SANITIZER_*` options turn one on or off: `quality-report.toml` refuses a hand-set
+  `-fsanitize=` in the build files.
 - Only `linux-debug-tsan-clang` and `linux-debug-tsan-GNU` detect data races. There is no Windows
   ThreadSanitizer.
 - With ASan on, two places move the clang-cl Debug build to the release CRT: the hub's
@@ -100,6 +101,9 @@ private to it.
   ([why](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/linux-containers-on-windows.md#persisting-the-cargo-cache)).
 - A GCC build fits a 12 GB container at `--parallel 2`, not more: a GCC unit that imports the renderer
   holds 2.5 GB.
+- A test that imports the engine includes `<vulkan/vulkan.hpp>` after the standard headers. GCC 16.2 imports it as a
+  header unit, and standard headers after it can fail with "ambiguous overload" or "mangling of … conflicts". A golden
+  leaves it to `GoldenRenderHarness.hpp`, and has no `PhysicalDeviceChoices.hpp` when such an error names it.
 
 ## Shaders
 
@@ -121,10 +125,16 @@ VSync is on by default (Fifo); the golden harness turns it off.
 
 ## C++ engine code
 
+- The hub's C++ headers (`third_party/ANTfrastructure/shared/native/`) are included by their bare names. The CMake target
+  `kataglyphis_native_headers` brings the folder, and nothing is copied. Change such a header in ANTfrastructure.
 - Exceptions are disabled (`-fno-exceptions`, `/EHs-`, `VULKAN_HPP_NO_EXCEPTIONS`). On creation and
   allocation calls, `x = vkCheck(device.createX(info), "msg")` unwraps a `ResultValue`, and
   `vkCheck(result, "msg")` checks a bare result (`Src/GraphicsEngineVulkan/common/Utilities.hpp`). Both log
   and abort. `ASSERT_VULKAN` is retired.
+- A path becomes text through the hub's `utf8_path.hpp` or this project's module (`Shared::utf8PathText`), because
+  the log, Dear ImGui and OxidANT read UTF-8. Never call `path::string()`: on Windows it is the ANSI code
+  page, and a name that page cannot hold ends the program. `quality-report.toml` refuses the call. Open a
+  file by the path itself. A model's path is a narrow name (`narrowPath`), since its loaders take one.
 - Build graphics pipelines with `kataglyphis.vulkan.pipeline_builder`, naming the pass's attachment
   formats (`setRenderingFormats`, `setViewMask`). Never hand-roll a create-info chain.
 - Every pass uses dynamic rendering (`Src/GraphicsEngineVulkan/common/RenderingHelper.hpp`) and sync2
@@ -136,6 +146,9 @@ VSync is on by default (Fifo); the golden harness turns it off.
   ([post-processing](post-processing.md#the-scene-targets)).
 - Memory goes through VMA. `VulkanBuffer` and `VulkanImage` are move-only and release in the destructor;
   `cleanUp()` is idempotent, for early teardown. Only a graceful shutdown writes the pipeline cache file.
+- Save a cache file with `writeCacheFile` (`Src/shared/util/CacheFile.hpp`): it renames a temporary file
+  over the old one, so a crash leaves that whole. `readCacheFile` takes the size above which a file is not
+  read.
 - Slang emits `"main"` as the SPIR-V entry point, so every `pName` is `"main"`.
 - Clip-space y points down in Vulkan and up in WebGPU. A fullscreen pass inverts its uv with
   `fullscreen_uv_to_ndc` (`third_party/OxidANT/shaders/common/fullscreen.slang`), never by hand.

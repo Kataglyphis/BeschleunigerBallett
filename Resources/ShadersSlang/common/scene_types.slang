@@ -53,6 +53,8 @@ struct ObjMaterial
     float3 occlusion_uv_transform_row0;
     float3 occlusion_uv_transform_row1;
     float4 dielectric;
+    float4 lobes; // material_layers' first row, and its second
+    float4 sheen;
 };
 
 // MeshWinding's values in ObjectDescription.hpp, but its 0.
@@ -74,6 +76,8 @@ struct ObjectDescription
     Materials* material_address;
     uint texture_offset;
     uint winding; // WINDING_REVERSED or WINDING_UNSURE while a pose mirrors the mesh or some of its joints
+    uint double_sided; // nonzero where glTF has the back faces drawn too
+    uint many_places; // nonzero where more than one instance shows the mesh
 };
 
 // Clamped: a model past MAX_TEXTURE_COUNT samples a wrong slot rather than out of bounds.
@@ -130,7 +134,7 @@ struct SceneUBO
     float4 screenOcclusion; // x: SSAO strength (0 off), y: the depth of a point infinitely far away, z: contact shadows' length (0 off), w: the materials' texture level bias
     uint4 lightTiles; // xy: the tile grid's tiles across and down, 0 shading every light; zw unused
     float4 cloudShadow; // x: 1 while the clouds shadow the sun, so CLOUD_SHADOW_BINDING holds this frame's bake
-    float4 sunDisk; // x: the tangent of the sun's angular radius, 0 for a hard sun
+    float4 sunDisk; // x: the tangent of the sun's angular radius, 0 for a hard sun; y, z: 1 while rays find the sun's, the sky's share
     float4 skyGround; // rgb: the sunlit ground's radiance under a photo sky, 0 where the bake holds a ground
     FogParams fog;
     SkyVisibilityGrid skyVisibility;

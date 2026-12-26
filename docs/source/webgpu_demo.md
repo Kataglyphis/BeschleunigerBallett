@@ -22,24 +22,23 @@ You need a browser with WebGPU: Chrome or Edge 113, Firefox 141, Safari 26, or a
   skybox, animation/skinning/morph targets, egui overlay, bloom, SSAO, auto-exposure, LOD, GPU
   occlusion culling, and more) is `webgpu-renderer-roadmap.md` in the renderer's own repository,
   under `third_party/OxidANT/crates/webgpu_renderer/docs/`.
-- **Rebuild the demo**: `scripts/linux/docs-build-web.sh` compiles `kataglyphis_webgpu_renderer`
-  to wasm32, runs `wasm-bindgen` and writes the demo into the ignored `docs/source/_webgpu_demo/` before
-  Sphinx runs. CI's docs build runs it, so the published demo tracks the current renderer. Without
-  `wasm-bindgen` the docs publish without the demo (a warning in CI); without a `wasm-bindgen` version in
-  OxidANT's `Cargo.lock` the script stops.
-- **The sky**: the build copies the skybox's six faces and notices to `webgpu-demo/kloofendal_43d_clear_puresky/`,
-  which the demo fetches and draws (`demo_view().skybox`); without them it keeps its procedural sky.
-- **The Colosseum** is AssetANT's `Colosseum-web` release, pinned in `Resources/assets.lock`. The
-  docs build fetches it with the hub's fetcher and puts `Colosseum-web.glb` beside the demo's page,
-  where the picker loads it from; without the archive the demo publishes without it, with a
-  warning. Since v2 its meshes are compressed by gltfpack (`EXT_meshopt_compression`), 25.1 MB
+- **Rebuild the demo**: `scripts/linux/docs-build-web.sh` runs OxidANT's
+  `third_party/OxidANT/scripts/linux/webgpu-demo-site.sh`. It builds and fetches the whole site into the ignored
+  `docs/source/_webgpu_demo/` before Sphinx runs. The published demo is therefore the pinned renderer's, and OxidANT's
+  browser check opens the same site. When a part cannot be built or fetched, or the module is over that script's size
+  limit, the docs publish without the demo and the run ends red.
+- **The sky**: the skybox's six faces and notices sit in `webgpu-demo/kloofendal_43d_clear_puresky/`,
+  which the demo fetches and draws (`demo_view().skybox`).
+- **The Colosseum** is AssetANT's `Colosseum-web` release. OxidANT's
+  `third_party/OxidANT/resources/scenes/scenes.lock` pins it and the sky. `Colosseum-web.glb` sits beside the demo's
+  page, where the picker loads it from. Since v2 its meshes are compressed by gltfpack (`EXT_meshopt_compression`), 25.1 MB
   against v1's 61.2. Colosseum by [Sulo456](https://github.com/Sulo456), CC BY 4.0, converted to glTF by
   AssetANT; its `ATTRIBUTION.txt` and `LICENSES/` sit in `webgpu-demo/Colosseum-web/`.
 - **Offline**: OxidANT's `third_party/OxidANT/scripts/linux/webgpu-demo-stage.sh` stages the page, `manifest.json`, the icons
   (OxidANT's logo) and `sw.js`, stamped with one content hash of the build. The worker precaches the page, the
   module and the wasm under that hash and the sky, and caches `Colosseum-web.glb` when it loads. The hash covers
-  the scene, the sky and the notices too, which `docs-build-web.sh` stages first, so a new build or a new scene is a
-  new `sw.js`, which replaces the old cache.
+  the scene, the sky and the notices too, so a new build or a new scene is a new `sw.js`, which replaces the old
+  cache.
 - **Fonts**: the editor embeds Dear ImGui's Roboto Medium (Apache-2.0) and Cousine (OFL-1.1), and
   two symbol subsets of egui's emoji fonts for its debug windows: Noto Emoji (OFL-1.1) and
   emoji-icon-font (MIT). Their notice, which carries the MIT text, and the other texts sit in
