@@ -507,6 +507,8 @@ struct RendererFeedback
     bool offersTracedOcclusion = false;
     /// The device shows a stage enough textures at once, so the reflections' rows work.
     bool offersReflections = false;
+    /// The lit passes can bind the way SSAO's hidden light came from, so the bent normals' row works.
+    bool offersBentNormals = false;
 
     /// Samples per pixel in the path tracer's running mean after the last frame it traced.
     uint64_t pathTracingAccumulatedSamples = 0;

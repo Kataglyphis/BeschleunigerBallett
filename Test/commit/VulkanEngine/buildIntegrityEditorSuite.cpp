@@ -557,7 +557,8 @@ TEST(BuildIntegrity, BentNormalsAndReflectionsAreOffUntilPickedAndSayWhatTheyNee
         const std::size_t block = gui->rfind("studioBeginDisabled(", at);
         return at == std::string::npos || block == std::string::npos ? std::string() : gui->substr(block, at - block);
     };
-    EXPECT_TRUE(block_before("##bent_normals").starts_with("studioBeginDisabled(traced_ao);"));
+    EXPECT_TRUE(block_before("##bent_normals")
+        .starts_with("studioBeginDisabled(traced_ao || !rendererFeedback.offersBentNormals);"));
     const std::string mirrors = block_before("##reflections");
     EXPECT_NE(mirrors.find("offersReflections"), std::string::npos) << "a device without them shows a live row";
     EXPECT_NE(mirrors.find("RasterizationMode::Deferred"), std::string::npos);

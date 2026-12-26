@@ -196,8 +196,9 @@ MeshDrawStats walkSceneMeshes(vk::CommandBuffer commandBuffer,
     return stats;
 }
 
-/// Which of the meshes that are not BLEND recordSceneMeshDraws draws: all, or those deferred lights forward.
-enum class MeshChoice : std::uint8_t { All, Layered };
+/// Which of the meshes that are not BLEND recordSceneMeshDraws draws: all, all but the glass, those of the latter that
+/// deferred lights forward, or the glass, which waits for the picture behind it.
+enum class MeshChoice : std::uint8_t { All, Solid, Layered, Glass };
 
 /// The winding a model's front faces have on the screen, before a mesh's places or its pose reverse it.
 vk::FrontFace modelFrontFace(const glm::mat4 &modelMatrix);
@@ -257,6 +258,9 @@ MeshDrawStats recordSceneMeshDraws(vk::CommandBuffer commandBuffer,
 
 /// Whether MeshChoice::Layered would draw anything, wherever the camera looks.
 bool sceneHasLayeredMesh(Kataglyphis::Scene *scene);
+
+/// Whether MeshChoice::Glass would draw anything, wherever the camera looks.
+bool sceneHasGlass(Kataglyphis::Scene *scene);
 
 /// Whether a glTF BLEND mesh is in the scene, wherever the camera looks.
 bool sceneHasBlendedMesh(Kataglyphis::Scene *scene);

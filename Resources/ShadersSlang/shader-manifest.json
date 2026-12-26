@@ -33,6 +33,23 @@
       ]
     },
     {
+      "_comment": "OxidANT's picture behind the glass, level by level, behind post's vertex.",
+      "file": "scene_behind/scene_behind.slang",
+      "entry": "fs_copy",
+      "stage": "fragment",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "file": "scene_behind/scene_behind.slang",
+      "entry": "fs_half",
+      "stage": "fragment",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
       "_comment": "Vulkan ray tracing shaders (SPIR-V only \u2014 WebGPU has no RT pipeline).",
       "file": "raytracing/raytrace.rmiss.slang",
       "entry": "rmiss_main",
@@ -363,6 +380,15 @@
     {
       "file": "deferred/deferred.slang",
       "entry": "lighting_fs_main",
+      "stage": "fragment",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "_comment": "lighting_fs_main without bent normals, for a device whose draws bring their own textures.",
+      "file": "deferred/deferred.slang",
+      "entry": "lighting_fs_own_normal",
       "stage": "fragment",
       "targets": [
         "spirv"

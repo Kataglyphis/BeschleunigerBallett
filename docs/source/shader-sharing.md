@@ -148,7 +148,7 @@ tonemap shader.
 | `Resources/ShadersSlang/raytracing/raytrace.rmiss.slang` | spirv |
 | `Resources/ShadersSlang/raytracing/shadow.rmiss.slang` | spirv |
 | `third_party/OxidANT/shaders/reflection_levels/reflection_levels.slang` | both |
-| `third_party/OxidANT/shaders/scene_behind/scene_behind.slang` | wgsl |
+| `third_party/OxidANT/shaders/scene_behind/scene_behind.slang` | both |
 | `third_party/OxidANT/shaders/sky/sky.slang` | both |
 | `third_party/OxidANT/shaders/ssao/ssao.slang` | both |
 | `third_party/OxidANT/shaders/taa/taa.slang` | both |
@@ -216,6 +216,7 @@ so a module that only its vector kernel imports still shows both targets.
 | `third_party/OxidANT/shaders/common/bvh_walk.slang` | both |
 | `third_party/OxidANT/shaders/common/camera_ray.slang` | both |
 | `third_party/OxidANT/shaders/common/cascade_visibility.slang` | both |
+| `Resources/ShadersSlang/common/camera_sky.slang` | spirv |
 | `Resources/ShadersSlang/common/cascaded_shadow.slang` | spirv |
 | `third_party/OxidANT/shaders/common/cloud_shadow.slang` | both |
 | `Resources/ShadersSlang/common/cloud_shadow_map.slang` | spirv |
@@ -233,8 +234,8 @@ so a module that only its vector kernel imports still shows both targets.
 | `third_party/OxidANT/shaders/common/fog.slang` | both |
 | `third_party/OxidANT/shaders/common/fullscreen.slang` | both |
 | `third_party/OxidANT/shaders/common/gbuffer.slang` | both |
-| `third_party/OxidANT/shaders/common/glass_rays.slang` | wgsl |
-| `third_party/OxidANT/shaders/common/glass_view.slang` | wgsl |
+| `third_party/OxidANT/shaders/common/glass_rays.slang` | both |
+| `third_party/OxidANT/shaders/common/glass_view.slang` | both |
 | `third_party/OxidANT/shaders/common/gltf_material.slang` | both |
 | `third_party/OxidANT/shaders/common/gtao.slang` | both |
 | `third_party/OxidANT/shaders/common/hdr_display.slang` | both |
@@ -264,6 +265,7 @@ so a module that only its vector kernel imports still shows both targets.
 | `third_party/OxidANT/shaders/common/scene_depth.slang` | both |
 | `Resources/ShadersSlang/common/scene_emitters.slang` | spirv |
 | `Resources/ShadersSlang/common/scene_fog.slang` | spirv |
+| `Resources/ShadersSlang/common/scene_glass.slang` | spirv |
 | `Resources/ShadersSlang/common/scene_types.slang` | spirv |
 | `Resources/ShadersSlang/common/screen_occlusion.slang` | spirv |
 | `third_party/OxidANT/shaders/common/screen_reflection.slang` | both |
@@ -310,6 +312,7 @@ and `Vertex`.
 | `KHR_materials_unlit` | the flat material's `unlit` becomes `ObjMaterial::unlit`, honoured in all four shading paths (`rasterizer.slang`, `deferred.slang`, `raytrace.rchit.slang`, `path_tracing.slang`) | reads `material.unlit()` into `CpuMaterial::unlit` | Parity: both loaders and every shading path on both sides treat the extension identically. |
 | `occlusionTexture` + `occlusionStrength` | the flat material carries it as a linear slot with its strength and transform (`ObjMaterial::occlusionTextureID`, `occlusionStrength`, `occlusion_uv_transform_row0`/`_row1`, uv1 bit 4); `resolved_occlusion()` scales the ambient term only, in forward, in deferred (through the G-buffer's albedo alpha) and in `raytrace.rchit.slang` | reads `occlusion_texture()`/`occlusion_strength` into `CpuMaterial::occlusion_texture`/`occlusion_strength` | Parity: both take `gltf_material.slang`'s `material_occlusion()` and scale `ambient.slang`'s `sky_ambient()` by it; neither path tracer reads it, as both gather their indirect light. |
 | `KHR_materials_clearcoat`, `_sheen`, `_anisotropy` | the flat material's rows become `ObjMaterial::lobes` and `sheen`; `traced_hit.slang` and `rasterizer.slang` make them `surface_lighting.slang`'s `SurfaceLayers`. Deferred lights such a mesh as a plain one, then draws it again with forward's shader where it is in front | reads the three extensions into `CpuMaterial::layers`; deferred draws it again too | Parity: `layered_brdf.slang` shades them in all modes of both renderers. Neither reads the extensions' textures. |
+| `KHR_materials_transmission`, `_volume`, `_iridescence` | the flat material's rows become `ObjMaterial::glass`, `absorption` and `film`. Raster draws glass after the sky over a picture of what lies behind it (`SceneBehindStage`), the traced modes send the ray on | reads the three extensions into `CpuMaterial::layers`; `SceneBehindPass` takes the same picture | Parity: `transmission.slang`, `thin_film.slang`, `glass_view.slang` and `glass_rays.slang` hold the rules of both renderers. Neither reads the extensions' textures. |
 | Per-slot `KHR_texture_transform` | the flat material gives every slot its own transform (`uv_transform_row0`/`_row1`, `normal_uv_transform_row0`/`_row1`, `metallic_roughness_uv_transform_row0`/`_row1`, `emissive_uv_transform_row0`/`_row1`, `occlusion_uv_transform_row0`/`_row1`) | the same five slots | Parity. |
 | `alphaMode` `BLEND` | the flat model sets `ObjMaterial::alphaMode` to `ALPHA_BLEND` and `MeshRange::alphaBlended`; forward and deferred skip the mesh, then draw it last, farthest first by its bounds centre's distance to the eye, src-alpha blended with depth test on and writes off (deferred shades it forward after the lighting pass); a traced ray passes it by `blend_chance.slang` ([Path Tracing](path-tracing.md#glass)) | `AlphaMode::Blend` drives the same sorted pass (the `alpha_blend` primitive flag and its distance sort), forward and deferred; the tracer passes it by the same module | Parity in all modes. Neither renderer sorts within a mesh, so raster composites a self-overlapping BLEND mesh in index order, and the tracers by distance. |
 | Roughness default when `Pr` is unauthored (OBJ path) | OxidANT's one OBJ reader (`kataglyphis_assets::obj`, `material.rs`) sets `ObjMaterial::roughness` from `Ns` through `roughness_factor()`'s `sqrt(2/(Ns+2))` curve, clamped `[0.045, 1.0]`; without `Pr` and `Ns` it is 1 (owner, 2026-11-19) | the same reader, through the glTF it writes | Parity: one rule for both renderers. |
@@ -371,6 +374,9 @@ being rediscovered one field at a time:
 | `dielectric` | `material.dielectric` | `material.dielectric`, over the G-buffer's fourth target | `material.dielectric` | `material.dielectric` | not read — no lighting |
 | `lobes` | `material_layers()` | not read — the G-buffer is full, so `rasterizer.slang` draws a mesh with layers again after the lighting pass | `material_layers()` | `material_layers()` | not read — no lighting |
 | `sheen` | `material_layers()` | not read — see `lobes` | `material_layers()` | `material_layers()` | not read — no lighting |
+| `glass` | `lay_glass()` | not read — see `lobes`; `rasterizer.slang` draws glass after the sky | `lay_glass()` | `lay_glass()` | not read — glass casts a whole shadow |
+| `absorption` | `lay_glass()` | not read — see `glass` | `lay_glass()` | `lay_glass()` | not read — see `glass` |
+| `film` | `lay_film()` | not read — see `lobes` | `lay_film()` | `lay_film()` | not read — no lighting |
 
 ## Beyond shaders
 

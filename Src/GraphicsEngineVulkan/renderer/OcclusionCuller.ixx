@@ -83,14 +83,15 @@ class OcclusionCuller
       vk::SampleCountFlagBits samples = vk::SampleCountFlagBits::e1);
 
     /// Inside rendering, the pass's sets bound. The CPU's own meshes go with firstList(), in the scene's order, and
-    /// only they count as drawn here: the GPU's are in readCounts().
+    /// only they count as drawn here: the GPU's are in readCounts(). `withGlass` draws the glass among them.
     MeshDrawStats recordDraws(vk::CommandBuffer commandBuffer,
       DrawList list,
       const CulledPass &pass,
       Scene &scene,
       const std::optional<FrustumPlanes> &frustum,
       const std::optional<LodView> &lod,
-      PushConstantRasterizer &pushConstant) const;
+      PushConstantRasterizer &pushConstant,
+      bool withGlass) const;
 
     /// The last recording reached the queue, or never will: only then has the GPU what it filled.
     void frameSubmitted();
@@ -121,6 +122,8 @@ class OcclusionCuller
         uint32_t mesh = 0;
         MeshCulling culling;
         bool gpuDriven = false;
+        /// Glass, which a pass that draws it later leaves out.
+        bool glass = false;
         /// How often it is drawn, and how many of these places turn its winding over, the last ones.
         uint32_t places = 1;
         uint32_t mirrored = 0;

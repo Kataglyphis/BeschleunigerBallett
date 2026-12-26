@@ -107,6 +107,19 @@ Both traced modes show what lies behind a glTF BLEND surface, as raster does. Ox
 `...TheBackOfOneSidedGlassCoversNothingInEveryMode` and `...GlassThatCoversNothingChangesNoLightButTheSuns` run over
 both traversals. `...BlendSlabCastsAnOpaqueShadowInEveryMode` holds the shadow rule.
 
+## Light through glass
+
+A material with `KHR_materials_transmission` is no BLEND surface: its light bends, frost spreads it and a volume absorbs it.
+
+- The path tracer draws between the mirrored lobe and the one that goes through. Next-event estimation reaches a lamp or
+  the sun through a surface's own transmitted lobe, and a lamp behind it by the bounce.
+- The ray tracer sends a pixel's ray on behind each such surface, up to `BLEND_LAYERS` deep. A pixel that meets frosted
+  glass sends eight rays (`GLASS_RAYS`). A ray that ends in the sky takes its colour from `camera_sky.slang`.
+- Shadow rays stop at glass, as the shadow maps do.
+
+`goldenRenderTransmissionSuite.cpp` holds the four modes against what the extensions say: the tint, the absorption, the
+bend, the frost and the sun through a pane.
+
 ## Without ray-tracing hardware
 
 A device without ray queries and the ray-tracing pipeline draws both traced modes in compute, over a hierarchy built on

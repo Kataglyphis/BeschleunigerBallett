@@ -78,6 +78,12 @@ The Slang modules under `common/` that entry points import and never emit direct
   returns the base's `energy`; then `layered_direct`, `layered_ambient` and `coat_transmission` (for what the base emits)
   take both. The fibres' lobe is `sheen.slang`'s, the stretched highlight `anisotropy.slang`'s. Without layers each is a
   branch on the material's row round the plain function. Both.
+- `third_party/OxidANT/shaders/common/transmission.slang` — light that goes through a surface (`KHR_materials_transmission`, `_volume`):
+  `lay_glass` reads the rows into the `SurfaceLayers`, and the lobes, the bend and the absorption follow. `lay_film` of
+  `thin_film.slang` does the same for `KHR_materials_iridescence`. `glass_view.slang` finds what raster shows behind glass
+  in a picture of the scene, and `glass_rays.slang` sends the ray tracer's rays on. Both.
+- `Resources/ShadersSlang/common/scene_glass.slang` binds that picture for `rasterizer.slang`, and `camera_sky.slang` the sky that a traced
+  camera ray ends in. This engine alone.
 - `third_party/OxidANT/shaders/common/path_estimator.slang` — both path tracers' estimator: the
   Owen-scrambled Sobol sampler and its per-pixel seed (`rng_next`, `rng_next_pair`, `path_rng_seed`), Russian roulette
   (`russian_roulette_survives`) and `sample_bounce`, the one-sample MIS over

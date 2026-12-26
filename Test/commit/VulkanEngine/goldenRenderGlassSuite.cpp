@@ -8,7 +8,6 @@
 #include <functional>
 #include <optional>
 #include <string>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -88,29 +87,9 @@ void with_both_traversals(const GltfVariant &model, const std::function<void(Eng
     }
 }
 
-struct Picture
-{
-    uint32_t width = 0;
-    uint32_t height = 0;
-    std::vector<float> rgba;
-};
-
-// What `mode` shows once it has settled; the path tracer's mean starts over and takes `frames` frames.
-Picture show(EngineHarness &harness, const SkyLitMode &mode, int frames)
-{
-    std::ignore = choose_mode(harness, mode);
-    harness.render_frames(SETTLE_FRAMES);
-    EXPECT_TRUE(!(mode.raytracing || mode.pathTracing) || harness.feedback.tracingReady) << "a raster frame was drawn";
-    harness.settings.renderer.pathTracingRestartRequested = true;
-    if (mode.pathTracing) { harness.render_frames(frames - 1); }
-    Picture picture;
-    picture.rgba = harness.capture_hdr_frame(picture.width, picture.height);
-    return picture;
-}
-
 Quarters show_quarters(EngineHarness &harness, const SkyLitMode &mode)
 {
-    const Picture picture = show(harness, mode, mode.pathTracing ? path_traced_history(4, 2) : 1);
+    const HdrPicture picture = settled_picture(harness, mode, mode.pathTracing ? path_traced_history(4, 2) : 1);
     Quarters means{};
     if (picture.rgba.size() != static_cast<std::size_t>(picture.width) * picture.height * 4U) {
         ADD_FAILURE() << "no frame was captured";
@@ -256,7 +235,7 @@ TEST(GoldenRender, GlassThatCoversNothingChangesNoLightButTheSuns)
         write_panes("kataglyphis_glazed_wall.gltf", { white, clear }, glazed) };
 
     // The ray and path traced picture of each traversal, without the glass and with it.
-    std::array<std::vector<Picture>, 2> pictures;
+    std::array<std::vector<HdrPicture>, 2> pictures;
     for (std::size_t scene = 0; scene < models.size(); ++scene) {
         ASSERT_TRUE(models[scene].has_value()) << "could not write the wall";
         with_both_traversals(*models[scene], [&](EngineHarness &harness) {
@@ -264,7 +243,7 @@ TEST(GoldenRender, GlassThatCoversNothingChangesNoLightButTheSuns)
             harness.settings.scene.directional_light_radiance = 0.0F;
             for (const SkyLitMode &mode : every_mode(harness)) {
                 if (!mode.raytracing && !mode.pathTracing) { continue; }
-                pictures[scene].push_back(show(harness, mode, 2));
+                pictures[scene].push_back(settled_picture(harness, mode, 2));
             }
         });
         if (IsSkipped() || HasFatalFailure()) { return; }
@@ -277,7 +256,7 @@ TEST(GoldenRender, GlassThatCoversNothingChangesNoLightButTheSuns)
         const std::vector<float> &behind_glass = pictures[1][i].rgba;
         ASSERT_FALSE(bare.empty()) << "no frame was captured";
         ASSERT_EQ(behind_glass.size(), bare.size());
-        const Picture &frame = pictures[0][i];
+        const HdrPicture &frame = pictures[0][i];
         const std::size_t middle = (static_cast<std::size_t>(frame.height / 2U) * frame.width + frame.width / 2U) * 4U;
         EXPECT_GT(bare[middle], 0.1F) << "nothing lights the wall, picture " << i;
         float off = 0.0F;

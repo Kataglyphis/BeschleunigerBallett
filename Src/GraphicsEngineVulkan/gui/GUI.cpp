@@ -1770,10 +1770,16 @@ void GUI::renderRenderInspector()
         tracedPick("##occlusion_source", guiRendererSharedVars.traced_ao, kOcclusionSourceLabels);
         studioEndDisabled();
         const bool traced_ao = no_rays == nullptr && guiRendererSharedVars.traced_ao;
-        studioBeginDisabled(traced_ao);
-        studioPropertyLabel("Bent normals",
-          traced_ao ? "Traced AO tells how much of the sky is hidden, not where; pick GTAO for bent normals"
-                    : "Takes the sky's diffuse light from where SSAO finds it open, not from about the normal");
+        const char *bent_hint =
+          "Takes the sky's diffuse light from where SSAO finds it open, not from about the normal";
+        if (traced_ao) {
+            bent_hint = "Traced AO tells how much of the sky is hidden, not where; pick GTAO for bent normals";
+        }
+        if (!rendererFeedback.offersBentNormals) {
+            bent_hint = "This device shows a shader too few textures at once for bent normals";
+        }
+        studioBeginDisabled(traced_ao || !rendererFeedback.offersBentNormals);
+        studioPropertyLabel("Bent normals", bent_hint);
         studioToggle("##bent_normals", &guiRendererSharedVars.bent_normals);
         studioEndDisabled();
         studioEndDisabled();

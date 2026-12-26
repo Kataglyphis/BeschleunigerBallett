@@ -1,4 +1,3 @@
-import camera_ray;
 import scene_types;
 import rt_types;
 import path_integrator;
@@ -10,7 +9,6 @@ import traced_hit;
 export static const bool kUniformTextureIndex = false;
 export static const bool kDrawTextureSet = false;
 
-[vk::binding(globalUBO_BINDING, 0)] ConstantBuffer<GlobalUBO> globalUBO;
 [vk::binding(sceneUBO_BINDING, 0)] ConstantBuffer<SceneUBO> sceneUBO;
 
 [vk::binding(TLAS_BINDING, 1)] RaytracingAccelerationStructure TLAS;
@@ -51,16 +49,28 @@ void rchit_main(
     hit.object_to_world = ObjectToWorld3x4();
     hit.world_to_object = WorldToObject3x4();
     hit.front_face = HitKind() == HIT_KIND_TRIANGLE_FRONT_FACE;
-    float2 middle = float2(DispatchRaysIndex().xy) + 0.5;
-    float2 size = float2(DispatchRaysDimensions().xy);
-    // rgen's ray, whose length the hit has overwritten.
-    CameraRay camera = camera_ray_through_pixel(clip_to_world(globalUBO), middle, size);
-    TracedSurface s = traced_surface(hit, WorldRayDirection(), ray_traced_cone(globalUBO, sceneUBO, camera, middle, size));
+    CameraLeg leg;
+    leg.origin = WorldRayOrigin();
+    leg.from = RayTMin();
+    leg.direction = WorldRayDirection();
+    leg.reach = RayTCurrent();
+    leg.cone.width = payload.cone.x;
+    leg.cone.spread = payload.cone.y;
+    leg.turn = payload.turn;
+    leg.wants_light = (payload.flags & CAMERA_WANTS_LIGHT) != 0u;
+    TracedSurface s = traced_surface(hit, leg.direction, leg.cone);
+    PipelineShadowRays rays;
+    RayTracedHit met = lit_hit(rays, sceneUBO, s, leg, hit.distance, DispatchRaysIndex().xy);
 
     // The clouds' depth needs every primary hit's distance, an unlit one's too.
-    payload.hit_t = hit.distance;
+    payload.hit_t = met.distance;
     payload.is_hit = 1.0;
-    payload.coverage = s.coverage;
-    PipelineShadowRays rays;
-    payload.hit_value = ray_traced_light(rays, sceneUBO, s, WorldRayDirection(), DispatchRaysIndex().xy);
+    payload.coverage = met.coverage;
+    payload.hit_value = met.light;
+    payload.flags = (met.lit ? CAMERA_LIT : 0u) | (met.glass ? CAMERA_GLASS : 0u) | (met.frosted ? CAMERA_FROSTED : 0u)
+                    | (met.way.crossed ? CAMERA_CROSSED : 0u);
+    payload.onward_origin = met.way.origin;
+    payload.onward_direction = met.way.direction;
+    payload.onward_left = met.way.left;
+    payload.onward_absorption = met.way.absorption;
 }

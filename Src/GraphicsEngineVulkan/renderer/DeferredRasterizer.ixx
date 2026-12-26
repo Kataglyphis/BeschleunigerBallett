@@ -21,6 +21,7 @@ import kataglyphis.vulkan.frustum;
 import kataglyphis.vulkan.rasterizer;
 import kataglyphis.vulkan.mesh_draw_recorder;
 import kataglyphis.vulkan.occlusion_culler;
+import kataglyphis.vulkan.scene_behind_stage;
 
 export namespace Kataglyphis::VulkanRendererInternals {
 class DeferredRasterizer
@@ -55,6 +56,8 @@ class DeferredRasterizer
     vk::Format getDepthFormat() const { return depth_format; }
 
     void setPushConstant(PushConstantRasterizer push_constant);
+    /// Rasterizer::setSceneBehind's.
+    void setSceneBehind(SceneBehindStage *behind) { sceneBehind = behind; }
 
     /// What a frame with an OcclusionCuller fills the G-buffer with; made once, kept through a hot reload.
     void createIndirectPipelines();
@@ -140,6 +143,7 @@ class DeferredRasterizer
 
     vk::PushConstantRange push_constant_range{ vk::ShaderStageFlagBits::eAll, 0, 0 };
     PushConstantRasterizer pushConstant{ glm::mat4(1.f), 0 };
+    SceneBehindStage *sceneBehind{ nullptr };
 
     // Geometry Pass
     vk::Pipeline geometryPipeline{};
@@ -155,15 +159,17 @@ class DeferredRasterizer
     vk::Pipeline transparentPipeline{};
     // Materials with layers over their lit pixels; shares geometryPipelineLayout.
     vk::Pipeline layeredPipeline{};
+    // Glass over the picture behind it; shares geometryPipelineLayout.
+    vk::Pipeline glassPipeline{};
 
     void createTextures();
     [[nodiscard]] std::vector<std::unique_ptr<Kataglyphis::Texture>> takeFrameTextures();
     void createPipelines(std::span<const vk::DescriptorSetLayout> geometryLayouts,
       std::span<const vk::DescriptorSetLayout> lightingLayouts);
     [[nodiscard]] vk::Pipeline buildGeometryPipeline(bool indirect, const char *name) const;
-    // The three that share geometryPipelineLayout with geometryPipeline.
+    // Those that share geometryPipelineLayout with geometryPipeline.
     void destroyDerivedPipelines();
-    // The layered meshes, the sky, then BLEND, over the lit colour and against the G-buffer pass's depth.
+    // The layered meshes, the sky, the glass, then BLEND, over the lit colour and against the G-buffer pass's depth.
     MeshDrawStats recordForwardPass(vk::CommandBuffer &commandBuffer,
       Kataglyphis::Texture &sceneColor,
       Kataglyphis::Scene *scene,
@@ -186,13 +192,20 @@ class DeferredRasterizer
     void beginOverLit(vk::CommandBuffer commandBuffer,
       Kataglyphis::Texture &sceneColor,
       vk::ImageAspectFlags depth_aspect);
-    // Ends it, the depth sampleable again for the clouds' compute read, as the geometry pass left it.
-    void endOverLit(vk::CommandBuffer commandBuffer, vk::ImageAspectFlags depth_aspect);
     void recordLayeredMeshes(vk::CommandBuffer commandBuffer,
       Kataglyphis::Scene *scene,
       std::span<const vk::DescriptorSet> descriptorSets,
       const std::optional<FrustumPlanes> &cameraFrustum,
       const std::optional<LodView> &lod);
+    // Ends the rendering, takes the picture and draws the glass over it in a rendering of its own, which goes on.
+    MeshDrawStats recordGlass(vk::CommandBuffer commandBuffer,
+      Kataglyphis::Texture &sceneColor,
+      Kataglyphis::Scene *scene,
+      std::span<const vk::DescriptorSet> descriptorSets,
+      const std::optional<FrustumPlanes> &cameraFrustum,
+      const std::optional<LodView> &lod);
+    // The forward pass's depth, back for the passes that sample it.
+    void recordDepthToSampled(vk::CommandBuffer commandBuffer) const;
     void createPushConstantRange();
 };
 }// namespace Kataglyphis::VulkanRendererInternals

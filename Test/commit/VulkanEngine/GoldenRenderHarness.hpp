@@ -724,4 +724,30 @@ inline void set_sun(GUISceneSharedVars &scene_vars, const glm::vec3 &towards_sun
     for (int axis = 0; axis < 3; ++axis) { scene_vars.directional_light_direction[axis] = towards_sun[axis]; }
 }
 
+struct HdrPicture
+{
+    uint32_t width = 0;
+    uint32_t height = 0;
+    std::vector<float> rgba;
+
+    [[nodiscard]] glm::dvec3 at(uint32_t x, uint32_t y) const
+    {
+        const float *texel = &rgba[(static_cast<std::size_t>(y) * width + x) * 4U];
+        return { texel[0], texel[1], texel[2] };
+    }
+};
+
+// What `mode` shows once it has settled; the path tracer's mean starts over and takes `frames` frames.
+inline HdrPicture settled_picture(EngineHarness &harness, const SkyLitMode &mode, int frames)
+{
+    std::ignore = choose_mode(harness, mode);
+    harness.render_frames(SETTLE_FRAMES);
+    EXPECT_TRUE(!(mode.raytracing || mode.pathTracing) || harness.feedback.tracingReady) << "a raster frame was drawn";
+    harness.settings.renderer.pathTracingRestartRequested = true;
+    if (mode.pathTracing) { harness.render_frames(frames - 1); }
+    HdrPicture picture;
+    picture.rgba = harness.capture_hdr_frame(picture.width, picture.height);
+    return picture;
+}
+
 }// namespace Kataglyphis::TestSupport::GoldenRender

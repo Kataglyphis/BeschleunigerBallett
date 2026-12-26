@@ -133,8 +133,11 @@ class Mesh
     /// stale the way a loader-set flag could.
     bool hasMaskedMaterial() const { return has_masked_material; };
 
-    /// Whether one of its triangles has a coat, a sheen or a stretched highlight, which deferred lights forward.
+    /// Whether one of its triangles has a coat or another layer that the G-buffer has no room for; deferred lights it forward.
     bool hasLayeredMaterial() const { return has_layered_material; }
+
+    /// Whether light goes through one of its triangles, so that raster draws it over a picture of what lies behind.
+    bool isGlass() const { return has_glass_material && !alpha_blended; }
 
     /// The textures its material names, as slots of the model's own; filled in only where a draw brings its own set.
     const DrawTextureSlots &getDrawTextureSlots() const { return draw_texture_slots; };
@@ -181,6 +184,9 @@ class Mesh
 
     // See hasLayeredMaterial().
     bool has_layered_material{ false };
+
+    // See isGlass().
+    bool has_glass_material{ false };
 
     DrawTextureSlots draw_texture_slots{};
     vk::DescriptorSet draw_texture_set{};

@@ -16,6 +16,8 @@ struct RasterVsOut
     float4 fragmentColor : TEXCOORD2;
     float3 worldPosition : TEXCOORD3;
     float4 worldTangent : TEXCOORD4;
+    // What the place makes of a length, for the thickness of a glass body.
+    float worldScale : TEXCOORD5;
 };
 
 RasterVsOut raster_geometry_vs(
@@ -40,6 +42,7 @@ RasterVsOut raster_geometry_vs(
     o.worldTangent = float4(normalize(mul(model, float4(tangent.xyz, 0.0)).xyz), handedness);
     o.texCoords = uv_sets(texCoords, texCoords1);
     o.fragmentColor = color;
+    o.worldScale = pow(abs(determinant((float3x3)model)), 1.0 / 3.0);
     return o;
 }
 

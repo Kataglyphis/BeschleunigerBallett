@@ -32,6 +32,8 @@ static const int FOG_VOLUME_BINDING = 15;
 static const int SKY_VISIBILITY_BINDING = 16;
 // Beside SSAO's occlusion, the way the light it hides came from (SsaoStage), or no way while bent normals are off.
 static const int HIDDEN_WAY_BINDING = 17;
+// The picture behind the glass with its depth, level by level (SceneBehindStage), or a texel while no glass shows.
+static const int SCENE_BEHIND_BINDING = 18;
 
 // One draw's own material textures, for a device that cannot index TEXTURES_BINDING; the shadow passes hold set 1.
 static const int DRAW_TEXTURE_SET = 2;

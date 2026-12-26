@@ -24,6 +24,7 @@ import kataglyphis.vulkan.frustum;
 import kataglyphis.vulkan.mesh_draw_recorder;
 import kataglyphis.vulkan.occlusion_culler;
 import kataglyphis.vulkan.depth_resolve_pass;
+import kataglyphis.vulkan.scene_behind_stage;
 
 export namespace Kataglyphis::VulkanRendererInternals {
 
@@ -40,7 +41,7 @@ struct ColorSampleUses
 {
     // A later pass samples them.
     bool read{ false };
-    // A culler cuts the pass in two.
+    // A culler or the glass cuts the pass in two.
     bool inHalves{ false };
     bool operator==(const ColorSampleUses &) const = default;
 };
@@ -48,6 +49,12 @@ struct ColorSampleUses
 /// Deferred's pipeline for materials with layers, which the G-buffer has no room for: rasterizer.slang's forward shading
 /// in place of the lit pixel, wherever the mesh is what the G-buffer pass left in the depth.
 [[nodiscard]] vk::Pipeline buildLayeredScenePipeline(const std::shared_ptr<VulkanDevice> &device,
+  vk::PipelineLayout layout,
+  vk::Format color_format,
+  vk::Format depth_format);
+
+/// Deferred's pipeline for glass over the picture behind it: the same shading, and the nearest pane keeps the pixel.
+[[nodiscard]] vk::Pipeline buildGlassScenePipeline(const std::shared_ptr<VulkanDevice> &device,
   vk::PipelineLayout layout,
   vk::Format color_format,
   vk::Format depth_format);
@@ -104,6 +111,9 @@ class Rasterizer
     vk::Format getDepthFormat() const { return depth_format; }
 
     void setPushConstant(PushConstantRasterizer push_constant);
+    /// Where the next frame's passes take the picture that the scene's glass, drawn after the sky, lies over; its
+    /// beginFrame is recorded. Null draws the glass among the opaque meshes, as a debug view shows it.
+    void setSceneBehind(SceneBehindStage *behind) { sceneBehind = behind; }
 
     /// What a frame with an OcclusionCuller draws the opaque meshes with at the targets' samples; made on first use.
     void createIndirectPipelines();
@@ -210,6 +220,7 @@ class Rasterizer
 
     vk::PushConstantRange push_constant_range{ vk::ShaderStageFlagBits::eAll, 0, 0 };
     PushConstantRasterizer pushConstant{ glm::mat4(1.f), 0 };
+    SceneBehindStage *sceneBehind{ nullptr };
 
     vk::Pipeline graphics_pipeline{};
     // The forward pipeline over SSAO's prepass depth, whose ties pass, never written; shares pipeline_layout.
@@ -252,5 +263,18 @@ class Rasterizer
       const std::optional<LodView> &lod,
       const OcclusionCuller *culler);
     void createPushConstantRange();
+    // The forward pass's scope after its glass-free one: the picture taken, its attachments back and the glass drawn.
+    void beginGlass(vk::CommandBuffer commandBuffer,
+      uint32_t imageIndex,
+      Kataglyphis::Texture &sceneColor,
+      Kataglyphis::Texture &passDepth,
+      vk::ImageLayout depthLayout,
+      vk::RenderingAttachmentInfo color,
+      vk::RenderingAttachmentInfo depth);
+    MeshDrawStats recordGlass(vk::CommandBuffer commandBuffer,
+      Kataglyphis::Scene *scene,
+      std::span<const vk::DescriptorSet> descriptorSets,
+      const std::optional<FrustumPlanes> &cameraFrustum,
+      const std::optional<LodView> &lod);
 };
 }// namespace Kataglyphis::VulkanRendererInternals

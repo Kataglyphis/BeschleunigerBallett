@@ -153,6 +153,7 @@ struct SpirvEntryPointInfo
     std::size_t non_uniform_decorations = 0;
     // material_textures.slang's array survived dead-code elimination, so the entry samples textures[].
     bool names_material_textures = false;
+    bool names_hidden_way = false;
     // Ids decorated BuiltIn Position, and ids decorated Invariant.
     std::set<uint32_t> builtin_positions;
     std::set<uint32_t> invariant_ids;
@@ -232,6 +233,7 @@ std::optional<SpirvEntryPointInfo> parse_spirv_entry_point_info(const fs::path &
             std::memcpy(name.data(), &words[pos + 2], name.size());
             name.erase(std::min(name.find('\0'), name.size()));
             if (name == "textures") { info.names_material_textures = true; }
+            if (name == "ssaoHiddenWay") { info.names_hidden_way = true; }
         }
 
         pos += word_count;
@@ -536,6 +538,27 @@ TEST(BuildIntegrity, TheShadersARaspberryPi5LoadsKeepToItsFeaturesAndLimits)
     EXPECT_EQ(bases, 4U);
     EXPECT_TRUE(violations.empty()) << violations.size()
                                     << " module(s) a Raspberry Pi 5 cannot load:" << joinViolations(violations);
+}
+
+// Set 0 of a device whose draws bring their own textures lacks the hidden way, so no module it loads may read it.
+TEST(BuildIntegrity, OnlyShadersOfDevicesWithTextureArraysReadTheHiddenWay)
+{
+    const fs::path spirv_root = spirvRoot();
+    ASSERT_TRUE(sourceExists(spirv_root)) << "missing " << spirv_root.string() << " - shaders have not been compiled";
+    for (const auto &[module, reads] : { std::pair{ "rasterizer/rasterizer.fs_main.spv", true },
+           std::pair{ "rasterizer/rasterizer_uniform_index.fs_main.spv", true },
+           std::pair{ "deferred/deferred.lighting_fs_main.spv", true },
+           std::pair{ "rasterizer/rasterizer_draw_textures.fs_main.spv", false },
+           std::pair{ "deferred/deferred.lighting_fs_own_normal.spv", false } }) {
+        const auto info = parse_spirv_entry_point_info(spirv_root / module);
+        ASSERT_TRUE(info.has_value()) << module << " is not readable as SPIR-V";
+        EXPECT_EQ(info->names_hidden_way, reads) << module;
+    }
+
+    const auto deferred = readFileText(repoRoot() / "Src/GraphicsEngineVulkan/renderer/DeferredRasterizer.cpp");
+    ASSERT_TRUE(deferred.has_value()) << "could not read DeferredRasterizer.cpp";
+    EXPECT_NE(deferred->find("deferred.lighting_fs_own_normal.spv"), std::string::npos)
+      << "deferred lighting loads the same module on every device";
 }
 
 // A device refuses a module whose types it was not asked for; most drivers take one all the same, so no picture shows it.
@@ -908,6 +931,7 @@ TEST(BuildIntegrity, SharedConstantsMatchTheCompiledHostValues)
     EXPECT_EQ(shader.at("SKYBOX_CUBEMAP_BINDING"), SKYBOX_CUBEMAP_BINDING);
     EXPECT_EQ(shader.at("SKY_VIEW_BINDING"), SKY_VIEW_BINDING);
     EXPECT_EQ(shader.at("DENOISE_TRACED_BINDING"), DENOISE_TRACED_BINDING);
+    EXPECT_EQ(shader.at("SCENE_BEHIND_BINDING"), SCENE_BEHIND_BINDING);
     EXPECT_EQ(shader.at("TRACE_NODES_BINDING"), TRACE_NODES_BINDING);
     EXPECT_EQ(shader.at("TRACE_INSTANCES_BINDING"), TRACE_INSTANCES_BINDING);
     EXPECT_EQ(shader.at("SKY_CELLS_BINDING"), SKY_CELLS_BINDING);

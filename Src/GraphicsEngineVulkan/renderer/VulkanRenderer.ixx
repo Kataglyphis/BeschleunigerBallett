@@ -56,6 +56,7 @@ import kataglyphis.vulkan.post_stage;
 import kataglyphis.vulkan.exposure_stage;
 import kataglyphis.vulkan.bloom_stage;
 import kataglyphis.vulkan.reflection_stage;
+import kataglyphis.vulkan.scene_behind_stage;
 import kataglyphis.vulkan.ssao_stage;
 import kataglyphis.vulkan.fog_stage;
 import kataglyphis.vulkan.fxaa_stage;
@@ -118,6 +119,8 @@ struct SceneTargetFootprint
     SceneTargetGroup clouds;
     // Temporal anti-aliasing's last mean and the one before it.
     SceneTargetGroup temporal;
+    // The picture behind the glass, its levels among the bytes alone, and the glass's depth, while a raster frame shows any.
+    SceneTargetGroup glass;
     // The path tracer's denoiser keeps buffers, not images.
     vk::DeviceSize denoiserBytes = 0;
     // And so does the traced occlusion of a deferred frame.
@@ -130,7 +133,7 @@ struct SceneTargetFootprint
     [[nodiscard]] vk::DeviceSize totalBytes() const
     {
         return color.bytes + forward.bytes + deferred.bytes + fxaa.bytes + traced.bytes + post.bytes + clouds.bytes
-               + temporal.bytes + hdrOutput.bytes + denoiserBytes + tracedOcclusionBytes + reflectionBytes
+               + temporal.bytes + glass.bytes + hdrOutput.bytes + denoiserBytes + tracedOcclusionBytes + reflectionBytes
                + cullingBytes;
     }
 };
@@ -395,6 +398,9 @@ class VulkanRenderer
     [[nodiscard]] bool ensureCloudTargets();
     // SSAO's two pictures and the forward path's prepass depth, which only a raster frame with SSAO draws.
     void ensureSsaoTargets();
+    // The picture behind the glass, which only a raster frame that draws glass last has.
+    void ensureSceneBehind();
+    [[nodiscard]] bool glassIsDrawnLast() const;
     [[nodiscard]] bool ssaoDrawsFrame() const;
     // A raster frame whose SSAO also tells the way the hidden light came from.
     [[nodiscard]] bool bentNormalsDrawFrame() const;
@@ -724,6 +730,7 @@ class VulkanRenderer
     Kataglyphis::VulkanRendererInternals::BloomStage bloomStage;
     // ssao.slang's passes over the raster paths' depth; declared before the shared sets, which bind its occlusion.
     Kataglyphis::VulkanRendererInternals::SsaoStage ssaoStage;
+    Kataglyphis::VulkanRendererInternals::SceneBehindStage sceneBehindStage;
     // ssao.slang runs on a raster frame that shows SSAO or contact shadows.
     [[nodiscard]] bool ssaoRuns() const;
     // How far off a contact shadow's caster may stand this frame; 0 without them and without shadows.
@@ -864,6 +871,7 @@ class VulkanRenderer
     void writePostDescriptorsForImage(uint32_t image_index);
     // The occlusion the lit passes scale their ambient light by, or white while SSAO does not run.
     void writeOcclusionForImage(uint32_t image_index);
+    void writeSceneBehindForImage(uint32_t image_index);
     // What post, the bloom and the temporal stage bind for the clouds: their target, or the HDR one while they are off.
     [[nodiscard]] std::pair<vk::ImageView, vk::ImageLayout> cloudBinding();
 

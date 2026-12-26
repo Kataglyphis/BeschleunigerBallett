@@ -194,8 +194,7 @@ FullscreenVsOut lighting_vs_main(uint vid : SV_VulkanVertexID)
     return fullscreen_vs(vid);
 }
 
-[shader("fragment")]
-float4 lighting_fs_main(FullscreenVsOut In) : SV_Target
+float4 lit_pixel<let kBends : bool>(FullscreenVsOut In)
 {
     // The lighting pass covers the G-buffer's full extent, so SV_Position names the texel the geometry pass wrote.
     int3 texel = int3(int2(In.svPosition.xy), 0);
@@ -247,7 +246,8 @@ float4 lighting_fs_main(FullscreenVsOut In) : SV_Target
                                         s.layers, sceneUBO.punctualShadowCount, In.svPosition.xy,
                                         sceneUBO.lightTiles.xy);
     // The sky lights what the sun cannot reach, as far as the surface's occlusion and SSAO let it.
-    float3 bent = scene_bent_normal(sceneUBO, globalUBO.inv_view, texel.xy, depth, s.n, false);
+    float3 bent = s.n;
+    if (kBends) bent = scene_bent_normal(sceneUBO, globalUBO.inv_view, texel.xy, depth, s.n, false);
     float3 ambient = sky_share(s, texel.xy, depth)
                      * scene_sky_ambient(sceneUBO, s.position, s.n, V, s.albedo, s.metallic, s.roughness, reflectance,
                                          energy, s.layers, bent);
@@ -258,6 +258,19 @@ float4 lighting_fs_main(FullscreenVsOut In) : SV_Target
                                                                   ambient, s.emissive),
                               s.position),
                   1.0);
+}
+
+[shader("fragment")]
+float4 lighting_fs_main(FullscreenVsOut In) : SV_Target
+{
+    return lit_pixel<true>(In);
+}
+
+// For a device whose draws bring their own textures: its set 0 has no hidden way (MaterialPassBindings.hpp).
+[shader("fragment")]
+float4 lighting_fs_own_normal(FullscreenVsOut In) : SV_Target
+{
+    return lit_pixel<false>(In);
 }
 
 // --- Screen-space reflections, between the lighting pass and what is drawn over it ---

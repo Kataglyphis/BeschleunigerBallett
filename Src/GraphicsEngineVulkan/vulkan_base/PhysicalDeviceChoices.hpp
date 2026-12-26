@@ -200,6 +200,10 @@ constexpr auto materialTextureIndexingFor(const vk::PhysicalDeviceFeatures &core
     return MaterialTextureIndexing::NonUniform;
 }
 
+// The way of the light SSAO hides is one image too many where a stage also brings a draw's own textures.
+constexpr auto bindsHiddenWay(MaterialTextureIndexing indexing) -> bool
+{ return indexing != MaterialTextureIndexing::DrawSet; }
+
 // The one log line device selection writes about the choice.
 constexpr auto materialTextureIndexingLogLine(MaterialTextureIndexing indexing) -> const char *
 {

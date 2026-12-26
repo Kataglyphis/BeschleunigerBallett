@@ -73,6 +73,8 @@ inline auto sharedRenderBindings(RayTraversal traversal, bool indexedTextures) -
     if (indexedTextures) {
         bindings.push_back(layoutBinding(TEXTURES_BINDING, Type::eSampledImage, MAX_TEXTURE_COUNT, texture_stages));
         bindings.push_back(layoutBinding(SAMPLER_BINDING, Type::eSampler, MAX_TEXTURE_COUNT, texture_stages));
+        // The hidden light's way beside SSAO's occlusion: one image too many for a stage that brings its textures.
+        bindings.push_back(layoutBinding(HIDDEN_WAY_BINDING, Type::eSampledImage, 1, Stage::eFragment));
     }
     const LayoutBindings lighting = {
         // Cascaded shadow map array, consumed by the raster paths' lighting and the fog's volume.
@@ -86,8 +88,6 @@ inline auto sharedRenderBindings(RayTraversal traversal, bool indexedTextures) -
         layoutBinding(IBL_BRDF_LUT_BINDING, Type::eCombinedImageSampler, 1, ambient_map_stages),
         // SSAO's occlusion, read by the forward and deferred lighting shaders' ambient term.
         layoutBinding(SSAO_BINDING, Type::eSampledImage, 1, Stage::eFragment),
-        // The hidden light's way beside it, which their bent normals leave out.
-        layoutBinding(HIDDEN_WAY_BINDING, Type::eSampledImage, 1, Stage::eFragment),
         // The raster lighting's tile-light grid; the traced modes loop over every light.
         layoutBinding(TILE_LIGHT_GRID_BINDING, Type::eStorageBuffer, 1, Stage::eFragment),
         layoutBinding(TILE_LIGHT_INDICES_BINDING, Type::eStorageBuffer, 1, Stage::eFragment),
@@ -97,6 +97,8 @@ inline auto sharedRenderBindings(RayTraversal traversal, bool indexedTextures) -
         layoutBinding(FOG_VOLUME_BINDING, Type::eCombinedImageSampler, 1, fog_volume_stages),
         // How much sky each place sees: for every ambient term but the path tracer's, which finds it out itself.
         layoutBinding(SKY_VISIBILITY_BINDING, Type::eCombinedImageSampler, 1, sky_visibility_stages),
+        // The picture behind the glass (SceneBehindStage), which only the forward shading reads.
+        layoutBinding(SCENE_BEHIND_BINDING, Type::eCombinedImageSampler, 1, Stage::eFragment),
     };
     bindings.insert(bindings.end(), lighting.begin(), lighting.end());
     return bindings;
