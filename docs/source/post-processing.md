@@ -364,7 +364,7 @@ the scene is lit:
 ### Bent normals
 
 "Bent normals" (off by default) lets SSAO keep the way the hidden light came from, in a second half-size target. The lit
-passes turn the normal away from it, for the **sky's diffuse light alone**. At the foot of a wall the light then comes from
+passes turn the normal away from it, for the sky's diffuse light alone. At the foot of a wall the light then comes from
 the open side. The setting works on both raster paths and does nothing while SSAO's strength is 0. [Traced
 AO](traced-occlusion.md) tells how much of the sky is hidden and not where, so the editor greys the row under it.
 
@@ -373,11 +373,11 @@ AO](traced-occlusion.md) tells how much of the sky is hidden and not where, so t
 "Reflections" (off by default) lets smooth surfaces on the deferred path mirror what the picture shows. `ReflectionStage`
 records after the lighting and before the sky, the BLEND surfaces and the fog:
 
-1. **Layered meshes.** A clear coat, a sheen or a stretched highlight is drawn by the forward shader, later. The mirror has
+1. Layered meshes. A clear coat, a sheen or a stretched highlight is drawn by the forward shader, later. The mirror has
    to show those meshes too, so they are drawn once more here.
-2. **Pyramids.** `reflection_levels.slang` fills the nearest depths, halved down to one texel, and up to seven blurred
+2. Pyramids. `reflection_levels.slang` fills the nearest depths, halved down to one texel, and up to seven blurred
    levels of the lit picture.
-3. **March.** `reflections_fs_main` walks each mirrored ray over the depths. Where it meets a surface the picture shows, that
+3. March. `reflections_fs_main` walks each mirrored ray over the depths. Where it meets a surface the picture shows, that
    surface's light replaces the light the sky had given. The sky's part leaves by the same occlusion it was added with.
 
 A reflection fades out towards the picture's edges and on sides seen from behind, so nothing pops. "Mirror roughness"

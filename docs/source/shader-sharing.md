@@ -87,10 +87,10 @@ tonemap: the C++ engine compiles only its `fs_main`, behind `post.slang`'s
 `Src/GraphicsEngineVulkan/renderer/FxaaUniforms.hpp` (z 0: post's intermediate holds sRGB-encoded
 bytes). `third_party/OxidANT/shaders/histogram/histogram.slang` is auto exposure: the C++ engine dispatches its three kernels as they are,
 over the same two-float exposure buffer `post.slang` reads, and `third_party/OxidANT/shaders/bloom/bloom.slang` is bloom, whose three fragment
-entries the C++ engine compiles behind `post.slang`'s vertex, as `third_party/OxidANT/shaders/ssao/ssao.slang`'s occlusion and blur,
-`third_party/OxidANT/shaders/reflection_levels/reflection_levels.slang`'s four pyramid steps
+entries the C++ engine compiles behind `post.slang`'s vertex, as `third_party/OxidANT/shaders/ssao/ssao.slang`'s occlusion and blur
 and `third_party/OxidANT/shaders/taa/taa.slang`'s four resolves.
 Two read the scene alone and two read it under its clouds. One of each pair reads MSAA samples.
+The four pyramid steps of `third_party/OxidANT/shaders/reflection_levels/reflection_levels.slang` run behind it too.
 `third_party/OxidANT/shaders/depth_resolve/depth_resolve.slang`'s fragment runs behind the same vertex while the forward
 path multisamples; its SPIR-V row is this repository's.
 `third_party/OxidANT/shaders/motion/motion.slang`'s fragment shades the motion picture behind
@@ -113,10 +113,10 @@ tonemap shader.
 | `Resources/ShadersSlang/compute/pose_vertices.slang` | spirv |
 | `Resources/ShadersSlang/culling/hi_z_build.slang` | spirv |
 | `Resources/ShadersSlang/culling/occlusion_cull.slang` | spirv |
+| `third_party/OxidANT/shaders/debug_lines/debug_lines.slang` | both |
 | `Resources/ShadersSlang/deferred/deferred.slang` | spirv |
 | `Resources/ShadersSlang/deferred/deferred_draw_textures.slang` | spirv |
 | `Resources/ShadersSlang/deferred/deferred_uniform_index.slang` | spirv |
-| `third_party/OxidANT/shaders/debug_lines/debug_lines.slang` | both |
 | `third_party/OxidANT/shaders/depth_resolve/depth_resolve.slang` | both |
 | `third_party/OxidANT/shaders/draw_cull/draw_cull.slang` | wgsl |
 | `third_party/OxidANT/shaders/forward/fog_volume.slang` | wgsl |
@@ -147,6 +147,8 @@ tonemap shader.
 | `Resources/ShadersSlang/raytracing/raytrace.rgen.slang` | spirv |
 | `Resources/ShadersSlang/raytracing/raytrace.rmiss.slang` | spirv |
 | `Resources/ShadersSlang/raytracing/shadow.rmiss.slang` | spirv |
+| `third_party/OxidANT/shaders/reflection_levels/reflection_levels.slang` | both |
+| `third_party/OxidANT/shaders/scene_behind/scene_behind.slang` | wgsl |
 | `third_party/OxidANT/shaders/sky/sky.slang` | both |
 | `third_party/OxidANT/shaders/ssao/ssao.slang` | both |
 | `third_party/OxidANT/shaders/taa/taa.slang` | both |
@@ -231,6 +233,8 @@ so a module that only its vector kernel imports still shows both targets.
 | `third_party/OxidANT/shaders/common/fog.slang` | both |
 | `third_party/OxidANT/shaders/common/fullscreen.slang` | both |
 | `third_party/OxidANT/shaders/common/gbuffer.slang` | both |
+| `third_party/OxidANT/shaders/common/glass_rays.slang` | wgsl |
+| `third_party/OxidANT/shaders/common/glass_view.slang` | wgsl |
 | `third_party/OxidANT/shaders/common/gltf_material.slang` | both |
 | `third_party/OxidANT/shaders/common/gtao.slang` | both |
 | `third_party/OxidANT/shaders/common/hdr_display.slang` | both |
@@ -262,6 +266,7 @@ so a module that only its vector kernel imports still shows both targets.
 | `Resources/ShadersSlang/common/scene_fog.slang` | spirv |
 | `Resources/ShadersSlang/common/scene_types.slang` | spirv |
 | `Resources/ShadersSlang/common/screen_occlusion.slang` | spirv |
+| `third_party/OxidANT/shaders/common/screen_reflection.slang` | both |
 | `third_party/OxidANT/shaders/common/shadow_pcf.slang` | both |
 | `Resources/ShadersSlang/common/shared_constants.slang` | spirv |
 | `third_party/OxidANT/shaders/common/sheen.slang` | both |
@@ -276,11 +281,13 @@ so a module that only its vector kernel imports still shows both targets.
 | `third_party/OxidANT/shaders/common/sun_mask.slang` | both |
 | `third_party/OxidANT/shaders/common/surface_lighting.slang` | both |
 | `third_party/OxidANT/shaders/common/temporal.slang` | both |
+| `third_party/OxidANT/shaders/common/thin_film.slang` | both |
 | `third_party/OxidANT/shaders/common/thin_lens.slang` | both |
 | `third_party/OxidANT/shaders/common/tonemappers.slang` | both |
 | `third_party/OxidANT/shaders/common/trace_constants.slang` | both |
 | `Resources/ShadersSlang/common/traced_hit.slang` | spirv |
 | `third_party/OxidANT/shaders/common/traced_occlusion.slang` | both |
+| `third_party/OxidANT/shaders/common/transmission.slang` | both |
 | `Resources/ShadersSlang/common/uv1_slots.slang` | spirv |
 | `third_party/OxidANT/shaders/common/vertex_pose.slang` | both |
 | `third_party/OxidANT/shaders/common/volumetric_clouds.slang` | both |
