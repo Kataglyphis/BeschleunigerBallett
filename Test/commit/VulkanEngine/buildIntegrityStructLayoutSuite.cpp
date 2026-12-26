@@ -37,12 +37,11 @@
 #include "renderer/pushConstants/PushConstantPost.hpp"
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
 #include "renderer/pushConstants/PushConstantRayTracing.hpp"
+#include "renderer/pushConstants/PushConstantShadow.hpp"
 #include "scene/animation/RigTypes.hpp"
 #include "scene/sky_box/SkyUniforms.hpp"
 #include "shared/scene/ObjMaterial.hpp"
 #include "shared/scene/Vertex.hpp"
-
-import kataglyphis.vulkan.cascaded_shadow_map;
 
 using namespace Kataglyphis::TestSupport::BuildIntegrity;
 

@@ -6,6 +6,7 @@ module;
 #include "common/Utilities.hpp"
 #include "common/ViewportHelper.hpp"
 #include "renderer/SceneUBO.hpp"
+#include "renderer/pushConstants/PushConstantShadow.hpp"
 #include "vulkan_base/PhysicalDeviceChoices.hpp"
 #include <algorithm>
 #include <array>
