@@ -299,6 +299,7 @@ loads: no array of textures, no indexing capability, at most 16 sampled images a
 `KATAGLYPHIS_FORCE_V3DV_LIMITS` without a validation error, and byte-identical to the default
 shaders. Its cards cover all six texture slots, a cut-out in the sun's and in a point light's
 shadow maps, blending, SSAO's prepass and the deferred path.
+The run asks for bent normals and reflections, which must change nothing there.
 
 ## Fast shader iteration
 

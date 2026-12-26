@@ -60,7 +60,7 @@ docs/source/post-processing.md | long-share | 12.2
 docs/source/post-processing.md | ids-per-k | 0.0
 docs/source/post-processing.md | bold-per-k | 4.1
 docs/source/shader-build-pipeline.md | avg-sentence | 18.5
-docs/source/shader-build-pipeline.md | long-share | 11.8
+docs/source/shader-build-pipeline.md | long-share | 11.7
 docs/source/shader-build-pipeline.md | ids-per-k | 1.1
 docs/source/shader-build-pipeline.md | bold-per-k | 6.7
 docs/source/shader-sharing.md | avg-sentence | 19.2
