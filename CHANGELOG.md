@@ -12,6 +12,19 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Added (2026-12-25, licences of the C and C++ runtime in the Linux packages)
+
+- The Linux packages list the glibc and the GCC runtime that they bring for older hosts in
+  `runtime/THIRD-PARTY-NOTICES.txt` beside the other licences: version, licence text and the source of that version.
+- A library that has no licence there stops the package, and `check-deb-layout.sh` refuses it.
+- The Apache text of Dear ImGui's fonts comes from the hub too, byte for byte the same.
+
+### Fixed (2026-12-25, `Test-AllConfigs.ps1` ends with its builds' result)
+
+- After a passing Linux TSan build it ended with exit 1, because the build's output counted as failed steps. The hub's
+  `Invoke-SweepStep` now returns its result alone (ANTfrastructure pin).
+- The hub's container runner sets `KATAGLYPHIS_IN_CONTAINER` in every run, so the script no longer does.
+
 ### Changed (2026-12-25, the web demo's site has one build)
 
 - **OxidANT's `webgpu-demo-site.sh` builds the whole site of the WebGPU demo**, and OxidANT's browser check opens the same

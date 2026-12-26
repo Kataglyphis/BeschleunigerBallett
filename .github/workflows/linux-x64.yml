@@ -65,7 +65,7 @@ jobs:
     uses: Kataglyphis/ANTfrastructure/.github/workflows/build-docs.yml@develop
     with:
       artifact: bb-docs-site
-      # The demo's 61 MB Colosseum-web.glb alone takes the server 14+ min; 30 cut it off on every run from 2026-11-16.
+      # The server is slow for the demo's 25 MB Colosseum-web.glb, and a cut-off upload saves no sync state (docs/source/ci.md).
       publish-timeout-minutes: 90
       # The nightly run is develop's publish now that a develop push builds no site.
       publish-on-schedule: true

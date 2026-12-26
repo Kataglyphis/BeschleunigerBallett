@@ -48,5 +48,7 @@ kataglyphis_install_linux_closure(
   ${PROJECT_NAME}
   SYSTEM
   "libvulkan.so.1")
+include("${CMAKE_CURRENT_LIST_DIR}/RuntimeNotices.cmake")
+myproject_install_runtime_notices()
 
 include(CPack)
