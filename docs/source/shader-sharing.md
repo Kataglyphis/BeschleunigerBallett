@@ -86,7 +86,7 @@ tonemap: the C++ engine compiles only its `fs_main`, behind `post.slang`'s
 `SV_VulkanVertexID` vertex, and fills `FxaaUniforms` from
 `Src/GraphicsEngineVulkan/renderer/FxaaUniforms.hpp` (z 0: post's intermediate holds sRGB-encoded
 bytes). `third_party/OxidANT/shaders/histogram/histogram.slang` is auto exposure: the C++ engine dispatches its three kernels as they are,
-over the same two-float exposure buffer `post.slang` reads, and `third_party/OxidANT/shaders/bloom/bloom.slang` is bloom, whose three fragment
+over the same two-float exposure buffer `post.slang` reads. `third_party/OxidANT/shaders/bloom/bloom.slang` is bloom, whose three fragment
 entries the C++ engine compiles behind `post.slang`'s vertex, as `third_party/OxidANT/shaders/ssao/ssao.slang`'s occlusion and blur
 and `third_party/OxidANT/shaders/taa/taa.slang`'s four resolves.
 Two read the scene alone and two read it under its clouds. One of each pair reads MSAA samples.
