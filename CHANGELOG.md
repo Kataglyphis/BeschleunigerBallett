@@ -12,6 +12,10 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Fixed (2026-12-26, the Windows debug build)
+
+- `meshRangeSliceSuite` compiles with clang-cl again: it builds its span directly instead of through `subspan`.
+
 ### Changed (2026-12-25, the web demo's site has one build)
 
 - **OxidANT's `webgpu-demo-site.sh` builds the whole site of the WebGPU demo**, and OxidANT's browser check opens the same
