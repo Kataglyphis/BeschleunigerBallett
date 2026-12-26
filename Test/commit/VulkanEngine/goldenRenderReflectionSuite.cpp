@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -14,6 +15,8 @@
 import kataglyphis.vulkan.renderer;
 
 using namespace Kataglyphis::TestSupport::GoldenRender;
+using Kataglyphis::Test::GoldenMetrics::post_display_level;
+using Kataglyphis::Test::GoldenMetrics::post_linear_level;
 
 namespace {
 
@@ -99,6 +102,9 @@ std::optional<GltfVariant>
         make_card_scene(gltf, { floor, skin }, nodes);
     });
 }
+
+// A photo's level is display light: this one the sky draws at a radiance within a sixtieth of 1.
+const auto kFull = static_cast<unsigned char>(std::lround(post_display_level(1.0)));
 
 TempSkybox sky_of(const SkyColour &colour)
 {
@@ -227,7 +233,7 @@ TEST(GoldenRender, AMirrorFloorShowsABlockWhereGeometryPutsIt)
 {
     SKIP_WITHOUT_GPU();
 
-    const TempSkybox blue = sky_of({ 0, 0, 255 });
+    const TempSkybox blue = sky_of({ 0, 0, kFull });
     ASSERT_TRUE(blue.written()) << "could not write the blue skybox";
     const ScopedEnvVar use_blue("KATAGLYPHIS_SKYBOX_DIR", blue.string().c_str());
     nlohmann::json glow = steel(1.0F);
@@ -279,11 +285,13 @@ TEST(GoldenRender, AFurnaceShowsNoReflectedLightCountedTwice)
 {
     SKIP_WITHOUT_GPU();
 
-    const TempSkybox white = sky_of({ 255, 255, 255 });
-    ASSERT_TRUE(white.written()) << "could not write the white skybox";
-    const ScopedEnvVar use_white("KATAGLYPHIS_SKYBOX_DIR", white.string().c_str());
+    constexpr unsigned char LEVEL = 182;
+    const TempSkybox grey = sky_of({ LEVEL, LEVEL, LEVEL });
+    ASSERT_TRUE(grey.written()) << "could not write the grey skybox";
+    const ScopedEnvVar use_grey("KATAGLYPHIS_SKYBOX_DIR", grey.string().c_str());
+    const nlohmann::json as_bright = unlit_material(glm::dvec4(glm::dvec3(post_linear_level(LEVEL)), 1.0));
     for (const float roughness : { 0.05F, 0.35F }) {
-        const auto scene = write_block_over_floor(steel(roughness), kStanding, unlit_material(glm::dvec4(1.0)));
+        const auto scene = write_block_over_floor(steel(roughness), kStanding, as_bright);
         ASSERT_TRUE(scene.has_value()) << "could not write the furnace";
         const std::string scene_path = scene->string();
         const ScopedModelOverride use_scene(scene_path.c_str());
@@ -312,7 +320,7 @@ TEST(GoldenRender, ReflectionsLeaveRoughAndCoatedFloorsAndTheForwardPathAlone)
 {
     SKIP_WITHOUT_GPU();
 
-    const TempSkybox blue = sky_of({ 0, 0, 255 });
+    const TempSkybox blue = sky_of({ 0, 0, kFull });
     ASSERT_TRUE(blue.written()) << "could not write the blue skybox";
     const ScopedEnvVar use_blue("KATAGLYPHIS_SKYBOX_DIR", blue.string().c_str());
     struct Floor

@@ -331,5 +331,5 @@ float4 reflections_fs_main(FullscreenVsOut In) : SV_Target
     float3 lit = litLevels.Load(texel).rgb;
     // Both through the same fog, whose own light the difference drops.
     float3 color = lit + through_fog(sceneUBO, gained, s.position) - through_fog(sceneUBO, lost, s.position);
-    return float4(max(color, float3(0.0)), 1.0);
+    return float4(hdr_safe(max(color, float3(0.0))), 1.0);
 }

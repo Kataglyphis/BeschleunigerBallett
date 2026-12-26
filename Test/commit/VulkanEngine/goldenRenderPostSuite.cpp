@@ -940,8 +940,10 @@ TEST(GoldenRender, BentNormalsTakeTheLightFromWhereTheSkyIsOpen)
     for (const float towards_z : { 0.9F, -0.9F }) {
         const auto slanted = [towards_z](const glm::vec3 &way) { return 0.5F + 0.5F * towards_z * way.z; };
         const TempSkybox sky(32, [&slanted](const glm::vec3 &way) {
-            const auto level = Kataglyphis::linearToSrgbByte(slanted(way));
-            return SkyColour{ level, level, level };
+            // A photo's level is display light; without blue no search takes the bright side for a sun.
+            const auto light = static_cast<double>(slanted(way));
+            const auto level = static_cast<unsigned char>(std::lround(post_display_level(light)));
+            return SkyColour{ level, level, 0 };
         });
         ASSERT_TRUE(sky.written()) << "could not write the slanted skybox";
         const ScopedEnvVar use_sky("KATAGLYPHIS_SKYBOX_DIR", sky.string().c_str());

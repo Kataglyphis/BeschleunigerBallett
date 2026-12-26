@@ -619,7 +619,8 @@ TEST(BuildIntegrity, GgxEnergyIsEvaluatedOnceInEachLightingPass)
     }
     ASSERT_FALSE(error) << error.message();
 
-    EXPECT_EQ(total_calls, std::size_t{ 3 });
+    // deferred.slang holds two passes: the lighting, and the reflections that put a hit in the sky's place.
+    EXPECT_EQ(total_calls, std::size_t{ 4 });
     EXPECT_EQ(callers,
       (std::set<std::string>{
         "deferred/deferred.slang", "rasterizer/rasterizer.slang", "raytracing/ray_traced.slang" }));
