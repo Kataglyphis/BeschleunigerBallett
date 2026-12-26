@@ -252,16 +252,9 @@ auto DeferredRasterizer::buildGeometryPipeline(bool indirect, const char *name) 
       .build(device->getLogicalDevice(), geometryPipelineLayout, device->getPipelineCache());
 }
 
-MeshDrawStats DeferredRasterizer::recordForwardPass(vk::CommandBuffer &commandBuffer,
+void DeferredRasterizer::beginOverLit(vk::CommandBuffer commandBuffer,
   Kataglyphis::Texture &sceneColor,
-  Kataglyphis::Scene *scene,
-  std::span<const vk::DescriptorSet> descriptorSets,
-  const std::vector<BlendDraw> &blend_draws,
-  const std::optional<FrustumPlanes> &cameraFrustum,
-  const std::optional<LodView> &lod,
-  vk::ImageAspectFlags depth_aspect,
-  const std::function<void(vk::CommandBuffer)> &drawSky,
-  const std::function<void(vk::CommandBuffer)> &drawOver)
+  vk::ImageAspectFlags depth_aspect)
 {
     const vk::Image offscreen_image = sceneColor.getImage();
     const vk::Image depth_image = depthBufferImage->getImage();
@@ -301,6 +294,49 @@ MeshDrawStats DeferredRasterizer::recordForwardPass(vk::CommandBuffer &commandBu
       targetExtent, std::span<const vk::RenderingAttachmentInfo>(&colour_attachment, 1), &depth_attachment));
 
     setFullExtentViewportAndScissor(commandBuffer, targetExtent);
+}
+
+void DeferredRasterizer::endOverLit(vk::CommandBuffer commandBuffer, vk::ImageAspectFlags depth_aspect)
+{
+    commandBuffer.endRendering();
+
+    recordImageBarrier(commandBuffer,
+      buildImageMemoryBarrier(depthBufferImage->getImage(),
+        vk::ImageLayout::eDepthStencilAttachmentOptimal,
+        vk::ImageLayout::eShaderReadOnlyOptimal,
+        vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests,
+        vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
+        vk::PipelineStageFlagBits2::eFragmentShader | vk::PipelineStageFlagBits2::eComputeShader,
+        vk::AccessFlagBits2::eShaderSampledRead,
+        depth_aspect));
+}
+
+void DeferredRasterizer::recordLayeredPass(vk::CommandBuffer commandBuffer,
+  Kataglyphis::Texture &sceneColor,
+  Kataglyphis::Scene *scene,
+  std::span<const vk::DescriptorSet> descriptorSets,
+  const std::optional<FrustumPlanes> &cameraFrustum,
+  const std::optional<LodView> &lod,
+  vk::ImageAspectFlags depth_aspect)
+{
+    if (!sceneHasLayeredMesh(scene)) { return; }
+    beginOverLit(commandBuffer, sceneColor, depth_aspect);
+    recordLayeredMeshes(commandBuffer, scene, descriptorSets, cameraFrustum, lod);
+    endOverLit(commandBuffer, depth_aspect);
+}
+
+MeshDrawStats DeferredRasterizer::recordForwardPass(vk::CommandBuffer &commandBuffer,
+  Kataglyphis::Texture &sceneColor,
+  Kataglyphis::Scene *scene,
+  std::span<const vk::DescriptorSet> descriptorSets,
+  const std::vector<BlendDraw> &blend_draws,
+  const std::optional<FrustumPlanes> &cameraFrustum,
+  const std::optional<LodView> &lod,
+  vk::ImageAspectFlags depth_aspect,
+  const std::function<void(vk::CommandBuffer)> &drawSky,
+  const std::function<void(vk::CommandBuffer)> &drawOver)
+{
+    beginOverLit(commandBuffer, sceneColor, depth_aspect);
     recordLayeredMeshes(commandBuffer, scene, descriptorSets, cameraFrustum, lod);
     // Where the lighting pass discarded, depth is still 1: there the sky fills in, under BLEND.
     if (drawSky) { drawSky(commandBuffer); }
@@ -314,18 +350,7 @@ MeshDrawStats DeferredRasterizer::recordForwardPass(vk::CommandBuffer &commandBu
     }
     if (drawOver) { drawOver(commandBuffer); }
 
-    commandBuffer.endRendering();
-
-    // Sampleable again for the clouds' compute read, as the geometry pass left it.
-    recordImageBarrier(commandBuffer,
-      buildImageMemoryBarrier(depth_image,
-        vk::ImageLayout::eDepthStencilAttachmentOptimal,
-        vk::ImageLayout::eShaderReadOnlyOptimal,
-        vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests,
-        vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
-        vk::PipelineStageFlagBits2::eFragmentShader | vk::PipelineStageFlagBits2::eComputeShader,
-        vk::AccessFlagBits2::eShaderSampledRead,
-        depth_aspect));
+    endOverLit(commandBuffer, depth_aspect);
     return drawn;
 }
 
@@ -363,7 +388,8 @@ void DeferredRasterizer::recordCommands(vk::CommandBuffer &commandBuffer,
   const std::function<void(vk::CommandBuffer)> &beforeLighting,
   OcclusionCuller *culler,
   bool underWireframe,
-  const std::function<void(vk::CommandBuffer)> &drawOver)
+  const std::function<void(vk::CommandBuffer)> &drawOver,
+  const std::function<void(vk::CommandBuffer)> &mirrorLit)
 {
     // Both passes bind descriptorSets[0], as Clouds::recordComputeCommands' dispatch does.
     if (descriptorSets.empty()) {
@@ -547,6 +573,10 @@ void DeferredRasterizer::recordCommands(vk::CommandBuffer &commandBuffer,
     commandBuffer.draw(3, 1, 0, 0);// Fullscreen triangle
 
     commandBuffer.endRendering();
+    if (mirrorLit) {
+        recordLayeredPass(commandBuffer, sceneColor, scene, descriptorSets, cameraFrustum, lod, depth_aspect);
+        mirrorLit(commandBuffer);
+    }
 
     const std::vector<BlendDraw> blend_draws =
       underWireframe ? std::vector<BlendDraw>{} : collectBlendDraws(scene, cameraFrustum, lod, eye);

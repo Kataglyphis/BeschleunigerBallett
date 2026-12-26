@@ -86,6 +86,8 @@ inline auto sharedRenderBindings(RayTraversal traversal, bool indexedTextures) -
         layoutBinding(IBL_BRDF_LUT_BINDING, Type::eCombinedImageSampler, 1, ambient_map_stages),
         // SSAO's occlusion, read by the forward and deferred lighting shaders' ambient term.
         layoutBinding(SSAO_BINDING, Type::eSampledImage, 1, Stage::eFragment),
+        // The hidden light's way beside it, which their bent normals leave out.
+        layoutBinding(HIDDEN_WAY_BINDING, Type::eSampledImage, 1, Stage::eFragment),
         // The raster lighting's tile-light grid; the traced modes loop over every light.
         layoutBinding(TILE_LIGHT_GRID_BINDING, Type::eStorageBuffer, 1, Stage::eFragment),
         layoutBinding(TILE_LIGHT_INDICES_BINDING, Type::eStorageBuffer, 1, Stage::eFragment),
@@ -116,6 +118,14 @@ inline auto gbufferBindings() -> LayoutBindings
     bindings.push_back(layoutBinding(
       GBUFFER_OCCLUSION_BINDING, vk::DescriptorType::eStorageBuffer, 1, vk::ShaderStageFlagBits::eFragment));
     return bindings;
+}
+
+// Set REFLECTION_SET of the reflections, which bind it after deferred lighting's two: ReflectionStage's pyramids.
+inline auto reflectionBindings() -> LayoutBindings
+{
+    constexpr auto kFragment = vk::ShaderStageFlagBits::eFragment;
+    return { layoutBinding(NEAREST_DEPTHS_BINDING, vk::DescriptorType::eSampledImage, 1, kFragment),
+        layoutBinding(LIT_LEVELS_BINDING, vk::DescriptorType::eCombinedImageSampler, 1, kFragment) };
 }
 
 // Set DRAW_TEXTURE_SET, where a draw brings its own textures: material_textures.slang's draw* samplers.
@@ -151,6 +161,13 @@ inline auto drawSetLightingPassTextures() -> StageTextures
     constexpr auto kFragment = vk::ShaderStageFlagBits::eFragment;
     return countStageTextures(sharedRenderBindings(RayTraversal::None, false), kFragment)
            + countStageTextures(gbufferBindings(), kFragment);
+}
+
+// What the reflections show it beside all that, on either kind of device.
+inline auto reflectionPassTextures(bool indexedTextures) -> StageTextures
+{
+    return (indexedTextures ? indexedMaterialPassTextures() : drawSetLightingPassTextures())
+           + countStageTextures(reflectionBindings(), vk::ShaderStageFlagBits::eFragment);
 }
 
 }// namespace Kataglyphis::VulkanRendererInternals

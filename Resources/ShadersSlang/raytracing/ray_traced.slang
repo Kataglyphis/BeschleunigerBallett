@@ -83,7 +83,7 @@ float3 ray_traced_light<R : IShadowRays>(R rays, SceneUBO ubo, TracedSurface s, 
     // As the raster passes add it: the sky lights what the sun cannot reach, as far as occlusion and the clouds let it.
     float skyAmbient = ubo.dirLight.direction.w * s.occlusion * scene_cloud_ambient(ubo, s.position, N);
     light += skyAmbient * scene_sky_ambient(ubo, s.position, N, V, s.albedo, s.metallic,
-        s.roughness, reflectance, energy, layers);
+        s.roughness, reflectance, energy, layers, N);
 
     // Emissive is added after shadowing: emitted light is not shadowed, but the coat lies over it.
     return light + s.emissive * coat_transmission(layers);

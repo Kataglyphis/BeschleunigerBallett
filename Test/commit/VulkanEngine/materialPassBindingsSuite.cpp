@@ -55,13 +55,16 @@ TEST(MaterialPassBindingsUnit, OneSetPerDrawFitsARaspberryPi5WithoutDroppingAMap
     vk::PhysicalDeviceLimits v3dv = limitsOf(1000000, 1000000);
     Kataglyphis::limitToV3dv(features, features12, v3dv);
 
-    EXPECT_EQ(Internals::drawSetMaterialPassTextures(), (StageTextures{ 15, 13 }));
-    EXPECT_EQ(Internals::drawSetLightingPassTextures(), (StageTextures{ 14, 7 }));
+    EXPECT_EQ(Internals::drawSetMaterialPassTextures(), (StageTextures{ 16, 13 }));
+    EXPECT_EQ(Internals::drawSetLightingPassTextures(), (StageTextures{ 15, 7 }));
     EXPECT_TRUE(fitsStage(Internals::drawSetMaterialPassTextures(), v3dv));
     EXPECT_TRUE(fitsStage(Internals::drawSetLightingPassTextures(), v3dv));
     EXPECT_FALSE(fitsStage(Internals::indexedMaterialPassTextures(), v3dv));
+    // The two pyramids are one image too many there, so the editor greys the reflections.
+    EXPECT_EQ(Internals::reflectionPassTextures(false), (StageTextures{ 17, 8 }));
+    EXPECT_FALSE(fitsStage(Internals::reflectionPassTextures(false), v3dv));
 
-    // Why the G-buffer pass leaves out the set it only writes: with it, 20 images would not fit.
+    // Why the G-buffer pass leaves out the set it only writes: with it, 21 images would not fit.
     const StageTextures with_gbuffer =
       Internals::drawSetMaterialPassTextures()
       + countStageTextures(Internals::gbufferBindings(), vk::ShaderStageFlagBits::eFragment);
@@ -72,10 +75,10 @@ TEST(MaterialPassBindingsUnit, TheTextureArraysNeedRoomForEveryOtherMapToo)
 {
     const StageTextures indexed = Internals::indexedMaterialPassTextures();
     const auto arrays = static_cast<uint32_t>(MAX_TEXTURE_COUNT);
-    EXPECT_EQ(indexed, (StageTextures{ arrays + 14U, arrays + 7U }));
-    EXPECT_TRUE(fitsStage(indexed, limitsOf(arrays + 14U, arrays + 7U)));
+    EXPECT_EQ(indexed, (StageTextures{ arrays + 15U, arrays + 7U }));
+    EXPECT_TRUE(fitsStage(indexed, limitsOf(arrays + 15U, arrays + 7U)));
     EXPECT_FALSE(fitsStage(indexed, limitsOf(arrays, arrays + 7U))) << "the arrays alone are not the whole layout";
-    EXPECT_FALSE(fitsStage(indexed, limitsOf(arrays + 14U, arrays)));
+    EXPECT_FALSE(fitsStage(indexed, limitsOf(arrays + 15U, arrays)));
 }
 
 TEST(MaterialPassBindingsUnit, OnlyTheTextureArraysLeaveTheSharedSet)

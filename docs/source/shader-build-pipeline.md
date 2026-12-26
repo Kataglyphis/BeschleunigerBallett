@@ -238,7 +238,7 @@ pointers now, with the same eight bytes, so slangc declares only
 
 `MaterialTextureIndexing::DrawSet` is the third choice of `materialTextureIndexingFor`. A device
 gets it when it lacks dynamic indexing, or when the arrays and the maps beside them do not fit
-one stage (142 images and 135 samplers). It loads a second kind of twin:
+one stage (143 images and 135 samplers). It loads a second kind of twin:
 
 - `<stem>_draw_textures.slang` defines `KATAGLYPHIS_DRAW_TEXTURE_SET` and includes its base, which
   then exports `kDrawTextureSet` as `true`. The same four entries have one. Linking keeps six
@@ -255,11 +255,12 @@ The limits count what the pipeline layout shows a stage, used or not. The fragme
 
 | Pass | Sampled images | Samplers |
 | --- | --- | --- |
-| Forward, depth prepass, G-buffer | 9 shared + 6 material = 15 of 16 | 7 + 6 = 13 of 24 |
-| Deferred lighting | 9 shared + 5 G-buffer = 14 of 16 | 7 of 24 |
+| Forward, depth prepass, G-buffer | 10 shared + 6 material = 16 of 16 | 7 + 6 = 13 of 24 |
+| Deferred lighting | 10 shared + 5 G-buffer = 15 of 16 | 7 of 24 |
+| Reflections | 10 shared + 5 G-buffer + 2 pyramids = 17 of 16 | 8 of 24 |
 
-The nine shared images are the sun's cascades, the punctual lights' cubes, the three image-based
-lighting maps (irradiance, prefiltered, BRDF), SSAO, the clouds' shadow, the fog volume and the sky
+The ten shared images are the sun's cascades, the punctual lights' cubes, the three image-based
+lighting maps (irradiance, prefiltered, BRDF), SSAO, its hidden way, the clouds' shadow, the fog volume and the sky
 visibility. SSAO and the clouds' shadow are texel-fetched and take no sampler. So nothing is dropped,
 and the startup log says that with the counts. **One image is left**: a second new map needs two of
 them combined. The G-buffer pass leaves the G-buffer's own set out of its layout, since with it 20

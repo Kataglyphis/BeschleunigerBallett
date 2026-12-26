@@ -260,6 +260,7 @@ Kataglyphis::VulkanRenderer::VulkanRenderer(Kataglyphis::Frontend::Window *in_wi
     reinitPunctualShadows();
 
     tracedOcclusionStage.init(device, sharedRenderDescriptors.getLayout(), vulkanSwapChain.getNumberSwapChainImages());
+    reflectionStage.init(device, deferredLightingLayouts(), vulkanSwapChain.getNumberSwapChainImages());
 
     std::array<vk::DescriptorSetLayout, 1> const descriptor_set_layouts_post = { postDescriptors.getLayout() };
     postStage.init(device, editorFormat(), descriptor_set_layouts_post);
@@ -692,6 +693,7 @@ bool Kataglyphis::VulkanRenderer::ensureFeatureTargets()
     updateSkyVisibility();
     ready = ensureCloudTargets() && ready;
     ensureSsaoTargets();
+    ensureReflectionTargets();
     ensureOcclusionCulling();
     return ensurePictureTarget() && ready;
 }
@@ -920,15 +922,40 @@ bool Kataglyphis::VulkanRenderer::forwardDepthIsPrepass() const
            && ssaoDrawsFrame() && forwardSamples() == vk::SampleCountFlagBits::e1;
 }
 
+bool Kataglyphis::VulkanRenderer::bentNormalsDrawFrame() const
+{
+    // Rays find how much of the sky is hidden and not where, so no lit pass bends its normal beside them.
+    return frameSettings.renderer.bent_normals && frameSsaoStrength(frameSettings.renderer) > 0.0F
+           && !tracedShares().sky && ssaoDrawsFrame();
+}
+
+float Kataglyphis::VulkanRenderer::reflectionsRoughness() const
+{
+    const bool deferred = frameSettings.renderer.rasterizationMode
+                          == Kataglyphis::VulkanRendererInternals::FrontendShared::RasterizationMode::Deferred;
+    if (!deferred || drawnRenderMode() != 0 || !reflectionStage.supported()) { return 0.0F; }
+    return frameReflectionRoughness(frameSettings.renderer);
+}
+
+void Kataglyphis::VulkanRenderer::ensureReflectionTargets()
+{
+    output.offersReflections = reflectionStage.supported();
+    const bool wanted = reflectionsRoughness() > 0.0F;
+    if (wanted == reflectionStage.hasTargets()) { return; }
+    if (wanted) {
+        reflectionStage.createTargets(sceneExtent());
+        return;
+    }
+    retireInto(targetRetireSink(), reflectionStage.takePictures());
+}
+
 void Kataglyphis::VulkanRenderer::ensureSsaoTargets()
 {
     const bool wanted = ssaoDrawsFrame();
-    if (wanted != ssaoStage.hasTargets()) {
-        if (wanted) {
-            ssaoStage.createTargets(sceneExtent());
-        } else {
-            retireInto(targetRetireSink(), ssaoStage.takeTargets());
-        }
+    const bool bent = bentNormalsDrawFrame();
+    if (wanted != ssaoStage.hasTargets() || bent != ssaoStage.hasWay()) {
+        if (ssaoStage.hasTargets()) { retireInto(targetRetireSink(), ssaoStage.takeTargets()); }
+        if (wanted) { ssaoStage.createTargets(sceneExtent(), bent); }
         // Each image's lit passes take the occlusion, or white in its place, before the next frame that binds them.
         markTargetDescriptorsStale();
     }
@@ -1709,6 +1736,7 @@ void Kataglyphis::VulkanRenderer::registerBuiltInStages()
         }
         debugLinePass.recreateFrameResources(resize.imageCount);
         tracedOcclusionStage.recreateFrameResources(resize.retire, resize.sceneExtent, resize.imageCount);
+        reflectionStage.recreateFrameResources(resize.retire, resize.sceneExtent, resize.imageCount);
         if (tracesRays()) { denoiseStage.recreateFrameResources(resize.retire, resize.sceneExtent, resize.imageCount); }
     };
     built_in[1].shaderHotReload = [this] {
@@ -1722,6 +1750,7 @@ void Kataglyphis::VulkanRenderer::registerBuiltInStages()
         // SSAO records inside the raster paths, before their lighting.
         ssaoStage.shaderHotReload();
         tracedOcclusionStage.shaderHotReload(sharedRenderDescriptors.getLayout());
+        reflectionStage.shaderHotReload(deferredLightingLayouts());
         // The sky draws inside the main stage's passes.
         skyBox.shaderHotReload();
         if (Kataglyphis::Texture *cube_map = skyBox.getCubeMapTexture(); cube_map != nullptr) {
@@ -2266,6 +2295,8 @@ bool Kataglyphis::VulkanRenderer::update_uniform_buffers(uint32_t image_index)
     frameShares = tracedOcclusionStage.hasTargets() ? tracedShares() : TracedShares{};
     sceneUBO.sunDisk.y = frameShares.sun ? 1.0F : 0.0F;
     sceneUBO.sunDisk.z = frameShares.sky ? 1.0F : 0.0F;
+    sceneUBO.sunDisk.w = ssaoStage.hasWay() && bentNormalsDrawFrame() ? 1.0F : 0.0F;
+    sceneUBO.debugView.z = reflectionStage.hasTargets() ? reflectionsRoughness() : 0.0F;
     updateDebugLines(image_index);
     std::memcpy(globalUBOMapped[image_index], &globalUBO, sizeof(VulkanRendererInternals::GlobalUBO));
     std::memcpy(sceneUBOMapped[image_index], &sceneUBO, sizeof(VulkanRendererInternals::SceneUBO));
@@ -3291,6 +3322,17 @@ void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuf
         // Before the pass that binds the set; it names whichever shares this frame's lighting reads.
         gbufferDescriptors.writeBuffer(
           image_index, GBUFFER_OCCLUSION_BINDING, tracedOcclusionStage.sharesBuffer(), vk::WholeSize);
+        // Empty without reflections, as the uniforms tell the shader too.
+        std::function<void(vk::CommandBuffer)> mirror_lit;
+        if (sceneUBO.debugView.z > 0.0F) {
+            mirror_lit = [&](vk::CommandBuffer passes) {
+                Kataglyphis::debug::ScopedCmdLabel const mirrors(passes, "reflections", { 0.35F, 0.70F, 0.75F, 1.0F });
+                gpuTiming.writeTimestamp(passes, GpuTimedPass::Reflections, true);
+                reflectionStage.recordCommands(
+                  passes, image_index, deferred_sets, deferredRasterizer.getDepthBufferImageView(), sceneColor);
+                gpuTiming.writeTimestamp(passes, GpuTimedPass::Reflections, false);
+            };
+        }
         gpuTiming.writeTimestamp(commandBuffer, GpuTimedPass::GBuffer, true);
         deferredRasterizer.recordCommands(
           commandBuffer,
@@ -3309,7 +3351,8 @@ void Kataglyphis::VulkanRenderer::recordRasterPass(vk::CommandBuffer &commandBuf
           },
           culler,
           wireframe,
-          draw_lines);
+          draw_lines,
+          mirror_lit);
         gpuTiming.writeTimestamp(commandBuffer, GpuTimedPass::DeferredLighting, false);
     }
 
@@ -3572,9 +3615,10 @@ auto Kataglyphis::VulkanRenderer::sceneTargetFootprint() -> SceneTargetFootprint
         footprint.denoiserBytes = denoiseStage.targetBytes();
     }
     footprint.tracedOcclusionBytes = tracedOcclusionStage.targetBytes();
+    footprint.reflectionBytes = reflectionStage.targetBytes();
     const auto bloom = bloomStage.targetTextures();
     const auto ssao = ssaoStage.targetTextures();
-    footprint.post = group(std::array{ bloom[0], bloom[1], ssao[0], ssao[1] });
+    footprint.post = group(std::array{ bloom[0], bloom[1], ssao[0], ssao[1], ssao[2], ssao[3] });
     footprint.clouds = group(std::array{ clouds.getCloudOutputTexture(), clouds.getCloudHalfTexture() });
     footprint.temporal = group(temporalStage.targetTextures());
     footprint.cullingBytes = occlusionCuller.targetBytes();
@@ -4052,6 +4096,8 @@ void Kataglyphis::VulkanRenderer::writeOcclusionForImage(uint32_t image_index)
     if (image_index >= sharedRenderDescriptors.sets().size()) { return; }
     sharedRenderDescriptors.writeImage(
       image_index, SSAO_BINDING, ssaoStage.boundOcclusion().getImageView(), vk::ImageLayout::eShaderReadOnlyOptimal);
+    sharedRenderDescriptors.writeImage(
+      image_index, HIDDEN_WAY_BINDING, ssaoStage.boundWay().getImageView(), vk::ImageLayout::eShaderReadOnlyOptimal);
 }
 
 void Kataglyphis::VulkanRenderer::writeTexturesForImage(uint32_t image_index)

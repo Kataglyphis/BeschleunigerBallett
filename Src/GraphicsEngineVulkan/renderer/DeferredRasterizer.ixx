@@ -72,6 +72,7 @@ class DeferredRasterizer
     /// `sceneColor` is the HDR target every frame in flight shares, the lighting pass's and BLEND's.
     /// `culler`, whose beginFrame said yes, fills the G-buffer in two halves, without what nearer meshes hide.
     /// `underWireframe` and `drawOver` are Rasterizer::recordCommands'.
+    /// `mirrorLit` adds reflections to the lit colour, a written attachment, before the sky and BLEND go over it.
     void recordCommands(vk::CommandBuffer &commandBuffer,
       Kataglyphis::Texture &sceneColor,
       Kataglyphis::Scene *scene,
@@ -84,7 +85,8 @@ class DeferredRasterizer
       const std::function<void(vk::CommandBuffer)> &beforeLighting = {},
       OcclusionCuller *culler = nullptr,
       bool underWireframe = false,
-      const std::function<void(vk::CommandBuffer)> &drawOver = {});
+      const std::function<void(vk::CommandBuffer)> &drawOver = {},
+      const std::function<void(vk::CommandBuffer)> &mirrorLit = {});
 
     /// Meshes drawn / considered by the most recent recordCommands call; the culler counts what the GPU drew.
     /// Reset at the start of each call, so a frame that records nothing
@@ -172,6 +174,20 @@ class DeferredRasterizer
       vk::ImageAspectFlags depth_aspect,
       const std::function<void(vk::CommandBuffer)> &drawSky,
       const std::function<void(vk::CommandBuffer)> &drawOver);
+    // The layered meshes alone, for the reflections to show them; recordForwardPass draws them again over those.
+    void recordLayeredPass(vk::CommandBuffer commandBuffer,
+      Kataglyphis::Texture &sceneColor,
+      Kataglyphis::Scene *scene,
+      std::span<const vk::DescriptorSet> descriptorSets,
+      const std::optional<FrustumPlanes> &cameraFrustum,
+      const std::optional<LodView> &lod,
+      vk::ImageAspectFlags depth_aspect);
+    // Loads the lit colour and the depth, which recordForwardPass and recordLayeredPass draw against.
+    void beginOverLit(vk::CommandBuffer commandBuffer,
+      Kataglyphis::Texture &sceneColor,
+      vk::ImageAspectFlags depth_aspect);
+    // Ends it, the depth sampleable again for the clouds' compute read, as the geometry pass left it.
+    void endOverLit(vk::CommandBuffer commandBuffer, vk::ImageAspectFlags depth_aspect);
     void recordLayeredMeshes(vk::CommandBuffer commandBuffer,
       Kataglyphis::Scene *scene,
       std::span<const vk::DescriptorSet> descriptorSets,

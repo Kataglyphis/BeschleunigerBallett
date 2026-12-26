@@ -97,6 +97,8 @@ void renderEveryMode(EngineHarness &engine)
     renderer_vars.auto_exposure = true;
     engine.render_frames(WARMUP_FRAMES);
     renderer_vars.rasterizationMode = RasterizationMode::Deferred;
+    renderer_vars.bent_normals = true;
+    renderer_vars.reflections = true;
     engine.render_frames(SETTLE_FRAMES);
     if (engine.renderer->supportsHardwareRaytracing()) {
         renderer_vars.traced_shadows = true;

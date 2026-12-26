@@ -38,15 +38,18 @@ class SsaoStage
     void recreateFrameResources(const RetireSink &retire, vk::Extent2D sceneExtent, uint32_t in_imageCount);
     void shaderHotReload();
 
-    // The occlusion as ssao.slang writes it and its blur, which exist only while SSAO runs.
+    // The occlusion as ssao.slang writes it and its blur, which exist only while SSAO runs; the ways with bent normals.
     struct Targets
     {
         std::unique_ptr<Kataglyphis::Texture> raw;
         std::unique_ptr<Kataglyphis::Texture> blurred;
+        std::unique_ptr<Kataglyphis::Texture> rawWay;
+        std::unique_ptr<Kataglyphis::Texture> way;
     };
     [[nodiscard]] bool hasTargets() const { return targets.blurred != nullptr; }
-    // At half the scene extent; a frame that has them writes both before it reads either.
-    void createTargets(vk::Extent2D sceneExtent);
+    [[nodiscard]] bool hasWay() const { return targets.way != nullptr; }
+    // At half the scene extent; a frame that has them writes all of them before it reads one.
+    void createTargets(vk::Extent2D sceneExtent, bool bentNormals);
     // Handed out, so the frames in flight that still read them can finish first.
     [[nodiscard]] Targets takeTargets() { return std::exchange(targets, Targets{}); }
 
@@ -62,9 +65,11 @@ class SsaoStage
     // What the lit passes bind, in eShaderReadOnlyOptimal: without targets one white texel, which hides nothing.
     [[nodiscard]] Kataglyphis::Texture &boundOcclusion() const
     { return targets.blurred != nullptr ? *targets.blurred : *unoccluded; }
-    // Both half-resolution targets, for the scene-target footprint.
-    [[nodiscard]] std::array<Kataglyphis::Texture *, 2> targetTextures() const
-    { return { targets.raw.get(), targets.blurred.get() }; }
+    // The way the hidden light came from, or the same texel, which nobody reads without bent normals.
+    [[nodiscard]] Kataglyphis::Texture &boundWay() const { return hasWay() ? *targets.way : *unoccluded; }
+    // Every half-resolution target, for the scene-target footprint.
+    [[nodiscard]] std::array<Kataglyphis::Texture *, 4> targetTextures() const
+    { return { targets.raw.get(), targets.blurred.get(), targets.rawWay.get(), targets.way.get() }; }
 
     void cleanUp();
 
@@ -84,6 +89,8 @@ class SsaoStage
     vk::PipelineLayout pipelineLayout{};
     vk::Pipeline occlusionPipeline{};
     vk::Pipeline blurPipeline{};
+    vk::Pipeline bentPipeline{};
+    vk::Pipeline bentBlurPipeline{};
 
     void createSets(uint32_t in_imageCount);
     void writeSets(uint32_t imageIndex, vk::ImageView depthView);

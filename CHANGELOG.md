@@ -12,6 +12,15 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Added (2026-12-26, reflections and bent normals)
+
+- **Smooth surfaces mirror what the picture shows**, on the deferred path. POST has the switch "Reflections" and the slider
+  "Mirror roughness". Where a mirrored ray leaves the picture, the sky fills in as before. A device that shows a shader
+  too few textures at once, such as a Raspberry Pi 5, keeps the row greyed.
+- **"Bent normals" takes the sky's diffuse light from where SSAO finds it open**, on both raster paths.
+- Both are off by default and saved with the user's defaults. OxidANT holds the maths for both renderers
+  ([Post Processing](docs/source/post-processing.md#reflections)).
+
 ### Added (2026-12-25, "Sample glowing surfaces")
 
 - **The path tracer aims at lamps and other glowing surfaces**, which a bounce finds only by chance. The picture is the same

@@ -172,8 +172,6 @@ New in both:
   with many lamps, by hardware rays and by the compute BVH: each surface casts one more shadow ray.
 - [ ] `C++` **Look at the traced shadows and AO on a real GPU** (S). Only llvmpipe has run them. Measure the
   `TracedOcclusion` scope against `Shadow` and `Ssao`, and look at a moving camera and a playing clip.
-- [ ] `Shared` **Bent normals from the GTAO; SSR with Hi-Z pyramids** (M + L, plan N15; the GTAO is in; the
-  pyramid would be a second `HiZPyramid`, of the nearest depths).
 - [b] `Shared` **GPU particles** (XL, plan N16; parked behind the P2 work). The Rust half first, as the
   roadmap's compute-playground row.
 - [b] `C++` **`GltfLoader`'s index views back to `std::span` members** (S; **waits for ANTfrastructure

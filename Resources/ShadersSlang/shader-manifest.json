@@ -369,6 +369,15 @@
       ]
     },
     {
+      "_comment": "What the lit surfaces mirror of the picture; the pyramids it reads are OxidANT's reflection_levels rows.",
+      "file": "deferred/deferred.slang",
+      "entry": "reflections_fs_main",
+      "stage": "fragment",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
       "_comment": "The G-buffer pass for the draws of an indirect call (SPIR-V only).",
       "file": "deferred/deferred.slang",
       "entry": "geometry_vs_indirect",

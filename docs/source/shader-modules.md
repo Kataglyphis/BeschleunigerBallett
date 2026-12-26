@@ -138,8 +138,11 @@ The Slang modules under `common/` that entry points import and never emit direct
   walk outwards loses (`gtao_side` over an `IGtaoSide`, which searches where a sample leaps over an edge and lets a body
   go on behind its front), and what keeps the half-size result to a pixel's own surface (`gtao_same_surface`,
   `gtao_upsample` over an `IGtaoTexels`).
-  `ssao.slang` runs it; this engine's forward and deferred lighting upsample through
-  `Resources/ShadersSlang/common/screen_occlusion.slang`. Both.
+  With bent normals it also adds up the way the hidden light came from. `ssao.slang` runs it; this engine's forward and
+  deferred lighting upsample through `Resources/ShadersSlang/common/screen_occlusion.slang`. Both.
+- `third_party/OxidANT/shaders/common/screen_reflection.slang` — the [reflections'](post-processing.md#reflections) walk
+  over the depth pyramid, how far a hit counts and which blurred level a rough surface reads. `deferred.slang`'s
+  `reflections_fs_main` runs it here. Both.
 - `third_party/OxidANT/shaders/common/traced_occlusion.slang` — the deferred path's
   [traced shadows and AO](traced-occlusion.md): a pixel's rays to the sun's disk and into the sky behind an
   `IOcclusionScene` (`occlusion_found`), what it joins with the last frame's (`occlusion_joined`, `occlusion_kept`) and the

@@ -70,6 +70,10 @@ inline constexpr float kMaxSsaoStrength = 1.0F;
 inline constexpr float kDefaultSsaoRadius = 0.6F;
 inline constexpr float kMinSsaoRadius = 0.1F;
 inline constexpr float kMaxSsaoRadius = 5.0F;
+// render_core::picture_settings' for the reflections.
+inline constexpr float kDefaultReflectionRoughness = 0.4F;
+inline constexpr float kMinReflectionRoughness = 0.05F;
+inline constexpr float kMaxReflectionRoughness = 1.0F;
 
 // The editor's range; NaN and the infinities take the default, as every other setting the renderer reads.
 inline float sanitizePostSetting(float value, float lowest, float highest, float fallback)
@@ -103,6 +107,7 @@ enum class GpuTimedPass : int {
     Temporal,
     FogVolume,
     TracedOcclusion,
+    Reflections,
     Count
 };
 
@@ -131,6 +136,7 @@ inline constexpr std::array GPU_TIMED_PASS_NAMES = std::to_array<const char *>({
   "Temporal AA",
   "Fog volume",
   "  Traced shadows + AO",
+  "  Reflections",
 });
 inline constexpr int GPU_TIMED_PASS_COUNT = static_cast<int>(GPU_TIMED_PASS_NAMES.size());
 // The Rust renderer's AVERAGE_WINDOW: the GUI and the renderer smooth pass times over the same frames.
@@ -163,6 +169,7 @@ inline constexpr std::array GPU_TIMED_PASS_EXPORT_NAMES = std::to_array<const ch
   "Temporal",
   "FogVolume",
   "TracedOcclusion",
+  "Reflections",
 });
 
 // The pass whose scope encloses each one, Count for a top-level pass: a frame sum adds only the top level.
@@ -187,6 +194,7 @@ inline constexpr std::array GPU_TIMED_PASS_PARENTS = std::to_array<GpuTimedPass>
   GpuTimedPass::Count,
   GpuTimedPass::Count,
   GpuTimedPass::Count,
+  GpuTimedPass::Main,
   GpuTimedPass::Main,
 });
 
@@ -368,6 +376,11 @@ struct GUIRendererSharedVars
     bool traced_ao = false;
     // What a pixel casts for each of them a frame; the frames before and the neighbours steady it.
     int traced_rays_per_pixel = 1;
+    // Takes the sky's diffuse light from where SSAO finds it open; nothing while rays find the occlusion.
+    bool bent_normals = false;
+    // The deferred path's smooth surfaces mirror what the picture shows, up to a roughness.
+    bool reflections = false;
+    float reflection_roughness = kDefaultReflectionRoughness;
 
     // One value of the surfaces in place of the lit picture; drawnSettings says what goes off with it.
     DebugView debug_view = DebugView::Off;
@@ -394,6 +407,13 @@ inline float frameSsaoStrength(const GUIRendererSharedVars &vars)
 // The SSAO radius a frame applies: the editor's range, the default for NaN.
 inline float frameSsaoRadius(const GUIRendererSharedVars &vars)
 { return sanitizePostSetting(vars.ssao_radius, kMinSsaoRadius, kMaxSsaoRadius, kDefaultSsaoRadius); }
+
+// The roughness up to which a frame's surfaces mirror the picture; 0 records no reflections, which NaN asks for too.
+inline float frameReflectionRoughness(const GUIRendererSharedVars &vars)
+{
+    if (!vars.reflections || std::isnan(vars.reflection_roughness)) { return 0.0F; }
+    return std::clamp(vars.reflection_roughness, 0.0F, kMaxReflectionRoughness);
+}
 
 inline constexpr int kMaxTracedRaysPerPixel = 8;
 
@@ -485,6 +505,8 @@ struct RendererFeedback
     bool offersOcclusionCulling = false;
     /// The device has hardware ray queries, so the traced shadows' and AO's rows work.
     bool offersTracedOcclusion = false;
+    /// The device shows a stage enough textures at once, so the reflections' rows work.
+    bool offersReflections = false;
 
     /// Samples per pixel in the path tracer's running mean after the last frame it traced.
     uint64_t pathTracingAccumulatedSamples = 0;

@@ -1767,11 +1767,35 @@ void GUI::renderRenderInspector()
         studioPropertyLabel("AO", no_rays != nullptr ? no_rays : "From the depth buffer, or by rays into the scene");
         tracedPick("##occlusion_source", guiRendererSharedVars.traced_ao, kOcclusionSourceLabels);
         studioEndDisabled();
+        const bool traced_ao = no_rays == nullptr && guiRendererSharedVars.traced_ao;
+        studioBeginDisabled(traced_ao);
+        studioPropertyLabel("Bent normals",
+          traced_ao ? "Traced AO tells how much of the sky is hidden, not where; pick GTAO for bent normals"
+                    : "Takes the sky's diffuse light from where SSAO finds it open, not from about the normal");
+        studioToggle("##bent_normals", &guiRendererSharedVars.bent_normals);
+        studioEndDisabled();
         studioEndDisabled();
         studioBeginDisabled(
           no_rays != nullptr || !(guiRendererSharedVars.traced_shadows || guiRendererSharedVars.traced_ao));
         studioPropertyLabel("Rays", "What a pixel casts a frame for traced shadows, and again for traced AO");
         studioSlider("##traced_rays", &guiRendererSharedVars.traced_rays_per_pixel, 1, kMaxTracedRaysPerPixel);
+        studioEndDisabled();
+        // The forward path keeps no picture of its surfaces that a mirror could ask.
+        studioBeginDisabled(!rendererFeedback.offersReflections
+                            || guiRendererSharedVars.rasterizationMode != RasterizationMode::Deferred);
+        studioPropertyLabel("Reflections",
+          rendererFeedback.offersReflections
+            ? "Smooth surfaces mirror what the picture shows, on the deferred path; the sky fills the rest"
+            : "This device shows a shader too few textures at once for reflections");
+        studioToggle("##reflections", &guiRendererSharedVars.reflections);
+        studioBeginDisabled(!guiRendererSharedVars.reflections);
+        studioPropertyLabel("Mirror roughness", "Surfaces rougher than this mirror the sky alone");
+        studioSlider("##reflection_roughness",
+          &guiRendererSharedVars.reflection_roughness,
+          kMinReflectionRoughness,
+          kMaxReflectionRoughness,
+          "%.2f");
+        studioEndDisabled();
         studioEndDisabled();
         studioBeginDisabled(guiRendererSharedVars.auto_exposure);
         studioPropertyLabel("Exposure", "In stops; auto exposure overrides it");

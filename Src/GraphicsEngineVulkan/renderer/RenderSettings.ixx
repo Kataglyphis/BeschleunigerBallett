@@ -42,6 +42,8 @@ inline RenderSettings drawnSettings(const RenderSettings &asked)
     drawn.renderer.ssao_strength = 0.0F;
     drawn.renderer.traced_shadows = false;
     drawn.renderer.traced_ao = false;
+    drawn.renderer.bent_normals = false;
+    drawn.renderer.reflections = false;
     drawn.renderer.auto_exposure = false;
     drawn.renderer.bloom_strength = 0.0F;
     drawn.renderer.temporal_aa = false;

@@ -534,6 +534,37 @@ TEST(BuildIntegrity, PostSettingsTakeTheRustRenderersDefaultsAndRanges)
     EXPECT_EQ(FrontendShared::sanitizePostSetting(-1.5F, -4.0F, 4.0F, 0.5F), -1.5F);
 }
 
+// Off as in Rust until asked, and the roughness a frame uses stays in range whatever a file held.
+TEST(BuildIntegrity, BentNormalsAndReflectionsAreOffUntilPickedAndSayWhatTheyNeed)
+{
+    namespace FrontendShared = Kataglyphis::VulkanRendererInternals::FrontendShared;
+    FrontendShared::GUIRendererSharedVars vars{};
+    EXPECT_FALSE(vars.bent_normals);
+    EXPECT_FALSE(vars.reflections);
+    EXPECT_EQ(FrontendShared::frameReflectionRoughness(vars), 0.0F);
+    vars.reflections = true;
+    EXPECT_EQ(FrontendShared::frameReflectionRoughness(vars), FrontendShared::kDefaultReflectionRoughness);
+    for (const auto &[asked, used] : std::vector<std::pair<float, float>>{
+           { std::nanf(""), 0.0F }, { -1.0F, 0.0F }, { 7.0F, 1.0F }, { 0.25F, 0.25F } }) {
+        vars.reflection_roughness = asked;
+        EXPECT_EQ(FrontendShared::frameReflectionRoughness(vars), used) << asked;
+    }
+
+    const auto gui = readFileText(repoRoot() / "Src" / "GraphicsEngineVulkan" / "gui" / "GUI.cpp");
+    ASSERT_TRUE(gui.has_value()) << "could not read GUI.cpp";
+    const auto block_before = [&gui](const char *row) {
+        const std::size_t at = gui->find(row);
+        const std::size_t block = gui->rfind("studioBeginDisabled(", at);
+        return at == std::string::npos || block == std::string::npos ? std::string() : gui->substr(block, at - block);
+    };
+    EXPECT_TRUE(block_before("##bent_normals").starts_with("studioBeginDisabled(traced_ao);"));
+    const std::string mirrors = block_before("##reflections");
+    EXPECT_NE(mirrors.find("offersReflections"), std::string::npos) << "a device without them shows a live row";
+    EXPECT_NE(mirrors.find("RasterizationMode::Deferred"), std::string::npos);
+    EXPECT_TRUE(
+      block_before("##reflection_roughness").starts_with("studioBeginDisabled(!guiRendererSharedVars.reflections);"));
+}
+
 // Rays replace the maps and SSAO only where they can run and only when asked; the editor says why not elsewhere.
 TEST(BuildIntegrity, TracedShadowsAndAoAreOffUntilPickedAndSayWhatTheyNeed)
 {

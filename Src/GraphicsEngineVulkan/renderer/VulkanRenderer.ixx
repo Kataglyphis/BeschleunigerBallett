@@ -55,6 +55,7 @@ import kataglyphis.vulkan.pose_pass;
 import kataglyphis.vulkan.post_stage;
 import kataglyphis.vulkan.exposure_stage;
 import kataglyphis.vulkan.bloom_stage;
+import kataglyphis.vulkan.reflection_stage;
 import kataglyphis.vulkan.ssao_stage;
 import kataglyphis.vulkan.fog_stage;
 import kataglyphis.vulkan.fxaa_stage;
@@ -121,13 +122,16 @@ struct SceneTargetFootprint
     vk::DeviceSize denoiserBytes = 0;
     // And so does the traced occlusion of a deferred frame.
     vk::DeviceSize tracedOcclusionBytes = 0;
+    // The reflections' two pyramids.
+    vk::DeviceSize reflectionBytes = 0;
     // Occlusion culling's pyramid, and its lists and copied geometry, which the scene sizes.
     vk::DeviceSize cullingBytes = 0;
 
     [[nodiscard]] vk::DeviceSize totalBytes() const
     {
         return color.bytes + forward.bytes + deferred.bytes + fxaa.bytes + traced.bytes + post.bytes + clouds.bytes
-               + temporal.bytes + hdrOutput.bytes + denoiserBytes + tracedOcclusionBytes + cullingBytes;
+               + temporal.bytes + hdrOutput.bytes + denoiserBytes + tracedOcclusionBytes + reflectionBytes
+               + cullingBytes;
     }
 };
 
@@ -392,6 +396,12 @@ class VulkanRenderer
     // SSAO's two pictures and the forward path's prepass depth, which only a raster frame with SSAO draws.
     void ensureSsaoTargets();
     [[nodiscard]] bool ssaoDrawsFrame() const;
+    // A raster frame whose SSAO also tells the way the hidden light came from.
+    [[nodiscard]] bool bentNormalsDrawFrame() const;
+    // The pyramids while a deferred frame's surfaces mirror the picture.
+    void ensureReflectionTargets();
+    // Up to which roughness they do this frame, 0 for none.
+    [[nodiscard]] float reflectionsRoughness() const;
     // The forward pass draws over SSAO's prepass depth this frame, instead of its own depth buffer.
     [[nodiscard]] bool forwardDepthIsPrepass() const;
     void handleSurfaceChange(
@@ -672,6 +682,7 @@ class VulkanRenderer
         [[nodiscard]] bool any() const { return sun || sky; }
     };
     Kataglyphis::VulkanRendererInternals::TracedOcclusionStage tracedOcclusionStage;
+    Kataglyphis::VulkanRendererInternals::ReflectionStage reflectionStage;
     // What the settings ask and the drawn path, the device and the scene allow.
     [[nodiscard]] TracedShares tracedShares() const;
     // What the frame being recorded traces; its SceneUBO tells the lighting the same.

@@ -165,7 +165,9 @@ float4 shaded(RasterVsOut In, uint objectIndex, uint triangleIndex, bool isFront
                                               material.alphaMode == ALPHA_BLEND)
                      * scene_cloud_ambient(sceneUBO, In.worldPosition, N)
                      * scene_sky_ambient(sceneUBO, In.worldPosition, N, V, albedo, metallic, roughness,
-                                         reflectance, energy, layers);
+                                         reflectance, energy, layers,
+                                         scene_bent_normal(sceneUBO, globalUBO.inv_view, int2(In.svPosition.xy),
+                                                           In.svPosition.z, N, material.alphaMode == ALPHA_BLEND));
 
     // Emitted light is not shadowed, but the coat lies over it.
     float3 emitted = resolved_emission(obj, material, In.texCoords, mipBias) * coat_transmission(layers);
