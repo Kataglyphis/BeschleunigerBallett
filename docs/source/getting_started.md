@@ -307,7 +307,7 @@ pwsh -ExecutionPolicy Bypass -File .\scripts\windows\Build-Windows-Container.ps1
 The DEB layout gate requires the complete project `LICENSE` in `/usr/share/licenses/BeschleunigerBallett/`,
 every third-party text listed in `licenses/third-party-licenses.txt` beside it, abseil's,
 and the C++ bridge's crate texts with their `manifest.json` ([licences](LICENSES-README.md#what-every-package-ships)).
-It does not inventory the C and C++ runtime the package carries for older hosts.
+The package also lists the libraries it carries for older hosts. Each has its text and the source of the shipped version.
 
 ```bash
 bash ./scripts/linux/cmake-configure-build.sh \
