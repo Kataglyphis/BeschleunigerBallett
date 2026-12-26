@@ -20,11 +20,11 @@ namespace {
 // A plain name is a variable, though a method may share it: a call has its brackets or a generic's.
 std::set<std::string> names_called_in(const std::string &body)
 {
-    const std::vector<SlangToken> tokens = tokenize_slang(body);
     std::set<std::string> names;
-    for (std::size_t t = 0; t + 1 < tokens.size(); ++t) {
-        if (tokens[t].is_identifier && (tokens[t + 1].text == "(" || tokens[t + 1].text == "<")) {
-            names.insert(tokens[t].text);
+    for (const auto &tok : tokenize_slang(body)) {
+        const std::size_t next = body.find_first_not_of(" \t\r\n", tok.offset + tok.text.size());
+        if (tok.is_identifier && next != std::string::npos && (body[next] == '(' || body[next] == '<')) {
+            names.insert(tok.text);
         }
     }
     return names;

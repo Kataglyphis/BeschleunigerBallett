@@ -163,8 +163,7 @@ void takeSky(const ox::SceneSettings &kept, GUISceneSharedVars &scene)
     scene.fog_glow = kept.fog.glow;
 }
 
-ox::PictureSettings pictureOf(const FrontendShared::GUIRendererSharedVars &renderer,
-  const ox::PictureSettings &kept)
+ox::PictureSettings pictureOf(const FrontendShared::GUIRendererSharedVars &renderer, const ox::PictureSettings &kept)
 {
     return ox::PictureSettings{
         .exposure_ev = renderer.exposure_ev,
