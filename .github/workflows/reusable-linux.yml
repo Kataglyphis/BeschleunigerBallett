@@ -52,8 +52,8 @@ jobs:
   clang-tests:
     name: clang debug + tests
     runs-on: ${{ inputs.runner }}
-    # 340 GPU tests one at a time ran past 150 min on x64 (run 51904506539), so they run in pairs now.
-    timeout-minutes: 180
+    # 350 GPU tests in pairs take 105 min on one x64 runner and past 180 on another (run 51944926145): path tracing varies most.
+    timeout-minutes: 330
     permissions:
       contents: read
       # compiler-cache-save deletes this key's older cache entries.
