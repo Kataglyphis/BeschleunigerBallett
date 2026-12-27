@@ -17,6 +17,7 @@ the GitHub releases themselves.
 - `objectNamesSuite` includes `ScopedDispatchFault.hpp` first again. After the other headers, clang refused it on riscv64.
 - The ANTfrastructure pin moves to the commit that takes slangc's version and hash from one file, so the Windows build
   downloads it again. Its slangc stays at 2026.23.1, which wrote the checked-in shaders.
+- The README takes the family's badge set, which that commit brings.
 
 ### Changed (2026-12-27, hub pin)
 
