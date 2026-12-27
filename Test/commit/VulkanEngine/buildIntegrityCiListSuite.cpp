@@ -256,7 +256,7 @@ TEST(BuildIntegrity, EveryRegisteredBenchmarkHasAPerfBaselineRow)
 
 namespace {
 
-// The target name of Test/fuzz/CMakeLists.txt's kataglyphis_add_fuzz_suite(<name> ...), which cmake-format may wrap; empty when gone.
+// The target name of Test/fuzz/CMakeLists.txt's kataglyphis_add_fuzz_suite(<name> ...), which gersemi may wrap; empty when gone.
 std::string parse_fuzz_suite_target(const fs::path &cmake_path)
 {
     const auto lines = readFileLines(cmake_path);

@@ -1,4 +1,4 @@
-# Code Quality Tooling (clang-format, clang-tidy, cmake-format)
+# Code Quality Tooling (clang-format, clang-tidy, gersemi)
 
 The commands, the scoping rules, the two clang-tidy traps and the cadence are
 generic and live upstream:
@@ -33,7 +33,7 @@ expected paths and omitted-shader mutants remain here; it does not compile ARM64
 The configs (`.clang-format`, `.clang-tidy`, `gcovr.cfg`) are ANTfrastructure's
 too, copied in; `.antfrastructure-shared.manifest` lists the nine assets this
 repo takes. Edit them upstream in `shared/config/`, then run
-`Sync-SharedConfig.ps1 -RepoRoot . -Write`. `.cmake-format.yaml` also lives at
+`Sync-SharedConfig.ps1 -RepoRoot . -Write`. `.gersemirc` also lives at
 this repo's root. The drift gate,
 `bash third_party/ANTfrastructure/shared/config/sync-shared-config.sh --repo-root . --check`,
 is one of the ten always-on gates of the hub's lint aggregator, which
@@ -106,12 +106,10 @@ fleet formats with the pinned LLVM (owner decision, 2026-10-06). Since
 Rewrite locally with `Build-Windows.ps1 -ApplyFormat` or the pinned binary's
 `-i` (`run-static-analysis-format.sh` uses it too).
 
-**cmake-format is a failing gate too** (since 2026-10-12), in the same
-`--only-format-check` step: the hub's pinned cmake-format checks every CMake
-file outside `build*/`, `.venv/` and `third_party/` against
-`.cmake-format.yaml`. Before, only the full mode ran it, in place, so it
-rewrote the CI checkout and never failed; 11 of 18 files had drifted. The sweep
-that fixed them is in `.git-blame-ignore-revs`.
+**gersemi is a failing gate too**, in the same `--only-format-check` step: the
+hub's pinned gersemi checks every CMake file outside `build*/`, `.venv/` and
+`third_party/` against `.gersemirc`. The commit that laid the files out anew is in
+`.git-blame-ignore-revs`.
 
 **IWYU reports, and fails only on a unit it cannot read** (hub CON295 (a)):
 `run-static-analysis-format.sh --only-iwyu --build-dir <tree>` runs the hub's

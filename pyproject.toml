@@ -7,7 +7,6 @@ dependencies = [
     "sphinx-book-theme==1.4.0",
     "myst-parser==5.2.1",
     "pyyaml==6.0.5",
-    "cmake-format==0.6.13",
     "breathe==5.1.0",
     "exhale==0.3.7",
     "sphinx-design==0.8.0",

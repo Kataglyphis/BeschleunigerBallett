@@ -10,7 +10,7 @@ _fixture="$(antfrastructure_path linux/scripts/tests/analysis-tools-fixture.sh)"
 source "${_fixture}"
 
 # The script finds its project from its own folder, so the tree holds a copy of it.
-analysis_tree .cmake-format.yaml CMakeLists.txt Src/GraphicsEngineVulkan/engine.cpp Src/GraphicsEngineVulkan/engine.hpp Src/shared/log.cpp \
+analysis_tree .gersemirc CMakeLists.txt Src/GraphicsEngineVulkan/engine.cpp Src/GraphicsEngineVulkan/engine.hpp Src/shared/log.cpp \
   Src/KomputePlayground/play.cpp Test/engine_test.cpp scripts/riscv64/probe.c third_party/dep/CMakeLists.txt build-scan-build/CMakeCache.txt
 mkdir -p "${ANALYSIS_TREE}/scripts/linux/lib"
 cp "${scripts}/run-static-analysis-format.sh" "${ANALYSIS_TREE}/scripts/linux/"

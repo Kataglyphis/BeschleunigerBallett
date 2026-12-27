@@ -56,27 +56,39 @@ macro(_myproject_configure_kompute_vulkan)
     message(STATUS "Kompute Vulkan version overridden to ${KOMPUTE_OPT_USE_VULKAN_VERSION}")
   endif()
 
-  set(KOMPUTE_OPT_BUILT_IN_VULKAN_HEADER_TAG_OVERRIDE ""
-      CACHE STRING "Optional manual override for the built-in Vulkan-Headers tag Kompute uses (for example v1.4.328).")
+  set(
+    KOMPUTE_OPT_BUILT_IN_VULKAN_HEADER_TAG_OVERRIDE
+    ""
+    CACHE STRING
+    "Optional manual override for the built-in Vulkan-Headers tag Kompute uses (for example v1.4.328)."
+  )
 
   if(KOMPUTE_OPT_BUILT_IN_VULKAN_HEADER_TAG_OVERRIDE STREQUAL "")
     _myproject_resolve_kompute_vulkan_header_tag(_myproject_kompute_header_tag "${KOMPUTE_OPT_USE_VULKAN_VERSION}")
     _myproject_force_cache_string(
       KOMPUTE_OPT_BUILT_IN_VULKAN_HEADER_TAG
       "${_myproject_kompute_header_tag}"
-      "Resolved Vulkan-Headers tag Kompute uses.")
-    message(STATUS "Kompute Vulkan-Headers tag set from detected Vulkan version: ${KOMPUTE_OPT_BUILT_IN_VULKAN_HEADER_TAG}")
+      "Resolved Vulkan-Headers tag Kompute uses."
+    )
+    message(
+      STATUS
+      "Kompute Vulkan-Headers tag set from detected Vulkan version: ${KOMPUTE_OPT_BUILT_IN_VULKAN_HEADER_TAG}"
+    )
   else()
     _myproject_force_cache_string(
       KOMPUTE_OPT_BUILT_IN_VULKAN_HEADER_TAG
       "${KOMPUTE_OPT_BUILT_IN_VULKAN_HEADER_TAG_OVERRIDE}"
-      "Resolved Vulkan-Headers tag Kompute uses.")
+      "Resolved Vulkan-Headers tag Kompute uses."
+    )
     message(STATUS "Kompute Vulkan-Headers tag overridden to ${KOMPUTE_OPT_BUILT_IN_VULKAN_HEADER_TAG}")
   endif()
 
   if(TARGET Vulkan::Headers)
     _myproject_force_cache_bool(KOMPUTE_OPT_USE_BUILT_IN_VULKAN_HEADER OFF "Use Vulkan headers from parent project if already provided.")
-    message(STATUS "Using existing Vulkan::Headers target from parent project; disabling Kompute built-in Vulkan-Headers.")
+    message(
+      STATUS
+      "Using existing Vulkan::Headers target from parent project; disabling Kompute built-in Vulkan-Headers."
+    )
   endif()
 
   set(KOMPUTE_OPT_DISABLE_VULKAN_VERSION_CHECK ON)
@@ -152,12 +164,7 @@ add_subdirectory(NLOHMANN_JSON SYSTEM)
 # and we will not to all this for our testing executable again :)
 add_library(IMGUI OBJECT ${IMGUI_FILTER})
 
-target_link_libraries(
-  IMGUI
-  PRIVATE ${CMAKE_DL_LIBS}
-          Vulkan::Vulkan
-          glfw
-          imgui)
+target_link_libraries(IMGUI PRIVATE ${CMAKE_DL_LIBS} Vulkan::Vulkan glfw imgui)
 
 target_include_directories(IMGUI PRIVATE ${Vulkan_INCLUDE_DIRS})
 
@@ -167,16 +174,23 @@ target_compile_definitions(IMGUI PRIVATE IMGUI_IMPL_VULKAN_NO_PROTOTYPES)
 set_target_properties(IMGUI PROPERTIES CXX_CLANG_TIDY "" CXX_CPPCHECK "")
 
 if(WIN32)
-  set(Rust_CARGO
-      "${CMAKE_SOURCE_DIR}/third_party/ANTfrastructure/windows/scripts/cargo-retry.cmd"
-      CACHE FILEPATH "Cargo wrapper used to retry transient Windows file-lock failures" FORCE)
+  set(
+    Rust_CARGO
+    "${CMAKE_SOURCE_DIR}/third_party/ANTfrastructure/windows/scripts/cargo-retry.cmd"
+    CACHE FILEPATH
+    "Cargo wrapper used to retry transient Windows file-lock failures"
+    FORCE
+  )
 endif()
 
 kataglyphis_declare_dependencies(Corrosion)
 FetchContent_MakeAvailable(Corrosion)
 
-option(KATAGLYPHIS_BUILD_KOMPUTE_PLAYGROUND
-       "Build the Kompute playground and its kompute dependency (exceptions enabled; not part of the engine)" OFF)
+option(
+  KATAGLYPHIS_BUILD_KOMPUTE_PLAYGROUND
+  "Build the Kompute playground and its kompute dependency (exceptions enabled; not part of the engine)"
+  OFF
+)
 
 if(WIN32)
   add_definitions(-D_CRT_SECURE_NO_WARNINGS)

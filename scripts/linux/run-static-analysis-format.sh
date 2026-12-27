@@ -41,10 +41,10 @@ run_format_check() {
 # Rewrites in place, unlike the check, so CI never runs it.
 run_format_and_tidy() {
   local files=()
-  code_quality_ensure_cmake_format
-  require_tools cmake-format clang-format clang-tidy
+  code_quality_ensure_gersemi
+  require_tools gersemi clang-format clang-tidy
   mapfile -t files < <(code_quality_find_cmake_files)
-  code_quality_run_cmake_format "${files[@]}"
+  code_quality_run_gersemi "${files[@]}"
   code_quality_require_pinned_clang_format
   mapfile -t files < <(code_quality_find_cpp_files "${CPP_SOURCE_ROOTS[@]}")
   code_quality_run_clang_format "${files[@]}"
@@ -76,7 +76,7 @@ Options:
   --fix                     Apply clang-tidy fixes (-fix)
 
   --only-format             Only format in place and run clang-tidy
-  --only-format-check       Only check clang-format (pinned LLVM) and cmake-format; fail on any drift (CI)
+  --only-format-check       Only check clang-format (pinned LLVM) and gersemi; fail on any drift (CI)
   --only-scan-build         Only scan-build, in a fresh <build-dir>-scan-build tree; red on a finding or on nothing analysed
   --only-iwyu               Only the IWYU report over the units without modules
 
