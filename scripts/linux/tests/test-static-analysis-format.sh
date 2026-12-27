@@ -22,7 +22,7 @@ sources="Src/GraphicsEngineVulkan/engine.cpp Src/GraphicsEngineVulkan/engine.hpp
 t_case "the format check reads every hand-written C and C++ file and rewrites none"
 t_assert_ok analyse --only-format-check
 t_assert_eq "${sources} scripts/riscv64/probe.c" "$(analysis_files clang-format)"
-t_assert_eq "cmake-format -c .cmake-format.yaml --check ./CMakeLists.txt" "$(calls | grep '^cmake-format')"
+t_assert_contains "$(calls | grep '^gersemi --cache-dir')" " --check --warnings-as-errors --config .gersemirc -- ./CMakeLists.txt"
 t_assert_no_grep "${ANALYSIS_FIXTURE}/calls" "clang-format .*-i |clang-tidy|scan-build"
 : > "${ANALYSIS_TREE}/scripts/riscv64/drifted.c"
 t_assert_fails analyse --only-format-check
