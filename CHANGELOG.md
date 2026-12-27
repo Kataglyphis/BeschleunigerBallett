@@ -12,6 +12,11 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Fixed (2026-12-27, the release build)
+
+- The optimized Linux builds compile again: the list of graphics cards uses `std::format` instead of `std::snprintf`,
+  which no module interface may name there. A test now looks for it.
+
 ### Fixed (2026-12-26, the monthly GPU-AV run and the culling tests)
 
 - The monthly run failed on twelve tests that draw with occlusion culling. The validation layer measured their draws against
