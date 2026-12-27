@@ -20,6 +20,11 @@ the GitHub releases themselves.
 - The jobs fetch the scenes and the sky as a configure does; `AnHdrSurfaceShowsTheSameFrameWithRoomAboveWhite` graded the
   procedural sky. `AClickPicksAPartAndItsHandlesMoveTheModel` places its camera, as a Release build starts at another view.
 
+### 2026-12-27 — Four tests at a time
+
+- The Linux tests run four at a time instead of two, one per core of the runner. On four cores of a Ryzen 9 9950X the 1428
+  tests of tier 1 took 956 s instead of 1432 s. One rendering thread per test instead of two made no difference.
+
 ### Changed (2026-12-27, gersemi formats the CMake files)
 
 - cmake-format is gone here: it has no maintainer, and every repository of the family uses gersemi. The CMake files are laid
