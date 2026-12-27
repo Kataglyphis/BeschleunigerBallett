@@ -10,7 +10,7 @@
 
 clang-format
 clang-tidy
-cmake-format
+gersemi
 gcovr
 pre-commit
 antfrastructure-sh

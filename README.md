@@ -86,7 +86,7 @@ Prerequisites, both platforms, the scenes, packaging and troubleshooting:
 | Running the GPU golden tests | [docs/source/gpu-golden-testing.md](docs/source/gpu-golden-testing.md) |
 | Writing a golden test | [docs/source/golden-tests-writing.md](docs/source/golden-tests-writing.md) |
 | Synchronization validation, device loss | [docs/source/gpu-validation.md](docs/source/gpu-validation.md) |
-| clang-format, clang-tidy, cmake-format and Windows test fixtures | [docs/source/code-quality.md](docs/source/code-quality.md) |
+| clang-format, clang-tidy, gersemi and Windows test fixtures | [docs/source/code-quality.md](docs/source/code-quality.md) |
 | Conventions: wrappers, modules, engine and script rules, test traps | [docs/source/conventions.md](docs/source/conventions.md) |
 | Quality reports, Ruff, ty, PowerShell lint | [quality tooling](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/code-quality-tooling.md) |
 | The container build's transports and caches | [docs/source/container-build-caching.md](docs/source/container-build-caching.md) |

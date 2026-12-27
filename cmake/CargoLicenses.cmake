@@ -4,7 +4,7 @@ get_filename_component(_myproject_cargo_license_root "${CMAKE_CURRENT_LIST_DIR}/
 if(NOT Rust_CARGO_CACHED OR NOT Rust_CARGO_TARGET_CACHED)
   message(
     FATAL_ERROR
-      "CargoLicenses.cmake needs Corrosion's Rust_CARGO_CACHED and Rust_CARGO_TARGET_CACHED; include it after Corrosion."
+    "CargoLicenses.cmake needs Corrosion's Rust_CARGO_CACHED and Rust_CARGO_TARGET_CACHED; include it after Corrosion."
   )
 endif()
 set(_myproject_oxidant "${_myproject_cargo_license_root}/third_party/OxidANT")
@@ -33,7 +33,8 @@ kataglyphis_cargo_license_command(
   ort
   "ort-*"
   MAX_RUNTIME_PACKAGES
-  63)
+  63
+)
 add_custom_command(
   OUTPUT "${_myproject_cargo_licenses}/manifest.json"
   COMMAND "${CMAKE_COMMAND}" -E rm -rf "${_myproject_cargo_licenses}"
@@ -41,6 +42,7 @@ add_custom_command(
   COMMAND "${Rust_CARGO_CACHED}" fetch --locked --manifest-path "${_myproject_oxidant}/Cargo.toml"
   COMMAND ${_myproject_cargo_stager}
   DEPENDS "${_myproject_oxidant}/Cargo.lock" "${_myproject_oxidant}/packaging/cargo-license-policy.json"
-  VERBATIM)
+  VERBATIM
+)
 add_custom_target(myproject_cargo_licenses ALL DEPENDS "${_myproject_cargo_licenses}/manifest.json")
 install(DIRECTORY "${_myproject_cargo_licenses}/" DESTINATION "share/licenses/${PROJECT_NAME}/cargo")

@@ -2,6 +2,10 @@
 *.sh    text eol=lf
 *.bash  text eol=lf
 
+# The gersemi check fails on every CRLF file.
+CMakeLists.txt text eol=lf
+*.cmake text eol=lf
+
 # appimagetool rejects a .desktop entry containing any CR.
 *.desktop text eol=lf
 
@@ -14,7 +18,7 @@
 # Vendored hub config stays LF: Sync-SharedConfig normalises line endings, so a CRLF copy drifts unnoticed.
 .clang-format text eol=lf
 .clang-tidy text eol=lf
-.cmake-format.yaml text eol=lf
+.gersemirc text eol=lf
 .pre-commit-config.yaml text eol=lf
 gcovr.cfg text eol=lf
 
