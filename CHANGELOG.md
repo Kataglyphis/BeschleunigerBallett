@@ -20,6 +20,11 @@ the GitHub releases themselves.
 - The jobs fetch the scenes and the sky as a configure does; `AnHdrSurfaceShowsTheSameFrameWithRoomAboveWhite` graded the
   procedural sky. `AClickPicksAPartAndItsHandlesMoveTheModel` places its camera, as a Release build starts at another view.
 
+### Fixed (2026-12-27, the release build)
+
+- The optimized Linux builds compile again: the list of graphics cards uses `std::format` instead of `std::snprintf`,
+  which no module interface may name there. A test now looks for it.
+
 ### Fixed (2026-12-27, the riscv64 and the Windows build)
 
 - The ANTfrastructure pin moves on. The riscv64 build now uses the image's own clang 23, as x64 does; Ubuntu's clang 22
