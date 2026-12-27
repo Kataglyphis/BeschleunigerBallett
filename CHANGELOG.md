@@ -12,6 +12,12 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Changed (2026-12-27, gersemi formats the CMake files)
+
+- cmake-format is gone here: it has no maintainer, and every repository of the family uses gersemi. The CMake files are laid
+  out anew and do the same.
+- The ANTfrastructure pin moves on, so the shared pre-commit hook runs gersemi too.
+
 ### Fixed (2026-12-27, the release build)
 
 - The optimized Linux builds compile again: the list of graphics cards uses `std::format` instead of `std::snprintf`,

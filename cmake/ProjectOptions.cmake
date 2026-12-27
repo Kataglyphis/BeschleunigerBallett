@@ -8,11 +8,16 @@ include(CompilerBuildFlags)
 include(ProjectOptionsCommon)
 
 # A stale same-named file in cmake/ wins on CMAKE_MODULE_PATH and loads without these macros.
-if(NOT COMMAND myproject_define_core_options
-   OR NOT DEFINED MYPROJECT_PROJECT_OPTIONS_COMMON_VERSION
-   OR MYPROJECT_PROJECT_OPTIONS_COMMON_VERSION LESS 2)
-  message(FATAL_ERROR "ProjectOptionsCommon resolved to a file that does not provide "
-                      "myproject_define_core_options (version >= 2). CMAKE_MODULE_PATH is: ${CMAKE_MODULE_PATH}")
+if(
+  NOT COMMAND myproject_define_core_options
+  OR NOT DEFINED MYPROJECT_PROJECT_OPTIONS_COMMON_VERSION
+  OR MYPROJECT_PROJECT_OPTIONS_COMMON_VERSION LESS 2
+)
+  message(
+    FATAL_ERROR
+    "ProjectOptionsCommon resolved to a file that does not provide "
+    "myproject_define_core_options (version >= 2). CMAKE_MODULE_PATH is: ${CMAKE_MODULE_PATH}"
+  )
 endif()
 
 macro(myproject_setup_options)
@@ -32,14 +37,13 @@ macro(myproject_setup_options)
     TSAN_DEFAULT
     OFF
     CPPCHECK_DEFAULT
-    OFF)
+    OFF
+  )
 
   myproject_mark_core_options_advanced()
-
 endmacro()
 
 macro(myproject_global_options)
-
   # specify the C/C++ standard
   set(CMAKE_CXX_STANDARD 23)
   set(CMAKE_CXX_STANDARD_REQUIRED True)
@@ -63,9 +67,12 @@ macro(myproject_global_options)
     endif()
   endif()
 
-  set(MYPROJECT_CXX_SCAN_FOR_MODULES
-      ${myproject_CXX_SCAN_FOR_MODULES}
-      CACHE INTERNAL "Global C++ module scan switch for project targets")
+  set(
+    MYPROJECT_CXX_SCAN_FOR_MODULES
+    ${myproject_CXX_SCAN_FOR_MODULES}
+    CACHE INTERNAL
+    "Global C++ module scan switch for project targets"
+  )
 
   message(STATUS "Global C++ modules scan disabled; project targets can opt in explicitly.")
 
@@ -93,10 +100,7 @@ macro(myproject_local_options)
 
   myproject_apply_unity_pch_cache(myproject_options)
 
-  if(NOT
-     CMAKE_BUILD_TYPE
-     STREQUAL
-     "Release")
+  if(NOT CMAKE_BUILD_TYPE STREQUAL "Release")
     # No --header-filter: this project's .clang-tidy owns HeaderFilterRegex.
     myproject_apply_static_analysis(myproject_options "")
   endif()
@@ -109,10 +113,7 @@ macro(myproject_local_options)
     myproject_enable_hardening(myproject_options OFF FALSE)
   endif()
 
-  if(NOT
-     CMAKE_BUILD_TYPE
-     STREQUAL
-     "Release")
+  if(NOT CMAKE_BUILD_TYPE STREQUAL "Release")
     myproject_apply_iwyu(myproject_options)
   endif()
 
@@ -122,5 +123,4 @@ macro(myproject_local_options)
   myproject_apply_static_analyzer_flags(myproject_options)
 
   include(Speedup)
-
 endmacro()
