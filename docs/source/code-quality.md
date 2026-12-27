@@ -3,7 +3,7 @@
 The commands, the scoping rules, the two clang-tidy traps and the cadence are
 generic and live upstream:
 [`ANTfrastructure / code-quality-tooling.md`](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/code-quality-tooling.md).
-Read that first; this page carries only what is specific to **this** repo.
+Read that first; this page carries only what is specific to this repo.
 
 Before adding Bash or PowerShell behavior, search this repository and its direct submodules,
 including ANTfrastructure. Call or extend the shared owner with project-specific arguments;
@@ -34,11 +34,10 @@ The configs (`.clang-format`, `.clang-tidy`, `gcovr.cfg`) are ANTfrastructure's
 too, copied in; `.antfrastructure-shared.manifest` lists the nine assets this
 repo takes. Edit them upstream in `shared/config/`, then run
 `Sync-SharedConfig.ps1 -RepoRoot . -Write`. `.gersemirc` also lives at
-this repo's root. The drift gate,
-`bash third_party/ANTfrastructure/shared/config/sync-shared-config.sh --repo-root . --check`,
-is one of the ten always-on gates of the hub's lint aggregator, which
-`.github/workflows/lint-gates.yml` runs on every push, docs-only ones included
-(it has no `paths-ignore`). Its Pester mirror in the Windows lane:
+this repo's root. The drift gate is
+`bash third_party/ANTfrastructure/shared/config/sync-shared-config.sh --repo-root . --check`.
+It is one of the ten always-on gates of the hub's lint aggregator.
+`.github/workflows/lint-gates.yml` runs them on every push, docs-only ones included. Its Pester mirror in the Windows lane:
 `scripts/windows/tests/SharedConfig.Drift.Tests.ps1`.
 
 ## This repo's paths
@@ -106,7 +105,7 @@ fleet formats with the pinned LLVM (owner decision, 2026-10-06). Since
 Rewrite locally with `Build-Windows.ps1 -ApplyFormat` or the pinned binary's
 `-i` (`run-static-analysis-format.sh` uses it too).
 
-**gersemi is a failing gate too**, in the same `--only-format-check` step: the
+**gersemi is a failing gate too**, in the same `--only-format-check` step. The
 hub's pinned gersemi checks every CMake file outside `build*/`, `.venv/` and
 `third_party/` against `.gersemirc`. The commit that laid the files out anew is in
 `.git-blame-ignore-revs`.
