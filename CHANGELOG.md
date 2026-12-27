@@ -12,6 +12,11 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### 2026-12-27 — The same badges as every repository
+
+- The badges follow the hub's one set: the same names in the same order in every repository, and the rest behind
+  `All workflows`. A badge turns red only for a run on the default branch.
+
 ### 2026-12-27 — A release page says which file you need
 
 - The page of a release opens with a table of the downloads, as OmniAccelerANT's does.
