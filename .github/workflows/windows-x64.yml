@@ -67,7 +67,14 @@ jobs:
           name: BeschleunigerBallett-windows-x64-tests
           path: dist/windows-x64-tests
 
-      # The checkout tracks no sky either, and the procedural one is brighter than the goldens allow.
+      # Some suites read the shaders below the repository root, not beside the program.
+      - name: Place the compiled shaders
+        shell: pwsh
+        run: |
+          Copy-Item -Recurse -Force dist/windows-x64-tests/Resources/ShadersSlang/build Resources/ShadersSlang/build
+          Get-ChildItem -Recurse -File Resources/ShadersSlang/build | ForEach-Object { $_.LastWriteTime = Get-Date }
+
+      # The checkout tracks no scenes and no sky, and the procedural sky is brighter than the goldens allow.
       - name: Fetch the scenes
         shell: pwsh
         run: cmake -P cmake/FetchAssets.cmake
