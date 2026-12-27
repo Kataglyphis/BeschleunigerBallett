@@ -28,6 +28,11 @@ the GitHub releases themselves.
 - GCC builds on a pull request; its tests and coverage run at night.
 - A push to `develop` skips its Linux x64 build when the merged pull request was green with exactly the same files.
 
+### Changed (2026-12-27, hub pin)
+
+- ANTfrastructure moves to the commit where the riscv64 module scan sees the vector baseline, so the riscv64 build
+  gets past its first module again.
+
 ### Added (2026-12-25, licences of the C and C++ runtime in the Linux packages)
 
 - The Linux packages list the glibc and the GCC runtime that they bring for older hosts in
