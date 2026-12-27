@@ -103,7 +103,7 @@ jobs:
             --build-dir "${{ env.BUILD_DIR }}"
             --build-type "${{ env.BUILD_TYPE }}"
             --ctest-exclude "^GoldenRender\.GuiInputSweepNeverCrashesOrLosesTheDevice$"
-            -- -j 2
+            -- -j 4
           log-file: output.log
 
       # Holds this build's own warnings at scripts/linux/warning-census.txt; last, so a red census skips no test.
