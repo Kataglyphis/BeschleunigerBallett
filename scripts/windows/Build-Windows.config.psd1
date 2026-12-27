@@ -47,7 +47,7 @@
     }
   }
 
-  # The check gates since the 2026-10-06 sweep; -ApplyFormat rewrites with cmake-format and clang-format.
+  # The check gates since the 2026-10-06 sweep; -ApplyFormat rewrites with gersemi and clang-format.
   Format = @{ Mode = 'check' }
 
   # The hub's module-TU skip stays: one such TU peaks at ~10 GB in clang-tidy, past a 16 GB runner (BACKLOG).

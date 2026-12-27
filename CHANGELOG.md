@@ -17,6 +17,12 @@ the GitHub releases themselves.
 - The Linux tests run four at a time instead of two, one per core of the runner. On four cores of a Ryzen 9 9950X the 1428
   tests of tier 1 took 956 s instead of 1432 s. One rendering thread per test instead of two made no difference.
 
+### Changed (2026-12-27, gersemi formats the CMake files)
+
+- cmake-format is gone here: it has no maintainer, and every repository of the family uses gersemi. The CMake files are laid
+  out anew and do the same.
+- The ANTfrastructure pin moves on, so the shared pre-commit hook runs gersemi too.
+
 ### Fixed (2026-12-27, the release build)
 
 - The optimized Linux builds compile again: the list of graphics cards uses `std::format` instead of `std::snprintf`,
