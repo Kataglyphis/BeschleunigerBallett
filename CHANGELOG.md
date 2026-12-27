@@ -12,6 +12,22 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### 2026-12-27 — The same badges as every repository
+
+- The badges follow the hub's one set: the same names in the same order in every repository, and the rest behind
+  `All workflows`. A badge turns red only for a run on the default branch.
+
+### 2026-12-27 — A release page says which file you need
+
+- The page of a release opens with a table of the downloads, as OmniAccelerANT's does.
+
+### Changed (2026-12-26, quick tests on a pull request, all tests every night)
+
+- A pull request and a push to `develop` leave out the slow tests that `scripts/nightly-tests.txt` names. The nightly run
+  and a release run every test, and now the GUI input sweep too, which ran once a week.
+- GCC builds on a pull request; its tests and coverage run at night.
+- A push to `develop` skips its Linux x64 build when the merged pull request was green with exactly the same files.
+
 ### Fixed (2026-12-26, the monthly GPU-AV run and the culling tests)
 
 - The monthly run failed on twelve tests that draw with occlusion culling. The validation layer measured their draws against

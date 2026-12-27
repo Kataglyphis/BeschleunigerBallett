@@ -93,11 +93,11 @@ jobs:
         with:
           key: ${{ runner.arch }}-clang-debug
 
-      # The only lane running the GPU suites (llvmpipe, both arches); the GUI sweep is excluded for time, docs/source/gpu-golden-testing.md.
+      # The only lane running the GPU suites (llvmpipe, both arches); tier 1 leaves out scripts/nightly-tests.txt, the GUI sweep has its own job.
       - name: Run Unit/Integration tests
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
-          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1 -e LP_NUM_THREADS=2
+          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1 -e LP_NUM_THREADS=2 -e TEST_TIER=${{ inputs.full-round && 'full' || 'quick' }}
           script: >-
             bash ./scripts/linux/run-ctest.sh --virtual-display
             --build-dir "${{ env.BUILD_DIR }}"
@@ -499,7 +499,7 @@ jobs:
   # gcc: build, tests, coverage (uploaded with the gcc flag); no compiler cache, since neither ccache nor sccache caches -fmodules-ts TUs
   gcc:
     # In tier 1 too: #136 broke only the GCC build, and its pull request was green.
-    name: gcc + tests + coverage
+    name: ${{ inputs.full-round && 'gcc + tests + coverage' || 'gcc build' }}
     runs-on: ${{ inputs.runner }}
     # 30-41 min on x64 and 24-26 on arm64 (last five runs), with no compiler cache to go cold.
     timeout-minutes: 90
@@ -524,7 +524,9 @@ jobs:
             --mb-per-job 6500
           log-file: logs/build-gcc-debug.log
 
+      # Tier 1 stops after the build, which is what only GCC can refuse; clang-tests runs the same tests there.
       - name: Run Unit/Integration tests (gcc)
+        if: inputs.full-round
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
           extra-args: -e KATAGLYPHIS_IN_CONTAINER=1
@@ -540,6 +542,7 @@ jobs:
       # gcovr reads the .gcda files the ctest run above left, so it stays in this job.
       - name: Build Code Coverage (gcc)
         id: coverage
+        if: inputs.full-round
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
           extra-args: -e KATAGLYPHIS_IN_CONTAINER=1
