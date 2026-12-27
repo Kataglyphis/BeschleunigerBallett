@@ -14,10 +14,26 @@ the GitHub releases themselves.
 
 ### Fixed (2026-12-27, the riscv64 and the Windows build)
 
-- `objectNamesSuite` includes `ScopedDispatchFault.hpp` first again. After the other headers, clang refused it on riscv64.
-- The ANTfrastructure pin moves to the commit that takes slangc's version and hash from one file, so the Windows build
-  downloads it again. Its slangc stays at 2026.23.1, which wrote the checked-in shaders.
-- The README takes the family's badge set, which that commit brings.
+- The ANTfrastructure pin moves on. The riscv64 build now uses the image's own clang 23, as x64 does; Ubuntu's clang 22
+  refused three test files that order a `std::pair`.
+- The Windows build takes slangc's version and hash from one file, so it downloads it again. slangc stays at 2026.23.1,
+  which wrote the checked-in shaders.
+
+### 2026-12-27 — The same badges as every repository
+
+- The badges follow the hub's one set: the same names in the same order in every repository, and the rest behind
+  `All workflows`. A badge turns red only for a run on the default branch.
+
+### 2026-12-27 — A release page says which file you need
+
+- The page of a release opens with a table of the downloads, as OmniAccelerANT's does.
+
+### Changed (2026-12-26, quick tests on a pull request, all tests every night)
+
+- A pull request and a push to `develop` leave out the slow tests that `scripts/nightly-tests.txt` names. The nightly run
+  and a release run every test, and now the GUI input sweep too, which ran once a week.
+- GCC builds on a pull request; its tests and coverage run at night.
+- A push to `develop` skips its Linux x64 build when the merged pull request was green with exactly the same files.
 
 ### Fixed (2026-12-26, the monthly GPU-AV run and the culling tests)
 
