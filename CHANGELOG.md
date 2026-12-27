@@ -25,6 +25,28 @@ the GitHub releases themselves.
 - Two checks of the validation layer are off in both runs: llvmpipe crashes in the code that they add to our shaders since
   the CI image's last update ([GPU validation](docs/source/gpu-validation.md)).
 
+### Changed (2026-12-27, hub pin)
+
+- ANTfrastructure moves to the commit where the riscv64 module scan sees the vector baseline, so the riscv64 build
+  gets past its first module again.
+
+### Added (2026-12-25, licences of the C and C++ runtime in the Linux packages)
+
+- The Linux packages list the glibc and the GCC runtime that they bring for older hosts in
+  `runtime/THIRD-PARTY-NOTICES.txt` beside the other licences: version, licence text and the source of that version.
+- A library that has no licence there stops the package, and `check-deb-layout.sh` refuses it.
+- The Apache text of Dear ImGui's fonts comes from the hub too, byte for byte the same.
+
+### Fixed (2026-12-25, `Test-AllConfigs.ps1` ends with its builds' result)
+
+- After a passing Linux TSan build it ended with exit 1, because the build's output counted as failed steps. The hub's
+  `Invoke-SweepStep` now returns its result alone (ANTfrastructure pin).
+- The hub's container runner sets `KATAGLYPHIS_IN_CONTAINER` in every run, so the script no longer does.
+
+### Fixed (2026-12-26, the Windows debug build)
+
+- `meshRangeSliceSuite` compiles with clang-cl again: it builds its span directly instead of through `subspan`.
+
 ### Changed (2026-12-25, the web demo's site has one build)
 
 - **OxidANT's `webgpu-demo-site.sh` builds the whole site of the WebGPU demo**, and OxidANT's browser check opens the same

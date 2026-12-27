@@ -25,9 +25,9 @@ TEST(MeshRangeSlice, RebaseWritesTheRangesIndicesRelativeToItsFirstVertex)
     const MeshRange range{ 3, 3, 3, 6, 1, 2 };
     std::vector<unsigned int> staged(range.indexCount, 99U);
 
-    rebaseIndices(std::span(indices).subspan(range.indexStart, range.indexCount),
-      static_cast<unsigned int>(range.vertexBase),
-      staged);
+    // Not subspan: with the engine's modules imported, clang-cl cannot deduce its return type here.
+    const std::span<const unsigned int> source(&indices[range.indexStart], range.indexCount);
+    rebaseIndices(source, static_cast<unsigned int>(range.vertexBase), staged);
 
     const std::vector<unsigned int> expected = { 0, 1, 2, 0, 2, 1 };
     EXPECT_EQ(staged, expected);
