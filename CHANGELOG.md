@@ -16,6 +16,8 @@ the GitHub releases themselves.
 
 - They run in three jobs beside each other, after the build. In one job with it they ran into its limit of four hours.
 - `AStartViewWaitsForItsSceneAndAnUnreadableFileIsReported` takes a model's path with Windows' separators too.
+- The jobs fetch the scenes and the sky as a configure does; `AnHdrSurfaceShowsTheSameFrameWithRoomAboveWhite` graded the
+  procedural sky. `AClickPicksAPartAndItsHandlesMoveTheModel` places its camera, as a Release build starts at another view.
 
 ### Fixed (2026-12-27, the riscv64 and the Windows build)
 

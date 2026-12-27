@@ -67,6 +67,11 @@ jobs:
           name: BeschleunigerBallett-windows-x64-tests
           path: dist/windows-x64-tests
 
+      # The checkout tracks no sky either, and the procedural one is brighter than the goldens allow.
+      - name: Fetch the scenes
+        shell: pwsh
+        run: cmake -P cmake/FetchAssets.cmake
+
       - name: Run them
         id: gpu_suites
         shell: pwsh
