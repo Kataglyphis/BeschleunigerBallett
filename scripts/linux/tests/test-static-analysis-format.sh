@@ -10,7 +10,7 @@ _fixture="$(antfrastructure_path linux/scripts/tests/analysis-tools-fixture.sh)"
 source "${_fixture}"
 
 # The script finds its project from its own folder, so the tree holds a copy of it.
-analysis_tree CMakeLists.txt Src/GraphicsEngineVulkan/engine.cpp Src/GraphicsEngineVulkan/engine.hpp Src/shared/log.cpp \
+analysis_tree .cmake-format.yaml CMakeLists.txt Src/GraphicsEngineVulkan/engine.cpp Src/GraphicsEngineVulkan/engine.hpp Src/shared/log.cpp \
   Src/KomputePlayground/play.cpp Test/engine_test.cpp scripts/riscv64/probe.c third_party/dep/CMakeLists.txt build-scan-build/CMakeCache.txt
 mkdir -p "${ANALYSIS_TREE}/scripts/linux/lib"
 cp "${scripts}/run-static-analysis-format.sh" "${ANALYSIS_TREE}/scripts/linux/"
@@ -22,7 +22,7 @@ sources="Src/GraphicsEngineVulkan/engine.cpp Src/GraphicsEngineVulkan/engine.hpp
 t_case "the format check reads every hand-written C and C++ file and rewrites none"
 t_assert_ok analyse --only-format-check
 t_assert_eq "${sources} scripts/riscv64/probe.c" "$(analysis_files clang-format)"
-t_assert_eq "cmake-format --check ./CMakeLists.txt" "$(calls | grep '^cmake-format')"
+t_assert_eq "cmake-format -c .cmake-format.yaml --check ./CMakeLists.txt" "$(calls | grep '^cmake-format')"
 t_assert_no_grep "${ANALYSIS_FIXTURE}/calls" "clang-format .*-i |clang-tidy|scan-build"
 : > "${ANALYSIS_TREE}/scripts/riscv64/drifted.c"
 t_assert_fails analyse --only-format-check

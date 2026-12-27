@@ -12,6 +12,13 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Fixed (2026-12-27, the riscv64 and the Windows build)
+
+- The ANTfrastructure pin moves on. The riscv64 build now uses the image's own clang 23, as x64 does; Ubuntu's clang 22
+  refused three test files that order a `std::pair`.
+- The Windows build takes slangc's version and hash from one file, so it downloads it again. slangc stays at 2026.23.1,
+  which wrote the checked-in shaders.
+
 ### 2026-12-27 — The same badges as every repository
 
 - The badges follow the hub's one set: the same names in the same order in every repository, and the rest behind
