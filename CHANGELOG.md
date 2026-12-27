@@ -16,6 +16,7 @@ the GitHub releases themselves.
 
 - cmake-format is gone here: it has no maintainer, and every repository of the family uses gersemi. The CMake files are laid
   out anew and do the same.
+- The ANTfrastructure pin moves on, so the shared pre-commit hook runs gersemi too.
 
 ### Fixed (2026-12-27, the release build)
 
