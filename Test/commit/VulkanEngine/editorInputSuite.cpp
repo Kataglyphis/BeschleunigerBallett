@@ -1357,7 +1357,10 @@ TEST(Integration, AStartViewWaitsForItsSceneAndAnUnreadableFileIsReported)
     engine.settings.scene.model_reload_requested = true;
     engine.frame();
     engine.waitForModel();
-    ASSERT_EQ(engine.scene->getLoadedModelPath(), CARD_MODEL);
+    // A library row comes from a scan, with Windows' separators there.
+    ASSERT_EQ(
+      sceneConfig::modelIndexOf(std::array<std::string, 1>{ CARD_MODEL }, engine.scene->getLoadedModelPath()), 0)
+      << "loaded " << engine.scene->getLoadedModelPath();
     EXPECT_NE(engine.camera->get_camera_position(), eye) << "the start view showed twice";
     EXPECT_TRUE(engine.feedback.savedViews.empty());
 

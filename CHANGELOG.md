@@ -12,6 +12,11 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Fixed (2026-12-27, the GPU suites on Windows)
+
+- They run in three jobs beside each other, after the build. In one job with it they ran into its limit of four hours.
+- `AStartViewWaitsForItsSceneAndAnUnreadableFileIsReported` takes a model's path with Windows' separators too.
+
 ### Fixed (2026-12-27, the riscv64 and the Windows build)
 
 - The ANTfrastructure pin moves on. The riscv64 build now uses the image's own clang 23, as x64 does; Ubuntu's clang 22

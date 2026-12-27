@@ -30,13 +30,10 @@ jobs:
       # No compiler-cache-key: the debug build alone stores 1.9 GB, more than the quota has left, and a cap below that evicts its own entries.
       artifact-name: BeschleunigerBallett-windows-x64
       artifact-dir: dist/windows-x64
-      # The GPU suites on lavapipe: the host takes one (the hub image ships its own since CON50, but these run outside the container).
-      host-command: |
-        # The container's configure fetched the scenes into this bind-mounted workspace; the runner has no cmake on PATH.
-        ./scripts/windows/Invoke-LavapipeTests.ps1 -Suite dist/windows-x64-tests/commitTestSuite.exe
+      # The Release commit suite, for gpu-suites below.
+      test-artifact-dir: dist/windows-x64-tests
       # The MSI, the MSIX and the setup, installed on the runner: 1.7.0's MSI started in bin\ and found no shader.
       installed-run-command: Assert-InstalledProgram . bin/BeschleunigerBallett.exe '--check_resources'
-      # Build and container tests ~1.5 h, then about an hour of lavapipe on the runner's 4 vCPUs.
       timeout-minutes: 240
     secrets:
       GHCR_PAT: ${{ secrets.GHCR_PAT }}
@@ -47,6 +44,41 @@ jobs:
         WEBDAV_PASSWORD=${{ secrets.WEBDAV_PASSWORD }}
         REMOTE_BASE_PATH=${{ secrets.REMOTE_BASE_PATH }}
         MSIX_CERT_PASSWORD=${{ secrets.MSIX_CERT_PASSWORD }}
+
+  # Behind the build in one job, over two hours of lavapipe ran into its time limit.
+  gpu-suites:
+    name: GPU suites (x64, lavapipe) ${{ matrix.part }}/3
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+
+      - name: Download the tests
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: BeschleunigerBallett-windows-x64-tests
+          path: dist/windows-x64-tests
+
+      - name: Run them
+        id: gpu_suites
+        shell: pwsh
+        run: ./scripts/windows/Invoke-LavapipeTests.ps1 -Suite dist/windows-x64-tests/commitTestSuite.exe -Part ${{ matrix.part }} -Parts 3
+
+      - name: Upload lavapipe test evidence
+        if: ${{ failure() && steps.gpu_suites.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: x64-lavapipe-test-logs-${{ matrix.part }}-${{ github.run_attempt }}
+          path: logs/lavapipe/
+          if-no-files-found: error
 
   # The hub's CMake product Pester lane: this repo's suites, the formatter wiring, generated artifacts and presets.
   pester-tests:
