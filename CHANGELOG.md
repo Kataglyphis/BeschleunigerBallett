@@ -12,6 +12,12 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Fixed (2026-12-27, the riscv64 and the Windows build)
+
+- `objectNamesSuite` includes `ScopedDispatchFault.hpp` first again. After the other headers, clang refused it on riscv64.
+- The ANTfrastructure pin moves to the commit that takes slangc's version and hash from one file, so the Windows build
+  downloads it again. Its slangc stays at 2026.23.1, which wrote the checked-in shaders.
+
 ### Changed (2026-12-27, hub pin)
 
 - ANTfrastructure moves to the commit where the riscv64 module scan sees the vector baseline, so the riscv64 build

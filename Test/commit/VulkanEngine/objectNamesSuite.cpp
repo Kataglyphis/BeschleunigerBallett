@@ -1,5 +1,8 @@
 // Every object a rendered frame creates carries a name, so a capture and a validation message say what it is.
 
+// First, as in every suite that uses it: after other headers, clang sees their operators twice on riscv64.
+#include "ScopedDispatchFault.hpp"
+
 #include <vk_mem_alloc.h>
 
 #include <cstddef>
@@ -10,8 +13,6 @@
 #include <string>
 #include <utility>
 #include <vector>
-
-#include "ScopedDispatchFault.hpp"
 
 // After the standard headers: GCC 16.2 imports it as a header unit and then sees their operators twice.
 #include <vulkan/vulkan.hpp>
