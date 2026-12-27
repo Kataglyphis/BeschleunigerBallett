@@ -12,6 +12,14 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Fixed (2026-12-27, the GPU suites on Windows)
+
+- They run in three jobs beside each other, after the build. In one job with it they ran into its limit of four hours.
+- `AStartViewWaitsForItsSceneAndAnUnreadableFileIsReported` takes a model's path with Windows' separators too.
+- The jobs put the compiled shaders where `SharedSlangKernelsMeetTheirVectors` reads them, as the arm64 lane does.
+- The jobs fetch the scenes and the sky as a configure does; `AnHdrSurfaceShowsTheSameFrameWithRoomAboveWhite` graded the
+  procedural sky. `AClickPicksAPartAndItsHandlesMoveTheModel` places its camera, as a Release build starts at another view.
+
 ### 2026-12-27 — Four tests at a time
 
 - The Linux tests run four at a time instead of two, one per core of the runner. On four cores of a Ryzen 9 9950X the 1428
