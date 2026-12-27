@@ -12,6 +12,11 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### 2026-12-27 — Four tests at a time
+
+- The Linux tests run four at a time instead of two, one per core of the runner. On four cores of a Ryzen 9 9950X the 1428
+  tests of tier 1 took 956 s instead of 1432 s. One rendering thread per test instead of two made no difference.
+
 ### Fixed (2026-12-27, the release build)
 
 - The optimized Linux builds compile again: the list of graphics cards uses `std::format` instead of `std::snprintf`,
