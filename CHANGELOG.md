@@ -28,6 +28,19 @@ the GitHub releases themselves.
 - GCC builds on a pull request; its tests and coverage run at night.
 - A push to `develop` skips its Linux x64 build when the merged pull request was green with exactly the same files.
 
+### Fixed (2026-12-26, the monthly GPU-AV run and the culling tests)
+
+- The monthly run failed on twelve tests that draw with occlusion culling. The validation layer measured their draws against
+  the buffers of the culling dispatch before them. These tests now run in a step of their own, without the layer's
+  descriptor checks ([GPU validation](docs/source/gpu-validation.md)). Every other test keeps the checks.
+
+### Added (2026-12-25, every GPU test under GPU-assisted validation)
+
+- `linux-x64.yml` runs every GPU test with GPU-assisted validation on the second of each month, or by hand with
+  `gpu-av-all`. The weekly run covers only a short list.
+- Two checks of the validation layer are off in both runs: llvmpipe crashes in the code that they add to our shaders since
+  the CI image's last update ([GPU validation](docs/source/gpu-validation.md)).
+
 ### Changed (2026-12-27, hub pin)
 
 - ANTfrastructure moves to the commit where the riscv64 module scan sees the vector baseline, so the riscv64 build
