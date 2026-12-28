@@ -12,6 +12,13 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Fixed (2026-12-28, the nightly run)
+
+- The full round runs two GPU tests at a time again; pull requests stay at four. Path tracing fills the runner's four
+  cores alone: with four at a time the suite took 8726 s instead of 5909 s, and five tests ran into their limit of 1500 s.
+- The docs' link check leaves out the generated API pages. All their links are of the two kinds it skips, yet it read
+  1409 pages a second time. That took more than 16 GB of memory, so the runner was lost; now it takes 0.7 GB and 10 s.
+
 ### Changed (2026-12-28, the shaders say that their positions are invariant)
 
 - Three vertex outputs carry `[vk::invariant]`. slangc 2026.24.2 honours it, so the hub's pass over the SPIR-V can go
