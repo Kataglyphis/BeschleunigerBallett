@@ -12,6 +12,11 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Changed (2026-12-28, the shaders say that their positions are invariant)
+
+- Three vertex outputs carry `[vk::invariant]`. slangc 2026.24.2 honours it, so the hub's pass over the SPIR-V can go
+  once the image ships that compiler. slangc 2026.23.1 ignores it with a warning, and the pass still sets it.
+
 ### Fixed (2026-12-27, the GPU suites on Windows)
 
 - They run in three jobs beside each other, after the build. In one job with it they ran into its limit of four hours.
