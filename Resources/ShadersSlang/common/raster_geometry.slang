@@ -9,7 +9,7 @@ import mesh_instances;
 
 struct RasterVsOut
 {
-    float4 svPosition : SV_Position;
+    [vk::invariant] float4 svPosition : SV_Position;
     // xy = TEXCOORD_0, zw = TEXCOORD_1 (base_color.slang's uv_sets).
     float4 texCoords : TEXCOORD0;
     float3 shadingNormal : TEXCOORD1;
