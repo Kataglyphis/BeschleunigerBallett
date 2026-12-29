@@ -12,6 +12,8 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-29
+
 ### Fixed (2026-12-28, the nightly run)
 
 - The full round runs two GPU tests at a time again; pull requests stay at four. Path tracing fills the runner's four
