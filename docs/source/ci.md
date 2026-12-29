@@ -83,8 +83,8 @@ hub's `collect-release-assets.sh` and tags. Its `collect:` block holds this repo
 gh workflow run release.yml --ref develop -f candidate=true
 ```
 
-When it is green, the owner moves `main` to exactly that commit by fast-forward. The docs site follows with the
-nightly run, because only the lanes build it. `-f dry-run=true` runs the same lanes and keeps nothing for `main`.
+When it is green, the owner moves `main` to exactly that commit by fast-forward. The candidate publishes the
+docs site. Only the lanes build it. `-f dry-run=true` runs the same lanes and keeps nothing for `main`.
 
 ## The job bodies are the hub's, at `@develop`
 
@@ -348,8 +348,9 @@ generates the Doxygen XML, runs `scripts/linux/docs-build-web.sh`, which builds
 
 - The hub adds its `.htaccess` and 404 page, and a dead internal link or anchor fails the job
   (`verify_site_links.py`).
-- The upload runs on the nightly run of `develop` (`publish-on-schedule: true`) and on a push to
-  `main`, never on a pull request or a dispatch. The `SERVER`, `USERNAME` and `PW` secrets map onto
+- The nightly run of `develop` uploads it (`publish-on-schedule: true`). So does a release candidate, or any run
+  started by hand on `develop` or `main` (`publish-on-dispatch: true`). A push to `main` that runs the lanes does too.
+  Pull requests and other branches never upload. The `SERVER`, `USERNAME` and `PW` secrets map onto
   its `FTP_*`.
 - `release.yml` downloads every artifact of its run; the hub's collector skips both uploads of the
   site (`*-docs-site`, `docs-site-*`).

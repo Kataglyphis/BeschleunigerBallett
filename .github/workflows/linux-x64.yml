@@ -83,6 +83,8 @@ jobs:
       publish-timeout-minutes: 90
       # The nightly run is develop's publish now that a develop push builds no site.
       publish-on-schedule: true
+      # A release candidate runs by hand, and main builds no site after it.
+      publish-on-dispatch: true
     secrets:
       FTP_SERVER: ${{ secrets.SERVER }}
       FTP_USERNAME: ${{ secrets.USERNAME }}

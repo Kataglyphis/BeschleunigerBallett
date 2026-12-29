@@ -23,6 +23,7 @@ the GitHub releases themselves.
 
 - `release.yml` with `candidate=true` builds a release on `develop` and keeps its files. `main` then publishes them for
   exactly that commit instead of running every lane again ([how](docs/source/ci.md#the-release)).
+- The candidate publishes the docs site, because `main` no longer builds it.
 
 ### Fixed (2026-12-28, the nightly run)
 
