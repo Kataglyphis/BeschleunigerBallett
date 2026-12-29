@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Every push to `main` releases `v<VERSION.txt's version>` once every lane is green (`release.yml`),
+Every push to `main` releases `v<VERSION.txt's version>` from a green build of that commit (`release.yml`),
 with this file's `## [<version>]` section as the release notes, so before a merge raise
 `VERSION.txt` and turn `## [Unreleased]` into that section. The notes of v1.4.2 and earlier are on
 the GitHub releases themselves.
@@ -13,6 +13,11 @@ the GitHub releases themselves.
 ## [Unreleased]
 
 ## [1.9.0] - 2026-12-29
+
+### Changed (2026-12-29, a release is built once)
+
+- `release.yml` with `candidate=true` builds a release on `develop` and keeps its files. `main` then publishes them for
+  exactly that commit instead of running every lane again ([how](docs/source/ci.md#the-release)).
 
 ### Fixed (2026-12-28, the nightly run)
 

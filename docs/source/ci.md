@@ -19,8 +19,8 @@ CI runs in the family's three tiers
 - Tier 2, `nightly.yml` at 01:47 UTC, only when `develop` moved: the full Linux x64 round with every test, the
   mutation gates, the code quality report and Windows x64. It publishes the docs site, and its
   `Nightly verdict` grades the commit.
-- Tier 3, a push to `main`: `release.yml` runs every lane, riscv64 included, and `fuzz.yml`; a fuzz finding
-  stops the release.
+- Tier 3, a release candidate on `develop`: `release.yml` runs every lane, riscv64 included, and `fuzz.yml`; a fuzz
+  finding stops the release. A push to `main` runs them only when its commit has no candidate.
 - CodeQL: `codeql.yml` runs on Sundays at 03:47 UTC and on every push to `main`. It analyses
   `actions` and `c-cpp`.
 
@@ -68,18 +68,23 @@ hand. Linux x64 skips a docs-only commit through `paths-ignore` (`'**.md'`, `doc
 
 ## The release
 
-Every push to `main` releases `VERSION.txt`'s version once every lane is green
+Every push to `main` releases `VERSION.txt`'s version
 ([the hub's release](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/branch-and-release-strategy.md#the-release)).
+It publishes the files that a green candidate of the same commit built on `develop`
+([how](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/release-build-once.md)). Without a candidate
+it runs every lane first.
 `release.yml` calls the hub's
 [`release-publish.yml`](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/branch-and-release-strategy.md#the-reusable-release-workflow)
 twice: the version check before the lanes, and the job that collects every lane's packages with the
 hub's `collect-release-assets.sh` and tags. Its `collect:` block holds this repo's options. Raise
-`VERSION.txt` and give it a `CHANGELOG.md` section first. Prove the release on `develop` without
-publishing:
+`VERSION.txt` and give it a `CHANGELOG.md` section first. Then build the candidate:
 
 ```bash
-gh workflow run release.yml --ref develop -f dry-run=true
+gh workflow run release.yml --ref develop -f candidate=true
 ```
+
+When it is green, the owner moves `main` to exactly that commit by fast-forward. The docs site follows with the
+nightly run, because only the lanes build it. `-f dry-run=true` runs the same lanes and keeps nothing for `main`.
 
 ## The job bodies are the hub's, at `@develop`
 
