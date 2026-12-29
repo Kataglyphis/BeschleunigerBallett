@@ -101,10 +101,10 @@
       'third_party/OxidANT/crates/assets/tests/assets'
       'third_party/OxidANT/crates/render_core/tests/vectors'
     )
-    # The loose models the perf suite parses, and the font StudioStyleUnit copies.
+    # The loose models the perf suite parses, and the editor's two fonts: without them it draws a wider one, and its layout tests fail.
     Files = @(
       'Resources/Models/plane.obj', 'Resources/Models/plane.mtl', 'Resources/Models/suzanne.obj', 'Resources/Models/suzanne.mtl'
-      'third_party/IMGUI/misc/fonts/Cousine-Regular.ttf'
+      'third_party/IMGUI/misc/fonts/Cousine-Regular.ttf', 'third_party/IMGUI/misc/fonts/Roboto-Medium.ttf'
     )
   }
 

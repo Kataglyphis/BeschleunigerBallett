@@ -96,11 +96,16 @@ Describe 'ARM64 staged shader source closure' {
         (Test-Path -LiteralPath (Get-StagedPath $stage 'third_party\OxidANT\crates\render_core\tests\vectors\frustum_verdicts.json')) | Should -Be $false
     }
 
-    It 'stages the font StudioStyleUnit copies, where the engine looks for it' {
-        $font = 'third_party\IMGUI\misc\fonts\Cousine-Regular.ttf'
-        (Test-Path -LiteralPath (Get-StagedPath (Join-Path $PSScriptRoot '..\..\..') $font) -PathType Leaf) | Should -Be $true
+    It 'stages every font the editor loads, where the engine looks for it' {
+        $loader = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\..\..\Src\shared\imgui\KataglyphisImGuiFonts.ixx') -Raw
+        $names = @([regex]::Matches($loader, 'fontDir / "([^"]+\.ttf)"') | ForEach-Object { $_.Groups[1].Value })
+        $names.Count | Should -Be 2
         $stage = Invoke-StageSourceCopyFixture -Directories $script:dirs -Root (Join-Path $TestDrive 'font')
-        (Get-Content -LiteralPath (Get-StagedPath $stage $font) -Raw) | Should -Be 'loose'
+        foreach ($name in $names) {
+            $font = "third_party\IMGUI\misc\fonts\$name"
+            (Test-Path -LiteralPath (Get-StagedPath (Join-Path $PSScriptRoot '..\..\..') $font) -PathType Leaf) | Should -Be $true
+            (Get-Content -LiteralPath (Get-StagedPath $stage $font) -Raw) | Should -Be 'loose'
+        }
     }
 
     It 'fails the source closure when only compiled Vulkan shaders are staged' {

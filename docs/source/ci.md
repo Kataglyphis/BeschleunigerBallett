@@ -242,8 +242,9 @@ On `windows-11-arm` the commit suite runs whole, in two halves:
   `allowed_skips`, so a skipped test fails the run, named.
 - **GPU suites.** This repo's `gpu-suites` job checks the repo out, puts the staged shaders in it
   and runs the Release suite's GPU suites on lavapipe plus the source-reading `BuildIntegrity.*`
-  checks through `Invoke-LavapipeTests.ps1`. It is a job of its own because the hub's stops at 30
-  minutes. Keep fresh per-test JSON and stdout/stderr under the ignored `logs/lavapipe/`; the lane
+  checks through `Invoke-LavapipeTests.ps1`. It is separate because the hub's job stops at 30
+  minutes. Three parts run beside each other, as on x64. One job reached its limit of 150 minutes
+  after 274 of 597 tests. Keep fresh per-test JSON and stdout/stderr under the ignored `logs/lavapipe/`; the lane
   uploads them on failure with any Windows crash dump (only when one exists) and fails the upload
   when the evidence files are missing.
 - **Shader staging.** The cross build snapshots pinned OxidANT WGSL before compiling, clears mapped
