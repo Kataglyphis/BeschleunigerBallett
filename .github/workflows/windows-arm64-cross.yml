@@ -56,12 +56,16 @@ jobs:
     secrets:
       GHCR_PAT: ${{ secrets.GHCR_PAT }}
 
-  # GPU suites on lavapipe plus the source checks: its own job, as the hub's run job stops at 30 minutes.
+  # GPU suites on lavapipe plus the source checks: jobs of their own, as the hub's run job stops at 30 minutes. In one job they reached its limit.
   gpu-suites:
-    name: GPU suites + source checks (arm64, lavapipe)
+    name: GPU suites + source checks (arm64, lavapipe) ${{ matrix.part }}/3
     needs: cross
     runs-on: windows-11-arm
     timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     permissions:
       contents: read
     steps:
@@ -100,12 +104,13 @@ jobs:
           ./scripts/windows/Invoke-LavapipeTests.ps1
           -Suite dist/windows-arm64-tests/commitTestSuite.exe
           -Filter 'GoldenRender.*:Integration.*:BuildIntegrity.*:-GoldenRender.GuiInputSweepNeverCrashesOrLosesTheDevice'
+          -Part ${{ matrix.part }} -Parts 3
 
       - name: Upload lavapipe test evidence
         if: ${{ failure() && steps.gpu_suites.outcome == 'failure' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: arm64-lavapipe-test-logs-${{ github.run_attempt }}
+          name: arm64-lavapipe-test-logs-${{ matrix.part }}-${{ github.run_attempt }}
           path: logs/lavapipe/
           if-no-files-found: error
 
@@ -125,6 +130,6 @@ jobs:
         if: ${{ failure() && steps.crash_dump.outputs.present == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: arm64-lavapipe-crash-dump-${{ github.run_attempt }}
+          name: arm64-lavapipe-crash-dump-${{ matrix.part }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/dumps/
           if-no-files-found: error
