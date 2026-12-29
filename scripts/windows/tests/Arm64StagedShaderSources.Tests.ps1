@@ -96,6 +96,13 @@ Describe 'ARM64 staged shader source closure' {
         (Test-Path -LiteralPath (Get-StagedPath $stage 'third_party\OxidANT\crates\render_core\tests\vectors\frustum_verdicts.json')) | Should -Be $false
     }
 
+    It 'stages the font StudioStyleUnit copies, where the engine looks for it' {
+        $font = 'third_party\IMGUI\misc\fonts\Cousine-Regular.ttf'
+        (Test-Path -LiteralPath (Get-StagedPath (Join-Path $PSScriptRoot '..\..\..') $font) -PathType Leaf) | Should -Be $true
+        $stage = Invoke-StageSourceCopyFixture -Directories $script:dirs -Root (Join-Path $TestDrive 'font')
+        (Get-Content -LiteralPath (Get-StagedPath $stage $font) -Raw) | Should -Be 'loose'
+    }
+
     It 'fails the source closure when only compiled Vulkan shaders are staged' {
         $mutant = @($script:dirs | ForEach-Object { if ($_ -eq 'Resources/ShadersSlang') { 'Resources/ShadersSlang/build' } else { $_ } })
         ($mutant -join '|') | Should -Not -Be ($script:dirs -join '|')

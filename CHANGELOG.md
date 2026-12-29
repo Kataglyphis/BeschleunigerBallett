@@ -14,6 +14,11 @@ the GitHub releases themselves.
 
 ## [1.9.0] - 2026-12-29
 
+### Fixed (2026-12-29, the tests on Windows arm64)
+
+- The staged tests carry `Cousine-Regular.ttf`. `AFontInAFolderTheCodePageCannotHoldLoads` copies it and failed on
+  windows-11-arm, where no source tree lies beside the tests. The packages always had the font.
+
 ### Changed (2026-12-29, a release is built once)
 
 - `release.yml` with `candidate=true` builds a release on `develop` and keeps its files. `main` then publishes them for
