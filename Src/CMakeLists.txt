@@ -25,6 +25,7 @@ corrosion_add_cxxbridge(
   animation.rs
   atmosphere.rs
   diagnostics.rs
+  edits.rs
   emitters.rs
   settings.rs
   render_scale.rs

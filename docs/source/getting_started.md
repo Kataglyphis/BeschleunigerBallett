@@ -195,6 +195,23 @@ reads and writes the same files. In a file, a view without a `sun` or a `mode` l
 `seconds` sets how long a flight takes to reach the view. A file that does not read is reported in the status bar and
 never written over.
 
+### Editing materials and lights
+
+The Model tab edits the loaded glTF scene. Nothing is written to its file, and another scene starts without edits.
+
+- **MATERIAL** shows what the picked part is made of. An edit reaches every part with that material. The rows are the ones
+  that mean something for it: a coat's only where the file lays one on, a cutoff only for a cut-out surface. Textures and
+  the kind of transparency stay the file's.
+- **LIGHTS** lists the scene's own point, spot and directional lights. The eye turns one off, and its values stay.
+- **The Sun tab's "Shines"** does the same for the sun, under every sky.
+
+"Reset material" and "Reset light" go back to the file's values, and Ctrl+Z takes an edit back like any other change. A
+clip still moves a light that you edited. The path tracer aims at glowing surfaces as the file has them, so one that you
+make much brighter takes longer to settle.
+
+OxidANT holds the rows, their limits and the edits for both renderers
+(`third_party/OxidANT/crates/cxx_bridge/src/edits.rs`). An `.obj` model has none of this.
+
 ### Your own defaults and undo
 
 "Save as my defaults" in the View menu keeps every setting that belongs to no scene, the docks and the UI's scale. The

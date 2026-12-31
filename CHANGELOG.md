@@ -28,6 +28,14 @@ the GitHub releases themselves.
   where the camera looks. They show in every render mode. A scene without one has no pass and no buffer.
 - OxidANT holds the kernels, the settings and the clock for both renderers ([Particles](docs/source/particles.md)).
 
+### Added (2026-12-31, materials and lights to edit)
+
+- **The Model tab edits the picked part's material and the scene's lights**, as the Rust editor does. Each row shows in the
+  next frame, in every render mode, without a reload. A reset and Ctrl+Z give the file's values back.
+- The Sun tab has the switch "Shines". It turns the sun's light off under every sky and keeps its values.
+- Edits belong to the loaded glTF scene and are never saved
+  ([Getting started](docs/source/getting_started.md#editing-materials-and-lights)).
+
 ### Changed (2026-12-31, OxidANT at its develop of today)
 
 - The pin leaves 26 December. The newer shaders ask a traced scene what blocks a ray, which only the coloured shadows above

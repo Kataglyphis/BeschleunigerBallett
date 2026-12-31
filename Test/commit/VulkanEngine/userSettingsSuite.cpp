@@ -292,6 +292,26 @@ TEST(SettingsHistoryUnit, AChangeIsTakenBackAndMadeAgain)
     EXPECT_FALSE(steps.canUndo() || steps.canRedo()) << "another scene starts them over";
 }
 
+// The edits are no setting a file keeps, so they reach the undo beside the settings and not in them.
+TEST(SettingsHistoryUnit, AnEditOfTheSceneIsAStepLikeASetting)
+{
+    SettingsHistory steps;
+    RenderSettings settings;
+    steps.observe(settings, false);
+    settings.edits.switchSun(false);
+    steps.observe(settings, false);
+    ASSERT_TRUE(steps.canUndo()) << "an edit is no step";
+    settings.renderer.bloom_strength = 0.75F;
+    steps.observe(settings, false);
+    steps.undo(settings);
+    EXPECT_FALSE(settings.edits.isSunOn()) << "the step before the edit's came back with it";
+    steps.undo(settings);
+    EXPECT_TRUE(settings.edits.isSunOn());
+    EXPECT_FALSE(steps.canUndo());
+    steps.redo(settings);
+    EXPECT_FALSE(settings.edits.isSunOn());
+}
+
 TEST(SettingsHistoryUnit, ADragIsOneStepAndAutosRenderScaleIsNone)
 {
     SettingsHistory steps;

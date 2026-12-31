@@ -105,6 +105,8 @@ class GUI
     void renderCameraInspector();
     void renderViewRows();
     void renderModelInspector();
+    void renderMaterialRows();
+    void renderLightRows();
     void renderAnimationRows();
     void renderParticleRows();
     void renderSkyInspector();

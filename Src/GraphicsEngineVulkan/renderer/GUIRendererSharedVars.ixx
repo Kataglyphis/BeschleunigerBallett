@@ -4,6 +4,7 @@ module;
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -11,6 +12,7 @@ module;
 
 #include "common/SavedViews.hpp"
 #include "renderer/DebugView.hpp"
+#include "scene/SceneEdits.hpp"
 
 export module kataglyphis.vulkan.gui_renderer_shared_vars;
 
@@ -482,6 +484,8 @@ struct RendererFeedback
 
     /// The loaded model's credit, which its licence asks the About window to show; empty for none.
     std::string loadedModelCredit;
+    /// What the editor may change of the loaded model; null while there is none.
+    std::shared_ptr<const Kataglyphis::EditableScene> editable;
     /// Rust's Notice: the startup notes or a failed load's error, shown until the next load starts; empty for none.
     std::string notice;
     NoticeKind noticeKind = NoticeKind::Hint;

@@ -29,6 +29,7 @@
 #include "renderer/OcclusionSummary.hpp"
 #include "renderer/Particles.hpp"
 #include "scene/ModelPicker.hpp"
+#include "scene/SceneEdits.hpp"
 #include "scene/atmospheric_effects/clouds/CloudDispatch.hpp"
 
 #include <GLFW/glfw3.h>
@@ -107,6 +108,8 @@ struct GUI::StudioState
     ToolCamera toolCamera;
     // The emitter whose values the Model tab shows.
     std::size_t chosenEmitter = 0;
+    // The light alike.
+    std::size_t chosenLight = 0;
     std::optional<PickedPart> picked;
     ToolRequest toolRequest;
 
@@ -1299,6 +1302,9 @@ void GUI::renderInspectorDock(float width)
 void GUI::renderLightInspector()
 {
     if (beginStudioProperties("##sun", propertyLabelWidth())) {
+        studioPropertyLabel("Shines", "Turns the sun's light off and on; its values stay");
+        bool shines = renderSettings.edits.isSunOn();
+        if (studioToggle("##shines", &shines)) { renderSettings.edits.switchSun(shines); }
         studioPropertyLabel("Radiance");
         studioSlider("##radiance", &guiSceneSharedVars.directional_light_radiance, 0.0F, kMaxSunRadiance, "%.1f");
         studioPropertyLabel("Color", "Click the swatch for the picker");
@@ -1478,6 +1484,8 @@ void GUI::renderModelInspector()
     }
     studioEndDisabled();
 
+    renderMaterialRows();
+    renderLightRows();
     renderAnimationRows();
     renderParticleRows();
 
@@ -1491,6 +1499,110 @@ void GUI::renderModelInspector()
     } else {
         mutedWrappedText("Pick a model in the scene library.");
     }
+}
+
+namespace {
+// OxidANT's rows as this editor's widgets. The one the user changed goes to `take` with its number and its new value.
+template<typename Take> void editRows(const char *table, const std::vector<Kataglyphis::EditRow> &rows, Take &&take)
+{
+    if (rows.empty() || !beginStudioProperties(table, propertyLabelWidth())) { return; }
+    for (std::size_t index = 0; index < rows.size(); ++index) {
+        const Kataglyphis::EditRow &row = rows[index];
+        std::array<float, 3> value = row.value;
+        studioBeginDisabled(!row.enabled);
+        studioPropertyLabel(row.label.c_str(), row.tooltip.empty() ? nullptr : row.tooltip.c_str());
+        ImGui::PushID(row.label.c_str());
+        bool changed = false;
+        if (row.isColor) {
+            changed = studioColorEdit3("##value", value, ImGuiColorEditFlags_Float | ImGuiColorEditFlags_DisplayHex);
+        } else {
+            const std::string format = "%." + std::to_string(row.decimals) + "f" + row.suffix;
+            changed = studioSlider("##value", value.data(), row.min, row.max, format.c_str());
+        }
+        ImGui::PopID();
+        studioEndDisabled();
+        if (changed) { take(index, value); }
+    }
+    endStudioProperties();
+}
+
+// True for a click; grey while there is nothing to take back.
+bool resetButton(const char *label, bool edited)
+{
+    studioBeginDisabled(!edited);
+    const bool pressed = ImGui::Button(label, ImVec2(-FLT_MIN, 0.0F));
+    studioEndDisabled();
+    return pressed;
+}
+}// namespace
+
+// Rust's MATERIAL section: what the picked part is made of; a scene without a part has none.
+void GUI::renderMaterialRows()
+{
+    const Kataglyphis::EditableScene *const scene = rendererFeedback.editable.get();
+    if (scene == nullptr || scene->materialOfPart(0) < 0) { return; }
+    sectionHeader("MATERIAL");
+    const int found = studio->picked.has_value() ? scene->materialOfPart(studio->picked->part) : -1;
+    if (found < 0) {
+        mutedWrappedText("Click a part of the model to edit its material.");
+        return;
+    }
+    const auto material = static_cast<std::size_t>(found);
+    Kataglyphis::SceneEdits &edits = renderSettings.edits;
+    mutedWrappedText(scene->materialTitle(material).c_str());
+    // By index, so a drag never goes on in another material's row.
+    ImGui::PushID(found);
+    editRows("##material",
+      edits.materialRows(*scene, material),
+      [&](std::size_t row, const std::array<float, 3> &value) { edits.setMaterialRow(*scene, material, row, value); });
+    ImGui::PopID();
+    for (const std::string &note : scene->materialNotes(material)) { mutedWrappedText(note.c_str()); }
+    if (resetButton("Reset material", edits.isMaterialEdited(material))) { edits.resetMaterial(material); }
+}
+
+// Rust's LIGHTS section: the scene's own lights beside the Sun, and the chosen one's values.
+void GUI::renderLightRows()
+{
+    const Kataglyphis::EditableScene *const scene = rendererFeedback.editable.get();
+    const std::size_t count = scene != nullptr ? scene->lightCount() : 0;
+    if (count == 0) { return; }
+    Kataglyphis::SceneEdits &edits = renderSettings.edits;
+    sectionHeader("LIGHTS");
+    // Another scene may have fewer.
+    studio->chosenLight = std::min(studio->chosenLight, count - 1U);
+    for (std::size_t index = 0; index < count; ++index) {
+        const std::string title = scene->lightTitle(index);
+        const std::string kind = scene->lightKind(index);
+        const bool was_on = edits.isLightOn(index);
+        bool on = was_on;
+        RowSpec spec;
+        spec.name = title;
+        spec.detail = kind;
+        spec.highlighted = index == studio->chosenLight;
+        spec.marked = spec.highlighted;
+        spec.visible = &on;
+        spec.visibilityTooltip = "Turn the light off or on";
+        ImGui::PushID(static_cast<int>(index));
+        const bool chosen = listRow("light_row", spec).clicked;
+        ImGui::PopID();
+        if (on != was_on) {
+            edits.switchLight(*scene, index, on);
+        } else if (chosen) {
+            studio->chosenLight = index;
+        }
+    }
+    if (count > static_cast<std::size_t>(MAX_PUNCTUAL_LIGHTS)) {
+        mutedWrappedText(("Only the first " + std::to_string(MAX_PUNCTUAL_LIGHTS) + " shine.").c_str());
+    }
+
+    const std::size_t light = studio->chosenLight;
+    ImGui::PushID(static_cast<int>(light));
+    editRows(
+      "##light", edits.lightRows(*scene, light), [&](std::size_t row, const std::array<float, 3> &value) {
+          edits.setLightRow(*scene, light, row, value);
+      });
+    ImGui::PopID();
+    if (resetButton("Reset light", edits.isLightEdited(light))) { edits.resetLight(light); }
 }
 
 // Rust's ANIMATION section: the loaded model's clips and the clock they play on; a model without one has no section.

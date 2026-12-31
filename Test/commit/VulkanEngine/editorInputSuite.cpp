@@ -16,6 +16,8 @@
 #include "renderer/DebugLines.hpp"
 #include "renderer/DebugView.hpp"
 #include "renderer/Particles.hpp"
+#include "scene/ModelPicker.hpp"
+#include "scene/SceneEdits.hpp"
 #include <glm/glm.hpp>
 #include <gtest/gtest.h>
 #include <imgui.h>
@@ -32,6 +34,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <string>
@@ -195,6 +198,30 @@ void press_chord(ImGuiInputDriver &input, ImGuiKeyChord modifiers, ImGuiKey key)
         io.AddKeyEvent(key, down);
         input.frames(1);
     }
+}
+
+// Scrolls the inspector until the pointer finds `id` at `x`; the tab may be longer than the dock.
+std::optional<ImVec2> scroll_to(ImGuiInputDriver &input, ImGuiWindow *body, ImGuiID id, float x)
+{
+    // SetScrollY clamps the last step to the end.
+    const float step = body->InnerClipRect.GetHeight() * 0.5F;
+    for (float scroll = 0.0F; scroll < body->ScrollMax.y + step; scroll += step) {
+        ImGui::SetScrollY(body, scroll);
+        input.frames(2);
+        if (const auto point = input.pointAtOnVertical(id, body->InnerClipRect, x); point.has_value()) { return point; }
+    }
+    return std::nullopt;
+}
+
+// Presses the inspector's `button`; false where the tab has none, or a grey one.
+bool press_button(ImGuiInputDriver &input, ImGuiWindow *body, const char *button)
+{
+    const float middle = body->InnerClipRect.GetCenter().x;
+    const auto point = scroll_to(input, body, ImGui::GetIDWithSeed(button, nullptr, body->ID), middle);
+    if (!point.has_value()) { return false; }
+    input.click(*point);
+    input.frames(1);
+    return true;
 }
 
 bool shows_the_whole_image(const Kataglyphis::VulkanRendererInternals::FrontendShared::SceneViewport &viewport)
@@ -1408,22 +1435,7 @@ TEST(Integration, TheModelTabAddsStepsAndRemovesEmitters)
     input.frames(1);
     ImGuiWindow *body = activeChildWindow("##studio_inspector", "##inspector_body");
     ASSERT_NE(body, nullptr) << "the inspector drew no tab body";
-    const auto press = [&](const char *button) {
-        // The section is longer than the tab, so search it from the top; SetScrollY clamps the last step to the end.
-        const float step = body->InnerClipRect.GetHeight() * 0.5F;
-        for (float scroll = 0.0F; scroll < body->ScrollMax.y + step; scroll += step) {
-            ImGui::SetScrollY(body, scroll);
-            input.frames(2);
-            const ImRect &area = body->InnerClipRect;
-            const auto point =
-              input.pointAtOnVertical(ImGui::GetIDWithSeed(button, nullptr, body->ID), area, area.GetCenter().x);
-            if (!point.has_value()) { continue; }
-            input.click(*point);
-            input.frames(1);
-            return true;
-        }
-        return false;
-    };
+    const auto press = [&](const char *button) { return press_button(input, body, button); };
     auto &particles = engine.settings.particles;
     ASSERT_EQ(particles.count, 0U);
     EXPECT_FALSE(press("Remove emitter")) << "a scene without an emitter shows one's rows";
@@ -1451,6 +1463,121 @@ TEST(Integration, TheModelTabAddsStepsAndRemovesEmitters)
     ASSERT_EQ(particles.count, 1U);
     EXPECT_TRUE(particles.emitters[0].additive) << "the wrong one went";
     EXPECT_FALSE(engine.renderer->hasDeviceLost());
+}
+
+// Rust's MATERIAL and LIGHTS sections: a click picks what they show, their rows edit it, and undo and reset take it back.
+TEST(Integration, TheModelTabEditsThePickedMaterialAndTheScenesLights)
+{
+    SKIP_WITHOUT_GPU();
+
+    const std::string model = Kataglyphis::TestSupport::oxidantGltfFixture("point_light.gltf");
+    EditorSession session(model.c_str());
+    auto &engine = session.engine;
+    auto &input = session.input;
+    ASSERT_TRUE(input.wired()) << "the window installed no GLFW input callbacks";
+    draw_as_the_app(session);
+    // The plane lies in y = 0, so a look down at the origin meets it.
+    engine.camera->set_camera_position(glm::vec3(0.0F, 4.0F, 4.0F));
+    engine.camera->set_orientation(-90.0F, -45.0F);
+    input.frames(2);
+    ImGuiWindow *body = activeChildWindow("##studio_inspector", "##inspector_body");
+    ASSERT_NE(body, nullptr) << "the inspector drew no tab body";
+    const Kataglyphis::EditableScene *const scene = engine.feedback.editable.get();
+    ASSERT_NE(scene, nullptr) << "the load published nothing to edit";
+    ASSERT_EQ(scene->lightCount(), 2U);
+    Kataglyphis::SceneEdits &edits = engine.settings.edits;
+    EXPECT_FALSE(press_button(input, body, "Reset material")) << "nothing is picked, yet a material shows";
+
+    const auto id_in = [](ImGuiID scope, std::initializer_list<const char *> names) {
+        for (const char *name : names) { scope = ImGui::GetIDWithSeed(name, nullptr, scope); }
+        return scope;
+    };
+    // Half way along a slider, which fills its column from end to end.
+    const auto press_middle = [&](ImGuiID table_id, const char *row) {
+        const ImGuiID slider = id_in(table_id, { row, "##value" });
+        const auto found = scroll_to(input, body, slider, body->WorkRect.Max.x - 0.2F * body->WorkRect.GetWidth());
+        const ImGuiTable *table = ImGui::TableFindByID(table_id);
+        if (!found.has_value() || table == nullptr) { return false; }
+        input.click(ImVec2((table->Columns[1].WorkMinX + table->Columns[1].WorkMaxX) * 0.5F, found->y));
+        input.frames(2);
+        return true;
+    };
+
+    input.click(scene_view_centre(engine));
+    input.frames(2);
+    ASSERT_TRUE(engine.scene->pickedPart().has_value()) << "the click met nothing";
+    const ImGuiID material = id_in(ImGui::GetIDWithSeed(0, body->ID), { "##material" });
+    ASSERT_TRUE(press_middle(material, "Metallic")) << "the picked part shows no material";
+    const auto metallic = [&] {
+        const std::vector<Kataglyphis::EditRow> rows = edits.materialRows(*scene, 0);
+        const auto row = std::ranges::find(rows, "Metallic", &Kataglyphis::EditRow::label);
+        return row != rows.end() ? row->value[0] : -1.0F;
+    };
+    EXPECT_NEAR(metallic(), 0.5F, 0.05F);
+    press_chord(input, ImGuiMod_Ctrl, ImGuiKey_Z);
+    EXPECT_FLOAT_EQ(metallic(), 0.0F) << "Ctrl+Z left the edit";
+    press_chord(input, ImGuiMod_Ctrl, ImGuiKey_Y);
+    EXPECT_NEAR(metallic(), 0.5F, 0.05F);
+    ASSERT_TRUE(press_button(input, body, "Reset material"));
+    EXPECT_FALSE(edits.isMaterialEdited(0));
+
+    const ImGuiID second = id_in(ImGui::GetIDWithSeed(1, body->ID), { "light_row" });
+    // listRow centres the eye's glyph a frame padding and half a glyph inside the row's right end.
+    const float eye_x = body->WorkRect.Max.x - ImGui::GetStyle().FramePadding.x - ImGui::GetFontSize() * 0.5F;
+    const auto eye = scroll_to(input, body, id_in(second, { "##visible" }), eye_x);
+    ASSERT_TRUE(eye.has_value()) << "the second light has no eye";
+    input.click(*eye);
+    input.frames(1);
+    EXPECT_TRUE(edits.isLightOn(0) && !edits.isLightOn(1)) << "the eye did not turn its light off";
+    EXPECT_FALSE(press_button(input, body, "Reset light")) << "the first light is the chosen one, and it is unedited";
+    const auto row = scroll_to(input, body, id_in(second, { "##row" }), body->WorkRect.GetCenter().x);
+    ASSERT_TRUE(row.has_value()) << "the second light has no row";
+    input.click(*row);
+    input.frames(1);
+    const ImGuiID light = id_in(ImGui::GetIDWithSeed(1, body->ID), { "##light" });
+    ASSERT_TRUE(press_middle(light, "Range")) << "the chosen light shows no rows";
+    EXPECT_NE(edits.lightNumbers(*scene, 1).range, 8.0F) << "the press left the file's range";
+    ASSERT_TRUE(press_button(input, body, "Reset light"));
+    EXPECT_TRUE(edits == Kataglyphis::SceneEdits()) << "a reset light is on and as its file has it";
+
+    edits.switchLight(*scene, 0, false);
+    engine.scene->beginModelReplaceAsync(RIG_MODEL);
+    engine.waitForModel();
+    input.frames(1);
+    EXPECT_TRUE(edits == Kataglyphis::SceneEdits()) << "another scene kept the last one's edits";
+    EXPECT_FALSE(press_button(input, body, "Reset light")) << "a scene without lights has a LIGHTS section";
+    ASSERT_FALSE(engine.renderer->hasDeviceLost());
+}
+
+// Rust's Shines row: the Sun's light goes, and what the other rows hold stays.
+TEST(Integration, TheSunTabsSwitchTurnsTheSunOffAndLeavesItsValues)
+{
+    SKIP_WITHOUT_GPU();
+
+    EditorSession session;
+    auto &engine = session.engine;
+    auto &input = session.input;
+    ASSERT_TRUE(input.wired()) << "the window installed no GLFW input callbacks";
+    const std::optional<ImVec2> sun_row = point_at_outliner_row(input, "Sun");
+    ASSERT_TRUE(sun_row.has_value()) << "no point of the scene dock hovers the outliner's Sun row";
+    input.click(*sun_row);
+    input.frames(2);
+    ImGuiWindow *body = activeChildWindow("##studio_inspector", "##inspector_body");
+    ASSERT_NE(body, nullptr) << "the inspector drew no tab body";
+    const ImGuiID table_id = ImGui::GetIDWithSeed("##sun", nullptr, body->ID);
+    const ImGuiTable *table = ImGui::TableFindByID(table_id);
+    ASSERT_NE(table, nullptr) << "the Sun tab has no rows";
+    const float radiance = engine.settings.scene.directional_light_radiance;
+    for (const bool shines : { false, true }) {
+        const auto toggle = scroll_to(
+          input, body, ImGui::GetIDWithSeed("##shines", nullptr, table_id), table->Columns[1].WorkMinX + 4.0F);
+        ASSERT_TRUE(toggle.has_value()) << "the Sun tab has no Shines switch";
+        input.click(*toggle);
+        input.frames(1);
+        EXPECT_EQ(engine.settings.edits.isSunOn(), shines);
+        EXPECT_EQ(engine.settings.scene.directional_light_radiance, radiance);
+    }
+    ASSERT_FALSE(engine.renderer->hasDeviceLost());
 }
 
 // Rust's ANIMATION section: a press on a clip starts it anew, and the switch, Time and Speed steer the scene's clock.

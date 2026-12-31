@@ -9,6 +9,7 @@ module;
 #include "renderer/LevelOfDetail.hpp"
 #include "renderer/PathTracingHistory.hpp"
 #include "renderer/TemporalScene.hpp"
+#include "scene/SceneEdits.hpp"
 #include "scene/light/punctual_light/TileLightGrid.hpp"
 #include "scene/sky_box/SkyCells.hpp"
 #include "scene/sky_box/SkyUniforms.hpp"
@@ -453,6 +454,9 @@ class VulkanRenderer
     bool tlasUpdatePending{ false };
     // Brings the scene to `clock` and queues what the device needs of it; a scene that already stands there is free.
     void poseScene(const AnimationClock &clock);
+    // Gives the scene the editor's values in place of its file's; the frame's command buffer takes them over.
+    void takeEdits(const SceneEdits &edits);
+    void recordMaterialEdits(vk::CommandBuffer commandBuffer);
     // Poses the vertices on the device, and for a traced frame the acceleration structures over them.
     void recordPoseStage(const RenderStageFrame &frame);
     // The vertices are at an older pose than the scene's boxes, until a frame that poses them is submitted.

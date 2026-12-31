@@ -162,6 +162,19 @@ TEST(RenderSettingsUnit, APublishedLoadTakesTheEmittersAway)
     EXPECT_TRUE(settings.particles.playing);
 }
 
+// They name the last scene's materials and lights by number, and the Sun shines in a new one.
+TEST(RenderSettingsUnit, APublishedLoadTakesTheScenesEditsAway)
+{
+    RenderSettings settings;
+    settings.edits.switchSun(false);
+    applyRendererFeedback(settings, RendererFeedback{});
+    EXPECT_FALSE(settings.edits.isSunOn()) << "a frame without a load must not undo an edit";
+    RendererFeedback feedback;
+    feedback.publishedModelIndex = 5;
+    applyRendererFeedback(settings, feedback);
+    EXPECT_TRUE(settings.edits == Kataglyphis::SceneEdits());
+}
+
 // A load places the model at the identity, so the inspector must restart there on the row the load names.
 TEST(RenderSettingsUnit, APublishedLoadMovesTheSelectionAndResetsTheTransform)
 {
