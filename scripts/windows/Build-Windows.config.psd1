@@ -47,7 +47,7 @@
     }
   }
 
-  # The check gates since the 2026-10-06 sweep; -ApplyFormat rewrites with cmake-format and clang-format.
+  # The check gates since the 2026-10-06 sweep; -ApplyFormat rewrites with gersemi and clang-format.
   Format = @{ Mode = 'check' }
 
   # The hub's module-TU skip stays: one such TU peaks at ~10 GB in clang-tidy, past a 16 GB runner (BACKLOG).
@@ -101,8 +101,11 @@
       'third_party/OxidANT/crates/assets/tests/assets'
       'third_party/OxidANT/crates/render_core/tests/vectors'
     )
-    # The loose models the perf suite parses.
-    Files = @('Resources/Models/plane.obj', 'Resources/Models/plane.mtl', 'Resources/Models/suzanne.obj', 'Resources/Models/suzanne.mtl')
+    # The loose models the perf suite parses, and the editor's two fonts: without them it draws a wider one, and its layout tests fail.
+    Files = @(
+      'Resources/Models/plane.obj', 'Resources/Models/plane.mtl', 'Resources/Models/suzanne.obj', 'Resources/Models/suzanne.mtl'
+      'third_party/IMGUI/misc/fonts/Cousine-Regular.ttf', 'third_party/IMGUI/misc/fonts/Roboto-Medium.ttf'
+    )
   }
 
   Msix = @{

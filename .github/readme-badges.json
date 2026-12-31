@@ -1,8 +1,0 @@
-{
- "workflows": {
-  "fuzz.yml": {"label": "Fuzzing", "group": "Quality"}
- },
- "extra": [
-  {"path": "dependency-graph/auto-submission", "label": "Dependency graph"}
- ]
-}

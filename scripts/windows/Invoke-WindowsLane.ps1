@@ -6,8 +6,8 @@
   Builds clangcl-debug, clangcl-profile and clangcl-release, then runs the CPU suites, the compile suite,
   the perf suite, the fuzz suite's seeds and renderer comparisons, and starts the portable bundle with
   --check_resources; every check runs and the lane fails if any did. Secrets arrive as environment. After
-  it, on the runner host, windows-x64.yml runs the GPU suites from the Release suite -StageTests leaves in
-  dist\windows-x64-tests, and installs the MSI and the setup.
+  it, windows-x64.yml installs the MSI and the setup on the runner host, and its gpu-suites job runs the GPU
+  suites from the Release suite -StageTests leaves in dist\windows-x64-tests.
 #>
 [CmdletBinding()]
 param()

@@ -30,7 +30,8 @@ kataglyphis_cpack_common(
   "BeschleunigerBallett"
   # glibc travels (LOADER below); the Vulkan loader and its drivers must be the machine's.
   DEBIAN_DEPENDS
-  "libvulkan1")
+  "libvulkan1"
+)
 
 # The user's name for a package: no build type or compiler in it (the hub's default names both).
 set(CPACK_PACKAGE_FILE_NAME "${PROJECT_NAME}-${PROJECT_VERSION}-${CMAKE_SYSTEM_NAME}-${KATAGLYPHIS_CPACK_ARCH}")
@@ -47,6 +48,9 @@ kataglyphis_install_linux_closure(
   TARGETS
   ${PROJECT_NAME}
   SYSTEM
-  "libvulkan.so.1")
+  "libvulkan.so.1"
+)
+include("${CMAKE_CURRENT_LIST_DIR}/RuntimeNotices.cmake")
+myproject_install_runtime_notices()
 
 include(CPack)

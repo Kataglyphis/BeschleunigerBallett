@@ -61,6 +61,40 @@ dpkg-deb -x "${deb}" "${tree}"
 if ! bash "$(antfrastructure_path linux/scripts/06-packaging/check-install-tree.sh)" "${tree}"; then
   fails=$((fails + 1))
 fi
+# The build lists each library it brings for older hosts; GNU code needs the source of the shipped version.
+if ! python3 -I - "${tree}/usr" "${licenses#usr/}/runtime" "$(antfrastructure_path linux/scripts/06-packaging)" <<'PY'; then
+import json
+import sys
+from pathlib import Path
+
+root, notices = Path(sys.argv[1]), Path(sys.argv[1], sys.argv[2])
+sys.path.insert(0, sys.argv[3])
+from third_party_notices_core import SOURCE_LICENSE
+from third_party_notices_tree import shipped_binaries
+
+errors = []
+inventory = notices / "third-party-inventory.json"
+components = json.loads(inventory.read_text(encoding="utf-8"))["components"] if inventory.is_file() else []
+listing = notices / "THIRD-PARTY-NOTICES.txt"
+listed_lines = listing.read_text(encoding="utf-8").splitlines() if listing.is_file() else []
+listed = {file for item in components for file in item["files"]}
+for binary in shipped_binaries(root, "linux"):
+    name = binary.relative_to(root).as_posix()
+    if binary.name != "BeschleunigerBallett" and name not in listed:
+        errors.append(f"{name} is in no list of the package")
+for item in components:
+    if not item["texts"]:
+        errors.append(f"{item['id']} has no license text")
+    errors += [f"missing or empty {text}" for text in item["texts"] if not (root / text).is_file() or not (root / text).stat().st_size]
+    named = item["id"].startswith("deb-") or SOURCE_LICENSE.search(item["license"])
+    if named and not (item["version"] and item["source"] and f"  Source: {item['source']}" in listed_lines):
+        errors.append(f"{item['id']} names no source of its version")
+for error in errors:
+    print(f"FAIL  {error}")
+sys.exit(bool(errors))
+PY
+  fails=$((fails + 1))
+fi
 
 if [[ "${fails}" -gt 0 ]]; then
   printf '%s: %d layout check(s) failed\n' "${deb##*/}" "${fails}"

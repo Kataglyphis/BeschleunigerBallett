@@ -33,14 +33,29 @@ A read one past a mesh's last material falls in there and is reported. Release b
 The gap is an odd number of bytes on purpose. VMA takes a free range as long as the gap for a gap and never merges it.
 With 256 bytes the memory of a device that freed everything still looked used, and VMA aborted the program at its end.
 
-The `gpu-av` job runs it on Sundays and on request over the tests in `scripts/linux/gpu-av-goldens.txt`. It doubles their time.
+The `gpu-av` job runs it on Sundays over the tests in `scripts/linux/gpu-av-goldens.txt`, and on the second of each month
+over every GPU test. It doubles their time. By hand: `gpu-av` or `gpu-av-all` when you start `linux-x64.yml`.
 Locally:
 
 ```bash
 VK_KHRONOS_VALIDATION_GPUAV_ENABLE=1 VK_KHRONOS_VALIDATION_GPUAV_SAFE_MODE=1 \
+VK_KHRONOS_VALIDATION_GPUAV_POST_PROCESS_DESCRIPTOR_INDEXING=0 VK_KHRONOS_VALIDATION_GPUAV_VALIDATE_TRACE_RAY=0 \
   bash ./scripts/linux/run-ctest.sh --virtual-display --build-dir build --build-type Debug \
   -- --tests-from-file ../scripts/linux/gpu-av-goldens.txt --timeout 3600 --no-tests=error
 ```
+
+Two of the layer's checks are off there. With the CI image's Mesa 26.2.4 and Vulkan SDK 1.4.363.1, llvmpipe crashes in the
+code they add to a shader. `VALIDATE_TRACE_RAY` does it to every traced frame, and `POST_PROCESS_DESCRIPTOR_INDEXING`
+together with `DESCRIPTOR_CHECKS` to a raster one. The checks of buffer addresses and descriptors stay on. The
+cause is llvmpipe's: in a loop that no invocation runs any more, it still reads through a buffer address
+([Mesa issue 16728](https://gitlab.freedesktop.org/mesa/mesa/-/issues/16728)). Turn both on again when the image's Mesa has
+the fix. `VALIDATE_TRACE_RAY` also needs `DESCRIPTOR_CHECKS`: without it the layer itself reads through a null address.
+
+The monthly run has a second step for the culling tests in `scripts/linux/gpu-av-culling-tests.txt`. It also sets
+`VK_KHRONOS_VALIDATION_GPUAV_DESCRIPTOR_CHECKS=0`, because the layer reports a false
+`VUID-vkCmdDrawIndexedIndirectCount-storageBuffers-06936` there. It keeps one record of the bound descriptor sets for the
+whole command buffer. A draw after the culling dispatch is then measured against the dispatch's buffers. A new test that
+draws with occlusion culling belongs in that list.
 
 On a graphics card: `Invoke-SyncValidation.ps1 -GpuAssisted`, with the same names in `-GtestFilter`, joined by `:`.
 

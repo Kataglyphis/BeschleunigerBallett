@@ -93,17 +93,18 @@ jobs:
         with:
           key: ${{ runner.arch }}-clang-debug
 
-      # The only lane running the GPU suites (llvmpipe, both arches); the GUI sweep is excluded for time, docs/source/gpu-golden-testing.md.
+      # The only lane running the GPU suites (llvmpipe, both arches); tier 1 leaves out scripts/nightly-tests.txt, the GUI sweep has its own job.
       - name: Run Unit/Integration tests
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
-          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1 -e LP_NUM_THREADS=2
+          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1 -e LP_NUM_THREADS=2 -e TEST_TIER=${{ inputs.full-round && 'full' || 'quick' }}
+          # A path tracing test fills the four cores alone: four at a time took 8726 s with five past ctest's 1500 s limit, two took 5909 s.
           script: >-
             bash ./scripts/linux/run-ctest.sh --virtual-display
             --build-dir "${{ env.BUILD_DIR }}"
             --build-type "${{ env.BUILD_TYPE }}"
             --ctest-exclude "^GoldenRender\.GuiInputSweepNeverCrashesOrLosesTheDevice$"
-            -- -j 2
+            -- -j ${{ inputs.full-round && 2 || 4 }}
           log-file: output.log
 
       # Holds this build's own warnings at scripts/linux/warning-census.txt; last, so a red census skips no test.
@@ -114,7 +115,7 @@ jobs:
           --census scripts/linux/warning-census.txt logs/build-clang-debug.log
 
       # Without the full round static-analysis is skipped; its gating format check rides this job's image pull.
-      - name: Check clang-format and cmake-format
+      - name: Check clang-format and gersemi
         if: ${{ !cancelled() && !inputs.full-round }}
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
@@ -275,8 +276,8 @@ jobs:
           # Its C++ coverage tree, the whole OxidANT cargo test build and clippy outgrow fast's room beside the 72 GB image.
           free-disk-space: 'true'
 
-      # The pinned LLVM's clang-format, the binary the Windows check uses, so both lanes grade the same bytes; cmake-format beside it.
-      - name: Check clang-format and cmake-format
+      # The pinned LLVM's clang-format, the binary the Windows check uses, so both lanes grade the same bytes; gersemi beside it.
+      - name: Check clang-format and gersemi
         if: matrix.part == 'all' || matrix.part == 'format'
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
@@ -322,7 +323,7 @@ jobs:
 
       - name: Codecov
         if: ${{ !cancelled() && steps.coverage.outcome == 'success' && inputs.runner == 'ubuntu-26.04' }}
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ${{ env.COVERAGE_JSON }}
@@ -499,7 +500,7 @@ jobs:
   # gcc: build, tests, coverage (uploaded with the gcc flag); no compiler cache, since neither ccache nor sccache caches -fmodules-ts TUs
   gcc:
     # In tier 1 too: #136 broke only the GCC build, and its pull request was green.
-    name: gcc + tests + coverage
+    name: ${{ inputs.full-round && 'gcc + tests + coverage' || 'gcc build' }}
     runs-on: ${{ inputs.runner }}
     # 30-41 min on x64 and 24-26 on arm64 (last five runs), with no compiler cache to go cold.
     timeout-minutes: 90
@@ -524,7 +525,9 @@ jobs:
             --mb-per-job 6500
           log-file: logs/build-gcc-debug.log
 
+      # Tier 1 stops after the build, which is what only GCC can refuse; clang-tests runs the same tests there.
       - name: Run Unit/Integration tests (gcc)
+        if: inputs.full-round
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
           extra-args: -e KATAGLYPHIS_IN_CONTAINER=1
@@ -540,6 +543,7 @@ jobs:
       # gcovr reads the .gcda files the ctest run above left, so it stays in this job.
       - name: Build Code Coverage (gcc)
         id: coverage
+        if: inputs.full-round
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
           extra-args: -e KATAGLYPHIS_IN_CONTAINER=1
@@ -549,7 +553,7 @@ jobs:
       # gcovr.cfg writes build/cobertura.xml (Src only): the CPU suites under gcc, beside clang's compileTestSuite.
       - name: Codecov (gcc)
         if: ${{ !cancelled() && steps.coverage.outcome == 'success' && inputs.runner == 'ubuntu-26.04' }}
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: build/cobertura.xml
