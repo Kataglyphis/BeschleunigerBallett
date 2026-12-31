@@ -229,12 +229,18 @@ TEST(BuildIntegrity, EveryLitPassShadesAMaterialsLayers)
         EXPECT_TRUE(text.has_value()) << "missing " << relative;
         return text.value_or(std::string{});
     };
-    for (const char *relative :
-      { "rasterizer/rasterizer.slang", "raytracing/ray_traced.slang", "common/punctual_lights.slang" }) {
+    for (const char *relative : { "rasterizer/rasterizer.slang",
+           "common/punctual_lights.slang",
+           "../../third_party/OxidANT/shaders/common/path_integrator.slang" }) {
         const std::string text = shader(relative);
         EXPECT_NE(text.find("layered_direct("), std::string::npos) << relative << " lights the bare surface alone";
         EXPECT_EQ(text.find("brdf_direct("), std::string::npos) << relative << " lights a surface past its layers";
     }
+    const std::string ray_traced = shader("raytracing/ray_traced.slang");
+    for (const char *sample : { "sun_sample(s, V, energy, ", "punctual_sample(s, V, energy, " }) {
+        EXPECT_NE(ray_traced.find(sample), std::string::npos) << "the ray tracer lacks the integrator's " << sample;
+    }
+    EXPECT_EQ(ray_traced.find("brdf_direct("), std::string::npos) << "the ray tracer lights a surface past its layers";
     for (const char *relative : { "rasterizer/rasterizer.slang", "raytracing/ray_traced.slang" }) {
         const std::string text = shader(relative);
         EXPECT_NE(text.find("* coat_transmission(layers)"), std::string::npos)
@@ -426,10 +432,9 @@ TEST(BuildIntegrity, EmissiveIsConsumedByEveryShadingPath)
     const fs::path integrator_path = sharedSlangRoot() / "common" / "path_integrator.slang";
     const auto integrator_text_opt = readFileText(integrator_path);
     ASSERT_TRUE(integrator_text_opt.has_value()) << "could not open " << integrator_path.string();
-    for (const char *step :
-      { "float3 own = s.unlit ? s.albedo : s.emissive * (coat_transmission(layers) * emission_share(s, ray, bounce, "
-        "bounce_pdf));",
-        "radiance += throughput * own + " }) {
+    for (const char *step : { "float3 own = s.unlit ? s.albedo : s.emissive * (coat_transmission(layers) * share);",
+           "float share = emission_share(s, bounced_from, ray.direction, bounce, bounce_pdf);",
+           "radiance += throughput * own + " }) {
         EXPECT_NE(integrator_text_opt->find(step), std::string::npos)
           << "path_integrator.slang no longer adds throughput * the hit's emission. " << kFailureMessage;
     }

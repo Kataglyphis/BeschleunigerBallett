@@ -20,6 +20,7 @@ struct PipelineCameraRays : ICameraRays
         HitPayload payload = {};
         payload.cone = float2(leg.cone.width, leg.cone.spread);
         payload.turn = leg.turn;
+        payload.onward_absorption = leg.medium;
         payload.flags = leg.wants_light ? CAMERA_WANTS_LIGHT : 0u;
 
         RayDesc ray;

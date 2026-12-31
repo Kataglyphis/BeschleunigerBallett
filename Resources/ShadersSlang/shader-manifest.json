@@ -83,8 +83,24 @@
       ]
     },
     {
+      "file": "raytracing/raytrace.rchit.slang",
+      "entry": "shadow_rchit_main",
+      "stage": "closesthit",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
       "file": "raytracing/raytrace.rahit.slang",
       "entry": "rahit_main",
+      "stage": "anyhit",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "file": "raytracing/raytrace.rahit.slang",
+      "entry": "shadow_rahit_main",
       "stage": "anyhit",
       "targets": [
         "spirv"

@@ -52,7 +52,9 @@ constexpr auto rayTracedRaysPerPixel(bool sun_has_disk, uint32_t punctual_lights
 {
     const uint32_t surfaces =
       (scene.blends || scene.glass ? kRayTracedBlendLayers : 1U) * (scene.glass ? kRayTracedGlassRays : 1U);
-    return surfaces * (1U + (sun_has_disk ? kRayTracedSunRays : 1U) + punctual_lights);
+    // light_left's: the first hit in any order, then the closest one for each pane and one more that ends the way.
+    const uint32_t shadow = scene.glass ? kRayTracedBlendLayers + 2U : 1U;
+    return surfaces * (1U + shadow * ((sun_has_disk ? kRayTracedSunRays : 1U) + punctual_lights));
 }
 
 // One dispatch: a tile and the samples it adds to each of its pixels.

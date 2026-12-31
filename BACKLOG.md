@@ -166,7 +166,9 @@ New in both:
 - [ ] `Shared` **The rest of the KHR_materials extensions** (L, plan N10; ior, specular, clearcoat, sheen, anisotropy,
   transmission, volume and iridescence are in). Open: dispersion, and the textures of all of them, which need slots of
   their own in the texture budget; a coat's normal map is one of these. Of two panes
-  behind one another raster shows the nearer alone, and glass casts a whole shadow in every mode.
+  behind one another raster shows the nearer alone, and glass casts a whole shadow in raster and in the
+  deferred path's traced shadows. On the RX 9070 XT, time the ray tracer with and without glass: its shadow ray's payload
+  went from one bool to a whole hit.
 - [ ] `Shared` **Editor scene tools: the inspectors and the outline** (L, plan N11). Picking, the handles and undo
   are in. Left: an inspector for the picked part's material and one for the lights; an outline in place of the box.
 - [ ] `C++` **Look at "Sample glowing surfaces" on a real GPU** (S). Time the path tracer with the switch on and off in a scene
