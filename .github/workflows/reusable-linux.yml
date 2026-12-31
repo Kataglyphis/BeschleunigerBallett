@@ -8,7 +8,7 @@ on:
         type: string
       split-jobs:
         description: >-
-          Run the four bundled jobs as their parts again (11 jobs on x64 instead of 6):
+          Run the four bundled jobs as their parts again (12 jobs on x64 instead of 7):
           more image pulls, a shorter critical path. Each part runs the same steps.
         required: false
         type: boolean
@@ -50,8 +50,13 @@ env:
 jobs:
   # The one tier-1 build: the only job running the GPU suites and Kompute, on a warm cache, without coverage or sanitizers.
   clang-tests:
-    name: clang debug + tests
+    name: clang debug + tests (${{ matrix.share }} of ${{ strategy.job-total }})
     runs-on: ${{ inputs.runner }}
+    # Each share builds the same tree and runs every second test, so a pull request waits for half of the GPU suites.
+    strategy:
+      fail-fast: false
+      matrix:
+        share: [1, 2]
     # 350 GPU tests in pairs take 105 min on one x64 runner and past 180 on another (run 51944926145): path tracing varies most.
     timeout-minutes: 330
     permissions:
@@ -65,7 +70,16 @@ jobs:
           registry-username: ${{ github.actor }}
           registry-password: ${{ secrets.GHCR_PAT }}
 
-      # The one writer of the debug cache; coverage and static-analysis only restore it.
+      # Before the build, so a wrong line break costs minutes, not the whole run. In the full round static-analysis checks it.
+      - name: Check clang-format and gersemi
+        if: ${{ !inputs.full-round }}
+        uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
+        with:
+          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1
+          script: bash ./scripts/linux/run-static-analysis-format.sh --only-format-check
+          log-file: output.log
+
+      # Share 1 is the one writer of the debug cache; share 2, coverage and static-analysis only restore it.
       - name: Restore compiler cache
         id: cc
         uses: Kataglyphis/ANTfrastructure/.github/actions/compiler-cache-restore@develop
@@ -88,7 +102,7 @@ jobs:
           log-file: logs/build-clang-debug.log
 
       - name: Save compiler cache
-        if: always() && steps.cc.outputs.path != ''
+        if: always() && steps.cc.outputs.path != '' && matrix.share == 1
         uses: Kataglyphis/ANTfrastructure/.github/actions/compiler-cache-save@develop
         with:
           key: ${{ runner.arch }}-clang-debug
@@ -104,24 +118,15 @@ jobs:
             --build-dir "${{ env.BUILD_DIR }}"
             --build-type "${{ env.BUILD_TYPE }}"
             --ctest-exclude "^GoldenRender\.GuiInputSweepNeverCrashesOrLosesTheDevice$"
-            -- -j ${{ inputs.full-round && 2 || 4 }}
+            -- -j ${{ inputs.full-round && 2 || 4 }} -I ${{ matrix.share }},,${{ strategy.job-total }}
           log-file: output.log
 
       # Holds this build's own warnings at scripts/linux/warning-census.txt; last, so a red census skips no test.
       - name: Warning census (clang-debug)
-        if: ${{ !cancelled() && steps.debug-build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.debug-build.outcome == 'success' && matrix.share == 1 }}
         run: >-
           python3 third_party/ANTfrastructure/linux/scripts/verify_warning_census.py --lane "${RUNNER_ARCH,,}-clang-debug"
           --census scripts/linux/warning-census.txt logs/build-clang-debug.log
-
-      # Without the full round static-analysis is skipped; its gating format check rides this job's image pull.
-      - name: Check clang-format and gersemi
-        if: ${{ !cancelled() && !inputs.full-round }}
-        uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
-        with:
-          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1
-          script: bash ./scripts/linux/run-static-analysis-format.sh --only-format-check
-          log-file: output.log
 
   # ASan + UBSan with the fuzz seeds (which SEGV without project-wide ASan, Test/fuzz/CMakeLists.txt), then TSan: one image pull for both
   sanitizers:

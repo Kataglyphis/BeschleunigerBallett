@@ -13,7 +13,7 @@ CI runs in the family's three tiers
 ([nightly](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/branch-and-release-strategy.md#nightly)).
 
 - Tier 1, a PR into `main`/`develop` and a push to `develop`: the gates, the script suites,
-  `clang-tests` and the build of `gcc`. `clang-tests` ends with the format check. It is the only build that runs
+  `clang-tests` and the build of `gcc`. `clang-tests` starts with the format check. It is the only build that runs
   the GPU suites and Kompute, and it has a warm cache. It runs the [quick tests](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/quick-and-full-tests.md).
   `scripts/nightly-tests.txt` names the slow ones. They wait for the night.
 - Tier 2, `nightly.yml` at 01:47 UTC, only when `develop` moved: the full Linux x64 round with every test, the
@@ -108,10 +108,11 @@ The workflows here are mostly wiring. The steps come from ANTfrastructure's comp
 
 `linux-x64.yml` and `linux-arm64.yml` both call `reusable-linux.yml`, so a fix to one lane reaches
 the other. Every job pays 6-9 minutes of host prologue (disk cleanup and the image pull) before it
-builds, so each architecture runs six jobs. Tier 1 runs `clang-tests` and `gcc`
+builds, so each architecture runs seven jobs. Tier 1 runs `clang-tests` and `gcc`
 ([§ Tiers](#tiers)):
 
-- `clang-tests`: the clang debug build and ctest. The GPU suites run on llvmpipe under Xvfb
+- `clang-tests`: the clang debug build and ctest, in two jobs. Each builds the same tree and runs every second test
+  (`ctest -I <share>,,2`); the first one writes the cache. The GPU suites run on llvmpipe under Xvfb
   (`run-ctest.sh --virtual-display`), four tests at a time and two in the full round. A skipped GPU test
   fails the run, and so does one that logs `SYNC-HAZARD` or `VUID-` (the hub's `--fail-on-log-pattern`).
   The GUI input sweep has its own job. This job alone runs `BuildIntegrity`, whose tests read sources and need

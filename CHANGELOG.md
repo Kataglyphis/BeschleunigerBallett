@@ -12,6 +12,11 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Changed (2026-12-31, the Clang tests in two jobs)
+
+- `clang-tests` runs as two jobs with half of the tests each, so a pull request waits about 17 minutes less.
+- The format check runs before the build. It came after the tests, so a wrong line break took over an hour to show.
+
 ### Changed (2026-12-31, source checks run once)
 
 - `BuildIntegrity` runs in `clang-tests` alone on Linux. Its tests read sources, yet GCC, ASan and TSan ran them again, for

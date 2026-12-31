@@ -378,3 +378,51 @@ TEST(BuildIntegrity, OneLinuxCtestRunKeepsTheSourceChecksAndEveryOneTheStructLay
       << workflow.string() << ": " << without_source_checks << " of " << runs
       << " ctest runs exclude BuildIntegrity, and exactly one, clang-tests, must keep it";
 }
+
+// A share that no job runs would drop its tests in silence: the matrix must count 1 to N, and N must be ctest's stride.
+TEST(BuildIntegrity, TheClangTestJobsRunEveryShareOfTheTests)
+{
+    const fs::path repo_root = repoRoot();
+    ASSERT_FALSE(repo_root.empty()) << "could not locate the repository root";
+
+    const fs::path workflow = repo_root / ".github" / "workflows" / "reusable-linux.yml";
+    const auto lines = readFileLines(workflow);
+    ASSERT_TRUE(lines.has_value()) << "could not open " << workflow.string();
+
+    std::string shares;
+    std::string expected;
+    const std::regex matrix(R"(^\s+share: \[(.+)\]\s*$)");
+    std::ptrdiff_t strides = 0;
+    for (const auto &line : *lines) {
+        std::smatch match;
+        if (std::regex_match(line, match, matrix)) { shares += match[1].str(); }
+        if (line.find("-I ${{ matrix.share }},,${{ strategy.job-total }}") != std::string::npos) { ++strides; }
+    }
+    const auto count = shares.empty() ? 0 : std::count(shares.begin(), shares.end(), ',') + 1;
+    for (std::ptrdiff_t share = 1; share <= count; ++share) {
+        expected += (share == 1 ? "" : ", ") + std::to_string(share);
+    }
+    EXPECT_GE(count, 1) << workflow.string() << " names no share";
+    EXPECT_EQ(shares, expected) << workflow.string() << ": the shares must count up from 1";
+    EXPECT_EQ(strides, 1) << workflow.string() << ": one ctest run must take its share of the tests";
+}
+
+// It ran after the tests once, so a wrong line break took over an hour to show.
+TEST(BuildIntegrity, TheFormatCheckRunsBeforeTheFirstBuild)
+{
+    const fs::path repo_root = repoRoot();
+    ASSERT_FALSE(repo_root.empty()) << "could not locate the repository root";
+
+    const fs::path workflow = repo_root / ".github" / "workflows" / "reusable-linux.yml";
+    const auto lines = readFileLines(workflow);
+    ASSERT_TRUE(lines.has_value()) << "could not open " << workflow.string();
+    const auto first = [&lines](const std::string &needle) {
+        return std::find_if(lines->begin(), lines->end(), [&needle](const std::string &line) {
+            return line.find(needle) != std::string::npos;
+        });
+    };
+
+    const auto format_check = first("--only-format-check");
+    ASSERT_NE(format_check, lines->end()) << workflow.string() << " checks no format";
+    EXPECT_LT(format_check, first("/cmake-configure-build.sh")) << workflow.string();
+}
