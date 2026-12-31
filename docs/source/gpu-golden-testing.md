@@ -80,8 +80,9 @@ bash ./scripts/linux/run-ctest.sh --virtual-display --build-dir build --build-ty
 `--virtual-display` must come first. It starts Xvfb, requires a GPU, switches on synchronization validation, and fails the
 run on any skipped golden. A test that cannot run there must be excluded by name.
 
-- **One test is too slow for a push:** `GuiInputSweepNeverCrashesOrLosesTheDevice`. The `gui-sweep` job runs it on Sundays and
-  on request.
+- **A pull request leaves out the slow goldens** that `scripts/nightly-tests.txt` names
+  ([the rule](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/quick-and-full-tests.md)). The nightly run and a release run them all.
+  The slowest, `GuiInputSweepNeverCrashesOrLosesTheDevice`, has the job `gui-sweep`. A new golden over 20 s belongs on the list.
 - Xvfb needs `-noreset`. Without it a window that opens during its reset fails with `GLFW Error 65550`.
 - The vector width stays 256 (`LP_NATIVE_VECTOR_WIDTH`, set by the image). At arm64's native 128 bits this Mesa crashes while
   it builds acceleration structures.
@@ -95,7 +96,10 @@ run on any skipped golden. A test that cannot run there must be excluded by name
 installs lavapipe and the Vulkan loader at the hub's versions, checked by SHA-256, and starts each test in its own process. A
 failure, a skip or no pass fails the step.
 
-- **Logs** of each test lie in `logs/lavapipe/<run>/`. On arm64 they are uploaded after a failure.
+- Two tests run at a time, as on Linux, and share the cores. `-Jobs 1` runs one.
+- A test prints its output whole when it ends. It may take 3000 s, twice the limit on Linux.
+- Tests that raise a window or take the cursor run alone and first. `$aloneTests` names them, and a Pester case checks it.
+- **Logs** of each test lie in `logs/lavapipe/<run>/`. They are uploaded after a failure.
 - **A crash** prints `kataglyphis-crash:` lines with the frames and writes a minidump, uploaded with the program and its PDB.
   `llvm-symbolizer --obj=commitTestSuite.exe` names a frame.
 - The driver is registered in the registry, because an elevated process ignores `VK_DRIVER_FILES`.

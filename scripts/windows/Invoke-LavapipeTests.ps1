@@ -4,7 +4,8 @@
   Runs commitTestSuite tests on Mesa's lavapipe, one process per test, on a Windows host without a GPU driver.
 .DESCRIPTION
   Provisions a pinned, SHA256-checked lavapipe and Khronos loader for the host's arch, registers the ICD, and runs every
-  test -Filter selects from -RepoRoot, one process each as ctest runs them on Linux. Prints one
+  test -Filter selects from -RepoRoot, one process each and -Jobs at a time as ctest runs them on Linux; $aloneTests
+  run by themselves. A test's output is printed whole once it ends, not while it runs. Prints one
   `TESTS: passed=<n> failed=<n> skipped=<n>` line; a failure, a skip or no pass at all exits 1. With the validation layer
   -StageTests puts in vulkan-layers\ beside the suite (x64), the Release suite validates, sync included, and a test that
   logs a VUID or SYNC-HAZARD fails. The Windows x64 lane's host step and the arm64 lane's GPU job call it (docs/source/ci.md,
@@ -17,8 +18,12 @@ param(
   # The GUI input sweep is excluded for time, as on Linux.
   [string]$Filter = 'GoldenRender.*:Integration.*:-GoldenRender.GuiInputSweepNeverCrashesOrLosesTheDevice',
   [string]$ToolDir = (Join-Path ($env:RUNNER_TEMP ?? [IO.Path]::GetTempPath()) 'lavapipe'),
-  # ctest's per-test limit on Linux.
-  [int]$TimeoutSeconds = 1500
+  # Which of -Parts equal shares to run, so several jobs can split the suite.
+  [int]$Part = 1,
+  [ValidateRange(1, 64)][int]$Parts = 1,
+  # Twice ctest's limit on Linux: the longest path-traced golden took 734 s on all four threads, and a pair halves them.
+  [int]$TimeoutSeconds = 3000,
+  [ValidateRange(1, 8)][int]$Jobs = 2
 )
 
 $ErrorActionPreference = 'Stop'
@@ -32,6 +37,13 @@ if (-not (Test-Path -LiteralPath $installer)) { throw "Required script not found
 $tools = & $installer -ToolDir $ToolDir
 $suitePath = (Resolve-Path -LiteralPath $Suite).Path
 
+# They raise a window or grab the cursor, and the desktop has one of each; the Pester suite holds the list to the sources.
+$aloneTests = @(
+  'Integration.AWindowOpenedOverTheEditorLeavesTheDriversPointerAlone'
+  'Integration.TheCameraTabSavesShowsFliesThroughAndRemovesViews'
+  'Integration.TheLooksPressOverTheSceneLeavesTheFocusedPanel'
+)
+
 function Get-TestName([string[]]$Listing) {
   # --gtest_list_tests prints "Suite." then indented names; DISABLED_ tests are listed but never run.
   $suiteName = ''
@@ -40,6 +52,12 @@ function Get-TestName([string[]]$Listing) {
     if ($text -match '^(\S+)\.$') { $suiteName = $Matches[1]; continue }
     if ($text -match '^\s+(\S+)$' -and $suiteName -and -not $Matches[1].StartsWith('DISABLED_')) { "$suiteName.$($Matches[1])" }
   }
+}
+
+function Select-TestPart([string[]]$Tests, [int]$Part, [int]$Parts) {
+  # Every n-th test: the slow ones stand side by side in the listing.
+  if ($Part -lt 1 -or $Part -gt $Parts) { throw "-Part $Part is not one of $Parts" }
+  for ($index = $Part - 1; $index -lt $Tests.Count; $index += $Parts) { $Tests[$index] }
 }
 
 function Restore-EnvironmentVariable([string]$Name, [AllowNull()][string]$Value) {
@@ -101,6 +119,65 @@ function Write-TestResult {
     $jsonState = if ($Verdict.JsonPresent) { 'present' } else { 'missing' }
     Write-Host "::error::$Test ${outcome}: $($Verdict.Reason); exit code=$ExitCode; JSON=$jsonState; stdout=$Stdout; stderr=$Stderr; json=$Json"
     $NotPassed.Add("$Test $outcome ($($Verdict.Reason), exit $ExitCode, JSON $jsonState)")
+  }
+}
+
+function Split-TestList([string[]]$Tests, [string[]]$Alone) {
+  return [pscustomobject]@{ Alone = @($Tests | Where-Object { $_ -in $Alone }); Shared = @($Tests | Where-Object { $_ -notin $Alone }) }
+}
+
+function Open-TestRun([string]$Suite, [string]$Test, [string]$Results) {
+  $json = Join-Path $Results (($Test -replace '[\\/:*?<>|]', '_') + '.json')
+  $stdout = [IO.Path]::ChangeExtension($json, '.out.txt')
+  $stderr = [IO.Path]::ChangeExtension($json, '.err.txt')
+  $clock = [Diagnostics.Stopwatch]::StartNew()
+  $process = Start-Process -FilePath $Suite -ArgumentList @("--gtest_filter=$Test", "--gtest_output=json:`"$json`"") `
+    -NoNewWindow -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+  # Read once now: without it ExitCode stays empty for a process started this way.
+  $null = $process.Handle
+  return [pscustomobject]@{ Test = $Test; Process = $process; Clock = $clock; Json = $json; Stdout = $stdout; Stderr = $stderr }
+}
+
+function Close-TestRun {
+  param([pscustomobject]$Run, [int]$TimeoutSeconds, [hashtable]$Counts, [System.Collections.Generic.List[string]]$NotPassed)
+  $left = [Math]::Max(0, $TimeoutSeconds - [int][Math]::Floor($Run.Clock.Elapsed.TotalSeconds))
+  $timedOut = Wait-TestProcess -Process $Run.Process -Test $Run.Test -TimeoutSeconds $left
+  $verdict = Get-TestOutcome -Json $Run.Json -ExitCode $Run.Process.ExitCode -TimedOut:$timedOut
+  $output = @(foreach ($log in $Run.Stdout, $Run.Stderr) { if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log } })
+  # The header comes with the output, so two tests that ran together stay two blocks of the log.
+  Write-Host "=== $($Run.Test)"
+  $output | Write-Host
+  # Most tests ignore validation messages, so the captured output is where a VUID or a sync hazard surfaces.
+  Write-TestResult -Test $Run.Test -Verdict $verdict -Output $output -ExitCode $Run.Process.ExitCode `
+    -Json $Run.Json -Stdout $Run.Stdout -Stderr $Run.Stderr -Clock $Run.Clock -Counts $Counts -NotPassed $NotPassed
+}
+
+function Invoke-TestGroup {
+  param(
+    [string]$Suite, [AllowEmptyCollection()][string[]]$Tests, [string]$Results, [int]$Jobs, [int]$TimeoutSeconds,
+    [hashtable]$Counts, [System.Collections.Generic.List[string]]$NotPassed
+  )
+  $waiting = [System.Collections.Generic.Queue[string]]::new([string[]]@($Tests))
+  $running = [System.Collections.Generic.List[pscustomobject]]::new()
+  $priorThreads = $env:LP_NUM_THREADS
+  # Every lavapipe takes a thread a core by default, so tests that run together share the cores out.
+  if ($Jobs -gt 1) { $env:LP_NUM_THREADS = [string][Math]::Max(1, [Math]::Floor([Environment]::ProcessorCount / $Jobs)) }
+  try {
+    while ($waiting.Count -gt 0 -or $running.Count -gt 0) {
+      while ($waiting.Count -gt 0 -and $running.Count -lt $Jobs) {
+        $running.Add((Open-TestRun -Suite $Suite -Test $waiting.Dequeue() -Results $Results))
+      }
+      $done = @($running | Where-Object { $_.Process.HasExited -or $_.Clock.Elapsed.TotalSeconds -ge $TimeoutSeconds })
+      foreach ($run in $done) {
+        Close-TestRun -Run $run -TimeoutSeconds $TimeoutSeconds -Counts $Counts -NotPassed $NotPassed
+        $null = $running.Remove($run)
+      }
+      if ($done.Count -eq 0) { Start-Sleep -Milliseconds 100 }
+    }
+  } finally {
+    # Only an error leaves a test running here; it must not outlive the script.
+    foreach ($run in $running) { if (-not $run.Process.HasExited) { $run.Process.Kill($true) } }
+    Restore-EnvironmentVariable -Name 'LP_NUM_THREADS' -Value $priorThreads
   }
 }
 
@@ -173,6 +250,10 @@ $listing = @(& $suitePath --gtest_list_tests "--gtest_filter=$Filter" 2>&1 | For
 if ($LASTEXITCODE -ne 0) { $listing | Write-Host; throw "listing the tests exited $LASTEXITCODE" }
 $tests = @(Get-TestName -Listing $listing)
 if ($tests.Count -eq 0) { throw "-Filter $Filter selects no test" }
+$listed = $tests.Count
+$tests = @(Select-TestPart -Tests $tests -Part $Part -Parts $Parts)
+Write-Host "part $Part of ${Parts}: $($tests.Count) of $listed tests"
+if ($tests.Count -eq 0) { throw "part $Part of $Parts holds no test" }
 
 # A fresh ignored run directory prevents stale JSON from making a later invocation look green.
 $runName = '{0}-{1}-{2}' -f (Get-Date -AsUTC -Format 'yyyyMMddTHHmmssZ'), $PID, [guid]::NewGuid().ToString('N')
@@ -183,6 +264,7 @@ Write-Host "lavapipe results: $results"
 $priorIblCache = $env:KATAGLYPHIS_IBL_CACHE_DIR
 if (-not $priorIblCache) { $env:KATAGLYPHIS_IBL_CACHE_DIR = Join-Path $results 'ibl-cache' }
 Write-Host "IBL bake cache: $env:KATAGLYPHIS_IBL_CACHE_DIR"
+Write-Host "$($tests.Count) tests, $Jobs at a time on $([Environment]::ProcessorCount) cores"
 $counts = @{ passed = 0; failed = 0; skipped = 0 }
 $notPassed = [System.Collections.Generic.List[string]]::new()
 Push-Location -LiteralPath $RepoRoot
@@ -191,26 +273,11 @@ try {
     New-Item -Path $layerKey -Force | Out-Null
     New-ItemProperty -Path $layerKey -Name $layerJson -PropertyType DWord -Value 0 -Force | Out-Null
   }
-  foreach ($test in $tests) {
-    $fileName = ($test -replace '[\\/:*?<>|]', '_') + '.json'
-    $json = Join-Path $results $fileName
-    Write-Host "=== $test"
-    $clock = [Diagnostics.Stopwatch]::StartNew()
-    $testArgs = @("--gtest_filter=$test", "--gtest_output=json:`"$json`"")
-    $stdout = [IO.Path]::ChangeExtension($json, '.out.txt')
-    $stderr = [IO.Path]::ChangeExtension($json, '.err.txt')
-    $process = Start-Process -FilePath $suitePath -ArgumentList $testArgs -NoNewWindow -PassThru `
-      -RedirectStandardOutput $stdout -RedirectStandardError $stderr
-    # Read once now: without it ExitCode stays empty for a process started this way.
-    $null = $process.Handle
-    $timedOut = Wait-TestProcess -Process $process -Test $test -TimeoutSeconds $TimeoutSeconds
-    $verdict = Get-TestOutcome -Json $json -ExitCode $process.ExitCode -TimedOut:$timedOut
-    $output = @(foreach ($log in $stdout, $stderr) { if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log } })
-    $output | Write-Host
-    # Most tests ignore validation messages, so the captured output is where a VUID or a sync hazard surfaces.
-    Write-TestResult -Test $test -Verdict $verdict -Output $output -ExitCode $process.ExitCode `
-      -Json $json -Stdout $stdout -Stderr $stderr -Clock $clock -Counts $counts -NotPassed $notPassed
-  }
+  $plan = Split-TestList -Tests $tests -Alone $aloneTests
+  $common = @{ Suite = $suitePath; Results = $results; TimeoutSeconds = $TimeoutSeconds; Counts = $counts; NotPassed = $notPassed }
+  # Alone first: the first of them also fills the IBL cache, so no pair bakes the same sky twice.
+  Invoke-TestGroup @common -Tests $plan.Alone -Jobs 1
+  Invoke-TestGroup @common -Tests $plan.Shared -Jobs $Jobs
 } finally {
   if ($layerKey) { Remove-ItemProperty -Path $layerKey -Name $layerJson -ErrorAction SilentlyContinue }
   Restore-EnvironmentVariable -Name 'KATAGLYPHIS_IBL_CACHE_DIR' -Value $priorIblCache

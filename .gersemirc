@@ -1,0 +1,4 @@
+indent: 2
+line_length: 120
+unsafe: false
+warn_about_unknown_commands: false

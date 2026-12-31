@@ -2,13 +2,15 @@
 set(PROJECT_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/)
 set(PROJECT_INCLUDE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/)
 
-set(_KATAGLYPHIS_SOURCE_INCLUDE_DIRS
-    ${CMAKE_CURRENT_SOURCE_DIR}/
-    ${CMAKE_CURRENT_SOURCE_DIR}/../shared/
-    ${CMAKE_CURRENT_SOURCE_DIR}/common/
-    ${CMAKE_CURRENT_SOURCE_DIR}/renderer/
-    ${CMAKE_CURRENT_SOURCE_DIR}/renderer/pushConstants/
-    ${CMAKE_CURRENT_SOURCE_DIR}/scene/)
+set(
+  _KATAGLYPHIS_SOURCE_INCLUDE_DIRS
+  ${CMAKE_CURRENT_SOURCE_DIR}/
+  ${CMAKE_CURRENT_SOURCE_DIR}/../shared/
+  ${CMAKE_CURRENT_SOURCE_DIR}/common/
+  ${CMAKE_CURRENT_SOURCE_DIR}/renderer/
+  ${CMAKE_CURRENT_SOURCE_DIR}/renderer/pushConstants/
+  ${CMAKE_CURRENT_SOURCE_DIR}/scene/
+)
 
 include(KataglyphisCMakeHelpers)
 include(cmake/filters/SetProjectFilters.cmake)
@@ -25,8 +27,10 @@ set(VMA_IMPLEMENTATION_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/common/VmaImplementat
 list(REMOVE_ITEM VULKANRENDERER_SOURCES "${VMA_IMPLEMENTATION_SOURCE}")
 
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 15)
-  set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/renderer/VulkanRenderer.cpp PROPERTIES COMPILE_OPTIONS
-                                                                                                 "-fno-lto")
+  set_source_files_properties(
+    ${CMAKE_CURRENT_SOURCE_DIR}/renderer/VulkanRenderer.cpp
+    PROPERTIES COMPILE_OPTIONS "-fno-lto"
+  )
 endif()
 
 file(GLOB_RECURSE VULKANRENDERER_HEADERS "*.hpp")
@@ -58,7 +62,7 @@ target_include_directories(VmaImplementation SYSTEM PRIVATE ${Vulkan_INCLUDE_DIR
 # The VMA headers the engine's units see, in their order: the SDK's first, then the pinned submodule's.
 target_link_libraries(VmaImplementation PRIVATE vma)
 # A Debug build's gap behind every buffer, for GPU-AV. Odd: VMA never merges a free range as long as the gap.
-target_compile_definitions(VmaImplementation PRIVATE $<$<CONFIG:Debug>:VMA_DEBUG_MARGIN=257>)
+target_compile_definitions(VmaImplementation PRIVATE $<$<CONFIG:Debug>:VMA_DEBUG_MARGIN=513>)
 target_link_libraries(VulkanEngineCore PRIVATE VmaImplementation)
 
 # PUBLIC: every translation unit doing projection math needs Vulkan's clip conventions.
@@ -77,30 +81,23 @@ kataglyphis_apply_runtime_compile_definitions(
   IMGUI_FONTS_PATH_NON_MSVC
   "/../third_party/IMGUI/misc/fonts/"
   IMGUI_FONTS_PATH_MSVC
-  "/../../third_party/IMGUI/misc/fonts/")
+  "/../../third_party/IMGUI/misc/fonts/"
+)
 
 target_sources(
   VulkanEngineCore
   PRIVATE ${VULKANRENDERER_SOURCES}
-  PUBLIC FILE_SET
-         HEADERS
-         BASE_DIRS
-         ${PROJECT_INCLUDE_DIR}
-         FILES
-         ${VULKANRENDERER_HEADERS})
+  PUBLIC FILE_SET HEADERS BASE_DIRS ${PROJECT_INCLUDE_DIR} FILES ${VULKANRENDERER_HEADERS}
+)
 
 target_sources(
   VulkanEngineCore
-  PUBLIC FILE_SET
-         CXX_MODULES
-         TYPE
-         CXX_MODULES
-         BASE_DIRS
-         ${CMAKE_CURRENT_SOURCE_DIR}/..
-         ${VULKAN_RENDERER_CONFIG_MODULE_DIR}
-         FILES
-         ${VULKAN_MODULE_INTERFACE_FILES}
-         ${SHARED_MODULE_INTERFACE_FILES})
+  PUBLIC
+    FILE_SET CXX_MODULES
+      TYPE CXX_MODULES
+      BASE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/.. ${VULKAN_RENDERER_CONFIG_MODULE_DIR}
+      FILES ${VULKAN_MODULE_INTERFACE_FILES} ${SHARED_MODULE_INTERFACE_FILES}
+)
 
 target_include_directories(VulkanEngineCore PUBLIC ${Vulkan_INCLUDE_DIRS} ${CMAKE_CURRENT_SOURCE_DIR}/..)
 
@@ -108,22 +105,24 @@ target_compile_definitions(VulkanEngineCore PUBLIC VULKAN_HPP_NO_EXCEPTIONS VULK
 
 target_link_libraries(
   VulkanEngineCore
-  PUBLIC ${CMAKE_DL_LIBS}
-         Threads::Threads
-         Vulkan::Vulkan
-         glfw
-         imgui
-         stb
-         glm
-         vma
-         kataglyphis_native_headers
-         # enable compiler warnings
-         myproject_warnings
-         # enable sanitizers
-         myproject_options
-         # spdlog/nlohmann_json need to be PUBLIC because Main.cpp and test files use them
-         spdlog::spdlog
-         nlohmann_json::nlohmann_json)
+  PUBLIC
+    ${CMAKE_DL_LIBS}
+    Threads::Threads
+    Vulkan::Vulkan
+    glfw
+    imgui
+    stb
+    glm
+    vma
+    kataglyphis_native_headers
+    # enable compiler warnings
+    myproject_warnings
+    # enable sanitizers
+    myproject_options
+    # spdlog/nlohmann_json need to be PUBLIC because Main.cpp and test files use them
+    spdlog::spdlog
+    nlohmann_json::nlohmann_json
+)
 
 # DisplayHdr.cpp asks DXGI whether the window's display is in HDR mode.
 if(WIN32)
@@ -146,9 +145,11 @@ kataglyphis_set_module_scan(${PROJECT_NAME})
 
 target_sources(
   ${PROJECT_NAME}
-  PRIVATE ${VULKANRENDERER_MAIN_SOURCE}
-          # IMGUI object library - excluded from static analysis
-          $<TARGET_OBJECTS:IMGUI>)
+  PRIVATE
+    ${VULKANRENDERER_MAIN_SOURCE}
+    # IMGUI object library - excluded from static analysis
+    $<TARGET_OBJECTS:IMGUI>
+)
 
 # A shipped Windows program opens no console beside its window; /ENTRY keeps main() its start, not WinMain.
 if(WIN32)

@@ -5,7 +5,7 @@
 - C++23 and C17 capable compilers
 - CMake 4.1 or newer
 - a Vulkan SDK installation for Vulkan-enabled builds
-- Python plus the packages locked in `uv.lock` for the docs build (the formatting steps use ANTfrastructure's separate locked `cmake-format` project)
+- Python plus the packages locked in `uv.lock` for the docs build (the formatting steps use ANTfrastructure's separate locked `gersemi` project)
 - Rust and cargo: every build links OxidANT's cxx bridge through Corrosion, `--locked` to OxidANT's
   `Cargo.lock`, and every build but Debug with OxidANT's `bridge` cargo profile (release, but a panic
   unwinds into an error value); Corrosion runs a `cxxbridge` on `PATH` at that lock's `cxx` version,
@@ -307,7 +307,7 @@ pwsh -ExecutionPolicy Bypass -File .\scripts\windows\Build-Windows-Container.ps1
 The DEB layout gate requires the complete project `LICENSE` in `/usr/share/licenses/BeschleunigerBallett/`,
 every third-party text listed in `licenses/third-party-licenses.txt` beside it, abseil's,
 and the C++ bridge's crate texts with their `manifest.json` ([licences](LICENSES-README.md#what-every-package-ships)).
-It does not inventory the C and C++ runtime the package carries for older hosts.
+The package also lists the libraries it carries for older hosts. Each has its text and the source of the shipped version.
 
 ```bash
 bash ./scripts/linux/cmake-configure-build.sh \
