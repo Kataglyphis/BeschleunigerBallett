@@ -109,7 +109,7 @@ The workflows here are mostly wiring. The steps come from ANTfrastructure's comp
 
 `linux-x64.yml` and `linux-arm64.yml` both call `reusable-linux.yml`, so a fix to one lane reaches
 the other. Every job pays 6-9 minutes of host prologue (disk cleanup and the image pull) before it
-builds, so each architecture runs seven jobs. Tier 1 runs `clang-tests` and `gcc`
+builds, so each architecture runs eight jobs. Tier 1 runs `clang-tests` and `gcc`
 ([§ Tiers](#tiers)):
 
 - `clang-tests`: the clang debug build and ctest, in two jobs. Each builds the same tree and runs every second test
@@ -124,9 +124,10 @@ builds, so each architecture runs seven jobs. Tier 1 runs `clang-tests` and `gcc
   alone: GCC refuses module setups that clang accepts.
 - `sanitizers`: ASan, then TSan. The fuzz seeds run in the ASan ctest. It empties the compiler-cache directory
   between the halves, so `X64-clang-asan` and `X64-clang-tsan` stay apart.
-- `static-analysis`: the clang-format check (`run-static-analysis-format.sh --only-format-check`),
-  one `linux-debug-clang` build for coverage (Codecov's `clang` flag) and the analyzers, the
-  renderer pixel comparison, then the OxidANT tests and lints. The scan-build step builds a tree of its own.
+- `static-analysis`, in two jobs. `analysis` runs the clang-format check
+  (`run-static-analysis-format.sh --only-format-check`), one `linux-debug-clang` build for coverage (Codecov's
+  `clang` flag) and the analyzers, then the renderer pixel comparison. The scan-build step builds a tree of its own.
+  `rust` runs the OxidANT tests and lints. One job for both came close to its limit of two hours.
 - `profiling`: the clang profiling build and its benchmarks, then the gcc ones.
 - `release`: the release build and packages; the hub's `verify-elf-hardening.sh` checks the program in the .deb,
   the tarball and the AppImage. On x64 it also builds the docs site and the
@@ -135,7 +136,7 @@ builds, so each architecture runs seven jobs. Tier 1 runs `clang-tests` and `gcc
 Each part after the first runs whatever the one before did (`if: !cancelled()`) and checks its
 own build's outcome, so a red step still names the check that failed. Dispatching `linux-x64.yml`
 or `linux-arm64.yml` with `split-jobs` runs each merged job as a matrix of its parts
-(`asan`/`tsan`, `format`/`analysis`/`rust`, `clang`/`gcc`, and on x64 `release`/`docs`) through
+(`asan`/`tsan`, `clang`/`gcc`, and on x64 `release`/`docs`) through
 the same steps. A push runs the merged jobs, whose matrix is the single part `all`.
 
 - The two GCC builds pass `--mb-per-job 6500`, two jobs on a 16 GB runner: at the default 4000 they

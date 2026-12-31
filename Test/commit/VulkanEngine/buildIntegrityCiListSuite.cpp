@@ -9,11 +9,13 @@
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <optional>
 #include <regex>
 #include <set>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include "BuildIntegrityScan.hpp"
@@ -405,6 +407,41 @@ TEST(BuildIntegrity, TheClangTestJobsRunEveryShareOfTheTests)
     EXPECT_GE(count, 1) << workflow.string() << " names no share";
     EXPECT_EQ(shares, expected) << workflow.string() << ": the shares must count up from 1";
     EXPECT_EQ(strides, 1) << workflow.string() << ": one ctest run must take its share of the tests";
+}
+
+// A step that asks for a part its job's matrix does not name is skipped, and the job stays green.
+TEST(BuildIntegrity, EveryPartALinuxStepAsksForIsInItsJobsMatrix)
+{
+    const fs::path repo_root = repoRoot();
+    ASSERT_FALSE(repo_root.empty()) << "could not locate the repository root";
+
+    const fs::path workflow = repo_root / ".github" / "workflows" / "reusable-linux.yml";
+    const auto lines = readFileLines(workflow);
+    ASSERT_TRUE(lines.has_value()) << "could not open " << workflow.string();
+
+    const std::regex job_line(R"(^  ([a-z0-9-]+):\s*$)");
+    const std::regex parts_line(R"(^\s+part: (.+)$)");
+    const std::regex asked_part(R"(matrix\.part [!=]= '([a-z]+)')");
+    std::string job;
+    std::map<std::string, std::string> parts;
+    std::vector<std::pair<std::string, std::string>> asked;
+    for (const auto &line : *lines) {
+        std::smatch match;
+        if (std::regex_match(line, match, job_line)) { job = match[1].str(); }
+        if (std::regex_match(line, match, parts_line)) { parts[job] = match[1].str(); }
+        for (std::sregex_iterator part(line.begin(), line.end(), asked_part), end; part != end; ++part) {
+            asked.emplace_back(job, (*part)[1].str());
+        }
+    }
+    ASSERT_FALSE(asked.empty()) << "parsed no matrix.part == '<name>' out of " << workflow.string();
+
+    std::vector<std::string> unknown;
+    for (const auto &[asking_job, part] : asked) {
+        if (!std::regex_search(parts[asking_job], std::regex("\\b" + part + "\\b"))) {
+            unknown.push_back(asking_job + " asks for " + part);
+        }
+    }
+    EXPECT_TRUE(unknown.empty()) << workflow.string() << " has steps that never run:" << joinViolations(unknown);
 }
 
 // It ran after the tests once, so a wrong line break took over an hour to show.
