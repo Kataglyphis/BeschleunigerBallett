@@ -13,8 +13,7 @@ antfrastructure_source linux/scripts/lib/ctest-run.sh
 CTEST_RUN_DEFAULT_BUILD_DIR="build"
 CTEST_RUN_DEFAULT_BUILD_TYPE="Debug"
 # As many tests at a time as cores and free memory allow; a caller's own -j after -- wins.
-CTEST_RUN_DEFAULT_JOBS=auto
-CTEST_RUN_TEST_MB=3000
+export CTEST_RUN_DEFAULT_JOBS=auto CTEST_RUN_TEST_MB=3000
 CTEST_RUN_USAGE_INTRO="Runs the BeschleunigerBallett test suite inside the Linux container image."
 
 # No default --ctest-exclude: the suites differ per lane, so reusable-linux.yml passes it.
