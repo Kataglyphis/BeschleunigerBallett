@@ -573,3 +573,27 @@ TEST(BuildIntegrity, EveryPushConstantRangeIsSizedByTheStructItPushes)
     EXPECT_TRUE(violations.empty()) << "size a push constant range with sizeof of the struct it pushes:"
                                     << joinViolations(violations);
 }
+
+// glibc's fortified printf family is TU-local, so a module interface that names one compiles in debug builds alone.
+TEST(BuildIntegrity, NoModuleInterfaceCallsThePrintfFamily)
+{
+    const fs::path repo_root = repoRoot();
+    ASSERT_FALSE(repo_root.empty()) << "could not locate the repository root";
+    static const std::regex kPrintf(R"(\bstd::v?(s|sn|f)?printf\s*\()");
+
+    std::size_t interfaces = 0;
+    std::vector<std::string> violations;
+    std::error_code error;
+    for (fs::recursive_directory_iterator it(repo_root / "Src", error), end; it != end; it.increment(error)) {
+        if (error) { break; }
+        if (!it->is_regular_file(error) || it->path().extension() != ".ixx") { continue; }
+        ++interfaces;
+        const std::string text = readFileText(it->path()).value_or(std::string{});
+        if (std::regex_search(text, kPrintf)) {
+            violations.push_back(fs::relative(it->path(), repo_root).generic_string());
+        }
+    }
+
+    EXPECT_GE(interfaces, 20U) << "found only " << interfaces << " module interface(s) - the scan broke";
+    EXPECT_TRUE(violations.empty()) << "use std::format in a module interface:" << joinViolations(violations);
+}

@@ -33,7 +33,7 @@ struct ShadowPushConstants
 
 struct ShadowVsOut
 {
-    float4 svPosition : SV_Position;
+    [vk::invariant] float4 svPosition : SV_Position;
     float4 fragUV : TEXCOORD0;
     float fragAlpha : TEXCOORD1;
 };

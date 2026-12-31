@@ -13,13 +13,14 @@ CI runs in the family's three tiers
 ([nightly](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/branch-and-release-strategy.md#nightly)).
 
 - Tier 1, a PR into `main`/`develop` and a push to `develop`: the gates, the script suites,
-  `clang-tests` and `gcc`. `clang-tests` ends with the format check. It is the only build that runs
-  the GPU suites and Kompute, and it has a warm cache.
-- Tier 2, `nightly.yml` at 01:47 UTC, only when `develop` moved: the full Linux x64 round, the
+  `clang-tests` and the build of `gcc`. `clang-tests` ends with the format check. It is the only build that runs
+  the GPU suites and Kompute, and it has a warm cache. It runs the [quick tests](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/quick-and-full-tests.md).
+  `scripts/nightly-tests.txt` names the slow ones. They wait for the night.
+- Tier 2, `nightly.yml` at 01:47 UTC, only when `develop` moved: the full Linux x64 round with every test, the
   mutation gates, the code quality report and Windows x64. It publishes the docs site, and its
   `Nightly verdict` grades the commit.
-- Tier 3, a push to `main`: `release.yml` runs every lane, riscv64 included, and `fuzz.yml`; a fuzz finding
-  stops the release.
+- Tier 3, a release candidate on `develop`: `release.yml` runs every lane, riscv64 included, and `fuzz.yml`; a fuzz
+  finding stops the release. A push to `main` runs them only when its commit has no candidate.
 - CodeQL: `codeql.yml` runs on Sundays at 03:47 UTC and on every push to `main`. It analyses
   `actions` and `c-cpp`.
 
@@ -44,9 +45,9 @@ hand. Linux x64 skips a docs-only commit through `paths-ignore` (`'**.md'`, `doc
 | Mutation gates | `mutation-gates.yml`: one `uses:` of the hub's lane | nightly, by hand |
 | Coverage-guided fuzzing from a kept corpus | `fuzz.yml`: the hub's lane | Tuesdays and Fridays 04:17 UTC, by hand, before a release |
 | Python static analysis, PowerShell quality, Renovate entrypoint | `python-static.yml`, `powershell-quality.yml`, `renovate-entrypoint.yml`: one `uses:` each of the hub's lane | push and PR |
-| Linux x86_64 tier 1 (`clang-tests`, format check, `gcc`) | `linux-x64.yml` → `reusable-linux.yml` | push to `develop` minus docs-only commits, PR |
+| Linux x86_64 tier 1 (`clang-tests` with the quick tests, format check, `gcc` build) | `linux-x64.yml` → `reusable-linux.yml` | push to `develop` minus docs-only commits, PR |
 | Linux x86_64 full round (every job, packages on a clean host, docs) | `linux-x64.yml` → `reusable-linux.yml` | nightly, release, by hand |
-| Linux x86_64 GUI input sweep (`gui-sweep`: the debug build, then only `GuiInputSweepNeverCrashesOrLosesTheDevice` on llvmpipe) | `linux-x64.yml` | Sundays 03:17 UTC, or by hand with `gui-sweep`; skips the lane's push jobs |
+| Linux x86_64 GUI input sweep (`gui-sweep`: the debug build, then only `GuiInputSweepNeverCrashesOrLosesTheDevice` on llvmpipe) | `linux-x64.yml` | beside the full round, or alone by hand with `gui-sweep` |
 | Linux x86_64 GPU-assisted validation (`gpu-av`: the debug build, then the goldens of `scripts/linux/gpu-av-goldens.txt` on llvmpipe, GPU-AV on; monthly every GPU test, those of `gpu-av-culling-tests.txt` without descriptor checks) | `linux-x64.yml` | Sundays 03:17 UTC and the 2nd of a month 03:47 UTC, or by hand with `gpu-av` or `gpu-av-all`; skips the lane's push jobs |
 | Windows x64 ([below](#the-windows-x64-lane)) | `windows-x64.yml` → the hub's `container-ci-windows.yml` | nightly, on request or by hand |
 | Linux ARM64 (no docs site: the docs steps need `runner == 'ubuntu-26.04'`) | `linux-arm64.yml` → `reusable-linux.yml` | on request or by hand |
@@ -67,18 +68,23 @@ hand. Linux x64 skips a docs-only commit through `paths-ignore` (`'**.md'`, `doc
 
 ## The release
 
-Every push to `main` releases `VERSION.txt`'s version once every lane is green
+Every push to `main` releases `VERSION.txt`'s version
 ([the hub's release](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/branch-and-release-strategy.md#the-release)).
+It publishes the files that a green candidate of the same commit built on `develop`
+([how](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/release-build-once.md)). Without a candidate
+it runs every lane first.
 `release.yml` calls the hub's
 [`release-publish.yml`](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/branch-and-release-strategy.md#the-reusable-release-workflow)
 twice: the version check before the lanes, and the job that collects every lane's packages with the
 hub's `collect-release-assets.sh` and tags. Its `collect:` block holds this repo's options. Raise
-`VERSION.txt` and give it a `CHANGELOG.md` section first. Prove the release on `develop` without
-publishing:
+`VERSION.txt` and give it a `CHANGELOG.md` section first. Then build the candidate:
 
 ```bash
-gh workflow run release.yml --ref develop -f dry-run=true
+gh workflow run release.yml --ref develop -f candidate=true
 ```
+
+When it is green, the owner moves `main` to exactly that commit by fast-forward. The candidate publishes the
+docs site. Only the lanes build it. `-f dry-run=true` runs the same lanes and keeps nothing for `main`.
 
 ## The job bodies are the hub's, at `@develop`
 
@@ -106,11 +112,12 @@ builds, so each architecture runs six jobs. Tier 1 runs `clang-tests` and `gcc`
 ([§ Tiers](#tiers)):
 
 - `clang-tests`: the clang debug build and ctest. The GPU suites run on llvmpipe under Xvfb
-  (`run-ctest.sh --virtual-display`), two tests at a time, where a skipped GPU test fails the run and so does a test that
-  logs `SYNC-HAZARD` or `VUID-` (the hub's `--fail-on-log-pattern`). The GUI input sweep is left out. It is also the only build
-  of `Src/KomputePlayground` ([below](#rust-and-kompute-in-the-linux-jobs)).
-- `gcc`: the GCC build, its CPU tests and coverage (Codecov's `gcc` flag). In tier 1:
-  GCC refuses module setups that clang accepts.
+  (`run-ctest.sh --virtual-display`), four tests at a time and two in the full round. A skipped GPU test
+  fails the run, and so does one that logs `SYNC-HAZARD` or `VUID-` (the hub's `--fail-on-log-pattern`).
+  The GUI input sweep has its own job. This job alone builds `Src/KomputePlayground`
+  ([below](#rust-and-kompute-in-the-linux-jobs)).
+- `gcc`: the GCC build, its CPU tests and coverage (Codecov's `gcc` flag). Tier 1 runs the build
+  alone: GCC refuses module setups that clang accepts.
 - `sanitizers`: ASan, then TSan. The fuzz seeds run in the ASan ctest. It empties the compiler-cache directory
   between the halves, so `X64-clang-asan` and `X64-clang-tsan` stay apart.
 - `static-analysis`: the clang-format check (`run-static-analysis-format.sh --only-format-check`),
@@ -174,10 +181,9 @@ the same steps. A push runs the merged jobs, whose matrix is the single part `al
   (ten minutes at most), and the renderer timing and pixel comparisons in validation-only mode.
   A comparison exits 2 when it found nothing to check: a warning on a GPU-less runner, never a pass.
 - Every check after the build runs, and the lane fails if any did.
-- `-StageTests` leaves the Release commit suite in `dist/windows-x64-tests`. The hub's
-  `host-command` runs its GPU suites on lavapipe on the runner host after the container exits
-  (`Invoke-LavapipeTests.ps1`). It runs two at a time, in an estimated two to three hours. The step has
-  `KATAGLYPHIS_VULKAN_VALIDATION` set and the layer staged beside the suite.
+- `-StageTests` leaves the Release commit suite in `dist/windows-x64-tests`, which the hub uploads. The
+  `gpu-suites` job runs its GPU suites on lavapipe in three parts at once, each two tests at a time
+  (`Invoke-LavapipeTests.ps1 -Part`), with `KATAGLYPHIS_VULKAN_VALIDATION` set and the layer staged beside the suite.
 - The hub then installs the MSI, the MSIX and the setup on the runner. Each must pass `--check_resources`
   ([the check](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/windows-installed-package-check.md)).
 - The WebDAV credentials and `MSIX_CERT_PASSWORD` reach the container through the hub's
@@ -236,8 +242,9 @@ On `windows-11-arm` the commit suite runs whole, in two halves:
   `allowed_skips`, so a skipped test fails the run, named.
 - **GPU suites.** This repo's `gpu-suites` job checks the repo out, puts the staged shaders in it
   and runs the Release suite's GPU suites on lavapipe plus the source-reading `BuildIntegrity.*`
-  checks through `Invoke-LavapipeTests.ps1`. It is a job of its own because the hub's stops at 30
-  minutes. Keep fresh per-test JSON and stdout/stderr under the ignored `logs/lavapipe/`; the lane
+  checks through `Invoke-LavapipeTests.ps1`. It is separate because the hub's job stops at 30
+  minutes. Three parts run beside each other, as on x64. One job reached its limit of 150 minutes
+  after 274 of 597 tests. Keep fresh per-test JSON and stdout/stderr under the ignored `logs/lavapipe/`; the lane
   uploads them on failure with any Windows crash dump (only when one exists) and fails the upload
   when the evidence files are missing.
 - **Shader staging.** The cross build snapshots pinned OxidANT WGSL before compiling, clears mapped
@@ -342,8 +349,9 @@ generates the Doxygen XML, runs `scripts/linux/docs-build-web.sh`, which builds
 
 - The hub adds its `.htaccess` and 404 page, and a dead internal link or anchor fails the job
   (`verify_site_links.py`).
-- The upload runs on the nightly run of `develop` (`publish-on-schedule: true`) and on a push to
-  `main`, never on a pull request or a dispatch. The `SERVER`, `USERNAME` and `PW` secrets map onto
+- The nightly run of `develop` uploads it (`publish-on-schedule: true`). So does a release candidate, or any run
+  started by hand on `develop` or `main` (`publish-on-dispatch: true`). A push to `main` that runs the lanes does too.
+  Pull requests and other branches never upload. The `SERVER`, `USERNAME` and `PW` secrets map onto
   its `FTP_*`.
 - `release.yml` downloads every artifact of its run; the hub's collector skips both uploads of the
   site (`*-docs-site`, `docs-site-*`).

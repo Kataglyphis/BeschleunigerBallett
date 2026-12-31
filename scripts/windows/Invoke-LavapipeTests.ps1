@@ -18,6 +18,9 @@ param(
   # The GUI input sweep is excluded for time, as on Linux.
   [string]$Filter = 'GoldenRender.*:Integration.*:-GoldenRender.GuiInputSweepNeverCrashesOrLosesTheDevice',
   [string]$ToolDir = (Join-Path ($env:RUNNER_TEMP ?? [IO.Path]::GetTempPath()) 'lavapipe'),
+  # Which of -Parts equal shares to run, so several jobs can split the suite.
+  [int]$Part = 1,
+  [ValidateRange(1, 64)][int]$Parts = 1,
   # Twice ctest's limit on Linux: the longest path-traced golden took 734 s on all four threads, and a pair halves them.
   [int]$TimeoutSeconds = 3000,
   [ValidateRange(1, 8)][int]$Jobs = 2
@@ -49,6 +52,12 @@ function Get-TestName([string[]]$Listing) {
     if ($text -match '^(\S+)\.$') { $suiteName = $Matches[1]; continue }
     if ($text -match '^\s+(\S+)$' -and $suiteName -and -not $Matches[1].StartsWith('DISABLED_')) { "$suiteName.$($Matches[1])" }
   }
+}
+
+function Select-TestPart([string[]]$Tests, [int]$Part, [int]$Parts) {
+  # Every n-th test: the slow ones stand side by side in the listing.
+  if ($Part -lt 1 -or $Part -gt $Parts) { throw "-Part $Part is not one of $Parts" }
+  for ($index = $Part - 1; $index -lt $Tests.Count; $index += $Parts) { $Tests[$index] }
 }
 
 function Restore-EnvironmentVariable([string]$Name, [AllowNull()][string]$Value) {
@@ -241,6 +250,10 @@ $listing = @(& $suitePath --gtest_list_tests "--gtest_filter=$Filter" 2>&1 | For
 if ($LASTEXITCODE -ne 0) { $listing | Write-Host; throw "listing the tests exited $LASTEXITCODE" }
 $tests = @(Get-TestName -Listing $listing)
 if ($tests.Count -eq 0) { throw "-Filter $Filter selects no test" }
+$listed = $tests.Count
+$tests = @(Select-TestPart -Tests $tests -Part $Part -Parts $Parts)
+Write-Host "part $Part of ${Parts}: $($tests.Count) of $listed tests"
+if ($tests.Count -eq 0) { throw "part $Part of $Parts holds no test" }
 
 # A fresh ignored run directory prevents stale JSON from making a later invocation look green.
 $runName = '{0}-{1}-{2}' -f (Get-Date -AsUTC -Format 'yyyyMMddTHHmmssZ'), $PID, [guid]::NewGuid().ToString('N')

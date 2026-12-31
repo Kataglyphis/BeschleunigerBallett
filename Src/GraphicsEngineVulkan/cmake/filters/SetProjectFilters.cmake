@@ -3,7 +3,8 @@ kataglyphis_append_prefixed_files(
   GUI_FILTER
   "${PROJECT_SRC_DIR}gui/"
   GUI.cpp
-  GUI.ixx)
+  GUI.ixx
+)
 
 kataglyphis_append_prefixed_files(
   RENDERER_FILTER
@@ -18,13 +19,15 @@ kataglyphis_append_prefixed_files(
   Rasterizer.ixx
   PostStage.cpp
   PostStage.ixx
-  CommandBufferManager.cpp)
+  CommandBufferManager.cpp
+)
 kataglyphis_append_prefixed_files(RENDERER_FILTER "${PROJECT_INCLUDE_DIR}renderer/" GlobalUBO.hpp)
 kataglyphis_append_prefixed_files(
   RENDERER_FILTER
   "${PROJECT_SRC_DIR}renderer/"
   GUIRendererSharedVars.ixx
-  RenderSettings.ixx)
+  RenderSettings.ixx
+)
 kataglyphis_append_prefixed_files(RENDERER_FILTER "${PROJECT_INCLUDE_DIR}renderer/" SceneUBO.hpp)
 
 kataglyphis_append_prefixed_files(
@@ -33,7 +36,8 @@ kataglyphis_append_prefixed_files(
   PushConstantPathTracing.ixx
   PushConstantPost.ixx
   PushConstantRasterizer.ixx
-  PushConstantRayTracing.ixx)
+  PushConstantRayTracing.ixx
+)
 
 kataglyphis_append_prefixed_files(AS_FILTER "${PROJECT_SRC_DIR}renderer/accelerationStructures/" ASManager.ixx)
 kataglyphis_append_prefixed_files(AS_FILTER "${PROJECT_SRC_DIR}renderer/accelerationStructures/" ASManager.cpp)
@@ -51,14 +55,16 @@ kataglyphis_append_prefixed_files(
   VulkanImage.cpp
   VulkanImageView.cpp
   VulkanInstance.cpp
-  VulkanSwapChain.cpp)
+  VulkanSwapChain.cpp
+)
 kataglyphis_append_prefixed_files(
   VULKAN_BASE_FILTER
   "${PROJECT_SRC_DIR}vulkan_base/"
   DescriptorSetGroup.ixx
   PipelineBuilder.ixx
   ShaderHelper.ixx
-  VulkanDebug.ixx)
+  VulkanDebug.ixx
+)
 
 kataglyphis_append_prefixed_files(
   SCENE_FILTER
@@ -70,33 +76,38 @@ kataglyphis_append_prefixed_files(
   SceneConfig.cpp
   Texture.cpp
   Vertex.cpp
-  Camera.ixx)
+  Camera.ixx
+)
 kataglyphis_append_prefixed_files(SCENE_FILTER "${PROJECT_SRC_DIR}scene/" Vertex.ixx)
 kataglyphis_append_prefixed_files(
   SCENE_FILTER
   "${PROJECT_SRC_DIR}scene/"
   SceneConfig.ixx
   GUISceneSharedVars.ixx
-  ObjectDescription.ixx)
+  ObjectDescription.ixx
+)
 kataglyphis_append_prefixed_files(SCENE_FILTER "${PROJECT_INCLUDE_DIR}scene/" Texture.hpp)
 
 kataglyphis_append_prefixed_files(
   WINDOW_FILTER
   "${PROJECT_SRC_DIR}window/"
   Window.cpp
-  Window.ixx)
+  Window.ixx
+)
 
 kataglyphis_append_prefixed_files(
   UTIL_FILTER
   "${PROJECT_SRC_DIR}util/"
   File.ixx
-  File.module.cpp)
+  File.module.cpp
+)
 
 kataglyphis_append_prefixed_files(
   APP_FILTER
   "${PROJECT_SRC_DIR}app/"
   App.cpp
-  App.ixx)
+  App.ixx
+)
 
 kataglyphis_append_prefixed_files(
   COMMON_FILTER
@@ -105,12 +116,14 @@ kataglyphis_append_prefixed_files(
   FormatHelper.hpp
   Globals.hpp
   MemoryHelper.hpp
-  Utilities.hpp)
+  Utilities.hpp
+)
 
 kataglyphis_append_prefixed_files(
   MEMORY_FILTER
   "${PROJECT_SRC_DIR}memory/"
   Allocator.ixx
-  Allocator.cpp)
+  Allocator.cpp
+)
 
 kataglyphis_append_prefixed_files(MAIN_FILTER "${PROJECT_SRC_DIR}" Main.cpp)

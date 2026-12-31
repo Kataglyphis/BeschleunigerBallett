@@ -5,23 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Every push to `main` releases `v<VERSION.txt's version>` once every lane is green (`release.yml`),
+Every push to `main` releases `v<VERSION.txt's version>` from a green build of that commit (`release.yml`),
 with this file's `## [<version>]` section as the release notes, so before a merge raise
 `VERSION.txt` and turn `## [Unreleased]` into that section. The notes of v1.4.2 and earlier are on
 the GitHub releases themselves.
 
 ## [Unreleased]
 
-### Fixed (2026-12-26, Windows' GPU tests)
+### Fixed (2026-12-26, one name for a model on Windows)
 
 - **The model library names its files with forward slashes on every system.** A scan or a drop on Windows gave
   `Models\GltfTest\card.gltf` where the default model and the override say `Models/...`. A path with backslashes still finds
   its row, and saved views keep their file names.
-- The test of the click that picks a part sets its own view. A Release build starts level under the test scene's slab, where
-  the click meets nothing. No Linux lane runs these tests in Release.
-- **`Invoke-LavapipeTests.ps1` runs two tests at a time**, as Linux does, since one at a time no longer fits the job. Tests that
-  need the focus or the cursor run alone. The Windows x64 job may take 350 minutes, the arm64 GPU job 300
-  ([GPU golden tests](docs/source/gpu-golden-testing.md#windows-ci-runs-them-on-lavapipe)).
+- A Debug build's gap behind every GPU allocation is 513 bytes, not 257: glass made a material longer than the old gap.
+
+### Changed (2026-12-26, Windows' GPU tests run in pairs)
+
+- `Invoke-LavapipeTests.ps1` runs two tests at a time in each of the three jobs, as Linux does. Tests that need the focus or
+  the cursor run alone ([GPU golden tests](docs/source/gpu-golden-testing.md#windows-ci-runs-them-on-lavapipe)).
+
+### Added (2026-12-26, glass that light goes through)
+
+- **Glass, frosted panes, coloured bodies and soap films look as their glTF files say**, in all four modes:
+  `KHR_materials_transmission`, `KHR_materials_volume` and `KHR_materials_iridescence`. The numbers of the extensions are
+  read, their textures are not. OxidANT's shaders hold the rules for both renderers.
+- Raster draws glass after the sky, over a picture of what lies behind it. The picture is there only while the scene has
+  glass. Of two panes behind one another raster shows the nearer one. The ray tracer and the path tracer follow the light
+  through both, bend it and let a body absorb it.
+- A material without these extensions looks as before.
 
 ### Added (2026-12-26, reflections and bent normals)
 
@@ -32,6 +43,82 @@ the GitHub releases themselves.
   A Raspberry Pi 5 has no texture left for it, so the row is grey there.
 - Both are off by default and saved with the user's defaults. OxidANT holds the maths for both renderers
   ([Post Processing](docs/source/post-processing.md#reflections)).
+
+## [1.9.0] - 2026-12-29
+
+### Fixed (2026-12-29, the tests on Windows arm64)
+
+- The staged tests carry `Cousine-Regular.ttf`. `AFontInAFolderTheCodePageCannotHoldLoads` copies it and failed on
+  windows-11-arm, where no source tree lies beside the tests. The packages always had the font.
+- They carry `Roboto-Medium.ttf` too, the editor's own font. Without it the editor drew a wider one, so the menu bar had no
+  room for the renderer switch and the inspector grew longer. Two editor tests failed on that.
+- The GPU suites run in three jobs beside each other, as on x64. One job reached its limit of 150 minutes after 274 of
+  597 tests.
+
+### Changed (2026-12-29, a release is built once)
+
+- `release.yml` with `candidate=true` builds a release on `develop` and keeps its files. `main` then publishes them for
+  exactly that commit instead of running every lane again ([how](docs/source/ci.md#the-release)).
+- The candidate publishes the docs site, because `main` no longer builds it.
+
+### Fixed (2026-12-28, the nightly run)
+
+- The full round runs two GPU tests at a time again; pull requests stay at four. Path tracing fills the runner's four
+  cores alone: with four at a time the suite took 8726 s instead of 5909 s, and five tests ran into their limit of 1500 s.
+- The docs' link check leaves out the generated API pages. All their links are of the two kinds it skips, yet it read
+  1409 pages a second time. That took more than 16 GB of memory, so the runner was lost; now it takes 0.7 GB and 10 s.
+
+### Changed (2026-12-28, the shaders say that their positions are invariant)
+
+- Three vertex outputs carry `[vk::invariant]`. slangc 2026.24.2 honours it, so the hub's pass over the SPIR-V can go
+  once the image ships that compiler. slangc 2026.23.1 ignores it with a warning, and the pass still sets it.
+
+### Fixed (2026-12-27, the GPU suites on Windows)
+
+- They run in three jobs beside each other, after the build. In one job with it they ran into its limit of four hours.
+- `AStartViewWaitsForItsSceneAndAnUnreadableFileIsReported` takes a model's path with Windows' separators too.
+- The jobs put the compiled shaders where `SharedSlangKernelsMeetTheirVectors` reads them, as the arm64 lane does.
+- The jobs fetch the scenes and the sky as a configure does; `AnHdrSurfaceShowsTheSameFrameWithRoomAboveWhite` graded the
+  procedural sky. `AClickPicksAPartAndItsHandlesMoveTheModel` places its camera, as a Release build starts at another view.
+
+### 2026-12-27 — Four tests at a time
+
+- The Linux tests run four at a time instead of two, one per core of the runner. On four cores of a Ryzen 9 9950X the 1428
+  tests of tier 1 took 956 s instead of 1432 s. One rendering thread per test instead of two made no difference.
+
+### Changed (2026-12-27, gersemi formats the CMake files)
+
+- cmake-format is gone here: it has no maintainer, and every repository of the family uses gersemi. The CMake files are laid
+  out anew and do the same.
+- The ANTfrastructure pin moves on, so the shared pre-commit hook runs gersemi too.
+
+### Fixed (2026-12-27, the release build)
+
+- The optimized Linux builds compile again: the list of graphics cards uses `std::format` instead of `std::snprintf`,
+  which no module interface may name there. A test now looks for it.
+
+### Fixed (2026-12-27, the riscv64 and the Windows build)
+
+- The ANTfrastructure pin moves on. The riscv64 build now uses the image's own clang 23, as x64 does; Ubuntu's clang 22
+  refused three test files that order a `std::pair`.
+- The Windows build takes slangc's version and hash from one file, so it downloads it again. slangc stays at 2026.23.1,
+  which wrote the checked-in shaders.
+
+### 2026-12-27 — The same badges as every repository
+
+- The badges follow the hub's one set: the same names in the same order in every repository, and the rest behind
+  `All workflows`. A badge turns red only for a run on the default branch.
+
+### 2026-12-27 — A release page says which file you need
+
+- The page of a release opens with a table of the downloads, as OmniAccelerANT's does.
+
+### Changed (2026-12-26, quick tests on a pull request, all tests every night)
+
+- A pull request and a push to `develop` leave out the slow tests that `scripts/nightly-tests.txt` names. The nightly run
+  and a release run every test, and now the GUI input sweep too, which ran once a week.
+- GCC builds on a pull request; its tests and coverage run at night.
+- A push to `develop` skips its Linux x64 build when the merged pull request was green with exactly the same files.
 
 ### Fixed (2026-12-26, the monthly GPU-AV run and the culling tests)
 
@@ -45,6 +132,11 @@ the GitHub releases themselves.
   `gpu-av-all`. The weekly run covers only a short list.
 - Two checks of the validation layer are off in both runs: llvmpipe crashes in the code that they add to our shaders since
   the CI image's last update ([GPU validation](docs/source/gpu-validation.md)).
+
+### Changed (2026-12-27, hub pin)
+
+- ANTfrastructure moves to the commit where the riscv64 module scan sees the vector baseline, so the riscv64 build
+  gets past its first module again.
 
 ### Added (2026-12-25, licences of the C and C++ runtime in the Linux packages)
 
@@ -81,16 +173,6 @@ the GitHub releases themselves.
   default and saved with the user's defaults. Without a glowing surface nothing changes.
 - OxidANT weighs and draws the triangles for both renderers ([Path Tracing](docs/source/path-tracing.md#light-from-glowing-surfaces)).
 - The pin brings the WebGPU renderer's traced shadows and ambient occlusion on the deferred path.
-
-### Added (2026-12-26, glass that light goes through)
-
-- **Glass, frosted panes, coloured bodies and soap films look as their glTF files say**, in all four modes:
-  `KHR_materials_transmission`, `KHR_materials_volume` and `KHR_materials_iridescence`. The numbers of the extensions are
-  read, their textures are not. OxidANT's shaders hold the rules for both renderers.
-- Raster draws glass after the sky, over a picture of what lies behind it. The picture is there only while the scene has
-  glass. Of two panes behind one another raster shows the nearer one. The ray tracer and the path tracer follow the light
-  through both, bend it and let a body absorb it.
-- A material without these extensions looks as before.
 
 ### Fixed (2026-12-25, relief that was upside down)
 
@@ -290,7 +372,7 @@ the GitHub releases themselves.
 - The docs said a stored ETC2 or ASTC KTX2 is refused. It loads since OxidANT decodes both, and a test now shows it for
   five formats.
 - **GPU-assisted validation now sees a read one past a mesh's last material.** A Debug build leaves a gap behind every
-  allocation. Before, such a read fell in the next buffer and only a golden's pixels could show it. The gap is 513 bytes:
+  allocation. Before, such a read fell in the next buffer and only a golden's pixels could show it. The gap is 257 bytes:
   at 256, VMA kept some free ranges apart for good and aborted at the end as if memory had leaked.
 - **The chip in the scene's corner shows a load in flight**, as OxidANT's does: the scene's name, the stage and a moving
   bar. Both it and the status bar now say `uploading` before the upload, which a load waits two frames for.

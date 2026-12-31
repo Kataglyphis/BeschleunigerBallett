@@ -3,11 +3,7 @@ include(${CMAKE_SOURCE_DIR}/Test/cmake/CommonTestBuild.cmake)
 set(COMMIT_TEST_SUITE commitTestSuite)
 
 # CONFIGURE_DEPENDS: build trees persist between container builds, so a new test file would never be globbed.
-file(
-  GLOB
-  RENDERER_COMMIT_TEST_FILTER
-  CONFIGURE_DEPENDS
-  "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp")
+file(GLOB RENDERER_COMMIT_TEST_FILTER CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp")
 
 if(MYPROJECT_CMAKE_DEBUG_LOG)
   message(STATUS "Render commit test filter is: ${RENDERER_COMMIT_TEST_FILTER}")
@@ -38,8 +34,10 @@ add_executable(${COMMIT_TEST_SUITE})
 kataglyphis_configure_common_test_target(${COMMIT_TEST_SUITE})
 
 # Only add test sources - NOT VulkanEngineCore sources
-target_sources(${COMMIT_TEST_SUITE} PRIVATE ${RENDERER_COMMIT_TEST_FILTER}
-                                            $<TARGET_OBJECTS:commitTestSuiteRendererImporters>)
+target_sources(
+  ${COMMIT_TEST_SUITE}
+  PRIVATE ${RENDERER_COMMIT_TEST_FILTER} $<TARGET_OBJECTS:commitTestSuiteRendererImporters>
+)
 kataglyphis_add_imgui_test_sources(${COMMIT_TEST_SUITE})
 
 # VulkanEngineCore brings the libraries, includes and module BMIs.

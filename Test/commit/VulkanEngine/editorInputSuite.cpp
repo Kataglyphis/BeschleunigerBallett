@@ -1357,7 +1357,10 @@ TEST(Integration, AStartViewWaitsForItsSceneAndAnUnreadableFileIsReported)
     engine.settings.scene.model_reload_requested = true;
     engine.frame();
     engine.waitForModel();
-    ASSERT_EQ(engine.scene->getLoadedModelPath(), CARD_MODEL);
+    // A library row comes from a scan, with Windows' separators there.
+    ASSERT_EQ(
+      sceneConfig::modelIndexOf(std::array<std::string, 1>{ CARD_MODEL }, engine.scene->getLoadedModelPath()), 0)
+      << "loaded " << engine.scene->getLoadedModelPath();
     EXPECT_NE(engine.camera->get_camera_position(), eye) << "the start view showed twice";
     EXPECT_TRUE(engine.feedback.savedViews.empty());
 
@@ -1694,7 +1697,7 @@ TEST(Integration, AClickPicksAPartAndItsHandlesMoveTheModel)
         engine.renderer->drawFrame(engine.settings, engine.feedback);
     });
     ASSERT_FALSE(engine.scene->pickedPart().has_value());
-    // Release starts level, 2 m over the rig's floor and under its slab, where the centre meets nothing: look down.
+    // A Release build starts level at Sponza's eye height, where the view's middle passes between ground and slab.
     engine.camera->set_camera_position(glm::vec3(0.0F, 6.0F, 26.0F));
     engine.camera->set_orientation(-90.0F, -10.0F);
 
@@ -1702,7 +1705,7 @@ TEST(Integration, AClickPicksAPartAndItsHandlesMoveTheModel)
     input.click(centre);
     input.frames(1);
     const std::optional<Kataglyphis::PickedPart> picked = engine.scene->pickedPart();
-    ASSERT_TRUE(picked.has_value()) << "the view looks down at the rig's floor, yet the click met nothing";
+    ASSERT_TRUE(picked.has_value()) << "the camera looks at the rig, yet the click met nothing";
     EXPECT_LT(picked->part, engine.scene->getMeshCount(0));
 
     // The handles sit on the picked box's middle; its y arrow runs up the screen from there.

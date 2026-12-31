@@ -1,11 +1,10 @@
 module;
 
 #include <algorithm>
-#include <array>
 #include <cctype>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
+#include <format>
 #include <optional>
 #include <span>
 #include <string>
@@ -136,15 +135,7 @@ inline auto adapterEntryLabel(std::string_view label) -> std::string { return st
 inline auto pciBusId(const vk::PhysicalDevicePCIBusInfoPropertiesEXT &pci) -> std::string
 {
     if (pci.pciBus == 0U && pci.pciDevice == 0U) { return {}; }
-    std::array<char, 48> text{};
-    std::snprintf(text.data(),
-      text.size(),
-      "%04x:%02x:%02x.%u",
-      static_cast<unsigned>(pci.pciDomain),
-      static_cast<unsigned>(pci.pciBus),
-      static_cast<unsigned>(pci.pciDevice),
-      static_cast<unsigned>(pci.pciFunction));
-    return text.data();
+    return std::format("{:04x}:{:02x}:{:02x}.{}", pci.pciDomain, pci.pciBus, pci.pciDevice, pci.pciFunction);
 }
 
 // The command line's --adapter over KATAGLYPHIS_ADAPTER; a blank one names nothing.

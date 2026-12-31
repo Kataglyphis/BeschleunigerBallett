@@ -11,7 +11,7 @@ on:
       - 'docs/**'
   pull_request:
     branches: [main, develop]
-  # Too slow for a push (docs/source/gpu-golden-testing.md): weekly the GUI input sweep and the GPU-AV goldens, monthly every GPU test under GPU-AV.
+  # Too slow for the nightly run (docs/source/gpu-golden-testing.md): weekly its goldens under GPU-AV, monthly every GPU test under GPU-AV.
   schedule:
     - cron: '17 3 * * 0'
     - cron: '47 3 2 * *'
@@ -23,7 +23,7 @@ on:
         type: boolean
         default: false
       gui-sweep:
-        description: Run only the GUI input sweep, as the weekly schedule does
+        description: Run only the GUI input sweep
         type: boolean
         default: false
       gpu-av:
@@ -45,8 +45,17 @@ permissions:
   contents: read
 
 jobs:
+  # A merge that holds exactly what its green pull request tested builds nothing again (hub save-runner-time.md).
+  green-tree:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    permissions:
+      contents: read
+      actions: read
+    uses: Kataglyphis/ANTfrastructure/.github/workflows/green-tree-gate.yml@develop
+
   build-x64:
-    if: ${{ github.event.schedule != '17 3 * * 0' && github.event.schedule != '47 3 2 * *' && !inputs.gui-sweep && !inputs.gpu-av && !inputs.gpu-av-all }}
+    needs: green-tree
+    if: ${{ !cancelled() && needs.green-tree.outputs.run != 'false' && github.event.schedule != '17 3 * * 0' && github.event.schedule != '47 3 2 * *' && !inputs.gui-sweep && !inputs.gpu-av && !inputs.gpu-av-all }}
     uses: ./.github/workflows/reusable-linux.yml
     # No timeout-minutes: GitHub rejects it on a job that calls a reusable workflow.
     permissions:
@@ -74,6 +83,8 @@ jobs:
       publish-timeout-minutes: 90
       # The nightly run is develop's publish now that a develop push builds no site.
       publish-on-schedule: true
+      # A release candidate runs by hand, and main builds no site after it.
+      publish-on-dispatch: true
     secrets:
       FTP_SERVER: ${{ secrets.SERVER }}
       FTP_USERNAME: ${{ secrets.USERNAME }}
@@ -83,7 +94,7 @@ jobs:
   clean-host-x64:
     name: Packages on a clean Ubuntu 26.04 (x64)
     needs: build-x64
-    if: ${{ github.event_name != 'pull_request' && (github.event_name != 'push' || github.ref == 'refs/heads/main') }}
+    if: ${{ !cancelled() && needs.build-x64.result == 'success' && github.event_name != 'pull_request' && (github.event_name != 'push' || github.ref == 'refs/heads/main') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
@@ -99,10 +110,10 @@ jobs:
           appimage: '*.AppImage'
           appimage-command: '"$APPIMAGE" --version && cd "$(mktemp -d)" && "$APPIMAGE" --check_resources'
 
-  # The one test no push runs (docs/source/gpu-golden-testing.md): llvmpipe under Xvfb with sync validation, as clang-tests.
+  # The slowest test, beside the full round (docs/source/gpu-golden-testing.md): llvmpipe under Xvfb with sync validation, as clang-tests.
   gui-sweep:
     name: GUI input sweep (llvmpipe)
-    if: ${{ github.event.schedule == '17 3 * * 0' || inputs.gui-sweep }}
+    if: ${{ inputs.gui-sweep || (!inputs.gpu-av && !inputs.gpu-av-all && github.event.schedule != '17 3 * * 0' && github.event.schedule != '47 3 2 * *' && github.event_name != 'pull_request' && (github.event_name != 'push' || github.ref == 'refs/heads/main')) }}
     runs-on: ubuntu-26.04
     # A debug build like clang-tests', then the sweep: 22 min in all, 862 s of sweep, on its first run (43948778560).
     timeout-minutes: 120
@@ -195,7 +206,7 @@ jobs:
             --timeout 3600 --no-tests=error
           log-file: output.log
 
-      # The sweep has a weekly job of its own. Two tests at a time, as clang-tests runs them on this runner.
+      # The sweep has a job of its own beside the full round. Two tests at a time, as clang-tests runs them on this runner.
       - name: Run every GPU test under GPU-AV
         if: ${{ github.event.schedule == '47 3 2 * *' || inputs.gpu-av-all }}
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
