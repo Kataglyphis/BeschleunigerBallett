@@ -1,3 +1,5 @@
+import ray_traversal;
+
 // Ray-tracing-only types, kept out of scene_types.slang so raster shaders never import them.
 
 // HitPayload::flags: what rgen asks of the hit, then what the hit says of the surface.
@@ -24,7 +26,15 @@ struct HitPayload
     float3 onward_origin;
     float3 onward_direction;
     float3 onward_left;
+    // On the way in what absorbs before the hit, then GlassWay's.
     float3 onward_absorption;
+};
+
+// The shadow ray's between rchit and shadow_rchit or shadow_rmiss: the hit goes back whole, for only light_left knows its light.
+struct ShadowPayload
+{
+    RayHit hit;
+    bool found;
 };
 
 // Push constants for the ray tracing pass.

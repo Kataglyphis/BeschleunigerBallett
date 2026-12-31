@@ -93,6 +93,7 @@ void renderEveryMode(EngineHarness &engine)
     renderer_vars.bloom_strength = 0.5F;
     renderer_vars.ssao_strength = 0.5F;
     renderer_vars.auto_exposure = true;
+    addEmitter(engine.settings.particles, Kataglyphis::VulkanRendererInternals::ParticleEmitter{});
     engine.render_frames(WARMUP_FRAMES);
     renderer_vars.rasterizationMode = RasterizationMode::Deferred;
     renderer_vars.bent_normals = true;

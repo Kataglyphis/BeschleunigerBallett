@@ -16,6 +16,7 @@ module;
 
 #include "app/EditorFrame.hpp"
 #include "common/SavedViews.hpp"
+#include "renderer/Particles.hpp"
 
 module kataglyphis.vulkan.app;
 
@@ -110,6 +111,7 @@ auto Kataglyphis::App::run(const AppOptions &options) -> AppOutcome
         // After the editor, so a clip picked or a time dragged this frame is what plays on.
         settings.scene.animation =
           Kataglyphis::advancedClock(settings.scene.animation, feedback.animationClips, delta_time);
+        Kataglyphis::VulkanRendererInternals::advanceParticles(settings.particles, delta_time);
 
         // Then update Scene/Renderer state with the NEW settings
         vulkan_renderer.updateStateDueToUserInput(settings, feedback);

@@ -166,15 +166,17 @@ New in both:
 - [ ] `Shared` **The rest of the KHR_materials extensions** (L, plan N10; ior, specular, clearcoat, sheen, anisotropy,
   transmission, volume and iridescence are in). Open: dispersion, and the textures of all of them, which need slots of
   their own in the texture budget; a coat's normal map is one of these. Of two panes
-  behind one another raster shows the nearer alone, and glass casts a whole shadow in every mode.
+  behind one another raster shows the nearer alone, and glass casts a whole shadow in raster and in the
+  deferred path's traced shadows. On the RX 9070 XT, time the ray tracer with and without glass: its shadow ray's payload
+  went from one bool to a whole hit.
 - [ ] `Shared` **Editor scene tools: the inspectors and the outline** (L, plan N11). Picking, the handles and undo
   are in. Left: an inspector for the picked part's material and one for the lights; an outline in place of the box.
 - [ ] `C++` **Look at "Sample glowing surfaces" on a real GPU** (S). Time the path tracer with the switch on and off in a scene
   with many lamps, by hardware rays and by the compute BVH: each surface casts one more shadow ray.
 - [ ] `C++` **Look at the traced shadows and AO on a real GPU** (S). Only llvmpipe has run them. Measure the
   `TracedOcclusion` scope against `Shadow` and `Ssao`, and look at a moving camera and a playing clip.
-- [b] `Shared` **GPU particles** (XL, plan N16; parked behind the P2 work). The Rust half first, as the
-  roadmap's compute-playground row.
+- [ ] `Shared` **Look at the GPU particles on a real GPU** (S). Only llvmpipe has run them in the C++ engine. Measure the
+  `Particles` scope with four full budgets, and look at sparks and smoke from close by.
 - [b] `C++` **`GltfLoader`'s index views back to `std::span` members** (S; **waits for ANTfrastructure
   CON281**). GCC 16.2 crashed on two `std::span<const unsigned int>` data members (f7e9c7fc keeps a pointer
   and a count). Restore the span members once the image's GCC compiles them, checked first under a 4 GB

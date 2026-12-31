@@ -45,9 +45,10 @@ struct ComputeCameraRays : ICameraRays
         TracedSegment segment = { leg.origin, leg.from, leg.direction, leg.reach, leg.cone, MEETS_SEEN_BLENDS };
         BvhRays rays;
         RayHit hit;
-        if (!rays.closest_hit(segment, hit))
+        if (!rays.meets(segment, false, hit))
             return {};
-        return lit_hit(rays, sceneUBO, traced_surface(hit, leg.direction, leg.cone), leg, hit.distance, at);
+        SceneShadows<BvhRays> shadows;
+        return lit_hit(shadows, sceneUBO, traced_surface(hit, leg.direction, leg.cone), leg, hit.distance, at);
     }
 };
 

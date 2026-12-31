@@ -250,7 +250,7 @@ The Slang modules under `common/` that entry points import and never emit direct
   whether a triangle's alpha lets the ray through. OxidANT's `bvh_traverse.slang` implements it over WebGPU's storage
   buffers, `bvh_rays.slang` over this engine's. Both.
 - `Resources/ShadersSlang/common/ray_traversal.slang` — what the traced shaders ask of a scene's rays: `IRayTraversal`'s
-  `closest_hit` and `any_hit`, and the `RayHit` they return. Shading code calls the interface, so it is written once for
+  `meets`, for the closest hit or the first one found, and the `RayHit` it returns. Shading code calls the interface, so it is written once for
   both `ray_queries.slang` and `bvh_rays.slang`. Spirv only.
 - `third_party/OxidANT/shaders/common/blend_chance.slang` — which BLEND surfaces a ray meets: `blend_choice` draws a
   path ray's choice, `passes_blend` applies one to a triangle, and `behind_blend` is where a ray goes on
@@ -263,8 +263,8 @@ The Slang modules under `common/` that entry points import and never emit direct
 - `Resources/ShadersSlang/common/bvh_rays.slang` — `IRayTraversal` over `bvh_walk`, for a device without ray tracing
   ([Path Tracing](path-tracing.md#without-ray-tracing-hardware)). Spirv only.
 - `Resources/ShadersSlang/common/traced_hit.slang` — this engine's ray-traced hit. `traced_surface` fetches a hit triangle's
-  vertices and material, its textures as wide as the ray's cone, for `raytrace.rchit.slang`, `ray_traced_bvh.slang` and `path_tracing.slang`. Spirv
-  only; `BuildIntegrity.TracedModesShareOneHitFetchAndOneIntegrator` keeps the callers on it.
+  vertices and material, its textures as wide as the ray's cone, for `raytrace.rchit.slang`, `ray_traced_bvh.slang` and `path_tracing.slang`. `SceneShadows`
+  tells the integrator's `light_left` whether a shadow ray met nothing, a solid surface or glass. Spirv only; `BuildIntegrity.TracedModesShareOneHitFetchAndOneIntegrator` keeps the callers on it.
 - `Resources/ShadersSlang/common/cascaded_shadow.slang` — this engine's map binding and
   `calc_cascaded_shadow` over OxidANT's `cascade_visibility.slang`. Spirv only:
   the raster and deferred lighting paths (`rasterizer.slang`, `deferred.slang`).

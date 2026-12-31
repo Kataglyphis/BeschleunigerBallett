@@ -183,6 +183,53 @@ TEST(GoldenRender, BothTraversalsTraceGlassOnMovedInstances)
     });
 }
 
+// Clear, frosted and thick glass between a sun with a disk and what it lights: one share of each colour, whoever walks the rays.
+TEST(GoldenRender, BothTraversalsTraceTheShadowsOfGlass)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto panes = write_gltf_variant(EMISSIVE_CARD_MODEL, "kataglyphis_traced_glass_shadows.gltf", [](auto &gltf) {
+        const auto pane = [](const std::array<double, 4> &color, double roughness, double thickness) {
+            nlohmann::json material;
+            material["pbrMetallicRoughness"] = {
+                { "baseColorFactor", color }, { "metallicFactor", 0.0 }, { "roughnessFactor", roughness }
+            };
+            material["extensions"]["KHR_materials_transmission"]["transmissionFactor"] = 1.0;
+            if (thickness > 0.0) {
+                material["extensions"]["KHR_materials_volume"] = { { "thicknessFactor", thickness },
+                    { "attenuationDistance", 0.5 },
+                    { "attenuationColor", { 0.9, 0.6, 0.3 } } };
+            }
+            return material;
+        };
+        const glm::vec3 across(1.0F, 0.0F, 0.0F);
+        const glm::vec3 up(0.0F, 1.0F, 0.0F);
+        make_card_scene(gltf,
+          { pane({ 0.9, 0.3, 0.2, 1.0 }, 0.0, 0.0),
+            pane({ 0.2, 0.8, 0.3, 1.0 }, 0.5, 0.0),
+            pane({ 1.0, 1.0, 1.0, 1.0 }, 0.0, 0.3),
+            pane({ 1.0, 1.0, 1.0, 1.0 }, 0.0, 0.3) },
+          { { 0U, card_node(glm::vec3(0.0F), across, up) },
+            { 1U, card_node(glm::vec3(0.6F, 0.1F, -0.3F), across, up) },
+            { 2U, card_node(glm::vec3(-0.6F, 0.1F, -0.6F), across, up) },
+            { 3U, card_node(glm::vec3(-0.6F, 0.1F, -0.9F), -across, up) } });
+        gltf["extensionsUsed"] = nlohmann::json::array({ "KHR_materials_transmission", "KHR_materials_volume" });
+    });
+    ASSERT_TRUE(panes.has_value()) << "could not write the panes";
+    const std::string panes_path = panes->string();
+    expect_the_same_frames("shadows of glass", SHADOW_RIG_MODEL, [&panes_path](EngineHarness &harness) {
+        harness.settings.scene.directional_light_angular_size = 2.0F;
+        const glm::mat4 lying = glm::rotate(glm::translate(glm::mat4(1.0F), glm::vec3(-3.0F, 3.0F, 10.0F)),
+          glm::radians(-80.0F),
+          glm::vec3(1.0F, 0.2F, 0.0F));
+        const glm::mat4 mirrored = glm::scale(lying, glm::vec3(-3.0F, 5.0F, 1.0F));
+        for (const glm::mat4 &placement : { panel_free_card_placement(), mirrored }) {
+            ASSERT_TRUE(harness.renderer->addModel(panes_path, placement).has_value()) << "adding the panes failed";
+        }
+        harness.render_frames(SETTLE_FRAMES);
+    });
+}
+
 // Lamps drawn by the scene's cells: the same places in the same order, or the two ways would draw other numbers.
 TEST(GoldenRender, BothTraversalsDrawTheSameLamps)
 {

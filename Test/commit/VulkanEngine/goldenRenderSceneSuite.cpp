@@ -1500,6 +1500,15 @@ TEST(GoldenRender, GuiInputSweepNeverCrashesOrLosesTheDevice)
         r.bent_normals = rng.ub();
         r.reflections = rng.ub();
         r.reflection_roughness = rng.uf(0.0F, 1.0F);
+        auto &particles = harness.settings.particles;
+        particles.count = static_cast<std::uint32_t>(rng.ui(0, static_cast<int>(particles.emitters.size())));
+        particles.seconds += static_cast<double>(rng.uf(0.0F, 0.5F));
+        for (auto &emitter : particles.emitters) {
+            emitter.rate = rng.uf(-10.0F, 1e5F);
+            emitter.budget = static_cast<std::uint32_t>(rng.ui(0, 1 << 14));
+            emitter.lit = rng.ub();
+            emitter.additive = rng.ub();
+        }
         r.occlusion_culling_enabled = rng.ub();
         r.lod_enabled = !r.lod_enabled;
         r.msaaMode = rng.ub() ? MsaaMode::Four : MsaaMode::Off;

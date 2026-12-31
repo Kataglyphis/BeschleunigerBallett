@@ -3,6 +3,7 @@
 #include "GpuTestGuard.hpp"
 #include "ScopedEnvVar.hpp"
 #include "ScopedValidationErrorCounter.hpp"
+#include "renderer/Particles.hpp"
 #include <gtest/gtest.h>
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -599,6 +600,16 @@ TEST(Integration, FeatureTargetsExistOnlyWhileTheirFeatureDraws)
       "the temporal mean", footprint.temporal.bytes, without_temporal.temporal.bytes, allocated_before, 16U);
     EXPECT_EQ(engine.renderer->deviceIdleWaitCount(), drains) << "an SSAO, clouds or temporal AA switch drained the "
                                                                  "device";
+
+    // The particles' buffers exist while the scene has an emitter.
+    EXPECT_EQ(engine.renderer->sceneTargetFootprint().particleBytes, 0U) << "particle buffers without an emitter";
+    ASSERT_TRUE(addEmitter(engine.settings.particles, Kataglyphis::VulkanRendererInternals::ParticleEmitter{}));
+    run_frames(engine, kSettle, "forward with particles");
+    EXPECT_GT(engine.renderer->sceneTargetFootprint().particleBytes, 0U);
+    engine.settings.particles.count = 0;
+    run_frames(engine, kSettle, "forward without particles");
+    EXPECT_EQ(engine.renderer->sceneTargetFootprint().particleBytes, 0U) << "their buffers outlived the last emitter";
+    EXPECT_EQ(engine.renderer->deviceIdleWaitCount(), drains) << "an emitter that came or went drained the device";
 
     // The lit levels, 8 B/px and a third more, and the nearest depths, 1 B/px, exist while a deferred frame mirrors.
     renderer_vars.rasterizationMode = RasterizationMode::Deferred;

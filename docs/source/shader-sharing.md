@@ -90,6 +90,8 @@ over the same two-float exposure buffer `post.slang` reads. `third_party/OxidANT
 entries the C++ engine compiles behind `post.slang`'s vertex, as `third_party/OxidANT/shaders/ssao/ssao.slang`'s occlusion and blur
 and `third_party/OxidANT/shaders/taa/taa.slang`'s four resolves.
 Two read the scene alone and two read it under its clouds. One of each pair reads MSAA samples.
+`third_party/OxidANT/shaders/particles/` holds the particles: the C++ engine dispatches the three kernels of `simulate.slang` as
+they are and draws `sprites.slang` from its `vs_vulkan_main` ([Particles](particles.md)).
 The four pyramid steps of `third_party/OxidANT/shaders/reflection_levels/reflection_levels.slang` run behind it too.
 `third_party/OxidANT/shaders/depth_resolve/depth_resolve.slang`'s fragment runs behind the same vertex while the forward
 path multisamples; its SPIR-V row is this repository's.
@@ -130,6 +132,8 @@ tonemap shader.
 | `Resources/ShadersSlang/motion/moved_mesh.slang` | spirv |
 | `third_party/OxidANT/shaders/occlusion_bbox/occlusion_bbox.slang` | wgsl |
 | `third_party/OxidANT/shaders/outline/outline.slang` | wgsl |
+| `third_party/OxidANT/shaders/particles/simulate.slang` | both |
+| `third_party/OxidANT/shaders/particles/sprites.slang` | both |
 | `Resources/ShadersSlang/path_tracing/denoise_show.slang` | spirv |
 | `Resources/ShadersSlang/path_tracing/path_tracing.slang` | spirv |
 | `Resources/ShadersSlang/path_tracing/path_tracing_bvh.slang` | spirv |
@@ -250,6 +254,7 @@ so a module that only its vector kernel imports still shows both targets.
 | `Resources/ShadersSlang/common/mesh_instances.slang` | spirv |
 | `third_party/OxidANT/shaders/common/motion_picture.slang` | both |
 | `third_party/OxidANT/shaders/common/noise.slang` | both |
+| `third_party/OxidANT/shaders/common/particles.slang` | both |
 | `third_party/OxidANT/shaders/common/path_estimator.slang` | both |
 | `third_party/OxidANT/shaders/common/path_integrator.slang` | both |
 | `third_party/OxidANT/shaders/common/photo_sky.slang` | both |
@@ -312,7 +317,7 @@ and `Vertex`.
 | `KHR_materials_unlit` | the flat material's `unlit` becomes `ObjMaterial::unlit`, honoured in all four shading paths (`rasterizer.slang`, `deferred.slang`, `raytrace.rchit.slang`, `path_tracing.slang`) | reads `material.unlit()` into `CpuMaterial::unlit` | Parity: both loaders and every shading path on both sides treat the extension identically. |
 | `occlusionTexture` + `occlusionStrength` | the flat material carries it as a linear slot with its strength and transform (`ObjMaterial::occlusionTextureID`, `occlusionStrength`, `occlusion_uv_transform_row0`/`_row1`, uv1 bit 4); `resolved_occlusion()` scales the ambient term only, in forward, in deferred (through the G-buffer's albedo alpha) and in `raytrace.rchit.slang` | reads `occlusion_texture()`/`occlusion_strength` into `CpuMaterial::occlusion_texture`/`occlusion_strength` | Parity: both take `gltf_material.slang`'s `material_occlusion()` and scale `ambient.slang`'s `sky_ambient()` by it; neither path tracer reads it, as both gather their indirect light. |
 | `KHR_materials_clearcoat`, `_sheen`, `_anisotropy` | the flat material's rows become `ObjMaterial::lobes` and `sheen`; `traced_hit.slang` and `rasterizer.slang` make them `surface_lighting.slang`'s `SurfaceLayers`. Deferred lights such a mesh as a plain one, then draws it again with forward's shader where it is in front | reads the three extensions into `CpuMaterial::layers`; deferred draws it again too | Parity: `layered_brdf.slang` shades them in all modes of both renderers. Neither reads the extensions' textures. |
-| `KHR_materials_transmission`, `_volume`, `_iridescence` | the flat material's rows become `ObjMaterial::glass`, `absorption` and `film`. Raster draws glass after the sky over a picture of what lies behind it (`SceneBehindStage`), the traced modes send the ray on | reads the three extensions into `CpuMaterial::layers`; `SceneBehindPass` takes the same picture | Parity: `transmission.slang`, `thin_film.slang`, `glass_view.slang` and `glass_rays.slang` hold the rules of both renderers. Neither reads the extensions' textures. |
+| `KHR_materials_transmission`, `_volume`, `_iridescence` | the flat material's rows become `ObjMaterial::glass`, `absorption` and `film`. Raster draws glass after the sky over a picture of what lies behind it (`SceneBehindStage`), the traced modes send the ray on, and a light's ray too, for a coloured shadow | reads the three extensions into `CpuMaterial::layers`; `SceneBehindPass` takes the same picture | Parity: `transmission.slang`, `thin_film.slang`, `glass_view.slang`, `glass_rays.slang` and `light_left` of `path_integrator.slang` hold the rules of both renderers. Raster casts a whole shadow in both. Neither reads the extensions' textures. |
 | Per-slot `KHR_texture_transform` | the flat material gives every slot its own transform (`uv_transform_row0`/`_row1`, `normal_uv_transform_row0`/`_row1`, `metallic_roughness_uv_transform_row0`/`_row1`, `emissive_uv_transform_row0`/`_row1`, `occlusion_uv_transform_row0`/`_row1`) | the same five slots | Parity. |
 | `alphaMode` `BLEND` | the flat model sets `ObjMaterial::alphaMode` to `ALPHA_BLEND` and `MeshRange::alphaBlended`; forward and deferred skip the mesh, then draw it last, farthest first by its bounds centre's distance to the eye, src-alpha blended with depth test on and writes off (deferred shades it forward after the lighting pass); a traced ray passes it by `blend_chance.slang` ([Path Tracing](path-tracing.md#glass)) | `AlphaMode::Blend` drives the same sorted pass (the `alpha_blend` primitive flag and its distance sort), forward and deferred; the tracer passes it by the same module | Parity in all modes. Neither renderer sorts within a mesh, so raster composites a self-overlapping BLEND mesh in index order, and the tracers by distance. |
 | Roughness default when `Pr` is unauthored (OBJ path) | OxidANT's one OBJ reader (`kataglyphis_assets::obj`, `material.rs`) sets `ObjMaterial::roughness` from `Ns` through `roughness_factor()`'s `sqrt(2/(Ns+2))` curve, clamped `[0.045, 1.0]`; without `Pr` and `Ns` it is 1 (owner, 2026-11-19) | the same reader, through the glTF it writes | Parity: one rule for both renderers. |

@@ -976,15 +976,6 @@ TEST(GoldenRender, VsyncTogglesBetweenFifoAndAnUncappedMode)
     ASSERT_FALSE(harness.renderer->hasDeviceLost());
 }
 
-// The layer reads them at instance creation, so one harness gets sync validation whatever the lane's settings say.
-struct ScopedSyncValidation
-{
-    ScopedEnvVar sync{ "VK_KHRONOS_VALIDATION_VALIDATE_SYNC", "1" };
-    // Both extras default off and hide a whole class: a load op after another pass's store, and a shader's reads.
-    ScopedEnvVar load_ops{ "VK_KHRONOS_VALIDATION_SYNCVAL_LOAD_OP_AFTER_STORE_OP_VALIDATION", "1" };
-    ScopedEnvVar shader_reads{ "VK_KHRONOS_VALIDATION_SYNCVAL_SHADER_ACCESSES_HEURISTIC", "1" };
-};
-
 // Both wrote without a barrier before: the deferred pass's G-buffer stores and back-to-back BLAS builds on one scratch.
 TEST(GoldenRender, DeferredFramesAndBlasRebuildsAreFreeOfSyncHazards)
 {

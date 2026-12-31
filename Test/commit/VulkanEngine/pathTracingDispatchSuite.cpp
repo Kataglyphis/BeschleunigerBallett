@@ -195,8 +195,9 @@ TEST(PathTracingDispatchUnit, TheRayTracedModeCountsItsCameraSunAndLampRays)
     EXPECT_EQ(rayTracedRaysPerPixel(true, 3, {}), 4U + Kataglyphis::kRayTracedSunRays);
     // Every surface behind glass is lit like the first, and frosted glass sends several rays to find them.
     EXPECT_EQ(rayTracedRaysPerPixel(false, 1, SeeThrough{ .blends = true }), 3U * Kataglyphis::kRayTracedBlendLayers);
+    // A shadow ray goes on through glass: any hit, eight panes and what ends the way, for the sun and the lamp each.
     EXPECT_EQ(rayTracedRaysPerPixel(false, 1, SeeThrough{ .glass = true }),
-      3U * Kataglyphis::kRayTracedBlendLayers * Kataglyphis::kRayTracedGlassRays);
+      21U * Kataglyphis::kRayTracedBlendLayers * Kataglyphis::kRayTracedGlassRays);
 
     const std::vector<PathTracingDispatch> tiles =
       planPathTracingDispatches(1920, 1080, 1, rayTracedRaysPerPixel(true, 16, {}), 0);
