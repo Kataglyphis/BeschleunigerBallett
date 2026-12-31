@@ -119,7 +119,8 @@ TEST(GoldenRender, AnEditedMaterialChangesItsPartsAndNoOtherInEveryMode)
               hold_material(harness, SHARED, "Base color", { edited.r, edited.g, edited.b });
               const HdrPicture painted = picture_of(harness, mode);
               EXPECT_LT(off(shown_at(painted, -0.6F, 0.0F), edited), ROUNDED);
-              EXPECT_LT(off(shown_at(painted, 0.6F, 0.0F), edited), ROUNDED) << "the material's other part kept the old one";
+              EXPECT_LT(off(shown_at(painted, 0.6F, 0.0F), edited), ROUNDED)
+                << "the material's other part kept the old one";
               EXPECT_LT(off(shown_at(painted, 0.0F, 0.0F), blue), ROUNDED) << "another material changed";
 
               hold_material(harness, LEAF, "Cutoff", { 0.7F });
