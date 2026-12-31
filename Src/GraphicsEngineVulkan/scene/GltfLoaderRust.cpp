@@ -19,6 +19,7 @@ module;
 #include "scene/MeshInstances.hpp"
 #include "scene/ModelEmitters.hpp"
 #include "scene/ModelPicker.hpp"
+#include "scene/SceneEdits.hpp"
 #include "scene/TextureFit.hpp"
 #include "scene/animation/RigTypes.hpp"
 #include "scene/sky_box/SkyVisibility.hpp"
@@ -346,6 +347,7 @@ bool GltfLoader::parseWithRust(const std::string &modelFile, const GltfLoadOptio
     if (!model.clips.empty()) { rig = std::make_shared<const ParsedRig>(toParsedRig(model)); }
     skyOccluders = std::make_shared<const SkyOccluders>(parsed->model);
     picker = std::make_shared<const ModelPicker>(parsed->model);
+    editable = std::make_shared<const EditableScene>(parsed->model);
     emitters = toEmitters(model);
     if (options.traceBvh) { traceMeshes = std::make_shared<const ParsedTraceMeshes>(parsed->model); }
     bridge = std::move(parsed);

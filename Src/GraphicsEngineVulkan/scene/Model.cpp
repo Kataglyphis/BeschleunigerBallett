@@ -6,6 +6,7 @@
 #include "renderer/accelerationStructures/TlasInstance.hpp"
 #include "scene/DrawTextureSlots.hpp"
 #include "scene/MeshInstances.hpp"
+#include "scene/SceneEdits.hpp"
 #include "vulkan_base/PhysicalDeviceChoices.hpp"
 #include <algorithm>
 #include <cstddef>
@@ -87,8 +88,51 @@ void Model::add_new_mesh(const std::shared_ptr<VulkanDevice> &vulkan_device,
     meshes.back().setAlphaBlended(alpha_blended);
 }
 
-void Model::setMaterials(std::span<const ObjMaterial> materials, UploadBatch &batch)
-{ materialsStart = batch.stageStorage(materialsBuffer, "model materials", std::as_bytes(materials)).address; }
+void Model::setMaterials(std::span<const ObjMaterial> newMaterials, UploadBatch &batch)
+{
+    drawnMaterials.assign(newMaterials.begin(), newMaterials.end());
+    materialsStart = batch.stageStorage(materialsBuffer, "model materials", std::as_bytes(newMaterials)).address;
+}
+
+EditChange Model::edit(const SceneEdits &wanted)
+{
+    EditChange change;
+    if (editable == nullptr || wanted == edits) { return change; }
+    for (const std::size_t material : wanted.changedMaterials(edits)) {
+        if (material >= drawnMaterials.size()) { continue; }
+        wanted.applyTo(drawnMaterials[material], *editable, material);
+        if (!std::ranges::contains(editedMaterials, material)) { editedMaterials.push_back(material); }
+        change.materials = true;
+    }
+    change.lights = !wanted.sameLights(edits);
+    edits = wanted;
+    if (change.lights) { showLights(); }
+    return change;
+}
+
+void Model::recordMaterialEdits(vk::CommandBuffer commandBuffer) const
+{
+    for (const std::size_t material : editedMaterials) {
+        commandBuffer.updateBuffer(
+          materialsBuffer.getBuffer(), material * sizeof(ObjMaterial), sizeof(ObjMaterial), &drawnMaterials[material]);
+    }
+}
+
+void Model::showLights()
+{
+    punctualLights = fileLights;
+    if (editable == nullptr) { return; }
+    for (std::size_t light = 0; light < punctualLights.size(); ++light) {
+        const LightNumbers now = edits.lightNumbers(*editable, light);
+        if (!now.edited) { continue; }
+        PunctualLight &shown = punctualLights[light];
+        shown.color = now.color;
+        shown.intensity = now.intensity;
+        shown.range = now.range;
+        shown.cosInner = now.cosInner;
+        shown.cosOuter = now.cosOuter;
+    }
+}
 
 void Model::setInstances(std::vector<glm::mat4> places, UploadBatch &batch)
 {
@@ -140,7 +184,7 @@ PoseChange Model::pose(const AnimationClock &clock)
         }
         if (traceMeshes != nullptr) { traceMeshes->poseChanged(); }
     }
-    if (change.lights) { punctualLights = rig->getAnimator().lights(); }
+    if (change.lights) { setPunctualLights(rig->getAnimator().lights()); }
     return change;
 }
 

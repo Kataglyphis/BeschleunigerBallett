@@ -10,6 +10,7 @@ module;
 
 #include "scene/ModelEmitters.hpp"
 #include "scene/ModelPicker.hpp"
+#include "scene/SceneEdits.hpp"
 #include "scene/sky_box/SkyVisibility.hpp"
 
 export module kataglyphis.vulkan.model;
@@ -34,6 +35,14 @@ export import kataglyphis.vulkan.scene_framing;
 export import kataglyphis.vulkan.sampler_builder;
 
 export namespace Kataglyphis {
+
+/// What an editor's values changed since the last ones.
+struct EditChange
+{
+    bool materials = false;
+    bool lights = false;
+};
+
 class Model
 {
   public:
@@ -57,7 +66,7 @@ class Model
       std::span<const MeshLevel> levels = {});
 
     /// The materials every mesh reads by the file's numbers, written once `batch` is finished; before the first mesh.
-    void setMaterials(std::span<const ObjMaterial> materials, UploadBatch &batch);
+    void setMaterials(std::span<const ObjMaterial> newMaterials, UploadBatch &batch);
     /// The places of the meshes drawn more than once, written once `batch` is finished; before the first mesh that views
     /// them, and only once.
     void setInstances(std::vector<glm::mat4> places, UploadBatch &batch);
@@ -83,7 +92,11 @@ class Model
 
     /// The document's KHR_lights_punctual lights in model space; `model` places them like the meshes.
     const std::vector<PunctualLight> &getPunctualLights() const { return punctualLights; }
-    void setPunctualLights(std::vector<PunctualLight> lights) { punctualLights = std::move(lights); }
+    void setPunctualLights(std::vector<PunctualLight> lights)
+    {
+        fileLights = std::move(lights);
+        showLights();
+    }
     /// The file's clips and the vertices they pose; none for a file without a clip.
     void setRig(std::unique_ptr<ModelRig> newRig) { rig = std::move(newRig); }
     [[nodiscard]] const ModelRig *getRig() const { return rig.get(); }
@@ -108,6 +121,15 @@ class Model
     const SceneMetadata &getMetadata() const { return metadata; }
     void setMetadata(SceneMetadata newMetadata) { metadata = std::move(newMetadata); }
     void setPicker(std::shared_ptr<const ModelPicker> newPicker) { picker = std::move(newPicker); }
+    void setEditable(std::shared_ptr<const EditableScene> newEditable) { editable = std::move(newEditable); }
+    /// What an editor may change of the model; null without a parse.
+    [[nodiscard]] const std::shared_ptr<const EditableScene> &getEditable() const { return editable; }
+    /// Takes the editor's values in place of the file's, at any pose; recordMaterialEdits brings them to the device.
+    EditChange edit(const SceneEdits &wanted);
+    [[nodiscard]] bool hasMaterialEdits() const { return !editedMaterials.empty(); }
+    /// Overwrites the materials edited since materialEditsSubmitted, which the caller keeps from their readers.
+    void recordMaterialEdits(vk::CommandBuffer commandBuffer) const;
+    void materialEditsSubmitted() { editedMaterials.clear(); }
     void setEmitters(std::shared_ptr<const ModelEmitters> newEmitters) { emitters = std::move(newEmitters); }
     /// What the path tracer draws the glowing triangles by; null for a model without one.
     [[nodiscard]] const std::shared_ptr<const ModelEmitters> &getEmitters() const { return emitters; }
@@ -150,6 +172,8 @@ class Model
   private:
     std::shared_ptr<VulkanDevice> device{ nullptr };
 
+    /// The file's lights at their pose, with what an editor changed of them.
+    void showLights();
     void addSampler(const Texture &newTexture, const GltfSamplerDesc &samplerDesc);
     [[nodiscard]] const kataglyphis::oxidant::gltf::SceneAnimator *poseForPicks() const
     { return rig != nullptr ? &rig->getAnimator().bridged() : nullptr; }
@@ -157,6 +181,9 @@ class Model
     // A Model holds one or more meshes: one per glTF primitive / OBJ group.
     // Mesh is move-only (noexcept move), so vector storage is fine.
     std::vector<Mesh> meshes;
+    // As the device has them, less the edited ones on their way.
+    std::vector<ObjMaterial> drawnMaterials;
+    std::vector<std::size_t> editedMaterials;
     VulkanBuffer materialsBuffer;
     vk::DeviceAddress materialsStart = 0;
     // Viewed by the meshes placed at them, on both sides.
@@ -165,7 +192,10 @@ class Model
     vk::DeviceAddress instanceRowsStart = 0;
     glm::mat4 model{};
     std::string sourcePath;
+    std::vector<PunctualLight> fileLights;
     std::vector<PunctualLight> punctualLights;
+    std::shared_ptr<const EditableScene> editable;
+    SceneEdits edits;
     std::optional<PunctualLight> sun;
     SceneMetadata metadata;
     std::shared_ptr<const ModelPicker> picker;

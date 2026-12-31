@@ -7,6 +7,7 @@
 #include "common/SavedViews.hpp"
 #include "renderer/DebugView.hpp"
 #include "renderer/Particles.hpp"
+#include "scene/SceneEdits.hpp"
 
 import kataglyphis.vulkan.render_settings;
 
@@ -18,7 +19,13 @@ using Kataglyphis::RendererFeedback;
 using Kataglyphis::RenderSettings;
 
 // The renderer keeps a copy of the last frame's settings, so they must stay cheap and safe to copy.
-static_assert(std::is_trivially_copyable_v<RenderSettings>, "the renderer copies RenderSettings every frame");
+static_assert(std::is_trivially_copyable_v<decltype(RenderSettings::scene)>
+                && std::is_trivially_copyable_v<decltype(RenderSettings::renderer)>
+                && std::is_trivially_copyable_v<decltype(RenderSettings::particles)>,
+  "the renderer copies RenderSettings every frame");
+// The edits alone own memory, which copies share; a member that allocates on a copy could throw there.
+static_assert(std::is_nothrow_copy_constructible_v<RenderSettings> && std::is_nothrow_copy_assignable_v<RenderSettings>,
+  "the renderer copies RenderSettings every frame");
 
 RenderSettings settingsWithEveryRequestRaised()
 {
@@ -160,6 +167,19 @@ TEST(RenderSettingsUnit, APublishedLoadTakesTheEmittersAway)
     applyRendererFeedback(settings, feedback);
     EXPECT_EQ(settings.particles.count, 0U);
     EXPECT_TRUE(settings.particles.playing);
+}
+
+// They name the last scene's materials and lights by number, and the Sun shines in a new one.
+TEST(RenderSettingsUnit, APublishedLoadTakesTheScenesEditsAway)
+{
+    RenderSettings settings;
+    settings.edits.switchSun(false);
+    applyRendererFeedback(settings, RendererFeedback{});
+    EXPECT_FALSE(settings.edits.isSunOn()) << "a frame without a load must not undo an edit";
+    RendererFeedback feedback;
+    feedback.publishedModelIndex = 5;
+    applyRendererFeedback(settings, feedback);
+    EXPECT_TRUE(settings.edits == Kataglyphis::SceneEdits());
 }
 
 // A load places the model at the identity, so the inspector must restart there on the row the load names.
