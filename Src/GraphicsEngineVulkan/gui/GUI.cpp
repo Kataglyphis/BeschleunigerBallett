@@ -1597,10 +1597,9 @@ void GUI::renderLightRows()
 
     const std::size_t light = studio->chosenLight;
     ImGui::PushID(static_cast<int>(light));
-    editRows(
-      "##light", edits.lightRows(*scene, light), [&](std::size_t row, const std::array<float, 3> &value) {
-          edits.setLightRow(*scene, light, row, value);
-      });
+    editRows("##light", edits.lightRows(*scene, light), [&](std::size_t row, const std::array<float, 3> &value) {
+        edits.setLightRow(*scene, light, row, value);
+    });
     ImGui::PopID();
     if (resetButton("Reset light", edits.isLightEdited(light))) { edits.resetLight(light); }
 }

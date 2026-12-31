@@ -177,35 +177,35 @@ TEST(GoldenRender, ASunThatIsOffIsOneWithoutRadianceUnderEverySky)
 {
     SKIP_WITHOUT_GPU();
 
-    show_cards(
-      "switched_sun.gltf", { { chalk(), square(1.0F, glm::vec3(0.0F)) } }, [](EngineHarness &harness) {
-          auto &scene = harness.settings.scene;
-          scene.directional_light_direction[0] = 0.3F;
-          scene.directional_light_direction[1] = 0.5F;
-          scene.directional_light_direction[2] = 0.8F;
-          scene.directional_light_ambient = 0.5F;
-          for (const auto &[sky, drawn, computed] :
-            { std::tuple{ "no sky", false, false }, std::tuple{ "photo", true, false }, std::tuple{ "air", true, true } }) {
-              scene.skybox_enabled = drawn;
-              scene.atmosphere_enabled = computed;
-              for (const SkyLitMode &mode : every_mode(harness)) {
-                  SCOPED_TRACE(std::string(sky) + ", " + mode.name);
-                  scene.directional_light_radiance = 0.0F;
-                  const HdrPicture without = picture_of(harness, mode);
-                  scene.directional_light_radiance = 5.0F;
-                  const HdrPicture shining = picture_of(harness, mode);
-                  harness.settings.edits.switchSun(false);
-                  const HdrPicture off = picture_of(harness, mode);
-                  harness.settings.edits.switchSun(true);
-                  EXPECT_GT(middle_of(shining).g, middle_of(without).g + 0.1) << "the Sun does not reach the card";
-                  if (mode.pathTracing) {
-                      EXPECT_NEAR(middle_of(off).g, middle_of(without).g, 0.02 + 0.05 * middle_of(without).g);
-                  } else {
-                      EXPECT_EQ(off.rgba, without.rgba);
-                  }
-              }
-          }
-      });
+    show_cards("switched_sun.gltf", { { chalk(), square(1.0F, glm::vec3(0.0F)) } }, [](EngineHarness &harness) {
+        auto &scene = harness.settings.scene;
+        scene.directional_light_direction[0] = 0.3F;
+        scene.directional_light_direction[1] = 0.5F;
+        scene.directional_light_direction[2] = 0.8F;
+        scene.directional_light_ambient = 0.5F;
+        for (const auto &[sky, drawn, computed] : { std::tuple{ "no sky", false, false },
+               std::tuple{ "photo", true, false },
+               std::tuple{ "air", true, true } }) {
+            scene.skybox_enabled = drawn;
+            scene.atmosphere_enabled = computed;
+            for (const SkyLitMode &mode : every_mode(harness)) {
+                SCOPED_TRACE(std::string(sky) + ", " + mode.name);
+                scene.directional_light_radiance = 0.0F;
+                const HdrPicture without = picture_of(harness, mode);
+                scene.directional_light_radiance = 5.0F;
+                const HdrPicture shining = picture_of(harness, mode);
+                harness.settings.edits.switchSun(false);
+                const HdrPicture off = picture_of(harness, mode);
+                harness.settings.edits.switchSun(true);
+                EXPECT_GT(middle_of(shining).g, middle_of(without).g + 0.1) << "the Sun does not reach the card";
+                if (mode.pathTracing) {
+                    EXPECT_NEAR(middle_of(off).g, middle_of(without).g, 0.02 + 0.05 * middle_of(without).g);
+                } else {
+                    EXPECT_EQ(off.rgba, without.rgba);
+                }
+            }
+        }
+    });
 }
 
 // Both are copied over buffers that the frame before this one still reads.
