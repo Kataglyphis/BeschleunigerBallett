@@ -12,6 +12,17 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Changed (2026-12-31, the Clang tests in two jobs)
+
+- `clang-tests` runs as two jobs with half of the tests each, so a pull request waits about 17 minutes less.
+- The format check runs before the build. It came after the tests, so a wrong line break took over an hour to show.
+
+### Changed (2026-12-31, source checks run once)
+
+- `BuildIntegrity` runs in `clang-tests` alone on Linux. Its tests read sources, yet GCC, ASan and TSan ran them again, for
+  about 50 of the full run's minutes. The one test that compares `offsetof` and `sizeof` with the SPIR-V is now
+  `StructLayout.SharedStructOffsetsMatchTheCompiledSpirv`, and every compiler still runs it.
+
 ### Added (2026-12-26, glass casts coloured shadows in the traced modes)
 
 - **Light goes through glass to what lies behind it, in the ray tracer and the path tracer**, by hardware rays and by the

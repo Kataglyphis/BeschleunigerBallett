@@ -1,4 +1,4 @@
-// Host mirror of OxidANT's sky.slang SkyUniforms; BuildIntegrity.SharedStructOffsetsMatchTheCompiledSpirv pins its layout.
+// Host mirror of OxidANT's sky.slang SkyUniforms; StructLayout.SharedStructOffsetsMatchTheCompiledSpirv pins its layout.
 #pragma once
 
 #include <glm/glm.hpp>

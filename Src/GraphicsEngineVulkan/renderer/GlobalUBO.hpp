@@ -1,4 +1,4 @@
-// Host mirror of the global UBO; BuildIntegrity.SharedStructOffsetsMatchTheCompiledSpirv pins its layout.
+// Host mirror of the global UBO; StructLayout.SharedStructOffsetsMatchTheCompiledSpirv pins its layout.
 #pragma once
 #include "common/HostDeviceGlmAliases.hpp"
 namespace Kataglyphis::VulkanRendererInternals {

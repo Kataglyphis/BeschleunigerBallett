@@ -1,4 +1,4 @@
-// Host mirror of the post push constants; BuildIntegrity.SharedStructOffsetsMatchTheCompiledSpirv pins its layout.
+// Host mirror of the post push constants; StructLayout.SharedStructOffsetsMatchTheCompiledSpirv pins its layout.
 #pragma once
 #include "common/HostDeviceGlmAliases.hpp"
 namespace Kataglyphis::VulkanRendererInternals {

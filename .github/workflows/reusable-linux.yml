@@ -8,7 +8,7 @@ on:
         type: string
       split-jobs:
         description: >-
-          Run the four bundled jobs as their parts again (11 jobs on x64 instead of 6):
+          Run the three bundled jobs as their parts again (11 jobs on x64 instead of 8):
           more image pulls, a shorter critical path. Each part runs the same steps.
         required: false
         type: boolean
@@ -44,14 +44,21 @@ env:
   BUILD_RELEASE_DIR: build-release
   DOCS_OUT: build/build/html
   COVERAGE_JSON: build/coverage.json
+  # Full debug info and incremental caches filled the 85 GB left beside the image (run 53016546210); OxidANT's own lane sets the same.
+  CARGO_SLIM: -e CARGO_INCREMENTAL=0 -e CARGO_PROFILE_DEV_DEBUG=line-tables-only
   # Never pass `image:` to the container actions: an expression that resolves empty overrides their default.
 
 # No `needs:` on purpose: each job builds what it tests, cheaper than shipping a build tree between jobs.
 jobs:
   # The one tier-1 build: the only job running the GPU suites and Kompute, on a warm cache, without coverage or sanitizers.
   clang-tests:
-    name: clang debug + tests
+    name: clang debug + tests (${{ matrix.share }} of ${{ strategy.job-total }})
     runs-on: ${{ inputs.runner }}
+    # Each share builds the same tree and runs every second test, so a pull request waits for half of the GPU suites.
+    strategy:
+      fail-fast: false
+      matrix:
+        share: [1, 2]
     # 350 GPU tests in pairs take 105 min on one x64 runner and past 180 on another (run 51944926145): path tracing varies most.
     timeout-minutes: 330
     permissions:
@@ -65,7 +72,16 @@ jobs:
           registry-username: ${{ github.actor }}
           registry-password: ${{ secrets.GHCR_PAT }}
 
-      # The one writer of the debug cache; coverage and static-analysis only restore it.
+      # Before the build, so a wrong line break costs minutes, not the whole run. In the full round static-analysis checks it.
+      - name: Check clang-format and gersemi
+        if: ${{ !inputs.full-round }}
+        uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
+        with:
+          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1
+          script: bash ./scripts/linux/run-static-analysis-format.sh --only-format-check
+          log-file: output.log
+
+      # Share 1 is the one writer of the debug cache; share 2, coverage and static-analysis only restore it.
       - name: Restore compiler cache
         id: cc
         uses: Kataglyphis/ANTfrastructure/.github/actions/compiler-cache-restore@develop
@@ -88,7 +104,7 @@ jobs:
           log-file: logs/build-clang-debug.log
 
       - name: Save compiler cache
-        if: always() && steps.cc.outputs.path != ''
+        if: always() && steps.cc.outputs.path != '' && matrix.share == 1
         uses: Kataglyphis/ANTfrastructure/.github/actions/compiler-cache-save@develop
         with:
           key: ${{ runner.arch }}-clang-debug
@@ -97,31 +113,21 @@ jobs:
       - name: Run Unit/Integration tests
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
-          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1 -e LP_NUM_THREADS=2 -e TEST_TIER=${{ inputs.full-round && 'full' || 'quick' }}
-          # A path tracing test fills the four cores alone: four at a time took 8726 s with five past ctest's 1500 s limit, two took 5909 s.
+          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1 -e TEST_TIER=${{ inputs.full-round && 'full' || 'quick' }}
           script: >-
             bash ./scripts/linux/run-ctest.sh --virtual-display
             --build-dir "${{ env.BUILD_DIR }}"
             --build-type "${{ env.BUILD_TYPE }}"
             --ctest-exclude "^GoldenRender\.GuiInputSweepNeverCrashesOrLosesTheDevice$"
-            -- -j ${{ inputs.full-round && 2 || 4 }}
+            -- -I ${{ matrix.share }},,${{ strategy.job-total }}
           log-file: output.log
 
       # Holds this build's own warnings at scripts/linux/warning-census.txt; last, so a red census skips no test.
       - name: Warning census (clang-debug)
-        if: ${{ !cancelled() && steps.debug-build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.debug-build.outcome == 'success' && matrix.share == 1 }}
         run: >-
           python3 third_party/ANTfrastructure/linux/scripts/verify_warning_census.py --lane "${RUNNER_ARCH,,}-clang-debug"
           --census scripts/linux/warning-census.txt logs/build-clang-debug.log
-
-      # Without the full round static-analysis is skipped; its gating format check rides this job's image pull.
-      - name: Check clang-format and gersemi
-        if: ${{ !cancelled() && !inputs.full-round }}
-        uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
-        with:
-          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1
-          script: bash ./scripts/linux/run-static-analysis-format.sh --only-format-check
-          log-file: output.log
 
   # ASan + UBSan with the fuzz seeds (which SEGV without project-wide ASan, Test/fuzz/CMakeLists.txt), then TSan: one image pull for both
   sanitizers:
@@ -184,7 +190,7 @@ jobs:
             bash ./scripts/linux/run-ctest.sh
             --build-dir "build-asan-clang"
             --build-type "${{ env.BUILD_TYPE }}"
-            --ctest-exclude "^(Integration|GoldenRender)\."
+            --ctest-exclude "^(BuildIntegrity|Integration|GoldenRender)\."
           log-file: output-asan.log
 
       # One cache directory per job: the TSan key must not save ASan objects, and the TSan half never reads the ASan tree.
@@ -240,7 +246,7 @@ jobs:
             bash ./scripts/linux/run-ctest.sh
             --build-dir "build-tsan"
             --build-type "${{ env.BUILD_TYPE }}"
-            --ctest-exclude "^(Integration|GoldenRender)\."
+            --ctest-exclude "^(BuildIntegrity|Integration|GoldenRender)\."
           log-file: output-tsan.log
 
       # Holds this build's own warnings at scripts/linux/warning-census.txt; last, so a red census skips no test.
@@ -257,28 +263,28 @@ jobs:
           python3 third_party/ANTfrastructure/linux/scripts/verify_warning_census.py --lane "${RUNNER_ARCH,,}-clang-tsan"
           --census scripts/linux/warning-census.txt logs/build-clang-tsan.log
 
-  # Format check (gating), one debug build for the analyzers (advisory) and coverage, then the Rust renderer crate; each part runs and reports alone
+  # Two parts: one job for both took 108 to 113 of its 120 minutes, and a cold compiler cache cancelled it (run 52994833478).
   static-analysis:
-    name: ${{ matrix.part == 'format' && 'format check' || matrix.part == 'analysis' && 'static analysis + coverage' || matrix.part == 'rust' && 'Rust renderer tests' || 'static analysis + coverage + Rust renderer tests' }}
+    name: ${{ matrix.part == 'analysis' && 'format check, static analysis + coverage' || 'Rust renderer tests' }}
     if: inputs.full-round
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(inputs.split-jobs && '["format","analysis","rust"]' || '["all"]') }}
+        part: [analysis, rust]
     steps:
       - name: Prepare host
         uses: Kataglyphis/ANTfrastructure/.github/actions/prepare-linux-ci-host@develop
         with:
           registry-username: ${{ github.actor }}
           registry-password: ${{ secrets.GHCR_PAT }}
-          # Its C++ coverage tree, the whole OxidANT cargo test build and clippy outgrow fast's room beside the 72 GB image.
+          # The C++ coverage tree and OxidANT's cargo test build outgrew fast's room beside the 72 GB image when one job held both.
           free-disk-space: 'true'
 
       # The pinned LLVM's clang-format, the binary the Windows check uses, so both lanes grade the same bytes; gersemi beside it.
       - name: Check clang-format and gersemi
-        if: matrix.part == 'all' || matrix.part == 'format'
+        if: matrix.part == 'analysis'
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
           extra-args: -e KATAGLYPHIS_IN_CONTAINER=1
@@ -288,7 +294,7 @@ jobs:
       # Reads clang-tests' debug cache: same preset, same objects.
       - name: Restore compiler cache
         id: cc
-        if: ${{ !cancelled() && (matrix.part == 'all' || matrix.part == 'analysis') }}
+        if: ${{ !cancelled() && matrix.part == 'analysis' }}
         uses: Kataglyphis/ANTfrastructure/.github/actions/compiler-cache-restore@develop
         with:
           key: ${{ runner.arch }}-clang-debug
@@ -298,7 +304,7 @@ jobs:
       # One tree for both: the analyzers read ${BUILD_DIR}/compile_commands.json, coverage runs its compileTestSuite.
       - name: Configure/build for analysis and coverage
         id: debug-build
-        if: ${{ !cancelled() && (matrix.part == 'all' || matrix.part == 'analysis') }}
+        if: ${{ !cancelled() && matrix.part == 'analysis' }}
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
           extra-args: ${{ steps.cc.outputs.docker-args }} -e KATAGLYPHIS_IN_CONTAINER=1
@@ -367,28 +373,28 @@ jobs:
 
       # Rust renderer tests: the only place this tree's crate edits get a test signal, so on both arches.
       - name: Run Rust renderer tests
-        if: ${{ !cancelled() && (matrix.part == 'all' || matrix.part == 'rust') }}
+        if: ${{ !cancelled() && matrix.part == 'rust' }}
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
-          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1
+          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1 ${{ env.CARGO_SLIM }}
           script: bash ./scripts/linux/run-cargo-tests.sh --no-fail-fast
           log-file: output.log
 
       # Gating like the tests: rustfmt + clippy -D warnings over the whole workspace, in OxidANT's own scope.
       - name: Lint Rust renderer crate
-        if: ${{ !cancelled() && (matrix.part == 'all' || matrix.part == 'rust') }}
+        if: ${{ !cancelled() && matrix.part == 'rust' }}
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
-          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1
+          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1 ${{ env.CARGO_SLIM }}
           script: bash ./scripts/linux/run-cargo-lints.sh
           log-file: output.log
 
-      # Last: it reuses the debug tree and the cargo build above; llvmpipe is always there, so a missing frame fails.
+      # Last: it reuses the debug tree and builds the Rust renderer's examples; llvmpipe is always there, so a missing frame fails.
       - name: Compare the two renderers' frames
         if: ${{ !cancelled() && steps.debug-build.outcome == 'success' }}
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
-          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1
+          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1 ${{ env.CARGO_SLIM }}
           script: >-
             bash ./scripts/linux/compare-renderer-pixels.sh --require-frames
             --build-dir "${{ env.BUILD_DIR }}"
@@ -535,7 +541,7 @@ jobs:
             bash ./scripts/linux/run-ctest.sh
             --build-dir "${{ env.BUILD_DIR }}"
             --build-type "${{ env.BUILD_TYPE }}"
-            --ctest-exclude "^(Integration|GoldenRender)\\."
+            --ctest-exclude "^(BuildIntegrity|Integration|GoldenRender)\\."
           log-file: output.log
 
       # No fuzz step: Test/fuzz/CMakeLists.txt builds its targets under clang only.

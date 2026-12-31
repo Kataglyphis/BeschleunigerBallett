@@ -13,7 +13,7 @@ CI runs in the family's three tiers
 ([nightly](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/branch-and-release-strategy.md#nightly)).
 
 - Tier 1, a PR into `main`/`develop` and a push to `develop`: the gates, the script suites,
-  `clang-tests` and the build of `gcc`. `clang-tests` ends with the format check. It is the only build that runs
+  `clang-tests` and the build of `gcc`. `clang-tests` starts with the format check. It is the only build that runs
   the GPU suites and Kompute, and it has a warm cache. It runs the [quick tests](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/quick-and-full-tests.md).
   `scripts/nightly-tests.txt` names the slow ones. They wait for the night.
 - Tier 2, `nightly.yml` at 01:47 UTC, only when `develop` moved: the full Linux x64 round with every test, the
@@ -77,9 +77,10 @@ it runs every lane first.
 [`release-publish.yml`](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/branch-and-release-strategy.md#the-reusable-release-workflow)
 twice: the version check before the lanes, and the job that collects every lane's packages with the
 hub's `collect-release-assets.sh` and tags. Its `collect:` block holds this repo's options. Raise
-`VERSION.txt` and give it a `CHANGELOG.md` section first. Then build the candidate:
+`VERSION.txt` first. Then write its `CHANGELOG.md` section from `changelog.d/`, and build the candidate:
 
 ```bash
+python3 third_party/ANTfrastructure/docs/scripts/changelog_entries.py join --version "$(cat VERSION.txt)"
 gh workflow run release.yml --ref develop -f candidate=true
 ```
 
@@ -108,21 +109,26 @@ The workflows here are mostly wiring. The steps come from ANTfrastructure's comp
 
 `linux-x64.yml` and `linux-arm64.yml` both call `reusable-linux.yml`, so a fix to one lane reaches
 the other. Every job pays 6-9 minutes of host prologue (disk cleanup and the image pull) before it
-builds, so each architecture runs six jobs. Tier 1 runs `clang-tests` and `gcc`
+builds, so each architecture runs eight jobs. Tier 1 runs `clang-tests` and `gcc`
 ([§ Tiers](#tiers)):
 
-- `clang-tests`: the clang debug build and ctest. The GPU suites run on llvmpipe under Xvfb
-  (`run-ctest.sh --virtual-display`), four tests at a time and two in the full round. A skipped GPU test
-  fails the run, and so does one that logs `SYNC-HAZARD` or `VUID-` (the hub's `--fail-on-log-pattern`).
-  The GUI input sweep has its own job. This job alone builds `Src/KomputePlayground`
+- `clang-tests`: the clang debug build and ctest, in two jobs. Each builds the same tree and runs every second test
+  (`ctest -I <share>,,2`); the first one writes the cache. The GPU suites run on llvmpipe under Xvfb
+  (`run-ctest.sh --virtual-display`). Cores and free memory set how many run at a time. A GitHub runner takes four, and
+  two in the full round. A skipped GPU test fails the run, and so does one that logs `SYNC-HAZARD` or `VUID-`
+  (the hub's `--fail-on-log-pattern`).
+  The GUI input sweep has its own job. This job alone runs `BuildIntegrity`, whose tests read sources and need
+  one compiler; `StructLayout` asks the compiler, so every job runs it. This job alone builds `Src/KomputePlayground`
   ([below](#rust-and-kompute-in-the-linux-jobs)).
 - `gcc`: the GCC build, its CPU tests and coverage (Codecov's `gcc` flag). Tier 1 runs the build
   alone: GCC refuses module setups that clang accepts.
 - `sanitizers`: ASan, then TSan. The fuzz seeds run in the ASan ctest. It empties the compiler-cache directory
   between the halves, so `X64-clang-asan` and `X64-clang-tsan` stay apart.
-- `static-analysis`: the clang-format check (`run-static-analysis-format.sh --only-format-check`),
-  one `linux-debug-clang` build for coverage (Codecov's `clang` flag) and the analyzers, the
-  renderer pixel comparison, then the OxidANT tests and lints. The scan-build step builds a tree of its own.
+- `static-analysis`, in two jobs. `analysis` runs the clang-format check
+  (`run-static-analysis-format.sh --only-format-check`), one `linux-debug-clang` build for coverage (Codecov's
+  `clang` flag) and the analyzers, then the renderer pixel comparison. The scan-build step builds a tree of its own.
+  `rust` runs the OxidANT tests and lints. One job for both came close to its limit of two hours. Cargo builds with line
+  tables only and no incremental caches, as in OxidANT's own lane. Otherwise the build fills the runner's disk.
 - `profiling`: the clang profiling build and its benchmarks, then the gcc ones.
 - `release`: the release build and packages; the hub's `verify-elf-hardening.sh` checks the program in the .deb,
   the tarball and the AppImage. On x64 it also builds the docs site and the
@@ -131,7 +137,7 @@ builds, so each architecture runs six jobs. Tier 1 runs `clang-tests` and `gcc`
 Each part after the first runs whatever the one before did (`if: !cancelled()`) and checks its
 own build's outcome, so a red step still names the check that failed. Dispatching `linux-x64.yml`
 or `linux-arm64.yml` with `split-jobs` runs each merged job as a matrix of its parts
-(`asan`/`tsan`, `format`/`analysis`/`rust`, `clang`/`gcc`, and on x64 `release`/`docs`) through
+(`asan`/`tsan`, `clang`/`gcc`, and on x64 `release`/`docs`) through
 the same steps. A push runs the merged jobs, whose matrix is the single part `all`.
 
 - The two GCC builds pass `--mb-per-job 6500`, two jobs on a 16 GB runner: at the default 4000 they
@@ -142,6 +148,20 @@ the same steps. A push runs the merged jobs, whose matrix is the single part `al
 - The arm64 GNU jobs stopping at configure with `Could NOT find X11 (missing: X11_X11_LIB)` is an
   image defect, not this repo's: the arm64 image's GCC prints no multiarch triplet, so CMake never
   searches `/usr/lib/aarch64-linux-gnu` (the hub's backlog CON8).
+
+### The build on your machine
+
+`prove-lane.sh` runs the tier 1 jobs of `linux-x64.yml` in the CI image and signs a receipt. GitHub finds it and skips the
+build. On a busy machine it starts nothing. The hub describes it in
+[Lane receipts](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/lane-receipts.md).
+
+```bash
+git merge origin/develop
+bash third_party/ANTfrastructure/linux/scripts/prove-lane.sh --push
+git push
+```
+
+A branch that changes `.github/` always builds on GitHub.
 
 ### Rust and Kompute in the Linux jobs
 

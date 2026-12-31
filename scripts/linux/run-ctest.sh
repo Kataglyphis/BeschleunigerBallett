@@ -12,6 +12,8 @@ antfrastructure_source linux/scripts/lib/ctest-run.sh
 
 CTEST_RUN_DEFAULT_BUILD_DIR="build"
 CTEST_RUN_DEFAULT_BUILD_TYPE="Debug"
+# As many tests at a time as cores and free memory allow; a caller's own -j after -- wins.
+export CTEST_RUN_DEFAULT_JOBS=auto CTEST_RUN_TEST_MB=3000
 CTEST_RUN_USAGE_INTRO="Runs the BeschleunigerBallett test suite inside the Linux container image."
 
 # No default --ctest-exclude: the suites differ per lane, so reusable-linux.yml passes it.
@@ -24,6 +26,12 @@ if [[ "${1:-}" == "--virtual-display" ]]; then
   # Both default off and hide a class each: a load op after another pass's store, a shader's descriptor accesses.
   export VK_KHRONOS_VALIDATION_SYNCVAL_LOAD_OP_AFTER_STORE_OP_VALIDATION=1
   export VK_KHRONOS_VALIDATION_SYNCVAL_SHADER_ACCESSES_HEURISTIC=1
+  # Each test renders on this many cores.
+  export LP_NUM_THREADS="${LP_NUM_THREADS:-2}"
+  # A path tracing test fills four cores alone: four at a time took 8726 s with five past ctest's 1500 s limit, two took 5909 s.
+  if [[ "${TEST_TIER:-}" == full ]]; then
+    export CTEST_RUN_TEST_THREADS=2
+  fi
   # The GPU suites run for real here, so GpuTestGuard.hpp fails a GPU test that would skip (OxidANT's variable).
   export KATAGLYPHIS_REQUIRE_GPU=1
   # Only lavapipe, unless a GPU run names its ICD: on runner image 20261116 another ICD found a DRM node and leaked.
