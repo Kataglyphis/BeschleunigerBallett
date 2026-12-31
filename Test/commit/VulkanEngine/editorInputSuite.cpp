@@ -218,11 +218,12 @@ bool press_button(ImGuiInputDriver &input, ImGuiWindow *body, const char *button
 {
     const float middle = body->InnerClipRect.GetCenter().x;
     const auto point = scroll_to(input, body, ImGui::GetIDWithSeed(button, nullptr, body->ID), middle);
-    // ImGui hovers a grey button too.
-    if (!point.has_value() || ImGui::GetCurrentContext()->HoveredIdIsDisabled) { return false; }
+    if (!point.has_value()) { return false; }
+    // ImGui hovers a grey button too, and pressing it must do nothing.
+    const bool enabled = !ImGui::GetCurrentContext()->HoveredIdIsDisabled;
     input.click(*point);
     input.frames(1);
-    return true;
+    return enabled;
 }
 
 bool shows_the_whole_image(const Kataglyphis::VulkanRendererInternals::FrontendShared::SceneViewport &viewport)
@@ -1452,7 +1453,7 @@ TEST(Integration, TheModelTabAddsStepsAndRemovesEmitters)
     EXPECT_FALSE(particles.emitters[1].additive);
 
     const double before = particles.seconds;
-    ASSERT_TRUE(press("Step particles"));
+    EXPECT_FALSE(press("Step particles")) << "a running clock offers a step";
     EXPECT_EQ(particles.seconds, before) << "a running clock took a step";
     particles.playing = false;
     ASSERT_TRUE(press("Step particles"));

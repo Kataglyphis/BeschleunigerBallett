@@ -95,8 +95,8 @@ TEST(GoldenRender, AnEditedMaterialChangesItsPartsAndNoOtherInEveryMode)
     leaf["pbrMetallicRoughness"]["baseColorFactor"][3] = 0.6;
     leaf["alphaMode"] = "MASK";
     leaf["alphaCutoff"] = 0.5;
-    // The deferred path keeps a base color in 8 sRGB bits, which rounds 0.8 by up to 0.004.
-    constexpr double ROUNDED = 6e-3;
+    // The deferred path keeps a base color in 8 sRGB bits; one step of each channel is up to 0.0112 here.
+    constexpr double ROUNDED = 1.2e-2;
     const auto off = [](const glm::dvec3 &shown, const glm::vec3 &wanted) {
         return glm::distance(shown, glm::dvec3(wanted));
     };

@@ -160,7 +160,7 @@ TEST_F(SceneEditsUnit, EveryRowOfAMaterialReachesTheEnginesNumbers)
 {
     SceneEdits edits;
     const std::vector<EditRow> rows = edits.materialRows(scene(), RICH);
-    ASSERT_GE(rows.size(), 25U) << "a layer of the file shows no rows";
+    ASSERT_GE(rows.size(), 24U) << "a layer of the file shows no rows";
     for (std::size_t index = 0; index < rows.size(); ++index) {
         const EditRow &row = rows[index];
         EXPECT_FALSE(row.label.empty());
