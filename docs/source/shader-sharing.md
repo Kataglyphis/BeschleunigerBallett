@@ -130,6 +130,8 @@ tonemap shader.
 | `Resources/ShadersSlang/motion/moved_mesh.slang` | spirv |
 | `third_party/OxidANT/shaders/occlusion_bbox/occlusion_bbox.slang` | wgsl |
 | `third_party/OxidANT/shaders/outline/outline.slang` | wgsl |
+| `third_party/OxidANT/shaders/particles/simulate.slang` | both |
+| `third_party/OxidANT/shaders/particles/sprites.slang` | both |
 | `Resources/ShadersSlang/path_tracing/denoise_show.slang` | spirv |
 | `Resources/ShadersSlang/path_tracing/path_tracing.slang` | spirv |
 | `Resources/ShadersSlang/path_tracing/path_tracing_bvh.slang` | spirv |
@@ -250,6 +252,7 @@ so a module that only its vector kernel imports still shows both targets.
 | `Resources/ShadersSlang/common/mesh_instances.slang` | spirv |
 | `third_party/OxidANT/shaders/common/motion_picture.slang` | both |
 | `third_party/OxidANT/shaders/common/noise.slang` | both |
+| `third_party/OxidANT/shaders/common/particles.slang` | both |
 | `third_party/OxidANT/shaders/common/path_estimator.slang` | both |
 | `third_party/OxidANT/shaders/common/path_integrator.slang` | both |
 | `third_party/OxidANT/shaders/common/photo_sky.slang` | both |
