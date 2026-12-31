@@ -182,7 +182,7 @@ class Model
     // Mesh is move-only (noexcept move), so vector storage is fine.
     std::vector<Mesh> meshes;
     // As the device has them, less the edited ones on their way.
-    std::vector<ObjMaterial> materials;
+    std::vector<ObjMaterial> drawnMaterials;
     std::vector<std::size_t> editedMaterials;
     VulkanBuffer materialsBuffer;
     vk::DeviceAddress materialsStart = 0;

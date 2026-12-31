@@ -12,6 +12,7 @@ module;
 
 #include "oxidant_bridge/settings.h"
 #include "renderer/DebugView.hpp"
+#include "scene/SceneEdits.hpp"
 
 module kataglyphis.vulkan.user_settings;
 

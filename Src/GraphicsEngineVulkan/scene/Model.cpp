@@ -90,7 +90,7 @@ void Model::add_new_mesh(const std::shared_ptr<VulkanDevice> &vulkan_device,
 
 void Model::setMaterials(std::span<const ObjMaterial> newMaterials, UploadBatch &batch)
 {
-    materials.assign(newMaterials.begin(), newMaterials.end());
+    drawnMaterials.assign(newMaterials.begin(), newMaterials.end());
     materialsStart = batch.stageStorage(materialsBuffer, "model materials", std::as_bytes(newMaterials)).address;
 }
 
@@ -99,8 +99,8 @@ EditChange Model::edit(const SceneEdits &wanted)
     EditChange change;
     if (editable == nullptr || wanted == edits) { return change; }
     for (const std::size_t material : wanted.changedMaterials(edits)) {
-        if (material >= materials.size()) { continue; }
-        wanted.applyTo(materials[material], *editable, material);
+        if (material >= drawnMaterials.size()) { continue; }
+        wanted.applyTo(drawnMaterials[material], *editable, material);
         if (!std::ranges::contains(editedMaterials, material)) { editedMaterials.push_back(material); }
         change.materials = true;
     }
@@ -114,7 +114,7 @@ void Model::recordMaterialEdits(vk::CommandBuffer commandBuffer) const
 {
     for (const std::size_t material : editedMaterials) {
         commandBuffer.updateBuffer(
-          materialsBuffer.getBuffer(), material * sizeof(ObjMaterial), sizeof(ObjMaterial), &materials[material]);
+          materialsBuffer.getBuffer(), material * sizeof(ObjMaterial), sizeof(ObjMaterial), &drawnMaterials[material]);
     }
 }
 
