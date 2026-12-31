@@ -218,7 +218,8 @@ bool press_button(ImGuiInputDriver &input, ImGuiWindow *body, const char *button
 {
     const float middle = body->InnerClipRect.GetCenter().x;
     const auto point = scroll_to(input, body, ImGui::GetIDWithSeed(button, nullptr, body->ID), middle);
-    if (!point.has_value()) { return false; }
+    // ImGui hovers a grey button too.
+    if (!point.has_value() || ImGui::GetCurrentContext()->HoveredIdIsDisabled) { return false; }
     input.click(*point);
     input.frames(1);
     return true;

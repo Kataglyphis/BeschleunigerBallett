@@ -95,8 +95,10 @@ TEST(GoldenRender, AnEditedMaterialChangesItsPartsAndNoOtherInEveryMode)
     leaf["pbrMetallicRoughness"]["baseColorFactor"][3] = 0.6;
     leaf["alphaMode"] = "MASK";
     leaf["alphaCutoff"] = 0.5;
-    const auto near = [](const glm::dvec3 &shown, const glm::vec3 &wanted) {
-        return glm::distance(shown, glm::dvec3(wanted)) < 2e-3;
+    // The deferred path keeps a base color in 8 sRGB bits, which rounds 0.8 by up to 0.004.
+    constexpr double ROUNDED = 6e-3;
+    const auto off = [](const glm::dvec3 &shown, const glm::vec3 &wanted) {
+        return glm::distance(shown, glm::dvec3(wanted));
     };
     show_cards(
       "edited_paint.gltf",
@@ -111,24 +113,24 @@ TEST(GoldenRender, AnEditedMaterialChangesItsPartsAndNoOtherInEveryMode)
           for (const SkyLitMode &mode : every_mode(harness)) {
               SCOPED_TRACE(mode.name);
               const HdrPicture first = picture_of(harness, mode);
-              ASSERT_TRUE(near(shown_at(first, -0.6F, 0.0F), red));
-              ASSERT_TRUE(near(shown_at(first, 0.0F, 0.5F), green)) << "the leaf is cut out as the file has it";
+              ASSERT_LT(off(shown_at(first, -0.6F, 0.0F), red), ROUNDED);
+              ASSERT_LT(off(shown_at(first, 0.0F, 0.5F), green), ROUNDED) << "the leaf is cut out as the file has it";
 
               hold_material(harness, SHARED, "Base color", { edited.r, edited.g, edited.b });
               const HdrPicture painted = picture_of(harness, mode);
-              EXPECT_TRUE(near(shown_at(painted, -0.6F, 0.0F), edited));
-              EXPECT_TRUE(near(shown_at(painted, 0.6F, 0.0F), edited)) << "the material's other part kept the old one";
-              EXPECT_TRUE(near(shown_at(painted, 0.0F, 0.0F), blue)) << "another material changed";
+              EXPECT_LT(off(shown_at(painted, -0.6F, 0.0F), edited), ROUNDED);
+              EXPECT_LT(off(shown_at(painted, 0.6F, 0.0F), edited), ROUNDED) << "the material's other part kept the old one";
+              EXPECT_LT(off(shown_at(painted, 0.0F, 0.0F), blue), ROUNDED) << "another material changed";
 
               hold_material(harness, LEAF, "Cutoff", { 0.7F });
-              EXPECT_TRUE(near(shown_at(picture_of(harness, mode), 0.0F, 0.5F), blue))
+              EXPECT_LT(off(shown_at(picture_of(harness, mode), 0.0F, 0.5F), blue), ROUNDED)
                 << "the leaf still covers what is behind it";
 
               edits.resetMaterial(SHARED);
               edits.resetMaterial(LEAF);
               const HdrPicture reset = picture_of(harness, mode);
-              EXPECT_TRUE(near(shown_at(reset, -0.6F, 0.0F), red));
-              EXPECT_TRUE(near(shown_at(reset, 0.0F, 0.5F), green));
+              EXPECT_LT(off(shown_at(reset, -0.6F, 0.0F), red), ROUNDED);
+              EXPECT_LT(off(shown_at(reset, 0.0F, 0.5F), green), ROUNDED);
               if (!mode.pathTracing) { EXPECT_EQ(reset.rgba, first.rgba) << "a reset left something behind"; }
           }
       },

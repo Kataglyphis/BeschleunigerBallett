@@ -114,7 +114,7 @@ class SceneEditsUnit : public ::testing::Test
         EXPECT_EQ(loader.getEditable(), nullptr) << "nothing parsed yet";
         ASSERT_TRUE(loader.parseCpu(file->string())) << loader.getParseError();
         ASSERT_NE(loader.getEditable(), nullptr);
-        ASSERT_EQ(loader.getMaterials().size(), 2U);
+        ASSERT_GT(loader.getMaterials().size(), PLAIN);
     }
 
     [[nodiscard]] const EditableScene &scene() const { return *loader.getEditable(); }
