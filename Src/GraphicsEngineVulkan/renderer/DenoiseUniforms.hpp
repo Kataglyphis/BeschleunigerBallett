@@ -1,4 +1,4 @@
-// OxidANT's denoise_passes.slang's DenoiseFrame; BuildIntegrity.SharedStructOffsetsMatchTheCompiledSpirv pins its layout.
+// OxidANT's denoise_passes.slang's DenoiseFrame; StructLayout.SharedStructOffsetsMatchTheCompiledSpirv pins its layout.
 #pragma once
 #include "common/HostDeviceGlmAliases.hpp"
 namespace Kataglyphis::VulkanRendererInternals {

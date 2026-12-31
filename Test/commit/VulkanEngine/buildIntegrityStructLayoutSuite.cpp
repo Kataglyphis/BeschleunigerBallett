@@ -630,8 +630,8 @@ std::vector<SpirvStructContract> build_shared_struct_offset_contracts()
 
 }// namespace
 
-// The compiled SPIR-V is the layout truth: offsets, size, array strides and every emitted member must match the host.
-TEST(BuildIntegrity, SharedStructOffsetsMatchTheCompiledSpirv)
+// The compiled SPIR-V is the layout truth. A suite of its own: offsetof and sizeof are the compiler's, so every compiler runs it.
+TEST(StructLayout, SharedStructOffsetsMatchTheCompiledSpirv)
 {
     const fs::path repo_root = repoRoot();
     ASSERT_FALSE(repo_root.empty()) << "could not locate the repository root";

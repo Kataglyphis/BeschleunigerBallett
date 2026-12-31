@@ -1,4 +1,4 @@
-// Host mirror of OxidANT's ssao.slang SsaoUniforms; BuildIntegrity.SharedStructOffsetsMatchTheCompiledSpirv pins its layout.
+// Host mirror of OxidANT's ssao.slang SsaoUniforms; StructLayout.SharedStructOffsetsMatchTheCompiledSpirv pins its layout.
 #pragma once
 #include "common/HostDeviceGlmAliases.hpp"
 namespace Kataglyphis::VulkanRendererInternals {

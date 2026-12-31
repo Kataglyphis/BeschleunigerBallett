@@ -1,4 +1,4 @@
-// Host mirror of the scene UBO; BuildIntegrity.SharedStructOffsetsMatchTheCompiledSpirv pins its layout.
+// Host mirror of the scene UBO; StructLayout.SharedStructOffsetsMatchTheCompiledSpirv pins its layout.
 #pragma once
 #include "common/Fog.hpp"
 #include "common/HostDeviceGlmAliases.hpp"

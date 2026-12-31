@@ -1,4 +1,4 @@
-// motion_picture.slang's MotionFrame; BuildIntegrity.SharedStructOffsetsMatchTheCompiledSpirv pins its layout.
+// motion_picture.slang's MotionFrame; StructLayout.SharedStructOffsetsMatchTheCompiledSpirv pins its layout.
 #pragma once
 #include "common/HostDeviceGlmAliases.hpp"
 namespace Kataglyphis::VulkanRendererInternals {

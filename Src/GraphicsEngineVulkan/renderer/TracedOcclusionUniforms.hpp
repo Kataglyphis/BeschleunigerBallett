@@ -1,4 +1,4 @@
-// OxidANT's traced_occlusion.slang's OcclusionFrame; BuildIntegrity.SharedStructOffsetsMatchTheCompiledSpirv pins its layout.
+// OxidANT's traced_occlusion.slang's OcclusionFrame; StructLayout.SharedStructOffsetsMatchTheCompiledSpirv pins its layout.
 #pragma once
 #include "common/HostDeviceGlmAliases.hpp"
 #include "renderer/DenoiseUniforms.hpp"

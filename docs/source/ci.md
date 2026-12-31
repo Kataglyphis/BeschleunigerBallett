@@ -114,7 +114,8 @@ builds, so each architecture runs six jobs. Tier 1 runs `clang-tests` and `gcc`
 - `clang-tests`: the clang debug build and ctest. The GPU suites run on llvmpipe under Xvfb
   (`run-ctest.sh --virtual-display`), four tests at a time and two in the full round. A skipped GPU test
   fails the run, and so does one that logs `SYNC-HAZARD` or `VUID-` (the hub's `--fail-on-log-pattern`).
-  The GUI input sweep has its own job. This job alone builds `Src/KomputePlayground`
+  The GUI input sweep has its own job. This job alone runs `BuildIntegrity`, whose tests read sources and need
+  one compiler; `StructLayout` asks the compiler, so every job runs it. This job alone builds `Src/KomputePlayground`
   ([below](#rust-and-kompute-in-the-linux-jobs)).
 - `gcc`: the GCC build, its CPU tests and coverage (Codecov's `gcc` flag). Tier 1 runs the build
   alone: GCC refuses module setups that clang accepts.

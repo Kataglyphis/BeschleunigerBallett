@@ -4,6 +4,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <cctype>
 #include <cstddef>
 #include <filesystem>
@@ -350,4 +351,29 @@ TEST(BuildIntegrity, NoLinuxCtestExcludeDropsAFuzzTest)
         }
     }
     EXPECT_TRUE(dropped.empty()) << workflow.string() << " excludes fuzz tests from ctest:" << joinViolations(dropped);
+}
+
+// BuildIntegrity reads sources, so one compiler is enough and none is too few; StructLayout asks the compiler, so all run it.
+TEST(BuildIntegrity, OneLinuxCtestRunKeepsTheSourceChecksAndEveryOneTheStructLayout)
+{
+    const fs::path repo_root = repoRoot();
+    ASSERT_FALSE(repo_root.empty()) << "could not locate the repository root";
+
+    const fs::path workflow = repo_root / ".github" / "workflows" / "reusable-linux.yml";
+    const auto lines = readFileLines(workflow);
+    ASSERT_TRUE(lines.has_value()) << "could not open " << workflow.string();
+    const auto runs = std::count_if(lines->begin(), lines->end(),
+      [](const std::string &line) { return line.find("/run-ctest.sh") != std::string::npos; });
+
+    const std::string source_check = "BuildIntegrity.OneLinuxCtestRunKeepsTheSourceChecksAndEveryOneTheStructLayout";
+    const std::string layout_check = "StructLayout.SharedStructOffsetsMatchTheCompiledSpirv";
+    std::ptrdiff_t without_source_checks = 0;
+    for (const auto &pattern : parse_ctest_excludes(workflow)) {
+        const std::regex exclude(pattern);
+        if (std::regex_search(source_check, exclude)) { ++without_source_checks; }
+        EXPECT_FALSE(std::regex_search(layout_check, exclude)) << pattern << " excludes " << layout_check;
+    }
+    EXPECT_EQ(runs - without_source_checks, 1)
+      << workflow.string() << ": " << without_source_checks << " of " << runs
+      << " ctest runs exclude BuildIntegrity, and exactly one, clang-tests, must keep it";
 }

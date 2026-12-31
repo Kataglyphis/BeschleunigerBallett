@@ -184,7 +184,7 @@ jobs:
             bash ./scripts/linux/run-ctest.sh
             --build-dir "build-asan-clang"
             --build-type "${{ env.BUILD_TYPE }}"
-            --ctest-exclude "^(Integration|GoldenRender)\."
+            --ctest-exclude "^(BuildIntegrity|Integration|GoldenRender)\."
           log-file: output-asan.log
 
       # One cache directory per job: the TSan key must not save ASan objects, and the TSan half never reads the ASan tree.
@@ -240,7 +240,7 @@ jobs:
             bash ./scripts/linux/run-ctest.sh
             --build-dir "build-tsan"
             --build-type "${{ env.BUILD_TYPE }}"
-            --ctest-exclude "^(Integration|GoldenRender)\."
+            --ctest-exclude "^(BuildIntegrity|Integration|GoldenRender)\."
           log-file: output-tsan.log
 
       # Holds this build's own warnings at scripts/linux/warning-census.txt; last, so a red census skips no test.
@@ -535,7 +535,7 @@ jobs:
             bash ./scripts/linux/run-ctest.sh
             --build-dir "${{ env.BUILD_DIR }}"
             --build-type "${{ env.BUILD_TYPE }}"
-            --ctest-exclude "^(Integration|GoldenRender)\\."
+            --ctest-exclude "^(BuildIntegrity|Integration|GoldenRender)\\."
           log-file: output.log
 
       # No fuzz step: Test/fuzz/CMakeLists.txt builds its targets under clang only.

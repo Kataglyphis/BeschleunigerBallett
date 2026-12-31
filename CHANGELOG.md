@@ -12,6 +12,12 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Changed (2026-12-31, source checks run once)
+
+- `BuildIntegrity` runs in `clang-tests` alone on Linux. Its tests read sources, yet GCC, ASan and TSan ran them again, for
+  about 50 of the full run's minutes. The one test that compares `offsetof` and `sizeof` with the SPIR-V is now
+  `StructLayout.SharedStructOffsetsMatchTheCompiledSpirv`, and every compiler still runs it.
+
 ### Fixed (2026-12-26, one name for a model on Windows)
 
 - **The model library names its files with forward slashes on every system.** A scan or a drop on Windows gave

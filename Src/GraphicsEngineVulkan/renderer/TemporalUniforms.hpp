@@ -1,4 +1,4 @@
-// taa.slang's TemporalUniforms; BuildIntegrity.SharedStructOffsetsMatchTheCompiledSpirv pins its layout.
+// taa.slang's TemporalUniforms; StructLayout.SharedStructOffsetsMatchTheCompiledSpirv pins its layout.
 #pragma once
 #include "common/HostDeviceGlmAliases.hpp"
 namespace Kataglyphis::VulkanRendererInternals {
