@@ -199,11 +199,11 @@ never written over.
 
 The Model tab edits the loaded glTF scene. Nothing is written to its file, and another scene starts without edits.
 
-- **MATERIAL** shows what the picked part is made of. An edit reaches every part with that material. The rows are the ones
-  that mean something for it: a coat's only where the file lays one on, a cutoff only for a cut-out surface. Textures and
-  the kind of transparency stay the file's.
-- **LIGHTS** lists the scene's own point, spot and directional lights. The eye turns one off, and its values stay.
-- **The Sun tab's "Shines"** does the same for the sun, under every sky.
+- The MATERIAL section shows what the picked part is made of. An edit reaches every part with that material. The
+  rows are the ones that mean something for it: a coat's only where the file lays one on, a cutoff only for a cut-out
+  surface. Textures and the kind of transparency stay the file's.
+- The LIGHTS section lists the scene's own point, spot and directional lights. The eye turns one off, and its values stay.
+- The Sun tab's "Shines" does the same for the sun, under every sky.
 
 "Reset material" and "Reset light" go back to the file's values, and Ctrl+Z takes an edit back like any other change. A
 clip still moves a light that you edited. The path tracer aims at glowing surfaces as the file has them, so one that you

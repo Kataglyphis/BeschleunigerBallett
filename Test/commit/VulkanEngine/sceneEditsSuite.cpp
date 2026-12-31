@@ -1,5 +1,4 @@
-// The editor's values through the bridge. OxidANT's own tests hold the rows and their limits; here: that each one
-// reaches the engine's material or light, and that none moves without an edit.
+// The editor's values through the bridge: each reaches the engine's material or light, and none moves without an edit.
 
 #include <gtest/gtest.h>
 
