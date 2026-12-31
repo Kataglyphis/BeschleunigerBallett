@@ -169,8 +169,10 @@ New in both:
   behind one another raster shows the nearer alone, and glass casts a whole shadow in raster and in the
   deferred path's traced shadows. On the RX 9070 XT, time the ray tracer with and without glass: its shadow ray's payload
   went from one bool to a whole hit.
-- [ ] `Shared` **Editor scene tools: the inspectors and the outline** (L, plan N11). Picking, the handles and undo
-  are in. Left: an inspector for the picked part's material and one for the lights; an outline in place of the box.
+- [ ] `C++` **Editor scene tools: the outline** (M, plan N11). Picking, the handles, undo and the inspectors are in.
+  Left: OxidANT's outline round the picked part in place of the box. `outline.slang` draws it, and the bridge's
+  `outline_width` and `outline_pixels` place it.
+- [ ] `C++` **Edit an `.obj` model's materials** (S). Only the glTF loader hands the inspectors what can be edited.
 - [ ] `C++` **Look at "Sample glowing surfaces" on a real GPU** (S). Time the path tracer with the switch on and off in a scene
   with many lamps, by hardware rays and by the compute BVH: each surface casts one more shadow ray.
 - [ ] `C++` **Look at the traced shadows and AO on a real GPU** (S). Only llvmpipe has run them. Measure the

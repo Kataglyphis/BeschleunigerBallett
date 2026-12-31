@@ -44,6 +44,8 @@ env:
   BUILD_RELEASE_DIR: build-release
   DOCS_OUT: build/build/html
   COVERAGE_JSON: build/coverage.json
+  # Full debug info and incremental caches filled the 85 GB left beside the image (run 53016546210); OxidANT's own lane sets the same.
+  CARGO_SLIM: -e CARGO_INCREMENTAL=0 -e CARGO_PROFILE_DEV_DEBUG=line-tables-only
   # Never pass `image:` to the container actions: an expression that resolves empty overrides their default.
 
 # No `needs:` on purpose: each job builds what it tests, cheaper than shipping a build tree between jobs.
@@ -261,8 +263,7 @@ jobs:
           python3 third_party/ANTfrastructure/linux/scripts/verify_warning_census.py --lane "${RUNNER_ARCH,,}-clang-tsan"
           --census scripts/linux/warning-census.txt logs/build-clang-tsan.log
 
-  # analysis: the format check (gating), one debug build for coverage and the analyzers (advisory); rust: the Rust renderer crate.
-  # One job for both took 108 to 113 of its 120 minutes, and a cold compiler cache cancelled it (run 52994833478).
+  # Two parts: one job for both took 108 to 113 of its 120 minutes, and a cold compiler cache cancelled it (run 52994833478).
   static-analysis:
     name: ${{ matrix.part == 'analysis' && 'format check, static analysis + coverage' || 'Rust renderer tests' }}
     if: inputs.full-round
@@ -375,7 +376,7 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'rust' }}
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
-          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1
+          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1 ${{ env.CARGO_SLIM }}
           script: bash ./scripts/linux/run-cargo-tests.sh --no-fail-fast
           log-file: output.log
 
@@ -384,7 +385,7 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'rust' }}
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
-          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1
+          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1 ${{ env.CARGO_SLIM }}
           script: bash ./scripts/linux/run-cargo-lints.sh
           log-file: output.log
 
@@ -393,7 +394,7 @@ jobs:
         if: ${{ !cancelled() && steps.debug-build.outcome == 'success' }}
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
-          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1
+          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1 ${{ env.CARGO_SLIM }}
           script: >-
             bash ./scripts/linux/compare-renderer-pixels.sh --require-frames
             --build-dir "${{ env.BUILD_DIR }}"

@@ -127,7 +127,8 @@ builds, so each architecture runs eight jobs. Tier 1 runs `clang-tests` and `gcc
 - `static-analysis`, in two jobs. `analysis` runs the clang-format check
   (`run-static-analysis-format.sh --only-format-check`), one `linux-debug-clang` build for coverage (Codecov's
   `clang` flag) and the analyzers, then the renderer pixel comparison. The scan-build step builds a tree of its own.
-  `rust` runs the OxidANT tests and lints. One job for both came close to its limit of two hours.
+  `rust` runs the OxidANT tests and lints. One job for both came close to its limit of two hours. Cargo builds with line
+  tables only and no incremental caches, as in OxidANT's own lane. Otherwise the build fills the runner's disk.
 - `profiling`: the clang profiling build and its benchmarks, then the gcc ones.
 - `release`: the release build and packages; the hub's `verify-elf-hardening.sh` checks the program in the .deb,
   the tarball and the AppImage. On x64 it also builds the docs site and the

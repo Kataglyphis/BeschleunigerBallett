@@ -7,6 +7,7 @@ module;
 #include "common/SavedViews.hpp"
 #include "renderer/DebugView.hpp"
 #include "renderer/Particles.hpp"
+#include "scene/SceneEdits.hpp"
 
 export module kataglyphis.vulkan.render_settings;
 
@@ -27,6 +28,8 @@ struct RenderSettings
     double time_seconds = 0.0;
     /// The scene's emitters and their clock, which no preference keeps.
     VulkanRendererInternals::ParticleSettings particles;
+    /// What the editor holds in place of the file's materials and lights, which no preference keeps.
+    SceneEdits edits;
 };
 
 /// What a frame draws of `asked`: a debug view is a raster frame without the passes that would change its values.
@@ -95,6 +98,7 @@ inline void applyRendererFeedback(RenderSettings &settings, const RendererFeedba
         settings.scene.animation = AnimationClock{};
         // They stood where they made sense in the scene that is gone.
         settings.particles = VulkanRendererInternals::ParticleSettings{};
+        settings.edits = SceneEdits{};
     }
     if (feedback.publishedShadowDistance.has_value()) {
         settings.scene.shadow_distance =

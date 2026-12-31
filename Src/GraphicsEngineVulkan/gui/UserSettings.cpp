@@ -12,6 +12,7 @@ module;
 
 #include "oxidant_bridge/settings.h"
 #include "renderer/DebugView.hpp"
+#include "scene/SceneEdits.hpp"
 
 module kataglyphis.vulkan.user_settings;
 
@@ -367,6 +368,7 @@ void takeStep(const ox::HistoryStep &step, Kataglyphis::RenderSettings &shown)
 {
     if (!step.found) { return; }
     const ox::EditorState &state = step.state;
+    shown.edits = Kataglyphis::SceneEdits(*step.edits);
     takeSettings(state.settings, shown);
     if (axes(shown.scene.model_position) != state.model_position
         || axes(shown.scene.model_rotation) != state.model_rotation) {
@@ -456,7 +458,7 @@ auto Kataglyphis::SettingsHistory::operator=(SettingsHistory &&) noexcept -> Set
 Kataglyphis::SettingsHistory::~SettingsHistory() = default;
 
 void Kataglyphis::SettingsHistory::observe(const RenderSettings &now, bool held)
-{ impl->steps->observe_settings(editorState(now), held); }
+{ impl->steps->observe_settings(editorState(now), now.edits.bridged(), held); }
 
 void Kataglyphis::SettingsHistory::undo(RenderSettings &settings)
 { takeStep(impl->steps->undo_settings(editorState(settings)), settings); }

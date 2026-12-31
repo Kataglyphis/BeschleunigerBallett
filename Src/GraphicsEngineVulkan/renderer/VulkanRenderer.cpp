@@ -31,6 +31,7 @@ module;
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
 #include "renderer/pushConstants/PushConstantRayTracing.hpp"
 #include "scene/MeshInstances.hpp"
+#include "scene/SceneEdits.hpp"
 #include "scene/TextureFit.hpp"
 #include "scene/atmospheric_effects/clouds/CloudShadowKey.hpp"
 #include "scene/light/punctual_light/TileLightGrid.hpp"
@@ -139,6 +140,9 @@ Kataglyphis::VulkanRendererInternals::OutputTarget outputTargetOf(const Kataglyp
 // The raster, deferred, compute and traced passes that read the punctual-light rows; the traced ones join with RT.
 constexpr vk::PipelineStageFlags2 kLightRowReaders =
   vk::PipelineStageFlagBits2::eFragmentShader | vk::PipelineStageFlagBits2::eComputeShader;
+
+// Whoever reads a material: the passes above, the casters' alpha test and the tracers.
+constexpr vk::PipelineStageFlags2 kMaterialReaders = vk::PipelineStageFlagBits2::eVertexShader | kLightRowReaders;
 
 // Enough of them that a shot's traced shadows and AO are as steady as the screen's.
 constexpr std::uint32_t kTracedOcclusionShotFrames = 32;
@@ -367,7 +371,7 @@ void Kataglyphis::VulkanRenderer::updateUniforms(Scene *scene_data, Camera *came
     glm::vec4 sun_light(sceneSettings.directional_light_color[0],
       sceneSettings.directional_light_color[1],
       sceneSettings.directional_light_color[2],
-      sceneSettings.directional_light_radiance);
+      settings.edits.isSunOn() ? sceneSettings.directional_light_radiance : 0.0F);
     skyMode = pickedSkyMode(sceneSettings.skybox_enabled, sceneSettings.atmosphere_enabled);
     const bool computed_sky = skyMode == kSkyModeComputed;
     if (computed_sky) {
@@ -1090,6 +1094,7 @@ void Kataglyphis::VulkanRenderer::updateStateDueToUserInput(const RenderSettings
     } else if (load_was_pending && !scene->isModelLoadPending() && scene->getLoadedModelPath().empty()) {
         // A failed load leaves no model, so no credit may outlive the scene it named; a failed replace keeps both.
         output.loadedModelCredit.clear();
+        output.editable.reset();
         // A scene that did not come back after a lost device takes its views along.
         if (!output.loadedModelPath.empty()) { openViews(); }
         output.loadedModelPath.clear();
@@ -1118,6 +1123,8 @@ void Kataglyphis::VulkanRenderer::updateStateDueToUserInput(const RenderSettings
     if (!published_load) { handleModelTransformChange(sceneSettings); }
     // Its clock too: the new model starts at its first clip's start, where applyRendererFeedback puts the editor's.
     poseScene(published_load ? AnimationClock{} : sceneSettings.animation);
+    // The editor's values belong to the replaced model too.
+    takeEdits(published_load ? SceneEdits{} : settings.edits);
     handleModelReloadRequest(sceneSettings);
     publishLoadProgress();
     handleFrameSceneRequest(sceneSettings);
@@ -1155,6 +1162,7 @@ void Kataglyphis::VulkanRenderer::publishLoadedModel()
     }
     const SceneMetadata metadata = scene->getLoadedModelMetadata();
     output.loadedModelCredit = metadata.credit;
+    output.editable = scene->getLoadedModelEditable();
     const CameraPose &fixed = camera->fixed_pose();
     const SceneFraming framing = frameScene(metadata, fixed);
     // As Rust, every load starts at its start view, so no flown camera or its orbit carries over (owner, 2026-12-05).
@@ -1287,6 +1295,16 @@ void Kataglyphis::VulkanRenderer::poseScene(const AnimationClock &clock)
     if (change.windings || !queueLightUpdate()) { refreshAfterSceneChange(false); }
 }
 
+void Kataglyphis::VulkanRenderer::takeEdits(const SceneEdits &edits)
+{
+    const EditChange change = scene->edit(edits);
+    if (!change.materials && !change.lights) { return; }
+    // As a moved scene: no descriptor changes to reset the mean, and no key to redraw the shadows by.
+    pathTracingAccumulatedSamples = 0;
+    ++sceneChanges;
+    if (change.lights && !queueLightUpdate()) { refreshAfterSceneChange(false); }
+}
+
 bool Kataglyphis::VulkanRenderer::queueTransformUpdate()
 {
     // No TLAS to update also takes the refresh, whose createTLAS builds one again.
@@ -1336,9 +1354,29 @@ void Kataglyphis::VulkanRenderer::recordTransformUpdate(vk::CommandBuffer comman
           readers,
           vk::AccessFlagBits2::eShaderStorageRead);
     }
+    recordMaterialEdits(commandBuffer);
     if (tlasUpdatePending && !asManager.recordTLASUpdate(commandBuffer, scene)) {
         spdlog::error("The TLAS could not be updated in place; ray and path tracing keep the old transforms.");
     }
+}
+
+void Kataglyphis::VulkanRenderer::recordMaterialEdits(vk::CommandBuffer commandBuffer)
+{
+    const auto &models = scene->get_model_list();
+    if (std::ranges::none_of(models, [](const auto &model) { return model->hasMaterialEdits(); })) { return; }
+    const vk::PipelineStageFlags2 readers = kMaterialReaders | device->tracingStages();
+    // The frames before this one read the materials this update overwrites.
+    Kataglyphis::recordMemoryBarrier(commandBuffer,
+      readers,
+      vk::AccessFlagBits2::eNone,
+      vk::PipelineStageFlagBits2::eTransfer,
+      vk::AccessFlagBits2::eTransferWrite);
+    for (const std::shared_ptr<Model> &model : models) { model->recordMaterialEdits(commandBuffer); }
+    Kataglyphis::recordMemoryBarrier(commandBuffer,
+      vk::PipelineStageFlagBits2::eTransfer,
+      vk::AccessFlagBits2::eTransferWrite,
+      readers,
+      vk::AccessFlagBits2::eShaderStorageRead);
 }
 
 vk::Result Kataglyphis::VulkanRenderer::waitForDeviceIdle()
@@ -2213,6 +2251,7 @@ void Kataglyphis::VulkanRenderer::drawFrameImpl()
     consecutive_dropped_frames = 0;
     // Submitted: the frames after this one see the moved transforms and the posed vertices in place.
     pendingLightRows.clear();
+    for (const std::shared_ptr<Model> &model : scene->get_model_list()) { model->materialEditsSubmitted(); }
     tlasUpdatePending = false;
     posedBlasStale = (posedBlasStale || posePending) && !tracesScene(raytracingOwnsFrame(image_index));
     posePending = false;
