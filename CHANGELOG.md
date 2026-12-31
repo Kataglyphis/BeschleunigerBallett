@@ -22,6 +22,13 @@ the GitHub releases themselves.
 - Blended surfaces keep their whole shadow. Raster keeps the whole shadow of glass too, also with traced shadows on.
 - OxidANT holds the rules for both renderers ([Path Tracing](docs/source/path-tracing.md#light-through-glass)).
 
+### Changed (2026-12-31, OxidANT at its develop of today)
+
+- The pin leaves 26 December. The newer shaders ask a traced scene what blocks a ray, which only the coloured shadows above
+  can answer.
+- **On AMD cards the path tracer keeps the light that glass reflects whole**, and the cloud noise has no seam. OxidANT
+  corrected two values that those cards round differently.
+
 ### Fixed (2026-12-26, one name for a model on Windows)
 
 - **The model library names its files with forward slashes on every system.** A scan or a drop on Windows gave
