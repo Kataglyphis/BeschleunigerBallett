@@ -45,9 +45,11 @@ permissions:
   contents: read
 
 jobs:
-  # A merge that holds exactly what its green pull request tested builds nothing again (hub save-runner-time.md).
+  # A merge whose pull request was green, and the owner's pull request with a signed local run, build nothing again (hub lane-receipts.md).
   green-tree:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/develop')
+      || (github.event_name == 'pull_request' && github.actor == github.repository_owner)
     permissions:
       contents: read
       actions: read

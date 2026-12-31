@@ -77,9 +77,10 @@ it runs every lane first.
 [`release-publish.yml`](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/branch-and-release-strategy.md#the-reusable-release-workflow)
 twice: the version check before the lanes, and the job that collects every lane's packages with the
 hub's `collect-release-assets.sh` and tags. Its `collect:` block holds this repo's options. Raise
-`VERSION.txt` and give it a `CHANGELOG.md` section first. Then build the candidate:
+`VERSION.txt` first. Then write its `CHANGELOG.md` section from `changelog.d/`, and build the candidate:
 
 ```bash
+python3 third_party/ANTfrastructure/docs/scripts/changelog_entries.py join --version "$(cat VERSION.txt)"
 gh workflow run release.yml --ref develop -f candidate=true
 ```
 
@@ -113,8 +114,9 @@ builds, so each architecture runs seven jobs. Tier 1 runs `clang-tests` and `gcc
 
 - `clang-tests`: the clang debug build and ctest, in two jobs. Each builds the same tree and runs every second test
   (`ctest -I <share>,,2`); the first one writes the cache. The GPU suites run on llvmpipe under Xvfb
-  (`run-ctest.sh --virtual-display`), four tests at a time and two in the full round. A skipped GPU test
-  fails the run, and so does one that logs `SYNC-HAZARD` or `VUID-` (the hub's `--fail-on-log-pattern`).
+  (`run-ctest.sh --virtual-display`). Cores and free memory set how many run at a time. A GitHub runner takes four, and
+  two in the full round. A skipped GPU test fails the run, and so does one that logs `SYNC-HAZARD` or `VUID-`
+  (the hub's `--fail-on-log-pattern`).
   The GUI input sweep has its own job. This job alone runs `BuildIntegrity`, whose tests read sources and need
   one compiler; `StructLayout` asks the compiler, so every job runs it. This job alone builds `Src/KomputePlayground`
   ([below](#rust-and-kompute-in-the-linux-jobs)).
@@ -144,6 +146,20 @@ the same steps. A push runs the merged jobs, whose matrix is the single part `al
 - The arm64 GNU jobs stopping at configure with `Could NOT find X11 (missing: X11_X11_LIB)` is an
   image defect, not this repo's: the arm64 image's GCC prints no multiarch triplet, so CMake never
   searches `/usr/lib/aarch64-linux-gnu` (the hub's backlog CON8).
+
+### The build on your machine
+
+`prove-lane.sh` runs the tier 1 jobs of `linux-x64.yml` in the CI image and signs a receipt. GitHub finds it and skips the
+build. On a busy machine it starts nothing. The hub describes it in
+[Lane receipts](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/lane-receipts.md).
+
+```bash
+git merge origin/develop
+bash third_party/ANTfrastructure/linux/scripts/prove-lane.sh --push
+git push
+```
+
+A branch that changes `.github/` always builds on GitHub.
 
 ### Rust and Kompute in the Linux jobs
 

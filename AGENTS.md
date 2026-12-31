@@ -116,6 +116,7 @@ Each rule's detail: [`conventions.md`](docs/source/conventions.md), unless anoth
 - Run `git config blame.ignoreRevsFile .git-blame-ignore-revs` once per clone.
 - Now and then run `clangcl-profile`, sync validation and `Test-AllConfigs.ps1`.
 - The version is `VERSION.txt`. Before a push to `main`, raise it and give it a `CHANGELOG.md` section.
+- A change's entry goes into `changelog.d/` ([how](third_party/ANTfrastructure/docs/changelog-entries.md)).
 - A push or PR runs the gates, `clang-tests` and `gcc`. `nightly.yml` runs the rest. `[ci windows]`, `[ci arm64]` or `[ci riscv64]` add lanes. `main` releases. No lane has a GPU.
 
 Program: `BeschleunigerBallett`. [`ci.md`](docs/source/ci.md) describes each workflow. Lanes:

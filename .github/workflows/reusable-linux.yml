@@ -111,14 +111,13 @@ jobs:
       - name: Run Unit/Integration tests
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
-          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1 -e LP_NUM_THREADS=2 -e TEST_TIER=${{ inputs.full-round && 'full' || 'quick' }}
-          # A path tracing test fills the four cores alone: four at a time took 8726 s with five past ctest's 1500 s limit, two took 5909 s.
+          extra-args: -e KATAGLYPHIS_IN_CONTAINER=1 -e TEST_TIER=${{ inputs.full-round && 'full' || 'quick' }}
           script: >-
             bash ./scripts/linux/run-ctest.sh --virtual-display
             --build-dir "${{ env.BUILD_DIR }}"
             --build-type "${{ env.BUILD_TYPE }}"
             --ctest-exclude "^GoldenRender\.GuiInputSweepNeverCrashesOrLosesTheDevice$"
-            -- -j ${{ inputs.full-round && 2 || 4 }} -I ${{ matrix.share }},,${{ strategy.job-total }}
+            -- -I ${{ matrix.share }},,${{ strategy.job-total }}
           log-file: output.log
 
       # Holds this build's own warnings at scripts/linux/warning-census.txt; last, so a red census skips no test.

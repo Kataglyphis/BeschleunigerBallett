@@ -36,6 +36,8 @@ opencode.json
 
 # Prerequisites
 *.d
+# The changelog entries, not a dependency file.
+!/changelog.d/
 
 # Compiled Object files
 *.slo
