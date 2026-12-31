@@ -70,6 +70,8 @@ class PipelineBuilder
     // Lays the source behind the attachment, whose colour is premultiplied by its alpha:
     // src * (1 - dst.a) + dst, alpha src.a. Overrides setAlphaBlending.
     PipelineBuilder &setFillUncovered(bool enable);
+    // Lays the source, premultiplied, over the attachment and leaves its alpha alone: src + dst * (1 - src.a).
+    PipelineBuilder &setPremultipliedOver(bool enable);
     // The pass's attachment formats, in vkCmdBeginRendering's order: one blend
     // state per colour format, and none at all (no pColorBlendState) for a
     // depth-only pass. eUndefined depth means the pass has no depth attachment.
@@ -124,6 +126,7 @@ class PipelineBuilder
     bool alpha_blending = false;
     bool coverage_accumulation = false;
     bool fill_uncovered = false;
+    bool premultiplied_over = false;
     std::vector<vk::Format> color_formats;
     vk::Format depth_format = vk::Format::eUndefined;
     uint32_t view_mask = 0;

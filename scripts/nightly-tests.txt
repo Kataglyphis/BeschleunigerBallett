@@ -1,5 +1,5 @@
-# The slow tests: over 20 s on the pull request's runner (clang debug, llvmpipe, run of 2026-12-26). Without keep, a test
-# waits for the nightly run. third_party/ANTfrastructure/docs/quick-and-full-tests.md
+# The slow tests: over 20 s on the pull request's runner (clang debug, llvmpipe, runs of 2026-12-26 and 2026-12-31).
+# Without keep, a test waits for the nightly run. third_party/ANTfrastructure/docs/quick-and-full-tests.md
 
 # Slow, but they catch the worst faults, so every pull request runs them.
 keep GoldenRender.OcclusionCullingKeepsThePictureOfEveryKindOfMesh  # 131 s: culling hides nothing that is in view
@@ -7,7 +7,9 @@ keep GoldenRender.PathTracingAccumulatesAndConverges  # 123 s: path tracing draw
 keep BuildIntegrity.EveryReachableSlangFunctionSurvivesIntoItsCheckedInWgsl  # 99 s: reads the sources, where most changes break it
 keep BuildIntegrity.NoShaderCopiesASharedLeafModule  # 88 s: reads the sources, where most changes break it
 keep BuildIntegrity.SourceAndDocsCiteSymbolsNotLineNumbers  # 74 s: reads the sources, where most changes break it
+keep GoldenRender.GlassTintsTheSunsShadowInBothTracedModes  # 73 s: glass colours the light behind it, ray and path traced
 keep GoldenRender.TracedShadowsAndAoAreFreeOfSyncHazards  # 60 s: the ray traced passes wait for each other
+keep GoldenRender.ParticlesAreFreeOfSyncHazards  # 54 s: the particles' passes wait for each other
 keep GoldenRender.EnablingCloudsChangesTheFrameAndAddsDetail  # 51 s: the one check of the clouds
 keep GoldenRender.RaytracingFrameSkipsTheRasterPass  # 47 s: the ray traced mode draws alone
 keep GoldenRender.TheSkyLightsShadowedGroundInEveryRasterAndRayTracedFrame  # 43 s: one light through every mode but path tracing
@@ -23,13 +25,16 @@ keep GoldenRender.ReflectionsAndBentNormalsAreFreeOfSyncHazards  # 23 s: the gla
 keep BuildIntegrity.SharedShaderConstantsHaveOneHome  # 21 s: reads the sources, where most changes break it
 
 # Only the nightly run, a release and a run by hand.
+Integration.TheModelTabAddsStepsAndRemovesEmitters  # 445 s
 GoldenRender.PathTracingDenoisesAYoungMeanAndLeavesAGrownOneAlone  # 435 s
 GoldenRender.PathTracedMaskCardShowsItsCutout  # 427 s
+GoldenRender.ADrawThroughGlassBringsNoLampsLightThatABounceBrings  # 426 s
 GoldenRender.AddedModelAppearsInPathTracing  # 417 s
 GoldenRender.PathTracingAntiAliasesGeometricEdges  # 362 s
 GoldenRender.PathTracingPassesTheWhiteFurnaceTest  # 285 s
 GoldenRender.BentNormalsTakeTheLightFromWhereTheSkyIsOpen  # 258 s
 GoldenRender.PathTracingKeepsTheLastViewsLightWhileTheCameraMoves  # 238 s
+GoldenRender.ADrawThroughGlassBringsNoSkysLightThatABounceBrings  # 232 s
 GoldenRender.PathTracingRespondsToTheDirectionalLight  # 166 s
 GoldenRender.TemporalAaKeepsSlidingPlacesEdgesSmooth  # 132 s
 Integration.TracedSwitchesAndRenderScaleStepsNeverWaitForTheGpu  # 128 s
@@ -38,13 +43,17 @@ GoldenRender.AShadowsEdgeSpreadsOverTheSunsDiskInEveryMode  # 114 s
 GoldenRender.TracedAoLeavesACornerTheLightThatRaysFind  # 93 s
 GoldenRender.MeshesSharedByTheirPlacesDrawAsTheirCopiesInEveryMode  # 89 s
 GoldenRender.TemporalAaKeepsAPlayingClipsEdgesSmooth  # 86 s
+GoldenRender.BothTraversalsTraceTheShadowsOfGlass  # 82 s
 GoldenRender.ReloadedModelIsVisibleInPathTracing  # 80 s
 Integration.TheCameraTabSavesShowsFliesThroughAndRemovesViews  # 76 s
 GoldenRender.PathTracingPassesTheWhiteMetalFurnaceTest  # 68 s
 GoldenRender.BothTraversalsTraceAPosedModel  # 64 s
 GoldenRender.TemporalAaCompositesTheCloudsOnce  # 61 s
+GoldenRender.ASmallLampOverClearPanesIsQuieterWithTheDraws  # 56 s
 GoldenRender.ALampOfAnyMaterialAndPlaceSendsWhatABounceFinds  # 55 s
 GoldenRender.CloudShadowsDarkenEveryModeAndAnEmptyBoxCastsNone  # 55 s
+GoldenRender.GlassTintsTheLampsShadowsInBothTracedModes  # 55 s
+GoldenRender.AWideFrostedPaneLightsACardOnceInBothTracedModes  # 55 s
 GoldenRender.PathTracingHonorsTheQualityControls  # 52 s
 GoldenRender.CloudsDimTheSkysLightUnderThemInEveryMode  # 52 s
 Integration.FeatureTargetsExistOnlyWhileTheirFeatureDraws  # 51 s

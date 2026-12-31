@@ -36,8 +36,8 @@ class GUI
     void setOverlayVisible(bool visible) { overlayVisible = visible; }
     [[nodiscard]] bool isOverlayVisible() const { return overlayVisible; }
 
-    /// The eye the next frame is drawn from, which the scene tools aim along.
-    void lookThrough(const glm::vec3 &position, const glm::vec3 &direction);
+    /// The eye the next frame is drawn from, which the scene tools aim along, and what it orbits, where emitters go.
+    void lookThrough(const glm::vec3 &position, const glm::vec3 &direction, const glm::vec3 &target);
     /// The part of the model the last click picked, which gets a box and handles.
     void showPicked(const std::optional<PickedPart> &part);
 
@@ -106,6 +106,7 @@ class GUI
     void renderViewRows();
     void renderModelInspector();
     void renderAnimationRows();
+    void renderParticleRows();
     void renderSkyInspector();
     void renderRenderInspector();
     void renderQualityRows();

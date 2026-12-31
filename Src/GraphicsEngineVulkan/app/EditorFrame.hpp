@@ -13,7 +13,7 @@ namespace Kataglyphis {
 template<typename Gui, typename Scene, typename Camera, typename Window>
 void renderEditor(Gui &gui, Scene &scene, const Camera &camera, Window &window)
 {
-    gui.lookThrough(camera.get_camera_position(), camera.get_camera_direction());
+    gui.lookThrough(camera.get_camera_position(), camera.get_camera_direction(), camera.get_orbit_target());
     gui.showPicked(scene.pickedPart());
     gui.render();
     if (const std::optional<PickRay> ray = gui.takePick(); ray.has_value()) { scene.pick(*ray); }

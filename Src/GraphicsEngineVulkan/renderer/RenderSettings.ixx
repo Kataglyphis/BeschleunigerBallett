@@ -6,6 +6,7 @@ module;
 
 #include "common/SavedViews.hpp"
 #include "renderer/DebugView.hpp"
+#include "renderer/Particles.hpp"
 
 export module kataglyphis.vulkan.render_settings;
 
@@ -24,6 +25,8 @@ struct RenderSettings
     VulkanRendererInternals::FrontendShared::GUIRendererSharedVars renderer;
     /// Seconds the app has run, which moves the clouds' wind; tests leave it at 0 to stay deterministic.
     double time_seconds = 0.0;
+    /// The scene's emitters and their clock, which no preference keeps.
+    VulkanRendererInternals::ParticleSettings particles;
 };
 
 /// What a frame draws of `asked`: a debug view is a raster frame without the passes that would change its values.
@@ -90,6 +93,8 @@ inline void applyRendererFeedback(RenderSettings &settings, const RendererFeedba
         std::fill(std::begin(settings.scene.model_position), std::end(settings.scene.model_position), 0.0F);
         std::fill(std::begin(settings.scene.model_rotation), std::end(settings.scene.model_rotation), 0.0F);
         settings.scene.animation = AnimationClock{};
+        // They stood where they made sense in the scene that is gone.
+        settings.particles = VulkanRendererInternals::ParticleSettings{};
     }
     if (feedback.publishedShadowDistance.has_value()) {
         settings.scene.shadow_distance =

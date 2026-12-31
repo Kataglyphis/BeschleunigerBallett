@@ -55,6 +55,7 @@ import kataglyphis.vulkan.pose_pass;
 import kataglyphis.vulkan.post_stage;
 import kataglyphis.vulkan.exposure_stage;
 import kataglyphis.vulkan.bloom_stage;
+import kataglyphis.vulkan.particle_stage;
 import kataglyphis.vulkan.reflection_stage;
 import kataglyphis.vulkan.scene_behind_stage;
 import kataglyphis.vulkan.ssao_stage;
@@ -129,12 +130,14 @@ struct SceneTargetFootprint
     vk::DeviceSize reflectionBytes = 0;
     // Occlusion culling's pyramid, and its lists and copied geometry, which the scene sizes.
     vk::DeviceSize cullingBytes = 0;
+    // The particles' buffers, none without an emitter.
+    vk::DeviceSize particleBytes = 0;
 
     [[nodiscard]] vk::DeviceSize totalBytes() const
     {
         return color.bytes + forward.bytes + deferred.bytes + fxaa.bytes + traced.bytes + post.bytes + clouds.bytes
                + temporal.bytes + glass.bytes + hdrOutput.bytes + denoiserBytes + tracedOcclusionBytes + reflectionBytes
-               + cullingBytes;
+               + cullingBytes + particleBytes;
     }
 };
 
@@ -554,6 +557,8 @@ class VulkanRenderer
     void recordCloudsStage(const RenderStageFrame &frame);
     void recordCloudUpsampleStage(const RenderStageFrame &frame);
     void recordTemporalStage(const RenderStageFrame &frame);
+    void recordParticleStage(const RenderStageFrame &frame);
+    [[nodiscard]] bool particlesDrawFrame() const;
     /// What this frame culls by: what the camera sees, or saw as the debug lines held it; none while culling is off.
     [[nodiscard]] std::optional<FrustumPlanes> cameraFrustum() const;
     /// What this frame picks the levels of detail by; none while the switch is off.
@@ -676,6 +681,9 @@ class VulkanRenderer
     glm::mat4 cullingViewProjection{ 1.0F };
     // Takes the culling view and lays the debug lines of the frame recorded next on this image.
     void updateDebugLines(uint32_t image_index);
+    Kataglyphis::VulkanRendererInternals::ParticleStage particleStage;
+    // Lays out the step of the frame recorded next on this image, and how the camera sees it.
+    void prepareParticles(uint32_t image_index);
     Kataglyphis::VulkanRendererInternals::PathTracing pathTracing;
     Kataglyphis::VulkanRendererInternals::DenoiseStage denoiseStage;
     // Said once, until the size or the setting changes.

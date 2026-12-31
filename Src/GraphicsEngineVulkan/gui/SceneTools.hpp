@@ -19,6 +19,7 @@ struct ToolCamera
 {
     glm::vec3 position{ 0.0F };
     glm::vec3 direction{ 0.0F, 0.0F, -1.0F };
+    glm::vec3 target{ 0.0F };
     float fovDegrees = 45.0F;
 };
 
