@@ -55,13 +55,16 @@ TEST(MaterialPassBindingsUnit, OneSetPerDrawFitsARaspberryPi5WithoutDroppingAMap
     vk::PhysicalDeviceLimits v3dv = limitsOf(1000000, 1000000);
     Kataglyphis::limitToV3dv(features, features12, v3dv);
 
-    EXPECT_EQ(Internals::drawSetMaterialPassTextures(), (StageTextures{ 15, 13 }));
-    EXPECT_EQ(Internals::drawSetLightingPassTextures(), (StageTextures{ 14, 7 }));
+    EXPECT_EQ(Internals::drawSetMaterialPassTextures(), (StageTextures{ 16, 14 }));
+    EXPECT_EQ(Internals::drawSetLightingPassTextures(), (StageTextures{ 15, 8 }));
     EXPECT_TRUE(fitsStage(Internals::drawSetMaterialPassTextures(), v3dv));
     EXPECT_TRUE(fitsStage(Internals::drawSetLightingPassTextures(), v3dv));
     EXPECT_FALSE(fitsStage(Internals::indexedMaterialPassTextures(), v3dv));
+    // The two pyramids are one image too many there, so the editor greys the reflections.
+    EXPECT_EQ(Internals::reflectionPassTextures(false), (StageTextures{ 17, 9 }));
+    EXPECT_FALSE(fitsStage(Internals::reflectionPassTextures(false), v3dv));
 
-    // Why the G-buffer pass leaves out the set it only writes: with it, 20 images would not fit.
+    // Why the G-buffer pass leaves out the set it only writes: with it, 21 images would not fit.
     const StageTextures with_gbuffer =
       Internals::drawSetMaterialPassTextures()
       + countStageTextures(Internals::gbufferBindings(), vk::ShaderStageFlagBits::eFragment);
@@ -72,13 +75,13 @@ TEST(MaterialPassBindingsUnit, TheTextureArraysNeedRoomForEveryOtherMapToo)
 {
     const StageTextures indexed = Internals::indexedMaterialPassTextures();
     const auto arrays = static_cast<uint32_t>(MAX_TEXTURE_COUNT);
-    EXPECT_EQ(indexed, (StageTextures{ arrays + 14U, arrays + 7U }));
-    EXPECT_TRUE(fitsStage(indexed, limitsOf(arrays + 14U, arrays + 7U)));
-    EXPECT_FALSE(fitsStage(indexed, limitsOf(arrays, arrays + 7U))) << "the arrays alone are not the whole layout";
-    EXPECT_FALSE(fitsStage(indexed, limitsOf(arrays + 14U, arrays)));
+    EXPECT_EQ(indexed, (StageTextures{ arrays + 16U, arrays + 8U }));
+    EXPECT_TRUE(fitsStage(indexed, limitsOf(arrays + 16U, arrays + 8U)));
+    EXPECT_FALSE(fitsStage(indexed, limitsOf(arrays, arrays + 8U))) << "the arrays alone are not the whole layout";
+    EXPECT_FALSE(fitsStage(indexed, limitsOf(arrays + 16U, arrays)));
 }
 
-TEST(MaterialPassBindingsUnit, OnlyTheTextureArraysLeaveTheSharedSet)
+TEST(MaterialPassBindingsUnit, OnlyTheTextureArraysAndTheHiddenWayLeaveTheSharedSet)
 {
     const auto numbers = [](const Internals::LayoutBindings &bindings) {
         std::set<uint32_t> found;
@@ -91,11 +94,13 @@ TEST(MaterialPassBindingsUnit, OnlyTheTextureArraysLeaveTheSharedSet)
         const std::set<uint32_t> draw_set = numbers(Internals::sharedRenderBindings(traversal, false));
         EXPECT_EQ(indexed.erase(static_cast<uint32_t>(TEXTURES_BINDING)), 1U);
         EXPECT_EQ(indexed.erase(static_cast<uint32_t>(SAMPLER_BINDING)), 1U);
+        // The picture behind the glass takes the last of a Raspberry Pi 5's 16 images, so bent normals stay off there.
+        EXPECT_EQ(indexed.erase(static_cast<uint32_t>(HIDDEN_WAY_BINDING)), 1U);
         EXPECT_EQ(indexed, draw_set);
     }
 }
 
-// raytrace.rgen.slang and raytrace.rchit.slang both declare them: the closest hit follows the camera ray's cone.
+// raytrace.rgen.slang reads both, raytrace.rchit.slang the scene.
 TEST(MaterialPassBindingsUnit, TheRayStagesReadTheCameraAndTheScene)
 {
     const auto stages = [](RayTraversal traversal, uint32_t number) {

@@ -88,7 +88,9 @@ auto Kataglyphis::VulkanRendererInternals::collectMovedDraws(const Kataglyphis::
             const auto part = std::ranges::find_if(parts, [k](const RigPart &each) { return each.mesh == k; });
             const bool moved_by_clip = part != parts.end();
             // Glass writes no depth, so the picture shows what lies behind it as the surface.
-            if (mesh == nullptr || mesh->isAlphaBlended() || (placed == last[m] && !moved_by_clip)) { continue; }
+            if (mesh == nullptr || mesh->isAlphaBlended() || mesh->isGlass() || (placed == last[m] && !moved_by_clip)) {
+                continue;
+            }
             const auto add = [&](const glm::mat4 &now, const glm::mat4 &before) {
                 const AABB box = transformAABB(now, mesh->getOwnBounds());
                 if (frustum.has_value() && !isVisible(*frustum, box)) { return; }

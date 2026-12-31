@@ -3,9 +3,9 @@ import ambient;
 import ambient_maps;
 import blend_chance;
 import camera_ray;
+import camera_sky;
 import cloud_shadow_map;
 import denoise;
-import drawn_sky;
 import emitters;
 import fog;
 import fullscreen;
@@ -19,7 +19,6 @@ import ray_cone;
 import scene_depth;
 import scene_emitters;
 import sky_model;
-import sky_view;
 import thin_lens;
 import ray_traversal;
 import trace_constants;
@@ -81,21 +80,11 @@ struct PushConstantPathTracing
 [vk::binding(OUT_IMAGE_BINDING, 1)] RWTexture2D<float4> image;
 [vk::binding(ACCUMULATION_IMAGE_BINDING, 1)] RWTexture2D<float4> accumulationImage;
 [vk::binding(TRACED_DEPTH_IMAGE_BINDING, 1)] RWTexture2D<float> tracedDepth;
-[vk::binding(SKYBOX_CUBEMAP_BINDING, 1)] SamplerCube skyboxCubemap;
-[vk::binding(SKY_VIEW_BINDING, 1)] Texture2D<float4> skyView;
 [vk::binding(SKY_CELLS_BINDING, 1)] Texture2D<float4> skyCells;
 // The mean with the depth, then denoise.slang's guide in two pictures behind it.
 [vk::binding(DENOISE_TRACED_BINDING, 1)] RWStructuredBuffer<float4> denoiseTraced;
 
 [[vk::push_constant]] PushConstantPathTracing pc_ray;
-
-struct SkyViewTexture : ISkyViewTexels
-{
-    float3 texel(int2 at)
-    {
-        return skyView.Load(int3(at, 0)).rgb;
-    }
-};
 
 // The engine's scene for path_integrator.slang: the device's rays, the drawn sky, the IBL, the raster's lights.
 struct EnginePathScene : ITracedScene
@@ -116,22 +105,11 @@ struct EnginePathScene : ITracedScene
     }
     bool visible(TracedSurface s, float3 l, float distance, uint blends)
     {
-        float3 origin = s.position + s.face_normal * TRACE_SURFACE_OFFSET;
-        return !rays.any_hit(shadow_segment(origin, l, min(distance, TRACE_TMAX), blends));
+        return !rays.any_hit(shadow_segment(ray_start(s, l), l, min(distance, TRACE_TMAX), blends));
     }
     float3 camera_sky(float3 dir)
     {
-        // Never the procedural sky, so drawn_sky gets no light for it: without faces the cube map holds AnalyticSky.hpp's bake.
-        float3 towards = normalize(dir);
-        float3 image;
-        if (sky_is_computed(pc_ray.sky_mode))
-        {
-            SkyViewTexture texels;
-            image = computed_sky(texels, towards, sun_direction(), sun_radiance(), sun_tan_radius());
-        }
-        else
-            image = skyboxCubemap.SampleLevel(turn_about_up(towards, pc_ray.skybox_yaw), 0.0).rgb;
-        return drawn_sky(pc_ray.sky_mode, image, dir, float3(0.0, 1.0, 0.0), 0.0);
+        return drawn_camera_sky(sceneUBO, pc_ray.sky_mode, pc_ray.skybox_yaw, dir);
     }
     float3 bounce_sky(float3 origin, float3 dir)
     {

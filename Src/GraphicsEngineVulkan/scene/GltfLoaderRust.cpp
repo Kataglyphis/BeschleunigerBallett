@@ -138,6 +138,9 @@ namespace {
             .dielectric = toVec4(material.dielectric),
             .lobes = toVec4(material.lobes),
             .sheen = toVec4(material.sheen),
+            .glass = toVec4(material.glass),
+            .absorption = toVec4(material.absorption),
+            .film = toVec4(material.film),
         };
     }
 

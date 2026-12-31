@@ -12,6 +12,38 @@ the GitHub releases themselves.
 
 ## [Unreleased]
 
+### Fixed (2026-12-26, one name for a model on Windows)
+
+- **The model library names its files with forward slashes on every system.** A scan or a drop on Windows gave
+  `Models\GltfTest\card.gltf` where the default model and the override say `Models/...`. A path with backslashes still finds
+  its row, and saved views keep their file names.
+- A Debug build's gap behind every GPU allocation is 513 bytes, not 257: glass made a material longer than the old gap.
+
+### Changed (2026-12-26, Windows' GPU tests run in pairs)
+
+- `Invoke-LavapipeTests.ps1` runs two tests at a time in each of the three jobs, as Linux does. Tests that need the focus or
+  the cursor run alone ([GPU golden tests](docs/source/gpu-golden-testing.md#windows-ci-runs-them-on-lavapipe)).
+
+### Added (2026-12-26, glass that light goes through)
+
+- **Glass, frosted panes, coloured bodies and soap films look as their glTF files say**, in all four modes:
+  `KHR_materials_transmission`, `KHR_materials_volume` and `KHR_materials_iridescence`. The numbers of the extensions are
+  read, their textures are not. OxidANT's shaders hold the rules for both renderers.
+- Raster draws glass after the sky, over a picture of what lies behind it. The picture is there only while the scene has
+  glass. Of two panes behind one another raster shows the nearer one. The ray tracer and the path tracer follow the light
+  through both, bend it and let a body absorb it.
+- A material without these extensions looks as before.
+
+### Added (2026-12-26, reflections and bent normals)
+
+- **Smooth surfaces mirror what the picture shows**, on the deferred path. POST has the switch "Reflections" and the slider
+  "Mirror roughness". Where a mirrored ray leaves the picture, the sky fills in as before. A device that shows a shader
+  too few textures at once, such as a Raspberry Pi 5, keeps the row greyed.
+- **"Bent normals" takes the sky's diffuse light from where SSAO finds it open**, on both raster paths.
+  A Raspberry Pi 5 has no texture left for it, so the row is grey there.
+- Both are off by default and saved with the user's defaults. OxidANT holds the maths for both renderers
+  ([Post Processing](docs/source/post-processing.md#reflections)).
+
 ## [1.9.0] - 2026-12-29
 
 ### Fixed (2026-12-29, the tests on Windows arm64)

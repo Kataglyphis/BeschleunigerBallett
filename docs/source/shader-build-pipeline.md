@@ -194,7 +194,7 @@ material shader has a twin without the decoration:
   Its manifest rows (forward's `fs_main` and `fs_depth_prepass`, the G-buffer's
   `geometry_fs_main`, the shadow casters' `shadow_fs_main`) emit
   `<stem>_uniform_index.<entry>.spv` like any other row. The vertex entries and
-  `lighting_fs_main` never index the arrays and need no twin.
+  the `lighting_fs_*` entries never index the arrays and need no twin.
   The [indirect](occlusion-culling.md#the-draws) forms of the first three have
   twins too.
 - `raytrace.rchit`, `raytrace.rahit`, `ray_traced_bvh` and `path_tracing` export `false` and have
@@ -238,7 +238,7 @@ pointers now, with the same eight bytes, so slangc declares only
 
 `MaterialTextureIndexing::DrawSet` is the third choice of `materialTextureIndexingFor`. A device
 gets it when it lacks dynamic indexing, or when the arrays and the maps beside them do not fit
-one stage (142 images and 135 samplers). It loads a second kind of twin:
+one stage (144 images and 136 samplers). It loads a second kind of twin:
 
 - `<stem>_draw_textures.slang` defines `KATAGLYPHIS_DRAW_TEXTURE_SET` and includes its base, which
   then exports `kDrawTextureSet` as `true`. The same four entries have one. Linking keeps six
@@ -255,14 +255,17 @@ The limits count what the pipeline layout shows a stage, used or not. The fragme
 
 | Pass | Sampled images | Samplers |
 | --- | --- | --- |
-| Forward, depth prepass, G-buffer | 9 shared + 6 material = 15 of 16 | 7 + 6 = 13 of 24 |
-| Deferred lighting | 9 shared + 5 G-buffer = 14 of 16 | 7 of 24 |
+| Forward, depth prepass, G-buffer | 10 shared + 6 material = 16 of 16 | 8 + 6 = 14 of 24 |
+| Deferred lighting | 10 shared + 5 G-buffer = 15 of 16 | 8 of 24 |
+| Reflections | 10 shared + 5 G-buffer + 2 pyramids = 17 of 16 | 9 of 24 |
 
-The nine shared images are the sun's cascades, the punctual lights' cubes, the three image-based
-lighting maps (irradiance, prefiltered, BRDF), SSAO, the clouds' shadow, the fog volume and the sky
-visibility. SSAO and the clouds' shadow are texel-fetched and take no sampler. So nothing is dropped,
-and the startup log says that with the counts. **One image is left**: a second new map needs two of
-them combined. The G-buffer pass leaves the G-buffer's own set out of its layout, since with it 20
+The ten shared images are the sun's cascades, the punctual lights' cubes, the three image-based
+lighting maps (irradiance, prefiltered, BRDF), SSAO, the clouds' shadow, the fog volume, the sky
+visibility and the picture behind the glass. SSAO and the clouds' shadow are texel-fetched and take no sampler. No map of
+the default picture is dropped, and the startup log says that with the counts. Two switches stay off there. The reflections
+are one image too many. So is the way of the light that SSAO hides, so bent normals are left out: set 0 has no
+`HIDDEN_WAY_BINDING`, and deferred lighting loads `lighting_fs_own_normal`. **No image is left**: a new map needs two of
+them combined. The G-buffer pass leaves the G-buffer's own set out of its layout, since with it 21
 images would show. `Src/GraphicsEngineVulkan/renderer/MaterialPassBindings.hpp` declares the sets
 and counts them, for the choice, the log and the test.
 
@@ -296,6 +299,7 @@ loads: no array of textures, no indexing capability, at most 16 sampled images a
 `KATAGLYPHIS_FORCE_V3DV_LIMITS` without a validation error, and byte-identical to the default
 shaders. Its cards cover all six texture slots, a cut-out in the sun's and in a point light's
 shadow maps, blending, SSAO's prepass and the deferred path.
+The run asks for bent normals and reflections, which must change nothing there.
 
 ## Fast shader iteration
 

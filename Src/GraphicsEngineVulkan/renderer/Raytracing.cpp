@@ -47,7 +47,8 @@ void Kataglyphis::VulkanRendererInternals::Raytracing::shaderHotReload(
 void Kataglyphis::VulkanRendererInternals::Raytracing::recordCommands(vk::CommandBuffer &commandBuffer,
   VulkanImage &renderImage,
   vk::Extent2D extent,
-  std::span<const vk::DescriptorSet> descriptorSets)
+  std::span<const vk::DescriptorSet> descriptorSets,
+  const RayTracedSky &sky)
 {
     uint32_t const handle_size = raytracing_properties.shaderGroupHandleSize;
     uint32_t const handle_size_aligned = align_up(handle_size, raytracing_properties.shaderGroupHandleAlignment);
@@ -76,6 +77,8 @@ void Kataglyphis::VulkanRendererInternals::Raytracing::recordCommands(vk::Comman
     hit_region.size = handle_size_aligned;
 
     pc.clear_color = { 0.0F, 0.0F, 0.0F, 0.0F };
+    pc.sky_mode = sky.mode;
+    pc.skybox_yaw = sky.yaw;
     commandBuffer.pushConstants(pipeline_layout,
       vk::ShaderStageFlagBits::eRaygenKHR | vk::ShaderStageFlagBits::eClosestHitKHR | vk::ShaderStageFlagBits::eMissKHR,
       0,

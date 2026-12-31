@@ -175,6 +175,8 @@ ox::PictureSettings pictureOf(const FrontendShared::GUIRendererSharedVars &rende
         .color_table_strength = renderer.color_table_strength,
         .ssao_strength = renderer.ssao_strength,
         .ssao_radius = renderer.ssao_radius,
+        .bent_normals = renderer.bent_normals,
+        .reflections = { .enabled = renderer.reflections, .roughness = renderer.reflection_roughness },
     };
 }
 
@@ -189,6 +191,9 @@ void takePicture(const ox::PictureSettings &picture, FrontendShared::GUIRenderer
     renderer.color_table_strength = picture.color_table_strength;
     renderer.ssao_strength = picture.ssao_strength;
     renderer.ssao_radius = picture.ssao_radius;
+    renderer.bent_normals = picture.bent_normals;
+    renderer.reflections = picture.reflections.enabled;
+    renderer.reflection_roughness = picture.reflections.roughness;
 }
 
 ox::DrawSettings drawingOf(const FrontendShared::GUIRendererSharedVars &renderer, const ox::DrawSettings &kept)

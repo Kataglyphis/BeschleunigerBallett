@@ -249,12 +249,12 @@ TEST(BuildIntegrity, TracedModesShareOneHitFetchAndOneIntegrator)
     // The pipeline's closest hit and the compute pass differ in who traces their shadow rays, not in the light.
     for (const char *relative : { "raytracing/raytrace.rchit.slang", "raytracing/ray_traced_bvh.slang" }) {
         const std::string text = read(slang_root / relative);
-        EXPECT_NE(text.find("ray_traced_light(rays, sceneUBO, s, "), std::string::npos)
+        EXPECT_NE(text.find("lit_hit(rays, sceneUBO, "), std::string::npos)
           << relative << " no longer lights its hit through ray_traced.slang";
         EXPECT_EQ(text.find("brdf_direct("), std::string::npos) << relative << " lights a hit itself again";
     }
     for (const char *relative : { "raytracing/raytrace.rgen.slang", "raytracing/ray_traced_bvh.slang" }) {
-        EXPECT_NE(read(slang_root / relative).find("ray_traced_pixel(globalUBO, sceneUBO, "), std::string::npos)
+        EXPECT_NE(read(slang_root / relative).find("ray_traced_pixel(view, sceneUBO, "), std::string::npos)
           << relative << " no longer writes its pixel through ray_traced.slang";
     }
 

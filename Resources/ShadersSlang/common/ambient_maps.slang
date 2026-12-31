@@ -37,13 +37,23 @@ struct EngineSkyVisibility : ISkyVisibility
     }
 };
 
-// The light of the baked maps, or of the analytic sky without them, as far as the scene lets the surface see the sky.
+// The baked maps' light or the analytic sky's, as far as the surface sees the sky, the diffuse part from about `bent`.
 float3 scene_sky_ambient(SceneUBO ubo, float3 position, float3 n, float3 v, float3 albedo, float metallic,
-    float roughness, float4 reflectance, float2 energy, SurfaceLayers layers)
+    float roughness, float4 reflectance, float2 energy, SurfaceLayers layers, float3 bent)
 {
     EngineAmbientMaps maps;
     maps.prefilteredTopMip = ubo.iblParams.y;
     EngineSkyVisibility volume;
     return layered_ambient(maps, ubo.iblParams.x > 0.5, ubo.iblParams.z, ubo.skyGround.rgb, volume, ubo.skyVisibility,
-        position, n, v, albedo, metallic, roughness, reflectance, energy, layers);
+        position, n, v, albedo, metallic, roughness, reflectance, energy, layers, bent);
+}
+
+// What of it a surface without layers mirrors, before its material.
+SkyLight scene_mirrored_sky(SceneUBO ubo, float3 position, float3 n, float3 v, float roughness, float2 energy)
+{
+    EngineAmbientMaps maps;
+    maps.prefilteredTopMip = ubo.iblParams.y;
+    EngineSkyVisibility volume;
+    return surface_sky(maps, ubo.iblParams.x > 0.5, ubo.iblParams.z, ubo.skyGround.rgb, volume, ubo.skyVisibility,
+        position, n, v, roughness, energy, no_layers(), n);
 }

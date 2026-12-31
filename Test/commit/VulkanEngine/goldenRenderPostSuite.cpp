@@ -1,5 +1,6 @@
 // Goldens: exposure, auto exposure, bloom, SSAO and temporal AA, each graded against the frame's own radiance.
 
+#include <functional>
 #include <iterator>
 #include <map>
 #include <utility>
@@ -678,24 +679,29 @@ std::optional<QuadHit> nearest_quad(const glm::vec3 &origin, const glm::vec3 &di
     return nearest.distance < std::numeric_limits<float>::max() ? std::optional(nearest) : std::nullopt;
 }
 
-// The cosine-weighted light rays find left at `point`; an occluder fades over the radius's last part as in gtao.slang.
-float light_left(const glm::vec3 &point, const glm::vec3 &normal, float radius)
+// The cosine-weighted light of `sky` that rays find left at `point`; an occluder fades over the radius's last part.
+float light_left(
+  const glm::vec3 &point,
+  const glm::vec3 &normal,
+  float radius,
+  const std::function<float(const glm::vec3 &)> &sky = [](const glm::vec3 &) { return 1.0F; })
 {
     constexpr int kSide = 24;
     constexpr float kFalloff = 0.615F;
     const glm::vec3 across = glm::normalize(glm::cross(normal, glm::vec3(1.0F, 0.0F, 0.0F)));
     const glm::vec3 along = glm::cross(normal, across);
-    float hidden = 0.0F;
+    float light = 0.0F;
     for (int ray = 0; ray < kSide * kSide; ++ray) {
         const float share = (static_cast<float>(ray % kSide) + 0.5F) / static_cast<float>(kSide);
         const float turn = (static_cast<float>(ray / kSide) + 0.5F) / static_cast<float>(kSide);
         const float angle = turn * 2.0F * std::numbers::pi_v<float>;
         const glm::vec3 flat = across * std::cos(angle) + along * std::sin(angle);
-        const std::optional<QuadHit> hit =
-          nearest_quad(point, flat * std::sqrt(share) + normal * std::sqrt(1.0F - share));
-        if (hit) { hidden += std::clamp((radius - hit->distance) / (radius * kFalloff), 0.0F, 1.0F); }
+        const glm::vec3 way = flat * std::sqrt(share) + normal * std::sqrt(1.0F - share);
+        const std::optional<QuadHit> hit = nearest_quad(point, way);
+        const float hidden = hit ? std::clamp((radius - hit->distance) / (radius * kFalloff), 0.0F, 1.0F) : 0.0F;
+        light += (1.0F - hidden) * sky(way);
     }
-    return 1.0F - hidden / static_cast<float>(kSide * kSide);
+    return light / static_cast<float>(kSide * kSide);
 }
 
 // A pixel's quad and the point on it.
@@ -918,6 +924,119 @@ TEST(GoldenRender, SsaoLeavesACornerTheLightThatRaysFind)
         }
     }
     EXPECT_EQ(validation_errors.errorCount(), 0) << "the occlusion logged a validation error";
+}
+
+// At a wall's foot the light comes from the open side; bent normals find it as rays do, the normal alone does not.
+TEST(GoldenRender, BentNormalsTakeTheLightFromWhereTheSkyIsOpen)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto corner = write_corner_scene();
+    ASSERT_TRUE(corner.has_value()) << "could not write the corner scene";
+    const std::string corner_path = corner->string();
+    const ScopedModelOverride model_override(corner_path.c_str());
+    constexpr float RADIUS = 0.6F;
+    // Two skies as bright on average: one brighter towards +z, which the wall leaves open, one behind the wall.
+    for (const float towards_z : { 0.9F, -0.9F }) {
+        const auto slanted = [towards_z](const glm::vec3 &way) { return 0.5F + 0.5F * towards_z * way.z; };
+        const TempSkybox sky(32, [&slanted](const glm::vec3 &way) {
+            // A photo's level is display light; without blue no search takes the bright side for a sun.
+            const auto light = static_cast<double>(slanted(way));
+            const auto level = static_cast<unsigned char>(std::lround(post_display_level(light)));
+            return SkyColour{ level, level, 0 };
+        });
+        ASSERT_TRUE(sky.written()) << "could not write the slanted skybox";
+        const ScopedEnvVar use_sky("KATAGLYPHIS_SKYBOX_DIR", sky.string().c_str());
+        EngineHarness harness;
+        SKIP_WITHOUT_FRAME_CAPTURE(harness);
+        ASSERT_FALSE(harness.renderer->skyIsAnalytic()) << "the slanted faces did not load";
+        auto &renderer_vars = harness.useForwardRaster();
+        auto &scene_vars = harness.settings.scene;
+        scene_vars.shadows_enabled = false;
+        scene_vars.directional_light_radiance = 0.0F;
+        scene_vars.directional_light_ambient = 1.0F;
+        renderer_vars.ssao_strength = 1.0F;
+        renderer_vars.ssao_radius = RADIUS;
+        harness.camera->set_camera_position(glm::vec3(0.0F, 2.3F, 3.1F));
+        harness.camera->set_orientation(-90.0F, -25.0F);
+        const ScopedValidationErrorCounter validation_errors;
+        harness.render_frames(WARMUP_FRAMES);
+        for (const RasterizationMode path : { RasterizationMode::Forward, RasterizationMode::Deferred }) {
+            renderer_vars.rasterizationMode = path;
+            // Root mean square of how far the corner's light strays from the rays'.
+            const auto strays = [&](bool bent) {
+                renderer_vars.bent_normals = bent;
+                harness.render_frames(SETTLE_FRAMES);
+                uint32_t width = 0;
+                uint32_t height = 0;
+                const std::vector<float> light = harness.capture_hdr_frame(width, height);
+                double squares = 0.0;
+                std::size_t count = 0;
+                for (const SeenPoint &at : seen_points(harness, width, height)) {
+                    const bool near = at.apart() > 0.03F && at.apart() < 0.5F * RADIUS;
+                    if (at.quad >= kFirstCard || !near || at.pixel % 23U != 0U) { continue; }
+                    const float left = light_left(at.point, CORNER_SCENE[at.quad].normal(), RADIUS, slanted);
+                    squares += std::pow(static_cast<double>(light[at.pixel * 4U + 1U] - left), 2.0);
+                    ++count;
+                }
+                EXPECT_GT(count, 200U) << "the corner fills too little of the view";
+                return std::sqrt(squares / static_cast<double>(std::max<std::size_t>(count, 1U)));
+            };
+            const double plain = strays(false);
+            const double bent = strays(true);
+            const char *name = path == RasterizationMode::Forward ? "forward" : "deferred";
+            GTEST_LOG_(INFO) << name << ", a sky slanted by " << towards_z << ": the corner's light strays " << plain
+                             << ", with bent normals " << bent;
+            EXPECT_LT(bent, 0.6 * plain) << name << ", slanted by " << towards_z;
+        }
+        EXPECT_FALSE(harness.renderer->hasDeviceLost());
+        EXPECT_EQ(validation_errors.errorCount(), 0) << "the bent normals logged a validation error";
+    }
+}
+
+// Without SSAO there is no way to bend to, and rays tell how much of the sky is hidden and not where.
+TEST(GoldenRender, BentNormalsChangeNothingWithoutSsaoOrUnderTracedAo)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto corner = write_corner_scene();
+    ASSERT_TRUE(corner.has_value()) << "could not write the corner scene";
+    const std::string corner_path = corner->string();
+    const ScopedModelOverride model_override(corner_path.c_str());
+    EngineHarness harness;
+    SKIP_WITHOUT_FRAME_CAPTURE(harness);
+    auto &renderer_vars = harness.useForwardRaster();
+    renderer_vars.rasterizationMode = RasterizationMode::Deferred;
+    renderer_vars.render_scale = 0.5F;
+    // They keep SSAO's passes under traced AO; without them no way is drawn that could leak.
+    harness.settings.scene.shadows_enabled = true;
+    harness.settings.scene.contact_shadow_length = 0.5F;
+    harness.camera->set_camera_position(glm::vec3(0.0F, 2.3F, 3.1F));
+    harness.camera->set_orientation(-90.0F, -25.0F);
+    harness.render_frames(WARMUP_FRAMES);
+    const auto bending_changes = [&](float strength, bool traced) {
+        const auto drawn = [&](bool bent) {
+            renderer_vars.ssao_strength = strength;
+            renderer_vars.bent_normals = bent;
+            // Without a pick the rays' samples are dropped, so both pictures start at the first one.
+            renderer_vars.traced_ao = false;
+            harness.render_frames(SETTLE_FRAMES);
+            renderer_vars.traced_ao = traced;
+            harness.render_frames(SETTLE_FRAMES);
+            uint32_t width = 0;
+            uint32_t height = 0;
+            return harness.capture_hdr_frame(width, height);
+        };
+        const std::vector<float> plain = drawn(false);
+        EXPECT_FALSE(plain.empty());
+        return drawn(true) != plain;
+    };
+    EXPECT_TRUE(bending_changes(1.0F, false)) << "SSAO's bent normals do nothing here";
+    EXPECT_FALSE(bending_changes(0.0F, false)) << "a frame without SSAO shows its switch";
+    if (harness.renderer->supportsHardwareRaytracing()) {
+        EXPECT_FALSE(bending_changes(1.0F, true)) << "bent normals reached the rays' occlusion";
+    }
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
 }
 
 // Rays up to the radius darken the corner by the same measure, once their samples add up; half a scale keeps it quick.

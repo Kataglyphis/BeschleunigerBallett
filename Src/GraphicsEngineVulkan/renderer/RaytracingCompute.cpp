@@ -50,7 +50,8 @@ void Kataglyphis::VulkanRendererInternals::RaytracingCompute::recordCommands(vk:
   VulkanImage &renderImage,
   vk::Extent2D extent,
   std::span<const vk::DescriptorSet> descriptorSets,
-  uint32_t raysPerPixel)
+  uint32_t raysPerPixel,
+  const RayTracedSky &sky)
 {
     // eUndefined: the kernel overwrites every pixel, after the last frame's post, bloom and histogram reads of it.
     Kataglyphis::recordImageBarrier(commandBuffer,
@@ -84,7 +85,9 @@ void Kataglyphis::VulkanRendererInternals::RaytracingCompute::recordCommands(vk:
             .tile_x = tile.x,
             .tile_y = tile.y,
             .tile_width = tile.width,
-            .tile_height = tile.height };
+            .tile_height = tile.height,
+            .sky_mode = sky.mode,
+            .skybox_yaw = sky.yaw };
         commandBuffer.pushConstants(
           pipelineLayout, vk::ShaderStageFlagBits::eCompute, 0, sizeof(PushConstantRaytracingBvh), &push);
         commandBuffer.dispatch(

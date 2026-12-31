@@ -163,17 +163,16 @@ New in both:
   layer error, and the frame time decides what the Pi's defaults should be.
 - [b] `Shared` **HDR output on a real display** (S, plan N2; both renderers have it since 2026-12-24). Look at it on an
   HDR monitor under Windows and Linux: paper white, the peak and the editor's colours. HDR10 surfaces stay SDR.
-- [ ] `Shared` **The rest of the KHR_materials extensions** (XL, plan N10; ior, specular, clearcoat, sheen and
-  anisotropy are in). Open: transmission, volume, iridescence and dispersion, and the textures of all of them, which
-  need slots of their own in the texture budget; a coat's normal map is one of these.
+- [ ] `Shared` **The rest of the KHR_materials extensions** (L, plan N10; ior, specular, clearcoat, sheen, anisotropy,
+  transmission, volume and iridescence are in). Open: dispersion, and the textures of all of them, which need slots of
+  their own in the texture budget; a coat's normal map is one of these. Of two panes
+  behind one another raster shows the nearer alone, and glass casts a whole shadow in every mode.
 - [ ] `Shared` **Editor scene tools: the inspectors and the outline** (L, plan N11). Picking, the handles and undo
   are in. Left: an inspector for the picked part's material and one for the lights; an outline in place of the box.
 - [ ] `C++` **Look at "Sample glowing surfaces" on a real GPU** (S). Time the path tracer with the switch on and off in a scene
   with many lamps, by hardware rays and by the compute BVH: each surface casts one more shadow ray.
 - [ ] `C++` **Look at the traced shadows and AO on a real GPU** (S). Only llvmpipe has run them. Measure the
   `TracedOcclusion` scope against `Shadow` and `Ssao`, and look at a moving camera and a playing clip.
-- [ ] `Shared` **Bent normals from the GTAO; SSR with Hi-Z pyramids** (M + L, plan N15; the GTAO is in; the
-  pyramid would be a second `HiZPyramid`, of the nearest depths).
 - [b] `Shared` **GPU particles** (XL, plan N16; parked behind the P2 work). The Rust half first, as the
   roadmap's compute-playground row.
 - [b] `C++` **`GltfLoader`'s index views back to `std::span` members** (S; **waits for ANTfrastructure

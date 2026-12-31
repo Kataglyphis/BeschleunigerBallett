@@ -4,6 +4,7 @@ import light_tiles;
 import punctual_light;
 import punctual_shadow;
 import surface_lighting;
+import transmission;
 
 // Owns the punctual-light binding: row 0 holds the count in x, then punctual_light.slang's four rows per light.
 
@@ -81,8 +82,9 @@ float3 punctual_lighting(float3 worldPos, float3 n, float3 v, float3 albedo, flo
             uint width, height, cubes;
             punctualShadowMaps.GetDimensions(width, height, cubes);
             CubeTaps taps = { shadow.slot };
+            float3 lit = goes_through(layers, n, incidence.l) ? -n : n;
             visibility =
-                punctual_shadow_visibility(taps, shadow, light.position, worldPos, n, incidence.l, float(width));
+                punctual_shadow_visibility(taps, shadow, light.position, worldPos, lit, incidence.l, float(width));
         }
         total += layered_direct(n, v, incidence.l, albedo, metallic, roughness, reflectance,
             light.radiance * incidence.attenuation * visibility, energy, layers);

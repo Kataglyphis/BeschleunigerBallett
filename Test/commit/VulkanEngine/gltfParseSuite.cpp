@@ -383,6 +383,51 @@ TEST(GltfParseUnit, AMaterialsLayersArriveInTheShadersRows)
     EXPECT_FALSE(anyTriangleHasLayers(loader.getMaterialIndices(), loader.getMaterials()));
 }
 
+// The rows lay_glass and lay_film read: what goes through, the index, a volume or a skin, then its absorption and a film.
+TEST(GltfParseUnit, AGlassMaterialArrivesInTheShadersRows)
+{
+    const auto glass =
+      Kataglyphis::TestSupport::GltfVariant::create(sceneConfig::resolveModelPath("Models/GltfTest/emissive_card.gltf"),
+        "kataglyphis_glass_rows.gltf",
+        [](nlohmann::json &gltf) {
+            nlohmann::json &extensions = gltf["materials"][0]["extensions"];
+            extensions["KHR_materials_transmission"] = { { "transmissionFactor", 0.75 } };
+            extensions["KHR_materials_ior"] = { { "ior", 1.25 } };
+            extensions["KHR_materials_volume"] = {
+                { "thicknessFactor", 0.5 }, { "attenuationDistance", 2.0 }, { "attenuationColor", { 1.0, 0.5, 0.25 } }
+            };
+            extensions["KHR_materials_iridescence"] = {
+                { "iridescenceFactor", 0.5 }, { "iridescenceIor", 1.75 }, { "iridescenceThicknessMaximum", 300.0 }
+            };
+            gltf["extensionsUsed"] = {
+                "KHR_materials_transmission", "KHR_materials_ior", "KHR_materials_volume", "KHR_materials_iridescence"
+            };
+        });
+    ASSERT_TRUE(glass.has_value()) << "could not write the glass variant";
+
+    Kataglyphis::GltfLoader loader;
+    ASSERT_TRUE(loader.parseCpu(glass->string()));
+    ASSERT_FALSE(loader.getMaterials().empty());
+    const ObjMaterial &material = loader.getMaterials()[0];
+    EXPECT_FLOAT_EQ(material.glass.x, 0.75F);
+    EXPECT_FLOAT_EQ(material.glass.y, 1.25F);
+    EXPECT_GT(material.glass.z, 0.0F) << "the thickness makes it a body";
+    // Beer and Lambert's coefficient of each channel, -ln(colour) / distance.
+    EXPECT_NEAR(material.absorption.x, 0.0F, 1.0e-6F);
+    EXPECT_NEAR(material.absorption.y, std::log(2.0F) / 2.0F, 1.0e-5F);
+    EXPECT_NEAR(material.absorption.z, std::log(4.0F) / 2.0F, 1.0e-5F);
+    EXPECT_FLOAT_EQ(material.film.x, 0.5F);
+    EXPECT_FLOAT_EQ(material.film.y, 1.75F);
+    EXPECT_FLOAT_EQ(material.film.z, 300.0F);
+    EXPECT_TRUE(isGlass(material));
+    EXPECT_TRUE(anyTriangleIsGlass(loader.getMaterialIndices(), loader.getMaterials()));
+    EXPECT_TRUE(anyTriangleHasLayers(loader.getMaterialIndices(), loader.getMaterials()));
+
+    ASSERT_TRUE(loader.parseCpu(sceneConfig::resolveModelPath("Models/GltfTest/emissive_card.gltf")));
+    EXPECT_FALSE(isGlass(loader.getMaterials()[0])) << "no extension, no glass";
+    EXPECT_FALSE(anyTriangleIsGlass(loader.getMaterialIndices(), loader.getMaterials()));
+}
+
 // Deferred draws a mesh with layers twice, so a file's other meshes must not count as such.
 TEST(GltfParseUnit, OnlyATrianglesOwnMaterialGivesItLayers)
 {
@@ -391,8 +436,10 @@ TEST(GltfParseUnit, OnlyATrianglesOwnMaterialGivesItLayers)
     const std::vector<ObjMaterial> materials{ bare,
         ObjMaterial{ .lobes = { 0.1F, 0.0F, 0.0F, 0.0F } },
         ObjMaterial{ .lobes = { 0.0F, 0.0F, 0.1F, 0.0F } },
-        ObjMaterial{ .sheen = { 0.0F, 0.0F, 0.1F, 0.0F } } };
-    for (unsigned int layered = 1; layered < 4U; ++layered) {
+        ObjMaterial{ .sheen = { 0.0F, 0.0F, 0.1F, 0.0F } },
+        ObjMaterial{ .glass = { 0.1F, 1.5F, 0.0F, 0.0F } },
+        ObjMaterial{ .film = { 0.1F, 1.3F, 400.0F, 0.0F } } };
+    for (unsigned int layered = 1; layered < materials.size(); ++layered) {
         EXPECT_TRUE(hasLayers(materials[layered])) << "material " << layered;
         EXPECT_TRUE(anyTriangleHasLayers(std::vector<unsigned int>{ 0U, layered }, materials));
     }

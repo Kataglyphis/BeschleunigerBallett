@@ -17,6 +17,7 @@ using Kataglyphis::VulkanRendererInternals::PushConstantPathTracing;
 using Kataglyphis::VulkanRendererInternals::PushConstantPost;
 using Kataglyphis::VulkanRendererInternals::PushConstantRasterizer;
 using Kataglyphis::VulkanRendererInternals::PushConstantRaytracing;
+using Kataglyphis::VulkanRendererInternals::PushConstantRaytracingBvh;
 }// namespace
 
 TEST(PushConstantRasterizerUnit, ModelMatrixComesFirstAtOffsetZero)
@@ -105,7 +106,10 @@ TEST(PushConstantPostUnit, MatchesTheSlangTwinLayout)
 TEST(PushConstantRaytracingUnit, MatchesTheSlangTwinLayout)
 {
     EXPECT_EQ(offsetof(PushConstantRaytracing, clear_color), 0U);
-    EXPECT_EQ(sizeof(PushConstantRaytracing), 16U);
+    EXPECT_EQ(offsetof(PushConstantRaytracing, sky_mode), 16U);
+    EXPECT_EQ(offsetof(PushConstantRaytracing, skybox_yaw), 20U);
+    EXPECT_EQ(offsetof(PushConstantRaytracingBvh, sky_mode), 24U);
+    EXPECT_EQ(offsetof(PushConstantRaytracingBvh, skybox_yaw), 28U);
 }
 
 // A failure is a real C++/Slang layout finding against common/scene_types.slang; never adjust the numbers.
@@ -142,7 +146,10 @@ TEST(ObjMaterialLayoutUnit, MatchesTheSlangTwinScalarLayout)
     EXPECT_EQ(offsetof(ObjMaterial, dielectric), 208U);
     EXPECT_EQ(offsetof(ObjMaterial, lobes), 224U);
     EXPECT_EQ(offsetof(ObjMaterial, sheen), 240U);
-    EXPECT_EQ(sizeof(ObjMaterial), 256U);
+    EXPECT_EQ(offsetof(ObjMaterial, glass), 256U);
+    EXPECT_EQ(offsetof(ObjMaterial, absorption), 272U);
+    EXPECT_EQ(offsetof(ObjMaterial, film), 288U);
+    EXPECT_EQ(sizeof(ObjMaterial), 304U);
 }
 
 // ObjMaterial is an aggregate, so only the member initializers carry its documented sentinels.
@@ -180,4 +187,7 @@ TEST(ObjMaterialLayoutUnit, ValueInitializedMaterialCarriesTheDocumentedSentinel
     EXPECT_EQ(m.dielectric, glm::vec4(0.04F, 0.04F, 0.04F, 1.0F));
     EXPECT_EQ(m.lobes, glm::vec4(0.0F));
     EXPECT_EQ(m.sheen, glm::vec4(0.0F));
+    EXPECT_EQ(m.glass, glm::vec4(0.0F, 1.5F, 0.0F, 0.0F));
+    EXPECT_EQ(m.absorption, glm::vec4(0.0F));
+    EXPECT_EQ(m.film, glm::vec4(0.0F));
 }

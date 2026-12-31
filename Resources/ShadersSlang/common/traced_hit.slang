@@ -8,6 +8,8 @@ import path_integrator;
 import ray_cone;
 import ray_traversal;
 import surface_lighting;
+import thin_film;
+import transmission;
 import vertex_pose;
 
 // The C++ ray-traced hit as both the ray-traced mode and path_tracing.slang shade it, whichever way its ray was traced.
@@ -112,5 +114,7 @@ TracedSurface traced_surface(RayHit hit, float3 rayDirection, RayCone cone)
     // KHR_materials_unlit ends shading at its albedo, before metallic can darken it.
     s.unlit = material.unlit != 0;
     s.layers = material_layers(material.lobes, material.sheen, authoredNormal, worldTangent, frontFace);
+    lay_glass(s.layers, material.glass, material.absorption, s.roughness, frontFace);
+    lay_film(s.layers, material.film);
     return s;
 }

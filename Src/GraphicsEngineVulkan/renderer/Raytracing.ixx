@@ -31,7 +31,8 @@ class Raytracing
     void recordCommands(vk::CommandBuffer &commandBuffer,
       VulkanImage &renderImage,
       vk::Extent2D extent,
-      std::span<const vk::DescriptorSet> descriptorSets);
+      std::span<const vk::DescriptorSet> descriptorSets,
+      const RayTracedSky &sky);
 
     void cleanUp();
 
@@ -42,7 +43,7 @@ class Raytracing
 
     vk::Pipeline graphicsPipeline{};
     vk::PipelineLayout pipeline_layout{};
-    PushConstantRaytracing pc{ glm::vec4(0.f) };
+    PushConstantRaytracing pc{ glm::vec4(0.f), 0.0F, 0.0F };
     vk::PushConstantRange pc_ranges{ vk::ShaderStageFlagBits::eAll, 0, 0 };
 
     std::vector<vk::RayTracingShaderGroupCreateInfoKHR> shader_groups;

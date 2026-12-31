@@ -161,9 +161,11 @@ using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxColorTableStreng
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxExposureEv;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxPaperWhite;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxPeak;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxReflectionRoughness;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxSsaoRadius;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxSsaoStrength;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMaxTracedRaysPerPixel;
+using Kataglyphis::VulkanRendererInternals::FrontendShared::kMinReflectionRoughness;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMinSsaoRadius;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMinAutoExposureSpeed;
 using Kataglyphis::VulkanRendererInternals::FrontendShared::kMinExposureEv;
@@ -1767,11 +1769,41 @@ void GUI::renderRenderInspector()
         studioPropertyLabel("AO", no_rays != nullptr ? no_rays : "From the depth buffer, or by rays into the scene");
         tracedPick("##occlusion_source", guiRendererSharedVars.traced_ao, kOcclusionSourceLabels);
         studioEndDisabled();
+        const bool traced_ao = no_rays == nullptr && guiRendererSharedVars.traced_ao;
+        const char *bent_hint =
+          "Takes the sky's diffuse light from where SSAO finds it open, not from about the normal";
+        if (traced_ao) {
+            bent_hint = "Traced AO tells how much of the sky is hidden, not where; pick GTAO for bent normals";
+        }
+        if (!rendererFeedback.offersBentNormals) {
+            bent_hint = "This device shows a shader too few textures at once for bent normals";
+        }
+        studioBeginDisabled(traced_ao || !rendererFeedback.offersBentNormals);
+        studioPropertyLabel("Bent normals", bent_hint);
+        studioToggle("##bent_normals", &guiRendererSharedVars.bent_normals);
+        studioEndDisabled();
         studioEndDisabled();
         studioBeginDisabled(
           no_rays != nullptr || !(guiRendererSharedVars.traced_shadows || guiRendererSharedVars.traced_ao));
         studioPropertyLabel("Rays", "What a pixel casts a frame for traced shadows, and again for traced AO");
         studioSlider("##traced_rays", &guiRendererSharedVars.traced_rays_per_pixel, 1, kMaxTracedRaysPerPixel);
+        studioEndDisabled();
+        // The forward path keeps no picture of its surfaces that a mirror could ask.
+        studioBeginDisabled(!rendererFeedback.offersReflections
+                            || guiRendererSharedVars.rasterizationMode != RasterizationMode::Deferred);
+        studioPropertyLabel("Reflections",
+          rendererFeedback.offersReflections
+            ? "Smooth surfaces mirror what the picture shows, on the deferred path; the sky fills the rest"
+            : "This device shows a shader too few textures at once for reflections");
+        studioToggle("##reflections", &guiRendererSharedVars.reflections);
+        studioBeginDisabled(!guiRendererSharedVars.reflections);
+        studioPropertyLabel("Mirror roughness", "Surfaces rougher than this mirror the sky alone");
+        studioSlider("##reflection_roughness",
+          &guiRendererSharedVars.reflection_roughness,
+          kMinReflectionRoughness,
+          kMaxReflectionRoughness,
+          "%.2f");
+        studioEndDisabled();
         studioEndDisabled();
         studioBeginDisabled(guiRendererSharedVars.auto_exposure);
         studioPropertyLabel("Exposure", "In stops; auto exposure overrides it");

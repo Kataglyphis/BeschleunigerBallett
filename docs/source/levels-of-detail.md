@@ -30,7 +30,7 @@ model and the place. A turn of the camera changes no level, and neither does tem
 - With [occlusion culling](occlusion-culling.md) the CPU picks the level of each record, and the GPU then decides which
   records to draw.
 - One view serves all passes of a frame: SSAO's prepass, the forward or G-buffer pass, deferred's second draw of
-  clearcoat and sheen, the transparent meshes, the wireframe and the
+  clearcoat and sheen, the glass, the transparent meshes, the wireframe and the
   [motion picture](post-processing.md#temporal-anti-aliasing). They must draw the same triangles.
 - The shadow maps, the ray-tracing structures and the path tracer's BVH keep every triangle.
 

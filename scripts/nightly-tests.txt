@@ -15,8 +15,11 @@ keep Integration.AMoveBringsEveryModelBackToItsPlace  # 40 s: a move to another 
 keep GoldenRender.OcclusionCulledFramesAreFreeOfSyncHazards  # 40 s: the raster passes wait for each other
 keep BuildIntegrity.RendererAndItsStagesDoNotReachTheEditor  # 36 s: reads the sources, where most changes break it
 keep Integration.RenderModesSelectableInGui  # 35 s: every mode through the interface
+keep GoldenRender.APaneShowsWhatLiesBehindItInItsColourInEveryMode  # 33 s: glass shows what lies behind it, in every mode
+keep GoldenRender.AMirrorFloorShowsABlockWhereGeometryPutsIt  # 31 s: the reflections draw, and in the right place
 keep BuildIntegrity.CompiledShadersAreNotOlderThanSharedIncludes  # 25 s: reads the sources, where most changes break it
 keep GoldenRender.RendersNonBlankFrameThroughThePostChain  # 24 s: the plain frame
+keep GoldenRender.ReflectionsAndBentNormalsAreFreeOfSyncHazards  # 23 s: the glass and the reflection passes wait for each other
 keep BuildIntegrity.SharedShaderConstantsHaveOneHome  # 21 s: reads the sources, where most changes break it
 
 # Only the nightly run, a release and a run by hand.
@@ -25,6 +28,7 @@ GoldenRender.PathTracedMaskCardShowsItsCutout  # 427 s
 GoldenRender.AddedModelAppearsInPathTracing  # 417 s
 GoldenRender.PathTracingAntiAliasesGeometricEdges  # 362 s
 GoldenRender.PathTracingPassesTheWhiteFurnaceTest  # 285 s
+GoldenRender.BentNormalsTakeTheLightFromWhereTheSkyIsOpen  # 258 s
 GoldenRender.PathTracingKeepsTheLastViewsLightWhileTheCameraMoves  # 238 s
 GoldenRender.PathTracingRespondsToTheDirectionalLight  # 166 s
 GoldenRender.TemporalAaKeepsSlidingPlacesEdgesSmooth  # 132 s
@@ -57,6 +61,7 @@ GoldenRender.DeferredDrawsLayeredSurfacesAsForwardDoes  # 44 s
 GoldenRender.AnAnimatedSceneDrawsAsTheFileStoredAtThatPoseInEveryMode  # 43 s
 Integration.TheModelTabListsTheClipsAndSteersTheirClock  # 42 s
 GoldenRender.DrawingASmallLampQuietsAWallAndKeepsItsMean  # 38 s
+GoldenRender.FrostedGlassBlursWhatLiesBehindItAsThePathTracerDoes  # 38 s
 GoldenRender.AScreenshotsTracedShadowIsSteadyAndKeepsTheScreensSamples  # 37 s
 GoldenRender.GpuTimingJsonDumpIsWrittenAndSane  # 36 s
 Integration.AMoveTracesTheShadowsAndAoOnTheNewDeviceToo  # 36 s
@@ -88,6 +93,7 @@ GoldenRender.CloudShadowFallsWhereTheBoxBlocksTheSun  # 25 s
 GoldenRender.MirroredModelKeepsItsWindingAndNormalMapRelief  # 24 s
 GoldenRender.AJointAClipMirrorsKeepsItsFrontFacesInEveryMode  # 24 s
 GoldenRender.TheSkyTableQuietsASmallBrightPatchAndKeepsTheMean  # 24 s
+GoldenRender.PanesBehindOneAnotherLieBelowABlendedSurface  # 24 s
 GoldenRender.TwoChannelNormalMapShadesAsItsThreeChannelTwin  # 23 s
 GoldenRender.NormalMappedBackFaceFlipsItsWholeTangentFrame  # 23 s
 GoldenRender.HalfResolutionCloudsKeepOffTheSlabAndCloseToTheFullMarch  # 23 s
@@ -102,6 +108,7 @@ GoldenRender.OcclusionCullingFollowsResizesReloadsAndNewScenes  # 21 s
 GoldenRender.BlendSlabCastsAnOpaqueShadowInEveryMode  # 21 s
 Integration.TheViewMenuKeepsTheSettingsForTheNextStart  # 21 s
 GoldenRender.PathTracingHonorsTheUntexturedMetallicFactor  # 21 s
+GoldenRender.ReflectionsLeaveRoughAndCoatedFloorsAndTheForwardPathAlone  # 21 s
 GoldenRender.PathTracingFloorsAZeroRoughnessTexel  # 20 s
 GoldenRender.TemporalAaKeepsAHalfScaleScenesTextureDetail  # 20 s
 GoldenRender.GuiInputSweepNeverCrashesOrLosesTheDevice  # 862 s, in its own job gui-sweep

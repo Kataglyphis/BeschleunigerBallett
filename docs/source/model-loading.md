@@ -150,6 +150,9 @@ field"](shader-sharing.md#which-c-shading-path-reads-which-objmaterial-field).
 | `dielectric` | `KHR_materials_ior` and `KHR_materials_specular` in one, resolved in OxidANT: rgb the reflectance head on, a the one at grazing angles; `(0.04, 0.04, 0.04, 1)` without them | the default | all four shading paths, through OxidANT's `surface_reflectance()` |
 | `lobes` | `KHR_materials_clearcoat`'s factor and roughness, then `KHR_materials_anisotropy`'s strength and rotation; all `0` without them. Their textures are not read, and OxidANT's loader warns | `0` | all four shading paths, through OxidANT's `material_layers()`; `hasLayers()` for the deferred path's second draw |
 | `sheen` | `KHR_materials_sheen`'s colour, then its roughness; `0` without it. Its textures are not read, and OxidANT's loader warns | `0` | as `lobes` |
+| `glass` | `KHR_materials_transmission`'s factor, `KHR_materials_ior`'s index and `KHR_materials_volume`'s thickness; a factor of `0` lets nothing through, and so has a BLEND material's. Textures as for `lobes` | `(0, 1.5, 0, 0)` | OxidANT's `lay_glass()` in all four shading paths; `isGlass()` for the meshes that raster draws over the picture behind them |
+| `absorption` | what `KHR_materials_volume` takes from light a unit of its way, from its attenuation colour and distance | `0` | as `glass` |
+| `film` | `KHR_materials_iridescence`'s factor, its film's index and its greatest thickness in nanometres; a factor of `0` is no film | `0` | OxidANT's `lay_film()`; `hasLayers()` |
 
 ## Textures, samplers and the 128-slot budget
 

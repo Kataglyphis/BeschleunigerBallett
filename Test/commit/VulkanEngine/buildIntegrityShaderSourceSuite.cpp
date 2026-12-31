@@ -283,7 +283,9 @@ const std::vector<SharedDescriptorBinding> kSharedDescriptorSetBindings = {
     { "path_tracing/path_tracing.slang", "image" },
     { "path_tracing/path_tracing.slang", "accumulationImage" },
     { "path_tracing/path_tracing.slang", "tracedDepth" },
-    { "path_tracing/path_tracing.slang", "skyboxCubemap" },
+    { "common/camera_sky.slang", "skyboxCubemap" },
+    { "common/camera_sky.slang", "skyView" },
+    { "common/scene_glass.slang", "sceneBehind" },
 };
 
 // Bindings must use the named constants, or a renumbering moves both headers while a shader literal stays behind.

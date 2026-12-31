@@ -41,6 +41,23 @@ namespace {
         bindDrawTextures(commandBuffer, pipelineLayout, draw.mesh);
     }
 
+    // A miss draws nothing, but counts among the solid meshes as it always did.
+    bool isChosen(MeshChoice choice, const Mesh *mesh)
+    {
+        const bool glass = mesh != nullptr && mesh->isGlass();
+        switch (choice) {
+        case MeshChoice::Solid:
+            return !glass;
+        case MeshChoice::Layered:
+            return !glass && mesh != nullptr && mesh->hasLayeredMaterial();
+        case MeshChoice::Glass:
+            return glass;
+        case MeshChoice::All:
+            break;
+        }
+        return true;
+    }
+
     template<typename Predicate> bool anyMeshOf(const Kataglyphis::Scene &scene, Predicate predicate)
     {
         for (uint32_t m = 0; m < scene.getModelCount(); m++) {
@@ -172,7 +189,7 @@ Kataglyphis::VulkanRendererInternals::MeshDrawStats Kataglyphis::VulkanRendererI
       [&](const AABB &worldBounds, const Mesh *mesh) {
           // BLEND meshes wait for the sorted transparent pass.
           if (mesh != nullptr && mesh->isAlphaBlended()) { return true; }
-          if (choice == MeshChoice::Layered && (mesh == nullptr || !mesh->hasLayeredMaterial())) { return true; }
+          if (!isChosen(choice, mesh)) { return true; }
           // isVisible() treats unknown bounds as visible, so only provably hidden meshes are skipped.
           return cameraFrustum.has_value() && !isVisible(*cameraFrustum, worldBounds);
       },
@@ -185,7 +202,13 @@ Kataglyphis::VulkanRendererInternals::MeshDrawStats Kataglyphis::VulkanRendererI
 
 bool Kataglyphis::VulkanRendererInternals::sceneHasLayeredMesh(Kataglyphis::Scene *scene)
 {
-    return anyMeshOf(*scene, [](const Mesh &mesh) { return !mesh.isAlphaBlended() && mesh.hasLayeredMaterial(); });
+    return anyMeshOf(
+      *scene, [](const Mesh &mesh) { return !mesh.isAlphaBlended() && !mesh.isGlass() && mesh.hasLayeredMaterial(); });
+}
+
+bool Kataglyphis::VulkanRendererInternals::sceneHasGlass(Kataglyphis::Scene *scene)
+{
+    return anyMeshOf(*scene, [](const Mesh &mesh) { return mesh.isGlass(); });
 }
 
 bool Kataglyphis::VulkanRendererInternals::sceneHasBlendedMesh(Kataglyphis::Scene *scene)

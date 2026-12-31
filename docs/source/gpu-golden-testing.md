@@ -17,7 +17,7 @@ pixels. They catch what the CPU tests cannot: a broken render pass, barrier or d
 3. If the picture changes on purpose, also run the engine for ten seconds and search its output for validation errors.
 4. If every test passes, the refactor draws the same frames.
 
-<!-- golden-counts: defined=266 runnable=263 integration=88 total=351 excluded=3 -->
+<!-- golden-counts: defined=283 runnable=280 integration=88 total=368 excluded=3 -->
 
 The line above this one is a marker that `BuildIntegrity.GoldenTestCountsInDocsMatchTheSuite` compares with the suite.
 
@@ -96,6 +96,9 @@ run on any skipped golden. A test that cannot run there must be excluded by name
 installs lavapipe and the Vulkan loader at the hub's versions, checked by SHA-256, and starts each test in its own process. A
 failure, a skip or no pass fails the step.
 
+- Two tests run at a time, as on Linux, and share the cores. `-Jobs 1` runs one.
+- A test prints its output whole when it ends. It may take 3000 s, twice the limit on Linux.
+- Tests that raise a window or take the cursor run alone and first. `$aloneTests` names them, and a Pester case checks it.
 - **Logs** of each test lie in `logs/lavapipe/<run>/`. They are uploaded after a failure.
 - **A crash** prints `kataglyphis-crash:` lines with the frames and writes a minidump, uploaded with the program and its PDB.
   `llvm-symbolizer --obj=commitTestSuite.exe` names a frame.

@@ -15,19 +15,18 @@ import rt_types;
 // The pipeline's camera rays, whose surfaces the closest-hit stage lights.
 struct PipelineCameraRays : ICameraRays
 {
-    RayTracedHit closest_lit(CameraRay camera, float from)
+    RayTracedHit closest_lit(CameraLeg leg)
     {
-        HitPayload payload;
-        payload.hit_value = float3(0);
-        payload.is_hit = 0.0;
-        payload.hit_t = 0.0;
-        payload.coverage = 0.0;
+        HitPayload payload = {};
+        payload.cone = float2(leg.cone.width, leg.cone.spread);
+        payload.turn = leg.turn;
+        payload.flags = leg.wants_light ? CAMERA_WANTS_LIGHT : 0u;
 
         RayDesc ray;
-        ray.Origin = camera.origin;
-        ray.Direction = camera.direction;
-        ray.TMin = from;
-        ray.TMax = camera.length;
+        ray.Origin = leg.origin;
+        ray.Direction = leg.direction;
+        ray.TMin = leg.from;
+        ray.TMax = leg.reach;
 
         // Not RAY_FLAG_FORCE_OPAQUE: that would skip raytrace.rahit.slang's alpha test for primary rays.
         TraceRay(TLAS,
@@ -38,8 +37,20 @@ struct PipelineCameraRays : ICameraRays
             0u,         // miss index
             ray,
             payload);
-        RayTracedHit lit = { payload.hit_value, payload.coverage, payload.hit_t, payload.is_hit > 0.5 };
-        return lit;
+        RayTracedHit met = {};
+        met.found = payload.is_hit > 0.5;
+        met.light = payload.hit_value;
+        met.coverage = payload.coverage;
+        met.distance = payload.hit_t;
+        met.lit = (payload.flags & CAMERA_LIT) != 0u;
+        met.glass = (payload.flags & CAMERA_GLASS) != 0u;
+        met.frosted = (payload.flags & CAMERA_FROSTED) != 0u;
+        met.way.origin = payload.onward_origin;
+        met.way.direction = payload.onward_direction;
+        met.way.left = payload.onward_left;
+        met.way.crossed = (payload.flags & CAMERA_CROSSED) != 0u;
+        met.way.absorption = payload.onward_absorption;
+        return met;
     }
 };
 
@@ -47,10 +58,13 @@ struct PipelineCameraRays : ICameraRays
 void rgen_main()
 {
     // From the near plane through the pixel centre to the far plane, where raster clips.
-    CameraRay camera = camera_ray_through_pixel(clip_to_world(globalUBO), float2(DispatchRaysIndex().xy) + 0.5,
-        float2(DispatchRaysDimensions().xy));
+    float2 middle = float2(DispatchRaysIndex().xy) + 0.5;
+    float2 size = float2(DispatchRaysDimensions().xy);
+    CameraRay camera = camera_ray_through_pixel(clip_to_world(globalUBO), middle, size);
+    RayTracedView view = { globalUBO, pc_ray.sky_mode, pc_ray.skybox_yaw, DispatchRaysIndex().xy,
+        ray_traced_cone(globalUBO, sceneUBO, camera, middle, size) };
     PipelineCameraRays rays;
-    RayTracedPixel pixel = ray_traced_pixel(globalUBO, sceneUBO, camera, rays);
+    RayTracedPixel pixel = ray_traced_pixel(view, sceneUBO, camera, rays);
     image[DispatchRaysIndex().xy] = pixel.color;
     tracedDepth[DispatchRaysIndex().xy] = pixel.depth;
 }

@@ -1556,6 +1556,9 @@ MaterialPipelineRun render_material_pipelines(const std::vector<PlacedCard> &car
         auto &renderer_vars = harness.useForwardRaster();
         // fs_depth_prepass's pipeline records only with SSAO on.
         renderer_vars.ssao_strength = 0.7F;
+        // Neither fits a stage beside a draw's own textures, so asking for them must change nothing there.
+        renderer_vars.bent_normals = run.indexing == Kataglyphis::MaterialTextureIndexing::DrawSet;
+        renderer_vars.reflections = renderer_vars.bent_normals;
         uint32_t width = 0;
         uint32_t height = 0;
         harness.render_frames(WARMUP_FRAMES);

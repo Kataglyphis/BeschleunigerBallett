@@ -237,9 +237,18 @@ TEST(BuildIntegrity, EveryLitPassShadesAMaterialsLayers)
     }
     for (const char *relative : { "rasterizer/rasterizer.slang", "raytracing/ray_traced.slang" }) {
         const std::string text = shader(relative);
-        EXPECT_NE(text.find("layers_toward(layers, "), std::string::npos) << relative << " never fits its layers";
         EXPECT_NE(text.find("* coat_transmission(layers)"), std::string::npos)
           << relative << " emits through a coat undimmed";
+    }
+    EXPECT_NE(shader("rasterizer/rasterizer.slang").find("layers_toward(layers, "), std::string::npos)
+      << "raster never fits its layers";
+    // OxidANT's glass_rays.slang fits them for a traced hit, its film included.
+    EXPECT_NE(shader("raytracing/ray_traced.slang").find("toward_eye(s, v)"), std::string::npos)
+      << "the ray tracer never fits its layers";
+    for (const char *relative : { "rasterizer/rasterizer.slang", "common/traced_hit.slang" }) {
+        const std::string text = shader(relative);
+        EXPECT_NE(text.find("lay_glass("), std::string::npos) << relative << " lets no light through";
+        EXPECT_NE(text.find("lay_film("), std::string::npos) << relative << " lays no film";
     }
     for (const char *relative : { "rasterizer/rasterizer.slang", "common/traced_hit.slang" }) {
         EXPECT_NE(shader(relative).find("material_layers(material.lobes, material.sheen, "), std::string::npos)
@@ -252,6 +261,7 @@ TEST(BuildIntegrity, EveryLitPassShadesAMaterialsLayers)
     const auto renderer = readFileText(repoRoot() / "Src/GraphicsEngineVulkan/renderer/DeferredRasterizer.cpp");
     ASSERT_TRUE(renderer.has_value());
     EXPECT_NE(renderer->find("MeshChoice::Layered"), std::string::npos) << "deferred loses the layers";
+    EXPECT_NE(renderer->find("MeshChoice::Glass"), std::string::npos) << "deferred loses the glass";
 }
 
 // f0 = mix(0.04, albedo, metallic); a literal 0.0 there renders every metal as a dielectric.

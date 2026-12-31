@@ -183,7 +183,7 @@ TEST(CommandLineUnit, AModelBelowResourcesModelsGoesByItsLibraryPath)
     const auto library = [](const std::filesystem::path &file, const std::filesystem::path &resources) {
         return sceneConfig::libraryPathFor(file, resources).value_or("");
     };
-    EXPECT_EQ(std::filesystem::path(library(models / "card.glb", root)).generic_string(), "Models/Cards/card.glb");
+    EXPECT_EQ(library(models / "card.glb", root), "Models/Cards/card.glb");
     EXPECT_EQ(sceneConfig::modelIndexOf(
                 std::array<std::string, 1>{ "Models/Cards/card.glb" }, library(models / "card.glb", root)),
       0);

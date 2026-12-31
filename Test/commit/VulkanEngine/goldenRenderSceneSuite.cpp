@@ -1497,6 +1497,9 @@ TEST(GoldenRender, GuiInputSweepNeverCrashesOrLosesTheDevice)
         r.traced_ao = rng.ub();
         r.traced_rays_per_pixel = rng.ui(1, 8);
         r.ssao_strength = rng.uf(0.0F, 1.0F);
+        r.bent_normals = rng.ub();
+        r.reflections = rng.ub();
+        r.reflection_roughness = rng.uf(0.0F, 1.0F);
         r.occlusion_culling_enabled = rng.ub();
         r.lod_enabled = !r.lod_enabled;
         r.msaaMode = rng.ub() ? MsaaMode::Four : MsaaMode::Off;
