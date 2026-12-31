@@ -7,6 +7,7 @@
 #include "common/SavedViews.hpp"
 #include "renderer/DebugView.hpp"
 #include "renderer/Particles.hpp"
+#include "scene/SceneEdits.hpp"
 
 import kataglyphis.vulkan.render_settings;
 
@@ -18,7 +19,13 @@ using Kataglyphis::RendererFeedback;
 using Kataglyphis::RenderSettings;
 
 // The renderer keeps a copy of the last frame's settings, so they must stay cheap and safe to copy.
-static_assert(std::is_trivially_copyable_v<RenderSettings>, "the renderer copies RenderSettings every frame");
+static_assert(std::is_trivially_copyable_v<decltype(RenderSettings::scene)>
+                && std::is_trivially_copyable_v<decltype(RenderSettings::renderer)>
+                && std::is_trivially_copyable_v<decltype(RenderSettings::particles)>,
+  "the renderer copies RenderSettings every frame");
+// The edits alone own memory, which copies share; a member that allocates on a copy could throw there.
+static_assert(std::is_nothrow_copy_constructible_v<RenderSettings> && std::is_nothrow_copy_assignable_v<RenderSettings>,
+  "the renderer copies RenderSettings every frame");
 
 RenderSettings settingsWithEveryRequestRaised()
 {
