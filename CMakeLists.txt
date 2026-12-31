@@ -9,16 +9,15 @@ project(
   VERSION ${PROJECT_VERSION_STR}
   DESCRIPTION "Epic GPU accelerated rendering, compute engine using Vulkan and C++,C,Rust"
   HOMEPAGE_URL "https://jonasheinle.de/"
-  LANGUAGES NONE)
+  LANGUAGES NONE
+)
 
 # Make version available to C++ code globally
 add_compile_definitions(PROJECT_VERSION="${PROJECT_VERSION_STR}")
 
 set(AUTHOR "Jonas Heinle")
 
-set(MYPROJECT_CMAKE_DEBUG_LOG
-    OFF
-    CACHE BOOL "Enable additional verbose CMake configure logging")
+set(MYPROJECT_CMAKE_DEBUG_LOG OFF CACHE BOOL "Enable additional verbose CMake configure logging")
 
 # No --gcc-toolchain: the image's <triple>-clang++.cfg already selects its GCC for a bare clang.
 enable_language(CXX C)
@@ -28,14 +27,11 @@ set(KATAGLYPHIS_ANTFRASTRUCTURE_CMAKE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_par
 if(NOT EXISTS "${KATAGLYPHIS_ANTFRASTRUCTURE_CMAKE_DIR}/Sanitizers.cmake")
   message(
     FATAL_ERROR
-      "ANTfrastructure submodule not checked out: ${KATAGLYPHIS_ANTFRASTRUCTURE_CMAKE_DIR} has no CMake modules. "
-      "Run: git submodule update --init --recursive")
+    "ANTfrastructure submodule not checked out: ${KATAGLYPHIS_ANTFRASTRUCTURE_CMAKE_DIR} has no CMake modules. "
+    "Run: git submodule update --init --recursive"
+  )
 endif()
-list(
-  APPEND
-  CMAKE_MODULE_PATH
-  "${CMAKE_CURRENT_SOURCE_DIR}/cmake"
-  "${KATAGLYPHIS_ANTFRASTRUCTURE_CMAKE_DIR}")
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake" "${KATAGLYPHIS_ANTFRASTRUCTURE_CMAKE_DIR}")
 
 include(PreventInSourceBuilds)
 
@@ -69,8 +65,10 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
   # nlohmann's SSE serializer faulted on x86 inside its GCC header unit; the portable path does not.
   add_compile_definitions(JSON_NO_SIMD)
   set(MYPROJECT_NLOHMANN_JSON_HEADER "${CMAKE_CURRENT_SOURCE_DIR}/third_party/NLOHMANN_JSON/include/nlohmann/json.hpp")
-  set(MYPROJECT_PHYSICAL_DEVICE_CHOICES_HEADER
-      "${CMAKE_CURRENT_SOURCE_DIR}/Src/GraphicsEngineVulkan/vulkan_base/PhysicalDeviceChoices.hpp")
+  set(
+    MYPROJECT_PHYSICAL_DEVICE_CHOICES_HEADER
+    "${CMAKE_CURRENT_SOURCE_DIR}/Src/GraphicsEngineVulkan/vulkan_base/PhysicalDeviceChoices.hpp"
+  )
   configure_file(cmake/header-units.json.in "${CMAKE_BINARY_DIR}/header-units.json" @ONLY)
   kataglyphis_enable_gcc_header_units(
     HEADER_MAP
@@ -88,7 +86,8 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party/GOOGLE_BENCHMARK/include"
     CANONICAL_FLAGS
     -fPIE=-fPIC
-    -fpie=-fPIC)
+    -fpie=-fPIC
+  )
 endif()
 include(Src/GraphicsEngineVulkan/cmake/filters/SetExternalLibsFilters.cmake)
 add_subdirectory(third_party)
@@ -113,27 +112,28 @@ if(BUILD_TESTING)
     perf
     RELEASE
     commit
-    fuzz)
+    fuzz
+  )
 endif()
 
 # for correct library output needed
-install(
-  TARGETS ${PROJECT_NAME}
-  CONFIGURATIONS Release
-  RUNTIME DESTINATION bin)
+install(TARGETS ${PROJECT_NAME} CONFIGURATIONS Release RUNTIME DESTINATION bin)
 
-set(_myproject_runtime_resource_dirs
-    images
-    Resources/ShadersSlang/build
-    Resources/Textures
-    Resources/Models/crytek-sponza)
+set(
+  _myproject_runtime_resource_dirs
+  images
+  Resources/ShadersSlang/build
+  Resources/Textures
+  Resources/Models/crytek-sponza
+)
 
 # The fetch stamp is checkout state, not a resource.
 foreach(_myproject_resource_dir IN LISTS _myproject_runtime_resource_dirs)
   install(
     DIRECTORY ${_myproject_resource_dir}/
     DESTINATION ${_myproject_resource_dir}/
-    PATTERN ".assetant-sha256" EXCLUDE)
+    PATTERN ".assetant-sha256" EXCLUDE
+  )
 endforeach()
 
 # Every target gets the project's runtime, dependencies included: lld-link refuses a mix (hub MsvcRuntime).
@@ -144,13 +144,15 @@ include(cmake/SponzaLicenses.cmake)
 include(cmake/ThirdPartyLicenses.cmake)
 include(cmake/CargoLicenses.cmake)
 
-set(_myproject_imgui_fonts
-    third_party/IMGUI/misc/fonts/Cousine-Regular.ttf
-    third_party/IMGUI/misc/fonts/DroidSans.ttf
-    third_party/IMGUI/misc/fonts/Karla-Regular.ttf
-    third_party/IMGUI/misc/fonts/ProggyClean.ttf
-    third_party/IMGUI/misc/fonts/ProggyTiny.ttf
-    third_party/IMGUI/misc/fonts/Roboto-Medium.ttf)
+set(
+  _myproject_imgui_fonts
+  third_party/IMGUI/misc/fonts/Cousine-Regular.ttf
+  third_party/IMGUI/misc/fonts/DroidSans.ttf
+  third_party/IMGUI/misc/fonts/Karla-Regular.ttf
+  third_party/IMGUI/misc/fonts/ProggyClean.ttf
+  third_party/IMGUI/misc/fonts/ProggyTiny.ttf
+  third_party/IMGUI/misc/fonts/Roboto-Medium.ttf
+)
 
 install(FILES ${_myproject_imgui_fonts} DESTINATION third_party/IMGUI/misc/fonts/)
 if(UNIX AND NOT APPLE)
@@ -159,19 +161,11 @@ if(UNIX AND NOT APPLE)
   install(
     FILES docs/packaging/BeschleunigerBallett.appdata.xml
     DESTINATION share/metainfo
-    RENAME de.jonasheinle.BeschleunigerBallett.appdata.xml)
-  install(
-    FILES images/Engine_logo.png
-    DESTINATION share/icons/hicolor/256x256/apps
-    RENAME BeschleunigerBallett.png)
-  install(
-    FILES images/Engine_logo.png
-    DESTINATION share/icons/hicolor/256x256/apps
-    RENAME BeschleunigerBallett)
-  install(
-    FILES images/Engine_logo.png
-    DESTINATION .
-    RENAME BeschleunigerBallett.png)
+    RENAME de.jonasheinle.BeschleunigerBallett.appdata.xml
+  )
+  install(FILES images/Engine_logo.png DESTINATION share/icons/hicolor/256x256/apps RENAME BeschleunigerBallett.png)
+  install(FILES images/Engine_logo.png DESTINATION share/icons/hicolor/256x256/apps RENAME BeschleunigerBallett)
+  install(FILES images/Engine_logo.png DESTINATION . RENAME BeschleunigerBallett.png)
 endif()
 
 include(cmake/CPackOptions.cmake)

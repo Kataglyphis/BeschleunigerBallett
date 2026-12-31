@@ -3,7 +3,7 @@
 # These fixture verdicts cannot reproduce a GPU driver crash or prove its renderer root cause.
 BeforeAll {
   Import-Module (Join-Path $PSScriptRoot '..\..\..\third_party\ANTfrastructure\windows\scripts\tests\TestHarness.psm1') -Function Get-ScriptFunctionDefinition -ErrorAction Stop
-  . (Get-ScriptFunctionDefinition -ScriptPath (Join-Path $PSScriptRoot '..\Invoke-LavapipeTests.ps1') -FunctionName Get-TestOutcome, Wait-TestProcess, Write-TestResult, Restore-EnvironmentVariable)
+  . (Get-ScriptFunctionDefinition -ScriptPath (Join-Path $PSScriptRoot '..\Invoke-LavapipeTests.ps1') -FunctionName Get-TestOutcome, Wait-TestProcess, Write-TestResult, Select-TestPart, Restore-EnvironmentVariable)
 }
 
 Describe 'Lavapipe process and gtest evidence' {
@@ -16,6 +16,18 @@ Describe 'Lavapipe process and gtest evidence' {
 
   AfterAll {
     Remove-Item -LiteralPath $script:fixtureDir -Recurse -Force
+  }
+
+  It 'runs every test in exactly one part' {
+    $tests = 1..10 | ForEach-Object { "Suite.Test$_" }
+    $run = foreach ($part in 1..3) { Select-TestPart -Tests $tests -Part $part -Parts 3 }
+    $run | Sort-Object | Should -Be ($tests | Sort-Object)
+    Select-TestPart -Tests $tests -Part 1 -Parts 1 | Should -Be $tests
+  }
+
+  It 'refuses a part outside the split' {
+    { Select-TestPart -Tests @('Suite.Test') -Part 4 -Parts 3 } | Should -Throw '*not one of 3*'
+    { Select-TestPart -Tests @('Suite.Test') -Part 0 -Parts 3 } | Should -Throw '*not one of 3*'
   }
 
   It 'reports the raw process failure even without JSON' {

@@ -5,3 +5,6 @@ fb246fbcdae20e0d513c3133455c180f2faecd40
 
 # style: cmake-format 0.6.13 over the 11 drifted CMake files (2026-10-12)
 d0ebc1abc393e88dcc746661ed36e72f670d643c
+
+# style: gersemi over the CMake files (2026-12-27)
+b8a24a5d7a6bd317e8f38a1b29014a784544782a

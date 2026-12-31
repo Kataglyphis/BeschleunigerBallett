@@ -30,7 +30,7 @@ std::string_view defaultModelRelativePath();
 // The library row holding relativePath, or -1 when none does: nothing loaded, or a path the scan does not list.
 int modelIndexOf(std::span<const std::string> availablePaths, std::string_view relativePath);
 // A command-line or dropped file as the scene loads it: as the library lists it below `resourcesRoot`'s Models/, else
-// absolute; none when the system code page cannot name it.
+// absolute; none when the system code page cannot name it. Forward slashes on every system, as the scan's paths.
 std::optional<std::string> libraryPathFor(const std::filesystem::path &file,
   const std::filesystem::path &resourcesRoot);
 std::optional<std::string> libraryPathFor(const std::filesystem::path &file);
