@@ -362,8 +362,9 @@ TEST(BuildIntegrity, OneLinuxCtestRunKeepsTheSourceChecksAndEveryOneTheStructLay
     const fs::path workflow = repo_root / ".github" / "workflows" / "reusable-linux.yml";
     const auto lines = readFileLines(workflow);
     ASSERT_TRUE(lines.has_value()) << "could not open " << workflow.string();
-    const auto runs = std::count_if(lines->begin(), lines->end(),
-      [](const std::string &line) { return line.find("/run-ctest.sh") != std::string::npos; });
+    const auto runs = std::count_if(lines->begin(), lines->end(), [](const std::string &line) {
+        return line.find("/run-ctest.sh") != std::string::npos;
+    });
 
     const std::string source_check = "BuildIntegrity.OneLinuxCtestRunKeepsTheSourceChecksAndEveryOneTheStructLayout";
     const std::string layout_check = "StructLayout.SharedStructOffsetsMatchTheCompiledSpirv";
