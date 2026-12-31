@@ -28,6 +28,13 @@ the GitHub releases themselves.
   where the camera looks. They show in every render mode. A scene without one has no pass and no buffer.
 - OxidANT holds the kernels, the settings and the clock for both renderers ([Particles](docs/source/particles.md)).
 
+### Changed (2026-12-31, OxidANT at its develop of today)
+
+- The pin leaves 26 December. The newer shaders ask a traced scene what blocks a ray, which only the coloured shadows above
+  can answer.
+- **On AMD cards the path tracer keeps the light that glass reflects whole**, and the cloud noise has no seam. OxidANT
+  corrected two values that those cards round differently.
+
 ### Fixed (2026-12-26, one name for a model on Windows)
 
 - **The model library names its files with forward slashes on every system.** A scan or a drop on Windows gave
