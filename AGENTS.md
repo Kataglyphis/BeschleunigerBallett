@@ -47,7 +47,7 @@ reuse the hub first, one-line why-comments, `rg`, PRs against `develop`, Renovat
 
 Builds are supported only against the recorded gitlinks; `git submodule update --checkout --recursive`
 restores them. If you want a drifted submodule, update the gitlink and fix the fallout in the same change.
-`submodule-pins.yml` runs the hub's pin suite; it checks no coupling below. By hand:
+`lint-gates.yml` runs the hub's pin suite; it checks no coupling below. By hand:
 `$env:ANTFRASTRUCTURE_PIN_CHECK_REPO_ROOT = $PWD; Invoke-Pester third_party/ANTfrastructure/shared/windows/tests/Submodule.Pins.Tests.ps1`.
 
 - The hub's `FamilyDependencies.cmake` pins Abseil. Its declaration wins, so it must stay at or above
@@ -122,9 +122,8 @@ Each rule's detail: [`conventions.md`](docs/source/conventions.md), unless anoth
 Program: `BeschleunigerBallett`. [`ci.md`](docs/source/ci.md) describes each workflow. Lanes:
 `linux-x64.yml`, `reusable-linux.yml`, `linux-arm64.yml`, `linux-riscv64.yml`, `windows-x64.yml`,
 `windows-arm64-cross.yml`, `on-request.yml`, `nightly.yml`, `release.yml`, `fuzz.yml`, `retry-disk-refusal.yml`. Gates:
-`lint-gates.yml`, `powershell-quality.yml`, `python-static.yml`, `python-refactor.yml`,
-`mutation-gates.yml`, `code-quality-report.yml`, `security-audit.yml`, `submodule-pins.yml`,
-`renovate-entrypoint.yml`, `codeql.yml`.
+`lint-gates.yml`, `python-refactor.yml`, `mutation-gates.yml`, `code-quality-report.yml`,
+`security-audit.yml`, `codeql.yml`.
 
 ## 6. Docs owned by this repo
 

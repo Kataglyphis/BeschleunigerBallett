@@ -26,11 +26,11 @@ jobs:
     with:
       submodules: 'recursive'
       script-suites: true
-
-  # Keep analyzer diagnostics advisory until the public WebDavPassword parameter is migrated.
-  powershell-lint:
-    name: PowerShell lint (ANTfrastructure gate)
-    uses: Kataglyphis/ANTfrastructure/.github/workflows/powershell-quality.yml@develop
-    with:
-      lint-path: scripts
-      analyzer-strict: false
+      # Each took a runner of its own for a check of seconds (hub one-lint-job.md).
+      python-static: report-only
+      security-audit: true
+      renovate-entrypoint: true
+      powershell-path: scripts
+      powershell-strict: false
+      powershell-analyzer-strict: false
+      submodule-pins: true

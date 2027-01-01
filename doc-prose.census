@@ -1,5 +1,5 @@
 # <page> | <metric> | <value>: a value may only fall. verify_doc_prose.py --write lowers the rows.
-AGENTS.md | avg-sentence | 10.9
+AGENTS.md | avg-sentence | 10.8
 AGENTS.md | long-share | 0.0
 AGENTS.md | ids-per-k | 0.0
 AGENTS.md | bold-per-k | 0.0
@@ -11,16 +11,16 @@ docs/source/README.md | avg-sentence | 16.4
 docs/source/README.md | long-share | 16.7
 docs/source/README.md | ids-per-k | 0.0
 docs/source/README.md | bold-per-k | 0.0
-docs/source/ci.md | avg-sentence | 16.5
-docs/source/ci.md | long-share | 6.4
+docs/source/ci.md | avg-sentence | 16.4
+docs/source/ci.md | long-share | 6.3
 docs/source/ci.md | ids-per-k | 0.3
 docs/source/ci.md | bold-per-k | 5.4
 docs/source/clouds.md | avg-sentence | 26.5
 docs/source/clouds.md | long-share | 32.2
 docs/source/clouds.md | ids-per-k | 1.5
 docs/source/clouds.md | bold-per-k | 4.0
-docs/source/code-quality.md | avg-sentence | 21.3
-docs/source/code-quality.md | long-share | 19.3
+docs/source/code-quality.md | avg-sentence | 21.0
+docs/source/code-quality.md | long-share | 19.0
 docs/source/code-quality.md | ids-per-k | 9.6
 docs/source/code-quality.md | bold-per-k | 7.4
 docs/source/container-build-caching.md | avg-sentence | 19.5
