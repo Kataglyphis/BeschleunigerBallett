@@ -14,7 +14,7 @@ together with a new test.
 4. After touching barriers, passes or frames in flight, run the
    [synchronization validation](gpu-validation.md#synchronization-validation).
 5. For speed, compare two timing dumps from the same build and host ([pass budgets](gpu-golden-testing.md#gpu-pass-budgets)).
-6. Add an entry to `CHANGELOG.md`.
+6. Add an entry to `changelog.d/`.
 
 Before you fix something a list or comment claims, check that it is still true. Before you trust a test, check what it
 compared on the day it was written.

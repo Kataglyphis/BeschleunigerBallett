@@ -38,13 +38,11 @@ hand. Linux x64 skips a docs-only commit through `paths-ignore` (`'**.md'`, `doc
 
 | Lane | Workflow | Trigger |
 | --- | --- | --- |
-| Lint gates (`lint` + `powershell-lint`) | `lint-gates.yml`: `lint` is one `uses:` of the hub's reusable lane, then the script suites (`script-suites: true`) | always, docs-only commits included; no `paths-ignore` |
-| Submodule pins | `submodule-pins.yml`: one `uses:` of the hub's lane | always; no `paths-ignore` |
-| Security audit (osv-scanner over `uv.lock`; a new HIGH or CRITICAL advisory fails a push) | `security-audit.yml`: one `uses:` of the hub's lane | push and PR on `main`/`develop`, Mondays 07:50 UTC (report only), by hand |
+| Lint gates, with Ruff and ty, PowerShell, the lockfile audit, the Renovate entry point and the submodule pins | `lint-gates.yml`: one `uses:` of the hub's reusable lane, then the script suites (`script-suites: true`) | always, docs-only commits included; no `paths-ignore` |
+| Security audit (osv-scanner over `uv.lock`, every finding, report only) | `security-audit.yml`: one `uses:` of the hub's lane | Mondays 07:50 UTC, by hand |
 | Code quality measurements (`quality-report.sh` against the newest develop record; a regression is reported, an incomplete run fails) | `code-quality-report.yml`, with `quality-report: true` | nightly, by hand |
 | Mutation gates | `mutation-gates.yml`: one `uses:` of the hub's lane | nightly, by hand |
 | Coverage-guided fuzzing from a kept corpus | `fuzz.yml`: the hub's lane | Tuesdays and Fridays 04:17 UTC, by hand, before a release |
-| Python static analysis, PowerShell quality, Renovate entrypoint | `python-static.yml`, `powershell-quality.yml`, `renovate-entrypoint.yml`: one `uses:` each of the hub's lane | push and PR |
 | Linux x86_64 tier 1 (`clang-tests` with the quick tests, format check, `gcc` build) | `linux-x64.yml` → `reusable-linux.yml` | push to `develop` minus docs-only commits, PR |
 | Linux x86_64 full round (every job, packages on a clean host, docs) | `linux-x64.yml` → `reusable-linux.yml` | nightly, release, by hand |
 | Linux x86_64 GUI input sweep (`gui-sweep`: the debug build, then only `GuiInputSweepNeverCrashesOrLosesTheDevice` on llvmpipe) | `linux-x64.yml` | beside the full round, or alone by hand with `gui-sweep` |
@@ -92,7 +90,7 @@ docs site. Only the lanes build it. `-f dry-run=true` runs the same lanes and ke
 The workflows here are mostly wiring. The steps come from ANTfrastructure's composite actions
 (`prepare-linux-ci-host`, `run-in-linux-container`, `compiler-cache-restore`,
 `compiler-cache-save`, `clean-host-package-check`, `requested-lanes`, `run-pester-suite`,
-`retry-disk-refusal`) and reusable workflows (`lint-gates.yml`, `submodule-pins.yml`,
+`retry-disk-refusal`) and reusable workflows (`lint-gates.yml`,
 `container-ci-windows.yml`, `container-ci-riscv64.yml`, `build-docs.yml`, `fuzz.yml`, `security-audit.yml`,
 `code-quality-report.yml` and others), resolved at its `develop` branch; `main` lags it.
 
@@ -393,10 +391,11 @@ undefined-function bug only surfaces when that line runs, an hour into a gcc bui
   `[lint-gates]` table of `quality-report.toml`, which CI, the hooks and a run by hand all read. `agents-drift` holds
   `AGENTS.md` to the template's six sections. Section 1 names each `Src/` module. Section 5 names each workflow and the
   program. `workflow-conventions` enforces all four of the hub's conventions.
-- **`powershell-lint`** calls the hub's reusable `powershell-quality.yml` on `windows-2025`. Its
-  `analyzer-strict: false` keeps the `$WebDavPassword` analyzer finding advisory; parser and
-  AST-trap failures stay fatal. The shared lane reads the version pin, installs PSScriptAnalyzer
-  with bounded retries and reports complexity under the ignored `logs/`.
+- The small checks run in the same job ([one lint job](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/one-lint-job.md)).
+  A new HIGH or CRITICAL advisory in a lockfile, a wrong submodule pin or a broken Renovate entry point fails it.
+  Ruff and ty only report.
+- For PowerShell, `powershell-analyzer-strict: false` keeps the `$WebDavPassword` analyzer finding advisory, and
+  `powershell-strict: false` only reports complexity. Parser and AST-trap failures stay fatal.
 
 One command, the same one CI runs:
 

@@ -1,12 +1,8 @@
 name: Security audit
 
-# The hub's lockfile audit over uv.lock: push and PR fail on a new HIGH or CRITICAL advisory, Mondays and dispatch report every one.
+# The hub's lockfile audit, every finding of it; lint-gates.yml fails a push or PR that adds a HIGH or CRITICAL one.
 
 on:
-  push:
-    branches: [main, develop]
-  pull_request:
-    branches: [main, develop]
   schedule:
     - cron: '50 7 * * 1'
   workflow_dispatch:
