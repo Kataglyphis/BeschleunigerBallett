@@ -320,10 +320,10 @@ never on a push.
   - `raster-1` to `raster-32`: every GPU test in no other shard, 180 min per test, split by the
     seconds in `scripts/nightly-tests.txt`. With eight, run 53231512586 was cut off at 360 min.
   - `clouds`: the cloud goldens; 150 min per test.
-  - one solo shard each, 300 min, for the heavy path-traced tests (eight of the ten
+  - one solo shard each, 300 min, for the heavy path-traced tests (ten of the
     `GoldenRender.PathTracing*`, `PathTracedMaskCardShowsItsCutout`,
     `PathTracedMetalCardReflectsTheSkyAndTheSun`, `AddedModelAppearsInPathTracing`,
-    `ReloadedModelIsVisibleInPathTracing`). `RaytracingFrameSkipsTheRasterPass`, the costliest
+    `ReloadedModelIsVisibleInPathTracing`, both `ADrawThroughGlass*`). `RaytracingFrameSkipsTheRasterPass`, the costliest
     ray-traced one, has one too. So has `SsaoLeavesACornerTheLightThatRaysFind`: it casts its reference
     rays on the emulated CPU.
 - **How a shard runs.** `Integration.` and `GoldenRender.` run serially (`-j1`) under `xvfb-run`
@@ -345,19 +345,9 @@ never on a push.
 
 ### The light variant
 
-Four path-traced goldens render too many frames for the slowest runners, so on riscv64 they
-accumulate a shorter history and keep their thresholds. `run-riscv64-tests.sh` exports
-`KATAGLYPHIS_PT_GOLDEN_VARIANT=light` for the GPU suites and runs ctest with `-V`; each of the four
-logs the variant it ran, and no other lane sets it.
-
-| Shard | Frames, full → light |
-| --- | --- |
-| `PathTracedMaskCardShowsItsCutout` | 133 → 21 |
-| `AddedModelAppearsInPathTracing` | 133 → 21 |
-| `PathTracingPassesTheWhiteFurnaceTest` | 86 → 46 in the rig, plus 41 → 25 lone-card frames at 4 spp, and one-segment placement frames (2 in the rig, 4 on the card) |
-| `PathTracingAntiAliasesGeometricEdges` | 87 → 57 |
-
-The measurements behind each depth, with a negative control per test:
+The long path-traced goldens draw too much for the slowest runners, so on riscv64 they take fewer samples and frames and
+keep their limits. `run-riscv64-tests.sh` exports `KATAGLYPHIS_PT_GOLDEN_VARIANT=light` for the GPU suites and runs ctest
+with `-V`; each test logs the variant it ran, and no other lane sets it. What each one draws:
 [`gpu-golden-testing.md` § The riscv64 light variant](gpu-golden-testing.md#the-riscv64-light-variant).
 
 ## The docs site

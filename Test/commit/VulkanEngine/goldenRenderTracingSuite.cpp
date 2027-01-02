@@ -126,7 +126,8 @@ TEST(GoldenRender, PathTracingAccumulatesAndConverges)
     renderer_vars.raytracing = false;
     renderer_vars.pathTracing = true;
     renderer_vars.rasterizationMode = RasterizationMode::Forward;
-    harness.render_frames(WARMUP_FRAMES);
+    renderer_vars.pathTracingSamplesPerPixel = path_traced_samples(8, 1);
+    harness.settle_path_traced(WARMUP_FRAMES);
 
     // Nudge to reset history, or the early pair measures the mean healing from pre-load frames.
     harness.camera->set_camera_position(harness.camera->get_camera_position() + glm::vec3(0.001F, 0.0F, 0.0F));
@@ -165,7 +166,7 @@ TEST(GoldenRender, PathTracingAccumulatesAndConverges)
     ASSERT_EQ(early_a.size(), early_b.size());
 
     // Deepen the history, then measure the per-frame movement again.
-    harness.render_frames(40);
+    harness.render_frames(path_traced_history(40, 20));
     const std::vector<uint8_t> late_a = harness.capture_frame(width, height);
     const std::vector<uint8_t> late_b = harness.capture_frame(width, height);
     ASSERT_FALSE(harness.renderer->hasDeviceLost());
@@ -233,9 +234,10 @@ TEST(GoldenRender, PathTracingAntiAliasesGeometricEdges)
     renderer_vars.raytracing = false;
     renderer_vars.pathTracing = true;
     renderer_vars.rasterizationMode = RasterizationMode::Forward;
+    renderer_vars.pathTracingSamplesPerPixel = path_traced_samples(8, 2);
     // The edge needs contrast: under the default Sun (radiance 5) the slab's top cleared the step in 61 of 312 columns.
     harness.settings.scene.directional_light_radiance = 10.0F;
-    harness.render_frames(WARMUP_FRAMES);
+    harness.settle_path_traced(WARMUP_FRAMES);
 
     // History-reset nudge, as in PathTracingAccumulatesAndConverges.
     harness.camera->set_camera_position(harness.camera->get_camera_position() + glm::vec3(0.001F, 0.0F, 0.0F));
@@ -290,23 +292,26 @@ TEST(GoldenRender, PathTracingRespondsToTheDirectionalLight)
     renderer_vars.raytracing = false;
     renderer_vars.pathTracing = true;
     renderer_vars.rasterizationMode = RasterizationMode::Forward;
-    harness.render_frames(WARMUP_FRAMES);
+    harness.settle_path_traced(WARMUP_FRAMES + SETTLE_FRAMES);
 
-    // Count swung pixels, not a mean: the lit ground clamps at the UNORM ceiling and the band hugs the panel.
-    harness.render_frames(SETTLE_FRAMES);
+    // Both pictures take the same samples of the same random numbers, so a light-blind kernel draws them alike.
+    renderer_vars.pathTracingTargetSamples = renderer_vars.pathTracingSamplesPerPixel;
+    renderer_vars.pathTracingRestartRequested = true;
+    harness.render_frame();
     uint32_t width = 0;
     uint32_t height = 0;
     const std::vector<uint8_t> lit = harness.capture_frame(width, height);
     ASSERT_FALSE(harness.renderer->hasDeviceLost());
     ASSERT_FALSE(lit.empty());
 
-    // History resets on camera/scene changes, not light changes, so wait for the mean to wash out.
     scene_vars.directional_light_radiance = 0.0F;
-    harness.render_frames(30);
+    renderer_vars.pathTracingRestartRequested = true;
+    harness.render_frame();
     const std::vector<uint8_t> unlit = harness.capture_frame(width, height);
     ASSERT_FALSE(harness.renderer->hasDeviceLost());
     ASSERT_EQ(lit.size(), unlit.size());
 
+    // Count swung pixels, not a mean: the lit ground clamps at the UNORM ceiling and the band hugs the panel.
     const double response = swung_fraction(lit, unlit, width, height, panel_free_crop(width, height));
     // Logged: with NEE's 1/pi, PT should match forward's brightness, not sit pi times above it.
     const auto crop_mean_luminance = [](const std::vector<uint8_t> &rgba, uint32_t w, uint32_t h) {
@@ -327,8 +332,8 @@ TEST(GoldenRender, PathTracingRespondsToTheDirectionalLight)
     GTEST_LOG_(INFO) << "PT lit-vs-unlit swung-pixel fraction (panel-free crop): " << response
                      << ", lit crop mean luminance: " << crop_mean_luminance(lit, width, height);
 
-    // Measured with margin; a light-blind kernel leaves only accumulation drift, well below it.
-    EXPECT_GT(response, 5.0e-3) << "Path-traced pixels did not respond to the directional light radiance.";
+    // Measured 0.748; a light-blind kernel still gives 0.027, since the ground under a photo sky follows the sun.
+    EXPECT_GT(response, 0.3) << "Path-traced pixels did not respond to the directional light radiance.";
 }
 
 // One bounce means no indirect sky light at all, so a kernel honouring the cap changes large regions.
@@ -347,8 +352,12 @@ TEST(GoldenRender, PathTracingHonorsTheQualityControls)
     renderer_vars.raytracing = false;
     renderer_vars.pathTracing = true;
     renderer_vars.rasterizationMode = RasterizationMode::Forward;
-    harness.render_frames(WARMUP_FRAMES + SETTLE_FRAMES);
+    harness.settle_path_traced(WARMUP_FRAMES + SETTLE_FRAMES);
 
+    // Both pictures take the same samples of the same random numbers, so a kernel without the cap draws them alike.
+    renderer_vars.pathTracingTargetSamples = renderer_vars.pathTracingSamplesPerPixel;
+    renderer_vars.pathTracingRestartRequested = true;
+    harness.render_frame();
     uint32_t width = 0;
     uint32_t height = 0;
     const std::vector<uint8_t> full_quality = harness.capture_frame(width, height);
@@ -356,7 +365,8 @@ TEST(GoldenRender, PathTracingHonorsTheQualityControls)
     ASSERT_FALSE(full_quality.empty());
 
     renderer_vars.pathTracingMaxBounces = 1;
-    harness.render_frames(10);
+    renderer_vars.pathTracingRestartRequested = true;
+    harness.render_frame();
     const std::vector<uint8_t> single_bounce = harness.capture_frame(width, height);
     ASSERT_FALSE(harness.renderer->hasDeviceLost());
     ASSERT_EQ(full_quality.size(), single_bounce.size());
@@ -1049,7 +1059,9 @@ TEST(GoldenRender, PathTracingDenoisesAYoungMeanAndLeavesAGrownOneAlone)
     auto &renderer_vars = harness.settings.renderer;
     renderer_vars.pathTracing = true;
     renderer_vars.pathTracingMaxBounces = 3;
-    harness.render_frames(WARMUP_FRAMES);
+    // A sixteenth of the pixels still tells both denoiser faults apart; fewer samples than 512 do not.
+    renderer_vars.render_scale = 0.25F;
+    harness.settle_path_traced(WARMUP_FRAMES);
     ASSERT_TRUE(harness.feedback.tracingReady) << "no TLAS after the warm-up, so nothing was path traced";
 
     uint32_t width = 0;
@@ -1072,7 +1084,7 @@ TEST(GoldenRender, PathTracingDenoisesAYoungMeanAndLeavesAGrownOneAlone)
     ASSERT_FALSE(harness.renderer->hasDeviceLost());
     GTEST_LOG_(INFO) << "off the grown mean: 2 samples " << raw << ", denoised " << denoised << ", 512 denoised "
                      << kept;
-    ASSERT_GT(raw, 1.0e-3) << "two samples are no noisier than 512";
+    ASSERT_GT(raw, 1.0e-3) << "two samples are no noisier than the grown mean";
     EXPECT_LT(denoised, 0.6 * raw) << "the denoiser takes too little of the noise";
     EXPECT_LT(kept, 0.1 * raw) << "the denoiser changes a mean that needs none";
 }
@@ -1129,15 +1141,15 @@ TEST(GoldenRender, PathTracingKeepsTheLastViewsLightWhileTheCameraMoves)
     auto &renderer_vars = harness.settings.renderer;
     renderer_vars.pathTracing = true;
     renderer_vars.pathTracingMaxBounces = 3;
-    harness.render_frames(WARMUP_FRAMES);
+    harness.settle_path_traced(WARMUP_FRAMES);
     ASSERT_TRUE(harness.feedback.tracingReady) << "no TLAS after the warm-up, so nothing was path traced";
 
     uint32_t width = 0;
     uint32_t height = 0;
     const glm::vec3 goal = harness.camera->get_camera_position();
-    renderer_vars.pathTracingSamplesPerPixel = 16;
+    renderer_vars.pathTracingSamplesPerPixel = path_traced_samples(16, 8);
     renderer_vars.pathTracingRestartRequested = true;
-    harness.render_frames(31);
+    harness.render_frames(path_traced_history(32, 8) - 1);
     const std::vector<float> grown = harness.capture_hdr_frame(width, height);
     const std::vector<bool> surfaces = hdr_inside(grown, width, height);
     ASSERT_GT(std::count(surfaces.begin(), surfaces.end(), true), static_cast<std::ptrdiff_t>(surfaces.size() / 2U));
@@ -1397,7 +1409,7 @@ TEST(GoldenRender, PathTracingPassesTheWhiteFurnaceTest)
         renderer_vars.pathTracing = true;
         renderer_vars.pathTracingSamplesPerPixel = 4;
         renderer_vars.pathTracingMaxBounces = 2;
-        harness.render_frames(WARMUP_FRAMES);
+        harness.settle_path_traced(WARMUP_FRAMES);
 
         struct View
         {
@@ -1453,7 +1465,7 @@ TEST(GoldenRender, PathTracingPassesTheWhiteFurnaceTest)
     // NEE would add energy on top of the furnace; many bounces keep truncation loss small.
     scene_vars.directional_light_radiance = 0.0F;
     renderer_vars.pathTracingMaxBounces = 16;
-    harness.render_frames(WARMUP_FRAMES);
+    harness.settle_path_traced(WARMUP_FRAMES);
 
     constexpr double FURNACE_PIXEL_BAND = 0.1;
     struct CropStats
@@ -1500,7 +1512,7 @@ TEST(GoldenRender, PathTracingPassesTheWhiteFurnaceTest)
     EXPECT_GT(covered, FURNACE_RIG_MIN_COVERED) << "the rig's geometry is not in the crop the furnace grades";
 
     renderer_vars.pathTracingMaxBounces = 16;
-    harness.render_frames(path_traced_history(80, 40));
+    harness.render_frames(path_traced_history(80, 6));
     const std::vector<float> radiance = harness.capture_hdr_frame(width, height);
     ASSERT_FALSE(harness.renderer->hasDeviceLost());
     ASSERT_FALSE(radiance.empty());
@@ -1540,9 +1552,9 @@ TEST(GoldenRender, PathTracingPassesTheWhiteMetalFurnaceTest)
     harness.settings.scene.directional_light_radiance = 0.0F;
     renderer_vars.raytracing = false;
     renderer_vars.pathTracing = true;
-    renderer_vars.pathTracingSamplesPerPixel = 8;
+    renderer_vars.pathTracingSamplesPerPixel = path_traced_samples(8, 2);
     renderer_vars.pathTracingMaxBounces = 2;
-    harness.render_frames(WARMUP_FRAMES);
+    harness.settle_path_traced(WARMUP_FRAMES);
 
     struct View
     {

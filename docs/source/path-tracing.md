@@ -482,7 +482,8 @@ dramatically.
 - `PathTracingRespondsToTheDirectionalLight` - the default radiance vs 0 on
   the shadow rig: swung fraction 0.751 at radiance 10, 0.748 at the default 5
   since 2026-11-23 (0.027 pre-HDR - the ceiling hid three quarters of the
-  response) vs exactly 0 for the pre-NEE kernel.
+  response) vs 0.027 for a kernel blind to the sun, where only the ground under
+  the photo sky still follows it, so the limit is 0.3.
 - `PathTracingHonorsTheQualityControls` - bounce cap 8 vs 1 swings 0.255
   (all indirect sky light vanishes); hardcoded-bounds kernel: 7.3e-5.
 - `PathTracingHonorsTheUntexturedMetallicFactor` - `metallic_card.gltf`

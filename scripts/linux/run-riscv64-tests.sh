@@ -12,6 +12,10 @@ RISCV64_GPU_SOLO_TESTS=(
   PathTracingPassesTheWhiteFurnaceTest
   PathTracingPassesTheWhiteMetalFurnaceTest
   PathTracingFloorsAZeroRoughnessTexel
+  PathTracingDenoisesAYoungMeanAndLeavesAGrownOneAlone
+  PathTracingKeepsTheLastViewsLightWhileTheCameraMoves
+  ADrawThroughGlassBringsNoLampsLightThatABounceBrings
+  ADrawThroughGlassBringsNoSkysLightThatABounceBrings
   PathTracedMetalCardReflectsTheSkyAndTheSun
   PathTracedMaskCardShowsItsCutout
   AddedModelAppearsInPathTracing

@@ -442,6 +442,7 @@ TEST(GoldenRender, PathTracedMaskCardShowsItsCutout)
     // Three segments show the card as eight do, in half the time: the slab's shadow needs only one to be lit.
     renderer_vars.pathTracingMaxBounces = 3;
     // Both captures get the same accumulated history, or PT noise alone changes pixels across the card's band.
+    renderer_vars.pathTracingSamplesPerPixel = path_traced_samples(8, 2);
     const int history = path_traced_history(60, 8);
     const PathTracedSettle frames = path_traced_settle({ 1, 1 });
     harness.render_frames(frames.warmup + frames.settle + history);

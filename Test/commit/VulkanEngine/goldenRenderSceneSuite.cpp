@@ -232,6 +232,7 @@ TEST(GoldenRender, AddedModelAppearsInPathTracing)
     // Three segments show the card as eight do, in half the time: the slab's shadow needs only one to be lit.
     renderer_vars.pathTracingMaxBounces = 3;
     // The control gets the same accumulated history as the capture after the add, so noise reads alike in both.
+    renderer_vars.pathTracingSamplesPerPixel = path_traced_samples(8, 2);
     const int history = path_traced_history(60, 8);
     const PathTracedSettle frames = path_traced_settle({ 1, 1 });
     harness.render_frames(frames.warmup + frames.settle + history);

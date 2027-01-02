@@ -26,7 +26,6 @@ keep BuildIntegrity.SharedShaderConstantsHaveOneHome  # 21 s: reads the sources,
 
 # Only the nightly run, a release and a run by hand.
 Integration.TheModelTabAddsStepsAndRemovesEmitters  # 445 s
-GoldenRender.PathTracingDenoisesAYoungMeanAndLeavesAGrownOneAlone  # 435 s
 GoldenRender.PathTracedMaskCardShowsItsCutout  # 427 s
 GoldenRender.ADrawThroughGlassBringsNoLampsLightThatABounceBrings  # 426 s
 GoldenRender.AddedModelAppearsInPathTracing  # 417 s
@@ -84,6 +83,7 @@ GoldenRender.BothTraversalsTraceCutOutsOnMovedInstances  # 31 s
 GoldenRender.SsaoDarkensTheAmbientLightAndNeverTheDirectLight  # 31 s
 GoldenRender.BothTraversalsTraceGlassOnMovedInstances  # 30 s
 GoldenRender.PathTracedMetalCardReflectsTheSkyAndTheSun  # 30 s
+GoldenRender.PathTracingDenoisesAYoungMeanAndLeavesAGrownOneAlone  # 30 s
 Integration.TheRendererTabSwitchesEachKindOfDebugLineByItself  # 28 s
 GoldenRender.ShadowFootprintMatchesTheAnalyticCaster  # 28 s
 Integration.AFrameWhoseCommandBufferFailsToResetBeginOrEndIsDroppedAndTheNextOneDraws  # 28 s
