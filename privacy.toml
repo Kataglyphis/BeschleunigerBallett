@@ -1,0 +1,40 @@
+# The facts behind PRIVACY.md and PRIVACY.de.md: https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/privacy-facts.md
+name = "BeschleunigerBallett"
+url = "https://github.com/Kataglyphis/BeschleunigerBallett"
+changed = 2027-01-02
+scope = { en = "For the installed program.", de = "Für das installierte Programm." }
+
+[summary]
+en = """
+BeschleunigerBallett draws 3D scenes on your own device. It has no account and no advertising, and it connects to no
+server."""
+de = """
+BeschleunigerBallett zeichnet 3D-Szenen auf deinem eigenen Gerät. Es gibt kein Konto und keine Werbung, und es
+verbindet sich mit keinem Server."""
+
+[[section]]
+title = { en = "What it keeps on your device", de = "Was es auf deinem Gerät ablegt" }
+
+[[section.row]]
+data = { en = "A log", de = "Ein Protokoll" }
+what = { en = "Warnings and errors of the last start. On Windows in `%LOCALAPPDATA%\\BeschleunigerBallett\\logs`, on Linux in `~/.local/state/BeschleunigerBallett`. File paths in it can contain your user name. It is never sent.", de = "Warnungen und Fehler des letzten Starts. Unter Windows in `%LOCALAPPDATA%\\BeschleunigerBallett\\logs`, unter Linux in `~/.local/state/BeschleunigerBallett`. Dateipfade darin können deinen Benutzernamen enthalten. Es wird nie gesendet." }
+
+[[section.row]]
+data = { en = "Prepared graphics programs", de = "Vorbereitete Grafikprogramme" }
+what = { en = "For a faster start. On Windows in `%LOCALAPPDATA%\\BeschleunigerBallett\\cache`, on Linux in `~/.cache/BeschleunigerBallett`. They hold nothing about you.", de = "Für einen schnelleren Start. Unter Windows in `%LOCALAPPDATA%\\BeschleunigerBallett\\cache`, unter Linux in `~/.cache/BeschleunigerBallett`. Sie enthalten nichts über dich." }
+
+[[section.row]]
+data = { en = "Your settings", de = "Deine Einstellungen" }
+what = { en = "Only when you save them. On Windows in `%APPDATA%\\kataglyphis`, on Linux in `~/.config/kataglyphis`.", de = "Nur, wenn du sie speicherst. Unter Windows in `%APPDATA%\\kataglyphis`, unter Linux in `~/.config/kataglyphis`." }
+
+[[section.row]]
+data = { en = "Screenshots", de = "Bildschirmfotos" }
+what = { en = "Only when you take one. They show the scene, not your desktop.", de = "Nur, wenn du eines machst. Sie zeigen die Szene, nicht deinen Desktop." }
+
+[deleting]
+en = "Uninstalling leaves the folders named above. Delete them to remove everything."
+de = "Beim Deinstallieren bleiben die oben genannten Ordner liegen. Lösche sie, um alles zu entfernen."
+
+[[quiet]]
+hosts = ["github.com"]
+why = "a link in the window that opens your browser when you click it, and a source reference in a comment"

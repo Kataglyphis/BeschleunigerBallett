@@ -100,6 +100,7 @@ Prerequisites, both platforms, the scenes, packaging and troubleshooting:
 | What CI runs, and what it does not | [docs/source/ci.md](docs/source/ci.md) |
 | Build images, CI actions and shared scripts (ANTfrastructure) | [docs/INDEX.md](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/INDEX.md) |
 | Known work | [BACKLOG.md](BACKLOG.md) |
+| What it does with your data | [PRIVACY.md](PRIVACY.md) |
 | Changes | [CHANGELOG.md](CHANGELOG.md) |
 
 ## Contributing and contact
