@@ -332,8 +332,8 @@ TEST(GoldenRender, PathTracingRespondsToTheDirectionalLight)
     GTEST_LOG_(INFO) << "PT lit-vs-unlit swung-pixel fraction (panel-free crop): " << response
                      << ", lit crop mean luminance: " << crop_mean_luminance(lit, width, height);
 
-    // Measured with margin; a light-blind kernel gives exactly 0.
-    EXPECT_GT(response, 5.0e-3) << "Path-traced pixels did not respond to the directional light radiance.";
+    // Measured 0.748; a light-blind kernel still gives 0.027, since the ground under a photo sky follows the sun.
+    EXPECT_GT(response, 0.3) << "Path-traced pixels did not respond to the directional light radiance.";
 }
 
 // One bounce means no indirect sky light at all, so a kernel honouring the cap changes large regions.
