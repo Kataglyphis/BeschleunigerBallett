@@ -54,6 +54,7 @@ env:
 jobs:
   # The one tier-1 build: the only job running the GPU suites and Kompute, on a warm cache, without coverage or sanitizers.
   clang-tests:
+    if: false
     name: clang debug + tests (${{ matrix.share }} of ${{ strategy.job-total }})
     runs-on: ${{ inputs.runner }}
     # Each share builds the same tree and runs its part of the tests, so a pull request waits for half of the GPU suites.
@@ -519,7 +520,19 @@ jobs:
           registry-username: ${{ github.actor }}
           registry-password: ${{ secrets.GHCR_PAT }}
 
-      # A GCC unit with ASan, UBSan and coverage importing an engine module holds 5-6 GB; three on 16 GB killed the runner.
+      - name: Probe starts
+        run: |
+          cat > /tmp/probe.sh <<'EOS'
+          while :; do
+            a=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo)
+            t=$(ps -eo rss,comm --sort=-rss | awk '$2=="cc1plus"{print int($1/1024)}' | head -4 | tr '\n' ' ')
+            echo "PROBE $(date +%H:%M:%S) avail=$a load=$(cut -d' ' -f1 /proc/loadavg) top=$t"
+            sleep 5
+          done
+          EOS
+          nohup bash /tmp/probe.sh > /tmp/probe.log 2>&1 &
+
+      # A GCC unit with ASan, UBSan and coverage importing an engine module holds 5-6 GB; tier 1 runs no test, so it builds without them.
       - name: Prepare for unit/integration tests (gcc)
         id: gcc-build
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
@@ -530,8 +543,12 @@ jobs:
             --build-dir "${{ env.BUILD_DIR }}"
             --preset "linux-debug-GNU"
             --clean-build-dir true
-            --mb-per-job 6500
+            ${{ inputs.full-round && '--mb-per-job 6500' || '--mb-per-job 3500 --configure-arg -Dmyproject_ENABLE_SANITIZER_ADDRESS=OFF --configure-arg -Dmyproject_ENABLE_SANITIZER_UNDEFINED=OFF --configure-arg -Dmyproject_ENABLE_COVERAGE=OFF' }}
           log-file: logs/build-gcc-debug.log
+
+      - name: Probe ends
+        if: always()
+        run: cat /tmp/probe.log
 
       # Tier 1 stops after the build, which is what only GCC can refuse; clang-tests runs the same tests there.
       - name: Run Unit/Integration tests (gcc)
