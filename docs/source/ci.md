@@ -110,8 +110,10 @@ the other. Every job pays 6-9 minutes of host prologue (disk cleanup and the ima
 builds, so each architecture runs eight jobs. Tier 1 runs `clang-tests` and `gcc`
 ([§ Tiers](#tiers)):
 
-- `clang-tests`: the clang debug build and ctest, in two jobs. Each builds the same tree and runs every second test
-  (`ctest -I <share>,,2`); the first one writes the cache. The GPU suites run on llvmpipe under Xvfb
+- `clang-tests`: the clang debug build and ctest, in two jobs. Each builds the same tree and runs a share of the tests.
+  The shares take equally long by the seconds in `scripts/nightly-tests.txt`
+  ([how](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/quick-and-full-tests.md#share-the-tests-between-jobs)).
+  The first job writes the cache, which holds OxidANT's crates too. The GPU suites run on llvmpipe under Xvfb
   (`run-ctest.sh --virtual-display`). Cores and free memory set how many run at a time. A GitHub runner takes four, and
   two in the full round. A skipped GPU test fails the run, and so does one that logs `SYNC-HAZARD` or `VUID-`
   (the hub's `--fail-on-log-pattern`).
