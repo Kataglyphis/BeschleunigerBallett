@@ -3,9 +3,12 @@ name: CI · retry a runner disk refusal
 
 on:
   workflow_run:
-    # Glob patterns: + and [ ] escaped, else every start fails; on-request.yml holds arm64 and riscv64.
+    # Every workflow that reaches prepare-linux-ci-host, itself or through one it calls. Glob patterns: + and [ ] escaped, else every start fails.
     workflows:
       - 'Linux x64 · build \+ test'
+      - 'Linux arm64 · build \+ test'
+      - 'Linux riscv64 · cross build \+ test'
+      - 'Linux x64 · coverage-guided fuzzing (twice a week, by hand, before a release)'
       - 'On request · \[ci <lane>\] in a commit message'
       - 'Release · every lane, then v<version>'
       - 'Nightly · develop when it moved'

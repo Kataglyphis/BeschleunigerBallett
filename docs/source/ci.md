@@ -99,8 +99,8 @@ The workflows here are mostly wiring. The steps come from ANTfrastructure's comp
   ([AGENTS.md § 2](../../AGENTS.md#2-what-antfrastructure-owns--links-only)).
 - A lane failing in a step whose `uses:` points at ANTfrastructure is defined there: read that
   action or workflow.
-- `retry-disk-refusal.yml` re-runs a job of the Linux x64, on-request, nightly or release run that
-  `prepare-linux-ci-host` refused for disk, and nothing else
+- `retry-disk-refusal.yml` re-runs a job that `prepare-linux-ci-host` refused for disk, and nothing else; every
+  workflow that reaches this check needs a row in its list
   ([the action](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/.github/actions/README.md#retry-disk-refusal)).
 
 ## The Linux jobs
