@@ -236,7 +236,7 @@ TEST(BuildIntegrity, EveryMaterialTextureIndexIsNonUniform)
             const std::string &line = (*lines)[index];
             for (auto it = std::sregex_iterator(line.begin(), line.end(), kIndex); it != std::sregex_iterator(); ++it) {
                 const std::string subscript = (*it)[2].str();
-                if (subscript == "MAX_TEXTURE_COUNT") { continue; }
+                if (subscript.empty()) { continue; }
                 if (subscript.starts_with("material_texture_index(")) {
                     ++wrapped;
                     continue;
@@ -374,8 +374,8 @@ TEST(BuildIntegrity, MaterialShaderTwinsWrapTheirBaseAndEveryMaterialPipelinePic
             }
         }
     }
-    // Control: forward, transparent, prepass, G-buffer, cascades and punctual cubes.
-    EXPECT_GE(routed, 6U) << "found only " << routed << " materialShaderPath( call(s) under Src/";
+    // Control: forward, transparent, prepass, G-buffer, cascades, punctual cubes and the silhouette.
+    EXPECT_GE(routed, 7U) << "found only " << routed << " materialShaderPath( call(s) under Src/";
 
     const auto device = readFileText(repo_root / "Src/GraphicsEngineVulkan/vulkan_base/VulkanDevice.cpp");
     ASSERT_TRUE(device.has_value()) << "could not open VulkanDevice.cpp";
@@ -637,7 +637,7 @@ TEST(BuildIntegrity, TextureSlotClampHasOneDefinition)
     const fs::path slang_root = slangRoot();
     ASSERT_TRUE(sourceExists(slang_root)) << "missing " << slang_root.string();
 
-    static const std::string kClampLiteral = "MAX_TEXTURE_COUNT - 1)";
+    static const std::string kClampLiteral = "int(obj.last_texture))";
     const fs::path scene_types_relative = fs::path("common") / "scene_types.slang";
 
     std::vector<std::string> other_definitions;

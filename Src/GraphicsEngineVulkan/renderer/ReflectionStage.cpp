@@ -229,15 +229,10 @@ std::shared_ptr<void> Kataglyphis::VulkanRendererInternals::ReflectionStage::tak
 vk::DeviceSize Kataglyphis::VulkanRendererInternals::ReflectionStage::targetBytes() const
 {
     if (!pictures) { return 0; }
-    const auto texels = [](const PyramidShape &shape) {
-        vk::DeviceSize sum = 0;
-        for (uint32_t level = 0; level < shape.levels; ++level) {
-            const vk::Extent2D size = levelExtent(shape.extent, level);
-            sum += vk::DeviceSize{ size.width } * size.height;
-        }
-        return sum;
-    };
-    return texels(pictures->nearestDepths.shape) * 4U + texels(pictures->litPicture.shape) * 8U;
+    // The driver's own sizes: NVIDIA pads the small levels by 3 %.
+    const vk::Device logical = device->getLogicalDevice();
+    return logical.getImageMemoryRequirements(pictures->nearestDepths.image.getImage()).size
+           + logical.getImageMemoryRequirements(pictures->litPicture.image.getImage()).size;
 }
 
 bool Kataglyphis::VulkanRendererInternals::ReflectionStage::ready(uint32_t imageIndex) const

@@ -23,7 +23,7 @@
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
-#include "GoldenRenderHarness.hpp"
+#include "ClockBallast.hpp"
 
 import kataglyphis.vulkan.buffer;
 import kataglyphis.vulkan.device;
@@ -805,6 +805,7 @@ TEST(GoldenRender, DISABLED_PlacesSweepTimesRecordsAgainstAnInstancedDraw)
             const auto &timings = harness.feedback.gpuTimings;
             for (const bool hidden : { false, true }) {
                 look_from(harness, hidden ? 0.0F : 180.0F);
+                fill_with_particles(harness);
                 std::array<double, 2> main_ms{};
                 for (const bool records : { false, true }) {
                     const ScopedEnvVar limit(LIMIT, records ? std::to_string(side * side) : std::string("1"));

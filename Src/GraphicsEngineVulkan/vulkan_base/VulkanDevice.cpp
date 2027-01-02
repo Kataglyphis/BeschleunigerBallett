@@ -14,6 +14,7 @@ module;
 #include "vulkan_base/PhysicalDeviceChoices.hpp"
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cstdlib>
 #include <filesystem>
 #include <limits>
@@ -408,6 +409,7 @@ auto Kataglyphis::VulkanDevice::create_logical_device() -> std::string
     features12.scalarBlockLayout = available_features12.scalarBlockLayout;
     features12.descriptorIndexing = available_features12.descriptorIndexing;
     features12.runtimeDescriptorArray = available_features12.runtimeDescriptorArray;
+    features12.descriptorBindingPartiallyBound = available_features12.descriptorBindingPartiallyBound;
     features12.shaderSampledImageArrayNonUniformIndexing =
       available_features12.shaderSampledImageArrayNonUniformIndexing;
     // Always VK_TRUE here: unusable_reason() rejected every device without it; the upload queue counts its fills on it.
@@ -470,6 +472,17 @@ auto Kataglyphis::VulkanDevice::create_logical_device() -> std::string
     deviceMaterialTextureIndexing = materialTextureIndexingFor(
       available_features2.features, available_features12, textureArraysFit, forceUniformTextureIndex);
     spdlog::info("{}", materialTextureIndexingLogLine(deviceMaterialTextureIndexing));
+    if (deviceMaterialTextureIndexing != MaterialTextureIndexing::DrawSet) {
+        // A test knob, for what a scene past the end draws.
+        const std::string knob = antfrastructure::environment::variable("KATAGLYPHIS_TEXTURE_SLOTS").value_or("");
+        uint32_t at_most = kMostTextureSlots;
+        std::from_chars(knob.data(), knob.data() + knob.size(), at_most);
+        deviceTextureSlots = textureSlotsFor(available_features12, device_properties.limits, at_most);
+        spdlog::info("Texture slots: {}{}",
+          deviceTextureSlots.count,
+          deviceTextureSlots.mayStayUnwritten ? ""
+                                              : ", all written, as the device lacks descriptorBindingPartiallyBound");
+    }
     deviceIndirectDraws = indirectDrawsFor(available_features2.features,
       available_features12,
       deviceMaterialTextureIndexing,

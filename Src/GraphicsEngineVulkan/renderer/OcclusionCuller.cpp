@@ -68,7 +68,7 @@ constexpr vk::AccessFlags2 kStorageWrite = vk::AccessFlagBits2::eShaderStorageWr
 constexpr vk::AccessFlags2 kStorageReadWrite = vk::AccessFlagBits2::eShaderStorageRead | kStorageWrite;
 
 // The most places a mesh is drawn at by a record each; KATAGLYPHIS_CULLED_PLACES sets another number.
-constexpr vk::DeviceSize kMostPlaces = 1024;
+constexpr vk::DeviceSize kMostPlaces = 4096;
 
 // The number the shared plan tells pipeline states apart by: a bit for the cull mode, one for the front face.
 constexpr uint32_t kBothSides = 1U;

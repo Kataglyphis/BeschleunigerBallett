@@ -227,7 +227,7 @@ Mesa 26.2.7) reports four limits that shaders indexing the arrays exceed:
 | What they need | What v3dv reports |
 | --- | --- |
 | `shaderSampledImageArrayDynamicIndexing`, for any variable `textures[]` index | false |
-| 128 sampled images and 128 samplers per stage (`MAX_TEXTURE_COUNT`), and the other maps beside them | 16 and 24 (`maxPerStageDescriptorSampledImages`, `maxPerStageDescriptorSamplers`) |
+| At least 128 sampled images and 128 samplers per stage (`MAX_TEXTURE_COUNT`), and the other maps beside them | 16 and 24 (`maxPerStageDescriptorSampledImages`, `maxPerStageDescriptorSamplers`) |
 | `descriptorIndexing`, `runtimeDescriptorArray`, `descriptorBindingPartiallyBound` | all false |
 | `shaderInt64`, until 2026-12-24 | false |
 
@@ -237,8 +237,12 @@ pointers now, with the same eight bytes, so slangc declares only
 `PhysicalStorageBufferAddresses`, and the engine no longer enables `shaderInt64`.
 
 `MaterialTextureIndexing::DrawSet` is the third choice of `materialTextureIndexingFor`. A device
-gets it when it lacks dynamic indexing, or when the arrays and the maps beside them do not fit
-one stage (144 images and 136 samplers). It loads a second kind of twin:
+gets it in two cases:
+
+- It lacks dynamic indexing or `runtimeDescriptorArray`.
+- One stage has no room for the shortest arrays and the maps beside them (144 images and 136 samplers).
+
+It loads a second kind of twin:
 
 - `<stem>_draw_textures.slang` defines `KATAGLYPHIS_DRAW_TEXTURE_SET` and includes its base, which
   then exports `kDrawTextureSet` as `true`. The same four entries have one. Linking keeps six
@@ -248,7 +252,7 @@ one stage (144 images and 136 samplers). It loads a second kind of twin:
   `bindDrawTextures` binds it before the draw in the forward pass, the depth prepass, the G-buffer
   pass and the alpha-tested shadow casters. A mesh with several materials would sample the first one's
   textures, and the log warns.
-- Set 0 has no texture arrays there, so `MAX_TEXTURE_COUNT` does not limit such a device.
+- Set 0 has no texture arrays there, so no slot budget limits such a device.
 - Ray and path tracing pick textures per hit and need the arrays, so both are off, and the log says so.
 
 The limits count what the pipeline layout shows a stage, used or not. The fragment stage sees:

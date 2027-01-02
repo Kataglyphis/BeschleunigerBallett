@@ -1,4 +1,5 @@
 module;
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 
@@ -19,11 +20,12 @@ import kataglyphis.vulkan.device;
 
 // Not = default: a defaulted ctor in the implementation unit can miss the interface's member initializers.
 Kataglyphis::DescriptorSetGroup::DescriptorSetGroup()
-  : device(nullptr), bindings(), layout(nullptr), pool(nullptr), descriptor_sets()
+  : device(nullptr), bindings(), partly_written(), layout(nullptr), pool(nullptr), descriptor_sets()
 {}
 
 Kataglyphis::DescriptorSetGroup::DescriptorSetGroup(DescriptorSetGroup &&other) noexcept
-  : device(std::move(other.device)), bindings(std::move(other.bindings)), layout(other.layout), pool(other.pool),
+  : device(std::move(other.device)), bindings(std::move(other.bindings)),
+    partly_written(std::move(other.partly_written)), layout(other.layout), pool(other.pool),
     descriptor_sets(std::move(other.descriptor_sets))
 {
     // No clear() on the moved-from vectors: after a module ABI mismatch it overflows the heap.
@@ -38,6 +40,7 @@ auto Kataglyphis::DescriptorSetGroup::operator=(DescriptorSetGroup &&other) noex
 
         device = std::move(other.device);
         bindings = std::move(other.bindings);
+        partly_written = std::move(other.partly_written);
         layout = other.layout;
         pool = other.pool;
         descriptor_sets = std::move(other.descriptor_sets);
@@ -45,6 +48,7 @@ auto Kataglyphis::DescriptorSetGroup::operator=(DescriptorSetGroup &&other) noex
         other.layout = nullptr;
         other.pool = nullptr;
         other.bindings.clear();
+        other.partly_written.clear();
         other.descriptor_sets.clear();
     }
 
@@ -73,11 +77,28 @@ auto Kataglyphis::DescriptorSetGroup::addBindings(std::span<const vk::Descriptor
     return *this;
 }
 
+auto Kataglyphis::DescriptorSetGroup::leaveUnwritten(uint32_t binding) -> DescriptorSetGroup &
+{
+    partly_written.push_back(binding);
+    return *this;
+}
+
 void Kataglyphis::DescriptorSetGroup::createLayout(const char *name)
 {
+    std::vector<vk::DescriptorBindingFlags> flags;
+    flags.reserve(bindings.size());
+    for (const vk::DescriptorSetLayoutBinding &declared : bindings) {
+        flags.push_back(std::ranges::contains(partly_written, declared.binding)
+                          ? vk::DescriptorBindingFlagBits::ePartiallyBound
+                          : vk::DescriptorBindingFlags{});
+    }
+    vk::DescriptorSetLayoutBindingFlagsCreateInfo flags_info{};
+    flags_info.bindingCount = static_cast<uint32_t>(flags.size());
+    flags_info.pBindingFlags = flags.data();
     vk::DescriptorSetLayoutCreateInfo layout_create_info{};
     layout_create_info.bindingCount = static_cast<uint32_t>(bindings.size());
     layout_create_info.pBindings = bindings.data();
+    if (!partly_written.empty()) { layout_create_info.pNext = &flags_info; }
 
     layout = vkCheck(device->getLogicalDevice().createDescriptorSetLayout(layout_create_info),
       "Failed to create a descriptor set layout!");
@@ -228,7 +249,8 @@ void Kataglyphis::DescriptorSetGroup::writeImageArray(uint32_t set_index,
     const vk::DescriptorSetLayoutBinding *layout_binding = findBinding(binding);
     if (layout_binding == nullptr) { return; }
 
-    if (!descriptorWriteCountMatchesBinding(*layout_binding, static_cast<uint32_t>(infos.size()))) {
+    if (!descriptorWriteCountMatchesBinding(
+          *layout_binding, static_cast<uint32_t>(infos.size()), std::ranges::contains(partly_written, binding))) {
         spdlog::error("DescriptorSetGroup: image array write to binding {} with {} infos (declared {}).",
           binding,
           infos.size(),
@@ -278,6 +300,7 @@ void Kataglyphis::DescriptorSetGroup::cleanUp()
 {
     releaseGpuResources();
     bindings.clear();
+    partly_written.clear();
     device = nullptr;
 }
 

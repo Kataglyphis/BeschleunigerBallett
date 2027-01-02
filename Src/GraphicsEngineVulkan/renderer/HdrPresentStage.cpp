@@ -153,7 +153,7 @@ auto Kataglyphis::VulkanRendererInternals::HdrPresentStage::sceneTarget() const 
 
 // Premultiplied, as ImGui's blending leaves a picture that starts transparent; a frame without an editor keeps that.
 void Kataglyphis::VulkanRendererInternals::HdrPresentStage::recordEditor(vk::CommandBuffer commandBuffer,
-  bool drawsEditor)
+  const OutputTarget &surface)
 {
     const OutputTarget layer{ .image = editor->getImage(),
         .view = editor->getImageView(),
@@ -161,7 +161,8 @@ void Kataglyphis::VulkanRendererInternals::HdrPresentStage::recordEditor(vk::Com
         .format = editorFormat,
         .firstWait = vk::PipelineStageFlagBits2::eFragmentShader,
         .finalLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
-        .drawsEditor = drawsEditor };
+        .drawsEditor = surface.drawsEditor,
+        .outline = surface.outline };
     recordOutputTakeover(commandBuffer, layer);
     const vk::RenderingAttachmentInfo attachment = buildRenderingAttachmentInfo(layer.view,
       vk::ImageLayout::eColorAttachmentOptimal,
@@ -170,7 +171,7 @@ void Kataglyphis::VulkanRendererInternals::HdrPresentStage::recordEditor(vk::Com
       vk::ClearColorValue(std::array<float, 4>{ 0.0F, 0.0F, 0.0F, 0.0F }));
     commandBuffer.beginRendering(
       buildRenderingInfo(layer.extent, std::span<const vk::RenderingAttachmentInfo>(&attachment, 1), nullptr));
-    if (layer.drawsEditor) { recordGuiOverlay(commandBuffer); }
+    if (layer.drawsEditor) { recordGuiOverlay(commandBuffer, layer); }
     commandBuffer.endRendering();
     recordOutputHandover(commandBuffer, layer);
 }
@@ -183,7 +184,7 @@ void Kataglyphis::VulkanRendererInternals::HdrPresentStage::recordCommands(vk::C
     const HdrPresentUniforms frame_uniforms{ glm::vec4(white, 0.0F, 0.0F, 0.0F) };
     std::memcpy(uniforms[imageIndex].getMappedData(), &frame_uniforms, sizeof(HdrPresentUniforms));
 
-    recordEditor(commandBuffer, surface.drawsEditor);
+    recordEditor(commandBuffer, surface);
 
     recordOutputTakeover(commandBuffer, surface);
     const vk::RenderingAttachmentInfo attachment = buildRenderingAttachmentInfo(surface.view,

@@ -3,6 +3,8 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cctype>
 #include <cmath>
 #include <cstddef>
@@ -18,6 +20,8 @@
 #include <vector>
 
 #include "ScopedTempDir.hpp"
+#include "scene/SceneEdits.hpp"
+#include "shared/scene/ObjMaterial.hpp"
 
 import kataglyphis.vulkan.gltf_loader;
 import kataglyphis.vulkan.mesh;
@@ -564,4 +568,38 @@ TEST(ObjParseUnit, UploadParsedOnADeviceFreeLoaderReturnsNull)
     ASSERT_TRUE(loader.parseCpu(test_model()));
 
     EXPECT_EQ(loader.uploadParsed(), nullptr) << "uploadParsed must refuse to run without a device";
+}
+
+// The editor's rows come from OxidANT's reader for an OBJ as for a glTF, and nothing moves before an edit.
+TEST(ObjParseUnit, AnObjModelsMaterialsCanBeEditedAndReset)
+{
+    const ScopedTempDir dir = writeModel("mtl_edits",
+      "newmtl painted\nKd 0.5 0.25 0.75\nPr 0.5\nnewmtl plain\nKd 1 1 1\nPr 0.25\n",
+      { "painted", "plain", "painted" });
+    Kataglyphis::GltfLoader loader;
+    ASSERT_TRUE(loader.parseCpu((dir.path() / "model.obj").string()));
+    ASSERT_NE(loader.getEditable(), nullptr) << "the inspectors have nothing to show";
+    const Kataglyphis::EditableScene &scene = *loader.getEditable();
+    Kataglyphis::SceneEdits edits;
+    const auto drawn = [&](std::size_t material) {
+        ObjMaterial now = loader.getMaterials()[material];
+        edits.applyTo(now, scene, material);
+        return now;
+    };
+    using Bits = std::array<unsigned char, sizeof(ObjMaterial)>;
+    const auto same = [](const ObjMaterial &a, const ObjMaterial &b) {
+        return std::bit_cast<Bits>(a) == std::bit_cast<Bits>(b);
+    };
+    const std::size_t painted = loader.getMaterialIndices().front();
+    const std::size_t plain = 1U - painted;
+    EXPECT_TRUE(same(drawn(painted), loader.getMaterials()[painted])) << "a value moved without an edit";
+
+    const auto rows = edits.materialRows(scene, painted);
+    const auto roughness = std::ranges::find(rows, "Roughness", &Kataglyphis::EditRow::label);
+    ASSERT_NE(roughness, rows.end());
+    edits.setMaterialRow(scene, painted, static_cast<std::size_t>(roughness - rows.begin()), { 0.875F });
+    EXPECT_FLOAT_EQ(drawn(painted).roughness, 0.875F);
+    EXPECT_TRUE(same(drawn(plain), loader.getMaterials()[plain])) << "another material changed";
+    edits.resetMaterial(painted);
+    EXPECT_TRUE(same(drawn(painted), loader.getMaterials()[painted])) << "a reset left something behind";
 }

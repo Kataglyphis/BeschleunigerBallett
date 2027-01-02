@@ -63,7 +63,7 @@ namespace {
         case ox::ToolLineKind::Edge:
             break;
         }
-        return { studioWithAlpha(studio_palette::kAccent, 0.8F), 1.0F };
+        return { studio_palette::kText, 1.0F };
     }
 
     void draw(const rust::Vec<ox::ToolLine> &lines, ImVec2 min, ImVec2 max, float scale)
@@ -72,6 +72,8 @@ namespace {
         ImDrawList *list = ImGui::GetBackgroundDrawList();
         list->PushClipRect(min, max, true);
         for (const ox::ToolLine &line : lines) {
+            // The box's: the renderer's outline shows the part instead.
+            if (line.kind == ox::ToolLineKind::Edge) { continue; }
             const auto [color, width] = styleOf(line.kind);
             list->AddLine(ImVec2(min.x + scale * line.from[0], min.y + scale * line.from[1]),
               ImVec2(min.x + scale * line.to[0], min.y + scale * line.to[1]),

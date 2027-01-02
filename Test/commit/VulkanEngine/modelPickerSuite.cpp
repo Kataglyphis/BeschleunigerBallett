@@ -1,7 +1,9 @@
 // OxidANT finds what a click meets and holds the handles; its own tests hold both. Here: what crosses the bridge.
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <optional>
 #include <utility>
@@ -121,7 +123,14 @@ TEST(SceneToolsUnit, AClickAsksForAPickAndAHandleMovesTheModel)
     // The y arrow runs up from the middle.
     at(400.0F, 240.0F);
     EXPECT_FALSE(frame(cube).holdsPointer);
-    EXPECT_GT(lines, 0) << "the box and the handles";
+    EXPECT_GT(lines, 0) << "the handles";
+    // The renderer's outline marks the part, so no line runs to the corner of its box.
+    const float corner = 0.5F * 300.0F / (9.5F * std::tan(glm::radians(22.5F)));
+    EXPECT_TRUE(std::ranges::none_of(ImGui::GetBackgroundDrawList()->VtxBuffer,
+      [&](const ImDrawVert &vertex) {
+          return std::hypot(vertex.pos.x - (400.0F + corner), vertex.pos.y - (300.0F - corner)) < 3.0F;
+      }))
+      << "the tools still draw the box";
     button(true);
     EXPECT_TRUE(frame(cube).holdsPointer);
     at(400.0F, 200.0F);

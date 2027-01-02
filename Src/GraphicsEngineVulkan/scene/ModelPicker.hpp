@@ -60,6 +60,8 @@ class ModelPicker
     [[nodiscard]] std::optional<PickedPart> locate(const PickedMesh &picked,
       const glm::mat4 &root,
       const kataglyphis::oxidant::gltf::SceneAnimator *animator) const;
+    /// The instance's own place in the model, before the matrix that places the model; the identity for a mesh drawn once.
+    [[nodiscard]] glm::mat4 placeOf(const PickedMesh &picked) const;
 
   private:
     struct Held;

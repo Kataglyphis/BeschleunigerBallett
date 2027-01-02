@@ -180,7 +180,7 @@ TEST(GoldenRender, EmissiveStrengthSurvivesTheDeferredGBuffer)
          "clipping a strength>1 emitter again.";
 }
 
-// Sponza is the release default scene, so all its textures must fit under MAX_TEXTURE_COUNT.
+// Sponza is the release default scene, so all its textures must fit even a device with only MAX_TEXTURE_COUNT slots.
 TEST(GoldenRender, SponzaBindsEveryTextureSlot)
 {
     SKIP_WITHOUT_GPU();
@@ -203,6 +203,162 @@ TEST(GoldenRender, SponzaBindsEveryTextureSlot)
     const std::vector<uint8_t> frame = harness.capture_frame(width, height);
     ASSERT_FALSE(harness.renderer->hasDeviceLost()) << "Device lost while binding Sponza's textures.";
     ASSERT_FALSE(frame.empty()) << "Frame capture returned no pixels.";
+}
+
+namespace {
+
+// More cards, each with a texture of its own, than MAX_TEXTURE_COUNT, in rows that fill the picture.
+constexpr int TEXTURED_CARDS = 200;
+constexpr int CARDS_IN_A_ROW = 20;
+
+// One of the seven colours that read the same in a linear factor and an sRGB texel; a neighbour's is another.
+glm::ivec3 card_color(int card)
+{
+    const int bits = card % 7 + 1;
+    return { bits & 1, (bits >> 1) & 1, (bits >> 2) & 1 };
+}
+
+std::string one_texel_png(const glm::ivec3 &color)
+{
+    const std::array<uint8_t, 4> texel{ static_cast<uint8_t>(color.r * 255),
+        static_cast<uint8_t>(color.g * 255),
+        static_cast<uint8_t>(color.b * 255),
+        255 };
+    std::vector<std::byte> png;
+    stbi_write_png_to_func(
+      [](void *out, void *data, int size) {
+          const auto *bytes = static_cast<const std::byte *>(data);
+          static_cast<std::vector<std::byte> *>(out)->insert(
+            static_cast<std::vector<std::byte> *>(out)->end(), bytes, bytes + size);
+      },
+      &png,
+      1,
+      1,
+      4,
+      texel.data(),
+      4);
+    return "data:image/png;base64," + base64(png);
+}
+
+std::optional<GltfVariant> write_many_cards(const char *file_name, bool textured)
+{
+    std::vector<nlohmann::json> materials;
+    std::vector<std::pair<size_t, nlohmann::json>> nodes;
+    for (int card = 0; card < TEXTURED_CARDS; ++card) {
+        const glm::ivec3 color = card_color(card);
+        nlohmann::json material = unlit_material(textured ? glm::dvec4(1.0) : glm::dvec4(glm::dvec3(color), 1.0));
+        if (textured) { material["pbrMetallicRoughness"]["baseColorTexture"]["index"] = card; }
+        materials.push_back(material);
+        const auto column = static_cast<float>(card % CARDS_IN_A_ROW);
+        const auto row = static_cast<float>(card / CARDS_IN_A_ROW);
+        nodes.emplace_back(
+          static_cast<size_t>(card), upright_card(glm::vec3(0.1F * column - 0.95F, 0.1F * row - 0.45F, 0.0F), 0.08F));
+    }
+    return write_gltf_variant(EMISSIVE_CARD_MODEL, file_name, [&](nlohmann::json &gltf) {
+        make_card_scene(gltf, materials, nodes);
+        gltf["extensionsUsed"] = nlohmann::json::array({ "KHR_materials_unlit" });
+        if (!textured) { return; }
+        gltf["images"] = nlohmann::json::array();
+        gltf["textures"] = nlohmann::json::array();
+        for (int card = 0; card < TEXTURED_CARDS; ++card) {
+            gltf["images"].push_back({ { "uri", one_texel_png(card_color(card)) } });
+            gltf["textures"].push_back({ { "source", card } });
+        }
+    });
+}
+
+struct ManyCardsRun
+{
+    std::vector<std::vector<uint8_t>> frames;
+    uint32_t textures = 0;
+    uint32_t slots = 0;
+    size_t warnings = 0;
+    bool skipped = true;
+};
+
+// The cards forward, deferred and path traced.
+ManyCardsRun render_many_cards(const std::string &model)
+{
+    const ScopedModelOverride scene(model.c_str());
+    const ScopedLogCapture log;
+    ScopedValidationErrorCounter validation_errors;
+    EngineHarness harness;
+    ManyCardsRun run;
+    if (!Kataglyphis::TestSupport::frameCaptureAvailable(harness)) { return run; }
+    run.skipped = false;
+    run.slots = harness.renderer->sharedDevice()->textureSlots().count;
+    harness.settings.scene.skybox_enabled = false;
+    harness.camera->set_near_plane(0.1F);
+    harness.camera->set_camera_position(glm::vec3(0.0F, 0.0F, 1.5F));
+    harness.camera->set_orientation(-90.0F, 0.0F);
+    const auto capture = [&] {
+        uint32_t width = 0;
+        uint32_t height = 0;
+        harness.render_frames(WARMUP_FRAMES);
+        run.frames.push_back(harness.capture_frame(width, height));
+    };
+    harness.useForwardRaster();
+    capture();
+    harness.settings.renderer.rasterizationMode = RasterizationMode::Deferred;
+    capture();
+    harness.settings.renderer.pathTracing = true;
+    capture();
+    run.textures = harness.scene->getTextureCount(0);
+    const std::vector<CapturedRecord> records = log.records();
+    run.warnings = static_cast<size_t>(std::count_if(records.begin(), records.end(), [](const CapturedRecord &record) {
+        return record.text.contains("Texture slots exhausted");
+    }));
+    EXPECT_FALSE(harness.renderer->hasDeviceLost());
+    EXPECT_EQ(validation_errors.errorCount(), 0);
+    return run;
+}
+
+// Pixels that differ clearly, of a picture's.
+size_t unlike_pixels(const std::vector<uint8_t> &a, const std::vector<uint8_t> &b)
+{
+    size_t unlike = 0;
+    for (size_t pixel = 0; pixel < a.size() / 4U; ++pixel) { unlike += channel_delta(a, b, pixel) > 64 ? 1U : 0U; }
+    return unlike;
+}
+
+}// namespace
+
+// Each card shows its texture's colour, so the scene looks as one whose materials carry the colours themselves.
+TEST(GoldenRender, AModelWithMoreTexturesThanTheFixedCountDrawsEachOfThem)
+{
+    SKIP_WITHOUT_GPU();
+
+    const auto textured = write_many_cards("kataglyphis_many_textures.gltf", true);
+    const auto plain = write_many_cards("kataglyphis_many_colours.gltf", false);
+    ASSERT_TRUE(textured.has_value() && plain.has_value()) << "could not write the cards";
+    const ManyCardsRun expected = render_many_cards(plain->string());
+    if (expected.skipped) { GTEST_SKIP() << "frame capture is unsupported here"; }
+    if (expected.slots < static_cast<uint32_t>(TEXTURED_CARDS)) {
+        GTEST_SKIP() << "this device has only " << expected.slots << " texture slots";
+    }
+    const ManyCardsRun drawn = render_many_cards(textured->string());
+    ASSERT_EQ(drawn.textures, static_cast<uint32_t>(TEXTURED_CARDS)) << "the loader merged textures";
+    EXPECT_EQ(drawn.warnings, 0U);
+
+    // A device with the fixed count says what it cannot show, and stays inside the array.
+    const ScopedEnvVar few_slots("KATAGLYPHIS_TEXTURE_SLOTS", "128");
+    const ManyCardsRun cut_short = render_many_cards(textured->string());
+    EXPECT_EQ(cut_short.slots, static_cast<uint32_t>(MAX_TEXTURE_COUNT));
+    EXPECT_EQ(cut_short.warnings, 1U);
+
+    constexpr std::array<const char *, 3> PATHS{ "forward", "deferred", "path traced" };
+    for (size_t path = 0; path < PATHS.size(); ++path) {
+        SCOPED_TRACE(PATHS.at(path));
+        const std::vector<uint8_t> &picture = expected.frames.at(path);
+        ASSERT_FALSE(picture.empty());
+        ASSERT_EQ(drawn.frames.at(path).size(), picture.size());
+        ASSERT_EQ(cut_short.frames.at(path).size(), picture.size());
+        // 0.1 % leaves room for edges the path tracer samples.
+        const size_t pixels = picture.size() / 4U;
+        EXPECT_LT(unlike_pixels(drawn.frames.at(path), picture), pixels / 1000U);
+        EXPECT_GT(unlike_pixels(cut_short.frames.at(path), picture), pixels / 50U)
+          << "the cards past slot 128 are not in the picture, so this test shows nothing";
+    }
 }
 
 // OxidANT drops a corrupt image's slot and renumbers the later textureIDs, so none indexes past the descriptor array.

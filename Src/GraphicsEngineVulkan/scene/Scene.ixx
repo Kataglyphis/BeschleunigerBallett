@@ -263,6 +263,12 @@ class Scene
         const Model *model = picked.has_value() ? findModel(0) : nullptr;
         return model != nullptr ? model->locate(*picked) : std::nullopt;
     }
+    /// From the picked mesh's vertices to the world; for a scene that has a pickedPart().
+    [[nodiscard]] glm::mat4 pickedPlace() const
+    {
+        const Model *model = picked.has_value() ? findModel(0) : nullptr;
+        return model != nullptr ? model->placeOf(*picked) : glm::mat4(1.0F);
+    }
     /// Boxes, windings and lights by the one clock; the pose pass moves the vertices, the device needs new windings.
     ScenePoseChange pose(const AnimationClock &clock);
     std::vector<std::shared_ptr<Model>> const &get_model_list() const { return model_list; };

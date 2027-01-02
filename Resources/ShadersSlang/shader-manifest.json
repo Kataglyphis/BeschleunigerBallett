@@ -505,6 +505,48 @@
       "targets": [
         "spirv"
       ]
+    },
+    {
+      "_comment": "The part an editor picked, which the line of outline.slang goes round.",
+      "file": "rasterizer/shadows/shadow_map.slang",
+      "entry": "silhouette_vs_main",
+      "stage": "vertex",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "file": "rasterizer/shadows/shadow_map.slang",
+      "entry": "silhouette_fs_main",
+      "stage": "fragment",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "file": "rasterizer/shadows/shadow_map_uniform_index.slang",
+      "entry": "silhouette_fs_main",
+      "stage": "fragment",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "file": "rasterizer/shadows/shadow_map_draw_textures.slang",
+      "entry": "silhouette_fs_main",
+      "stage": "fragment",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "_comment": "OxidANT's line round that part, behind post's vertex.",
+      "file": "outline/outline.slang",
+      "entry": "fs_main",
+      "stage": "fragment",
+      "targets": [
+        "spirv"
+      ]
     }
   ],
   "wgslManifest": "../../third_party/OxidANT/shaders/shader-manifest.json",

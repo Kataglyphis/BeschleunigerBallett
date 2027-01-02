@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -61,6 +62,19 @@ std::optional<PickedPart>
     if (corners.size() != part.corners.size()) { return std::nullopt; }
     std::ranges::copy(corners, part.corners.begin());
     return part;
+}
+
+glm::mat4 ModelPicker::placeOf(const PickedMesh &picked) const
+{
+    const ox::GltfInstance from = held->picker->place_of(
+      ox::Pick{ .hit = true, .part = picked.part, .instance = picked.instance, .pivot = picked.pivot });
+    glm::mat4 place(1.0F);
+    for (glm::length_t row = 0; row < 3; ++row) {
+        for (glm::length_t column = 0; column < 4; ++column) {
+            place[column][row] = from.rows[static_cast<std::size_t>((row * 4) + column)];
+        }
+    }
+    return place;
 }
 
 }// namespace Kataglyphis

@@ -680,6 +680,7 @@ void GUI::render()
     const ImGuiViewport *main_viewport = ImGui::GetMainViewport();
     if (!overlayVisible || main_viewport->Size.x <= 0.0F || main_viewport->Size.y <= 0.0F) {
         guiRendererSharedVars.scene_viewport = SceneViewport{};
+        guiRendererSharedVars.editor_scale = 0.0F;
         // The bars take focus again when they reappear, after a restore as after F1.
         studio->releaseFocus = true;
         // Without docks no splitter sees the release, so a drag would resume once they are back.
@@ -803,6 +804,7 @@ void GUI::renderDocks(float uiScale)
           .y0 = (scene.Min.y - main_viewport->Pos.y) / main_viewport->Size.y,
           .x1 = (scene.Max.x - main_viewport->Pos.x) / main_viewport->Size.x,
           .y1 = (scene.Max.y - main_viewport->Pos.y) / main_viewport->Size.y };
+    guiRendererSharedVars.editor_scale = studio->appliedScale;
     renderSceneTools(scene.Min.x, scene.Min.y, scene.Max.x, scene.Max.y);
     renderViewportOverlay(scene.Min.x, scene.Min.y, scene.Max.x, scene.Max.y);
 }

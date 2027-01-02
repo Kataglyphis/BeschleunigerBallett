@@ -171,7 +171,7 @@ scene only, with the Rust editor's speeds:
 | Q E | Turn left and right |
 | Right mouse | Hold to look around |
 | Left drag | Orbit around the target: a point ahead, as deep as the scene's centre |
-| Left click | Pick a part of the model: a box marks it, and its handles move and turn the whole model |
+| Left click | Pick a part of the model: a line goes round it, and its handles move and turn the whole model |
 | Wheel | Zoom in and out, a tenth of the distance per notch |
 | Ctrl Z | Take the last change back |
 | Ctrl Y | Make that change again |
@@ -197,7 +197,7 @@ never written over.
 
 ### Editing materials and lights
 
-The Model tab edits the loaded glTF scene. Nothing is written to its file, and another scene starts without edits.
+The Model tab edits the loaded scene, glTF or `.obj`. Nothing is written to its file. Another scene starts without edits.
 
 - The MATERIAL section shows what the picked part is made of. An edit reaches every part with that material. The
   rows are the ones that mean something for it: a coat's only where the file lays one on, a cutoff only for a cut-out
@@ -210,7 +210,8 @@ clip still moves a light that you edited. The path tracer aims at glowing surfac
 make much brighter takes longer to settle.
 
 OxidANT holds the rows, their limits and the edits for both renderers
-(`third_party/OxidANT/crates/cxx_bridge/src/edits.rs`). An `.obj` model has none of this.
+(`third_party/OxidANT/crates/cxx_bridge/src/edits.rs`). An `.obj` has materials, but no
+lights.
 
 ### Your own defaults and undo
 

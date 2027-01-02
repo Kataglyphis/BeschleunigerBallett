@@ -30,8 +30,10 @@ std::vector<vk::DescriptorPoolSize>
     return pool_sizes;
 }
 
-bool Kataglyphis::descriptorWriteCountMatchesBinding(const vk::DescriptorSetLayoutBinding &binding, uint32_t writeCount)
-{ return binding.descriptorCount == writeCount; }
+bool Kataglyphis::descriptorWriteCountMatchesBinding(const vk::DescriptorSetLayoutBinding &binding,
+  uint32_t writeCount,
+  bool mayStayUnwritten)
+{ return binding.descriptorCount == writeCount || (mayStayUnwritten && writeCount < binding.descriptorCount); }
 
 std::optional<uint32_t> Kataglyphis::firstDuplicateBinding(std::span<const vk::DescriptorSetLayoutBinding> bindings)
 {

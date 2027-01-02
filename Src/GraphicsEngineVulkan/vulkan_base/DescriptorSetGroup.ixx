@@ -20,9 +20,11 @@ std::vector<vk::DescriptorPoolSize> deriveDescriptorPoolSizes(std::span<const vk
   uint32_t set_count);
 
 // True when a write of writeCount descriptors matches what the binding
-// declared. Named (rather than an inline comparison) so beginWrite's
+// declared, or stays within it where the rest `mayStayUnwritten`. Named (rather than an inline comparison) so beginWrite's
 // single-descriptor writers and writeImageArray's array writer cannot drift.
-bool descriptorWriteCountMatchesBinding(const vk::DescriptorSetLayoutBinding &binding, uint32_t writeCount);
+bool descriptorWriteCountMatchesBinding(const vk::DescriptorSetLayoutBinding &binding,
+  uint32_t writeCount,
+  bool mayStayUnwritten = false);
 
 // Returns the first binding number that appears more than once in
 // `bindings`, or std::nullopt if every binding number is unique. Pure and
@@ -57,6 +59,9 @@ class DescriptorSetGroup
       addBinding(uint32_t binding, vk::DescriptorType type, uint32_t descriptor_count, vk::ShaderStageFlags stages);
     DescriptorSetGroup &addBindings(std::span<const vk::DescriptorSetLayoutBinding> declared);
 
+    // Lets writeImageArray write only the start of this array, where the device has descriptorBindingPartiallyBound.
+    DescriptorSetGroup &leaveUnwritten(uint32_t binding);
+
     // Creates layout + pool and allocates set_count sets. Releases any
     // layout/pool from a previous create() first, so calling create() again
     // on an already-created instance replaces rather than leaks it. Logs and
@@ -85,7 +90,7 @@ class DescriptorSetGroup
       vk::ImageLayout image_layout,
       vk::Sampler sampler = nullptr);
     // Writes the binding's whole descriptor array; infos.size() must match
-    // the declared descriptor count.
+    // the declared descriptor count, or be less after leaveUnwritten.
     void writeImageArray(uint32_t set_index, uint32_t binding, std::span<const vk::DescriptorImageInfo> infos);
     void writeAccelerationStructure(uint32_t set_index, uint32_t binding, const vk::AccelerationStructureKHR &tlas);
 
@@ -126,6 +131,7 @@ class DescriptorSetGroup
     // (the module interface unit's default init and the implementation
     // unit's constructor definition disagree on whether to zero-init).
     std::vector<vk::DescriptorSetLayoutBinding> bindings{};
+    std::vector<uint32_t> partly_written{};
 
     vk::DescriptorSetLayout layout{};
     vk::DescriptorPool pool{};

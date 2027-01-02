@@ -162,7 +162,9 @@ class Mesh
         .texture_offset = 0,
         .winding = static_cast<uint32_t>(MeshWinding::Kept),
         .double_sided = 0,
-        .many_places = 0 };
+        .many_places = 0,
+        .last_texture = 0,
+        .pad0 = 0 };
 
     VulkanBuffer vertexBuffer;
     VulkanBuffer indexBuffer;

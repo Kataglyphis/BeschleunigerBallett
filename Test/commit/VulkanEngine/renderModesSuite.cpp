@@ -496,6 +496,8 @@ TEST(Integration, FeatureTargetsExistOnlyWhileTheirFeatureDraws)
     renderer_vars.rasterizationMode = RasterizationMode::Forward;
     renderer_vars.ssao_strength = 0.7F;
     scene_vars.clouds_enabled = false;
+    // Its bake lands on any later frame, and its texture would count against what a feature frees.
+    scene_vars.sky_visibility_enabled = false;
     // Enough frames for every frame in flight to complete, so what a switch retired is released.
     constexpr int kSettle = 6;
     run_frames(engine, kSettle, "forward with SSAO");

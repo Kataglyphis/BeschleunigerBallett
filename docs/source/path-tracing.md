@@ -451,6 +451,17 @@ Limits: a model draws from its 262,144 strongest triangles. A block-compressed e
 which costs noise and moves no mean. Two triangles in one place are left to the bounces, but only within a model: a lamp
 loaded twice in one place is too bright.
 
+On an RTX 2080, LanternMarket at 1920x1080 with 2 samples and 4 bounces took:
+
+| Traversal | Ray traced | Path traced, lamps by chance | Path traced, lamps drawn |
+| --- | --- | --- | --- |
+| Hardware rays | 11 ms | 58 ms | 78 ms |
+| Compute BVH | 21 ms | 141 ms | 197 ms |
+
+With the file's point and spot lights taken out, the draw cut the error by 40 %. Samples alone need 2.8 times as
+many for that, and the draw takes a third more time. With the lights in, it cut 8 %: a bounce that lands beside a point light is a bright speck, and no draw
+reaches it.
+
 "Save as .hdr" works in any mode. It writes the scene target before exposure and tonemap, beside the F12 screenshots.
 OxidANT's `assets::hdr_export` encodes it. EXR is left out: it needs a new crate, and the bridge's budget is full.
 

@@ -76,6 +76,8 @@ namespace RenderStageOrder {
     inline constexpr int ExposureReduce = 410;
     // Only above zero bloom strength.
     inline constexpr int Bloom = 450;
+    // Only while the editor shows a picked part; the last pass draws the line round it below the editor.
+    inline constexpr int Outline = 480;
     inline constexpr int Post = 500;
     // Only while FXAA filters the frame; post then renders into its LDR intermediate and this stage presents.
     inline constexpr int Fxaa = 520;

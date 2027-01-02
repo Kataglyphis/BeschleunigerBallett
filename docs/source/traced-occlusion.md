@@ -70,3 +70,15 @@ All of them need ray query and run on llvmpipe in the container.
   swapchain.
 
 The GPU timing's scope is `TracedOcclusion`, nested in `Main`.
+
+## What it costs
+
+The [GPU sweep](gpu-golden-testing.md#what-a-switch-costs-on-your-gpu) on an RTX 2080 at 1920x1080, in ms:
+
+| Scene | Shadow maps | SSAO | Traced shadows | Traced shadows and AO |
+| --- | --- | --- | --- | --- |
+| Sponza, seen from outside | 0.01 | 0.07 | 0.95 | 2.21 |
+| LanternMarket | 0.14 | 0.27 | 1.15 | 6.35 |
+| Dinosaurs | 0.19 | 0.14 | 0.95 | 2.10 |
+
+The maps are still drawn beside them. Both picks stay off by default. Pictures from a moving camera showed no trails.

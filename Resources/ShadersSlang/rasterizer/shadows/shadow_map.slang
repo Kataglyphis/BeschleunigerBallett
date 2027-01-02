@@ -74,8 +74,7 @@ ShadowVsOut cube_shadow_vs_main(
     return o;
 }
 
-[shader("fragment")]
-void shadow_fs_main(ShadowVsOut In, uint primitiveID : SV_PrimitiveID)
+void discard_cut_out(ShadowVsOut In, uint primitiveID)
 {
     ObjectDescription obj = fetch_object_description(pc.objectIndex);
     ObjMaterial material = fetch_material(obj, primitiveID);
@@ -100,4 +99,32 @@ void shadow_fs_main(ShadowVsOut In, uint primitiveID : SV_PrimitiveID)
             if (material_masked_out(material, In.fragAlpha * alphaTexSample)) discard;
         }
     }
+}
+
+[shader("fragment")]
+void shadow_fs_main(ShadowVsOut In, uint primitiveID : SV_PrimitiveID)
+{
+    discard_cut_out(In, primitiveID);
+}
+
+// The part an editor picked, for OxidANT's outline.slang: pc.model holds its whole way to clip space.
+[shader("vertex")]
+ShadowVsOut silhouette_vs_main(
+    float3 pos : POSITION,
+    [[vk::location(2)]] float4 color : COLOR,
+    [[vk::location(3)]] float2 tex_coords : TEXCOORD0,
+    [[vk::location(5)]] float2 tex_coords1 : TEXCOORD1)
+{
+    ShadowVsOut o;
+    o.fragUV = uv_sets(tex_coords, tex_coords1);
+    o.fragAlpha = color.a;
+    o.svPosition = mul(pc.model, float4(pos, 1.0));
+    return o;
+}
+
+[shader("fragment")]
+float4 silhouette_fs_main(ShadowVsOut In, uint primitiveID : SV_PrimitiveID) : SV_Target
+{
+    discard_cut_out(In, primitiveID);
+    return float4(1.0);
 }

@@ -20,17 +20,22 @@ export namespace Kataglyphis {
 /// Stops cleanly (leaving any trailing descriptions untouched) if the
 /// per-model mesh counts would run past the end of `descriptions` - a
 /// mesh-count/description-count mismatch must not read out of range.
+/// With last_texture no textureID leaves the array's `maxSlots`.
 inline void assignTextureOffsets(std::span<ObjectDescription> descriptions,
   std::span<const uint32_t> meshCountPerModel,
-  std::span<const uint32_t> textureCountPerModel)
+  std::span<const uint32_t> textureCountPerModel,
+  uint32_t maxSlots)
 {
     const std::size_t modelCount = std::min(meshCountPerModel.size(), textureCountPerModel.size());
+    const uint32_t lastSlot = std::max(maxSlots, 1U) - 1U;
     std::size_t descIndex = 0;
     uint32_t offset = 0;
     for (std::size_t m = 0; m < modelCount; ++m) {
         for (uint32_t k = 0; k < meshCountPerModel[m]; ++k) {
             if (descIndex >= descriptions.size()) { return; }
-            descriptions[descIndex].texture_offset = offset;
+            descriptions[descIndex].texture_offset = std::min(offset, lastSlot);
+            descriptions[descIndex].last_texture =
+              std::min(std::max(textureCountPerModel[m], 1U) - 1U, lastSlot - descriptions[descIndex].texture_offset);
             ++descIndex;
         }
         offset += textureCountPerModel[m];
@@ -82,8 +87,9 @@ struct FlattenedTexturePlan
 
 /// Mirror image of assignTextureOffsets: that function stamps each mesh's
 /// offset into the flattened array, this one builds the array itself, model
-/// by model, capping at `maxSlots` and padding the tail with slot 0.
-inline FlattenedTexturePlan planFlattenedTextureSlots(std::span<const uint32_t> textureCountPerModel, uint32_t maxSlots)
+/// by model, capping at `maxSlots`. `fill` pads the tail with slot 0, for a device that lets none stay unwritten.
+inline FlattenedTexturePlan
+  planFlattenedTextureSlots(std::span<const uint32_t> textureCountPerModel, uint32_t maxSlots, bool fill)
 {
     FlattenedTexturePlan plan{ .slots = {}, .requestedCount = 0, .exhausted = false };
 
@@ -106,7 +112,7 @@ inline FlattenedTexturePlan planFlattenedTextureSlots(std::span<const uint32_t> 
     if (plan.slots.empty()) { return plan; }
 
     const FlattenedTextureSlot firstSlot = plan.slots.front();
-    while (plan.slots.size() < maxSlots) { plan.slots.push_back(firstSlot); }
+    while (fill && plan.slots.size() < maxSlots) { plan.slots.push_back(firstSlot); }
 
     return plan;
 }

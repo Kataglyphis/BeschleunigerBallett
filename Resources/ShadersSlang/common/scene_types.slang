@@ -81,12 +81,14 @@ struct ObjectDescription
     uint winding; // WINDING_REVERSED or WINDING_UNSURE while a pose mirrors the mesh or some of its joints
     uint double_sided; // nonzero where glTF has the back faces drawn too
     uint many_places; // nonzero where more than one instance shows the mesh
+    uint last_texture; // the model's highest textureID that the arrays hold
+    uint pad0;
 };
 
-// Clamped: a model past MAX_TEXTURE_COUNT samples a wrong slot rather than out of bounds.
+// Clamped: a model past the arrays' end samples a wrong slot rather than out of bounds.
 int resolve_texture_slot(ObjectDescription obj, int textureID)
 {
-    return clamp(int(obj.texture_offset) + textureID, 0, MAX_TEXTURE_COUNT - 1);
+    return int(obj.texture_offset) + clamp(textureID, 0, int(obj.last_texture));
 }
 
 int resolve_texture_slot(ObjectDescription obj, ObjMaterial material)
