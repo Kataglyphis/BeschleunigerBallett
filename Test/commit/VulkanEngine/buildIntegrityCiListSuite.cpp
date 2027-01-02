@@ -381,7 +381,7 @@ TEST(BuildIntegrity, OneLinuxCtestRunKeepsTheSourceChecksAndEveryOneTheStructLay
       << " ctest runs exclude BuildIntegrity, and exactly one, clang-tests, must keep it";
 }
 
-// A share that no job runs would drop its tests in silence: the matrix must count 1 to N, and N must be ctest's stride.
+// A share that no job runs would drop its tests in silence: the matrix must count 1 to N, and ctest must split by N.
 TEST(BuildIntegrity, TheClangTestJobsRunEveryShareOfTheTests)
 {
     const fs::path repo_root = repoRoot();
@@ -394,11 +394,13 @@ TEST(BuildIntegrity, TheClangTestJobsRunEveryShareOfTheTests)
     std::string shares;
     std::string expected;
     const std::regex matrix(R"(^\s+share: \[(.+)\]\s*$)");
-    std::ptrdiff_t strides = 0;
+    std::ptrdiff_t shared_runs = 0;
     for (const auto &line : *lines) {
         std::smatch match;
         if (std::regex_match(line, match, matrix)) { shares += match[1].str(); }
-        if (line.find("-I ${{ matrix.share }},,${{ strategy.job-total }}") != std::string::npos) { ++strides; }
+        if (line.find(R"(--share "${{ matrix.share }}/${{ strategy.job-total }}")") != std::string::npos) {
+            ++shared_runs;
+        }
     }
     const auto count = shares.empty() ? 0 : std::count(shares.begin(), shares.end(), ',') + 1;
     for (std::ptrdiff_t share = 1; share <= count; ++share) {
@@ -406,7 +408,7 @@ TEST(BuildIntegrity, TheClangTestJobsRunEveryShareOfTheTests)
     }
     EXPECT_GE(count, 1) << workflow.string() << " names no share";
     EXPECT_EQ(shares, expected) << workflow.string() << ": the shares must count up from 1";
-    EXPECT_EQ(strides, 1) << workflow.string() << ": one ctest run must take its share of the tests";
+    EXPECT_EQ(shared_runs, 1) << workflow.string() << ": one ctest run must take its share of the tests";
 }
 
 // A step that asks for a part its job's matrix does not name is skipped, and the job stays green.

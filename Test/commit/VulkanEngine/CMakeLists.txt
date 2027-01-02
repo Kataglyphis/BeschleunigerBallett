@@ -29,6 +29,17 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
   set_target_properties(commitTestSuiteRendererImporters PROPERTIES JOB_POOL_COMPILE kataglyphis_heavy_tests)
 endif()
 
+# These suites read whole source trees through std::regex, which a debug build runs eight times slower than -O2.
+# A suite that imports a module stays as it is: the module was built without -O2.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND NOT MSVC)
+  foreach(test_source IN LISTS RENDERER_COMMIT_TEST_FILTER)
+    file(STRINGS "${test_source}" module_import REGEX "^import ")
+    if(test_source MATCHES "/[bB]uildIntegrity[^/]*$" AND NOT module_import)
+      set_property(SOURCE "${test_source}" APPEND PROPERTY COMPILE_OPTIONS -O2)
+    endif()
+  endforeach()
+endif()
+
 add_executable(${COMMIT_TEST_SUITE})
 
 kataglyphis_configure_common_test_target(${COMMIT_TEST_SUITE})
