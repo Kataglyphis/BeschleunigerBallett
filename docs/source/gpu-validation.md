@@ -51,11 +51,13 @@ cause is llvmpipe's: in a loop that no invocation runs any more, it still reads 
 ([Mesa issue 16728](https://gitlab.freedesktop.org/mesa/mesa/-/issues/16728)). Turn both on again when the image's Mesa has
 the fix. `VALIDATE_TRACE_RAY` also needs `DESCRIPTOR_CHECKS`: without it the layer itself reads through a null address.
 
-The monthly run has a second step for the culling tests in `scripts/linux/gpu-av-culling-tests.txt`. It also sets
-`VK_KHRONOS_VALIDATION_GPUAV_DESCRIPTOR_CHECKS=0`, because the layer reports a false
-`VUID-vkCmdDrawIndexedIndirectCount-storageBuffers-06936` there. It keeps one record of the bound descriptor sets for the
-whole command buffer. A draw after the culling dispatch is then measured against the dispatch's buffers. A new test that
-draws with occlusion culling belongs in that list.
+The monthly run has a second step for the tests in `scripts/linux/gpu-av-no-descriptor-checks.txt`. It also sets
+`VK_KHRONOS_VALIDATION_GPUAV_DESCRIPTOR_CHECKS=0`. Two kinds of test belong in that list:
+
+- A test that draws with occlusion culling. The layer reports a false
+  `VUID-vkCmdDrawIndexedIndirectCount-storageBuffers-06936` there. It keeps one record of the bound descriptor sets for the
+  whole command buffer. A draw after the culling dispatch is then measured against the dispatch's buffers.
+- A test that traces paths through the compute BVH. llvmpipe crashes in the code that the checks add to that shader.
 
 On a graphics card: `Invoke-SyncValidation.ps1 -GpuAssisted`, with the same names in `-GtestFilter`, joined by `:`.
 

@@ -1,4 +1,4 @@
-# The gpu-av job runs these with the layer's descriptor checks off: gpu-validation.md says which false error they meet.
+# The gpu-av job runs these with the layer's descriptor checks off: gpu-validation.md says what the checks do in them.
 Integration.TracedSwitchesAndRenderScaleStepsNeverWaitForTheGpu
 GoldenRender.OcclusionCullingDrawsTheSamePictureWithoutWhatAWallHides
 GoldenRender.OcclusionCullingKeepsWhatOneOfFourSamplesShows
@@ -11,3 +11,10 @@ GoldenRender.OcclusionCullingDrawsEveryPlaceOfASharedMesh
 GoldenRender.OcclusionCullingSkipsTheHiddenPlacesOfAMeshUpToALimit
 GoldenRender.OcclusionCulledFramesAreFreeOfSyncHazards
 GoldenRender.EveryPlaceOfASharedMeshIsDrawnAtItsOwnLevelWithAndWithoutOcclusionCulling
+GoldenRender.WhatLiesBehindGlassIsDrawnOnEveryRasterPath
+GoldenRender.BothTraversalsTraceTheDefaultScene
+GoldenRender.BothTraversalsTraceCutOutsOnMovedInstances
+GoldenRender.BothTraversalsTraceGlassOnMovedInstances
+GoldenRender.BothTraversalsTraceTheShadowsOfGlass
+GoldenRender.BothTraversalsDrawTheSameLamps
+GoldenRender.BothTraversalsTraceAPosedModel

@@ -415,8 +415,8 @@ std::vector<std::string> unknown_gpu_tests(const fs::path &list_path)
 TEST(BuildIntegrity, GpuAvJobRunsItsListsWithGpuAvOn)
 {
     const fs::path goldens = repoRoot() / "scripts" / "linux" / "gpu-av-goldens.txt";
-    const fs::path culling = repoRoot() / "scripts" / "linux" / "gpu-av-culling-tests.txt";
-    for (const fs::path &list : { goldens, culling }) {
+    const fs::path no_descriptors = repoRoot() / "scripts" / "linux" / "gpu-av-no-descriptor-checks.txt";
+    for (const fs::path &list : { goldens, no_descriptors }) {
         const std::vector<std::string> unknown = unknown_gpu_tests(list);
         EXPECT_TRUE(unknown.empty()) << list.string()
                                      << " names line(s) that are no runnable GoldenRender or Integration test:"
@@ -438,12 +438,12 @@ TEST(BuildIntegrity, GpuAvJobRunsItsListsWithGpuAvOn)
         });
     };
     const auto weekly = step_with_list("--tests-from-file", goldens);
-    const auto monthly = step_with_list("--exclude-from-file", culling);
-    const auto unchecked = step_with_list("--tests-from-file", culling);
+    const auto monthly = step_with_list("--exclude-from-file", no_descriptors);
+    const auto unchecked = step_with_list("--tests-from-file", no_descriptors);
     ASSERT_NE(weekly, steps.end()) << workflow_path.string() << "'s gpu-av job has no step that runs " << goldens;
     ASSERT_NE(monthly, steps.end()) << workflow_path.string() << "'s gpu-av job has no step that leaves out "
-                                    << culling;
-    ASSERT_NE(unchecked, steps.end()) << workflow_path.string() << "'s gpu-av job has no step that runs " << culling;
+                                    << no_descriptors;
+    ASSERT_NE(unchecked, steps.end()) << workflow_path.string() << "'s gpu-av job has no step that runs " << no_descriptors;
     EXPECT_NE(monthly->find("^(GoldenRender|Integration)"), std::string::npos)
       << workflow_path.string() << "'s monthly gpu-av step does not run every GPU test:\n"
       << *monthly;
@@ -457,7 +457,7 @@ TEST(BuildIntegrity, GpuAvJobRunsItsListsWithGpuAvOn)
               << *step;
         }
     }
-    // Only the culling tests meet the layer's false descriptor error, so every other test keeps the check.
+    // Every test outside that list keeps the check.
     static constexpr std::string_view kDescriptorChecksOff = "-e VK_KHRONOS_VALIDATION_GPUAV_DESCRIPTOR_CHECKS=0";
     EXPECT_NE(unchecked->find(kDescriptorChecksOff), std::string::npos) << *unchecked;
     for (const auto &step : { weekly, monthly }) {
