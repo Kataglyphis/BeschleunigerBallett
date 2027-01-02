@@ -49,7 +49,7 @@ hand. Linux x64 skips a docs-only commit through `paths-ignore` (`'**.md'`, `doc
 | Linux x86_64 GPU-assisted validation (`gpu-av`: the debug build, then the goldens of `scripts/linux/gpu-av-goldens.txt` on llvmpipe, GPU-AV on; monthly every GPU test, those of `gpu-av-culling-tests.txt` without descriptor checks) | `linux-x64.yml` | Sundays 03:17 UTC and the 2nd of a month 03:47 UTC, or by hand with `gpu-av` or `gpu-av-all`; skips the lane's push jobs |
 | Windows x64 ([below](#the-windows-x64-lane)) | `windows-x64.yml` → the hub's `container-ci-windows.yml` | nightly, on request or by hand |
 | Linux ARM64 (no docs site: the docs steps need `runner == 'ubuntu-26.04'`) | `linux-arm64.yml` → `reusable-linux.yml` | on request or by hand |
-| Linux riscv64 ([below](#the-riscv64-lane)) | `linux-riscv64.yml` → the hub's `container-ci-riscv64.yml` | on request or by hand; the GPU shards on Saturdays and on dispatch with `gpu-tests` |
+| Linux riscv64 ([below](#the-riscv64-lane)) | `linux-riscv64.yml` → the hub's `container-ci-riscv64.yml` | on request or by hand; all GPU shards on the first Saturday of a month, two of them on the others, and on dispatch with `gpu-tests` |
 | Windows ARM64 ([below](#the-windows-arm64-lane)) | `windows-arm64-cross.yml` → the hub's `container-ci-windows.yml` | on request or by hand |
 
 - The lint gates and the pin check are workflows of their own, not jobs in a build lane. As jobs
@@ -304,21 +304,22 @@ the host, builds the `linux-riscv64-cross` preset (Debug,
 
 Under QEMU a raster golden costs 11-24x its x64 time, a cloud golden 22-28x and a path-traced one
 32-200x. One path-traced frame on the shadow rig takes up to about 190 s, and about 360 s on the
-slowest runners. Serial on one 4-vCPU runner the GPU suites would take about a day, so they run
-weekly, in shards, never on a push.
+slowest runners. The GPU suites take about 200 runner hours. So they run in shards on a schedule,
+never on a push.
 
-- **Triggers.** A `schedule:` (Saturdays 01:43 UTC) or a dispatch with `gpu-tests` skips the CPU
-  job and fans out one job per shard. A dispatch's `only-shards` (comma-separated names) keeps only
-  those shards; a name off the list fails before any shard starts.
+- **Triggers.** A `schedule:` (Saturdays 01:43 UTC) or a dispatch with `gpu-tests` skips the CPU job
+  and starts one job per shard, at most five at a time, so pull requests keep the other runners. The
+  first Saturday of a month runs every shard, the others run `sample`: one raster shard and one of
+  the rest, the next of each every week. A dispatch's `only-shards` takes names separated by commas,
+  or `sample`, and an unknown name fails before any shard starts.
 - **The list has one home:** `run-riscv64-tests.sh --list-gpu-shards` prints the matrix, and
   `RISCV64_GPU_SHARD` picks the shard inside the container. An unknown shard name stops before the
   build, and `ctest --no-tests=error` fails a shard whose filter matches nothing.
   `RISCV64_GPU_SHARD=all` is the serial lane (CPU suites, then every GPU test), for a local host.
 - **The shards:**
-  - `raster-1` to `raster-8`: every GPU test in no other shard, every eighth by ctest number in
-    each (`-I k,,8`, which intersects with the filter); 90 min per test. Phase 26's four post goldens
-    take 5-10 min each. Run 47463511555 timed exposure at 282 s and auto exposure at 615 s.
-    Bloom took 417 s and SSAO 384 s.
+  - `raster-1` to `raster-32`: every GPU test in no other shard; 180 min per test. They split by the
+    seconds in `scripts/nightly-tests.txt`, as the x64 shares do. With eight shards, run 53231512586
+    was cut off at 360 min. About a third of its tests were done.
   - `clouds`: the cloud goldens; 150 min per test.
   - one solo shard each, 300 min, for the heavy path-traced tests (eight of the ten
     `GoldenRender.PathTracing*`, `PathTracedMaskCardShowsItsCutout`,
@@ -337,7 +338,7 @@ weekly, in shards, never on a push.
 - **Build and cache.** Each shard cross-builds for itself (23-33 min before ctest), because the
   hub's lane takes no build artifact. The shards restore the push lane's `riscv64-clang-debug`
   cache and, off a push, never save it. The CPU and GPU runs sit in different concurrency groups,
-  so a push cannot cancel the weekly run.
+  so a push cannot cancel the scheduled run.
 - **Sizing a ceiling.** A ceiling has to assume about 190 s a path-traced frame, so 300 min hold
   about 90 frames. The runner decides where in the range a run lands: a frame took 0.23-0.27 times
   that runner's own ninja build. A golden that path-traces many frames needs a solo shard or a light

@@ -1,19 +1,19 @@
-# riscv64: cross-built on amd64; the CPU suites under QEMU on request, the GPU suites weekly in shards (owner decision 2026-10-06, docs/source/ci.md § The riscv64 lane).
+# riscv64: cross-built on amd64; the CPU suites under QEMU on request, the GPU suites monthly in shards and a sample each Saturday (owner decision 2027-01-02, docs/source/ci.md § The riscv64 lane).
 name: Linux riscv64 · cross build + test
 
-# On request only (https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/branch-and-release-strategy.md): on-request.yml or by hand; the weekly GPU run keeps its schedule.
+# On request only (https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/branch-and-release-strategy.md): on-request.yml or by hand; the GPU run keeps its schedule.
 on:
-  # Serial on one 4-vCPU runner the GPU suites need about a day (docs/source/ci.md § The GPU shards), so they never ride a push.
+  # The GPU suites need about 200 runner hours (docs/source/ci.md § The GPU shards), so they never ride a push.
   schedule:
     - cron: '43 1 * * 6'
   workflow_dispatch:
     inputs:
       gpu-tests:
-        description: Run the weekly GPU shards instead of the CPU suites (each shard cross-builds; up to 6 h)
+        description: Run the GPU shards instead of the CPU suites (each shard cross-builds; up to 6 h, five at a time)
         type: boolean
         default: false
       only-shards:
-        description: With gpu-tests, only these shards (comma-separated names from --list-gpu-shards; empty runs all)
+        description: With gpu-tests, only these shards (comma-separated names from --list-gpu-shards, or sample; empty runs all)
         type: string
         default: ''
   workflow_call:
@@ -59,8 +59,10 @@ jobs:
         id: list
         env:
           ONLY_SHARDS: ${{ inputs.only-shards }}
+          EVENT: ${{ github.event_name }}
         # Its own assignment, so an unknown shard name fails the step instead of an empty matrix.
         run: |
+          if [ "${EVENT}" = schedule ] && [ "$(date -u +%-d)" -gt 7 ]; then ONLY_SHARDS=sample; fi
           shards="$(bash ./scripts/linux/run-riscv64-tests.sh --list-gpu-shards "${ONLY_SHARDS}")"
           echo "shards=${shards}" >> "${GITHUB_OUTPUT}"
 
@@ -69,6 +71,8 @@ jobs:
     needs: gpu-shards
     strategy:
       fail-fast: false
+      # Of the account's 20 runners; the full run of 2027-01-02 held up to 17 of them, 11 hours long.
+      max-parallel: 5
       matrix:
         shard: ${{ fromJSON(needs.gpu-shards.outputs.shards) }}
     uses: Kataglyphis/ANTfrastructure/.github/workflows/container-ci-riscv64.yml@develop
