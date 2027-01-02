@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# run-riscv64-tests.sh - the riscv64 lane: Debug cross build on the amd64 image, ctest under QEMU; CPU suites per push, one GPU shard per weekly job (owner 2026-10-06).
+# run-riscv64-tests.sh - the riscv64 lane: Debug cross build on the amd64 image, ctest under QEMU; CPU suites on request, one GPU shard per scheduled job (owner 2026-10-06 and 2027-01-02).
 set -euo pipefail
 
-# Under QEMU path-traced tests cost 32-200x their x64 time, the ray-traced one 17x, and the occlusion corner casts rays on the CPU: a weekly job each.
+# Under QEMU path-traced tests cost 32-200x their x64 time, the ray-traced one 17x, and the occlusion corner casts rays on the CPU: a job each.
 RISCV64_GPU_SOLO_TESTS=(
   PathTracingAccumulatesAndConverges
   PathTracingAntiAliasesGeometricEdges
@@ -19,23 +19,28 @@ RISCV64_GPU_SOLO_TESTS=(
   RaytracingFrameSkipsTheRasterPass
   SsaoLeavesACornerTheLightThatRaysFind
 )
-# The clouds cost 22-28x, too much for the raster shard's 90 min a test.
+# The clouds cost 22-28x, too much for a raster shard.
 RISCV64_GPU_CLOUD_TESTS='CloudsAcrossManyFramesDoesNotLoseTheDevice|EnablingCloudsChangesTheFrameAndAddsDetail'
 RISCV64_GPU_CLOUD_TESTS+='|CloudOffsetMovesTheCloudVolume|CloudsStopAtTheSceneDepth|CloudsStopAtTracedGeometry'
 RISCV64_GPU_CLOUD_TESTS+='|CloudsCompositeOverTheSkyAsOverGeometry|CloudsInFrontOfGeometryCoverItInEveryMode'
 RISCV64_GPU_CLOUD_TESTS+='|CloudsAreLitByTheSkyTheyDraw|CloudWindMovesTheNoiseAndRepeatsWithItsPeriod'
 RISCV64_GPU_CLOUD_TESTS+='|HalfResolutionCloudsKeepOffTheSlabAndCloseToTheFullMarch|TemporalAaCompositesTheCloudsOnce'
 RISCV64_GPU_SWEEP_TEST='GuiInputSweepNeverCrashesOrLosesTheDevice'
-# The rest splits by ctest number, every eighth test a shard; at four, run 50427400883's slowest took 5 h 02 of 6 h.
-RISCV64_GPU_RASTER_SHARDS=8
+# The rest splits by the seconds in scripts/nightly-tests.txt; at eight, each shard of run 53231512586 was cut off at 6 h with a third of its tests done.
+RISCV64_GPU_RASTER_SHARDS=32
 
-# The weekly matrix reads its shards here, before any hub library loads, so the list has one home.
+# The workflow's matrix reads its shards here, before any hub library loads, so the list has one home.
 if [[ "${1:-}" == "--list-gpu-shards" ]]; then
   shards=()
   for ((part = 1; part <= RISCV64_GPU_RASTER_SHARDS; part++)); do shards+=("raster-${part}"); done
-  shards+=(clouds "${RISCV64_GPU_SOLO_TESTS[@]}")
+  heavy=(clouds "${RISCV64_GPU_SOLO_TESTS[@]}")
+  shards+=("${heavy[@]}")
+  # "sample [WEEK]" is one raster shard and one heavy one, the next of each every week, so the samples reach every shard in turn.
+  if [[ "${2:-}" == sample ]]; then
+    week="${3:-$((EPOCHSECONDS / 604800))}"
+    shards=("raster-$((week % RISCV64_GPU_RASTER_SHARDS + 1))" "${heavy[week % ${#heavy[@]}]}")
   # A dispatch may name a subset (comma-separated); a name off the list fails before any job starts.
-  if [[ -n "${2:-}" ]]; then
+  elif [[ -n "${2:-}" ]]; then
     IFS=',' read -r -a wanted <<<"${2// /}"
     for name in "${wanted[@]}"; do
       [[ " ${shards[*]} " == *" ${name} "* ]] || { echo "unknown GPU shard '${name}'" >&2; exit 2; }
@@ -81,10 +86,11 @@ riscv64_gpu_shard_args() {
       part="${shard#raster-}"
       [[ "${part}" =~ ^[1-9][0-9]*$ ]] && ((part <= RISCV64_GPU_RASTER_SHARDS)) \
         || { err "unknown RISCV64_GPU_SHARD '${shard}'; see --list-gpu-shards"; exit 2; }
-      # -I intersects with -R and -E, so the parts cover the filtered tests once each.
+      # ctest_run_main's --share, by its variable: the parts cover the filtered tests once each.
+      export CTEST_SHARE="${part}/${RISCV64_GPU_RASTER_SHARDS}"
       CTEST_GPU_ARGS=(-R "${CTEST_GPU_SUITES}"
         -E "^GoldenRender\.(${solo_tests}|${RISCV64_GPU_CLOUD_TESTS}|${RISCV64_GPU_SWEEP_TEST})\$"
-        -I "${part},,${RISCV64_GPU_RASTER_SHARDS}" --timeout 5400)
+        --timeout 10800)
       ;;
     clouds) CTEST_GPU_ARGS=(-R "^GoldenRender\.(${RISCV64_GPU_CLOUD_TESTS})\$" --timeout 9000) ;;
     *)
@@ -116,7 +122,7 @@ if [[ -z "${RISCV64_GPU_SHARD}" || "${RISCV64_GPU_SHARD}" == all ]]; then
   ctest_run_main --build-dir "${BUILD_DIR}" --build-type Debug --ctest-exclude "${CTEST_GPU_SUITES}" "$@"
 fi
 if [[ -z "${RISCV64_GPU_SHARD}" ]]; then
-  info "[gpu] no RISCV64_GPU_SHARD - the GPU suites run in the weekly shards"
+  info "[gpu] no RISCV64_GPU_SHARD - the GPU suites run in the scheduled shards"
   exit 0
 fi
 
