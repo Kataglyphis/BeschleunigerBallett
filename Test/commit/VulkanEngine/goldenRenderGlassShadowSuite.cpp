@@ -226,7 +226,7 @@ void look_below_the_glass(EngineHarness &harness)
 {
     std::ignore = choose_mode(harness, SkyLitMode{ "path traced", RasterizationMode::Forward, false, true });
     harness.camera->set_camera_position(glm::vec3(0.0F, 0.0F, 0.35F));
-    harness.render_frames(SETTLE_FRAMES);
+    harness.settle_path_traced(SETTLE_FRAMES);
     ASSERT_TRUE(harness.feedback.tracingReady) << "nothing was path traced";
 }
 
@@ -358,6 +358,8 @@ TEST(GoldenRender, ADrawThroughGlassBringsNoLampsLightThatABounceBrings)
             if (!harness.renderer->tracesRays()) { GTEST_SKIP() << "no ray tracing on this device"; }
             look_below_the_glass(harness);
             auto &renderer_vars = harness.settings.renderer;
+            renderer_vars.pathTracingSamplesPerPixel = path_traced_samples(8, 2);
+            const int history = path_traced_history(12, 4);
             // A path from the card needs a bounce for each sheet on the way and one more to meet the lamp.
             const int sheets = static_cast<int>(cover.sheets.size());
             for (const int bounces : { sheets + 1, sheets + 2, 6 }) {
@@ -365,7 +367,7 @@ TEST(GoldenRender, ADrawThroughGlassBringsNoLampsLightThatABounceBrings)
                 renderer_vars.pathTracingMaxBounces = bounces;
                 const bool blind = bounces == sheets + 1;
                 const PicturePair pictures =
-                  with_and_without(harness, renderer_vars.pathTracingSampleEmitters, blind ? 2 : 12);
+                  with_and_without(harness, renderer_vars.pathTracingSampleEmitters, blind ? 2 : history);
                 if (blind) {
                     EXPECT_TRUE(is_black(pictures.with)) << "a draw found the lamp past the last bounce";
                     EXPECT_TRUE(is_black(pictures.without)) << "a path that ends before the lamp found it";
@@ -416,8 +418,11 @@ TEST(GoldenRender, ADrawThroughGlassBringsNoSkysLightThatABounceBrings)
             harness.settings.scene.skybox_enabled = true;
             harness.settings.scene.directional_light_ambient = 1.0F;
             look_below_the_glass(harness);
-            harness.settings.renderer.pathTracingMaxBounces = 6;
-            expect_one_mean(with_and_without(harness, harness.settings.renderer.pathTracingSampleSky, 12), 0.05);
+            auto &renderer_vars = harness.settings.renderer;
+            renderer_vars.pathTracingMaxBounces = 6;
+            renderer_vars.pathTracingSamplesPerPixel = path_traced_samples(8, 2);
+            expect_one_mean(
+              with_and_without(harness, renderer_vars.pathTracingSampleSky, path_traced_history(12, 6)), 0.05);
         });
         if (IsSkipped() || HasFatalFailure()) { return; }
     }

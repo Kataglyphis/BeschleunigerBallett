@@ -219,6 +219,14 @@ struct EngineHarness
         wait_for_model();
     }
 
+    // Settles the scene as render_frames does, but only the first frame traces paths.
+    void settle_path_traced(int count)
+    {
+        settings.renderer.pathTracingTargetSamples = settings.renderer.pathTracingSamplesPerPixel;
+        render_frames(count);
+        settings.renderer.pathTracingTargetSamples = 0;
+    }
+
     // The next frame draws at the new size, unless the window system refuses it.
     void resize_window(int width, int height) { glfwSetWindowSize(window->get_window(), width, height); }
 
@@ -305,6 +313,15 @@ inline int path_traced_history(int full_frames, int light_frames)
     GTEST_LOG_(INFO) << "path-traced variant: " << (light ? "light" : "full") << ", " << frames
                      << "-frame history (full " << full_frames << ", light " << light_frames << ")";
     return frames;
+}
+
+// What a pixel gets from each of those frames.
+inline int path_traced_samples(int full_samples, int light_samples)
+{
+    const int samples = path_traced_light() ? light_samples : full_samples;
+    GTEST_LOG_(INFO) << "path-traced samples a frame: " << samples << " (full " << full_samples << ", light "
+                     << light_samples << ")";
+    return samples;
 }
 
 // Under QEMU each warmup and settle frame of the add-a-model goldens is a path-traced frame too; "light" trims them.
