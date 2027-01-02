@@ -443,7 +443,8 @@ TEST(BuildIntegrity, GpuAvJobRunsItsListsWithGpuAvOn)
     ASSERT_NE(weekly, steps.end()) << workflow_path.string() << "'s gpu-av job has no step that runs " << goldens;
     ASSERT_NE(monthly, steps.end()) << workflow_path.string() << "'s gpu-av job has no step that leaves out "
                                     << no_descriptors;
-    ASSERT_NE(unchecked, steps.end()) << workflow_path.string() << "'s gpu-av job has no step that runs " << no_descriptors;
+    ASSERT_NE(unchecked, steps.end()) << workflow_path.string() << "'s gpu-av job has no step that runs "
+                                      << no_descriptors;
     EXPECT_NE(monthly->find("^(GoldenRender|Integration)"), std::string::npos)
       << workflow_path.string() << "'s monthly gpu-av step does not run every GPU test:\n"
       << *monthly;
