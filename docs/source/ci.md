@@ -304,22 +304,21 @@ the host, builds the `linux-riscv64-cross` preset (Debug,
 
 Under QEMU a raster golden costs 11-24x its x64 time, a cloud golden 22-28x and a path-traced one
 32-200x. One path-traced frame on the shadow rig takes up to about 190 s, and about 360 s on the
-slowest runners. The GPU suites take about 200 runner hours. So they run in shards on a schedule,
+slowest runners. The GPU suites take about 200 runner hours, so they run in shards on a schedule,
 never on a push.
 
 - **Triggers.** A `schedule:` (Saturdays 01:43 UTC) or a dispatch with `gpu-tests` skips the CPU job
-  and starts one job per shard, at most five at a time, so pull requests keep the other runners. The
-  first Saturday of a month runs every shard, the others run `sample`: one raster shard and one of
-  the rest, the next of each every week. A dispatch's `only-shards` takes names separated by commas,
-  or `sample`, and an unknown name fails before any shard starts.
+  and starts one job per shard. At most five run at a time, so pull requests keep the other runners.
+  The first Saturday of a month runs every shard. The others run `sample`, one raster shard and one
+  of the rest, and each week takes the next of each. A dispatch's `only-shards` takes names
+  separated by commas, or `sample`, and an unknown name fails before any shard starts.
 - **The list has one home:** `run-riscv64-tests.sh --list-gpu-shards` prints the matrix, and
   `RISCV64_GPU_SHARD` picks the shard inside the container. An unknown shard name stops before the
   build, and `ctest --no-tests=error` fails a shard whose filter matches nothing.
   `RISCV64_GPU_SHARD=all` is the serial lane (CPU suites, then every GPU test), for a local host.
 - **The shards:**
-  - `raster-1` to `raster-32`: every GPU test in no other shard; 180 min per test. They split by the
-    seconds in `scripts/nightly-tests.txt`, as the x64 shares do. With eight shards, run 53231512586
-    was cut off at 360 min. About a third of its tests were done.
+  - `raster-1` to `raster-32`: every GPU test in no other shard, 180 min per test, split by the
+    seconds in `scripts/nightly-tests.txt`. With eight, run 53231512586 was cut off at 360 min.
   - `clouds`: the cloud goldens; 150 min per test.
   - one solo shard each, 300 min, for the heavy path-traced tests (eight of the ten
     `GoldenRender.PathTracing*`, `PathTracedMaskCardShowsItsCutout`,
