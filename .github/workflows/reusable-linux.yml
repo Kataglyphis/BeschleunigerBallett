@@ -519,7 +519,7 @@ jobs:
           registry-username: ${{ github.actor }}
           registry-password: ${{ secrets.GHCR_PAT }}
 
-      # A GCC unit with ASan, UBSan and coverage importing an engine module holds 5-6 GB; three on 16 GB killed the runner.
+      # A GCC unit with ASan, UBSan and coverage importing an engine module holds 5-6 GB; tier 1 runs no test, so it builds without them.
       - name: Prepare for unit/integration tests (gcc)
         id: gcc-build
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
@@ -530,7 +530,7 @@ jobs:
             --build-dir "${{ env.BUILD_DIR }}"
             --preset "linux-debug-GNU"
             --clean-build-dir true
-            --mb-per-job 6500
+            ${{ inputs.full-round && '--mb-per-job 6500' || '--mb-per-job 3500 --configure-arg -Dmyproject_ENABLE_SANITIZER_ADDRESS=OFF --configure-arg -Dmyproject_ENABLE_SANITIZER_UNDEFINED=OFF --configure-arg -Dmyproject_ENABLE_COVERAGE=OFF' }}
           log-file: logs/build-gcc-debug.log
 
       # Tier 1 stops after the build, which is what only GCC can refuse; clang-tests runs the same tests there.
