@@ -46,6 +46,8 @@ env:
   COVERAGE_JSON: build/coverage.json
   # Full debug info and incremental caches filled the 85 GB left beside the image (run 53016546210); OxidANT's own lane sets the same.
   CARGO_SLIM: -e CARGO_INCREMENTAL=0 -e CARGO_PROFILE_DEV_DEBUG=line-tables-only
+  # CMake finds sccache by itself, cargo does not: OxidANT's crates took three minutes of every build.
+  CARGO_CACHED: -e RUSTC_WRAPPER=/workspace/third_party/ANTfrastructure/linux/scripts/01-core/sccache-launcher.sh
   # Never pass `image:` to the container actions: an expression that resolves empty overrides their default.
 
 # No `needs:` on purpose: each job builds what it tests, cheaper than shipping a build tree between jobs.
@@ -54,7 +56,7 @@ jobs:
   clang-tests:
     name: clang debug + tests (${{ matrix.share }} of ${{ strategy.job-total }})
     runs-on: ${{ inputs.runner }}
-    # Each share builds the same tree and runs every second test, so a pull request waits for half of the GPU suites.
+    # Each share builds the same tree and runs its part of the tests, so a pull request waits for half of the GPU suites.
     strategy:
       fail-fast: false
       matrix:
@@ -95,7 +97,7 @@ jobs:
         id: debug-build
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
-          extra-args: ${{ steps.cc.outputs.docker-args }} -e KATAGLYPHIS_IN_CONTAINER=1
+          extra-args: ${{ steps.cc.outputs.docker-args }} -e KATAGLYPHIS_IN_CONTAINER=1 ${{ env.CARGO_SLIM }} ${{ env.CARGO_CACHED }}
           script: >-
             bash ./scripts/linux/cmake-configure-build.sh
             --preset "linux-debug-clang"
@@ -119,7 +121,7 @@ jobs:
             --build-dir "${{ env.BUILD_DIR }}"
             --build-type "${{ env.BUILD_TYPE }}"
             --ctest-exclude "^GoldenRender\.GuiInputSweepNeverCrashesOrLosesTheDevice$"
-            -- -I ${{ matrix.share }},,${{ strategy.job-total }}
+            --share "${{ matrix.share }}/${{ strategy.job-total }}"
           log-file: output.log
 
       # Holds this build's own warnings at scripts/linux/warning-census.txt; last, so a red census skips no test.
