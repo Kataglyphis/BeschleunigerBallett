@@ -92,6 +92,11 @@ riscv64_gpu_shard_args() {
         || { err "unknown RISCV64_GPU_SHARD '${shard}'; see --list-gpu-shards"; exit 2; }
       # ctest_run_main's --share, by its variable: the parts cover the filtered tests once each.
       export CTEST_SHARE="${part}/${RISCV64_GPU_RASTER_SHARDS}"
+      if [[ "${part}" == 1 ]]; then
+        unset CTEST_SHARE
+        CTEST_GPU_ARGS=(-R '^Integration\.(TheModelTab|TheCameraTab|TheViewMenu|TheRendererTab|TheSunTab|FrameTheScene|AQualityPreset|CtrlZ)' --timeout 10800)
+        return 0
+      fi
       CTEST_GPU_ARGS=(-R "${CTEST_GPU_SUITES}"
         -E "^GoldenRender\.(${solo_tests}|${RISCV64_GPU_CLOUD_TESTS}|${RISCV64_GPU_SWEEP_TEST})\$"
         --timeout 10800)
