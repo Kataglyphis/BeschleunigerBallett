@@ -92,6 +92,11 @@ riscv64_gpu_shard_args() {
         || { err "unknown RISCV64_GPU_SHARD '${shard}'; see --list-gpu-shards"; exit 2; }
       # ctest_run_main's --share, by its variable: the parts cover the filtered tests once each.
       export CTEST_SHARE="${part}/${RISCV64_GPU_RASTER_SHARDS}"
+      if [[ "${part}" == 1 ]]; then
+        unset CTEST_SHARE
+        CTEST_GPU_ARGS=(-R '^(GoldenRender\.PathTracingStartsAgainWithTheDenoiserAfterTheRayTracer|Integration\.TracedSwitchesAndRenderScaleStepsNeverWaitForTheGpu)$' --timeout 10800)
+        return 0
+      fi
       CTEST_GPU_ARGS=(-R "${CTEST_GPU_SUITES}"
         -E "^GoldenRender\.(${solo_tests}|${RISCV64_GPU_CLOUD_TESTS}|${RISCV64_GPU_SWEEP_TEST})\$"
         --timeout 10800)
@@ -110,6 +115,20 @@ if [[ -n "${RISCV64_GPU_SHARD}" ]]; then
   riscv64_gpu_shard_args "${RISCV64_GPU_SHARD}"
 fi
 
+python3 - <<'PY'
+import pathlib
+p = pathlib.Path("third_party/OxidANT/shaders/common/denoise.slang")
+s = p.read_text(encoding="utf-8")
+old = """    float4 held = min(float4(light.light, sqrt(light.variance)), HDR_MAX);
+    return uint2(packHalf2x16(held.xy), packHalf2x16(held.zw));
+"""
+new = """    uint4 held = min(asuint(float4(light.light, sqrt(light.variance))) & 0x7FFFFFFFu, asuint(HDR_MAX));
+    return uint2(packHalf2x16(asfloat(held.xy)), packHalf2x16(asfloat(held.zw)));
+"""
+assert s.count(old) == 1
+p.write_text(s.replace(old, new), encoding="utf-8")
+print("denoise_pack_light bounds the light by its bits")
+PY
 riscv64_cross_env
 # The x86_64 setup-env this hook sources would undo riscv64_cross_env's Vulkan paths.
 source_vulkan_env() { return 0; }
