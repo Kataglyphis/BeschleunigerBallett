@@ -4,8 +4,8 @@
   they check are the same. Each was tried on five random streams and with deliberate faults
   ([table](../docs/source/gpu-golden-testing.md#the-riscv64-light-variant)).
 - In every lane, warm-up frames before a path-traced test no longer trace paths, apart from the first.
-- The denoiser test draws a sixteenth of the pixels with the same 512 samples. Its errors are the same, it still catches both
-  faults, and it takes 30 seconds instead of 435.
+- The denoiser test draws a sixteenth of the pixels with the same 512 samples. It still catches both faults that were
+  tried, and it takes 30 seconds instead of 435.
 
 # Fixed (2027-01-02, the sun test sees a path tracer without the sun)
 

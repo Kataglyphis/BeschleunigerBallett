@@ -1059,7 +1059,7 @@ TEST(GoldenRender, PathTracingDenoisesAYoungMeanAndLeavesAGrownOneAlone)
     auto &renderer_vars = harness.settings.renderer;
     renderer_vars.pathTracing = true;
     renderer_vars.pathTracingMaxBounces = 3;
-    // A sixteenth of the pixels measures the same errors as the whole picture, and the grown mean keeps its 512 samples.
+    // A sixteenth of the pixels still tells both denoiser faults apart; fewer samples than 512 do not.
     renderer_vars.render_scale = 0.25F;
     harness.settle_path_traced(WARMUP_FRAMES);
     ASSERT_TRUE(harness.feedback.tracingReady) << "no TLAS after the warm-up, so nothing was path traced";

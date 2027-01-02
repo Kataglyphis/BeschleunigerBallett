@@ -124,9 +124,8 @@ Under QEMU one path-traced frame takes minutes. `scripts/linux/run-riscv64-tests
 | `ADrawThroughGlassBringsNoLampsLightThatABounceBrings` | 8 × 12 | 2 × 4 |
 | `ADrawThroughGlassBringsNoSkysLightThatABounceBrings` | 8 × 12 | 2 × 6 |
 
-Three short ones halve their frames. Two savings apply in every lane: `settle_path_traced` lets only the first warm-up frame
-trace paths, and `PathTracingDenoisesAYoungMeanAndLeavesAGrownOneAlone` draws a sixteenth of the pixels. With fewer samples
-that one failed.
+Three short ones halve their frames. In every lane only the first warm-up frame traces paths.
+`PathTracingDenoisesAYoungMeanAndLeavesAGrownOneAlone` failed with fewer samples, so it draws a sixteenth of the pixels in every lane.
 
 The limits are the same for both. Each light test passes on five random streams and still fails when its property is broken;
 17 deliberate faults were tried. Check both again before you change a count. To run them on your machine:
