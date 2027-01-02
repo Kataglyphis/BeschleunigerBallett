@@ -1,13 +1,17 @@
 // Goldens: what the editor's Model and Sun tabs change of a scene, in every mode, and that a reset gives it back.
 
 #include "common/host_device_shared_vars.hpp"
+#include "scene/ModelPicker.hpp"
 #include "scene/SceneEdits.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
+#include <cstdlib>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -78,7 +82,115 @@ void add_bulb(nlohmann::json &gltf)
     gltf["nodes"].push_back(node);
 }
 
+// The accent colour of the line round a picked part, in display bytes.
+constexpr std::array<int, 3> kLine{ 106, 240, 173 };
+
+// Whether the frame shows that colour within `reach` pixels of where the camera sees `place`.
+bool line_at(EngineHarness &harness, const glm::vec3 &place, int reach)
+{
+    uint32_t width = 0;
+    uint32_t height = 0;
+    const std::vector<uint8_t> frame = harness.capture_frame(width, height);
+    const glm::vec4 clip = harness_view_projection(harness, width, height) * glm::vec4(place, 1.0F);
+    const int column = static_cast<int>((0.5F + 0.5F * clip.x / clip.w) * static_cast<float>(width));
+    const int row = static_cast<int>((0.5F + 0.5F * clip.y / clip.w) * static_cast<float>(height));
+    for (int y = row - reach; y <= row + reach; ++y) {
+        for (int x = column - reach; x <= column + reach; ++x) {
+            if (x < 0 || y < 0 || x >= static_cast<int>(width) || y >= static_cast<int>(height)) { continue; }
+            const std::size_t at = (static_cast<std::size_t>(y) * width + static_cast<std::size_t>(x)) * 4U;
+            bool same = true;
+            for (std::size_t channel = 0; channel < 3; ++channel) {
+                same = same && std::abs(static_cast<int>(frame[at + channel]) - kLine.at(channel)) < 40;
+            }
+            if (same) { return true; }
+        }
+    }
+    return false;
+}
+
+void pick_at(EngineHarness &harness, const glm::vec3 &place)
+{
+    const glm::vec3 eye = harness.camera->get_camera_position();
+    harness.scene->pick(Kataglyphis::PickRay{ .origin = eye, .toward = place - eye });
+}
+
 }// namespace
+
+// The line goes round the whole part, covered or not, and a cut-out part has one only where it lets nothing through.
+TEST(GoldenRender, APickedPartHasALineRoundItInEveryMode)
+{
+    SKIP_WITHOUT_GPU();
+
+    constexpr std::size_t LEAF = 2;
+    const glm::vec3 red(0.8F, 0.1F, 0.2F);
+    const glm::vec3 card(-0.25F, 0.0F, 0.0F);
+    const glm::vec3 leaf_place(0.3F, 0.0F, 0.0F);
+    // On the rims, off their middles.
+    const glm::vec3 left = card + glm::vec3(-0.5F * CARD, -0.05F, 0.0F);
+    const glm::vec3 foot = card + glm::vec3(0.05F, -0.5F * CARD, 0.0F);
+    const glm::vec3 covered = card + glm::vec3(0.0F, 0.5F * CARD, 0.0F);
+    const glm::vec3 leaf_rim = leaf_place + glm::vec3(0.5F * CARD, 0.05F, 0.0F);
+    nlohmann::json leaf = paint(red);
+    leaf["pbrMetallicRoughness"]["baseColorFactor"][3] = 0.6;
+    leaf["alphaMode"] = "MASK";
+    leaf["alphaCutoff"] = 0.5;
+    const ScopedSyncValidation sync_validation;
+    show_cards("outlined_cards.gltf",
+      { { paint(red), square(CARD, card) },
+        { paint(glm::vec3(0.1F, 0.2F, 0.7F)), square(0.2F, card + glm::vec3(0.0F, 0.5F * CARD, 0.1F)) },
+        { leaf, square(CARD, leaf_place) } },
+      [&](EngineHarness &harness) {
+          ASSERT_NE(harness.feedback.editable, nullptr) << "the load published nothing to edit";
+          harness.resize_window(WINDOW_WIDTH, WINDOW_HEIGHT);
+          harness.gui->setOverlayVisible(true);
+          // Unlit cards: one path of two segments shows them as well as many.
+          harness.settings.renderer.pathTracingSamplesPerPixel = 1;
+          harness.settings.renderer.pathTracingMaxBounces = 2;
+          const auto outline_images = [&] { return harness.renderer->sceneTargetFootprint().outline.images; };
+          const auto look_away = [&] {
+              harness.scene->pick(Kataglyphis::PickRay{
+                .origin = harness.camera->get_camera_position(), .toward = glm::vec3(0.0F, 1.0F, 0.0F) });
+          };
+          for (const SkyLitMode &mode : every_mode(harness)) {
+              SCOPED_TRACE(mode.name);
+              std::ignore = choose_mode(harness, mode);
+              harness.render_frames(SETTLE_FRAMES);
+              EXPECT_FALSE(line_at(harness, left, 6)) << "nothing is picked";
+              EXPECT_EQ(outline_images(), 0U) << "pictures without a part to show";
+
+              pick_at(harness, card);
+              ASSERT_TRUE(harness.scene->pickedPart().has_value()) << "the ray met no card";
+              harness.render_frames(SETTLE_FRAMES);
+              EXPECT_TRUE(line_at(harness, left, 4));
+              EXPECT_TRUE(line_at(harness, foot, 4));
+              EXPECT_TRUE(line_at(harness, covered, 4)) << "the card before it hides the line";
+              EXPECT_FALSE(line_at(harness, card, 6)) << "the line covers the part itself";
+              EXPECT_FALSE(line_at(harness, leaf_rim, 6)) << "the line goes round another part as well";
+              EXPECT_EQ(outline_images(), 2U);
+
+              pick_at(harness, leaf_place);
+              harness.render_frames(SETTLE_FRAMES);
+              EXPECT_TRUE(line_at(harness, leaf_rim, 4));
+              EXPECT_FALSE(line_at(harness, left, 6)) << "the last part kept its line";
+              hold_material(harness, LEAF, "Cutoff", { 0.7F });
+              harness.render_frames(SETTLE_FRAMES);
+              EXPECT_FALSE(line_at(harness, leaf_rim, 6)) << "a line round what is cut away";
+              harness.settings.edits.resetMaterial(LEAF);
+
+              harness.gui->setOverlayVisible(false);
+              harness.render_frames(SETTLE_FRAMES);
+              EXPECT_FALSE(line_at(harness, leaf_rim, 6)) << "a hidden editor shows the line";
+              harness.gui->setOverlayVisible(true);
+              look_away();
+          }
+          // Another size remakes the pictures while frames in flight still read the old ones.
+          pick_at(harness, card);
+          harness.render_frames(1);
+          harness.resize_window((WINDOW_WIDTH * 3) / 4, (WINDOW_HEIGHT * 3) / 4);
+          harness.render_frames(SETTLE_FRAMES);
+          EXPECT_TRUE(line_at(harness, left, 4));
+      });
+}
 
 // Two cards share a paint, a third has its own, and a fourth is cut out below its cutoff: every pass reads the edits.
 TEST(GoldenRender, AnEditedMaterialChangesItsPartsAndNoOtherInEveryMode)

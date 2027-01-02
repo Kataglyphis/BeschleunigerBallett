@@ -2,6 +2,7 @@
 
 // The cascade count and PCF radius both renderers share are OxidANT's limits.slang.
 
+// The texture arrays where the device lets no slot stay unwritten; others have more (textureSlotsFor).
 static const int MAX_TEXTURE_COUNT = 128;
 
 // Main render descriptor set (rasterizer and raytracer).

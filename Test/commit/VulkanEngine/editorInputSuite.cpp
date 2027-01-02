@@ -680,6 +680,11 @@ TEST(Integration, F12RendersTheShotWithoutTheEditorOrItsViewport)
     const ScopedTempDir dir("f12-editor");
     ASSERT_FALSE(dir.path().empty());
 
+    // The bake lands on a later frame and brightens the scene; a fast GPU draws the shot before it.
+    for (int frame = 0; frame < 20000 && !engine.renderer->hasSkyVisibility(); ++frame) { engine.frame(); }
+    ASSERT_TRUE(engine.renderer->hasSkyVisibility()) << "the bake never landed";
+    input.frames(2);
+
     // The window's frame with the editor, before the shot and after it.
     uint32_t width = 0;
     uint32_t height = 0;

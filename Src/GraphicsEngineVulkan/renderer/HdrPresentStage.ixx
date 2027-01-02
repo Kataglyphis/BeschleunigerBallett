@@ -61,6 +61,6 @@ class HdrPresentStage
     void createSets(uint32_t swapchainImages);
     void releaseTargets();
     void createPipeline();
-    void recordEditor(vk::CommandBuffer commandBuffer, bool drawsEditor);
+    void recordEditor(vk::CommandBuffer commandBuffer, const OutputTarget &surface);
 };
 }// namespace Kataglyphis::VulkanRendererInternals

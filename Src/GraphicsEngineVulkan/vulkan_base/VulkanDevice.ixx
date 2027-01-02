@@ -76,6 +76,7 @@ class VulkanDevice
     bool supportsSamplerAnisotropy() const { return deviceSupportsSamplerAnisotropy; };
     // Picked once from the device's features and limits; material pipelines load materialShaderPath's choice.
     MaterialTextureIndexing materialTextureIndexing() const { return deviceMaterialTextureIndexing; };
+    TextureSlots textureSlots() const { return deviceTextureSlots; };
     IndirectDraws indirectDraws() const { return deviceIndirectDraws; };
     // VkPhysicalDeviceLimits::maxDrawIndirectCount: the records one indirect call may read.
     uint32_t getMaxDrawIndirectCount() const { return device_properties.limits.maxDrawIndirectCount; };
@@ -151,6 +152,7 @@ class VulkanDevice
     bool deviceSupportsSamplerAnisotropy = false;
     bool deviceSupportsMemoryBudget = false;
     MaterialTextureIndexing deviceMaterialTextureIndexing = MaterialTextureIndexing::NonUniform;
+    TextureSlots deviceTextureSlots{};
     IndirectDraws deviceIndirectDraws = IndirectDraws::None;
     float deviceMaxSamplerAnisotropy = 1.0F;
     BlockSupport blockSupport{};

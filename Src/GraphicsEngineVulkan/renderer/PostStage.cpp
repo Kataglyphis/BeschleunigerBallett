@@ -104,7 +104,7 @@ void Kataglyphis::VulkanRendererInternals::PostStage::recordCommands(vk::Command
     commandBuffer.draw(3, 1, 0, 0);
 
     // The GUI goes over the last pass that writes the output, FXAA's while it filters.
-    if (target.drawsEditor) { recordGuiOverlay(commandBuffer); }
+    if (target.drawsEditor) { recordGuiOverlay(commandBuffer, target); }
 
     commandBuffer.endRendering();
     recordOutputHandover(commandBuffer, target);

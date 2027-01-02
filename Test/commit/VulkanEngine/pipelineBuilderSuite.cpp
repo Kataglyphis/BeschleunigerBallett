@@ -405,6 +405,21 @@ TEST(PipelineBuilderUnit, MatchesParticleStageCallSite)
     EXPECT_EQ(attachment.dstAlphaBlendFactor, vk::BlendFactor::eOne);
 }
 
+// OutlinePass.cpp's line on an HDR surface's editor picture, which starts transparent and keeps the coverage.
+TEST(PipelineBuilderUnit, PremultipliedOverAccumulatesCoverageWhenAsked)
+{
+    const GraphicsPipelineState state = PipelineBuilder()
+                                          .setPremultipliedOver(true)
+                                          .setCoverageAccumulation(true)
+                                          .setRenderingFormats({ kColor })
+                                          .buildState();
+    ASSERT_EQ(state.color_states.size(), 1U);
+    const vk::PipelineColorBlendAttachmentState &attachment = state.color_states[0];
+    EXPECT_EQ(attachment.srcColorBlendFactor, vk::BlendFactor::eOne);
+    EXPECT_EQ(attachment.srcAlphaBlendFactor, vk::BlendFactor::eOne);
+    EXPECT_EQ(attachment.dstAlphaBlendFactor, vk::BlendFactor::eOneMinusSrcAlpha);
+}
+
 TEST(PipelineBuilderUnit, FillUncoveredKeepsCoveredPixelsAndWritesTheRest)
 {
     // SkyBox.cpp's traced pipeline: ray tracing writes alpha 1 on a hit, 0 on a miss and glass's own share between.

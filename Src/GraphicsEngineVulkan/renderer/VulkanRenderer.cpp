@@ -19,6 +19,7 @@ module;
 #include "renderer/HdrDisplay.hpp"
 #include "renderer/LevelOfDetail.hpp"
 #include "renderer/MaterialPassBindings.hpp"
+#include "renderer/PartOutline.hpp"
 #include "renderer/Particles.hpp"
 #include "renderer/PathTracingDispatch.hpp"
 #include "renderer/PathTracingHistory.hpp"
@@ -31,6 +32,7 @@ module;
 #include "renderer/pushConstants/PushConstantRasterizer.hpp"
 #include "renderer/pushConstants/PushConstantRayTracing.hpp"
 #include "scene/MeshInstances.hpp"
+#include "scene/ModelPicker.hpp"
 #include "scene/SceneEdits.hpp"
 #include "scene/TextureFit.hpp"
 #include "scene/atmospheric_effects/clouds/CloudShadowKey.hpp"
@@ -110,6 +112,9 @@ import kataglyphis.vulkan.command_buffer_manager;
 import kataglyphis.vulkan.descriptor_set_group;
 import kataglyphis.vulkan.instance;
 import kataglyphis.vulkan.render_scale;
+import kataglyphis.vulkan.outline_pass;
+import kataglyphis.vulkan.gui_overlay;
+import kataglyphis.shared.imgui.style;
 import kataglyphis.vulkan.render_settings;
 import kataglyphis.vulkan.render_stage_registry;
 import kataglyphis.vulkan.scene_ubo;
@@ -127,14 +132,16 @@ import kataglyphis.shared.util.utf8_path;
 namespace {
 
 // What the frame is for: the swapchain image, or F12's shot.
-Kataglyphis::VulkanRendererInternals::OutputTarget outputTargetOf(const Kataglyphis::RenderStageFrame &frame)
+Kataglyphis::VulkanRendererInternals::OutputTarget outputTargetOf(const Kataglyphis::RenderStageFrame &frame,
+  const Kataglyphis::VulkanRendererInternals::OutlineDraw &outline)
 {
     return Kataglyphis::VulkanRendererInternals::OutputTarget{ .image = frame.outputImage,
         .view = frame.outputImageView,
         .extent = frame.outputExtent,
         .format = frame.outputFormat,
         .finalLayout = frame.outputLayout,
-        .drawsEditor = frame.drawsEditor };
+        .drawsEditor = frame.drawsEditor,
+        .outline = outline };
 }
 
 // The raster, deferred, compute and traced passes that read the punctual-light rows; the traced ones join with RT.
@@ -275,6 +282,7 @@ Kataglyphis::VulkanRenderer::VulkanRenderer(Kataglyphis::Frontend::Window *in_wi
     postStage.init(device, editorFormat(), descriptor_set_layouts_post);
     fxaaStage.init(device, editorFormat(), outputExtent(), outputFormat());
     hdrPresentStage.init(device, editorFormat(), vulkanSwapChain.getNumberSwapChainImages());
+    outlinePass.init(device, editorFormat(), materialPassLayouts(), vulkanSwapChain.getNumberSwapChainImages());
     hdrPresentStage.recreateFrameResources(outputExtent(), outputFormat(), vulkanSwapChain.getNumberSwapChainImages());
     temporalStage.init(device, vulkanSwapChain.getNumberSwapChainImages());
     const bool cleared = recordAheadOfNextFrame([this](vk::CommandBuffer commands) {
@@ -1700,7 +1708,7 @@ void Kataglyphis::VulkanRenderer::shaderHotReload()
 void Kataglyphis::VulkanRenderer::registerBuiltInStages()
 {
     using Kataglyphis::VulkanRendererInternals::FrontendShared::GpuTimedPass;
-    std::array<RenderStage, 17> built_in{};
+    std::array<RenderStage, 18> built_in{};
 
     // Before every pass that draws or traces the posed meshes.
     built_in[11].name = "pose";
@@ -1931,6 +1939,24 @@ void Kataglyphis::VulkanRenderer::registerBuiltInStages()
     };
     built_in[9].shaderHotReload = [this] { bloomStage.shaderHotReload(); };
 
+    // Before post: the line itself goes into whichever pass draws the editor.
+    built_in[17].name = "outline";
+    built_in[17].order = RenderStageOrder::Outline;
+    built_in[17].labelColor = std::array{ 0.42F, 0.94F, 0.68F, 1.0F };
+    built_in[17].enabled = [this](const RenderStageFrame &frame) { return outlineDrawsFrame(frame); };
+    built_in[17].record = [this](const RenderStageFrame &frame) { recordOutlineStage(frame); };
+    built_in[17].recordSkipped = [this](const RenderStageFrame &frame) {
+        // F12's shot comes between two frames that show the part.
+        if (frame.drawsEditor && outlinePass.hasPictures()) {
+            retireInto(targetRetireSink(), outlinePass.takePictures());
+        }
+    };
+    built_in[17].resize = [this](const RenderStageResize &resize) {
+        outlinePass.recreateFrameResources(resize.imageCount);
+        if (outlinePass.hasPictures()) { retireInto(resize.retire, outlinePass.takePictures()); }
+    };
+    built_in[17].shaderHotReload = [this] { outlinePass.shaderHotReload(materialPassLayouts()); };
+
     built_in[3].name = "post";
     built_in[3].order = RenderStageOrder::Post;
     built_in[3].timedPass = GpuTimedPass::Post;
@@ -1963,7 +1989,7 @@ void Kataglyphis::VulkanRenderer::registerBuiltInStages()
         const auto &display = frameSettings.renderer;
         hdrPresentStage.recordCommands(frame.commandBuffer,
           frame.imageIndex,
-          outputTargetOf(frame),
+          outputTargetOf(frame, outlinePass.line()),
           Kataglyphis::VulkanRendererInternals::hdrShown(display.hdr_paper_white, display.hdr_peak).surfaceWhite);
     };
     built_in[15].resize = [this](const RenderStageResize &resize) {
@@ -2719,6 +2745,7 @@ bool Kataglyphis::VulkanRenderer::record_commands(uint32_t image_index,
     };
 
     // Every pass records through the registry, in RenderStageOrder; the bracket labels and times each one.
+    outlinePass.beginFrame();
     renderStages.recordFrame(frame, [&](const RenderStage &stage, bool begin) {
         if (begin && stage.labelColor.has_value()) {
             Kataglyphis::debug::beginCmdLabel(commandBuffer, stage.name.c_str(), *stage.labelColor);
@@ -3127,7 +3154,42 @@ bool Kataglyphis::VulkanRenderer::fxaaFiltersFrame(const RenderStageFrame &frame
 
 auto Kataglyphis::VulkanRenderer::tonemapTarget(const RenderStageFrame &frame) const
   -> Kataglyphis::VulkanRendererInternals::OutputTarget
-{ return frame.outputFormat == kHdrSurfaceFormat ? hdrPresentStage.sceneTarget() : outputTargetOf(frame); }
+{
+    return frame.outputFormat == kHdrSurfaceFormat ? hdrPresentStage.sceneTarget()
+                                                   : outputTargetOf(frame, outlinePass.line());
+}
+
+bool Kataglyphis::VulkanRenderer::outlineDrawsFrame(const RenderStageFrame &frame) const
+{ return frame.drawsEditor && frameSettings.renderer.editor_scale > 0.0F && scene->pickedPart().has_value(); }
+
+void Kataglyphis::VulkanRenderer::recordOutlineStage(const RenderStageFrame &frame)
+{
+    using namespace Kataglyphis::VulkanRendererInternals;
+    const std::optional<PickedPart> picked = scene->pickedPart();
+    Mesh *mesh = picked.has_value() ? scene->findMesh(0, picked->part) : nullptr;
+    if (mesh == nullptr) { return; }
+    // The steady lens: the temporal stage's jitter would shake the line.
+    const glm::mat4 view_projection = steadyProjection * globalUBO.view;
+    const float width = outlineWidth(frameSettings.renderer.editor_scale);
+    const vk::Rect2D pixels = outlinePixels(picked->corners, view_projection, frame.outputExtent, width);
+    if (pixels.extent.width == 0 || pixels.extent.height == 0) { return; }
+    const std::array<vk::DescriptorSet, 1> material_sets = { sharedRenderDescriptors.sets()[frame.imageIndex] };
+    constexpr ImVec4 kLine = Kataglyphis::Frontend::studio_palette::kAccent;
+    outlinePass.recordSilhouette(frame.commandBuffer,
+      frame.imageIndex,
+      material_sets,
+      OutlinePass::Part{ .mesh = mesh,
+        // The first model's meshes come first in the object descriptions.
+        .objectIndex = picked->part,
+        .place = scene->pickedPlace(),
+        .viewProjection = view_projection,
+        // The tracers hold no simplified level.
+        .lod = frame.tracingOwnsFrame ? std::nullopt : levelView(),
+        .pixels = pixels,
+        .width = width,
+        .color = glm::vec4(kLine.x, kLine.y, kLine.z, kLine.w) },
+      frame.outputExtent);
+}
 
 // No swapchain barrier before it: PostStage takes the image from the acquire, or renders into FXAA's intermediate.
 void Kataglyphis::VulkanRenderer::recordPostStage(const RenderStageFrame &frame)
@@ -3750,6 +3812,7 @@ auto Kataglyphis::VulkanRenderer::sceneTargetFootprint() -> SceneTargetFootprint
     footprint.deferred = group(deferredRasterizer.frameTargetTextures());
     footprint.fxaa = group(std::array{ fxaaStage.intermediateTexture() });
     footprint.hdrOutput = group(hdrPresentStage.targetTextures());
+    footprint.outline = group(outlinePass.targetTextures());
     if (tracesRays()) {
         footprint.traced = group(std::array{ &pathTracingAccumulation, &tracedDepth });
         footprint.denoiserBytes = denoiseStage.targetBytes();
@@ -3981,8 +4044,10 @@ void Kataglyphis::VulkanRenderer::create_object_description_buffer()
     std::vector<ObjectDescription> objectDescriptions = scene->getObjectDescriptions();
 
     // Shaders add each model's texture offset to its model-local textureIDs.
-    Kataglyphis::assignTextureOffsets(
-      objectDescriptions, scene->getMeshCountPerModel(), scene->getTextureCountPerModel());
+    Kataglyphis::assignTextureOffsets(objectDescriptions,
+      scene->getMeshCountPerModel(),
+      scene->getTextureCountPerModel(),
+      device->textureSlots().count);
 
     // Never empty: the count row is always there, so a scene without lights reads zero.
     std::vector<glm::vec4> packedLights = scene->packPunctualLights();
@@ -4067,7 +4132,10 @@ void Kataglyphis::VulkanRenderer::createSharedRenderDescriptorResources()
 {
     const bool indexed_textures = device->materialTextureIndexing() != MaterialTextureIndexing::DrawSet;
     sharedRenderDescriptors.addBindings(
-      VulkanRendererInternals::sharedRenderBindings(device->rayTraversal(), indexed_textures));
+      VulkanRendererInternals::sharedRenderBindings(device->rayTraversal(), device->textureSlots().count));
+    if (device->textureSlots().mayStayUnwritten) {
+        sharedRenderDescriptors.leaveUnwritten(TEXTURES_BINDING).leaveUnwritten(SAMPLER_BINDING);
+    }
     if (!indexed_textures) {
         drawTextureLayout.addBindings(VulkanRendererInternals::drawTextureBindings());
         drawTextureLayout.createLayoutOnly(device, "draw textures");
@@ -4321,16 +4389,16 @@ void Kataglyphis::VulkanRenderer::writeTexturesForImage(uint32_t image_index)
 
     // Model order must match assignTextureOffsets; both read Scene::getTextureCountPerModel().
     const Kataglyphis::FlattenedTexturePlan plan = Kataglyphis::planFlattenedTextureSlots(
-      scene->getTextureCountPerModel(), static_cast<uint32_t>(MAX_TEXTURE_COUNT));
+      scene->getTextureCountPerModel(), device->textureSlots().count, !device->textureSlots().mayStayUnwritten);
 
     // Once per scene, not once per image.
     if (plan.exhausted && image_index == 0) {
         spdlog::warn(
-          "Texture slots exhausted: {} textures across {} models exceed MAX_TEXTURE_COUNT={} - "
+          "Texture slots exhausted: {} textures across {} models exceed the device's {} slots - "
           "models past the cap will sample the wrong slots.",
           plan.requestedCount,
           scene->getModelCount(),
-          MAX_TEXTURE_COUNT);
+          device->textureSlots().count);
     }
 
     if (plan.slots.empty()) { return; }

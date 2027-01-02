@@ -138,6 +138,9 @@ class Model
     { return picker != nullptr ? picker->pick(ray, model, poseForPicks()) : std::nullopt; }
     [[nodiscard]] std::optional<PickedPart> locate(const PickedMesh &picked) const
     { return picker != nullptr ? picker->locate(picked, model, poseForPicks()) : std::nullopt; }
+    /// From the picked mesh's vertices to the world.
+    [[nodiscard]] glm::mat4 placeOf(const PickedMesh &picked) const
+    { return picker != nullptr ? model * picker->placeOf(picked) : model; }
     void setSkyOccluders(std::shared_ptr<const SkyOccluders> occluders) { skyOccluders = std::move(occluders); }
     /// The bake of how much sky each place in the model sees, which the first call starts; null without a parse.
     std::shared_ptr<SkyVisibilityBake> startSkyVisibilityBake()

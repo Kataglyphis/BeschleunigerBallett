@@ -11,6 +11,8 @@
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
+#include "common/host_device_shared_vars.hpp"
+
 namespace Kataglyphis {
 
 enum class GpuSelectionMode : std::uint8_t { Auto, Dedicated, Integrated };
@@ -190,14 +192,45 @@ constexpr auto materialTextureIndexingFor(const vk::PhysicalDeviceFeatures &core
   bool arraysFit,
   bool forceUniform = false) -> MaterialTextureIndexing
 {
-    // Either variant that indexes needs the feature, and the whole arrays in the pipeline layout.
-    if (core.shaderSampledImageArrayDynamicIndexing != VK_TRUE || !arraysFit) {
+    // Either variant that indexes needs both features, and the whole arrays in the pipeline layout.
+    if (core.shaderSampledImageArrayDynamicIndexing != VK_TRUE || features12.runtimeDescriptorArray != VK_TRUE
+        || !arraysFit) {
         return MaterialTextureIndexing::DrawSet;
     }
     if (forceUniform || features12.shaderSampledImageArrayNonUniformIndexing != VK_TRUE) {
         return MaterialTextureIndexing::Uniform;
     }
     return MaterialTextureIndexing::NonUniform;
+}
+
+// The length of textures[] and textureSamplers[].
+struct TextureSlots
+{
+    uint32_t count = 0;
+    // Else every slot needs a texture, a scene's or not.
+    bool mayStayUnwritten = false;
+};
+
+// The most slots, and the descriptors a stage and a set keep for everything else.
+inline constexpr uint32_t kMostTextureSlots = 4096;
+inline constexpr uint32_t kOtherDescriptors = 64;
+
+// `atMost` lets a device with many slots draw with few.
+constexpr auto textureSlotsFor(const vk::PhysicalDeviceVulkan12Features &features12,
+  const vk::PhysicalDeviceLimits &limits,
+  uint32_t atMost = kMostTextureSlots) -> TextureSlots
+{
+    constexpr uint32_t kFixed = MAX_TEXTURE_COUNT;
+    if (features12.descriptorBindingPartiallyBound != VK_TRUE) {
+        return { .count = kFixed, .mayStayUnwritten = false };
+    }
+    const uint32_t room = std::min({ limits.maxPerStageDescriptorSampledImages,
+      limits.maxPerStageDescriptorSamplers,
+      limits.maxPerStageResources / 2U,
+      limits.maxDescriptorSetSampledImages,
+      limits.maxDescriptorSetSamplers });
+    const uint32_t count = std::min({ room - std::min(room, kOtherDescriptors), atMost, kMostTextureSlots });
+    return { .count = std::max(count, kFixed), .mayStayUnwritten = true };
 }
 
 // The way of the light SSAO hides is one image too many where a stage also brings a draw's own textures.

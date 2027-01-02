@@ -149,6 +149,7 @@ TEST(PhysicalDeviceChoicesUnit, MaterialShadersTakeTheUniformTwinExactlyWhenNonU
     dynamic.shaderSampledImageArrayDynamicIndexing = VK_TRUE;
     vk::PhysicalDeviceVulkan12Features offered{};
     offered.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
+    offered.runtimeDescriptorArray = VK_TRUE;
     EXPECT_EQ(materialTextureIndexingFor(dynamic, offered, true), MaterialTextureIndexing::NonUniform);
     EXPECT_EQ(materialTextureIndexingFor(dynamic, offered, true, true), MaterialTextureIndexing::Uniform)
       << "the goldens' knob must load the twins on a device that has both features";
@@ -161,8 +162,36 @@ TEST(PhysicalDeviceChoicesUnit, MaterialShadersTakeTheUniformTwinExactlyWhenNonU
     others.shaderStorageImageArrayNonUniformIndexing = VK_TRUE;
     others.descriptorBindingPartiallyBound = VK_TRUE;
     EXPECT_EQ(materialTextureIndexingFor(dynamic, others, true), MaterialTextureIndexing::Uniform);
+    // The shaders' arrays have no length, which needs a feature of its own.
     EXPECT_EQ(materialTextureIndexingFor(dynamic, vk::PhysicalDeviceVulkan12Features{}, true),
-      MaterialTextureIndexing::Uniform);
+      MaterialTextureIndexing::DrawSet);
+}
+
+TEST(PhysicalDeviceChoicesUnit, TheTextureSlotsFollowTheLimitsAndFallBackToTheFixedCount)
+{
+    using Kataglyphis::kMostTextureSlots;
+    using Kataglyphis::textureSlotsFor;
+    constexpr uint32_t FIXED = MAX_TEXTURE_COUNT;
+    vk::PhysicalDeviceLimits limits{};
+    limits.maxPerStageDescriptorSampledImages = 1000000;
+    limits.maxPerStageDescriptorSamplers = 1000000;
+    limits.maxPerStageResources = 1000000;
+    limits.maxDescriptorSetSampledImages = 1000000;
+    limits.maxDescriptorSetSamplers = 1000000;
+    vk::PhysicalDeviceVulkan12Features features{};
+    EXPECT_EQ(textureSlotsFor(features, limits).count, FIXED);
+    EXPECT_FALSE(textureSlotsFor(features, limits).mayStayUnwritten);
+
+    features.descriptorBindingPartiallyBound = VK_TRUE;
+    EXPECT_EQ(textureSlotsFor(features, limits).count, kMostTextureSlots);
+    EXPECT_TRUE(textureSlotsFor(features, limits).mayStayUnwritten);
+    EXPECT_EQ(textureSlotsFor(features, limits, 200).count, 200U);
+    EXPECT_EQ(textureSlotsFor(features, limits, 0).count, FIXED);
+
+    limits.maxPerStageDescriptorSamplers = 1024;
+    EXPECT_EQ(textureSlotsFor(features, limits).count, 960U) << "the other maps need room too";
+    limits.maxPerStageDescriptorSamplers = 16;
+    EXPECT_EQ(textureSlotsFor(features, limits).count, FIXED) << "fitsStage decides whether even those fit";
 }
 
 TEST(PhysicalDeviceChoicesUnit, ADeviceThatCannotIndexTheTextureArraysTakesOneSetPerDraw)
@@ -179,6 +208,7 @@ TEST(PhysicalDeviceChoicesUnit, ADeviceThatCannotIndexTheTextureArraysTakesOneSe
     // Non-uniform indexing alone does not help: a non-uniform index is a variable index first.
     vk::PhysicalDeviceVulkan12Features nonUniformOnly{};
     nonUniformOnly.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
+    nonUniformOnly.runtimeDescriptorArray = VK_TRUE;
     EXPECT_EQ(materialTextureIndexingFor(v3dv, nonUniformOnly, true), MaterialTextureIndexing::DrawSet);
 
     // Both features, but no room for the arrays: a layout that declares them is invalid whatever the shader indexes.

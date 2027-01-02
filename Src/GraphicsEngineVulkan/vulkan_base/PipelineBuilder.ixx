@@ -71,6 +71,7 @@ class PipelineBuilder
     // src * (1 - dst.a) + dst, alpha src.a. Overrides setAlphaBlending.
     PipelineBuilder &setFillUncovered(bool enable);
     // Lays the source, premultiplied, over the attachment and leaves its alpha alone: src + dst * (1 - src.a).
+    // With setCoverageAccumulation the alpha follows the same rule.
     PipelineBuilder &setPremultipliedOver(bool enable);
     // The pass's attachment formats, in vkCmdBeginRendering's order: one blend
     // state per colour format, and none at all (no pColorBlendState) for a

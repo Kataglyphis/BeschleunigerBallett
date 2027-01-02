@@ -213,7 +213,10 @@ std::optional<SpirvEntryPointInfo> parse_spirv_entry_point_info(const fs::path &
         }
         if ((opcode == kOpTypeArray || opcode == kOpTypeRuntimeArray) && word_count >= 3
             && texture_types.contains(words[pos + 2])) {
-            const uint32_t length = opcode == kOpTypeArray && word_count >= 4 ? constants[words[pos + 3]] : 1U;
+            // An array without a length has at least the fixed count in the pipeline layout.
+            const uint32_t length = opcode == kOpTypeArray && word_count >= 4
+                                      ? constants[words[pos + 3]]
+                                      : static_cast<uint32_t>(MAX_TEXTURE_COUNT);
             const SpirvTextures element = texture_types[words[pos + 2]];
             texture_types[words[pos + 1]] = { element.sampled_images * length, element.samplers * length, 1U };
         }
@@ -533,9 +536,9 @@ TEST(BuildIntegrity, TheShadersARaspberryPi5LoadsKeepToItsFeaturesAndLimits)
             }
         }
     }
-    // Forward's two fragment entries, the G-buffer's and the shadow casters'.
-    EXPECT_EQ(twins, 4U);
-    EXPECT_EQ(bases, 4U);
+    // Forward's two fragment entries, the G-buffer's, the shadow casters' and the picked part's silhouette.
+    EXPECT_EQ(twins, 5U);
+    EXPECT_EQ(bases, 5U);
     EXPECT_TRUE(violations.empty()) << violations.size()
                                     << " module(s) a Raspberry Pi 5 cannot load:" << joinViolations(violations);
 }

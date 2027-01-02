@@ -63,7 +63,7 @@ The CPU writes it again when the camera's distance asks for another.
 `KATAGLYPHIS_CULLED_BUFFER_BYTES` and `KATAGLYPHIS_CULLED_GEOMETRY_BYTES` lower what one merged buffer and both together
 may take.
 
-A record costs more than one more place in an instanced draw. A mesh with more than 1024 places therefore stays with the
+A record costs more than one more place in an instanced draw. A mesh with more than 4096 places therefore stays with the
 CPU, and each run of its places in the frustum is one draw. `KATAGLYPHIS_CULLED_PLACES` sets another number, and
 `GoldenRender.DISABLED_PlacesSweepTimesRecordsAgainstAnInstancedDraw` times both ways.
 
@@ -79,4 +79,24 @@ CPU, and each run of its places in the frustum is one draw. `KATAGLYPHIS_CULLED_
   after the other, whatever the scene's order. The next frame has the order back.
 - The numbers under the switch and in the profiler's Visibility tab are the GPU's, one swapchain cycle old. They leave
   out what the CPU draws and what SSAO's prepass draws.
-- It has not been timed on a real GPU. A scene whose meshes hide little pays for the pyramid and gets nothing back.
+- A scene whose meshes hide little pays for the pyramid and gets nothing back.
+
+## What it costs
+
+The [GPU sweep](gpu-golden-testing.md#what-a-switch-costs-on-your-gpu) on an RTX 2080 at 1920x1080, in ms a frame:
+
+| Scene | Forward | Deferred |
+| --- | --- | --- |
+| Sponza, seen from outside | 0.54 to 0.50 | 0.36 to 0.37 |
+| LanternMarket | 5.19 to 5.33 | 2.11 to 2.20 |
+| Dinosaurs | 0.85 to 0.93 | 0.63 to 0.71 |
+
+So it stays off by default. It pays where a mesh with many places is hidden. The same card drew 4096 places of 1536
+vertices each:
+
+| The places are | Instanced | A record each |
+| --- | --- | --- |
+| In sight | 1.28 ms | 1.31 ms |
+| Hidden | 1.33 ms | 0.24 ms |
+
+Over all sizes a record each cost at most 8 % more in sight. That is why the limit is 4096, the most that was timed.

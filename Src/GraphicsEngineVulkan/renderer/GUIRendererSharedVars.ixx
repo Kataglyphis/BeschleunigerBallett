@@ -290,6 +290,8 @@ struct GUIRendererSharedVars
     RasterizationMode rasterizationMode = RasterizationMode::Forward;
 
     SceneViewport scene_viewport;
+    // The editor's pixels to a point, which the line round the picked part follows; 0 while the editor is hidden.
+    float editor_scale = 0.0F;
 
     // The selection; what a frame draws is drawnRenderMode() below.
     bool raytracing = false;

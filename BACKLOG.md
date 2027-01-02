@@ -91,37 +91,20 @@ Loader:
   and the other ASTC footprints always decode until one has: `BlockSupport::samples` in OxidANT's `levels.rs` admits
   them, and the bridge's `GltfTextureFormat` and `ChainFormat` then need their tags. The bridge sits at its budget (63
   runtime packages on all five targets), so any new runtime crate needs a reviewed raise.
-- [b] `C++` **Move to another adapter from the editor on a two-adapter host** (S; **waits for a host run**). CI has
-  llvmpipe alone, so no Use button was ever pressed and every tested move went to the same adapter. On a host with an
-  integrated and a discrete GPU, or lavapipe beside a GPU, the Renderer tab must list both. Use must keep the window, the
-  scene, the camera and the settings, and draw on the other device (`Drawing on` in the log). Try it both ways, on Windows and
-  Linux, with a KTX2 scene and while a clip plays. The status bar's Integrated GPU hint must come and go. The restart
-  (`CreateProcessW`, `posix_spawnp`) is only the way out of a double failure now and needs a forced one.
-- [b] `C++` **See the device-loss breadcrumbs on a marker GPU** (S, follows C10; **waits for a host run**). No CI
-  device lists `VK_AMD_buffer_marker`, `VK_NV_device_diagnostic_checkpoints` or `VK_EXT_device_fault`, so the
-  marker writes, their readback, the bottom-marker analysis and the fault query never ran. On the RX 9070 XT the
-  startup line must read `breadcrumbs VK_AMD_buffer_marker`,
-  `Integration.SimulatedDeviceLossLogsTheBreadcrumbsOfEachImagesLastFrameOnce` must log `from VK_AMD_buffer_marker`
-  with `completed` frames, and `Invoke-SyncValidation.ps1` must stay free of SYNC-HAZARD and VUID with the markers
-  recorded. An env-gated endless loop in a compute pass would show a real `first unfinished` and the fault info. The program
-  must then build the device again and draw on, which so far only a simulated loss showed.
-
-New in both:
-
-- [ ] `Shared` **Better path-tracer sampling** (XL, plan N8; the shared integrator, the Sobol sampler and light picks by
-  contribution are in, and so is environment importance sampling). Emitter NEE with MIS (L).
+- [b] `C++` **Move to another adapter on Windows, and see the Integrated GPU hint** (S; **waits for a host run**). Linux is
+  done: `Integration.AMoveToEveryAdapterAndBackKeepsTheSceneAndThePicture` moved from an RTX 2080 to llvmpipe and back
+  (2027-01-02). Run it on a Windows host with two adapters, and once with a KTX2 scene. With an integrated and a discrete GPU the
+  status bar's hint must come and go. The restart (`CreateProcessW`, `posix_spawnp`) is only the way out of a double
+  failure now and needs a forced one.
+- [b] `C++` **See the device-loss breadcrumbs of a real hang** (S, follows C10; **waits for a host run**). On an RTX 2080 the
+  startup line read `breadcrumbs VK_AMD_buffer_marker`, and the simulated loss logged `completed` frames from it, free of
+  SYNC-HAZARD and VUID (2027-01-02). Open: the same on the RX 9070 XT, and an env-gated endless loop in a compute pass, which
+  must show a `first unfinished` and the fault info. The program must then build the device again and draw on. Do not run
+  the loop on a card that drives a desktop in use.
 
 ### P3: low
 
 - [b] `Rust` **WebXR** (XL) — parked.
-- [ ] `Shared` **Make the forward SSAO prepass pay for itself** (M, both renderers). Over the prepass's
-  depth the forward pass already writes none and passes only its ties; SSAO defaults to 0.7 as in Rust, so the prepass
-  runs by default.
-  Measured on llvmpipe (Dinosaurs, forward, shadows on, 1200x768, timing dump over 26 frames, the Debug ASan build):
-  with SSAO at 0, `Main` 498-500 ms and `Forward` 491-494; at 0.7, `Main` 972-994 ms, `Ssao` 474-483 ms and `Forward`
-  493-506. The prepass draw is a second geometry pass, and `Forward` gets no cheaper over it, so on llvmpipe it does
-  not pay; the deferred SSAO pass itself takes 4 ms. Next: the same workload on a GPU host, where early-z may repay
-  the prepass. Owner decision: the default stays 0.7, as in Rust, until that measurement is in.
 - [ ] `C++` **`CloudCompositeAndTracedSkyAreFreeOfSyncHazards` hung once on aarch64 llvmpipe** (S, needs a repro).
   A full local ctest timed out on it at 1500 s, against 20-42 s elsewhere (CI x64 20.1 s, arm64 29.6 s, two solo
   reruns 42 s). Its last line was the BLAS compaction after the model load, so it stalled in the frame loop with
@@ -139,23 +122,9 @@ New in both:
   blocks ptrace (`eu-stack: Operation not permitted`), so a stack needs a privileged run: the owner approved
   one, but the launch was refused by the auto-mode policy, so it stays open. At the soak's 1500 s ctest limit a
   full round passed all 127 active tests (GuiInputSweep 1020 s, CloudComposite 23 s): the sweep is slow, not stuck.
-- [b] `C++` **Spot-light face masks** (M, plan B8; **measure the cube cost on a GPU host first**). One
-  `cone_face_mask` in Rust; Rust skips faces, C++ needs per-mask pipelines or an `SV_ViewID` cull.
-- [b] `Shared` **Keep punctual shadow cubes whose light and casters did not change** (L, plan X10;
-  **measure first**). A fingerprint per slot; C++ tracks the layout per slot instead of discarding the
-  whole cube array every frame.
-- [b] `Shared` **Time the levels of detail on the host** (S; **waits for a host run**). Off by default in both renderers
-  until a larger scene is measured with them and without them ([the page](docs/source/levels-of-detail.md)).
-- [b] `C++` **Time occlusion culling on the host** (S; **waits for a host run**). Off by default until a frame of the
-  larger scenes is measured with it and without it ([the page](docs/source/occlusion-culling.md)). The limit of 1024
-  places a mesh is a guess for a real GPU too: `DISABLED_PlacesSweepTimesRecordsAgainstAnInstancedDraw` times it.
-- [b] `C++` **The compute BVH on a device without ray tracing** (S, rest of plan C14 step 2). Both traced modes run over
-  OxidANT's BVH there since 2026-12-24, checked on llvmpipe by `KATAGLYPHIS_FORCE_COMPUTE_BVH=1`. Run them on a real one
-  under the validation layer, and time the RX 9070 XT both ways.
-- [b] `C++` **Runtime-sized texture descriptor arrays** (L, plan C15; **waits for a host run**).
-  `PARTIALLY_BOUND` with a capacity from the device limits; the fixed 128 slots stay as the fallback (owner
-  2026-11-19). That fallback does not keep the Raspberry Pi 5 a target: v3dv offers 16 sampled images per
-  stage and no `descriptorBindingPartiallyBound`, so it takes one texture set per draw (next item).
+- [b] `C++` **Time the compute BVH on the RX 9070 XT** (S, rest of plan C14 step 2). An RTX 2080 ran its goldens under the
+  validation layer and took 1.8 to 2.5 times as long as with hardware rays ([numbers](docs/source/path-tracing.md#light-from-glowing-surfaces)).
+  `DISABLED_TracedSweepTimesBothTraversalsAndTheLampDraws` prints the same table there.
 - [b] `C++` **The forward path on a real Raspberry Pi 5** (S, plan C15 step 2; **waits for the host**; the owner
   keeps the Pi as a target, 2026-11-19). The shaders it can load are in, and draw on llvmpipe under
   `KATAGLYPHIS_FORCE_V3DV_LIMITS` ([shader-build-pipeline](docs/source/shader-build-pipeline.md)). What remains is a
@@ -169,16 +138,11 @@ New in both:
   behind one another raster shows the nearer alone, and glass casts a whole shadow in raster and in the
   deferred path's traced shadows. On the RX 9070 XT, time the ray tracer with and without glass: its shadow ray's payload
   went from one bool to a whole hit.
-- [ ] `C++` **Editor scene tools: the outline** (M, plan N11). Picking, the handles, undo and the inspectors are in.
-  Left: OxidANT's outline round the picked part in place of the box. `outline.slang` draws it, and the bridge's
-  `outline_width` and `outline_pixels` place it.
-- [ ] `C++` **Edit an `.obj` model's materials** (S). Only the glTF loader hands the inspectors what can be edited.
-- [ ] `C++` **Look at "Sample glowing surfaces" on a real GPU** (S). Time the path tracer with the switch on and off in a scene
-  with many lamps, by hardware rays and by the compute BVH: each surface casts one more shadow ray.
-- [ ] `C++` **Look at the traced shadows and AO on a real GPU** (S). Only llvmpipe has run them. Measure the
-  `TracedOcclusion` scope against `Shadow` and `Ssao`, and look at a moving camera and a playing clip.
-- [ ] `Shared` **Look at the GPU particles on a real GPU** (S). Only llvmpipe has run them in the C++ engine. Measure the
-  `Particles` scope with four full budgets, and look at sparks and smoke from close by.
+- [b] `Shared` **Bright specks beside point lights in the path tracer** (S, found 2027-01-02; **owner decision**: either way
+  the picture changes). A bounce that lands next to a
+  point or spot light takes its 1/r² in full. LanternMarket's lights sit inside its lamps, so its picture still has an error
+  of 22 of 255 after 256 samples, and 1.7 without those lights. Give the lights a radius, or clamp the bounces' share; OxidANT's
+  `path_integrator.slang` first.
 - [b] `C++` **`GltfLoader`'s index views back to `std::span` members** (S; **waits for ANTfrastructure
   CON281**). GCC 16.2 crashed on two `std::span<const unsigned int>` data members (f7e9c7fc keeps a pointer
   and a count). Restore the span members once the image's GCC compiles them, checked first under a 4 GB
@@ -269,9 +233,6 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
 
 ## Testing and performance
 
-- **[P3] F12's resizes on a GPU host** (XS): on llvmpipe the 1920x1080 shot's two resizes take 13-25 ms against a
-  2 s Dinosaurs shot, so the renderer keeps them; time them once on a discrete GPU before anyone adds a second set of
-  scene targets.
 - **[P3] The mobile view on a real phone** (S): OxidANT's lane proves the compact editor, the gestures and the PWA
   under Chrome's device emulation only; check them once on Android Chrome and iOS Safari (no
   `devicePixelContentBoxSize`, so winit's size path differs), with Add to Home Screen and an offline start.
@@ -360,6 +321,9 @@ No decision of the 2026-11-18 plan, its Phase 2 or the review's follow-up or Pha
 ## Recorded non-tasks
 
 So the next sweep stops here instead of re-deriving them.
+
+- Skipping faces of a spot light's shadow cube (plan B8), and keeping the cubes of lights that stand still (plan X10): won't
+  do. On an RTX 2080 LanternMarket's cubes take 0.05 ms of a 2.1 ms frame (2027-01-02).
 
 - Pinch and two-finger pan in the C++ editor (owner 2026-12-05): won't do. GLFW reports no touch events, so Rust's
   `apply_pinch` and `apply_pan` have no input to read; only a platform layer with touches would bring them back.

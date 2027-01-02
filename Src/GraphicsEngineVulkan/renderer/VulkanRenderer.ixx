@@ -65,6 +65,7 @@ import kataglyphis.vulkan.fxaa_stage;
 import kataglyphis.vulkan.hdr_present_stage;
 import kataglyphis.vulkan.temporal_stage;
 import kataglyphis.vulkan.rasterizer;
+import kataglyphis.vulkan.outline_pass;
 import kataglyphis.vulkan.wireframe_pass;
 import kataglyphis.vulkan.debug_line_pass;
 import kataglyphis.vulkan.render_settings;
@@ -114,6 +115,8 @@ struct SceneTargetFootprint
     SceneTargetGroup fxaa;
     // The picture and the editor's layer before an HDR surface; none on an SDR one.
     SceneTargetGroup hdrOutput;
+    // The picked part's silhouette and its samples, at the output's extent, while the editor shows one.
+    SceneTargetGroup outline;
     // The traced depth while a traced mode draws, and the path tracer's history while that one does.
     SceneTargetGroup traced;
     // Bloom's half-resolution targets, and SSAO's while it runs.
@@ -137,8 +140,8 @@ struct SceneTargetFootprint
     [[nodiscard]] vk::DeviceSize totalBytes() const
     {
         return color.bytes + forward.bytes + deferred.bytes + fxaa.bytes + traced.bytes + post.bytes + clouds.bytes
-               + temporal.bytes + glass.bytes + hdrOutput.bytes + denoiserBytes + tracedOcclusionBytes + reflectionBytes
-               + cullingBytes + particleBytes;
+               + temporal.bytes + glass.bytes + hdrOutput.bytes + outline.bytes + denoiserBytes + tracedOcclusionBytes
+               + reflectionBytes + cullingBytes + particleBytes;
     }
 };
 
@@ -688,6 +691,10 @@ class VulkanRenderer
     Kataglyphis::VulkanRendererInternals::ParticleStage particleStage;
     // Lays out the step of the frame recorded next on this image, and how the camera sees it.
     void prepareParticles(uint32_t image_index);
+    Kataglyphis::VulkanRendererInternals::OutlinePass outlinePass;
+    // Whether the editor shows a part with a line round it; without one its pictures go.
+    [[nodiscard]] bool outlineDrawsFrame(const RenderStageFrame &frame) const;
+    void recordOutlineStage(const RenderStageFrame &frame);
     Kataglyphis::VulkanRendererInternals::PathTracing pathTracing;
     Kataglyphis::VulkanRendererInternals::DenoiseStage denoiseStage;
     // Said once, until the size or the setting changes.

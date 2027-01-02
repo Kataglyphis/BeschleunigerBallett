@@ -193,8 +193,9 @@ namespace {
             color_state.srcColorBlendFactor = vk::BlendFactor::eOne;
             color_state.dstColorBlendFactor = vk::BlendFactor::eOneMinusSrcAlpha;
             color_state.colorBlendOp = vk::BlendOp::eAdd;
-            color_state.srcAlphaBlendFactor = vk::BlendFactor::eZero;
-            color_state.dstAlphaBlendFactor = vk::BlendFactor::eOne;
+            color_state.srcAlphaBlendFactor = coverage_accumulation ? vk::BlendFactor::eOne : vk::BlendFactor::eZero;
+            color_state.dstAlphaBlendFactor =
+              coverage_accumulation ? vk::BlendFactor::eOneMinusSrcAlpha : vk::BlendFactor::eOne;
             color_state.alphaBlendOp = vk::BlendOp::eAdd;
         } else if (alpha_blending) {
             color_state.blendEnable = VK_TRUE;

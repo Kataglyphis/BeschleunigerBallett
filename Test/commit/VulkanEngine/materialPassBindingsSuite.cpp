@@ -90,8 +90,8 @@ TEST(MaterialPassBindingsUnit, OnlyTheTextureArraysAndTheHiddenWayLeaveTheShared
         return found;
     };
     for (const RayTraversal traversal : { RayTraversal::None, RayTraversal::ComputeBvh, RayTraversal::Hardware }) {
-        std::set<uint32_t> indexed = numbers(Internals::sharedRenderBindings(traversal, true));
-        const std::set<uint32_t> draw_set = numbers(Internals::sharedRenderBindings(traversal, false));
+        std::set<uint32_t> indexed = numbers(Internals::sharedRenderBindings(traversal, MAX_TEXTURE_COUNT));
+        const std::set<uint32_t> draw_set = numbers(Internals::sharedRenderBindings(traversal, 0));
         EXPECT_EQ(indexed.erase(static_cast<uint32_t>(TEXTURES_BINDING)), 1U);
         EXPECT_EQ(indexed.erase(static_cast<uint32_t>(SAMPLER_BINDING)), 1U);
         // The picture behind the glass takes the last of a Raspberry Pi 5's 16 images, so bent normals stay off there.
@@ -104,7 +104,8 @@ TEST(MaterialPassBindingsUnit, OnlyTheTextureArraysAndTheHiddenWayLeaveTheShared
 TEST(MaterialPassBindingsUnit, TheRayStagesReadTheCameraAndTheScene)
 {
     const auto stages = [](RayTraversal traversal, uint32_t number) {
-        for (const vk::DescriptorSetLayoutBinding &binding : Internals::sharedRenderBindings(traversal, true)) {
+        for (const vk::DescriptorSetLayoutBinding &binding :
+          Internals::sharedRenderBindings(traversal, MAX_TEXTURE_COUNT)) {
             if (binding.binding == number) { return binding.stageFlags; }
         }
         return vk::ShaderStageFlags{};

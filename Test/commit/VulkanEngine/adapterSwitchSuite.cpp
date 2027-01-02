@@ -228,6 +228,55 @@ TEST(Integration, AMoveToAnotherDeviceKeepsThePictureToTheBit)
     EXPECT_EQ(errors.errorCount(), 0) << "a move or a teardown logged an error";
 }
 
+// A host with one device moves to that one. Each device draws its own pixels, so only a return gives the same picture.
+TEST(Integration, AMoveToEveryAdapterAndBackKeepsTheSceneAndThePicture)
+{
+    SKIP_WITHOUT_GPU();
+
+    auto app = std::make_unique<HostedApp>(movingParts());
+    ASSERT_EQ(app->scene->getModelCount(), 1U) << "the fixture did not load";
+    SKIP_WITHOUT_FRAME_CAPTURE(app->renderer());
+    editEverything(*app);
+    const std::string home = app->entry();
+    const std::vector<Picture> before = app->pictures();
+    const glm::mat4 view = app->camera->calculate_viewmatrix();
+    const glm::mat4 place = app->scene->getModelMatrix(0);
+    std::vector<std::string> away;
+    for (const auto &entry : app->renderer().sharedDevice()->adapters()) {
+        if (entry.usable() && entry.relaunchName != home) { away.push_back(entry.relaunchName); }
+    }
+    GTEST_LOG_(INFO) << home << " and " << away.size() << " other usable adapter(s)";
+
+    const ScopedValidationErrorCounter errors;
+    for (const std::string &other : away) {
+        SCOPED_TRACE(other);
+        // Under way, so the clip's clock and its pose come along.
+        app->settings.scene.animation.playing = true;
+        for (int i = 0; i < SETTLE_FRAMES; ++i) { app->frame(); }
+        app->moveTo(other);
+        ASSERT_TRUE(app->host->hasRenderer());
+        EXPECT_EQ(app->entry(), other) << "the frames still come from the old device";
+        EXPECT_TRUE(app->settings.scene.animation.playing);
+        EXPECT_EQ(app->scene->getModelCount(), 1U) << "the scene did not come along";
+        EXPECT_EQ(app->scene->getModelMatrix(0), place);
+        EXPECT_EQ(app->camera->calculate_viewmatrix(), view);
+        EXPECT_FLOAT_EQ(app->settings.renderer.exposure_ev, 0.75F);
+        const Picture there = app->picture();
+        EXPECT_TRUE(std::ranges::any_of(there.rgba, [&](std::uint8_t byte) { return byte != there.rgba.front(); }))
+          << "the other device shows nothing";
+    }
+    app->moveTo(home);
+    ASSERT_TRUE(app->host->hasRenderer());
+    EXPECT_EQ(app->entry(), home);
+    app->settings.scene.animation.playing = false;
+    app->settings.scene.animation.timeS = 0.6F;
+    app->settle();
+    EXPECT_EQ(app->pictures(), before) << "the way back changed the picture";
+    EXPECT_TRUE(app->restarts.empty()) << "a move fell back to a restart";
+    EXPECT_TRUE(app->feedback.notice.empty()) << app->feedback.notice;
+    EXPECT_EQ(errors.errorCount(), 0);
+}
+
 TEST(Integration, AMoveBringsEveryModelBackToItsPlace)
 {
     SKIP_WITHOUT_GPU();

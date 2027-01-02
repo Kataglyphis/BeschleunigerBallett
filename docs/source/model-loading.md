@@ -154,15 +154,22 @@ field"](shader-sharing.md#which-c-shading-path-reads-which-objmaterial-field).
 | `absorption` | what `KHR_materials_volume` takes from light a unit of its way, from its attenuation colour and distance | `0` | as `glass` |
 | `film` | `KHR_materials_iridescence`'s factor, its film's index and its greatest thickness in nanometres; a factor of `0` is no film | `0` | OxidANT's `lay_film()`; `hasLayers()` |
 
-## Textures, samplers and the 128-slot budget
+## Textures, samplers and the slot budget
 
 <!-- max-texture-count: 128 -->
 
-Every texture from every loaded model lands in one flat, fixed-size global
-array bound at `TEXTURES_BINDING`/`SAMPLER_BINDING`, sized by
-`Resources/ShadersSlang/common/shared_constants.slang`'s `MAX_TEXTURE_COUNT`, which
-`Src/GraphicsEngineVulkan/common/host_device_shared_vars.hpp` includes: `static const int MAX_TEXTURE_COUNT = 128;`. The loader economises against that
-budget:
+Every texture from every loaded model lands in one flat global array, bound at
+`TEXTURES_BINDING`/`SAMPLER_BINDING`. The shaders give it no length. `textureSlotsFor`
+(`PhysicalDeviceChoices.hpp`) picks the length for the device, and the log names it:
+
+| Device | Slots |
+| --- | --- |
+| Has `descriptorBindingPartiallyBound` | What its limits allow, less 64 for the other maps: at most 4096, at least 128. Unused slots stay unwritten |
+| Lacks it | `MAX_TEXTURE_COUNT` of `shared_constants.slang`, 128. Unused slots repeat slot 0 |
+| Cannot index an array, or lacks `runtimeDescriptorArray` | None: [one texture set per draw](shader-build-pipeline.md#one-texture-set-per-draw-for-the-raspberry-pi-5) |
+
+`KATAGLYPHIS_TEXTURE_SLOTS=128` gives a large device the short array. The loader economises
+against the budget:
 
 - **glTF dedup by image, sampler settings and colour space** —
   OxidANT's `flat.rs` (`Slots`) keys each slot on the triple
@@ -201,12 +208,12 @@ budget:
   model's running offset into the flattened array, advancing by that model's
   texture count once its meshes are done. `planFlattenedTextureSlots` (same
   module) is the mirror image that builds the array, in model order, capped at
-  `MAX_TEXTURE_COUNT` and padded with slot 0 past the cap. All five entry
+  the device's slots. All five entry
   points (`rasterizer`, `deferred`, `shadow_map`, `path_tracing`,
   `raytrace.rchit`) compute and clamp `textureId` the same way,
-  `clamp(int(obj.texture_offset) + material.textureID, 0, MAX_TEXTURE_COUNT - 1)`,
-  so a model that pushes the total past budget samples a wrong (but in-bounds)
-  slot instead of reading out of the descriptor array.
+  `int(obj.texture_offset) + clamp(textureID, 0, int(obj.last_texture))`. `last_texture` is the model's
+  highest id that the array holds, so a model past the budget samples a wrong slot, never an
+  unwritten one. The log warns. `AModelWithMoreTexturesThanTheFixedCountDrawsEachOfThem` draws 200.
 - The Raspberry Pi 5 cannot index such an array and has none. Each mesh brings
   its own textures there. The budget does not apply. See
   [its section](shader-build-pipeline.md#one-texture-set-per-draw-for-the-raspberry-pi-5).

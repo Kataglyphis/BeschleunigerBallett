@@ -190,7 +190,7 @@ void Kataglyphis::VulkanRendererInternals::FxaaStage::recordCommands(vk::Command
       vk::PipelineBindPoint::eGraphics, pipelineLayout, 0, 1, &descriptors.sets()[0], 0, nullptr);
     commandBuffer.draw(3, 1, 0, 0);
 
-    if (output.drawsEditor) { recordGuiOverlay(commandBuffer); }
+    if (output.drawsEditor) { recordGuiOverlay(commandBuffer, output); }
 
     commandBuffer.endRendering();
     recordOutputHandover(commandBuffer, output);

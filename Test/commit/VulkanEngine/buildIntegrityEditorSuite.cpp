@@ -234,6 +234,7 @@ TEST(BuildIntegrity, EverySettingIsKeptAndTakenBackOrExempt)
       mapping);
     const std::map<std::string, std::string> kRendererExempt{
         { "scene_viewport", "where the editor leaves room for the scene, from the docks" },
+        { "editor_scale", "the UI's scale, which the editor keeps itself" },
         { "shader_hot_reload_triggered", "a latch of a key, not a setting" },
         { "screenshot_requested", "a latch of a key, not a setting" },
         { "hdr_save_requested", "a latch of a button, not a setting" },

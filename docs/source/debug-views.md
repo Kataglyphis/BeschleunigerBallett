@@ -58,6 +58,18 @@ Four switches below the view, all off at the start (`debug_lines`, one bit each)
   leaves nothing out, and the editor says so.
 - Without a switch nothing is collected, uploaded or drawn, and the pipelines are not made.
 
+## The picked part's outline
+
+`OutlinePass` marks the part that a click picked, as the Rust editor does.
+
+- The part alone is drawn into a picture of its own, white on black, with four samples a pixel and no depth. So the line
+  goes round the whole part, where something covers it as well. A cut-out part runs the shadow pass's alpha test.
+- `outline.slang` then draws the line beside it over the finished picture, in the pass that draws the editor and below
+  it. So neither the tonemapper nor temporal AA touches the line, and the lens it uses is the one without jitter.
+- OxidANT's `outline_width` and `outline_pixels` give its width and the pixels it may touch
+  (`Src/GraphicsEngineVulkan/renderer/PartOutline.hpp`).
+- The pictures exist only while the editor shows a part. F1 and F12's shot have no line.
+
 ## The Memory tab
 
 `VulkanRenderer::readMemoryUse` asks VMA (`vmaGetHeapBudgets`) once a second.

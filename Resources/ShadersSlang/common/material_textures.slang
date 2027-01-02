@@ -7,9 +7,9 @@ import ray_cone;
 
 // Ray tracing callers must use the `_over` helpers, or `_lod0` in an any-hit test. See docs/source/shader-modules.md.
 
-// Indexed only through material_texture_index: triangles of one draw, rays and bounces each pick their own slot.
-[vk::binding(TEXTURES_BINDING, 0)] Texture2D<float4> textures[MAX_TEXTURE_COUNT];
-[vk::binding(SAMPLER_BINDING, 0)] SamplerState textureSamplers[MAX_TEXTURE_COUNT];
+// As long as textureSlotsFor says. Indexed only through material_texture_index: triangles of one draw, rays and bounces each pick their own slot.
+[vk::binding(TEXTURES_BINDING, 0)] Texture2D<float4> textures[];
+[vk::binding(SAMPLER_BINDING, 0)] SamplerState textureSamplers[];
 
 // The draw's own textures, which only the *_draw_textures twins keep; a slot its material leaves empty is never read.
 [vk::binding(DRAW_BASE_COLOR_BINDING, DRAW_TEXTURE_SET)] Sampler2D drawBaseColor;

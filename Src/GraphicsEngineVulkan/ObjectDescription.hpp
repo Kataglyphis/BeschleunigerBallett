@@ -26,6 +26,9 @@ struct ObjectDescription
     uint32_t double_sided;
     // 1 where more than one TLAS instance shows the mesh, else 0.
     uint32_t many_places;
+    // The model's highest textureID that the texture arrays hold.
+    uint32_t last_texture;
+    uint32_t pad0;
 };
 
 #endif

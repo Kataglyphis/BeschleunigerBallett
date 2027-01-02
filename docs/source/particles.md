@@ -46,3 +46,17 @@ nothing: the next one takes its births too. A screenshot takes no time.
 - `GoldenRender.ParticlesAreFreeOfSyncHazards` runs the same modes under synchronization validation.
 - The flight paths and the count of the living are tested in OxidANT, on the same kernels:
   `third_party/OxidANT/crates/webgpu_renderer/tests/particles.rs`.
+
+## What they cost
+
+Four full budgets are 65,536 particles. On an RTX 2080 at 1920x1080 the `Particles` scope took:
+
+| The emitters are | Time |
+| --- | --- |
+| Behind the camera | 0.18 ms |
+| 8 m away | 21 ms |
+| 4 m away | 18 ms |
+| 0.8 m away | 70 ms |
+
+So the step and the sort are cheap, and the sprites that cover each other are not. The presets take 1024 sparks or 256
+puffs.

@@ -23,8 +23,8 @@ inline auto layoutBinding(int binding, vk::DescriptorType type, int count, vk::S
     return declared;
 }
 
-// Set 0. Without `indexedTextures` it has no texture arrays, and each draw brings drawTextureBindings' set instead.
-inline auto sharedRenderBindings(RayTraversal traversal, bool indexedTextures) -> LayoutBindings
+// Set 0. With no `textureSlots` it has no texture arrays, and each draw brings drawTextureBindings' set instead.
+inline auto sharedRenderBindings(RayTraversal traversal, uint32_t textureSlots) -> LayoutBindings
 {
     using Stage = vk::ShaderStageFlagBits;
     // eFragment: deferred lighting rebuilds positions from depth. eCompute: the clouds' and the fog's compute passes.
@@ -70,9 +70,10 @@ inline auto sharedRenderBindings(RayTraversal traversal, bool indexedTextures) -
         layoutBinding(sceneUBO_BINDING, Type::eUniformBuffer, 1, scene_ubo_stages),
         layoutBinding(OBJECT_DESCRIPTION_BINDING, Type::eStorageBuffer, 1, object_description_stages),
     };
-    if (indexedTextures) {
-        bindings.push_back(layoutBinding(TEXTURES_BINDING, Type::eSampledImage, MAX_TEXTURE_COUNT, texture_stages));
-        bindings.push_back(layoutBinding(SAMPLER_BINDING, Type::eSampler, MAX_TEXTURE_COUNT, texture_stages));
+    if (textureSlots > 0) {
+        const auto slots = static_cast<int>(textureSlots);
+        bindings.push_back(layoutBinding(TEXTURES_BINDING, Type::eSampledImage, slots, texture_stages));
+        bindings.push_back(layoutBinding(SAMPLER_BINDING, Type::eSampler, slots, texture_stages));
         // The hidden light's way beside SSAO's occlusion: one image too many for a stage that brings its textures.
         bindings.push_back(layoutBinding(HIDDEN_WAY_BINDING, Type::eSampledImage, 1, Stage::eFragment));
     }
@@ -141,11 +142,11 @@ inline auto drawTextureBindings() -> LayoutBindings
     return bindings;
 }
 
-// The most a material pass with the texture arrays shows its fragment stage: the deferred passes, G-buffer included.
+// What a material pass shows its fragment stage with the shortest texture arrays, the deferred G-buffer included.
 inline auto indexedMaterialPassTextures() -> StageTextures
 {
     constexpr auto kFragment = vk::ShaderStageFlagBits::eFragment;
-    return countStageTextures(sharedRenderBindings(RayTraversal::None, true), kFragment)
+    return countStageTextures(sharedRenderBindings(RayTraversal::None, MAX_TEXTURE_COUNT), kFragment)
            + countStageTextures(gbufferBindings(), kFragment);
 }
 
@@ -153,7 +154,7 @@ inline auto indexedMaterialPassTextures() -> StageTextures
 inline auto drawSetMaterialPassTextures() -> StageTextures
 {
     constexpr auto kFragment = vk::ShaderStageFlagBits::eFragment;
-    return countStageTextures(sharedRenderBindings(RayTraversal::None, false), kFragment)
+    return countStageTextures(sharedRenderBindings(RayTraversal::None, 0), kFragment)
            + countStageTextures(drawTextureBindings(), kFragment);
 }
 
@@ -161,7 +162,7 @@ inline auto drawSetMaterialPassTextures() -> StageTextures
 inline auto drawSetLightingPassTextures() -> StageTextures
 {
     constexpr auto kFragment = vk::ShaderStageFlagBits::eFragment;
-    return countStageTextures(sharedRenderBindings(RayTraversal::None, false), kFragment)
+    return countStageTextures(sharedRenderBindings(RayTraversal::None, 0), kFragment)
            + countStageTextures(gbufferBindings(), kFragment);
 }
 
