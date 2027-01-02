@@ -121,7 +121,8 @@ builds, so each architecture runs eight jobs. Tier 1 runs `clang-tests` and `gcc
   one compiler; `StructLayout` asks the compiler, so every job runs it. This job alone builds `Src/KomputePlayground`
   ([below](#rust-and-kompute-in-the-linux-jobs)).
 - `gcc`: the GCC build, its CPU tests and coverage (Codecov's `gcc` flag). Tier 1 runs the build
-  alone: GCC refuses module setups that clang accepts.
+  alone: GCC refuses module setups that clang accepts. It builds there without ASan, UBSan and coverage,
+  which only a test run reads. The full round builds with all three.
 - `sanitizers`: ASan, then TSan. The fuzz seeds run in the ASan ctest. It empties the compiler-cache directory
   between the halves, so `X64-clang-asan` and `X64-clang-tsan` stay apart.
 - `static-analysis`, in two jobs. `analysis` runs the clang-format check
@@ -140,8 +141,8 @@ or `linux-arm64.yml` with `split-jobs` runs each merged job as a matrix of its p
 (`asan`/`tsan`, `clang`/`gcc`, and on x64 `release`/`docs`) through
 the same steps. A push runs the merged jobs, whose matrix is the single part `all`.
 
-- The two GCC builds pass `--mb-per-job 6500`, two jobs on a 16 GB runner: at the default 4000 they
-  ran three and the runner was killed in the engine's module units.
+- The two GCC builds of the full round pass `--mb-per-job 6500`, two jobs on a 16 GB runner: at the default 4000
+  they ran three and the runner was killed in the engine's module units. Tier 1's lighter build passes 3500 and runs four.
 - `compare-renderer-pixels.sh --require-frames` grades both renderers' Dinosaurs frames on llvmpipe.
   llvmpipe is always there, so a failed capture or a missing frame fails the step
   ([the two renderers' frames](gpu-golden-testing.md#the-two-renderers-frames-compared)).
