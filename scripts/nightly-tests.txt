@@ -25,7 +25,6 @@ keep GoldenRender.ReflectionsAndBentNormalsAreFreeOfSyncHazards  # 23 s: the gla
 keep BuildIntegrity.SharedShaderConstantsHaveOneHome  # 21 s: reads the sources, where most changes break it
 
 # Only the nightly run, a release and a run by hand.
-Integration.TheModelTabAddsStepsAndRemovesEmitters  # 445 s
 GoldenRender.PathTracedMaskCardShowsItsCutout  # 427 s
 GoldenRender.ADrawThroughGlassBringsNoLampsLightThatABounceBrings  # 426 s
 GoldenRender.AddedModelAppearsInPathTracing  # 417 s
@@ -44,7 +43,6 @@ GoldenRender.MeshesSharedByTheirPlacesDrawAsTheirCopiesInEveryMode  # 89 s
 GoldenRender.TemporalAaKeepsAPlayingClipsEdgesSmooth  # 86 s
 GoldenRender.BothTraversalsTraceTheShadowsOfGlass  # 82 s
 GoldenRender.ReloadedModelIsVisibleInPathTracing  # 80 s
-Integration.TheCameraTabSavesShowsFliesThroughAndRemovesViews  # 76 s
 GoldenRender.PathTracingPassesTheWhiteMetalFurnaceTest  # 68 s
 GoldenRender.BothTraversalsTraceAPosedModel  # 64 s
 GoldenRender.TemporalAaCompositesTheCloudsOnce  # 61 s
@@ -67,7 +65,6 @@ GoldenRender.PathTracingBlursACardOffTheLensesFocus  # 45 s
 GoldenRender.TemporalResolvesAreFreeOfSyncHazards  # 45 s
 GoldenRender.DeferredDrawsLayeredSurfacesAsForwardDoes  # 44 s
 GoldenRender.AnAnimatedSceneDrawsAsTheFileStoredAtThatPoseInEveryMode  # 43 s
-Integration.TheModelTabListsTheClipsAndSteersTheirClock  # 42 s
 GoldenRender.DrawingASmallLampQuietsAWallAndKeepsItsMean  # 38 s
 GoldenRender.FrostedGlassBlursWhatLiesBehindItAsThePathTracerDoes  # 38 s
 GoldenRender.AScreenshotsTracedShadowIsSteadyAndKeepsTheScreensSamples  # 37 s
@@ -84,7 +81,6 @@ GoldenRender.SsaoDarkensTheAmbientLightAndNeverTheDirectLight  # 31 s
 GoldenRender.BothTraversalsTraceGlassOnMovedInstances  # 30 s
 GoldenRender.PathTracedMetalCardReflectsTheSkyAndTheSun  # 30 s
 GoldenRender.PathTracingDenoisesAYoungMeanAndLeavesAGrownOneAlone  # 30 s
-Integration.TheRendererTabSwitchesEachKindOfDebugLineByItself  # 28 s
 GoldenRender.ShadowFootprintMatchesTheAnalyticCaster  # 28 s
 Integration.AFrameWhoseCommandBufferFailsToResetBeginOrEndIsDroppedAndTheNextOneDraws  # 28 s
 GoldenRender.ContactShadowsDarkenTheFloorAtAWallsFootAndNoFurther  # 28 s
@@ -115,7 +111,6 @@ GoldenRender.AnOpaqueCloudShadowMatchesACascadeShadow  # 22 s
 GoldenRender.PathTracingStartsAgainWithTheDenoiserAfterTheRayTracer  # 21 s
 GoldenRender.OcclusionCullingFollowsResizesReloadsAndNewScenes  # 21 s
 GoldenRender.BlendSlabCastsAnOpaqueShadowInEveryMode  # 21 s
-Integration.TheViewMenuKeepsTheSettingsForTheNextStart  # 21 s
 GoldenRender.PathTracingHonorsTheUntexturedMetallicFactor  # 21 s
 GoldenRender.ReflectionsLeaveRoughAndCoatedFloorsAndTheForwardPathAlone  # 21 s
 GoldenRender.PathTracingFloorsAZeroRoughnessTexel  # 20 s

@@ -106,6 +106,14 @@ struct EditorEngine
         Kataglyphis::TestSupport::renderEditorFrame(*gui, *renderer, scene.get(), camera.get(), settings, feedback);
     }
 
+    // The editor as a frame that the renderer drops leaves it: laid out, and nothing drawn.
+    void layOut()
+    {
+        glfwPollEvents();
+        gui->render();
+        ImGui::EndFrame();
+    }
+
     void waitForModel()
     {
         Kataglyphis::TestSupport::waitForModelLoad(renderer.get(), [this] { frame(); });
@@ -126,21 +134,27 @@ struct EditorSession
 
     const ScopedEnvVar startup;
     EditorEngine engine;
-    ImGuiInputDriver input{ engine.window->get_window(), [this] { engine.frame(); } };
+    ImGuiInputDriver input{ engine.window->get_window(), [this] { engine.frame(); }, [this] { engine.layOut(); } };
 };
 
 // From here on each frame runs the app's editor part too: the camera's input, the look the GUI gets, and the pick.
 void draw_as_the_app(EditorSession &session)
 {
-    session.input.drawWith([&engine = session.engine] {
-        glfwPollEvents();
-        Kataglyphis::Frontend::process_camera_input(engine.window.get(), engine.camera.get(), 0.0F);
-        Kataglyphis::renderEditor(*engine.gui, *engine.scene, *engine.camera, *engine.window);
-        engine.renderer->updateStateDueToUserInput(engine.settings, engine.feedback);
-        applyRendererFeedback(engine.settings, engine.feedback);
-        engine.renderer->updateUniforms(engine.scene.get(), engine.camera.get(), engine.settings);
-        engine.renderer->drawFrame(engine.settings, engine.feedback);
-    });
+    session.input.drawWith(
+      [&engine = session.engine] {
+          glfwPollEvents();
+          Kataglyphis::Frontend::process_camera_input(engine.window.get(), engine.camera.get(), 0.0F);
+          Kataglyphis::renderEditor(*engine.gui, *engine.scene, *engine.camera, *engine.window);
+          engine.renderer->updateStateDueToUserInput(engine.settings, engine.feedback);
+          applyRendererFeedback(engine.settings, engine.feedback);
+          engine.renderer->updateUniforms(engine.scene.get(), engine.camera.get(), engine.settings);
+          engine.renderer->drawFrame(engine.settings, engine.feedback);
+      },
+      [&engine = session.engine] {
+          glfwPollEvents();
+          Kataglyphis::renderEditor(*engine.gui, *engine.scene, *engine.camera, *engine.window);
+          ImGui::EndFrame();
+      });
 }
 
 ImGuiWindow *scene_dock() { return ImGui::FindWindowByName("##studio_scene"); }
@@ -207,7 +221,7 @@ std::optional<ImVec2> scroll_to(ImGuiInputDriver &input, ImGuiWindow *body, ImGu
     const float step = body->InnerClipRect.GetHeight() * 0.5F;
     for (float scroll = 0.0F; scroll < body->ScrollMax.y + step; scroll += step) {
         ImGui::SetScrollY(body, scroll);
-        input.frames(2);
+        input.layOut(2);
         if (const auto point = input.pointAtOnVertical(id, body->InnerClipRect, x); point.has_value()) { return point; }
     }
     return std::nullopt;
@@ -1961,10 +1975,12 @@ TEST(Integration, TheViewMenuKeepsTheSettingsForTheNextStart)
     const auto start = [](EditorSession &session, Kataglyphis::UserPreferences &preferences) {
         EditorEngine &engine = session.engine;
         Kataglyphis::startWithPreferences(preferences, true, engine.settings, *engine.gui, *engine.renderer);
-        session.input.drawWith([&engine, &preferences] {
-            engine.frame();
-            Kataglyphis::keepPreferences(preferences, engine.settings, *engine.gui, *engine.renderer);
-        });
+        session.input.drawWith(
+          [&engine, &preferences] {
+              engine.frame();
+              Kataglyphis::keepPreferences(preferences, engine.settings, *engine.gui, *engine.renderer);
+          },
+          [&engine] { engine.layOut(); });
         session.input.frames(2);
     };
     {
