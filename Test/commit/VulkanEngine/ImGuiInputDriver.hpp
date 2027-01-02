@@ -23,8 +23,11 @@ namespace Kataglyphis::TestSupport {
 class ImGuiInputDriver
 {
   public:
-    ImGuiInputDriver(GLFWwindow *window, std::function<void()> renderOneFrame)
-      : window_(window), renderOneFrame_(std::move(renderOneFrame))
+    /// `layOutOneFrame` builds the interface and draws nothing: a search runs on it, or on whole frames without it.
+    ImGuiInputDriver(GLFWwindow *window,
+      std::function<void()> renderOneFrame,
+      std::function<void()> layOutOneFrame = {})
+      : window_(window), renderOneFrame_(std::move(renderOneFrame)), layOutOneFrame_(std::move(layOutOneFrame))
     {
         // Another test's window on the same display would take the pointer away between a hover and its press.
         cursorEnter_ = glfwSetCursorEnterCallback(window_, nullptr);
@@ -60,11 +63,22 @@ class ImGuiInputDriver
     }
 
     /// Its frames come from `renderOneFrame` from here on; a second driver would find the callbacks gone.
-    void drawWith(std::function<void()> renderOneFrame) { renderOneFrame_ = std::move(renderOneFrame); }
+    void drawWith(std::function<void()> renderOneFrame, std::function<void()> layOutOneFrame = {})
+    {
+        renderOneFrame_ = std::move(renderOneFrame);
+        layOutOneFrame_ = std::move(layOutOneFrame);
+    }
 
     void frames(int count)
     {
         for (int frame = 0; frame < count; ++frame) { renderOneFrame_(); }
+    }
+
+    /// `count` frames for ImGui's hit test, which needs no picture; a software GPU takes 0.2 s and more to draw one.
+    void layOut(int count)
+    {
+        const std::function<void()> &lay_out = layOutOneFrame_ ? layOutOneFrame_ : renderOneFrame_;
+        for (int frame = 0; frame < count; ++frame) { lay_out(); }
     }
 
     void moveTo(ImVec2 point)
@@ -141,7 +155,8 @@ class ImGuiInputDriver
         for (int sample = 0; sample <= samples; ++sample) {
             const float t = (samples > 0) ? static_cast<float>(sample) / static_cast<float>(samples) : 0.0F;
             const ImVec2 point(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t);
-            moveTo(point);
+            cursorPos_(window_, static_cast<double>(point.x), static_cast<double>(point.y));
+            layOut(1);
             if (ImGui::GetCurrentContext()->HoveredId == id) { return point; }
         }
         return std::nullopt;
@@ -171,6 +186,7 @@ class ImGuiInputDriver
 
     GLFWwindow *window_;
     std::function<void()> renderOneFrame_;
+    std::function<void()> layOutOneFrame_;
     GLFWcursorenterfun cursorEnter_ = nullptr;
     GLFWcursorposfun cursorPos_ = nullptr;
     GLFWmousebuttonfun mouseButton_ = nullptr;
