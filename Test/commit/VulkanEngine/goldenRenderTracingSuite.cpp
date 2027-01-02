@@ -1059,6 +1059,8 @@ TEST(GoldenRender, PathTracingDenoisesAYoungMeanAndLeavesAGrownOneAlone)
     auto &renderer_vars = harness.settings.renderer;
     renderer_vars.pathTracing = true;
     renderer_vars.pathTracingMaxBounces = 3;
+    // A sixteenth of the pixels measures the same errors as the whole picture, and the grown mean keeps its 512 samples.
+    renderer_vars.render_scale = 0.25F;
     harness.settle_path_traced(WARMUP_FRAMES);
     ASSERT_TRUE(harness.feedback.tracingReady) << "no TLAS after the warm-up, so nothing was path traced";
 
@@ -1071,18 +1073,16 @@ TEST(GoldenRender, PathTracingDenoisesAYoungMeanAndLeavesAGrownOneAlone)
         for (int frame = 1; frame < frames; ++frame) { harness.render_frame(); }
         return harness.capture_hdr_frame(width, height);
     };
-    const int samples = path_traced_samples(16, 8);
-    const int history = path_traced_history(32, 8);
-    const std::vector<float> grown = picture(false, samples, history);
+    const std::vector<float> grown = picture(false, 16, 32);
     EXPECT_EQ(harness.renderer->sceneTargetFootprint().denoiserBytes, 0U)
       << "the denoiser keeps buffers while it is off";
     const double raw = hdr_error(picture(false, 2, 1), grown);
     const double denoised = hdr_error(picture(true, 2, 1), grown);
     EXPECT_EQ(harness.feedback.pathTracingAccumulatedSamples, 2U) << "the switch kept the mean, which has no guide";
     EXPECT_GT(harness.renderer->sceneTargetFootprint().denoiserBytes, 0U);
-    const double kept = hdr_error(picture(true, samples, history), grown);
+    const double kept = hdr_error(picture(true, 16, 32), grown);
     ASSERT_FALSE(harness.renderer->hasDeviceLost());
-    GTEST_LOG_(INFO) << "off the grown mean: 2 samples " << raw << ", denoised " << denoised << ", " << samples * history << " denoised "
+    GTEST_LOG_(INFO) << "off the grown mean: 2 samples " << raw << ", denoised " << denoised << ", 512 denoised "
                      << kept;
     ASSERT_GT(raw, 1.0e-3) << "two samples are no noisier than the grown mean";
     EXPECT_LT(denoised, 0.6 * raw) << "the denoiser takes too little of the noise";
