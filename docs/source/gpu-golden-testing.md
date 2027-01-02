@@ -110,21 +110,30 @@ failure, a skip or no pass fails the step.
 ## The riscv64 light variant
 
 Under QEMU one path-traced frame takes minutes. `scripts/linux/run-riscv64-tests.sh` therefore sets
-`KATAGLYPHIS_PT_GOLDEN_VARIANT=light`, and four tests gather fewer frames. Every other lane runs `full`.
+`KATAGLYPHIS_PT_GOLDEN_VARIANT=light`, and the long tests draw less. Every other lane runs `full`.
 
-| Test | Frames, full and light |
-| --- | --- |
-| `PathTracedMaskCardShowsItsCutout` | 60 and 8 |
-| `AddedModelAppearsInPathTracing` | 60 and 8 |
-| `PathTracingPassesTheWhiteFurnaceTest` | 8 and 4 per card, 80 and 40 for the rig |
-| `PathTracingAntiAliasesGeometricEdges` | 80 and 25 |
+| Test | Samples × frames, full | Light |
+| --- | --- | --- |
+| `PathTracingAccumulatesAndConverges` | 8 × 40 | 1 × 20 |
+| `PathTracingAntiAliasesGeometricEdges` | 8 × 80 | 2 × 25 |
+| `PathTracedMaskCardShowsItsCutout` | 8 × 60 | 2 × 8 |
+| `AddedModelAppearsInPathTracing` | 8 × 60 | 2 × 8 |
+| `PathTracingPassesTheWhiteFurnaceTest` | 4 × 8 a card, 4 × 80 the rig | 4 × 4, 4 × 6 |
+| `PathTracingPassesTheWhiteMetalFurnaceTest` | 8 × 12 | 2 × 12 |
+| `PathTracingKeepsTheLastViewsLightWhileTheCameraMoves` | 16 × 32 | 8 × 8 |
+| `ADrawThroughGlassBringsNoLampsLightThatABounceBrings` | 8 × 12 | 2 × 4 |
+| `ADrawThroughGlassBringsNoSkysLightThatABounceBrings` | 8 × 12 | 2 × 6 |
 
-The limits are the same for both. Each was set so that the light variant passes on five random streams and still fails when
-the property is broken. Check both again before you change a frame count. To run them on your machine:
+Three short ones halve their frames. Two savings apply in every lane: `settle_path_traced` lets only the first warm-up frame
+trace paths, and `PathTracingDenoisesAYoungMeanAndLeavesAGrownOneAlone` draws a sixteenth of the pixels. With fewer samples
+that one failed.
+
+The limits are the same for both. Each light test passes on five random streams and still fails when its property is broken;
+17 deliberate faults were tried. Check both again before you change a count. To run them on your machine:
 
 ```bash
 KATAGLYPHIS_PT_GOLDEN_VARIANT=light bash ./scripts/linux/run-ctest.sh --virtual-display \
-  --build-dir build -- -V -R '^GoldenRender\.(PathTracedMaskCardShowsItsCutout|AddedModelAppearsInPathTracing|PathTracingPassesTheWhiteFurnaceTest|PathTracingAntiAliasesGeometricEdges)$'
+  --build-dir build -- -V -R '^GoldenRender\.(PathTrac|AddedModelAppearsInPathTracing|ADrawThroughGlass)'
 ```
 
 ## One IBL bake per run
